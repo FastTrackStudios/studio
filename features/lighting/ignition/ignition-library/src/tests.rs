@@ -262,3 +262,32 @@ fn an_action_file_must_name_its_own_action() {
     let unknown = r#"{"name":"x","action":"wobble","about":"x","palettes":[],"effects":[]}"#;
     assert!(Library::read([("actions/wobble.json", unknown)]).is_err());
 }
+
+/// docs/ignition/recital-actions.md, "Coverage": every section of the
+/// recital's mapping (docs/ignition/recital/mapping/) plays a look the
+/// factory library has, and the library covers at least 95% of the show's
+/// time (the rest the listed signature moments).
+#[test]
+fn the_recital_maps_onto_the_factory_library() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/ignition/recital/mapping");
+    let library = Library::factory().unwrap_or_default();
+    let (mut all, mut covered, mut songs) = (0.0, 0.0, 0);
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        let song: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", entry.path().display()));
+        songs += 1;
+        for section in song["sections"].as_array().into_iter().flatten() {
+            let seconds = section["end_sec"].as_f64().unwrap_or(0.0) - section["start_sec"].as_f64().unwrap_or(0.0);
+            let look = section["look"].as_str().unwrap_or_default();
+            assert!(library.looks.contains_key(look), "{}: {look} isn't a factory look", entry.path().display());
+            all += seconds;
+            if section["class"] != "song-specific" {
+                covered += seconds;
+            } else {
+                assert!(section["signature"].as_str().is_some_and(|s| !s.is_empty()), "a song-specific section names its signature moment");
+            }
+        }
+    }
+    assert_eq!(songs, 18, "every recital song is mapped");
+    assert!(covered / all >= 0.95, "the factory library covers {:.1}% of the recital", 100.0 * covered / all);
+}

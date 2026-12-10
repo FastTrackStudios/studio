@@ -25,6 +25,8 @@ light-effect-library.workspace = true
 effect-library-show.workspace = true
 # The busk's controls and what each press asks of the desk.
 launcher-model.workspace = true
+# The factory library: looks seeded onto the desk, colour presets, generic actions.
+ignition-library.workspace = true
 item.workspace = true
 track.workspace = true
 tempo-map.workspace = true

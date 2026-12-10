@@ -1,0 +1,865 @@
+{
+ "song": "hey",
+ "bpm": 87.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Intro",
+   "bars": [
+    1,
+    3
+   ],
+   "start_sec": 2.759,
+   "end_sec": 8.276,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.3,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "2.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "hey kalimba"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "key": 0.3,
+     "towers": 0.25
+    },
+    "fx": {
+     "hey kalimba": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1a",
+   "bars": [
+    4,
+    12
+   ],
+   "start_sec": 8.276,
+   "end_sec": 30.345,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.45,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "6.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "7.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "10.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "11.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "floor": 0.3,
+     "key": 0.6,
+     "towers": 0.35,
+     "wash": 0.3
+    },
+    "fx": {
+     "hey kalimba": 1.0,
+     "hey verse hits": 0.09
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Break",
+   "bars": [
+    12,
+    14
+   ],
+   "start_sec": 30.345,
+   "end_sec": 35.862,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.25,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "12.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "hey kalimba"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.3,
+     "key": 0.35,
+     "towers": 0.15
+    },
+    "fx": {
+     "hey kalimba": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1b",
+   "bars": [
+    13,
+    21
+   ],
+   "start_sec": 35.862,
+   "end_sec": 57.931,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.65,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "16.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "17.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "20.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "21.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.55,
+     "floor": 1.0,
+     "key": 0.7,
+     "movers": 0.38,
+     "towers": 0.4,
+     "wash": 0.35
+    },
+    "fx": {
+     "hey stutter": 0.25,
+     "hey kalimba": 0.75,
+     "ootb kick floor": 0.75,
+     "hey verse hits": 0.09
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    21,
+    22
+   ],
+   "start_sec": 57.931,
+   "end_sec": 60.69,
+   "look": "still-picture",
+   "look_today": "still-picture",
+   "energy": 0.35,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "22.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey tag fall"
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Hey!'s tag figure",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "key": 0.25,
+     "towers": 1.0
+    },
+    "fx": {
+     "hey tag fall": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    22,
+    30
+   ],
+   "start_sec": 60.69,
+   "end_sec": 82.759,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "23.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "30.3",
+     "action": "stop",
+     "length_beats": 2.0,
+     "settle": 0,
+     "release_hit": false
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "hey bounce": 1.0,
+     "hey crazy beams": 1.0,
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.06
+   }
+  },
+  {
+   "section": "Break",
+   "bars": [
+    30,
+    32
+   ],
+   "start_sec": 82.759,
+   "end_sec": 88.276,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.4,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "31.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "hey kalimba"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "towers": 0.6
+    },
+    "fx": {
+     "hey kalimba": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    33,
+    41
+   ],
+   "start_sec": 88.276,
+   "end_sec": 110.345,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.65,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "35.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "36.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "39.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "40.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.55,
+     "floor": 1.0,
+     "key": 0.8,
+     "movers": 0.55,
+     "towers": 0.45,
+     "wash": 0.4
+    },
+    "fx": {
+     "hey kalimba": 1.0,
+     "ootb kick floor": 1.0,
+     "hey verse hits": 0.09
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    41,
+    42
+   ],
+   "start_sec": 110.345,
+   "end_sec": 113.103,
+   "look": "still-picture",
+   "look_today": "still-picture",
+   "energy": 0.4,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "41.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey tag fall"
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Hey!'s tag figure",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "key": 0.25,
+     "movers": 0.4,
+     "towers": 1.0
+    },
+    "fx": {
+     "hey tag fall": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 2",
+   "bars": [
+    42,
+    50
+   ],
+   "start_sec": 113.103,
+   "end_sec": 135.172,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "42.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "49.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey fill"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "hey bounce": 0.88,
+     "hey crazy beams": 0.88,
+     "ootb floor split": 0.88,
+     "hey fill": 0.06
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Instrumental",
+   "bars": [
+    50,
+    54
+   ],
+   "start_sec": 135.172,
+   "end_sec": 146.207,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "50.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 1.0
+    },
+    "fx": {
+     "hey colour wave": 1.0,
+     "hey crazy beams": 1.0,
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 3",
+   "bars": [
+    54,
+    58
+   ],
+   "start_sec": 146.207,
+   "end_sec": 157.241,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "54.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "57.3",
+     "action": "stop",
+     "length_beats": 2.0,
+     "settle": 0,
+     "release_hit": false
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "hey bounce": 1.0,
+     "hey crazy beams": 1.0,
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.12
+   }
+  },
+  {
+   "section": "Verse 3",
+   "bars": [
+    58,
+    74
+   ],
+   "start_sec": 157.241,
+   "end_sec": 201.379,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.7,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "60.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "61.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "64.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "65.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "68.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "69.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "72.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    },
+    {
+     "at": "73.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "hey verse hits"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F4 glint/sparkle on the towers",
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.41,
+     "floor": 0.75,
+     "key": 0.6,
+     "movers": 0.8,
+     "towers": 0.34,
+     "wash": 0.9
+    },
+    "fx": {
+     "hey kalimba": 0.5,
+     "ootb kick floor": 0.5,
+     "hey glint": 0.5,
+     "hey verse hits": 0.05
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    74,
+    75
+   ],
+   "start_sec": 201.379,
+   "end_sec": 204.828,
+   "look": "still-picture",
+   "look_today": "still-picture",
+   "energy": 0.35,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "74.1",
+     "action": "fill",
+     "length_beats": 5.0,
+     "fx": "hey tag fall"
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Hey!'s tag figure",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "key": 0.3,
+     "towers": 1.0
+    },
+    "fx": {
+     "hey tag fall": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Double Chorus",
+   "bars": [
+    75,
+    91
+   ],
+   "start_sec": 204.828,
+   "end_sec": 248.966,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "75.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "83.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "83.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "86.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "88.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "89.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "90.4",
+     "action": "stop",
+     "length_beats": 2.0,
+     "settle": 0,
+     "release_hit": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F4 glint/sparkle on the towers"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.75,
+     "floor": 0.75,
+     "key": 0.68,
+     "movers": 0.75,
+     "towers": 0.75,
+     "wash": 0.6
+    },
+    "fx": {
+     "hey bounce": 0.5,
+     "hey crazy beams": 0.5,
+     "ootb floor split": 0.5,
+     "hey glint": 0.5
+    },
+    "hits_per_bar": 0.38,
+    "black": 0.03
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    91,
+    92
+   ],
+   "start_sec": 248.966,
+   "end_sec": 251.034,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "91.2",
+     "action": "ending",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": [],
+     "crash": true,
+     "fx": "flash",
+     "ring_beats": 0
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0
+    },
+    "fx": {},
+    "hits_per_bar": 1.33,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "gap-fix": 0.733,
+  "song-specific": 0.036,
+  "covered": 0.231,
+  "seconds": 248.3
+ }
+}

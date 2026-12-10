@@ -100,6 +100,27 @@
         "floor"
       ],
       "from": "Pump"
+    },
+    {
+      "tags": [
+        "bass",
+        "breathe",
+        "swell-bass"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Pump"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Pump"
     }
   ],
   "palettes": {

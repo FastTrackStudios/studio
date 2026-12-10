@@ -1,0 +1,846 @@
+{
+ "song": "drive-to-la",
+ "bpm": 160.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Intro",
+   "bars": [
+    1,
+    5
+   ],
+   "start_sec": 0.0,
+   "end_sec": 6.0,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.65,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.7,
+     "floor": 0.4,
+     "movers": 0.8,
+     "towers": 0.85
+    },
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1",
+   "bars": [
+    5,
+    21
+   ],
+   "start_sec": 6.0,
+   "end_sec": 30.0,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.4,
+   "focus": "lead",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 0.3,
+     "key": 0.85,
+     "movers": 0.25,
+     "towers": 0.15,
+     "wash": 0.35
+    },
+    "fx": {
+     "dtla glow": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "PreChorus",
+   "bars": [
+    21,
+    29
+   ],
+   "start_sec": 30.0,
+   "end_sec": 42.0,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.6,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "21.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "21.1",
+     "action": "build",
+     "length_beats": 32.0,
+     "fx": "drive tilt down"
+    },
+    {
+     "at": "21.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "21.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "floor": 0.35,
+     "key": 0.8,
+     "movers": 0.8,
+     "towers": 0.5,
+     "wash": 0.35
+    },
+    "fx": {
+     "drive tilt down": 1.0
+    },
+    "hits_per_bar": 0.38,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "DownChorus",
+   "bars": [
+    29,
+    37
+   ],
+   "start_sec": 42.0,
+   "end_sec": 54.0,
+   "look": "ember-fade",
+   "look_today": "ember-fade",
+   "energy": 0.35,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F4 glint/sparkle on the towers"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.2,
+     "movers": 0.3,
+     "towers": 0.38
+    },
+    "fx": {
+     "drive eighth blink": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    37,
+    45
+   ],
+   "start_sec": 54.0,
+   "end_sec": 66.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.5,
+   "focus": "lead",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "?fixtures:45,46,47,48,49,50,51,52": 0.34,
+     "?fixtures:53,54,55,56,57,58,59,60": 0.34,
+     "floor": 0.6,
+     "key": 0.85,
+     "movers": 0.6,
+     "towers": 0.19,
+     "wash": 0.5
+    },
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Interlude",
+   "bars": [
+    45,
+    53
+   ],
+   "start_sec": 66.0,
+   "end_sec": 78.0,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "45.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "45.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "52.3.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "52.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "52.4.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.8,
+     "movers": 1.0,
+     "towers": 0.09,
+     "wash": 0.6
+    },
+    "fx": {
+     "dtla bass pump": 1.0
+    },
+    "hits_per_bar": 0.62,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Break",
+   "bars": [
+    53,
+    55
+   ],
+   "start_sec": 78.0,
+   "end_sec": 81.0,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.4,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "53.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "drive clap pulse"
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Drive To LA's break claps",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.15,
+     "key": 1.0,
+     "wash": 1.0
+    },
+    "fx": {
+     "drive clap pulse": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    55,
+    63
+   ],
+   "start_sec": 81.0,
+   "end_sec": 93.0,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.5,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "55.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "55.1",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": false
+    },
+    {
+     "at": "55.1.02",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Drive To LA's break claps",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.4,
+     "floor": 0.35,
+     "key": 0.85,
+     "movers": 0.35,
+     "towers": 0.41,
+     "wash": 0.4
+    },
+    "fx": {
+     "drive tilt drop": 0.03,
+     "drive clap pulse": 0.97
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.03
+   }
+  },
+  {
+   "section": "PreChorus 2",
+   "bars": [
+    63,
+    71
+   ],
+   "start_sec": 93.0,
+   "end_sec": 105.0,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.35,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "63.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "69.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.25,
+     "floor": 0.2,
+     "key": 0.6,
+     "movers": 0.15,
+     "towers": 0.3
+    },
+    "fx": {
+     "drive diagonal eight": 1.0
+    },
+    "hits_per_bar": 0.38,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 2",
+   "bars": [
+    71,
+    87
+   ],
+   "start_sec": 105.0,
+   "end_sec": 129.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "71.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "79.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 0.02,
+     "wash": 0.6
+    },
+    "fx": {
+     "dtla bass pump": 1.0
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    87,
+    89
+   ],
+   "start_sec": 129.0,
+   "end_sec": 132.0,
+   "look": "still-picture",
+   "look_today": "still-picture",
+   "energy": 0.45,
+   "focus": "lead",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "key": 0.6,
+     "movers": 0.5,
+     "towers": 0.6
+    },
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Interlude",
+   "bars": [
+    89,
+    97
+   ],
+   "start_sec": 132.0,
+   "end_sec": 144.0,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "89.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "89.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.8,
+     "movers": 1.0,
+     "towers": 0.09,
+     "wash": 0.6
+    },
+    "fx": {
+     "dtla bass pump": 1.0
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bridge",
+   "bars": [
+    97,
+    105
+   ],
+   "start_sec": 144.0,
+   "end_sec": 156.0,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.65,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "104.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "104.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "104.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "104.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Drive To LA's bridge claps",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.3,
+     "key": 0.7,
+     "movers": 0.6,
+     "towers": 1.0
+    },
+    "fx": {
+     "drive bridge pulse": 0.88
+    },
+    "hits_per_bar": 0.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "KEYS ONLY",
+   "bars": [
+    105,
+    109
+   ],
+   "start_sec": 156.0,
+   "end_sec": 162.0,
+   "look": "cinematic-hang",
+   "look_today": "cinematic-hang",
+   "energy": 0.2,
+   "focus": "dark",
+   "triggers": [
+    {
+     "at": "105.1",
+     "action": "stop-groove",
+     "length_beats": 16.0,
+     "settle": 0.09
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "?fixtures:45,46,47,48,49,50,51,52": 0.09,
+     "?fixtures:53,54,55,56,57,58,59,60": 0.09
+    },
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 3",
+   "bars": [
+    109,
+    121
+   ],
+   "start_sec": 162.0,
+   "end_sec": 180.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "109.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "116.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "116.4.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 0.06,
+     "wash": 0.6
+    },
+    "fx": {},
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    121,
+    123
+   ],
+   "start_sec": 180.0,
+   "end_sec": 183.0,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.35,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "121.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "drive synth walker"
+    }
+   ],
+   "class": "song-specific",
+   "signature": "Drive To LA's synth walker tag",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "key": 0.15,
+     "towers": 1.0
+    },
+    "fx": {
+     "drive synth walker": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Outro",
+   "bars": [
+    123,
+    131
+   ],
+   "start_sec": 183.0,
+   "end_sec": 195.0,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "123.1",
+     "action": "stop",
+     "length_beats": 1.5,
+     "settle": 0
+    },
+    {
+     "at": "123.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "126.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "126.1",
+     "action": "stop",
+     "length_beats": 4.0,
+     "settle": 0
+    },
+    {
+     "at": "126.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "126.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "130.3.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "130.4.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 0.09,
+     "wash": 0.7
+    },
+    "fx": {
+     "dtla bass pump": 1.0
+    },
+    "hits_per_bar": 0.75,
+    "black": 0.17
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    131,
+    132
+   ],
+   "start_sec": 195.0,
+   "end_sec": 196.5,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [
+    {
+     "at": "131.1",
+     "action": "ending",
+     "length_beats": 4.0,
+     "fx": "blackout",
+     "crash": true
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {},
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 1.0
+   }
+  }
+ ],
+ "coverage": {
+  "covered": 0.603,
+  "gap-fix": 0.244,
+  "song-specific": 0.153,
+  "seconds": 196.5
+ }
+}

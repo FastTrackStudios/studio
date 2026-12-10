@@ -1,0 +1,474 @@
+{
+ "song": "cinematic-intro",
+ "bpm": 160.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Intro",
+   "bars": [
+    1,
+    35
+   ],
+   "start_sec": 0.0,
+   "end_sec": 51.0,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [
+    {
+     "at": "1.1",
+     "action": "stop",
+     "length_beats": 112.0,
+     "settle": 0,
+     "release_hit": false
+    },
+    {
+     "at": "34.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    },
+    {
+     "at": "34.2",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.04,
+     "movers": 0.02,
+     "towers": 0.08
+    },
+    "fx": {
+     "dtla glow": 0.18,
+     "dtla radio": 0.02
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.82
+   }
+  },
+  {
+   "section": "Chords",
+   "bars": [
+    35,
+    51
+   ],
+   "start_sec": 51.0,
+   "end_sec": 75.0,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.55,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "42.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    },
+    {
+     "at": "42.2",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    },
+    {
+     "at": "46.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    },
+    {
+     "at": "46.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    },
+    {
+     "at": "49.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "49.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "49.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "50.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    },
+    {
+     "at": "50.2",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla radio"
+    }
+   ],
+   "class": "song-specific",
+   "signature": "DTLA's chord blooms and radio break-ups",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.7,
+     "floor": 1.0,
+     "movers": 0.45,
+     "towers": 0.17
+    },
+    "fx": {
+     "dtla glow": 0.25,
+     "dtla chord swell": 0.25,
+     "dtla radio": 0.05
+    },
+    "hits_per_bar": 0.19,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Hits",
+   "bars": [
+    51,
+    67
+   ],
+   "start_sec": 75.0,
+   "end_sec": 99.0,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.7,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "51.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "52.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "53.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "53.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "56.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "57.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "57.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "60.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "61.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "61.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "crash"
+     ]
+    },
+    {
+     "at": "64.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "65.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "65.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "crash"
+     ]
+    },
+    {
+     "at": "66.1",
+     "action": "stop",
+     "length_beats": 4.0,
+     "settle": 0,
+     "release_hit": false
+    },
+    {
+     "at": "66.2",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "66.3",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [
+      "crash"
+     ]
+    },
+    {
+     "at": "66.4",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "DTLA's track hits",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.66,
+     "floor": 0.66,
+     "movers": 0.66,
+     "towers": 0.1,
+     "wash": 0.39
+    },
+    "fx": {
+     "dtla glow": 0.25,
+     "dtla bass pump": 0.44
+    },
+    "hits_per_bar": 1.0,
+    "black": 0.06
+   }
+  },
+  {
+   "section": "Band In",
+   "bars": [
+    67,
+    83
+   ],
+   "start_sec": 99.0,
+   "end_sec": 123.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.8,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla strobe"
+    },
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla strobe"
+    },
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla strobe"
+    },
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "floor",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla strobe"
+    },
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "key",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "dtla strobe"
+    },
+    {
+     "at": "68.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "69.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "69.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "72.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "73.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "73.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "76.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "77.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "77.3",
+     "action": "ending",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ],
+     "crash": true,
+     "fx": "flash",
+     "ring_beats": 0
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.28,
+     "movers": 1.0,
+     "towers": 0.28,
+     "wash": 0.6
+    },
+    "fx": {
+     "dtla strobe": 0.06,
+     "dtla crazy chase": 0.75,
+     "dtla bass pump": 0.75,
+     "dtla jitter build": 0.19
+    },
+    "hits_per_bar": 0.56,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "covered": 0.61,
+  "song-specific": 0.39,
+  "seconds": 123.0
+ }
+}

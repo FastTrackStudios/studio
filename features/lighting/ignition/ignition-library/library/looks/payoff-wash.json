@@ -105,6 +105,39 @@
         "beams"
       ],
       "from": "Full"
+    },
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Warm"
+    },
+    {
+      "tags": [
+        "drums",
+        "snare",
+        "crack"
+      ],
+      "roles": [
+        "towers"
+      ],
+      "from": "Warm"
+    },
+    {
+      "tags": [
+        "glint",
+        "sparkle",
+        "white"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Full"
     }
   ],
   "palettes": {

@@ -1,0 +1,349 @@
+{
+  "song": "7-nation-army",
+  "about": "7-nation-army rebuilt from the factory library: looks, generic actions, energy and focus only (docs/ignition/recital-actions.md, Proof); signature sections keep their own effects",
+  "preset": "seven-nation-army",
+  "sections": [
+    {
+      "bars": [
+        3,
+        10
+      ],
+      "look": "riff-hammer",
+      "energy": 0.48,
+      "focus": "silhouette"
+    },
+    {
+      "bars": [
+        11,
+        26
+      ],
+      "look": "riff-hammer",
+      "energy": 0.42,
+      "focus": "silhouette"
+    },
+    {
+      "bars": [
+        27,
+        28
+      ],
+      "look": "riff-hammer",
+      "energy": 0.93,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "27.1",
+          "action": "hit"
+        },
+        {
+          "at": "27.1",
+          "action": "hit"
+        },
+        {
+          "at": "27.1",
+          "action": "fill",
+          "length_beats": 8.0
+        },
+        {
+          "at": "27.2",
+          "action": "hit"
+        },
+        {
+          "at": "27.3",
+          "action": "hit"
+        },
+        {
+          "at": "27.4",
+          "action": "hit"
+        },
+        {
+          "at": "28.1",
+          "action": "hit"
+        },
+        {
+          "at": "28.1",
+          "action": "fill",
+          "length_beats": 4.0
+        },
+        {
+          "at": "28.2",
+          "action": "hit"
+        },
+        {
+          "at": "28.3",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        29,
+        36
+      ],
+      "look": "driving-chorus",
+      "energy": 0.87,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "29.1",
+          "action": "hit"
+        },
+        {
+          "at": "29.1",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        37,
+        38
+      ],
+      "look": "riff-hammer",
+      "energy": 0.93,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "37.1",
+          "action": "hit"
+        },
+        {
+          "at": "37.1",
+          "action": "fill",
+          "length_beats": 8.0
+        },
+        {
+          "at": "37.2",
+          "action": "hit"
+        },
+        {
+          "at": "37.3",
+          "action": "hit"
+        },
+        {
+          "at": "37.4",
+          "action": "hit"
+        },
+        {
+          "at": "38.1",
+          "action": "hit"
+        },
+        {
+          "at": "38.2",
+          "action": "hit"
+        },
+        {
+          "at": "38.3",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        39,
+        42
+      ],
+      "look": "riff-hammer",
+      "energy": 0.6,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "41.1",
+          "action": "fill",
+          "length_beats": 8.0
+        }
+      ]
+    },
+    {
+      "bars": [
+        43,
+        58
+      ],
+      "look": "riff-hammer",
+      "energy": 0.42,
+      "focus": "silhouette"
+    },
+    {
+      "bars": [
+        59,
+        60
+      ],
+      "look": "riff-hammer",
+      "energy": 0.93,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "59.1",
+          "action": "hit"
+        },
+        {
+          "at": "59.1",
+          "action": "fill",
+          "length_beats": 8.0
+        },
+        {
+          "at": "59.2.5",
+          "action": "hit"
+        },
+        {
+          "at": "59.4",
+          "action": "hit"
+        },
+        {
+          "at": "60.1",
+          "action": "hit"
+        },
+        {
+          "at": "60.1",
+          "action": "fill",
+          "length_beats": 4.0
+        },
+        {
+          "at": "60.2",
+          "action": "hit"
+        },
+        {
+          "at": "60.3.75",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        61,
+        69
+      ],
+      "look": "payoff-wash",
+      "energy": 0.8,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "61.1",
+          "action": "hit"
+        },
+        {
+          "at": "61.1",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        70,
+        93
+      ],
+      "look": "open-space",
+      "energy": 1.0,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "88.3",
+          "action": "stop",
+          "length_beats": 2.5
+        },
+        {
+          "at": "92.3",
+          "action": "stop",
+          "length_beats": 5.5
+        }
+      ]
+    },
+    {
+      "bars": [
+        94,
+        97
+      ],
+      "look": "riff-hammer",
+      "energy": 0.93,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "94.1",
+          "action": "hit"
+        },
+        {
+          "at": "94.2.5",
+          "action": "hit"
+        },
+        {
+          "at": "94.4.5",
+          "action": "hit"
+        },
+        {
+          "at": "95.1.5",
+          "action": "hit"
+        },
+        {
+          "at": "95.2.5",
+          "action": "hit"
+        },
+        {
+          "at": "95.4",
+          "action": "hit"
+        },
+        {
+          "at": "96.1",
+          "action": "hit"
+        },
+        {
+          "at": "96.2",
+          "action": "hit"
+        },
+        {
+          "at": "96.4",
+          "action": "hit"
+        },
+        {
+          "at": "97.1",
+          "action": "fill",
+          "length_beats": 4.0
+        },
+        {
+          "at": "97.1.5",
+          "action": "hit"
+        },
+        {
+          "at": "97.2.5",
+          "action": "hit"
+        },
+        {
+          "at": "97.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        98,
+        112
+      ],
+      "look": "dramatic-silhouette",
+      "energy": 1.0,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "98.1",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        113,
+        115
+      ],
+      "look": "dramatic-silhouette",
+      "energy": 1.0,
+      "focus": "silhouette",
+      "timed": [
+        {
+          "at": "113.1",
+          "action": "hit"
+        },
+        {
+          "at": "113.3",
+          "action": "ending"
+        }
+      ]
+    }
+  ]
+}

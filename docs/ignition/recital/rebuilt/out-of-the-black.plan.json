@@ -1,0 +1,549 @@
+{
+  "song": "out-of-the-black",
+  "about": "out-of-the-black rebuilt from the factory library: looks, generic actions, energy and focus only (docs/ignition/recital-actions.md, Proof); signature sections keep their own effects",
+  "preset": "out-of-the-black",
+  "sections": [
+    {
+      "bars": [
+        3,
+        18
+      ],
+      "look": "groove-drive",
+      "energy": 0.71,
+      "focus": "ambient",
+      "timed": [
+        {
+          "at": "3.1",
+          "action": "stop",
+          "length_beats": 32.0
+        },
+        {
+          "at": "11.1",
+          "action": "hit",
+          "strength": "hard"
+        },
+        {
+          "at": "3.3",
+          "action": "hit"
+        },
+        {
+          "at": "4.3",
+          "action": "hit"
+        },
+        {
+          "at": "5.1",
+          "action": "hit"
+        },
+        {
+          "at": "5.3",
+          "action": "hit"
+        },
+        {
+          "at": "6.3",
+          "action": "hit"
+        },
+        {
+          "at": "7.3",
+          "action": "hit"
+        },
+        {
+          "at": "8.3",
+          "action": "hit"
+        },
+        {
+          "at": "9.1",
+          "action": "hit"
+        },
+        {
+          "at": "9.3",
+          "action": "hit"
+        },
+        {
+          "at": "10.3",
+          "action": "hit"
+        },
+        {
+          "at": "11.1",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        19,
+        30
+      ],
+      "look": "riff-hammer",
+      "energy": 0.77,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "19.4",
+          "action": "build",
+          "length_beats": 48.0
+        }
+      ]
+    },
+    {
+      "bars": [
+        31,
+        46
+      ],
+      "look": "driving-chorus",
+      "energy": 0.87,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "31.4",
+          "action": "hit"
+        },
+        {
+          "at": "35.4",
+          "action": "hit"
+        },
+        {
+          "at": "39.4",
+          "action": "hit"
+        },
+        {
+          "at": "43.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        47,
+        50
+      ],
+      "look": "driving-chorus",
+      "energy": 0.25,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "47.4",
+          "action": "stop",
+          "length_beats": 16.0
+        },
+        {
+          "at": "51.4",
+          "action": "hit",
+          "strength": "hard"
+        },
+        {
+          "at": "48.2",
+          "action": "hit"
+        },
+        {
+          "at": "49.2",
+          "action": "hit"
+        },
+        {
+          "at": "50.2",
+          "action": "hit"
+        },
+        {
+          "at": "50.4",
+          "action": "hit"
+        },
+        {
+          "at": "51.2.5",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        51,
+        66
+      ],
+      "look": "groove-drive",
+      "energy": 0.73,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "51.4",
+          "action": "hit"
+        },
+        {
+          "at": "55.4",
+          "action": "hit"
+        },
+        {
+          "at": "63.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        67,
+        70
+      ],
+      "look": "riff-hammer",
+      "energy": 0.62,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "67.4",
+          "action": "hit"
+        },
+        {
+          "at": "67.4",
+          "action": "build",
+          "length_beats": 16.0
+        }
+      ]
+    },
+    {
+      "bars": [
+        71,
+        86
+      ],
+      "look": "driving-chorus",
+      "energy": 0.87,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "71.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        87,
+        94
+      ],
+      "look": "driving-chorus",
+      "energy": 0.25,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "87.4",
+          "action": "stop",
+          "length_beats": 32.0
+        },
+        {
+          "at": "95.4",
+          "action": "hit",
+          "strength": "hard"
+        },
+        {
+          "at": "88.2",
+          "action": "hit"
+        },
+        {
+          "at": "89.2",
+          "action": "hit"
+        },
+        {
+          "at": "89.4",
+          "action": "hit"
+        },
+        {
+          "at": "90.2",
+          "action": "hit"
+        },
+        {
+          "at": "91.2",
+          "action": "hit"
+        },
+        {
+          "at": "92.2",
+          "action": "hit"
+        },
+        {
+          "at": "93.2",
+          "action": "hit"
+        },
+        {
+          "at": "93.4",
+          "action": "hit"
+        },
+        {
+          "at": "94.2",
+          "action": "hit"
+        },
+        {
+          "at": "95.2",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        95,
+        102
+      ],
+      "look": "driving-chorus",
+      "energy": 0.8,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "95.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        103,
+        106
+      ],
+      "look": "intimate-verse",
+      "energy": 1.0,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "107.2",
+          "action": "stop",
+          "length_beats": 2.0
+        },
+        {
+          "at": "107.4",
+          "action": "hit",
+          "strength": "hard"
+        }
+      ]
+    },
+    {
+      "bars": [
+        107,
+        122
+      ],
+      "look": "payoff-wash",
+      "energy": 1.0,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "107.4",
+          "action": "hit"
+        },
+        {
+          "at": "121.4",
+          "action": "fill",
+          "length_beats": 8.0
+        }
+      ]
+    },
+    {
+      "bars": [
+        123,
+        130
+      ],
+      "look": "open-space",
+      "energy": 1.0,
+      "focus": "ambient",
+      "timed": [
+        {
+          "at": "127.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        131,
+        135
+      ],
+      "look": "open-space",
+      "energy": 1.0,
+      "focus": "all"
+    },
+    {
+      "bars": [
+        136,
+        147
+      ],
+      "look": "ember-fade",
+      "energy": 1.0,
+      "focus": "ambient",
+      "timed": [
+        {
+          "at": "136.4",
+          "action": "stop-groove",
+          "length_beats": 48.0
+        },
+        {
+          "at": "137.1",
+          "action": "stop",
+          "length_beats": 1.0
+        }
+      ]
+    },
+    {
+      "bars": [
+        148,
+        161
+      ],
+      "look": "driving-chorus",
+      "energy": 0.87,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "148.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        162,
+        177
+      ],
+      "look": "driving-chorus",
+      "energy": 0.83,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "162.4",
+          "action": "hit"
+        },
+        {
+          "at": "162.4",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        178,
+        185
+      ],
+      "look": "driving-chorus",
+      "energy": 0.25,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "178.4",
+          "action": "hit"
+        },
+        {
+          "at": "178.4",
+          "action": "stop",
+          "length_beats": 32.0
+        },
+        {
+          "at": "186.4",
+          "action": "hit",
+          "strength": "hard"
+        },
+        {
+          "at": "179.2",
+          "action": "hit"
+        },
+        {
+          "at": "180.2",
+          "action": "hit"
+        },
+        {
+          "at": "181.2",
+          "action": "hit"
+        },
+        {
+          "at": "182.3",
+          "action": "hit"
+        },
+        {
+          "at": "183.4",
+          "action": "hit"
+        },
+        {
+          "at": "184.2",
+          "action": "hit"
+        },
+        {
+          "at": "184.4",
+          "action": "hit"
+        },
+        {
+          "at": "185.4",
+          "action": "hit"
+        },
+        {
+          "at": "186.2",
+          "action": "hit"
+        }
+      ]
+    },
+    {
+      "bars": [
+        186,
+        201
+      ],
+      "look": "groove-drive",
+      "energy": 1.0,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "186.4",
+          "action": "hit"
+        },
+        {
+          "at": "194.4",
+          "action": "hit"
+        },
+        {
+          "at": "200.4",
+          "action": "fill",
+          "length_beats": 8.0
+        }
+      ]
+    },
+    {
+      "bars": [
+        202,
+        211
+      ],
+      "look": "driving-chorus",
+      "energy": 0.95,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "203.4",
+          "action": "stop",
+          "length_beats": 1.0
+        },
+        {
+          "at": "210.4.25",
+          "action": "hit"
+        },
+        {
+          "at": "211.2.75",
+          "action": "hit"
+        },
+        {
+          "at": "211.4",
+          "action": "stop",
+          "length_beats": 4.0
+        },
+        {
+          "at": "212.4",
+          "action": "hit",
+          "strength": "hard"
+        }
+      ]
+    },
+    {
+      "bars": [
+        212,
+        216
+      ],
+      "look": "driving-chorus",
+      "energy": 0.25,
+      "focus": "all",
+      "timed": [
+        {
+          "at": "212.4.25",
+          "action": "hit"
+        },
+        {
+          "at": "213.4",
+          "action": "ending",
+          "length_beats": 12.0
+        }
+      ]
+    }
+  ]
+}

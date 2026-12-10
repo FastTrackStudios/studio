@@ -211,9 +211,19 @@ pub(crate) fn colour_entry(column: &DeskColumn, preset: Option<&ignition_library
 /// The library effect a continuous layer plays: the first (by name)
 /// carrying one of `tags`.
 fn continuous_effect<'d>(desk: &'d PhoneDesk, tags: &[String]) -> Option<&'d str> {
-    let mut found: Vec<&str> = desk.library.iter().filter(|(_, own)| own.iter().any(|t| tags.contains(t))).map(|(name, _)| name.as_str()).collect();
-    found.sort_unstable();
-    found.first().copied()
+    // The effect carrying the most of the tags, one that runs under a look
+    // (kind continuous or move) before one a live action fires; ties by name.
+    let score = |own: &[String]| {
+        let matched = own.iter().filter(|t| tags.contains(t)).count();
+        let runs = own.iter().any(|t| t == "continuous" || t == "move");
+        let fired = own.iter().any(|t| matches!(t.as_str(), "hit" | "fill" | "build" | "stop" | "ending" | "transition"));
+        (matched, runs, !fired)
+    };
+    desk.library
+        .iter()
+        .filter(|(_, own)| own.iter().any(|t| tags.contains(t)))
+        .max_by(|(a, own_a), (b, own_b)| score(own_a).cmp(&score(own_b)).then_with(|| b.cmp(a)))
+        .map(|(name, _)| name.as_str())
 }
 
 /// The live FX kinds an action's palette feeds.

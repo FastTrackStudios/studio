@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.10.1** · 11 looks, 3 holds, 1 overlays · 27 colour presets · 254 effects (254 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.10.2** · 13 looks, 3 holds, 1 overlays · 27 colour presets · 261 effects (261 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -33,6 +33,7 @@ Files: looks, presets, roles, venues, plans and cues are `features/lighting/igni
 | [Dramatic Silhouette](#dramatic-silhouette) | look | Embers · Drive · Slam | silhouette | red | Sleeptalker; Sad But True storm; Seven Nation Army verses; WORST PART OF YOU instrumental and outro; Fire chorus 1; Know Me keytar; Hey! 31; Heart Isn't Ready chorus 1 |
 | [Driving Chorus](#driving-chorus) | look | Chorus · Bigger · Biggest | all | warm | 17 of 18 recital songs |
 | [Ember Fade](#ember-fade) | look | Coals · Sparkle · Glow | silhouette | warm | For You outro; Sleeptalker DownChorus; Berenstein Down Chorus and END; Heart Isn't Ready END |
+| [Firelight](#firelight) | look | Embers · Burn · Blaze | all | fire | Fire |
 | [Groove Drive](#groove-drive) | look | Groove · Push · Drive | all | warm | Berenstein; Figure It Out; Sad But True; No One Knows; Not Too Much Longer; Sleeptalker; Seven Nation Army; Better Strangers; WORST PART OF YOU; Hey! |
 | [House / Talking](#house-talking) | overlay | Talk |  | white | Know Me outro |
 | [Intimate Verse](#intimate-verse) | look | Bare · Close · Lifted | lead | cool | verses in about ten of the recital's songs |
@@ -41,6 +42,7 @@ Files: looks, presets, roles, venues, plans and cues are `features/lighting/igni
 | [Peak Chaos](#peak-chaos) | look | Wild · Crazy · Strobe | dark | white | DTLA 67–79; Not Too Much Longer interludes; WORST PART OF YOU bridge 2; Hey!; Berenstein Refrain; Figure It Out Band IN; Better Strangers solo; No One Knows solo; Drive To LA 45–52; Out Of The Black hook |
 | [Riff Hammer](#riff-hammer) | look | Pump · Hammer · Wall | all | amber | No One Knows; Out Of The Black intro; Seven Nation Army; Sleeptalker; She's American; Hey!; Berenstein |
 | [Still Picture](#still-picture) | look | Low · Mid · Full | all | song | Drive To LA 1–4, 87–88; For You 18; Fire 65–66, 97; Know Me 109–124; Not Too Much Longer 62–65 |
+| [Tide](#tide) | look | Swell · Tide · Flood | all | sea | Know Me; Not Too Much Longer; For You; Heart Isn't Ready |
 | [Walk-in](#walk-in) | hold | Walk-in | dark | warm | every show |
 
 ### Black Out <a id="black-out"></a>
@@ -134,18 +136,18 @@ Steps: **Glow**: back lamps glowing on their own slow cycles; **Bloom**: brighte
 | lead | key full on the lead point(s), the rest at ambient |
 | all | key full on the whole band |
 
-Under it: `glow`/`ember` on back, towers from Glow.
+Under it: `glow`/`ember` on back, towers from Glow; `beams`/`drift` on beams from Bright.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0–0.6 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0–0.6 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.55–0.9 | medium | soft-bump, colour-bump, back-stab | back stab, colour bump |
 | hit | 0.85–1 | heavy | flash, blast | blast, blinder hit, flash, lightning strike, ootb reveal, sa explode … (10 in all) |
-| fill | 0–0.4 | light | fill | tilt ripple |
+| fill | 0–0.4 | light | fill | call response, tilt ripple |
 | fill | 0.35–0.7 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.65–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0–0.4 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.35–0.7 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.35–0.7 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.65–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0–1 | light | stop-fx, drain, fade | dissolve, drain, drain and hold, fire dying, fire red orange, fy colour fade … (10 in all) |
 | ending | 0–0.5 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -189,18 +191,18 @@ Steps: **Embers**: deep low back light, shapes barely there; **Drive**: back up 
 | lead | one narrow key on the lead only; everyone else stays a shape |
 | all | refused: this look is clipped to Silhouette (the busker can still override) |
 
-Under it: `drums`/`snare` on back, towers from Drive.
+Under it: `lightning`/`storm`/`back` on back from Slam; `drums`/`snare` on back, towers from Drive; `pulse`/`beat`/`chorus` on back from Embers; `bass`/`breathe`/`swell-bass` on bars from Embers; `beams`/`drift` on beams from Embers.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
 | hit | 0.2–0.48 | light | glimmer, radio | bar sparkle, colour sparkle, dtla glow, dtla radio, fy embers, glimmer … (16 in all) |
 | hit | 0.44–0.76 | medium | back-stab, mover-pop | back stab, drive tilt drop, fly in, mover pop |
 | hit | 0.72–1 | heavy | back-stab, lightning | lightning strike |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -244,18 +246,18 @@ Steps: **Chorus**: the chorus on the beat; **Bigger**: wider beams, glints; **Bi
 | lead | key full on the lead point(s), the rest at ambient |
 | all (opens here) | key full on the whole band |
 
-Under it: `pulse`/`beat` on back, wash from Chorus; `beams`/`fan` on beams from Chorus; `floor`/`centre-out` on floor from Chorus.
+Under it: `pulse`/`beat` on back, wash from Chorus; `beams`/`fan` on beams from Chorus; `drums`/`kick`/`floor` on floor from Chorus; `drums`/`snare`/`crack` on towers from Chorus; `glint`/`sparkle`/`white` on bars from Bigger.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.32–0.64 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.6–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -302,16 +304,71 @@ Under it: `ember`/`sparkle` on back, towers, bars from Coals.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–1 | light | glimmer, sparkle, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (19 in all) |
-| fill | 0.2–1 | light | sparkle, fill | bar sparkle, colour sparkle, dark sparkle, fy embers, hey glint, ootb sparkle … (12 in all) |
+| hit | 0.2–1 | light | glimmer, sparkle, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| fill | 0.2–1 | light | sparkle, fill | bar sparkle, call response, colour sparkle, dark sparkle, fy embers, glint … (14 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–1 | light | fade, ring-out | dissolve, fire dying, fire red orange, fy colour fade, lift off, ring out … (7 in all) |
 
 Hit strength by energy: 0.2→0.15, 1→0.35.
 Include: ember, sparkle, fade. Exclude: strobe, blast, flash, chaos.
+
+### Firelight <a id="firelight"></a>
+
+`looks/firelight.json` · look
+
+**Intent.** Something burning: flames licking up the back, sparks on the bars, the floor punching on the kick, warm all through; grows from embers to a blaze.
+
+**When.** Burning, warm rock sections (Fire), and any section whose song is about heat.
+
+**Avoid.** Cool, calm or sad sections: it is never quiet.
+
+| Role | Does | Slot | Embers (0.2) | Burn (0.6) | Blaze (1) |
+|---|---|---|---|---|---|
+| key | on (Front slot) | front | 0.5 | 0.8 | 0.9 |
+| wash | Back slot, warm | accent | · | 0.5 | 0.8 |
+| back | flames licking up | back | 0.5 | 0.85 | 1 |
+| towers | as back: flames | back | · | · | · |
+| bars | Accent slot, sparks | accent | 0.3 | 0.6 | 0.9 |
+| floor | kick punches | accent | 0.3 | 0.7 | 0.9 |
+| beams | drifting, from Burn | back | · | 0.4 | 0.8 |
+| movers | drifting | back | · | · | · |
+| audience | off | front | · | · | · |
+| blinders | top step accents only | hit | · | · | · |
+| strobe | never | hit | · | · | · |
+| house | off | front | · | · | · |
+
+Steps: **Embers**: low flames on the back, sparks; **Burn**: flames up the back, the floor punching; **Blaze**: the whole rig burning
+
+| Focus | Does |
+|---|---|
+| dark | no front light at all: the look's back and beams only |
+| silhouette | front off, back lifted so the band reads as shapes |
+| ambient | key low (about 30%) on everyone |
+| lead | key full on the lead point(s), the rest at ambient |
+| all (opens here) | key full on the whole band |
+
+Under it: `fire`/`flicker`/`warm` on back, towers from Embers; `sparkle`/`glimmer` on bars from Embers; `drums`/`kick`/`floor` on floor from Embers; `beams`/`drift` on beams from Burn.
+
+| Action | Energy | Weight | Any of | Picks from |
+|---|---|---|---|---|
+| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.44–0.76 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
+| hit | 0.72–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
+| fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
+| fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
+| build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
+| build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
+| stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
+| ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
+| ending | 0.56–1 | heavy | final, blast | blast, blinder hit, ootb reveal, sa explode, stab, strobe burst … (8 in all) |
+
+Hit strength by energy: 0.2→0.35, 1→0.8.
+Include: fire, drums. Exclude: cool.
 
 ### Groove Drive <a id="groove-drive"></a>
 
@@ -348,18 +405,18 @@ Steps: **Groove**: drums felt on back and floor; **Push**: drums seen everywhere
 | lead | key full on the lead point(s), the rest at ambient |
 | all (opens here) | key full on the whole band |
 
-Under it: `drums`/`kick`/`floor` on floor from Groove; `drums`/`snare` on towers, back from Groove; `beams`/`drift` on beams from Push.
+Under it: `drums`/`kick`/`floor` on floor from Groove; `drums`/`snare` on towers, back from Groove; `beams`/`drift` on beams from Push; `pulse`/`bars`/`beat` on bars from Push.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.44–0.76 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.72–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -433,11 +490,11 @@ Under it: `breathe` on back from Bare; `beams`/`circle` on beams from Lifted.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.68 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0.2–0.68 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.64–1 | medium | soft-bump, colour-bump | colour bump |
-| fill | 0.2–1 | light | fill, ripple | hey kalimba, hir ripple, tilt ripple |
+| fill | 0.2–1 | light | fill, ripple | call response, hey kalimba, hir ripple, tilt ripple |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -485,13 +542,13 @@ Under it: `beams`/`searchlight` on beams, movers from Hush; `negative`/`diagonal
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.76 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0.2–0.76 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.72–1 | medium | mover-pop, soft-bump | drive tilt drop, fly in, mover pop |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -535,18 +592,18 @@ Steps: **Warm**: everything on, warm; **Full**: everything at full; **Flow**: fu
 | lead | key full on the lead point(s), the rest at ambient |
 | all (opens here) | key full on the whole band |
 
-Under it: `colour`/`fade` on wash, back from Warm; `beams`/`sweep` on beams from Full.
+Under it: `colour`/`fade` on wash, back from Warm; `beams`/`sweep` on beams from Full; `drums`/`kick`/`floor` on floor from Warm; `drums`/`snare`/`crack` on towers from Warm; `glint`/`sparkle`/`white` on bars from Full.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.32–0.6 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.56–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -590,17 +647,17 @@ Steps: **Wild**: stutter and fast beams; **Crazy**: scattered eighths, beams on 
 | lead | key full on the lead point(s), the rest at ambient |
 | all | key full on the whole band |
 
-Under it: `stutter`/`chaos` on back, towers, wash from Wild; `beams`/`chaos` on beams from Wild; `strobe` on strobe, bars from Strobe.
+Under it: `stutter`/`chaos` on back, towers, wash from Wild; `beams`/`chaos` on beams from Wild; `strobe` on strobe, bars from Strobe; `drums`/`kick`/`floor` on floor from Crazy.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
 | hit | 0.2–0.6 | medium | back-stab, mover-pop, flash | back stab, drive tilt drop, fly in, mover pop |
 | hit | 0.56–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -644,18 +701,18 @@ Steps: **Pump**: the riff on the back; **Hammer**: the riff everywhere; **Wall**
 | lead | key full on the lead point(s), the rest at ambient |
 | all (opens here) | key full on the whole band |
 
-Under it: `riff`/`fall`/`march` on back, towers from Pump; `bass`/`pump` on wash, floor from Pump.
+Under it: `riff`/`fall`/`march` on back, towers from Pump; `bass`/`pump` on wash, floor from Pump; `bass`/`breathe`/`swell-bass` on bars from Pump; `beams`/`drift` on beams from Pump.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.4 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
+| hit | 0.2–0.4 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
 | hit | 0.36–0.68 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.64–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
-| fill | 0.2–0.52 | light | fill | tilt ripple |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
 | fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -703,9 +760,9 @@ Steps: **Low**: a dim held picture; **Mid**: the picture at half; **Full**: the 
 |---|---|---|---|---|
 | hit | 0.2–0.6 | light | glimmer, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dtla chord swell, dtla glow … (18 in all) |
 | hit | 0.56–1 | medium | soft-bump, back-stab | back stab |
-| fill | 0.2–1 | light | fill | tilt ripple |
+| fill | 0.2–1 | light | fill | call response, tilt ripple |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
-| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, surge … (7 in all) |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
 | stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
@@ -713,6 +770,61 @@ Steps: **Low**: a dim held picture; **Mid**: the picture at half; **Full**: the 
 
 Hit strength by energy: 0.2→0.2, 1→0.6.
 Include: none. Exclude: chaos, strobe, chase.
+
+### Tide <a id="tide"></a>
+
+`looks/tide.json` · look
+
+**Intent.** The sea: a soft wave rolling across the back and up it, sparkle on the bars, the floor lifting on the kick; deepens from a swell to a flood without changing what it is.
+
+**When.** Ballads and wide, flowing sections: rolling verses, open choruses, bridges that breathe (Know Me, Not Too Much Longer, For You, Heart Isn't Ready; bridges in Berenstein, Hey!, She's American).
+
+**Avoid.** Tight riffs and hard stops: the wave smears them.
+
+| Role | Does | Slot | Swell (0.2) | Tide (0.6) | Flood (1) |
+|---|---|---|---|---|---|
+| key | on (Front slot), soft | front | 0.4 | 0.85 | 1 |
+| wash | Back slot, low | accent | 0.25 | 0.4 | 0.9 |
+| back | the tide: a wave across and up | back | 0.6 | 1 | 1 |
+| towers | as back: the wave | back | · | · | · |
+| bars | Accent slot, sparkling | accent | 0.3 | 0.8 | 1 |
+| floor | kick lifts, from Tide | accent | · | 0.8 | 1 |
+| beams | drifting, from Tide | back | · | 0.5 | 1 |
+| movers | drifting | back | · | · | · |
+| audience | off | front | · | · | · |
+| blinders | never | hit | · | · | · |
+| strobe | never | hit | · | · | · |
+| house | off | front | · | · | · |
+
+Steps: **Swell**: a slow swell on the back, the band softly lit; **Tide**: the wave across the whole back, the floor and beams with it; **Flood**: everything up and rolling
+
+| Focus | Does |
+|---|---|
+| dark | no front light at all: the look's back and beams only |
+| silhouette | front off, back lifted so the band reads as shapes |
+| ambient | key low (about 30%) on everyone |
+| lead | key full on the lead point(s), the rest at ambient |
+| all (opens here) | key full on the whole band |
+
+Under it: `wave`/`tide` on back, towers from Swell; `sparkle`/`glimmer`/`bars` on bars from Swell; `drums`/`kick`/`floor` on floor from Tide; `beams`/`drift` on beams from Tide.
+
+| Action | Energy | Weight | Any of | Picks from |
+|---|---|---|---|---|
+| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.44–0.76 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
+| hit | 0.72–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
+| fill | 0.2–0.52 | light | fill | call response, tilt ripple |
+| fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
+| fill | 0.72–1 | heavy | fill, strobe | blinder chase, bs strobe, chase eighths, dtla crazy chase, dtla jitter build, dtla strobe … (21 in all) |
+| build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
+| build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
+| build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
+| stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
+| ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
+| ending | 0.56–1 | heavy | final, blast | blast, blinder hit, ootb reveal, sa explode, stab, strobe burst … (8 in all) |
+
+Hit strength by energy: 0.2→0.25, 1→0.7.
+Include: wave. Exclude: chaos, strobe.
 
 ### Walk-in <a id="walk-in"></a>
 
@@ -750,18 +862,18 @@ Hit strength by energy: 0→0.
 
 | Action | Name | Energy | Weight | Tags (any of) | Else plays | Timing | About |
 |---|---|---|---|---|---|---|---|
-| hit | **Generic Hit** | 0–0.4 | light | soft-bump, glimmer, bump | soft bump, glimmer | decay 1 beats | A sharp bump on the beat that falls straight back to the look: a soft colour bump low, a wash bump in the middle, a full-rig flash at the top. Colour bumps take the look's preset, so it suits any look. |
-| | | 0.36–0.72 | medium | bump, colour-bump, back-stab | colour bump, bump | | |
-| | | 0.68–1 | heavy | flash, blast | flash, blast | | |
-| fill | **Generic Fill** | 0–0.45 | medium | comet, meteor, chase | meteor | 1 bars | A drum-fill roll across the groups for a bar: a comet along the bars low, a chase at eighths in the middle, a strobing chase at the top. Held as long as the button is. |
-| | | 0.4–0.75 | heavy | chase, eighths | chase eighths | | |
-| | | 0.7–1 | heavy | strobe, chase | strobe chase | | |
-| build | **Generic Build** | 0–0.45 | medium | riser, fill-up | build | 4 bars | A riser: the rig climbs from the look to full as the build's strength rises over its bars, a chase quickening and strobing at the top, then lets go into the next look. |
-| | | 0.4–0.75 | heavy | riser, fill-up | rig build | | |
+| hit | **Generic Hit** | 0–0.4 | light | soft-bump, colour-bump, glimmer | soft bump, colour bump | decay 0.5 beats | A sharp bump on the beat falling straight back to the look in half a beat (84% of the recital's hits): a soft or colour bump low, a back stab or mover pop in the middle, a flash or full-rig stab at the top. Colour bumps take the look's preset. |
+| | | 0.36–0.72 | medium | back-stab, mover-pop, colour-bump | back stab, mover pop, colour bump | | |
+| | | 0.68–1 | heavy | flash, stab, blast | flash, stab, blast | | |
+| fill | **Generic Fill** | 0–0.45 | medium | comet, meteor, converge | meteor | 1 bars | A drum-fill roll across the groups for a bar, held as long as the button: a comet low, a band falling every beat or a chase at eighths in the middle, a stutter or strobing chase at the top. |
+| | | 0.4–0.75 | heavy | fall, chase | beat fall, chase eighths | | |
+| | | 0.7–1 | heavy | stutter, strobe | stutter, strobe chase | | |
+| build | **Generic Build** | 0–0.45 | medium | riser, climb | beam rise, staircase | 2 bars | A riser over two bars (the recital's usual length): beams rising and a staircase climbing low, the rig filling up or surging in the middle, a strobing riser at the top; letting go into the next look. |
+| | | 0.4–0.75 | heavy | riser, fill-up | rig build, surge | | |
 | | | 0.7–1 | heavy | strobe, riser | strobe riser | | |
-| stop-groove | **Generic Stop Groove** | all | — | — | (freezes the look) | ring 2 beats | The band stops and the chord rings: what plays freezes where it is (effects paused) and rings down over the ring time; letting go resumes the look. No effect of its own: it holds the look's. |
-| stop | **Generic Stop** | 0–1 | heavy | hit-stop, cut | hit stop | settle 0.25 | A hit-stop on the cue: everything cut dead, each group's top row left glowing as the held accent, then the stage settles low until the band comes back. |
-| ending | **Generic Ending** | 0–0.55 | light | swell, bloom, fade | bloom, dissolve | ring 4 beats | The end of the song: held, the rig swells (a bloom low, a white-out at the top); let go, a big final crash, then the stage fades to its end state over the ring time. Crash: blast, white out. |
+| stop-groove | **Generic Stop Groove** | all | — | — | (freezes the look) | ring 2 beats, settle 0.25 | The band stops and the chord rings: what plays freezes where it is (effects paused) and rings down over the ring time; letting go resumes the look. No effect of its own: it holds the look's. |
+| stop | **Generic Stop** | 0–1 | heavy | hit-stop, cut | hit stop | settle 0.25 | A hit-stop on the cue: everything cut dead, each group's top row held as the accent, then the stage settles at a quarter until the band comes back (the recital's stops sat at about 30% of the song's level between full flashes on the stabs; most came back on a flash: press Hit). |
+| ending | **Generic Ending** | 0–0.55 | light | ring-out, fade | ring out, dissolve | ring 12 beats | The end of the song: held, the rig rings out or dissolves low, whites out at the top; let go, the final crash (a flash, then a blast) and the fade over twelve beats, as the recital's songs ended. Crash: flash, blast. |
 | | | 0.5–1 | heavy | final, blast | white out | | |
 
 ## Colour presets (data)
@@ -847,6 +959,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 |---|---|---|---|---|---|---|---|
 | blinder chase | heavy | blinder, audience, strobe, chase | intensity | recipe |  | yes | the blinders alternating odds and evens at eighths, white — drops, a few bars at most |
 | bs strobe | heavy | strobe, white | intensity | per frame | Better Strangers | yes | white strobe on the eighths locked to the beat, each flash longer on a drum hit — the one white moment of a blue song |
+| call response | light | call-response, sides, answer | intensity | per frame |  | yes | the two sides of each group answering each other every two bars, crossing over a beat — a call and response between instruments, a riff and its answer |
 | chase eighths | heavy | chase, eighths | intensity | recipe |  | yes | the chase at twice the pace, a point of light crossing every half bar — last choruses and drops |
 | dtla crazy chase | heavy | chaos, eighths, clap | colour | per frame | DTLA Cinematic Intro | yes | every eighth a scattered half of the lamps snaps on, the rest punched down, the claps whitening the top — a band coming in |
 | dtla strobe | heavy | strobe, white | intensity | per frame | DTLA Cinematic Intro | yes | a hard white strobe on the sixteenths, every fixture together — the band in for the first time |
@@ -924,6 +1037,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 |---|---|---|---|---|---|---|---|
 | audience sweep | medium | beams, audience, outro | movement | recipe |  | yes | the beams grazing slowly across the crowd and back over four bars — last choruses and outros |
 | ballyhoo | heavy | beams, chorus, chaos | movement | recipe |  | yes | beams roaming the room in a loop that never quite repeats — choruses and last choruses |
+| beam drift | light | beams, drift | movement | per frame |  | yes | each beam on a slow wide ellipse a quarter-cycle after the next, a few bars a cycle — the room gently in motion under a dark look |
 | ber searchlights | light | beams, searchlight, open | movement | per frame | Berenstein | yes | the beams searching the room in long slow arcs, outer pair against inner pair, hanging at each end — from Berenstein |
 | can can | heavy | beams, beat, chorus | movement | recipe |  | yes | beams kicking left and right on the beat while they rise and fall, odds against evens — last choruses |
 | circle | light | beams, circle, verse | movement | recipe |  | yes | every beam drawing a slow, wide circle round its focus over four bars — verses, motion that is not an effect |
@@ -976,6 +1090,8 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 | back breathe | light | breathe, back, verse, ambient | intensity | recipe |  | yes | the back wall swelling gently over four bars under everything else — verses, felt not seen |
 | bar sparkle | light | sparkle, bars, glimmer | strip | recipe |  | yes | single pixels lifting in a scattered order across the bars — pre-choruses and ballad choruses |
 | bar tick | light | pulse, bars, beat | strip | recipe |  | yes | the bars lifting a little on every beat under the wash — verses that want a pulse without motion |
+| bass swell | light | bass, breathe, swell-bass | intensity | per frame |  | yes | the groups breathing with the low end, lifted from a floor by the bass and kick (a swell on each downbeat until the show feeds it audio) — a heavy bass felt on the rig |
+| beat fall | heavy | fall, beat, riff | intensity | per frame |  | yes | a bright band falling from the top of each group to the bottom on every beat, dark around it — riffs and fills that hammer down |
 | beat pulse | medium | pulse, beat, chorus | intensity | recipe |  | yes | a short dip on every beat with the wash mostly up — choruses that want a click rather than a swell |
 | ber backbeat | medium | drums, snare, backbeat, back | intensity | per frame | Berenstein | yes | the snare throwing the odd towers up on 2 and the even towers on 4, falling away over the beat — from Berenstein |
 | bounce | light | wave, bridge | intensity | recipe |  | yes | a wave of light washing to the end of the rig and back every two bars — bridges, never jumps |
@@ -1014,6 +1130,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 | fy embers | light | ember, sparkle, glimmer | intensity | per frame | For You | yes | low warm towers with lamps twinkling up to gold-white one at a time in a scattered order, soft in and out — from For You |
 | fy snake | light | snake, towers, warm | intensity | per frame | For You | yes | a warm head of light gliding through the towers in a snake, up one and down the next, a long soft tail — floaty, never staccato |
 | fy sweep | medium | sweep, downbeat | intensity | per frame | For You | yes | on every two-bar downbeat a bright front sweeps across the stage, alternating direction, settling behind it — the chord changes |
+| glint | light | glint, sparkle, white | colour | per frame |  | yes | white glints popping out of the look lamp by lamp in a fixed scattered order, each lamp once a bar — a lift on a chorus without moving the look |
 | gobo shake | medium | beam, gobo, texture | beam | recipe |  | yes | the gobo wheel jittering at the edge of its slot so the pattern shivers — drops and breakdowns |
 | gobo step | light | beam, gobo, texture | beam | recipe |  | yes | odd and even beams trading between two gobos every two bars — bridges and intros that want texture |
 | heartbeat | medium | pulse, tension | intensity | recipe |  | yes | two quick lifts and a rest every two bars — intros, breakdowns and anything tense |
@@ -1077,6 +1194,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 | snare sparkle | light | sparkle, glimmer, snare | intensity | per frame |  | yes | sparkle: cells glinting on their own over a low glow, the snare whitening them — on bars and the floor under a quiet look |
 | sparkle | light | sparkle, glimmer | intensity | recipe |  | yes | single lights twinkling across the wash in a scattered order — pre-choruses, outros and ballad choruses |
 | split swap | medium | colour, split, sides | colour | recipe |  | yes | one half of the stage in each palette colour, the halves swapping every two bars — post-choruses and bridges |
+| staircase | medium | climb, staircase, riser | intensity | per frame |  | yes | a band climbing each column, each a step behind the one to its stage right, a staircase across the rig every two bars — tense verses and slow builds |
 | strip chase | medium | bars, chase | strip | recipe |  | yes | every fourth pixel lit and running along the bars once a bar — choruses, the pixel chase |
 | strip twinkle | light | bars, sparkle, glimmer | strip | recipe |  | yes | single pixels winking out of a lit strip in a scattered order like stars — intros and ballads |
 | strobe bed | medium | strobe, tension | beam | recipe |  | yes | a slow shutter strobe swelling in and fading out of the look every two bars — bridges that want tension without a flash |
@@ -1084,6 +1202,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 | tap pulse | medium | pulse, tap | intensity | recipe |  | yes | the pulse on tap tempo — busking a set with no track running |
 | tap two colour | medium | colour, tap | colour | recipe |  | yes | the two colour chase on tap tempo — busking a set with no track running |
 | three colour chase | medium | colour, chase | colour | recipe |  | yes | three palette colours laid along the wash and walking across it every two bars — choruses |
+| tide | light | wave, tide, kick, back | intensity | per frame |  | yes | a soft wave rolling across the groups by side and up them by height, one swell every few bars, the crest lifting on the kick — ballads and wide choruses |
 | tv flicker | light | flicker, key, radio | intensity | recipe |  | yes | the key light flickering unevenly like a television on a face, every fixture at its own rate — intros and spoken sections |
 | two colour chase | medium | colour, odd-even | colour | recipe |  | yes | the palette's two colours trading places on odds and evens once a bar — breakdowns and post-choruses |
 | two colour fade | light | colour, fade | colour | recipe |  | yes | the whole wash crossfading between the palette's two colours every two bars — verses and bridges |

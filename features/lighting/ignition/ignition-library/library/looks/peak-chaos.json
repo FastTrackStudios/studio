@@ -111,6 +111,17 @@
         "bars"
       ],
       "from": "Strobe"
+    },
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Crazy"
     }
   ],
   "palettes": {

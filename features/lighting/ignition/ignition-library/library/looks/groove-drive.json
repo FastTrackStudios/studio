@@ -112,6 +112,17 @@
         "beams"
       ],
       "from": "Push"
+    },
+    {
+      "tags": [
+        "pulse",
+        "bars",
+        "beat"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Push"
     }
   ],
   "palettes": {

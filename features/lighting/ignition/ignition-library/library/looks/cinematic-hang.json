@@ -99,6 +99,16 @@
         "towers"
       ],
       "from": "Glow"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Bright"
     }
   ],
   "palettes": {

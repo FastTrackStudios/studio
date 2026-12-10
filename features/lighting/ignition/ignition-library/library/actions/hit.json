@@ -1,16 +1,83 @@
 {
   "name": "Generic Hit",
   "action": "hit",
-  "about": "A sharp bump on the beat that falls straight back to the look: a soft colour bump low, a wash bump in the middle, a full-rig flash at the top. Colour bumps take the look's preset, so it suits any look.",
+  "about": "A sharp bump on the beat falling straight back to the look in half a beat (84% of the recital's hits): a soft or colour bump low, a back stab or mover pop in the middle, a flash or full-rig stab at the top. Colour bumps take the look's preset.",
   "palettes": [
-    { "energy": [0, 0.4], "weight": "light", "any": ["soft-bump", "glimmer", "bump"] },
-    { "energy": [0.36, 0.72], "weight": "medium", "any": ["bump", "colour-bump", "back-stab"] },
-    { "energy": [0.68, 1], "weight": "heavy", "any": ["flash", "blast"] }
+    {
+      "energy": [
+        0,
+        0.4
+      ],
+      "weight": "light",
+      "any": [
+        "soft-bump",
+        "colour-bump",
+        "glimmer"
+      ]
+    },
+    {
+      "energy": [
+        0.36,
+        0.72
+      ],
+      "weight": "medium",
+      "any": [
+        "back-stab",
+        "mover-pop",
+        "colour-bump"
+      ]
+    },
+    {
+      "energy": [
+        0.68,
+        1
+      ],
+      "weight": "heavy",
+      "any": [
+        "flash",
+        "stab",
+        "blast"
+      ]
+    }
   ],
   "effects": [
-    { "energy": [0, 0.4], "weight": "light", "names": ["soft bump", "glimmer"] },
-    { "energy": [0.36, 0.72], "weight": "medium", "names": ["colour bump", "bump"] },
-    { "energy": [0.68, 1], "weight": "heavy", "names": ["flash", "blast"] }
+    {
+      "energy": [
+        0,
+        0.4
+      ],
+      "weight": "light",
+      "names": [
+        "soft bump",
+        "colour bump"
+      ]
+    },
+    {
+      "energy": [
+        0.36,
+        0.72
+      ],
+      "weight": "medium",
+      "names": [
+        "back stab",
+        "mover pop",
+        "colour bump"
+      ]
+    },
+    {
+      "energy": [
+        0.68,
+        1
+      ],
+      "weight": "heavy",
+      "names": [
+        "flash",
+        "stab",
+        "blast"
+      ]
+    }
   ],
-  "timing": { "decay_beats": 1 }
+  "timing": {
+    "decay_beats": 0.5
+  }
 }

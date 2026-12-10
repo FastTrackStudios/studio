@@ -1,0 +1,295 @@
+{
+  "name": "Firelight",
+  "kind": "look",
+  "intent": "Something burning: flames licking up the back, sparks on the bars, the floor punching on the kick, warm all through; grows from embers to a blaze.",
+  "when": "Burning, warm rock sections (Fire), and any section whose song is about heat.",
+  "avoid": "Cool, calm or sad sections: it is never quiet.",
+  "roles": {
+    "key": "on (Front slot)",
+    "wash": "Back slot, warm",
+    "back": "flames licking up",
+    "towers": "as back: flames",
+    "bars": "Accent slot, sparks",
+    "floor": "kick punches",
+    "beams": "drifting, from Burn",
+    "movers": "drifting",
+    "audience": "off",
+    "blinders": "top step accents only",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Embers",
+      "at": 0.2,
+      "picture": "low flames on the back, sparks",
+      "levels": {
+        "back": 0.5,
+        "bars": 0.3,
+        "floor": 0.3,
+        "key": 0.5
+      }
+    },
+    {
+      "name": "Burn",
+      "at": 0.6,
+      "picture": "flames up the back, the floor punching",
+      "levels": {
+        "back": 0.85,
+        "bars": 0.6,
+        "floor": 0.7,
+        "wash": 0.5,
+        "key": 0.8,
+        "beams": 0.4
+      }
+    },
+    {
+      "name": "Blaze",
+      "at": 1,
+      "picture": "the whole rig burning",
+      "levels": {
+        "back": 1,
+        "bars": 0.9,
+        "floor": 0.9,
+        "wash": 0.8,
+        "key": 0.9,
+        "beams": 0.8
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "fire",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "fire",
+        "flicker",
+        "warm"
+      ],
+      "roles": [
+        "back",
+        "towers"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "sparkle",
+        "glimmer"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Burn"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.48
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.44,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.35
+    ],
+    [
+      1,
+      0.8
+    ]
+  ],
+  "include": [
+    "fire",
+    "drums"
+  ],
+  "exclude": [
+    "cool"
+  ],
+  "used_by": [
+    "Fire"
+  ]
+}

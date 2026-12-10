@@ -1,0 +1,872 @@
+{
+ "song": "7-nation-army",
+ "bpm": 120.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "7 Nation Army",
+   "bars": [
+    3,
+    11
+   ],
+   "start_sec": 4.0,
+   "end_sec": 20.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.45,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.22,
+     "movers": 0.7,
+     "towers": 0.75
+    },
+    "fx": {
+     "sna march": 0.5
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1",
+   "bars": [
+    11,
+    27
+   ],
+   "start_sec": 20.0,
+   "end_sec": 52.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.45,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F2 snare on the towers in the big looks",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.26,
+     "movers": 0.45,
+     "towers": 0.75,
+     "wash": 0.11
+    },
+    "fx": {
+     "sna march": 0.5,
+     "ootb bass swell": 0.5,
+     "sna snare crack": 0.5
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    27,
+    29
+   ],
+   "start_sec": 52.0,
+   "end_sec": 56.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 1.0,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "27.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "27.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "27.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb floor split"
+    },
+    {
+     "at": "27.2",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "27.3",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "27.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "28.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "28.1",
+     "action": "fill",
+     "length_beats": 4.0,
+     "fx": "ootb tower fall"
+    },
+    {
+     "at": "28.2",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "28.3",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.6
+    },
+    "fx": {
+     "ootb tower fall": 0.5,
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 4.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    29,
+    37
+   ],
+   "start_sec": 56.0,
+   "end_sec": 72.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "29.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "29.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.7
+    },
+    "fx": {
+     "sna stomp": 1.0,
+     "ootb fan": 0.25,
+     "sna kick floor": 1.0
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    37,
+    39
+   ],
+   "start_sec": 72.0,
+   "end_sec": 76.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 1.0,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "37.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "37.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb floor split"
+    },
+    {
+     "at": "37.2",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "37.3",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "37.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "38.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "38.2",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "38.3",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.6
+    },
+    "fx": {
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 3.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Intro",
+   "bars": [
+    39,
+    43
+   ],
+   "start_sec": 76.0,
+   "end_sec": 84.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.45,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "41.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "sna march"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "movers": 0.7,
+     "towers": 0.75
+    },
+    "fx": {
+     "sna march": 0.5
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    43,
+    59
+   ],
+   "start_sec": 84.0,
+   "end_sec": 116.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.45,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F2 snare on the towers in the big looks",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.26,
+     "movers": 0.45,
+     "towers": 0.75,
+     "wash": 0.11
+    },
+    "fx": {
+     "sna march": 0.5,
+     "ootb bass swell": 0.5,
+     "sna snare crack": 0.5
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    59,
+    61
+   ],
+   "start_sec": 116.0,
+   "end_sec": 120.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 1.0,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "59.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "59.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb floor split"
+    },
+    {
+     "at": "59.2.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "59.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "60.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "60.1",
+     "action": "fill",
+     "length_beats": 4.0,
+     "fx": "ootb tower fall"
+    },
+    {
+     "at": "60.2",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "60.3.75",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.6
+    },
+    "fx": {
+     "ootb tower fall": 0.5,
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 3.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    61,
+    70
+   ],
+   "start_sec": 120.0,
+   "end_sec": 138.0,
+   "look": "payoff-wash",
+   "look_today": "payoff-wash",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "61.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": []
+    },
+    {
+     "at": "61.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F5 pulse on the back in silhouette and payoff"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.7
+    },
+    "fx": {
+     "sna stomp": 0.89,
+     "ootb fan": 0.22,
+     "sna kick floor": 0.89
+    },
+    "hits_per_bar": 0.11,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bridge",
+   "bars": [
+    70,
+    94
+   ],
+   "start_sec": 138.0,
+   "end_sec": 186.0,
+   "look": "open-space",
+   "look_today": "open-space",
+   "energy": 0.55,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "88.3",
+     "action": "stop",
+     "length_beats": 2.5,
+     "settle": 0,
+     "release_hit": false
+    },
+    {
+     "at": "92.3",
+     "action": "stop",
+     "length_beats": 5.5,
+     "settle": 0,
+     "release_hit": false
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars",
+    "F4 glint/sparkle on the towers"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.3,
+     "movers": 0.9,
+     "towers": 0.6,
+     "wash": 0.35
+    },
+    "fx": {
+     "ootb sparkle": 0.83,
+     "sna crowd": 0.83,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.08
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    94,
+    98
+   ],
+   "start_sec": 186.0,
+   "end_sec": 194.0,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 1.0,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "94.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "94.2.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "94.4.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "95.1.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "95.2.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "95.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "96.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "96.2",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "96.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "97.1",
+     "action": "fill",
+     "length_beats": 4.0,
+     "fx": "ootb tower fall"
+    },
+    {
+     "at": "97.1.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "97.2.5",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "97.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.35,
+     "follows": [
+      "snare"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.6
+    },
+    "fx": {
+     "ootb tower fall": 0.25,
+     "ootb floor split": 1.0
+    },
+    "hits_per_bar": 3.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Epic Vocal Solo",
+   "bars": [
+    98,
+    113
+   ],
+   "start_sec": 194.0,
+   "end_sec": 224.0,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "98.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F4 glint/sparkle on the towers",
+    "F5 pulse on the back in silhouette and payoff",
+    "F6 beams drifting in silhouette, riff, hang, ember"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.7
+    },
+    "fx": {
+     "sna stomp": 1.0,
+     "ootb sparkle": 1.0,
+     "sna kick floor": 1.0,
+     "sna crowd": 1.0
+    },
+    "hits_per_bar": 0.07,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    113,
+    115
+   ],
+   "start_sec": 224.0,
+   "end_sec": 228.0,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.9,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "113.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "113.3",
+     "action": "ending",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ],
+     "crash": true,
+     "fx": "flash",
+     "ring_beats": 0
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.6
+    },
+    "fx": {},
+    "hits_per_bar": 1.0,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "covered": 0.214,
+  "gap-fix": 0.786,
+  "seconds": 224.0
+ }
+}

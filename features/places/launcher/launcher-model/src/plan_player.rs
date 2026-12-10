@@ -275,6 +275,13 @@ impl PlanPlayer {
             let long = f64::from(beats.unwrap_or(clock.beats_per_bar as f32));
             self.releases.push((clock.beat + long, PlanAct::Release { id: id.clone(), action: action.to_owned() }));
         }
+        // A hit is let go after its beats, else the generic Hit's decay (a
+        // hit pressed and let go at once never reaches the rig).
+        if action == "hit" {
+            let decay = Library::shared().actions.get("hit").and_then(|h| h.timing.decay_beats).unwrap_or(0.5);
+            let long = f64::from(beats.unwrap_or(decay).max(0.05));
+            self.releases.push((clock.beat + long, PlanAct::Release { id: id.clone(), action: action.to_owned() }));
+        }
         vec![PlanAct::Action { id, action: action.to_owned(), fx, beats, strength, target }]
     }
 }
@@ -414,7 +421,8 @@ pub fn as_presses(act: &PlanAct, busk: &crate::busk::Busk, palette: &[crate::liv
                 "stop" => vec![BuskPress::Stop { item: Some(item), at }],
                 "stop-groove" => vec![BuskPress::Groove { down: true, at }],
                 "ending" => vec![BuskPress::EndingDown { swell: None, final_hit: Some(item), at }],
-                _ => vec![BuskPress::Hit { item: Some(item), at }, BuskPress::Hit { item: None, at: at + 250.0 }],
+                // Let go by the player after its decay (`PlanAct::Release`).
+                _ => vec![BuskPress::Hit { item: Some(item), at }],
             }
         }
         PlanAct::Release { action, .. } => match action.as_str() {
@@ -422,6 +430,7 @@ pub fn as_presses(act: &PlanAct, busk: &crate::busk::Busk, palette: &[crate::liv
             "stop" => vec![BuskPress::Stop { item: None, at }],
             "stop-groove" => vec![BuskPress::Groove { down: false, at }],
             "ending" => vec![BuskPress::EndingUp { final_hit: None, at }],
+            "hit" => vec![BuskPress::Hit { item: None, at }],
             _ => Vec::new(),
         },
         PlanAct::Hold { hold, .. } => if busk.hold == Some(*hold) { Vec::new() } else { vec![BuskPress::Hold(*hold)] },

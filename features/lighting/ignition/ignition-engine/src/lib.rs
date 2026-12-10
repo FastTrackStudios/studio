@@ -12,10 +12,12 @@
 //! The busk's drives are done as apps/studio's `lights_busk::drive` does
 //! them, for what reaches the desk: holds, saved looks, release, hits,
 //! fills and builds (a library effect a column hasn't added to it),
+//! the factory library's looks, presets and plans (`library`),
 //! speed, the Macros page's presses, the masters. Not yet: colour presets
 //! (palette schemes), lead points, the talking light, freeze, song cues
 //! and the energy-relative shaping of Ignition's library looks.
 
+pub mod library;
 pub mod phone;
 pub mod venue;
 
@@ -59,6 +61,15 @@ pub struct Ignition {
     last: f64,
     /// Who presses: the person at this page.
     by: Owner,
+    /// The effect library's effects with their tags (kind, weight, tags):
+    /// what the busk's palettes and a library look's continuous layer pick
+    /// from (apps/studio's `list_effect_files` read).
+    effects: Vec<(String, Vec<String>)>,
+    /// Presses are being batched (a drive's many column presses): the
+    /// lights are built again once at the end, not after each.
+    batching: bool,
+    /// A press changed what's live while batching.
+    dirty: bool,
 }
 
 impl Ignition {
@@ -73,6 +84,7 @@ impl Ignition {
         let tempo = TempoMap::default();
         let live = Live::default();
         let lights = build(&stage, &desk, &live, &palettes, &tempo, rate);
+        let effects = library.effects().filter(|e| !e.preset && e.alias.is_none()).map(|e| (e.name.clone(), e.selectable_tags())).collect();
         let mut ignition = Ignition {
             stage,
             patch,
@@ -88,6 +100,9 @@ impl Ignition {
             started: None,
             last: 0.0,
             by: Owner::Hand { by: "this page".to_owned() },
+            effects,
+            batching: false,
+            dirty: false,
         };
         ignition.walk_in();
         ignition
@@ -126,7 +141,9 @@ impl Ignition {
     /// The desk as Ignition's pages read it.
     #[must_use]
     pub fn phone_desk(&self) -> launcher_model::desk::PhoneDesk {
-        phone::desk_of(&self.desk, &self.palettes, &self.live)
+        let mut desk = phone::desk_of(&self.desk, &self.palettes, &self.live);
+        desk.library.clone_from(&self.effects);
+        desk
     }
 
     /// The frame at `now` (milliseconds on the page's clock), after what
@@ -173,6 +190,15 @@ impl Ignition {
     /// The lights built again from what's pressed now, the fades running
     /// carried over.
     fn rebuild(&mut self) {
+        if self.batching {
+            self.dirty = true;
+            return;
+        }
+        self.build_now();
+    }
+
+    /// The lights built now, whatever is batching.
+    fn build_now(&mut self) {
         let mut next = build(&self.stage, &self.desk, &self.live, &self.palettes, &self.tempo, self.rate);
         next.carry_from(&mut self.lights);
         self.lights = next;
@@ -181,6 +207,23 @@ impl Ignition {
     /// What the busk asks, done (apps/studio `lights_busk::drive_with`,
     /// for what reaches the desk).
     fn drive(&mut self, drives: Vec<Drive>) {
+        self.batched(|ignition| ignition.drive_each(drives));
+    }
+
+    /// `work` with every rebuild it asks for done once, at its end.
+    fn batched(&mut self, work: impl FnOnce(&mut Ignition)) {
+        let outer = !self.batching;
+        self.batching = true;
+        work(self);
+        if outer {
+            self.batching = false;
+            if std::mem::take(&mut self.dirty) {
+                self.build_now();
+            }
+        }
+    }
+
+    fn drive_each(&mut self, drives: Vec<Drive>) {
         for one in drives {
             let desk = self.phone_desk();
             match one {

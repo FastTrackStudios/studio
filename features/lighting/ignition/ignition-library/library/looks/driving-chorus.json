@@ -107,13 +107,36 @@
     },
     {
       "tags": [
-        "floor",
-        "centre-out"
+        "drums",
+        "kick",
+        "floor"
       ],
       "roles": [
         "floor"
       ],
       "from": "Chorus"
+    },
+    {
+      "tags": [
+        "drums",
+        "snare",
+        "crack"
+      ],
+      "roles": [
+        "towers"
+      ],
+      "from": "Chorus"
+    },
+    {
+      "tags": [
+        "glint",
+        "sparkle",
+        "white"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Bigger"
     }
   ],
   "palettes": {

@@ -10527,6 +10527,7 @@ dependencies = [
  "desk-items",
  "effect-library-show",
  "fixture",
+ "ignition-library",
  "item",
  "launcher-model",
  "light-effect-library",

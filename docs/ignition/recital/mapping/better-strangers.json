@@ -1,0 +1,853 @@
+{
+ "song": "better-strangers",
+ "bpm": 140.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Intro",
+   "bars": [
+    3,
+    11
+   ],
+   "start_sec": 3.429,
+   "end_sec": 17.143,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.7,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 1.0,
+     "movers": 0.7,
+     "towers": 1.0
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "bs kick": 1.0,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1",
+   "bars": [
+    11,
+    19
+   ],
+   "start_sec": 17.143,
+   "end_sec": 30.857,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.75,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 1.0,
+     "movers": 0.7,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "bs kick": 1.0,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    18,
+    20
+   ],
+   "start_sec": 30.857,
+   "end_sec": 34.286,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.65,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "19.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb converge"
+    },
+    {
+     "at": "19.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "ootb tower climb"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F6 beams drifting in silhouette, riff, hang, ember"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.6,
+     "movers": 0.8,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "ootb tower climb": 1.0,
+     "ootb converge": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Instrumental",
+   "bars": [
+    20,
+    24
+   ],
+   "start_sec": 34.286,
+   "end_sec": 41.143,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.55
+    },
+    "fx": {
+     "bs any": 1.0,
+     "bs kick": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    25,
+    33
+   ],
+   "start_sec": 41.143,
+   "end_sec": 54.857,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.75,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 1.0,
+     "movers": 0.7,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "bs kick": 1.0,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    32,
+    34
+   ],
+   "start_sec": 54.857,
+   "end_sec": 58.286,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.65,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "33.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb converge"
+    },
+    {
+     "at": "33.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "ootb tower climb"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F6 beams drifting in silhouette, riff, hang, ember"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.6,
+     "movers": 0.8,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "ootb tower climb": 1.0,
+     "ootb converge": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    34,
+    48
+   ],
+   "start_sec": 58.286,
+   "end_sec": 82.286,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "35.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "35.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    },
+    {
+     "at": "48.1",
+     "action": "fill",
+     "length_beats": 4.0,
+     "fx": "ootb tower fall"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F2 snare on the towers in the big looks"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "ootb tower fall": 0.07,
+     "bs hits": 1.0,
+     "ootb fan": 0.14,
+     "ootb floor split": 1.0,
+     "bs any": 1.0
+    },
+    "hits_per_bar": 0.07,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Instrumental",
+   "bars": [
+    48,
+    52
+   ],
+   "start_sec": 82.286,
+   "end_sec": 89.143,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.75,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 1.0,
+     "movers": 0.7,
+     "towers": 1.0,
+     "wash": 0.4
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "bs kick": 1.0,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    53,
+    61
+   ],
+   "start_sec": 89.143,
+   "end_sec": 102.857,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.75,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 1.0,
+     "movers": 0.7,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "bs kick": 1.0,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    60,
+    62
+   ],
+   "start_sec": 102.857,
+   "end_sec": 106.286,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.65,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "61.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb converge"
+    },
+    {
+     "at": "61.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "ootb tower climb"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F6 beams drifting in silhouette, riff, hang, ember"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.6,
+     "movers": 0.8,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "ootb tower climb": 1.0,
+     "ootb converge": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    62,
+    76
+   ],
+   "start_sec": 106.286,
+   "end_sec": 130.286,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "63.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F2 snare on the towers in the big looks"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "ootb floor split": 1.0,
+     "bs any": 1.0
+    },
+    "hits_per_bar": 0.07,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Break",
+   "bars": [
+    76,
+    78
+   ],
+   "start_sec": 130.286,
+   "end_sec": 133.714,
+   "look": "still-picture",
+   "look_today": "still-picture",
+   "energy": 0.35,
+   "focus": "dark",
+   "triggers": [
+    {
+     "at": "77.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "77.1",
+     "action": "stop-groove",
+     "length_beats": 8.0,
+     "settle": 0.25
+    },
+    {
+     "at": "78.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "78.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "snare"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "wash": 0.25
+    },
+    "fx": {},
+    "hits_per_bar": 1.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "GTR Solo",
+   "bars": [
+    79,
+    91
+   ],
+   "start_sec": 133.714,
+   "end_sec": 154.286,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.85,
+   "focus": "all",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.7,
+     "movers": 1.0,
+     "towers": 1.0
+    },
+    "fx": {
+     "bs strobe": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Instrumental",
+   "bars": [
+    90,
+    94
+   ],
+   "start_sec": 154.286,
+   "end_sec": 161.143,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.75,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor",
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.35,
+     "floor": 1.0,
+     "movers": 0.7,
+     "towers": 1.0,
+     "wash": 0.4
+    },
+    "fx": {
+     "bs hits": 1.0,
+     "bs kick": 1.0,
+     "ootb bass swell": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bridge",
+   "bars": [
+    95,
+    103
+   ],
+   "start_sec": 161.143,
+   "end_sec": 174.857,
+   "look": "open-space",
+   "look_today": "open-space",
+   "energy": 0.65,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F10 Payoff Wash keeps the chorus's floor and tower pulses"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "movers": 0.8,
+     "towers": 0.7,
+     "wash": 0.45
+    },
+    "fx": {
+     "ootb converge": 1.0,
+     "bs hits": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tags",
+   "bars": [
+    102,
+    108
+   ],
+   "start_sec": 174.857,
+   "end_sec": 185.37,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.5,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "103.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "105.1",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "105.4",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "105.4.75",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": []
+    },
+    {
+     "at": "106.2.75",
+     "action": "hit",
+     "role": "bars+movers+towers",
+     "decay_beats": 0.4,
+     "follows": []
+    },
+    {
+     "at": "107.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "bs hits"
+    },
+    {
+     "at": "107.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "ootb tower climb"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "movers": 0.5,
+     "towers": 0.5,
+     "wash": 0.35
+    },
+    "fx": {
+     "ootb tower climb": 0.33,
+     "bs hits": 0.33,
+     "ootb converge": 0.33,
+     "bs any": 0.33
+    },
+    "hits_per_bar": 0.83,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    108,
+    124
+   ],
+   "start_sec": 185.37,
+   "end_sec": 212.798,
+   "look": "payoff-wash",
+   "look_today": "payoff-wash",
+   "energy": 0.95,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "109.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "109.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    },
+    {
+     "at": "123.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ootb tower fall"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F10 Payoff Wash keeps the chorus's floor and tower pulses",
+    "F2 snare on the towers in the big looks"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "ootb tower fall": 0.12,
+     "bs hits": 1.0,
+     "ootb fan": 0.12,
+     "ootb floor split": 1.0,
+     "bs any": 1.0
+    },
+    "hits_per_bar": 0.06,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Outro",
+   "bars": [
+    124,
+    138
+   ],
+   "start_sec": 212.798,
+   "end_sec": 236.798,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.85,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "125.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "132.3",
+     "action": "ending",
+     "length_beats": 6.0,
+     "fx": "blackout",
+     "crash": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.86,
+     "floor": 0.86,
+     "movers": 0.86,
+     "towers": 0.86,
+     "wash": 0.69
+    },
+    "fx": {
+     "bs any": 0.57,
+     "bs kick": 0.57
+    },
+    "hits_per_bar": 0.07,
+    "black": 0.11
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    138,
+    146
+   ],
+   "start_sec": 236.798,
+   "end_sec": 250.513,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {},
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "gap-fix": 0.805,
+  "covered": 0.195,
+  "seconds": 247.1
+ }
+}

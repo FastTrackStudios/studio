@@ -23,7 +23,18 @@ This page is three things at once:
 | [venues.md](venues.md) | Making a show portable: mapping a rig to roles, sides and order, fallbacks, the strobe ceiling, unmapped findings |
 | [workflow.md](workflow.md) | Step by step: programming a new show (for agents and people) |
 | [examples.md](examples.md) | Worked examples: DTLA's opening, a template rock song, Out Of The Black's hits, one show on two venues |
+| [recital-actions.md](recital-actions.md) | JT's Senior Recital read song by song: how it does hits, fills, builds, stops and endings, which patterns became the generic actions and library looks, the coverage of the show by the factory library (95.3%), the mapping method, and two songs rebuilt from the library and rendered beside the designer show |
 | [REFERENCE.md](REFERENCE.md) | The library, generated |
+
+## How much a show needs beyond the library
+
+The bar: about 95% of a show by time is the library's looks, the six
+actions, energy and focus; the rest are a song's signature moments, written
+as intent cues. JT's Senior Recital measures **95.3%** (68.8 minutes, 18
+songs; [recital-actions.md](recital-actions.md), "Coverage", with the list
+of what stays song-specific). When a new show falls short, the gap is a
+library change (a look, a continuous effect, a promoted effect, a generic
+action), made as that page shows.
 
 ## The rule: add to the library, not a one-off
 
@@ -51,6 +62,7 @@ or not. The factory library ships a **generic action** for each, in
 `features/lighting/ignition/ignition-library/library/actions/` (compiled into
 every build, desktop, iOS and web, like the looks; no bundle step copies
 them). The full table, generated, is [REFERENCE.md's "Generic actions"](REFERENCE.md#generic-actions-wired).
+They were derived from the recital show: [recital-actions.md](recital-actions.md).
 
 | Action | File | What it does | Parameters |
 |---|---|---|---|

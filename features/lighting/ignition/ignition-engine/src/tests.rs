@@ -71,7 +71,8 @@ fn every_generic_action_changes_what_the_rig_does() {
         let (mut plain, mut pressed) = (room(), room());
         start(&mut plain);
         start(&mut pressed);
-        let desk = pressed.phone_desk();
+        // The phone's case: a desk whose effect list wasn't read.
+        let desk = launcher_model::desk::PhoneDesk { library: Vec::new(), ..pressed.phone_desk() };
         let kind = action.kind().unwrap_or(FxKind::Hit);
         let resolved = desk.action_choices(kind, Some(look), 0.8);
         assert_eq!(resolved.source.map(|s| s.word()), Some("Generic"), "{action:?}: {resolved:?}");
@@ -91,4 +92,34 @@ fn every_generic_action_changes_what_the_rig_does() {
     let mut busk = groove.busk().clone();
     let drives: Vec<Drive> = presses.into_iter().flat_map(|p| busk.press(p)).collect();
     assert!(drives.contains(&Drive::Freeze(Some(1.0))), "Stop Groove freezes: {drives:?}");
+}
+
+/// The engine's phone desk offers the effect library (with its tags), so a
+/// library look's own palette picks: the look's own, not the generic.
+#[test]
+fn the_desk_offers_the_effect_library() {
+    let ignition = room();
+    let desk = ignition.phone_desk();
+    assert!(desk.library.iter().any(|(name, tags)| name == "flash" && tags.contains(&"hit".to_owned())));
+    let hit = desk.action_choices(launcher_model::live_fx::FxKind::Hit, Some("Groove Drive"), 0.8);
+    assert_eq!(hit.source.map(|s| s.word()), Some(""), "{hit:?}");
+}
+
+/// A library look seeded onto the desk plays, and a plan of library looks
+/// and generic actions lights the rig (the recital rebuilds' renderer).
+#[test]
+fn a_plan_of_library_looks_lights_the_rig() {
+    use launcher_model::plan_player::{Clock, PlanPlayer};
+    let mut ignition = room();
+    let plan = r#"{"song":"t","about":"t","preset":"warm","sections":[{"bars":[1,8],"look":"tide","energy":0.7,"focus":"all","timed":[{"at":"3.1","action":"hit"}]}]}"#;
+    let mut player = PlanPlayer::new(plan, "");
+    let mut lit_at = Vec::new();
+    for k in 0..320u32 {
+        let at = f64::from(k) * 25.0;
+        let beat = at / 500.0;
+        ignition.play_plan(&mut player, &Clock { beat, bar: beat / 4.0 + 1.0, beats_per_bar: 4.0, sections: Vec::new() }, at);
+        lit_at.push(lit(&mut ignition, at));
+    }
+    assert!(ignition.desk().looks.iter().any(|l| l.name == "Tide"), "seeded");
+    assert!(lit_at.iter().skip(40).any(|n| *n > 40), "Tide lights the rig: {:?}", &lit_at[..20]);
 }

@@ -78,6 +78,17 @@
   "continuous": [
     {
       "tags": [
+        "lightning",
+        "storm",
+        "back"
+      ],
+      "roles": [
+        "back"
+      ],
+      "from": "Slam"
+    },
+    {
+      "tags": [
         "drums",
         "snare"
       ],
@@ -86,6 +97,38 @@
         "towers"
       ],
       "from": "Drive"
+    },
+    {
+      "tags": [
+        "pulse",
+        "beat",
+        "chorus"
+      ],
+      "roles": [
+        "back"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "bass",
+        "breathe",
+        "swell-bass"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Embers"
     }
   ],
   "palettes": {
