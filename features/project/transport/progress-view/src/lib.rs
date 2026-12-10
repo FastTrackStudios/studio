@@ -381,7 +381,10 @@ fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip:
                     key: "bar-{index}",
                     style: "position: absolute; top: 0; height: 100%; z-index: 10; cursor: pointer; left: {percent(from)}%; width: {percent(width)}%;",
                     onclick: move |_| {
-                        if let Some(at) = section.peek().and_then(|section| seek_to_bar(&song.peek(), section, index)) {
+                        // The reads end before the seek: one held over a
+                        // write of the same signal panics (an abort on a phone).
+                        let at = section.peek().and_then(|section| seek_to_bar(&song.peek(), section, index));
+                        if let Some(at) = at {
                             on_seek.call(at);
                         }
                     },
