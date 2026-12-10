@@ -293,11 +293,12 @@ Sizes (2026-12-09, `just bundle-web`; brotli is the `.br` dx writes):
 | File | Raw | Brotli | Gzip -9 |
 |---|---|---|---|
 | **first download** before: the page's wasm, everything | 33.5 MB | 10.2 MB | 14.0 MB |
-| **first download** now: the page's wasm | 21.2 MB | 6.03 MB | 8.42 MB |
+| **first download** now: the page's wasm | 21.2 MB | 6.04 MB | 8.42 MB |
 | its JS glue (both) | 70 KB | 14 KB | 16 KB |
 | `session` chunk | 9.23 MB | 2.50 MB | 3.50 MB |
-| `ignition` chunk | 1.58 MB | 326 KB | 439 KB |
-| `signal` chunk | 597 KB | 156 KB | 192 KB |
+| `ignition` chunk | 1.58 MB | 328 KB | 440 KB |
+| `LazyIgnitionStage` (the stage's frame: `#[component(lazy)] IgnitionStage` in `lights.rs`) | 7 KB | 4 KB | 4 KB |
+| `signal` chunk | 588 KB | 152 KB | 188 KB |
 | the loader's shared chunk (`chunk_0_split`) and each chunk's stub | < 1 KB | | |
 
 The first download is 41% smaller (brotli). What it still carries is
