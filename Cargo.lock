@@ -20282,6 +20282,7 @@ dependencies = [
  "audio-item-player",
  "automation",
  "curve",
+ "device-input",
  "graph",
  "graph-engine",
  "hound",
