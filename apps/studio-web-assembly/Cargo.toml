@@ -1,0 +1,21 @@
+[package]
+name = "studio-web-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio on the web, wired: Drive over HTTP from the page or in memory (the made-up library), and the setlist store over files in memory"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+drive-access.workspace = true
+web-drive-access.workspace = true
+drive-access-fake.workspace = true
+# The setlist store, over the org's folders held in memory.
+setlist-files.workspace = true
+
+[dev-dependencies]
+setlist.workspace = true
+pollster.workspace = true

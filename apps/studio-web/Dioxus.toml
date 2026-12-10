@@ -1,0 +1,23 @@
+# Studio on the web: `dx bundle --platform web -p studio-web --release`
+# (`just web`), served as it is from target/dx/studio-web/release/web/public
+# with a config.json beside index.html (docs/web.md).
+[application]
+name = "studio-web"
+# config.json for `dx serve` and the bundle: none here, so both show the
+# made-up library unless the deploy puts one beside the page.
+asset_dir = "public"
+
+[web.app]
+title = "Studio"
+
+[web.watcher]
+watch_path = ["src", "public"]
+
+# Each file also written brotli- and gzip-compressed beside itself, for the
+# server to send as they are.
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+# Smallest for its speed: the pages' code is far from the hot path.
+level = "z"

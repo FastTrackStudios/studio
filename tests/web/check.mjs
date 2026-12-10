@@ -1,0 +1,233 @@
+// The web app's browser check: serves a `dx build`/`dx bundle` output,
+// opens it in headless Chrome over the DevTools protocol, and walks Home,
+// a setlist's Overview and Teams, Chart and Lyrics (following the song's
+// position as it plays) and the Lights tab, at a phone's and a desktop's
+// width. No npm: Node's own http server and WebSocket.
+//
+//   node tests/web/check.mjs <public dir> [screenshots dir]
+//
+// Chrome: $CHROME, else Playwright's headless shell in ~/.cache.
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { readFile, mkdir, writeFile, readdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join, extname, normalize } from "node:path";
+import { homedir, tmpdir } from "node:os";
+
+const root = process.argv[2];
+const shots = process.argv[3] ?? join(tmpdir(), "studio-web-shots");
+if (!root || !existsSync(join(root, "index.html"))) {
+  console.error("usage: node tests/web/check.mjs <public dir with index.html> [shots dir]");
+  process.exit(2);
+}
+
+async function chromePath() {
+  if (process.env.CHROME) return process.env.CHROME;
+  const cache = join(homedir(), ".cache/ms-playwright");
+  for (const dir of (await readdir(cache)).sort().reverse()) {
+    const path = join(cache, dir, "chrome-headless-shell-linux64/chrome-headless-shell");
+    if (existsSync(path)) return path;
+  }
+  throw new Error("no headless Chrome: set CHROME");
+}
+
+const types = {
+  ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
+  ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf",
+};
+
+// The bundle as a static site; any path that isn't a file is the app (a
+// share link's /s/<token>).
+function serve() {
+  const server = createServer(async (req, res) => {
+    const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^(\.\.[/\\])+/, "");
+    let file = join(root, path);
+    if (!existsSync(file) || path.endsWith("/")) file = join(root, "index.html");
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, {
+        "content-type": types[extname(file)] ?? "application/octet-stream",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-embedder-policy": "require-corp",
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+
+// One DevTools connection, one page, its session.
+async function browser() {
+  const profile = await mkdtemp(join(tmpdir(), "studio-web-chrome-"));
+  const chrome = spawn(await chromePath(), [
+    "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader", "--hide-scrollbars",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  const url = await new Promise((ok, fail) => {
+    let text = "";
+    const timer = setTimeout(() => fail(new Error("Chrome didn't start")), 20000);
+    chrome.stderr.on("data", (chunk) => {
+      text += chunk;
+      const found = text.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (found) { clearTimeout(timer); ok(found[1]); }
+    });
+  });
+  const socket = new WebSocket(url);
+  await new Promise((ok) => socket.addEventListener("open", ok, { once: true }));
+  let next = 1;
+  const waiting = new Map();
+  const logs = [];
+  socket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id && waiting.has(message.id)) {
+      const { ok, fail } = waiting.get(message.id);
+      waiting.delete(message.id);
+      message.error ? fail(new Error(message.error.message)) : ok(message.result);
+    } else if (message.method === "Runtime.exceptionThrown") {
+      logs.push("exception: " + (message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text));
+    } else if (message.method === "Runtime.consoleAPICalled" && (message.params.type === "error" || /panick/.test(JSON.stringify(message.params.args)))) {
+      logs.push("console.error: " + message.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 600));
+    }
+  });
+  const send = (method, params = {}, sessionId) => new Promise((ok, fail) => {
+    const id = next++;
+    waiting.set(id, { ok, fail });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const page = (method, params) => send(method, params, sessionId);
+  await page("Page.enable");
+  await page("Runtime.enable");
+  const close = async () => {
+    try { await send("Browser.close"); } catch {}
+    socket.close();
+    await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
+    if (chrome.exitCode === null) chrome.kill("SIGKILL");
+    await rm(profile, { recursive: true, force: true });
+  };
+  return { page, logs, close };
+}
+
+const results = [];
+function check(name, passed, detail = "") {
+  results.push({ name, passed, detail });
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
+}
+
+async function run() {
+  await mkdir(shots, { recursive: true });
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const { page, logs, close } = await browser();
+  const js = async (expression) => {
+    const { result, exceptionDetails } = await page("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const until = async (expression, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      try { const value = await js(expression); if (value) return value; } catch {}
+      await new Promise((ok) => setTimeout(ok, 150));
+    }
+    return null;
+  };
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const shot = async (name) => {
+    const { data } = await page("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(shots, name + ".png"), Buffer.from(data, "base64"));
+  };
+  const open = async (query, width, height) => {
+    await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await page("Page.navigate", { url: `${base}/${query}` });
+    return until(`document.querySelector("[data-studio-web]") || document.querySelector("[data-opening-failed]")`, 60000)
+      .then(() => until(`!document.querySelector("[data-opening]")`, 60000));
+  };
+  const text = () => js(`document.body.innerText`);
+  const press = (selector) => js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+  const at = () => js(`parseFloat(document.querySelector("[data-home-lyrics]")?.dataset.at ?? "NaN")`);
+
+  try {
+    for (const [label, width, height] of [["phone", 390, 844], ["desktop", 1440, 900]]) {
+      const t0 = Date.now();
+      await open("?fixture", width, height);
+      const failed = await js(`document.querySelector("[data-opening-failed]")?.innerText ?? ""`);
+      check(`${label}: opens`, !failed, failed || `${Date.now() - t0} ms`);
+      check(`${label}: Home lists the set`, (await until(`document.body.innerText.includes("Sunday Morning")`)) === true);
+      await shot(`${label}-home`);
+
+      await open("?fixture&setlist=Sunday%20Morning", width, height);
+      const overview = await until(`document.body.innerText.includes("Sunday Morning") && document.body.innerText`);
+      check(`${label}: Overview shows the songs`, !!overview && /Amazing|Grace|Holy|Morning/i.test(overview), overview ? overview.slice(0, 120).replace(/\s+/g, " ") : "nothing");
+      await shot(`${label}-overview`);
+
+      await open("?fixture&setlist=Sunday%20Morning&tab=teams", width, height);
+      check(`${label}: Teams shows the people`, (await until(`document.body.innerText.includes("Ava Reed")`)) === true);
+      await shot(`${label}-teams`);
+
+      await open("?fixture&setlist=Sunday%20Morning&tab=chart&song=2", width, height);
+      const pages = await until(`document.querySelectorAll("[data-page] svg").length`, 30000);
+      check(`${label}: Chart engraves its pages`, pages > 0, `${pages ?? 0} page(s)`);
+      const seen = await js(`(() => {
+        const page = document.querySelector("[data-page]");
+        const chain = [];
+        for (let el = page; el && chain.length < 8; el = el.parentElement) {
+          const r = el.getBoundingClientRect();
+          chain.push(el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ")[0] : "") + " " + Math.round(r.x) + "," + Math.round(r.y) + " " + Math.round(r.width) + "x" + Math.round(r.height));
+        }
+        const svg = page?.querySelector("svg")?.getBoundingClientRect();
+        return { visible: !!svg && svg.width > 100 && svg.height > 100 && svg.top < innerHeight && svg.bottom > 0, chain: chain.join(" < ") };
+      })()`);
+      check(`${label}: Chart's page is on screen`, seen.visible, seen.chain);
+      check(`${label}: Chart has its transport`, (await js(`!!document.querySelector("[data-home-press=play-song]")`)) === true);
+      await shot(`${label}-chart`);
+      await press("[data-home-press=play-song]");
+      const lit = await until(`!!document.querySelector("[data-overlay=notation-playing]")`, 8000);
+      check(`${label}: playing lights the bar`, lit === true);
+      await wait(1500);
+      await shot(`${label}-chart-playing`);
+      await press("[data-home-press=play-song]");
+
+      await open("?fixture&setlist=Sunday%20Morning&tab=lyrics&song=2", width, height);
+      const lyrics = await until(`!!document.querySelector("[data-home-lyrics]")`, 15000);
+      check(`${label}: Lyrics shows`, lyrics === true);
+      const before = await at();
+      await press("[data-home-press=play-song]");
+      await wait(2500);
+      const after = await at();
+      check(`${label}: Lyrics follows the song as it plays`, after > before + 1.5, `at ${before} → ${after}`);
+      const guided = await js(`(() => { const el = document.querySelector("[data-home-press=guide]") ?? [...document.querySelectorAll("button")].find(b => /guide/i.test(b.getAttribute("aria-label") ?? b.title ?? "")); if (!el) return "none"; const was = el.getAttribute("aria-pressed"); el.click(); return was; })()`);
+      const nowGuide = await until(`document.querySelector("[aria-pressed=true]") && "on"`, 3000);
+      check(`${label}: the Guide round button toggles`, guided !== "none" && nowGuide === "on", `was ${guided}`);
+      const pre = await at();
+      await press("[data-home-press=section-forward]");
+      await wait(400);
+      const post = await at();
+      check(`${label}: section-forward seeks`, post > pre + 0.5, `at ${pre} → ${post}`);
+      await press("[data-home-press=play-song]");
+      await wait(300);
+      const paused = await at();
+      await wait(1200);
+      check(`${label}: pausing holds the place`, Math.abs((await at()) - paused) < 0.25, `at ${paused}`);
+      await shot(`${label}-lyrics`);
+
+      await open("?fixture&setlist=Sunday%20Morning&tab=ignition&song=2", width, height);
+      const lights = await until(`!!document.querySelector("iframe, canvas, [data-home-lights], [data-lights]")`, 15000);
+      check(`${label}: Lights tab renders`, lights === true);
+      await shot(`${label}-lights`);
+    }
+  } finally {
+    for (const line of logs.filter((l) => !l.startsWith("exception: RuntimeError: unreachable")).slice(0, 12)) console.log("  page " + line);
+    await close();
+    server.close();
+  }
+  const failed = results.filter((r) => !r.passed).length;
+  console.log(`\n${results.length - failed}/${results.length} passed; screenshots in ${shots}`);
+  process.exit(failed ? 1 : 0);
+}
+
+run().catch((error) => { console.error(error); process.exit(1); });
