@@ -264,7 +264,7 @@ the round trip and the clock offset.
   (amber when late, red when lost or the pass is wrong); tapping it opens the
   connect sheet: the machine's name and the pass, remembered in
   `<Documents>/.lights-link`.
-- **The show on the phone.** `apps/studio-ios/ios/build.sh` takes
+- **The show on the phone.** `just bundle-ios device` (scripts/bundle/ios.sh) takes
   `LIBRARY=<folder>` (a copy of a Studio data folder's `Songs/` and
   `Setlists/`, e.g. `rsync -a voyager:/Volumes/dev-drive/studio-data/recital/
   /tmp/recital/`, read only) and bundles each song's `.song`, `.session` and

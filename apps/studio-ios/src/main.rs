@@ -4,7 +4,7 @@
 //! the app's own folder (`library`), with the 3D stage drawn in this
 //! process on the Lights tab (`lights`).
 //!
-//! `ios/build.sh sim|device` builds it for the simulator or a phone; on a
+//! `just bundle-ios sim|device` (scripts/bundle/ios.sh) builds it for the simulator or a phone; on a
 //! desktop it runs in a window too (`cargo run -p studio-ios`), which is
 //! how it's developed.
 
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     };
     let folders = library::Folders::in_root(&library_root());
     let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
-    // The show the app was built with (`ios/build.sh`'s LIBRARY), first.
+    // The show the app was built with (`just bundle-ios`'s LIBRARY), first.
     if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
         match library::give_bundled(&folders, &bundled) {
             Ok(true) => tracing::info!(folder = %folders.setlists.display(), "studio-ios: an empty folder given the show the app was built with"),

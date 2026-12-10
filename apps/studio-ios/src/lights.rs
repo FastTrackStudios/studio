@@ -12,7 +12,7 @@
 //! machine yet; sACN is what the engine already puts on the network.
 //!
 //! The venue, the fixture profiles, the stage's meshes and the recording
-//! are the app's resources (`ios/build.sh` copies them in), found beside
+//! are the app's resources (`scripts/bundle/ios.sh` copies them in), found beside
 //! the program; on a desktop run, in the checkout.
 
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ pub const VENUE: &str = "room138-cbu";
 pub const RECORDING: (&str, u32, &[u16]) = ("lights.frames.zz", 40, &[1]);
 
 /// Where the stage's files are: the app's resources, beside the program
-/// (`ios/build.sh` puts them there), else the checkout's.
+/// (`scripts/bundle/ios.sh` puts them there), else the checkout's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StageFiles {
     /// The venue's name, as the tab says it.
@@ -44,7 +44,7 @@ pub struct StageFiles {
 }
 
 impl StageFiles {
-    /// In `resources` (the .app's folder), as `ios/build.sh` lays them out.
+    /// In `resources` (the .app's folder), as `scripts/bundle/ios.sh` lays them out.
     pub fn bundled(resources: &Path) -> StageFiles {
         let stage = resources.join("stage");
         StageFiles { name: VENUE.to_owned(), venue: stage.join("venue"), gdtf: stage.join("gdtf"), assets: stage.join("assets"), recording: stage.join(RECORDING.0) }

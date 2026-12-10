@@ -22,7 +22,7 @@
 # targets older SDKs list. Only libz is in that folder: nothing else the
 # link searches for is found there.
 #
-# `guard` is the .dmg's check (scripts/desktop/macos.sh), also run by CI's
+# `guard` is a copy's check (just studio-connect-ableton-mac), also run by CI's
 # Apple builds on the binary it links: libiconv (the dev shell links its own)
 # and libz are part of macOS, so a store copy of either is repointed at
 # /usr/lib; anything else from /nix/store fails here, not at launch on

@@ -46,7 +46,7 @@ pub fn session_file(folder: &Path) -> Option<PathBuf> {
     Some(folder.join(format!("{name}.session")))
 }
 
-/// The library the app was built with (`ios/build.sh`'s `LIBRARY`: a
+/// The library the app was built with (`just bundle-ios`'s `LIBRARY`: a
 /// show's `Songs` and `Setlists`, copied into the .app's `library`),
 /// copied into `folders` when there are no setlists there yet: the phone
 /// opens on the show's set, its charts and lyrics. Whether it copied it.

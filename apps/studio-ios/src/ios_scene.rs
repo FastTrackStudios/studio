@@ -9,7 +9,7 @@
 //! and a window with no scene is never shown.
 //!
 //! So the app adopts them itself: `Info.plist` names this delegate,
-//! `StudioSceneDelegate`, for the application role (`ios/build.sh` writes
+//! `StudioSceneDelegate`, for the application role (Dioxus.toml's `[ios.plist]` writes
 //! it), and winit's window is given the app's scene, sized to it and made
 //! key, as soon as both exist, whichever comes second: the scene
 //! connecting (the delegate) or the window being made ([`window_created`],
