@@ -34,7 +34,8 @@ Signal on the web is two things, loaded only when Signal's tab is opened
   Plain exports, **no wasm-bindgen glue**: the worklet scope has no `fetch`,
   `TextDecoder` (Safari) or dynamic `import()`. `js/signal_module.js` wraps
   it (UTF-8 by hand, its few wasm-bindgen placeholder imports stubbed).
-  ~7 MB unoptimized release; no `wasm-opt` yet.
+  About 7 MB (release, no `wasm-opt` yet). wasm32 builds with `+simd128`
+  (`.cargo/config.toml`): every browser since 2023 (Safari 16.4).
 - **Processor name**: `'signal-rig'`, registered by `js/signal_processor.js`
   (which imports `./signal_module.js` statically: serve both side by side).
 - **Node options**:
@@ -63,12 +64,77 @@ Signal on the web is two things, loaded only when Signal's tab is opened
   instance in the worklet's thread. Cross-origin isolation is not required
   for Signal (it is for the engine's streaming).
 
+### Mounting Signal's pages (for `apps/studio-web`)
+
+On the page (Dioxus on the main thread), when Signal's tab is opened:
+
+1. `SignalRig.create({ base, context })` (`js/signal_rig.js`): compiles the
+   module, adds the worklet, makes the node. Nothing heavier loads until
+   Load.
+2. On Load: `rig.useInput('mic')`, then `rig.load(profile, fetchBytes)`,
+   where `fetchBytes(path)` fetches each capture or IR the profile names
+   from Drive (paths as the profile has them).
+3. Rust side: `signal_rig_link::LinkedRig::new(&profile.rig_patches(), rate,
+   Arc::new(signal_rig_link::builtin_parameters))` is the `LiveRig` handed
+   to `signal_live_view::Live::new`; a ~30 Hz task posts
+   `linked.take_outgoing()` to the node (`{ command }` each) and feeds the
+   replies back (`heard_state` for `"state"`, `heard_frames` for
+   `"heard"`). The main thread never links the DSP: only
+   `signal-rig-link` and the effect contracts.
+4. As a controller of another machine's rig, the same `LinkedRig`, its
+   commands carried to the Signal holder instead (a carrier to that
+   machine: not built yet, `docs/devices-and-modes.md` §6).
+
+`Live::new` also needs a `ProfileDocument` (the session's) and `RigFiles`
+(presets and captures: Drive's, to write for the web).
+
+### Numbers (2026-12-09, Ryzen 9 9950X3D, Chrome 153 headless, node 24)
+
+Per 128-frame quantum at 48 kHz (2667 µs): `node js/test/bench.mjs`,
+a standard WaveNet capture (NAM A1, 16 channels):
+
+| Rig | mean | p99 |
+|---|---|---|
+| the capture alone | 127–142 µs (4.8–5.3%) | 190–272 µs |
+| the starter's scene (gate, comp, capture, EQ, limiter) | 243 µs (9.1%) | 466 µs |
+| the scene with delay and reverb | 442 µs (16.6%) | 615 µs |
+
+Before the fixes the capture alone was 3765 µs (141%: it could not play).
+`valverig-nam` fused with a software `fmaf` on wasm (22× of it), and
+`+simd128` gave another 5×. In the browser's worklet
+(`js/test/browser.html`, offline), the worklet's own load meter read 6.7%
+for the capture and 9.4% for the profile, with no glitches.
+
+**Latency**: the rig adds none of its own (it runs inside the 128-frame
+quantum, 2.7 ms at 48 kHz). What the player hears late by is the browser's:
+`ctx.baseLatency + ctx.outputLatency` plus the input's, which no browser
+reports. **Not measured on hardware yet**: headless Chromium here has only
+a fake audio sink (it reports base 42.7 ms / output 128 ms for
+`interactive`, 10 / 40 ms for `balanced`: the sink's numbers, not a
+device's). `js/demo.html` shows `rig.latency()` live; measure with a
+loopback cable on the owner's interface. Expect tens of ms (**guess**):
+enough for practice, likely too much for monitoring on stage, where a
+native Signal machine with the browser as controller is the setup.
+
+### Open: layout rule 8
+
+`apps/signal-web` is a second assembly over the effect engines
+(`reverb-engine`, `nam-engine`, …): editing one of them now recompiles four
+crates (engine, studio, studio-engine, signal-web), one over
+`impl-recompile-limit` (3). Any browser build of the engines will do this.
+The owner decides: raise the limit, count wasm-only assemblies apart, or
+move the registry into a shared crate both assemblies use.
+
 ### Blocks that run in the browser
 
 Every built-in a rig's blocks use, made as `studio-engine`'s registry makes
-them (`apps/signal-web/src/effects.rs` ports it; `tests/null.rs` holds each
-to the native engine's output, bit for bit natively, and `js/test/null.mjs`
-holds the wasm build to it):
+them (`apps/signal-web/src/effects.rs` ports it).
+`apps/studio-engine/tests/web_fixtures.rs` renders each through the
+desktop engine's own rig, and `apps/signal-web/scripts/test.sh` holds the
+wasm build to those renders, in node and in headless Chromium's worklet:
+17 of 20 cases bit for bit; the three with NAM within -115 dBFS (fused
+on x86 against unfused in wasm). The ported registry itself was bit for
+bit natively with studio-engine's when it was written.
 
 reverb · delay · eq · comp · gate · limiter · saturation · modulation ·
 pitch · unison · transient · drum-trigger · nam (captures from bytes) ·
@@ -94,6 +160,9 @@ A capture the page didn't fetch passes its sound through, as natively.
 - **Worklet scope**: Safari and Firefox have no `performance` there (the
   load meter falls back to `Date.now`, 1 ms steps); Safari has no
   `TextEncoder`/`TextDecoder` there (the wrapper needs neither).
-- **One thread**: a heavy capture runs on the audio thread alone. Old
-  Studio moved NAM models to Web Workers over SharedArrayBuffer when they
-  didn't fit; not ported yet.
+- **One thread**: the whole rig runs on the audio thread. A standard
+  capture fits (5%); a rig of two amps in parallel or a slow phone may not.
+  Old Studio moved NAM models to Web Workers over SharedArrayBuffer when
+  they didn't fit (that needs cross-origin isolation); not ported yet.
+- **Tested in Chromium only.** Firefox and Safari: by reading their worklet
+  scopes; not run.
