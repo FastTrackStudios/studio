@@ -201,6 +201,12 @@ pub struct Config {
     /// (play's fade-in, [`transport::DECLICK_FRAMES`], is for what's heard
     /// live): a render is the song's samples from its first frame.
     pub transport: Option<TransportState>,
+    /// Whether a setlist opened has every song made ready ahead (its
+    /// session, lights, players and media whole in memory: going to a song
+    /// waits on as little as it can), a desktop's way. `false` holds only
+    /// the song it plays, each loaded when it's gone to: a phone's, which
+    /// iOS stops for its memory long before a set's worth of songs is in it.
+    pub prepare_set: bool,
 }
 
 impl Default for Config {
@@ -221,6 +227,7 @@ impl Default for Config {
             buffer_guard: None,
             sound_card: None,
             transport: None,
+            prepare_set: true,
         }
     }
 }

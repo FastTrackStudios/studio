@@ -468,6 +468,10 @@ fn start(folders: &Folders, opened: Opened) -> Result<Engine, String> {
         inputs: opened.inputs,
         // A phone's buffer: what iOS gives a playback session by default.
         block_frames: 512,
+        // Only the song playing in memory: a set's songs made ready ahead
+        // (their references decoded whole, their lights built) grew the
+        // phone by gigabytes and iOS stopped it (TestFlight 1796931749).
+        prepare_set: false,
         ..Config::default()
     };
     let engine = studio_engine::start(config).map_err(|why| format!("the sound didn't start: {why}"))?;
@@ -549,6 +553,66 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(10), "{what}: {now:?}");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// This process's resident memory, MB (Linux; 0 elsewhere).
+    fn resident_mb() -> f64 {
+        let pages = std::fs::read_to_string("/proc/self/statm").ok().and_then(|text| text.split_whitespace().nth(1)?.parse::<f64>().ok());
+        pages.map_or(0.0, |pages| pages * 4096.0 / 1_048_576.0)
+    }
+
+    /// Memory while `phone` plays `setlist` for `seconds`: (at the start,
+    /// the most after), MB. Said each second.
+    fn memory_playing(phone: &PhoneEngine, setlist: &SetlistId, seconds: u64) -> (f64, f64) {
+        phone.listen(setlist, None).unwrap();
+        wait(phone, "playing", |now| now.playing);
+        std::thread::sleep(Duration::from_secs(2));
+        let start = resident_mb();
+        let mut most = start;
+        for n in 0..seconds {
+            std::thread::sleep(Duration::from_secs(1));
+            most = most.max(resident_mb());
+            eprintln!("playing {n}s: {:.0} MB ({:+.0})", resident_mb(), resident_mb() - start);
+        }
+        (start, most)
+    }
+
+    /// A phone is stopped for its memory (iOS's jetsam: no crash report, no
+    /// crash file) long before a song ends if playing grows it: the
+    /// TestFlight build 1796931749 grew ~60 MB a second playing the recital
+    /// and was killed. Playing holds its memory.
+    #[test]
+    fn playing_holds_its_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, id, _) = library_with_a_reference(root.path());
+        let phone = PhoneEngine::new(folders, Output::Null);
+        let (start, most) = memory_playing(&phone, &id, 10);
+        assert!(most - start < 100.0, "playing grew {:.0} MB in 10 s", most - start);
+    }
+
+    /// The same on the recital (`STUDIO_IOS_RECITAL`).
+    #[test]
+    fn playing_the_recital_holds_its_memory() {
+        let Some((_root, folders)) = recital_copy() else { return };
+        let id = library::setlist_named(&folders, "JT's Senior Recital").expect("the recital's setlist");
+        let phone = PhoneEngine::new(folders, Output::Null);
+        let (start, most) = memory_playing(&phone, &id, 15);
+        assert!(most - start < 150.0, "playing the recital grew {:.0} MB in 15 s", most - start);
+        // Song after song: each one's memory let go for the next's, so the
+        // second four songs add nothing to what the first four took.
+        let mut after = Vec::new();
+        for _ in 0..8 {
+            phone.step_song(1).unwrap();
+            let mut most = 0.0_f64;
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_secs(1));
+                most = most.max(resident_mb());
+            }
+            eprintln!("a song on: {most:.0} MB ({:+.0})", most - start);
+            after.push(most);
+        }
+        let (four, eight) = (after[3], after[7]);
+        assert!(eight - four < 100.0, "songs 5 to 8 grew the recital {:.0} MB more than songs 1 to 4 had ({:.0} MB)", eight - four, four - start);
     }
 
     /// The phone's engine serves the shipped effect library, as desktop
