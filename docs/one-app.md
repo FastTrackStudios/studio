@@ -1,100 +1,129 @@
-# One app: desktop Studio and the iPhone app as one crate
+# One app on every platform: desktop, iPhone and web, wired the same way
 
 Owner, 2026-12-10: "instead of fighting this we should just make this a
 single crate that uses platform features so that we know they are all fully
-wired up to each other."
+wired up to each other." Then, the same day: not one big crate. Every
+platform is wired the same way **with small crates**, following the crate
+layout (`rust-best-practices/docs/content/getting-started/crate-layout.md`):
+contracts, implementations, fakes, one assembly per app, thin binaries.
 
-Until now the iPhone app (`apps/studio-ios`, ~6.8k lines) was a second app
-that re-wired, by hand, what desktop Studio (`apps/studio`, ~21k lines)
-already wires: Home's presses, the engine, the busk, the Session and Signal
-pages. Each gap on the phone ("A session on its own isn't on the phone
-yet", the effect library, light shows, the chart's playhead) was a place
-where the copy had not caught up. Both apps already draw with
-dioxus-native (Blitz), and desktop Studio already lays Home out as the
-phone does when its window is phone-sized (`launcher_view::PHONE_WIDTH`,
-`studio gallery --windowed`, `STUDIO_WINDOW_SIZE=402x874`). So the phone is
-desktop Studio in a phone-sized window, plus what only a phone has.
+## Why
 
-## The map
+Desktop Studio (`apps/studio`, ~21k lines in one app crate), the iPhone app
+(`apps/studio-ios`, ~6.8k) and the web app (`apps/studio-web`, ~3k) each
+wired Home's presses, the engine, the busk and the Session/Signal pages on
+their own. Each gap on the phone ("A session on its own isn't on the phone
+yet", the effect library, light shows, the chart's playhead) and on the web
+was a place where a copy hadn't caught up. And `apps/studio` at 21k lines
+recompiles all of it for any change.
 
-What `apps/studio-ios/src` held, and where it goes.
+## The map: what each app held
 
-**Duplicated desktop wiring: deleted, the desktop's used instead.**
+**The phone's copies of desktop wiring** (gone on this branch; the phone
+runs the desktop's):
 
 | phone module | lines | the desktop's own |
 |---|---|---|
 | `app.rs` (Home's routing, `Does::*`) | 652 | `launcher::LauncherPanel`, `launcher::act` |
-| `engine.rs` (the engine, the set player) | 729 | `hub::Hub` over `studio_engine::Engine`, `main::run` |
+| `engine.rs` (the engine, the set player) | 729 | `hub::Hub` over `studio_engine::Engine` |
 | `phone_pages.rs` (which page a tab shows, play presses) | 197 | `launcher::sheet_page`, `listen`, `toggle_guide`, `step_section` |
-| `here.rs` (a "Screen" for the busk) | 354 | `screen::Screen` itself |
-| `busk.rs` (`lights_busk.rs` ported "kept in step by hand") | 1362 | `lights_busk` |
-| `session_views.rs` (Session, Mixer, FX, Editor) | 231 | `screen::ArrangementHere`, `MixerPanelHere`, `SignalPanelHere`, `MidiEditorPanel` |
-| `rig.rs` (Signal's pages over the rig) | 175 | `launcher::HomeRig`, `signal_live` |
-| `library.rs`, reading half (Home, sessions, running order, a song read) | ~450 | `launcher::home`, `sessions`, `session_facts`, `running_order`, `read_song` |
-| `song_loader.rs` (songs read off the window's thread) | 258 | none yet: the desktop reads a song when it's shown (see "Left") |
-| `opening.rs` (`--setlist`, `--tab`, `--song`) | 139 | `--setlist` + `STUDIO_LAUNCHER_AT` (`launcher::starting_at`) |
+| `here.rs` (a "Screen" for the busk) | 354 | `screen::Screen` |
+| `busk.rs` (`lights_busk.rs` ported, "kept in step by hand") | 1362 | `lights_busk` |
+| `session_views.rs` (Session, Mixer, FX, Editor) | 231 | `screen::ArrangementHere`, `MixerPanelHere`, … |
+| `rig.rs` (Signal's pages) | 175 | `launcher::HomeRig`, `signal_live` |
+| `library.rs`, reading half | ~450 | `launcher::home`, `sessions`, `running_order`, `read_song` |
+| `song_loader.rs` (songs read off the window's thread) | 258 | none yet (see "Left") |
+| `opening.rs` | 139 | kept: the phone's launch arguments |
 
-**Truly the phone's: kept, under `apps/studio/src/phone/`.**
+**Truly the phone's**: the frame pacing and safe area (env for Blitz), the
+UIScene delegate, AVAudioSession, crash files, the layout log, the bundled
+library, the 3D stage in this process.
 
-| module | what |
-|---|---|
-| `phone::pacing` (was `main.rs`) | `FTS_MAX_FPS=120`, `FTS_NO_COMPOSITE`, `BLITZ_SAFE_AREA_BOTTOM=0`: Blitz's pacing (CADisplayLink) and the safe area |
-| `phone::ios_scene` | the UIScene lifecycle iOS 27 requires |
-| `phone::audio_session` | AVAudioSession, set before the engine opens the sound card |
-| `phone::crash` | panics to `Documents/crash-*.txt`, sent as spans next launch; the collector from Info.plist |
-| `phone::frames`, `phone::layout_log` | frame counters, the layout log in Documents |
-| `phone::bundled` (was `library.rs`'s other half) | the show the app was built with, given to Documents; the made-up library |
-| `phone::stage` (was `lights.rs`'s stage half) | the 3D stage drawn in this process (no second process on iOS), its Metal textures imported on the window's device |
+**The web's copies** (`apps/studio-web`): `app.rs` (Home's routing again),
+`library.rs` (Home read from Drive), `sheet.rs` (Chart/Lyrics), `engine.rs`
+and `players.rs` (the set heard: an AudioWorklet engine), `session_view.rs`,
+`signal.rs`, `lights.rs`. Truly the web's: the browser DOM renderer, Drive
+storage, the AudioWorklet engine, wasm-split chunks (`split.rs`).
 
-**What desktop has that the phone lacked, and now has by construction:**
-a session on its own (`Does::NewProject`, `Does::Open`, `Does::Project`,
-the Sessions place, recents), the effect library and light-show items on
-the desk, the live chart and lyrics with the playhead and in-place edits
-(`screen::ChartSheet`), the song bar from the live session, folder locks,
-the agent socket and `studio do`/MCP against the phone's own app (in the
-simulator), reference mode, the stage routed from the engine by
-`Hub::route_stage`.
+**What the desktop has that the phone lacked**: a session on its own
+(`Does::NewProject`, `Open`, `Project`, the Sessions place, recents), the
+effect library and light-show items on the desk, the live chart and lyrics
+with the playhead and edits in place, the song bar from the live session,
+the stage lit through `Hub::route_stage`, reference mode.
 
-## The layout
+## The target layout
 
-One app crate, `apps/studio` (package `studio`, binary `studio`):
+Shared behaviour lives in feature crates, wired against contracts, the same
+code on every platform. What differs by platform is an implementation crate
+behind a contract. Each app's assembly picks the implementations; each
+binary is `main` and a platform bootstrap.
+
+### Shared feature crates (one copy, every platform)
+
+| crate | kind | from | holds |
+|---|---|---|---|
+| `features/places/launcher/launcher-home` | library | `launcher.rs` (home, sessions, session_facts, read_song, running_order, art_in), studio-web `library.rs` | Home read from a `setlist::SetlistStore` and a song's files: what every Home lists |
+| `features/places/launcher/home-actions` | contract | `launcher::act`, `listen`, `toggle_guide`, `step_section`, studio-web `players.rs` | `trait HomeActions`: new project, open, play a setlist, listen, guide, section; errors as values |
+| `features/places/launcher/launcher-panel` | ui | `LauncherPanel`, `sheet_page`, `HomeRig` | Home's routing and `Does::*`, over `HomeActions` from context |
+| `features/lighting/busk/lights-busk` | ui | `lights_busk.rs` | the busk's glue, over a contract the engine's actions implement |
+| `features/places/launcher/now-playing` | ui | `screen::SongProgress`, studio-web now-playing | the song bar and the now-playing row |
+| `features/ui/workspace/studio-screen` | ui | `screen.rs` and its panels | the window's screen (the big one: moved last, in parts) |
+| `features/engine/…/studio-hub` | impl | `hub.rs`, `sets.rs`, `opening.rs` | `HomeActions` (and the busk's contract) on `studio-engine`: desktop and phone |
+
+### Platform contracts and implementations
+
+| contract | desktop | iOS | web |
+|---|---|---|---|
+| `audio-session` (activate for playing / recording) | `audio-session-none` | `audio-session-ios` (AVAudioSession) | `audio-session-none` |
+| window shell (app-shell's, external) | `app-shell-native` (Blitz) | `app-shell-native` + `window-scene-ios` (UIScene) | the browser DOM (`dioxus/web`) |
+| frame pacing + safe area | library `platform-pacing` (Blitz's env, `foot_vars`) | same library, phone values | none (the browser paces) |
+| storage: `setlist::SetlistStore` | `setlist-files` (Drive's folder on disk) | `setlist-files` over Documents + library `library-bundle` (the show the app was built with, the made-up library) | Drive over HTTP (`studio-web-assembly`) |
+| engine: `HomeActions` | `studio-hub` (in process) | `studio-hub` (in process) | `studio-web-engine` (AudioWorklet) |
+| 3D stage feed (a ui component given by the assembly) | `stage-feed-viewer` (the stage-viz process, frames imported) | `stage-feed-inprocess` (stage-3d in the app, Metal textures as they are) | `stage-feed-inprocess` (readback / WebGPU), later |
+| crash reports | library `crash-report` (panics to a file, sent next launch) | same | the console |
+
+Fakes: `audio-session-fake`, `home-actions-fake` (records presses; launcher-panel's tests run against it).
+
+### Assemblies and binaries
 
 ```
-apps/studio/
-  Cargo.toml        features: window (desktop + phone), phone (phone shell)
-  Dioxus.toml       desktop bundle ([bundle], [bundle.macos])
-  ios/Dioxus.toml   the phone's bundle (identifier, [ios], [ios.plist]);
-                    scripts/bundle/ios.sh points dx at it
-  src/
-    main.rs         one `run`; `phone::prepare` first when the feature is on
-    launcher.rs …   the shared pages and presses, wired once
-    stage_pane.rs   the stage: the stage-viz process on a desktop, the
-                    in-process `phone::stage` with `phone`
-    phone/          the phone-only parts above, small
+apps/
+  studio-assembly/      features desktop | ios: names every implementation above
+  studio/               desktop binary: main + desktop bootstrap (thin, at the end)
+  studio-ios/           iOS binary: main + phone bootstrap (prepare, scene)
+  studio-web-assembly/  the web's implementations (Drive, the AudioWorklet engine)
+  studio-web/           web binary: main (dioxus web) + wasm-split chunks
 ```
 
-- The `phone` feature turns the phone shell on: on iOS it is required
-  (`compile_error!` without it); on a desktop `just studio-phone` runs it in
-  a phone-sized window, which is how it's developed.
-- Platform differences are `#[cfg(feature = "phone")]` (the shell) or
-  `#[cfg(target_os = "ios")]` (UIKit, AVAudioSession), never a second copy of
-  a page or a press.
-- The engine runs in the app's process on both (it always did on the
-  desktop: `Hub` holds it); windows reach it over the same carrier.
-- `apps/studio-web` follows later: its own crate today (wasm, split chunks),
-  it can become a `web` feature of the same crate once its storage (Drive)
-  and engine glue are the desktop's. Nothing here blocks it: the phone
-  module is a sibling, not a base the web must take.
+Recompiles: an edit in `lights-busk` rebuilds it, the screen crates above it,
+the assemblies and the binaries, not the engine; an edit in
+`audio-session-ios` rebuilds it, `studio-assembly` and `studio-ios`.
+`cargo xtask layout` checks it; `layout-budget.txt` records the counts.
 
-## Left after this branch
+## Order (each step compiles; desktop tests green)
 
-- The phone's off-thread song reads (`song_loader`, rw/ios-open-fast): the
-  desktop reads a song's chart when it's shown; a large set opens slower on
-  the phone than on the old app until the desktop gets the same loader.
-- The phone's link to a lights machine (`link.rs`, the Console's chip and
-  connect sheet): the desktop's Ignition hosts that link, nothing drives
-  another machine's yet. Kept out of this branch; Ignition on the phone
-  busks locally, as it does by default.
-- The made-up library's bench probes (`bench.rs`) and play probe.
+1. **Done:** the phone runs through the desktop's wiring (one Launcher, Hub,
+   busk, pages); studio-ios's copies deleted; `Does::Open/Project/NewProject`
+   work on the phone. Interim: the iOS app is `apps/studio` built with the
+   `phone` feature, its platform parts in `apps/studio/src/phone`.
+2. The phone's platform parts out into their crates: `audio-session`,
+   `audio-session-ios`, `audio-session-none`, `crash-report`,
+   `library-bundle`, `stage-feed-inprocess`; `studio-assembly` picks them.
+3. `launcher-home` out of `launcher.rs` (and studio-web's `library.rs` onto it).
+4. `home-actions` + `studio-hub`, then `launcher-panel`: the web's Home on
+   the same panel, its engine behind `HomeActions`.
+5. `lights-busk`, `now-playing`, then `studio-screen` in parts; the binaries
+   thin, `apps/studio-ios` a binary of its own again.
+
+## Left
+
+- The phone's off-thread song reads (`song_loader`): the desktop reads a
+  song's chart when it's shown; a large set opens slower on the phone until
+  `launcher-home` gets the loader.
+- The phone driving another machine's Ignition (`link.rs`, the connect
+  sheet): not ported; the phone busks locally, its default.
+- `--listen` at launch, the bench probes (`bench.rs`), the play probe.
 </content>
 </invoke>
+<invoke name="mcp__news_decade__shift_Bash">
+<parameter name="command">cd /run/media/Development/t3-worktrees/rewrite/one-app && git add docs/one-app.md && PREK_ALLOW_NO_CONFIG=1 git commit -qm "docs(one-app): the layout in small crates — shared features, platform implementations, an assembly per app, thin binaries" && git log --oneline -1; tail -2 /tmp/one-app-test-phone.log
