@@ -157,9 +157,8 @@ fn spend_asked(asked: Option<&str>) -> Option<Spend> {
     };
     let scale = parts.next()?.parse::<f32>().ok()?;
     let fps = parts.next()?.parse::<u32>().ok()?;
-    let phone = Spend::on(Screen::Phone);
     let quality = stage_3d::app::RenderQuality { shadow_maps: 0, ssr: false, ssao: false, dof: false, ..stage_3d::app::RenderQuality::preset(preset) };
-    Some(Spend { quality, scale, fps, ..phone })
+    Some(Spend { quality, scale, fps })
 }
 
 /// The venue's own look (`venue.ig-venue`'s `look`: haze, exposure,
@@ -273,10 +272,40 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
             }
         }
     });
-    let widget = use_hook({
-        let stage = stage.clone();
-        move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, textures: Vec::new(), shown: None, said: (false, false) })
+    // The feed's widget. Its attribute gives the widget once (Blitz takes
+    // it out), so when the feed's element is made again (Ignition's Console
+    // and the other tabs hold it in different places; the feed hidden and
+    // shown) the new element got none and the feed stayed black. The live
+    // widget, dropped with its element, says so (`StageWidget::drop`); a
+    // new one is made for the element that took its place.
+    let mut generation = use_signal(|| 0_u32);
+    let dropped = use_hook(|| Rc::new(std::cell::Cell::new(None::<u32>)));
+    use_future({
+        let dropped = dropped.clone();
+        move || {
+            let dropped = dropped.clone();
+            async move {
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
+                    if let Some(gone) = dropped.take()
+                        && gone == *generation.peek()
+                    {
+                        generation += 1;
+                    }
+                }
+            }
+        }
     });
+    let made = use_hook(|| Rc::new(std::cell::RefCell::new(None::<(u32, CustomWidgetAttr)>)));
+    let now = generation();
+    let widget = {
+        let mut made = made.borrow_mut();
+        if made.as_ref().is_none_or(|(at, _)| *at != now) {
+            let fresh = StageWidget { stage: stage.clone(), gpu: None, textures: Vec::new(), shown: None, said: (false, false), generation: now, dropped: dropped.clone(), holds: Vec::new() };
+            *made = Some((now, CustomWidgetAttr::new(fresh)));
+        }
+        made.as_ref().map(|(_, attr)| attr.clone()).expect("made just now")
+    };
     // The desk and what the pages ask of it: the phone's own Ignition, or
     // the lights machine's over the link.
     let link: Option<crate::link::LightsLink> = try_use_context();
@@ -327,6 +356,19 @@ struct StageWidget {
     shown: Option<(u64, anyrender::ResourceId)>,
     /// Said once: the first paint, and the first that drew nothing (why).
     said: (bool, bool),
+    /// Which of the page's widgets this is, and where it says it was
+    /// dropped (its element gone: the page makes another).
+    generation: u32,
+    dropped: Rc<std::cell::Cell<Option<u32>>>,
+    /// The stage's slots this widget's last paint sampled, held until the
+    /// window's GPU is done with that frame (`paint`).
+    holds: Vec<stage_3d::offscreen::SlotHold>,
+}
+
+impl Drop for StageWidget {
+    fn drop(&mut self) {
+        self.dropped.set(Some(self.generation));
+    }
 }
 
 impl StageWidget {
@@ -408,13 +450,24 @@ impl blitz_dom::Widget for StageWidget {
             self.say_nothing("no GPU device from the renderer");
             return scene;
         };
+        // The last paint's frame is on the window's GPU now: its slots go
+        // back to the stage once that work is done, not before (the stage
+        // draws on a queue of its own and would clear what's still read).
+        let before = std::mem::take(&mut self.holds);
+        if !before.is_empty() {
+            queue.on_submitted_work_done(move || drop(before));
+        }
         let Some(offscreen) = self.offscreen() else { return scene };
         offscreen.show_at((width, height));
         let (gpu_picture, read_back) = (offscreen.latest_gpu().is_some(), offscreen.latest().is_some());
         let drawn = if let Some(picture) = offscreen.latest_gpu() {
             // The stage's own texture, as it is.
             let size = (picture.width, picture.height);
-            self.resource(ctx, picture.slot, size, || gpu::import(&device, &picture)).map(|(id, _)| (picture.number, id, size))
+            let hold = offscreen.hold(picture.slot);
+            self.resource(ctx, picture.slot, size, || gpu::import(&device, &picture)).map(|(id, _)| {
+                self.holds.push(hold);
+                (picture.number, id, size)
+            })
         } else if let Some(picture) = offscreen.latest() {
             // Read back (not an Apple GPU): written into the one texture.
             let size = (picture.width, picture.height);
@@ -458,7 +511,8 @@ mod gpu {
     /// Both devices are the one physical GPU, each with a queue of its own,
     /// so the stage's work never waits in the window's queue. The stage
     /// publishes a texture only once its frame is finished on the GPU, and
-    /// draws into it again only two frames later (`offscreen::SLOTS`).
+    /// draws into it again only once the window's GPU is done with it
+    /// (`offscreen::SlotHold`).
     #[cfg(target_vendor = "apple")]
     pub fn import(device: &wgpu::Device, picture: &GpuPicture) -> Option<wgpu::Texture> {
         use objc2::Message as _;
