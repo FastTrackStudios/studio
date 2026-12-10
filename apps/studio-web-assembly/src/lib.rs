@@ -1,11 +1,14 @@
 //! Studio on the web, wired: Drive reached over HTTP from the page
 //! (`web-drive-access`) or held in memory (`drive-access-fake`, the made-up
-//! library), and the setlist store over files in memory (`setlist-files`).
+//! library), the setlist store over files in memory (`setlist-files`),
+//! and Signal's rig in the page's worklet reached by messages
+//! (`signal-rig-link`).
 
 use drive_access::{ByteRange, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
+pub use signal_rig_link::{Command as RigCommand, LinkedRig, RigState as LinkedRigState, builtin_parameters};
 pub use web_drive_access::{WebDrive, sign_in};
 
 /// The setlist store the page runs: the org's folders, in memory.

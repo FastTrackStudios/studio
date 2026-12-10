@@ -13,6 +13,7 @@ mod lights;
 mod opening;
 mod sheet;
 mod show;
+mod signal;
 
 fn main() {
     // In a browser: the page. Spans go to the console (dioxus's logger).

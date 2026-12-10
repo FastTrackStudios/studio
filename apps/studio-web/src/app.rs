@@ -32,6 +32,16 @@ impl PartialEq for Ready {
     }
 }
 
+/// What a browser lays out unlike Blitz: Chart's engraved page scrolls
+/// itself (`flex: 1 1 0`, `height: 100%`), which Chrome sizes to nothing
+/// in an auto-height column; the song body's height is handed down to it.
+const WEB_CSS: &str = "
+[data-studio-web] .ln-songbody:has([data-home-chart]) { display: flex; flex-direction: column; }
+[data-studio-web] .ln-songbody > .ln-page:has([data-home-chart]) { flex: 1 1 0; min-height: 0; }
+[data-studio-web] .content .ln-chart[data-home-sheet-page]:has([data-home-chart]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+[data-studio-web] [data-home-chart] { flex: 1 1 0; min-height: 0; }
+";
+
 /// Why the page didn't open.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Refused {
@@ -311,6 +321,7 @@ pub fn Studio(ready: Ready) -> Element {
     let guide = position.read().guide;
     let tab = at.read().tab();
     let page = match tab {
+        Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => rsx! { crate::signal::SignalTab { tab, library: library.clone() } },
         Some(tab) if tab.is_lights() => rsx! { crate::lights::LightsTab { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width() } },
         Some(Tab::Chart | Tab::Lyrics) => match chart() {
             Some(read) => rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } },
@@ -327,6 +338,7 @@ pub fn Studio(ready: Ready) -> Element {
         div {
             "data-studio-web": "",
             style: "position:fixed; inset:0; background:#000; display:flex; flex-direction:column;",
+            style { {WEB_CSS} }
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                 launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
             }

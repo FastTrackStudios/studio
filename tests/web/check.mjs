@@ -76,6 +76,8 @@ async function browser() {
   const chrome = spawn(await chromePath(), [
     "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader", "--hide-scrollbars",
+    // Signal's Load: a made-up microphone, allowed, and audio that starts unasked.
+    "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   ], { stdio: ["ignore", "ignore", "pipe"] });
   const url = await new Promise((ok, fail) => {
     let text = "";
@@ -102,7 +104,7 @@ async function browser() {
       paused.push(message.params);
     } else if (message.method === "Runtime.exceptionThrown") {
       logs.push("exception: " + (message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text));
-    } else if (message.method === "Runtime.consoleAPICalled" && (message.params.type === "error" || /panick/.test(JSON.stringify(message.params.args)))) {
+    } else if (message.method === "Runtime.consoleAPICalled" && (message.params.type === "error" || message.params.type === "warning" || /panick/.test(JSON.stringify(message.params.args)))) {
       logs.push("console.error: " + message.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 600));
     }
   });
@@ -194,7 +196,19 @@ async function run() {
           chain.push(el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ")[0] : "") + " " + Math.round(r.x) + "," + Math.round(r.y) + " " + Math.round(r.width) + "x" + Math.round(r.height));
         }
         const svg = page?.querySelector("svg")?.getBoundingClientRect();
-        return { visible: !!svg && svg.width > 100 && svg.height > 100 && svg.top < innerHeight && svg.bottom > 0, chain: chain.join(" < ") };
+        // What paints at the page's middle: the page itself, not something over it.
+        const x = svg ? Math.min(innerWidth - 1, svg.left + svg.width / 2) : 0, y = svg ? Math.min(innerHeight - 1, Math.max(0, svg.top) + 40) : 0;
+        const top = document.elementFromPoint(x, y);
+        const hidden = [];
+        for (let el = page; el; el = el.parentElement) {
+          const css = getComputedStyle(el);
+          if (parseFloat(css.opacity) < 0.1 || css.visibility !== "visible" || css.display === "none") hidden.push(el.tagName + "." + el.className + " opacity " + css.opacity + " " + css.visibility + " " + css.display);
+        }
+        // The chart's own layers over its page (the press layer, the lit bar) count as it.
+        const chart = page?.closest("[data-home-chart]");
+        const inside = !!top && !!chart && chart.contains(top);
+        return { visible: !!svg && svg.width > 100 && svg.height > 100 && svg.top < innerHeight && svg.bottom > 0 && inside && !hidden.length,
+          chain: chain.join(" < ") + " | at middle: " + (top ? top.tagName + "." + top.className + JSON.stringify(Object.assign({}, top.dataset)) : "none") + " | hidden: " + hidden.join("; ") };
       })()`);
       check(`${label}: Chart's page is on screen`, seen.visible, seen.chain);
       check(`${label}: Chart has its transport`, (await js(`!!document.querySelector("[data-home-press=play-song]")`)) === true);
@@ -238,6 +252,21 @@ async function run() {
       const lights = await until(`!!document.querySelector("iframe, canvas, [data-home-lights], [data-lights]")`, 15000);
       check(`${label}: Lights tab renders`, lights === true);
       await shot(`${label}-lights`);
+
+      await open("?fixture&setlist=Sunday%20Morning&tab=signal", width, height);
+      const row = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow`, 15000);
+      check(`${label}: Signal's tab shows the profile, a controller`, row === "controller", row ?? "no rig row");
+      await shot(`${label}-signal`);
+      if (label === "desktop") {
+        const pressed = await press("[data-signal-load]");
+        if (!pressed) console.log("  no Load button");
+        const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);
+        const rowNow = await js(`(document.querySelector("[data-signal-rig-row]")?.innerText ?? "no row").replace(/\\s+/g, " ")`);
+        check("Signal's Load starts the rig in this page's worklet", loaded === true, loaded === null ? rowNow : String(loaded));
+        await shot("desktop-signal-loaded");
+        await press("[data-signal-unload]");
+        check("Unload stops it", (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
+      }
     }
     drive = { orgs: { signed_in: false, auth: { issuer: "https://auth.example", client_id: "drive" }, orgs: [], default: "" } };
     await open("", 390, 844);

@@ -30,6 +30,9 @@ chart-apply.workspace = true
 notation-view.workspace = true
 lyrics-view.workspace = true
 progress-view.workspace = true
+# Signal's tab: its pages over a rig in this page's AudioWorklet.
+signal-live-view.workspace = true
+signal-performance.workspace = true
 dioxus.workspace = true
 futures-util.workspace = true
 futures-timer.workspace = true
@@ -48,6 +51,7 @@ telemetry = { workspace = true, features = ["setup"] }
 dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
+js-sys = "0.3.104"
 web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "console"] }
 
 [dev-dependencies]
