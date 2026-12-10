@@ -66,15 +66,15 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
-# A plain `cargo run -p studio-ios` finds no Wayland, Vulkan or fontconfig
-# (no window, or one with no fonts): they're the window's libraries
-# (devenv.nix), given only here. `--realtime`, `--setlist <name>`, `--tab <tab>`.
-# The iPhone app on this desktop, at the phone's size, with its fonts
-studio-ios *args="":
-    cargo build -p studio-ios
+# The iPhone app on this desktop (docs/one-app.md): Studio with the `phone`
+# feature, at the phone's size, its library in <data>/studio-ios, with the
+# window's libraries (devenv.nix). `--realtime`, `--setlist <name>`, `--tab <tab>`,
+# `--song <n>`. Its own target folder, so `just studio` stays the desktop's.
+studio-phone *args="":
+    cargo build -p studio --features phone --target-dir target/phone
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
-    target/debug/studio-ios {{args}}
+    target/phone/debug/studio {{args}}
 
 # The owner's Merry and Bright setlist made Studio's own (read only from his vault; written to `to`):
 # every song's .rpp a session, its media played where it is, the library's songs and the setlist.
@@ -437,7 +437,7 @@ studio-connect-ableton:
     @echo "target/release/studio-connect-ableton"
 
 # The app builds: `dx bundle` on every platform, configured in each app's
-# Dioxus.toml (apps/studio, apps/studio-ios); scripts/bundle/ adds only what
+# Dioxus.toml (apps/studio: the desktop's and the phone's); scripts/bundle/ adds only what
 # dx doesn't do. The Mac's: target/desktop/Studio-<v>-macos-arm64.{dmg,zip},
 # signed, notarized and stapled (NOTARIZE=0 signs only). On airlock.
 bundle-macos:

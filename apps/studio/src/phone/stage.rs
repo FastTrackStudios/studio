@@ -1,20 +1,13 @@
-//! A setlist's Lights tab: the 3D stage, drawn in this process (iOS runs
-//! no second process, so Studio's pane, the `stage-viz` program, isn't an
-//! answer here) at what a phone may spend (`stage_3d::budget::Spend`), its
-//! pictures drawn by a Blitz widget on the window's own device.
+//! The 3D stage drawn in this process: iOS runs no second process, so the
+//! desktop's pane (the `stage-viz` program, `stage_pane`) isn't an answer
+//! on a phone. Drawn at what a phone may spend (`stage_3d::budget::Spend`),
+//! its pictures drawn by a Blitz widget on the window's own device; lit by
+//! the sACN the app's engine sends it on a loopback port (`Hub::route_stage`,
+//! as the desktop's pane is), or until any arrives, by the recording shipped
+//! with the app (`stage_3d::recording`).
 //!
-//! The lights, on their own: Ignition's engine on the phone (`here`), its
-//! outlet's universes written where the wire's would be. Linked to a
-//! lights machine instead (`link`): the sACN the desktop's engine sends on the venue's network
-//! (its DMX output pointed at this phone, `--dmx-to <phone>`: unicast, as
-//! multicast needs an entitlement Apple grants by request), once anything
-//! arrives; until then the recording shipped with the app, played on a
-//! loop (`stage_3d::recording`). Joining the desktop's session would give
-//! the same frames, but the rewrite's sessions don't reach past one
-//! machine yet; sACN is what the engine already puts on the network.
-//!
-//! The venue, the fixture profiles, the stage's meshes and the recording
-//! are the app's resources (`scripts/bundle/ios.sh` copies them in), found beside
+//! The fixture profiles, the stage's meshes and the recording are the
+//! app's resources (`scripts/bundle/ios.sh` copies them in), found beside
 //! the program; on a desktop run, in the checkout.
 
 use std::path::{Path, PathBuf};
@@ -24,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use dioxus::prelude::*;
 use dioxus_native_dom::CustomWidgetAttr;
 use stage_3d::budget::{Screen, Spend};
-use stage_3d::offscreen::{Offscreen, Timing};
+use stage_3d::offscreen::Offscreen;
 use stage_3d::recording::{Lights, Recording};
 
 /// The venue the phone shows: Room 138, the one the recording was made in.
@@ -112,7 +105,7 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     stage_3d::paths::set_gdtf_dir(files.gdtf.clone());
     let venue = stage_3d::Venue::load(&files.venue).map_err(|why| format!("{}: {why}", files.venue.display()))?;
     let gdtf = stage_3d::gdtf_geometry::GdtfLibrary::load_dir(&files.gdtf)
-        .inspect_err(|why| tracing::warn!(dir = %files.gdtf.display(), error = %why, "studio-ios: no fixture profiles; each fixture draws from its category's mesh"))
+        .inspect_err(|why| tracing::warn!(dir = %files.gdtf.display(), error = %why, "phone: no fixture profiles; each fixture draws from its category's mesh"))
         .ok();
     let most = venue.fixtures.iter().filter_map(|fixture| fixture.universe).max().unwrap_or(1).max(1);
     let (stage, live) = (stage_3d::DmxUniverses::new(), stage_3d::DmxUniverses::new());
@@ -122,7 +115,7 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
         .map_err(|why| why.to_string())
         .and_then(|packed| Recording::from_packed(&packed, RECORDING.1, RECORDING.2));
     if let Err(why) = &recording {
-        tracing::warn!(file = %files.recording.display(), error = %why, "studio-ios: no recording; the stage is dark until sACN arrives");
+        tracing::warn!(file = %files.recording.display(), error = %why, "phone: no recording; the stage is dark until sACN arrives");
     }
     let lights = Arc::new(Mutex::new(Lights::Dark));
     // The player runs as long as the app does.
@@ -130,7 +123,7 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     let house = stage_3d::look::Look::HOUSE.bytes(venue.patch());
     drop(stage_3d::recording::play(stage.clone(), live, recording.ok(), held.clone(), Arc::default(), lights.clone()));
     let spend = spend_asked(std::env::var("STUDIO_IOS_STAGE").ok().as_deref()).unwrap_or_else(|| Spend::on(Screen::Phone));
-    tracing::info!(scale = spend.scale, fps = spend.fps, taa = spend.quality.taa, fog_steps = spend.quality.fog_steps, "studio-ios: the stage's spend");
+    tracing::info!(scale = spend.scale, fps = spend.fps, taa = spend.quality.taa, fog_steps = spend.quality.fog_steps, "phone: the stage's spend");
     let (min, max) = venue.bounds();
     let cameras = stage_3d::Cameras::load_or_builtin(&files.venue, min, max);
     let mut config = stage_3d::VizConfig { cameras, ..stage_3d::VizConfig::headless(venue, shown.0, shown.1) };
@@ -184,50 +177,55 @@ fn look(venue: &Path, config: &mut stage_3d::VizConfig) {
     }
 }
 
-/// What the Lights tab says over the stage: where the lights come from
-/// (`local`: the phone's own Ignition, else the wire), and the frame time.
-pub fn caption(lights: Lights, local: bool, venue: &str, timing: Timing) -> String {
-    let from = match lights {
-        Lights::Held => "Realtime · house look",
-        Lights::Live if local => "on this phone",
-        Lights::Live => "live sACN",
-        Lights::Recorded => "recorded show",
-        Lights::Dark => "waiting for sACN",
-    };
-    if timing.pictures == 0 {
-        return format!("{venue} · {from} · starting…");
-    }
-    format!("{venue} · {from} · {:.1} ms a frame", timing.mean_ms)
+thread_local! {
+    // layout:allow(static) the one stage of the app (Bevy's start-up is seconds): started on the first venue shown, kept while the app runs
+    static STAGE: std::cell::RefCell<Option<(PathBuf, u16, Rc<Result<Stage, String>>)>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The Lights tab's page (`launcher_view::LightsView`): the stage in the
-/// 16:9 feed at the top, drawn at that rectangle's size alone, and under it
-/// the controls, their status line saying where the lights come from and
-/// what a frame takes. `tab` is Ignition's tab showing; `realtime`, the
-/// stage holds the house look (no set: nothing synced) instead of following
-/// the wire or the recording; `local`, the pages drive the phone's own
-/// Ignition (`here`, `busk`), else the lights machine's over the link.
+/// The app's stage on `venue`, lit by the sACN on `port` (the engine's,
+/// routed there by `Hub::route_stage`), for a feed `shown` pixels across
+/// and down: started the first time, the same stage after. Another venue
+/// later is said, and the first kept (the stage loads one venue).
+fn stage_on(venue: &Path, port: u16, shown: (u32, u32)) -> (u16, Rc<Result<Stage, String>>) {
+    STAGE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some((first, port, stage)) = slot.as_ref() {
+            if first != venue {
+                tracing::warn!(shown = %first.display(), asked = %venue.display(), "phone: the stage shows the venue it started on");
+            }
+            return (*port, stage.clone());
+        }
+        let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+        let files = StageFiles { name: venue.file_stem().map_or_else(|| VENUE.to_owned(), |name| name.to_string_lossy().into_owned()), venue: venue.to_path_buf(), ..StageFiles::find(resources.as_deref()) };
+        crate::phone::layout_log::say(&format!("the stage started on {}: {}x{} px", files.name, shown.0, shown.1));
+        let stage = Rc::new(start(&files, port, shown));
+        *slot = Some((venue.to_path_buf(), port, stage.clone()));
+        (port, stage)
+    })
+}
+
+/// The port the app's stage listens on, once started (the engine is
+/// routed there), else `port`.
+pub fn port_or(port: u16) -> u16 {
+    STAGE.with(|slot| slot.borrow().as_ref().map_or(port, |(_, port, _)| *port))
+}
+
+/// The 3D stage in this process, filling its box: the phone's
+/// `stage_pane::StageLive`. Drawn while any feed shows it.
 #[component]
-pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: bool) -> Element {
-    let stage: Option<Rc<Result<Stage, String>>> = try_use_context();
-    let Some(stage) = stage else { return rsx! {} };
+pub fn StageFeed(venue: PathBuf, port: u16, #[props(default)] blind: bool) -> Element {
+    let shown = use_hook(|| {
+        // The feed's box: the window's width at 16:9, in the device's pixels.
+        let (width, scale) = crate::phone::window_width();
+        ((width * scale) as u32, (launcher_view::feed_height(width) * scale) as u32)
+    });
+    let (_, stage) = use_hook(|| stage_on(&venue, port, shown));
     let stage = match stage.as_ref() {
         Ok(_) => stage,
-        // The stage didn't start: the feed empty, the controls saying why.
-        Err(why) => return rsx! { launcher_view::LightsView { feed: rsx! {}, tab, status: why.clone() } },
+        Err(why) => return rsx! { div { "data-stage-3d": "stopped", style: "padding:6px 10px; font-size:12px; opacity:0.75;", "{why}" } },
     };
-    // Realtime over the wire holds the house look; the phone's own engine
-    // (`local`) busks Realtime on the stage, and a set's tabs let it go. Set
-    // on every render: Realtime and a set share the one stage.
-    if let Ok(stage) = stage.as_ref() {
-        let want = (realtime && !local).then(|| stage.house.clone());
-        let mut held = stage.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if held.is_some() != want.is_some() {
-            *held = want;
-        }
-    }
-    // This page counts among those showing the stage while it's mounted
-    // and its feed isn't hidden (`Stage::show`).
+    let _ = blind;
+    // This feed counts among those showing the stage while it's mounted.
     let page = use_hook(|| Rc::new(std::cell::Cell::new(false)));
     use_hook({
         let (stage, page) = (stage.clone(), page.clone());
@@ -237,15 +235,6 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
             }
         }
     });
-    // A hidden feed's stage draws nothing.
-    let on_feed = {
-        let (stage, page) = (stage.clone(), page.clone());
-        move |shown: bool| {
-            if let Ok(stage) = stage.as_ref() {
-                stage.show(&page, shown);
-            }
-        }
-    };
     use_drop({
         let (stage, page) = (stage.clone(), page.clone());
         move || {
@@ -254,30 +243,11 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
             }
         }
     });
-    // The caption, four times a second, a render only when it changed.
-    let mut said = use_signal(String::new);
-    let watched = stage.clone();
-    use_future(move || {
-        let watched = watched.clone();
-        async move {
-            loop {
-                futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
-                if let Ok(stage) = watched.as_ref() {
-                    let lights = *stage.lights.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let now = caption(lights, local, &stage.venue_name, stage.offscreen.timing());
-                    if *said.peek() != now {
-                        said.set(now);
-                    }
-                }
-            }
-        }
-    });
     // The feed's widget. Its attribute gives the widget once (Blitz takes
-    // it out), so when the feed's element is made again (Ignition's Console
-    // and the other tabs hold it in different places; the feed hidden and
-    // shown) the new element got none and the feed stayed black. The live
-    // widget, dropped with its element, says so (`StageWidget::drop`); a
-    // new one is made for the element that took its place.
+    // it out), so when the feed's element is made again the new element got
+    // none and the feed stayed black. The live widget, dropped with its
+    // element, says so (`StageWidget::drop`); a new one is made for the
+    // element that took its place.
     let mut generation = use_signal(|| 0_u32);
     let dropped = use_hook(|| Rc::new(std::cell::Cell::new(None::<u32>)));
     use_future({
@@ -306,39 +276,9 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: b
         }
         made.as_ref().map(|(_, attr)| attr.clone()).expect("made just now")
     };
-    // The desk and what the pages ask of it: the phone's own Ignition, or
-    // the lights machine's over the link.
-    let link: Option<crate::link::LightsLink> = try_use_context();
-    let here: Option<crate::here::Screen> = try_use_context();
-    let shown_desk: Option<crate::busk::ShownDesk> = try_use_context();
-    let desk_live: Option<crate::busk::DeskLive> = try_use_context();
-    let own = use_signal(launcher_model::busk::Busk::default);
-    let busk = try_use_context::<launcher_view::BuskShared>().map_or(own, |shared| shared.0);
-    let desk = if local { shown_desk.and_then(|crate::busk::ShownDesk(desk)| desk()) } else { link.as_ref().and_then(|link| (link.desk)()) };
-    let asking = link.clone();
-    let open: Option<crate::busk::OpenTab> = try_use_context();
-    let on_light = move |ask: launcher_model::live_fx::LightAsk| {
-        if local {
-            if let Some(here) = &here {
-                crate::busk::ask(here, busk, open.map(|crate::busk::OpenTab(open)| open), ask);
-                if let Some(crate::busk::DeskLive(live)) = desk_live {
-                    crate::busk::refresh_live(here, live);
-                }
-            }
-        } else if let Some(link) = &asking {
-            link.ask(ask);
-        }
-    };
-    let venue = stage.as_ref().as_ref().ok().map(|stage| stage.venue_name.clone());
     rsx! {
-        launcher_view::LightsView {
-            feed: rsx! { object { "data": widget, style: "position:absolute; inset:0; width:100%; height:100%; display:block;" } },
-            tab,
-            status: said(),
-            on_feed,
-            on_light: (local || link.is_some()).then(|| EventHandler::new(on_light)),
-            desk,
-            venue,
+        div { "data-stage-3d": "frames", style: "width:100%; height:100%; position:relative;",
+            object { "data": widget, style: "position:absolute; inset:0; width:100%; height:100%; display:block;" }
         }
     }
 }
@@ -376,7 +316,7 @@ impl StageWidget {
     fn say_nothing(&mut self, why: &'static str) {
         if !self.said.1 {
             self.said.1 = true;
-            tracing::info!(why, "studio-ios: the stage's widget drew nothing");
+            tracing::info!(why, "phone: the stage's widget drew nothing");
         }
     }
 
@@ -444,9 +384,9 @@ impl blitz_dom::Widget for StageWidget {
         }
         if !self.said.0 {
             self.said.0 = true;
-            tracing::info!(width, height, gpu = self.gpu.is_some(), "studio-ios: the stage's widget paints");
+            tracing::info!(width, height, gpu = self.gpu.is_some(), "phone: the stage's widget paints");
             let picture = self.offscreen().and_then(Offscreen::latest_gpu).map(|picture| (picture.slot, picture.width, picture.height));
-            crate::layout_log::say(&format!("stage widget's first paint: {width}x{height} px (its content box), gpu {}, newest picture (slot, w, h) {picture:?}", self.gpu.is_some()));
+            crate::phone::layout_log::say(&format!("stage widget's first paint: {width}x{height} px (its content box), gpu {}, newest picture (slot, w, h) {picture:?}", self.gpu.is_some()));
         }
         let Some((device, queue)) = self.gpu.clone() else {
             self.say_nothing("no GPU device from the renderer");

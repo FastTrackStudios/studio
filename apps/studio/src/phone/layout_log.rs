@@ -10,7 +10,7 @@ use std::path::PathBuf;
 const FILE: &str = "layout-log.txt";
 
 fn path() -> PathBuf {
-    crate::library_root().join(FILE)
+    crate::phone::library_root().join(FILE)
 }
 
 /// Start the log afresh: the build and the launch.

@@ -211,6 +211,13 @@ impl Options {
 
 fn main() -> ExitCode {
     STARTED.get_or_init(Instant::now);
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // A phone: its pacing, safe area, crashes and folders, before any
+    // thread; its launch arguments are its own (`phone::opening`).
+    #[cfg(feature = "phone")]
+    {
+        args = studio::phone::prepare(args);
+    }
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,
@@ -219,7 +226,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "phone")]
+    studio::phone::started(_telemetry.exporting(), || _telemetry.flush());
     // Called as `studio-mcp` (a link to this program, beside it in the
     // installed app, where old Studio's own `studio-mcp` was): `studio mcp`.
     if std::env::args_os().next().is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp")) {
@@ -327,7 +335,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // Signal Live plays through the rig's interface, as the setup says.
     let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
     // Sessions between this user's processes: a Unix socket behind a pass.
-    let network = studio_assembly::local_network()?;
+    // A phone runs one process, and an app container's paths are longer
+    // than a Unix socket's: its windows meet the engine on 127.0.0.1.
+    let local = if cfg!(feature = "phone") { None } else { Some(studio_assembly::local_network()?) };
+    let network_ref: Arc<dyn carrier::Network> = local.as_ref().map_or_else(studio_assembly::network, studio_assembly::LocalNetwork::network);
     // The launcher: a session folder hosted on this machine already is
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);
@@ -337,9 +348,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // of two Studios started on one folder at once, the one that doesn't
     // get the lock never opened the folder, and joins the one that did.
     let (joining, lock) = match (&options.join, &folder) {
-        (_, Some(folder)) => match claim(&network, folder, options.join.is_some())? {
-            Claimed::Host(lock) => (None, Some(lock)),
-            Claimed::Join(invite) => (Some(invite), None),
+        (_, Some(folder)) => match local.as_ref().map(|network| claim(network, folder, options.join.is_some())).transpose()? {
+            Some(Claimed::Host(lock)) => (None, Some(lock)),
+            Some(Claimed::Join(invite)) => (Some(invite), None),
+            None => (None, None),
         },
         (Some(invite), None) => {
             eprintln!("studio: joining by invite: its media is looked for here, not in the host's folder; join by the session folder to see it");
@@ -353,6 +365,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let splash = loading.as_deref().and_then(splash::Splash::spawn);
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
+    // A phone's audio session, set before the sound card opens.
+    #[cfg(feature = "phone")]
+    studio::phone::audio_session::activate(interface.is_some());
     let engine = Arc::new(start(
         if joining.is_some() { Output::Offline } else { options.output },
         // Always the sender (a joined window too): the 3D stage's viewer
@@ -397,7 +412,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let seed = process_seed();
     // The engine shares its session, or joins the one asked for: its own
     // `connection.*` actions, as any client's.
-    engine.set_session_network(network.network());
+    engine.set_session_network(network_ref.clone());
     let connect = match &joining {
         Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
@@ -428,7 +443,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // REAPER project imported, unsaved) by the invite it's shared on.
         eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| format!("--join {}", invite.0), |folder| folder.display().to_string()));
     }
-    let network_ref = network.network();
     let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     // The setlists asked for, through the hub (what the setlist bar shows):
@@ -543,7 +557,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         for platform in &platforms {
             hub.add_window(platform.studio.clone(), if options.headless { studio_assembly::copy } else { studio_assembly::copy_reading_apart });
         }
-        let (network, invite) = (network.network(), invite.clone());
+        let (network, invite) = (network_ref.clone(), invite.clone());
         hub.rejoin_with(Box::new(move |peer| {
             network.connect(&invite, PeerId(peer)).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the session: {why}"))
         }));
@@ -580,15 +594,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         None => None,
     };
-    let host_gone = network.host_gone();
+    let host_gone = local.as_ref().map(studio_assembly::LocalNetwork::host_gone);
     let ran = if options.drive {
-        drive::run(&platforms, &engine, joining.is_some().then_some(&host_gone))
+        drive::run(&platforms, &engine, host_gone.as_ref().filter(|_| joining.is_some()))
     } else if options.headless {
         headless(&platforms, &engine, options.keep)
     } else {
         // A joined window closes when its host does: the host's folder is
         // the host's to write, so nothing here is left to save.
-        if joining.is_some() {
+        if let (Some(_), Some(host_gone)) = (&joining, host_gone) {
             std::thread::Builder::new()
                 .name("host watch".into())
                 .spawn(move || {
@@ -645,6 +659,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     // The 3D stage's viewers end with Studio (their sockets would close
     // anyway when this process does).
+    #[cfg(not(target_os = "ios"))]
     for key in architect_process_view::host::keys() {
         architect_process_view::host::end(&key);
     }

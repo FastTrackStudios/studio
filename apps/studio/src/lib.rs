@@ -48,6 +48,8 @@ pub mod link_mode;
 pub mod live;
 pub mod meter;
 pub mod opening;
+#[cfg(feature = "phone")]
+pub mod phone;
 pub mod presses;
 pub mod rehearse;
 pub mod screen;

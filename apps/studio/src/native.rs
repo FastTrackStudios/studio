@@ -127,6 +127,16 @@ fn main_window() -> Element {
             }
         }
     });
+    // A phone: the window's facts kept, iOS's window given its scene, the
+    // foot placed over the home indicator's band.
+    #[cfg(feature = "phone")]
+    {
+        let foot = studio::phone::use_window_facts();
+        return rsx! {
+            div { style: "position:absolute; inset:0; background:#000; {foot}", Hosted { platform, title } }
+        };
+    }
+    #[cfg(not(feature = "phone"))]
     rsx! { Hosted { platform, title } }
 }
 

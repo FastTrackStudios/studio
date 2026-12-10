@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The simulator's shots: the app installed on a booted simulator, launched
-# at each page (its launch arguments, src/opening.rs), and the screen saved.
+# at each page (its launch arguments, src/phone/opening.rs), and the screen saved.
 #
-#   apps/studio-ios/ios/sim-shots.sh <simulator udid> <app> <out dir>
+#   apps/studio/ios/sim-shots.sh <simulator udid> <app> <out dir>
 #
 # Each page's log is kept beside its shot (<name>.log); the Lights page's
 # carries the stage's frame time ("stage-3d: frame time").

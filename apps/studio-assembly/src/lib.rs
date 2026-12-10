@@ -263,6 +263,14 @@ impl arrangement_canvas::Tiles for Strip {
     }
 }
 
+// ── the songs and setlists in two folders ───────────────────────────────
+
+/// The setlist store over `songs` and `setlists` (`setlist-files`).
+#[must_use]
+pub fn setlist_store(songs: PathBuf, setlists: PathBuf) -> impl setlist::SetlistStore {
+    setlist_files::FolderStore::new(setlist_files::Folders { songs, setlists })
+}
+
 // ── between machines: the lights' link ──────────────────────────────────
 
 /// The port the lights' link listens on unless told another.

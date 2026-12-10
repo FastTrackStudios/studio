@@ -1043,6 +1043,12 @@ pub fn LauncherPanel() -> Element {
             // The file followed, as it says now, else STUDIO_LAUNCHER_AT: a
             // window drawn anew (a headless look) opens where it was asked.
             let followed = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").and_then(|file| std::fs::read_to_string(file).ok()).filter(|asked| !asked.trim().is_empty());
+            // A phone's launch (`--setlist <name> --tab …`, `phone::opening`).
+            #[cfg(feature = "phone")]
+            if let Some(next) = crate::phone::starting_at() {
+                go(next);
+                return;
+            }
             if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()) {
                 let asked = asked.trim().to_owned();
                 ignition_start.set(ignition_asked(&asked));

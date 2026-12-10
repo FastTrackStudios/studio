@@ -27,3 +27,7 @@ architect = { workspace = true, features = ["tracing"] }
 lighting-pictures.workspace = true
 arrangement-canvas.workspace = true
 item.workspace = true
+# Songs and setlists as files in two folders: the phone's own library
+# given to its Documents (`studio::phone::bundled`).
+setlist.workspace = true
+setlist-files.workspace = true

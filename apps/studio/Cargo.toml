@@ -46,6 +46,11 @@ default = ["window"]
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
+# The phone (docs/one-app.md): this app in a phone-sized window, with what
+# only a phone has (`src/phone`): the 3D stage drawn in this process, the
+# library given to its Documents, iOS's scene and audio session. Required on
+# iOS (scripts/bundle/ios.sh); `just studio-phone` on a desktop.
+phone = ["window", "dep:stage-3d", "dep:lighting-data", "dep:chart-apply", "dep:objc2", "dep:objc2-metal"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
 showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
@@ -270,8 +275,27 @@ jiff.workspace = true
 song.workspace = true
 session-text.workspace = true
 
+# The phone's 3D stage, drawn in this process (`phone::stage`), and its
+# files; the made-up library's songs laid out from their charts.
+stage-3d = { workspace = true, optional = true }
+lighting-data = { workspace = true, optional = true }
+chart-apply = { workspace = true, optional = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
+
+# The phone's stage textures taken into the window's device as they are
+# (`phone::stage::gpu::import`): the objc2-metal wgpu-hal is built on.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = { version = "0.6.4", optional = true }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLTexture", "MTLResource"], optional = true }
+
+# iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`) and the
+# audio session the engine plays in (`phone::audio_session`).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-avf-audio = { version = "0.3.2", features = ["AVAudioSession", "AVAudioSessionTypes"] }
+objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSError", "NSString"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
 # A fixture under test's attributes (tests/lights.rs).
