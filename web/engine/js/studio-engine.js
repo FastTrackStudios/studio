@@ -343,8 +343,25 @@ export class ShowLink {
     this.timer = setInterval(() => this.ping(), every);
   }
 
+  /**
+   * The engine's clock now, µs, read continuously. `currentTime` moves a
+   * quantum (2.7 ms) at a time, so a ping answered within one read a
+   * round trip of 0 against the show's few µs, and the estimator drops a
+   * negative trip: every sample, on a fast network. The output timestamp
+   * pairs the context's time with `performance.now()`, which runs between
+   * quanta; the latencies bring it from what's heard to what's rendered
+   * (the engine's clock). Never goes back.
+   */
   now() {
-    return this.engine.context.currentTime * 1e6;
+    const context = this.engine.context;
+    const stamp = context.getOutputTimestamp?.();
+    let now = context.currentTime * 1e6;
+    if (stamp && stamp.performanceTime > 0) {
+      const ahead = (context.baseLatency ?? 0) + (context.outputLatency ?? 0);
+      now = (stamp.contextTime + ahead + (performance.now() - stamp.performanceTime) / 1000) * 1e6;
+    }
+    this.last = Math.max(this.last ?? -Infinity, now);
+    return this.last;
   }
 
   ping() {
