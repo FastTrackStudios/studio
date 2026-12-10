@@ -6869,6 +6869,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "drive-access"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "drive-access-conformance"
+version = "0.1.0"
+dependencies = [
+ "drive-access",
+]
+
+[[package]]
+name = "drive-access-fake"
+version = "0.1.0"
+dependencies = [
+ "drive-access",
+ "drive-access-conformance",
+ "pollster",
+]
+
+[[package]]
 name = "drum-hits"
 version = "0.1.0"
 dependencies = [
@@ -18961,6 +18986,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-position"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "showcase"
 version = "0.1.0"
 dependencies = [
@@ -20608,6 +20642,59 @@ dependencies = [
  "serde",
  "uuid",
  "web-sys",
+]
+
+[[package]]
+name = "studio-web"
+version = "0.1.0"
+dependencies = [
+ "chart",
+ "chart-apply",
+ "chart-editing",
+ "dioxus",
+ "drive-access",
+ "futures-channel",
+ "futures-timer",
+ "futures-util",
+ "js-sys",
+ "launcher-model",
+ "launcher-view",
+ "lyrics-view",
+ "notation-view",
+ "people",
+ "pollster",
+ "progress-view",
+ "project",
+ "serde",
+ "serde_json",
+ "session-text",
+ "setlist",
+ "show-position",
+ "signal-live-view",
+ "signal-performance",
+ "studio-web-assembly",
+ "telemetry",
+ "timeline",
+ "timeline-view-model",
+ "transport",
+ "view-shell",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+]
+
+[[package]]
+name = "studio-web-assembly"
+version = "0.1.0"
+dependencies = [
+ "drive-access",
+ "drive-access-fake",
+ "pollster",
+ "setlist",
+ "setlist-files",
+ "signal-rig-link",
+ "web-drive-access",
 ]
 
 [[package]]
@@ -24404,6 +24491,21 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu 30.0.2",
+]
+
+[[package]]
+name = "web-drive-access"
+version = "0.1.0"
+dependencies = [
+ "drive-access",
+ "js-sys",
+ "pollster",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

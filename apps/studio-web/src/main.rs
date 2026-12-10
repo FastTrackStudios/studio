@@ -7,10 +7,12 @@
 
 mod app;
 mod browser;
+mod engine;
 mod fixture;
 mod library;
 mod lights;
 mod opening;
+mod session_view;
 mod sheet;
 mod show;
 mod signal;

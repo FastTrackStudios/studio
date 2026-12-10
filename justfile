@@ -463,7 +463,7 @@ studio-connect-ableton-windows:
 
 # Studio on the web (docs/web.md): Signal's rig module beside the page,
 # then `dx bundle`; served from target/dx/studio-web/release/web/public.
-bundle-web: web-signal
+bundle-web: web-signal web-engine
     cd apps/studio-web && dx bundle --platform web -p studio-web --release
 
 # Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
@@ -472,8 +472,14 @@ web-signal:
     mkdir -p apps/studio-web/public/signal
     cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js apps/studio-web/public/signal/
 
+# The web audio engine (apps/studio-web-engine) copied to the page's public/engine/.
+web-engine:
+    bash web/engine/build.sh
+    mkdir -p apps/studio-web/public/engine
+    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js apps/studio-web/public/engine/
+
 # The page while working on it, the made-up library (`?fixture`).
-web-serve: web-signal
+web-serve: web-signal web-engine
     cd apps/studio-web && dx serve --platform web -p studio-web
 
 # The bundle in headless Chrome: Home, a set, Chart, Lyrics following, a link, sign-in.

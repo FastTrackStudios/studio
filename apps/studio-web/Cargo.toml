@@ -33,6 +33,11 @@ progress-view.workspace = true
 # Signal's tab: its pages over a rig in this page's AudioWorklet.
 signal-live-view.workspace = true
 signal-performance.workspace = true
+# The Session set's views: the desktop's arrangement and mixer over the song's session.
+view-shell.workspace = true
+timeline.workspace = true
+timeline-view-model.workspace = true
+transport.workspace = true
 dioxus.workspace = true
 futures-util.workspace = true
 futures-timer.workspace = true

@@ -24,6 +24,8 @@ pub struct Ready {
     pub player: Rc<dyn ShowPlayer>,
     /// How it was opened, said under the page (the made-up library, a link).
     pub note: Option<String>,
+    /// Where the views' edits go besides the page's copy: the engine's.
+    pub forward: Option<crate::session_view::Forward>,
 }
 
 impl PartialEq for Ready {
@@ -41,6 +43,11 @@ const WEB_CSS: &str = "
 [data-studio-web] .content .ln-chart[data-home-sheet-page]:has([data-home-chart]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 [data-studio-web] [data-home-chart] { flex: 1 1 0; min-height: 0; }
 ";
+
+/// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
+fn reads_song(tab: Tab) -> bool {
+    matches!(tab, Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)
+}
 
 /// Why the page didn't open.
 #[derive(Debug, Clone, PartialEq)]
@@ -126,18 +133,29 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
         };
         note = Some(format!("{} · shared with you · {level}", shared.project.name));
     }
-    let player: Rc<dyn ShowPlayer> = match opening.follow.as_deref() {
+    // Sound only in the modes that need it: the engine, following a show
+    // link itself when asked; else the clock, or another device's player.
+    let (player, forward): (Rc<dyn ShowPlayer>, Option<crate::session_view::Forward>) = match (opening.mode.hears(), opening.follow.as_deref()) {
+        (true, follow) => {
+            let media = match &config {
+                Some(config) => crate::engine::Media::Drive { api: config.drive.clone(), org: library.org.0.clone() },
+                None => crate::engine::Media::Plain(format!("{}media/", crate::engine::ENGINE_BASE)),
+            };
+            let engine = crate::engine::EnginePlayer::new(library.clone(), media, follow.map(str::to_owned));
+            let forward = engine.forward();
+            (Rc::new(engine), Some(forward))
+        }
         #[cfg(target_arch = "wasm32")]
-        Some(url) => Rc::new(show::RemotePlayer::connect(url)?),
-        _ => Rc::new(show::ClockPlayer::default()),
+        (false, Some(url)) => (Rc::new(show::RemotePlayer::connect(url)?), None),
+        _ => (Rc::new(show::ClockPlayer::default()), None),
     };
-    Ok(Ready { start: opening.at(setlist), library, player, note })
+    Ok(Ready { start: opening.at(setlist), library, player, note, forward })
 }
 
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, player, note } = ready;
+    let Ready { library, start, player, note, forward } = ready;
     let width = browser::use_width();
     let today = launcher_model::date_of(browser::today_days());
     let store = library.store.clone();
@@ -186,7 +204,7 @@ pub fn Studio(ready: Ready) -> Element {
                 Some(_) => {}
                 None => order.set(None),
             }
-            if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics)) && (chart.peek().is_none() || was.song != next.song || was.top() != next.top()) {
+            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || was.song != next.song || was.top() != next.top()) {
                 read_shown.clone()(&next);
             }
             if next.top().is_none() {
@@ -321,6 +339,14 @@ pub fn Studio(ready: Ready) -> Element {
     let guide = position.read().guide;
     let tab = at.read().tab();
     let page = match tab {
+        Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
+            (Some(read), Some(id)) => {
+                let song = SongOf { setlist: id.0, song: at.read().song };
+                let played = crate::session_view::Played { player: player.clone(), forward: forward.clone() };
+                rsx! { crate::session_view::SessionViews { tab, project: read.project.clone(), song, played } }
+            }
+            _ => rsx! {},
+        },
         Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => rsx! { crate::signal::SignalTab { tab, library: library.clone() } },
         Some(tab) if tab.is_lights() => rsx! { crate::lights::LightsTab { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width() } },
         Some(Tab::Chart | Tab::Lyrics) => match chart() {

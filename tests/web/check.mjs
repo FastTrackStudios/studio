@@ -253,6 +253,14 @@ async function run() {
       check(`${label}: Lights tab renders`, lights === true);
       await shot(`${label}-lights`);
 
+      for (const [tab, view] of [["session", "Arrangement"], ["mixer", "Mixer"]]) {
+        await open(`?fixture&setlist=Sunday%20Morning&tab=${tab}&song=2`, width, height);
+        const painted = await until(`(() => { const canvases = [...document.querySelectorAll("[data-session-view=${view}] canvas")]; return canvases.length && canvases.some((c) => c.width > 0 && c.height > 0) && canvases.length; })()`, 20000);
+        check(`${label}: ${tab}: the desktop's ${view.toLowerCase()} paints`, !!painted, `${painted ?? 0} canvas(es)`);
+        await wait(800);
+        await shot(`${label}-${tab}`);
+      }
+
       await open("?fixture&setlist=Sunday%20Morning&tab=signal", width, height);
       const row = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow`, 15000);
       check(`${label}: Signal's tab shows the profile, a controller`, row === "controller", row ?? "no rig row");
@@ -268,6 +276,18 @@ async function run() {
         check("Unload stops it", (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
       }
     }
+    // The engine: a mode that hears opens it on Play; its clock is where the set is.
+    await open("?fixture&mode=full&setlist=Sunday%20Morning&tab=lyrics&song=2", 1440, 900);
+    check("Control fetches no engine", (await js(`!document.documentElement.dataset.engine`)) === true);
+    const was = await at();
+    await press("[data-home-press=play-song]");
+    const engine = await until(`document.documentElement.dataset.engine`, 30000);
+    check("Full: Play opens the web audio engine", engine === "open", engine ?? "nothing");
+    await wait(2500);
+    const now = await at();
+    check("Full: Lyrics follows the engine's clock", now > was + 1.5, `at ${was} → ${now}`);
+    await press("[data-home-press=play-song]");
+
     drive = { orgs: { signed_in: false, auth: { issuer: "https://auth.example", client_id: "drive" }, orgs: [], default: "" } };
     await open("", 390, 844);
     const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 15000);

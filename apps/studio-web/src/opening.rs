@@ -25,6 +25,8 @@ pub struct Opening {
     pub fixture: bool,
     /// The device playing the set, followed: its show link's WebSocket URL.
     pub follow: Option<String>,
+    /// How much engine this page runs (`?mode=synced|follow|full`; Control: none).
+    pub mode: crate::engine::Mode,
 }
 
 /// A place by the name the pill says, any case.
@@ -89,6 +91,7 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             "org" => opening.org = Some(value),
             "fixture" => opening.fixture = true,
             "follow" => opening.follow = Some(value),
+            "mode" => opening.mode = crate::engine::Mode::named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?,
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}
         }
