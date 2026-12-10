@@ -2,7 +2,8 @@
 //! arrangement and mixer (`view-shell`'s `Shell`, painted into canvases by
 //! `web-canvas` on wasm) over the song shown. Their [`Source`] is the
 //! song's session as the page read it, edited in memory with the project's
-//! own rules (and on the engine's copy too, when one plays), its playhead
+//! own rules (and on the engine's copy too, when one plays; and saved to
+//! Drive, through the session's file, when the page can write), its playhead
 //! and transport the page's [`ShowPlayer`]: the same place the set plays
 //! that Chart and Lyrics follow.
 
@@ -23,16 +24,22 @@ use view_shell::{Host, Shell, Shown, Source, View};
 /// Where a project edit goes besides the page's copy: the engine's, if one plays.
 pub type Forward = Rc<dyn Fn(&ProjectAction)>;
 
+/// Where an edited session is kept: its file written and saved to Drive.
+pub type Keep = Rc<dyn Fn(&ProjectState)>;
+
 /// What plays the set, and where edits go too: compared by reference (a prop).
 #[derive(Clone)]
 pub struct Played {
     pub player: Rc<dyn ShowPlayer>,
     pub forward: Option<Forward>,
+    pub keep: Option<Keep>,
 }
 
 impl PartialEq for Played {
     fn eq(&self, other: &Played) -> bool {
-        Rc::ptr_eq(&self.player, &other.player) && self.forward.as_ref().map(Rc::as_ptr) == other.forward.as_ref().map(Rc::as_ptr)
+        Rc::ptr_eq(&self.player, &other.player)
+            && self.forward.as_ref().map(Rc::as_ptr) == other.forward.as_ref().map(Rc::as_ptr)
+            && self.keep.as_ref().map(Rc::as_ptr) == other.keep.as_ref().map(Rc::as_ptr)
     }
 }
 
@@ -43,11 +50,12 @@ pub struct SessionSource {
     song: SongOf,
     player: Rc<dyn ShowPlayer>,
     forward: Option<Forward>,
+    keep: Option<Keep>,
 }
 
 impl SessionSource {
-    pub fn new(project: ProjectState, song: SongOf, player: Rc<dyn ShowPlayer>, forward: Option<Forward>) -> SessionSource {
-        SessionSource { project, timeline: Timeline::default(), song, player, forward }
+    pub fn new(project: ProjectState, song: SongOf, played: Played) -> SessionSource {
+        SessionSource { project, timeline: Timeline::default(), song, player: played.player, forward: played.forward, keep: played.keep }
     }
 
     /// Whether the player is on this song.
@@ -64,6 +72,9 @@ impl SessionSource {
         self.project = next;
         if let Some(forward) = &self.forward {
             actions.iter().for_each(|action| forward(action));
+        }
+        if let Some(keep) = &self.keep {
+            keep(&self.project);
         }
     }
 }
@@ -145,7 +156,7 @@ pub fn SessionViews(tab: Tab, project: ProjectState, song: SongOf, played: Playe
 #[component]
 fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played) -> Element {
     let host = use_hook(|| {
-        let source: Rc<RefCell<dyn Source>> = Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.player.clone(), played.forward.clone())));
+        let source: Rc<RefCell<dyn Source>> = Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone())));
         Host { windowed: true, presents: true, ..Host::new(source, view, crate::show::now_ms, next_frame) }
     });
     use_context_provider(|| host);
@@ -165,7 +176,10 @@ mod tests {
         let told = Rc::new(RefCell::new(0));
         let counting = told.clone();
         let forward: Forward = Rc::new(move |_| *counting.borrow_mut() += 1);
-        let mut source = SessionSource::new(ProjectState::default(), song.clone(), player.clone(), Some(forward));
+        let kept = Rc::new(RefCell::new(0));
+        let keeping = kept.clone();
+        let keep: Keep = Rc::new(move |_| *keeping.borrow_mut() += 1);
+        let mut source = SessionSource::new(ProjectState::default(), song.clone(), Played { player: player.clone(), forward: Some(forward), keep: Some(keep) });
         source.execute(Edit::Transport(TransportAction::Seek { seconds: 12.0 }), 0.0).unwrap();
         assert_eq!((player.position().song, player.position().seconds), (Some(song.clone()), 12.0), "cued where the views asked");
         source.execute(Edit::Transport(TransportAction::Play), 0.0).unwrap();
@@ -175,5 +189,8 @@ mod tests {
         assert_eq!(source.execute(Edit::Engine(Vec::new()), 0.0), Err(Refusal::NoEngine));
         let undo = source.execute(Edit::Project(ProjectAction::History(project::HistoryAction::Undo)), 0.0);
         assert!(undo.is_err() || *told.borrow() == 1, "an edit is the page's and the engine's");
+        let track = track::Track::new(track::TrackId(1), "Keys");
+        source.execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0).unwrap();
+        assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
     }
 }

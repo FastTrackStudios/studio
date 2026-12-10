@@ -6,9 +6,16 @@
 //
 //   node tests/web/check.mjs <public dir> [screenshots dir]
 //
+// With DRIVE_NODE (a Drive node's URL, its tree seeded with the made-up
+// library: tests/web/drive-fixture.sh), a pass over it too: /studio/api
+// (HTTP and the /sync WebSocket) proxied to the node, the page opened from
+// it, and a file changed on the node (DRIVE_PUT, a command that puts a
+// file into a folder) followed live.
+//
 // Chrome: $CHROME, else Playwright's headless shell in ~/.cache.
-import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { createServer, request as httpRequest } from "node:http";
+import { connect as tcpConnect } from "node:net";
 import { readFile, mkdir, writeFile, readdir, mkdtemp, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, extname, normalize } from "node:path";
@@ -40,12 +47,28 @@ const types = {
 // What the stub Drive says: `null`, no config.json (the made-up library);
 // else a config.json and an `/orgs` with nobody signed in.
 let drive = null;
+// A Drive node /studio/api is proxied to (DRIVE_NODE), when that pass runs.
+let driveNode = null;
 
 // The bundle as a static site under /studio/ (its base path); any path
 // that isn't a file is the app (a share link's /studio/s/<org>/<token>).
 function serve() {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
+    if (driveNode && url.pathname === "/studio/config.json") {
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ drive: "/studio/api" }));
+    }
+    if (driveNode && url.pathname.startsWith("/studio/api/")) {
+      // The node's routes at its root (an older node has no --api-at).
+      const target = new URL(url.pathname.replace(/^\/studio\/api/, "") + url.search, driveNode);
+      const headers = { ...req.headers, host: target.host };
+      const upstream = httpRequest(target, { method: req.method, headers }, (answer) => {
+        res.writeHead(answer.statusCode, { ...answer.headers, "cross-origin-resource-policy": "same-origin" });
+        answer.pipe(res);
+      });
+      upstream.on("error", () => res.writeHead(502).end());
+      return req.pipe(upstream);
+    }
     if (drive && url.pathname === "/studio/config.json") {
       return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ drive: "/studio/api" }));
     }
@@ -66,6 +89,25 @@ function serve() {
     } catch {
       res.writeHead(404).end();
     }
+  });
+  // /studio/api/sync: the WebSocket handed to the node as it came.
+  server.on("upgrade", (req, socket, head) => {
+    if (!driveNode || !req.url.startsWith("/studio/api/")) return socket.destroy();
+    const target = new URL(driveNode);
+    const upstream = tcpConnect(Number(target.port), target.hostname, () => {
+      const path = req.url.replace(/^\/studio\/api/, "");
+      const lines = [`${req.method} ${path} HTTP/1.1`];
+      for (let n = 0; n < req.rawHeaders.length; n += 2) {
+        const [name, value] = [req.rawHeaders[n], req.rawHeaders[n + 1]];
+        lines.push(`${name}: ${/^host$/i.test(name) ? target.host : value}`);
+      }
+      upstream.write(lines.join("\r\n") + "\r\n\r\n");
+      if (head.length) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    upstream.on("error", () => socket.destroy());
+    socket.on("error", () => upstream.destroy());
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
@@ -170,6 +212,11 @@ async function run() {
   const text = () => js(`document.body.innerText`);
   const press = (selector) => js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
   const at = () => js(`parseFloat(document.querySelector("[data-home-lyrics]")?.dataset.at ?? "NaN")`);
+  // The page's split chunks fetched so far: every .wasm under assets/ but
+  // the first download's own (`*_bg-*.wasm`). The engine's and Signal's
+  // modules are served elsewhere (engine/, signal/).
+  const chunks = () => js(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /\\/assets\\/.*\\.wasm$/.test(p) && !/_bg-/.test(p)).map((p) => p.split("/").pop())`);
+  const split = await (async () => { try { return (await readdir(join(root, "assets"))).some((f) => f.endsWith(".wasm") && !/_bg-/.test(f)); } catch { return false; } })();
 
   try {
     for (const [label, width, height] of [["phone", 390, 844], ["desktop", 1440, 900]]) {
@@ -178,6 +225,10 @@ async function run() {
       const failed = await js(`document.querySelector("[data-opening-failed]")?.innerText ?? ""`);
       check(`${label}: opens`, !failed, failed || `${Date.now() - t0} ms`);
       check(`${label}: Home lists the set`, (await until(`document.body.innerText.includes("Sunday Morning")`)) === true);
+      if (split) {
+        const fetched = await chunks();
+        check(`${label}: Home fetches no split chunk`, fetched.length === 0, fetched.join(", ") || "none");
+      }
       await shot(`${label}-home`);
 
       await open("?fixture&setlist=Sunday%20Morning", width, height);
@@ -216,6 +267,10 @@ async function run() {
       })()`);
       check(`${label}: Chart's page is on screen`, seen.visible, seen.chain);
       check(`${label}: Chart has its transport`, (await js(`!!document.querySelector("[data-home-press=play-song]")`)) === true);
+      if (split) {
+        const fetched = await chunks();
+        check(`${label}: Chart fetches no split chunk`, fetched.length === 0, fetched.join(", ") || "none");
+      }
       await shot(`${label}-chart`);
       await press("[data-home-press=play-song]");
       const lit = await until(`!!document.querySelector("[data-overlay=notation-playing]")`, 8000);
@@ -255,6 +310,7 @@ async function run() {
       await open("?fixture&setlist=Sunday%20Morning&tab=ignition&song=2", width, height);
       const lights = await until(`!!document.querySelector("iframe, canvas, [data-home-lights], [data-lights]")`, 15000);
       check(`${label}: Lights tab renders`, lights === true);
+      if (split) check(`${label}: Ignition's chunk loads when its tab opens`, (await until(`document.documentElement.hasAttribute("data-chunk-ignition")`, 15000)) === true, (await chunks()).join(", "));
       // Ignition's stage: its own page in a frame (Bevy on WebGPU); it says
       // what it drew on its host element. Needs --enable-unsafe-webgpu.
       const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
@@ -292,6 +348,7 @@ async function run() {
         await open(`?fixture&setlist=Sunday%20Morning&tab=${tab}&song=2`, width, height);
         const painted = await until(`(() => { const canvases = [...document.querySelectorAll("[data-session-view=${view}] canvas")]; return canvases.length && canvases.some((c) => c.width > 0 && c.height > 0) && canvases.length; })()`, 20000);
         check(`${label}: ${tab}: the desktop's ${view.toLowerCase()} paints`, !!painted, `${painted ?? 0} canvas(es)`);
+        if (split) check(`${label}: ${tab}: the Session chunk loads when its tab opens`, (await js(`document.documentElement.hasAttribute("data-chunk-session")`)) === true, (await chunks()).join(", "));
         await wait(800);
         await shot(`${label}-${tab}`);
       }
@@ -299,6 +356,7 @@ async function run() {
       await open("?fixture&setlist=Sunday%20Morning&tab=signal", width, height);
       const row = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow`, 15000);
       check(`${label}: Signal's tab shows the profile, a controller`, row === "controller", row ?? "no rig row");
+      if (split) check(`${label}: Signal's chunk loads when its tab opens`, (await js(`document.documentElement.hasAttribute("data-chunk-signal")`)) === true, (await chunks()).join(", "));
       await shot(`${label}-signal`);
       if (label === "desktop") {
         const pressed = await press("[data-signal-load]");
@@ -311,6 +369,26 @@ async function run() {
         check("Unload stops it", (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
       }
     }
+    // The Session page's mode switch: Control by default, Full on a press.
+    await open("?fixture&setlist=Sunday%20Morning&tab=session&song=2", 1440, 900);
+    const shown = await until(`document.querySelector("[data-mode-switch]")?.dataset.modeSwitch`, 20000);
+    check("Session shows the mode switch, Control by default", shown === "control", shown ?? "no switch");
+    await press("[data-mode=full]");
+    const switched = await until(`document.querySelector("[data-studio-web]")?.dataset.mode === "full" && document.querySelector("[data-mode=full]")?.getAttribute("aria-pressed")`, 5000);
+    check("the switch moves the page to Full", switched === "true", String(switched));
+    await press("[data-mode=full]");
+    check("a tap on the mode shown opens its settings", (await until(`!!document.querySelector("[data-mode-setting=detached]")`, 3000)) === true);
+    await shot("desktop-session-mode");
+
+    // Signal in a mode that hears: Load opens the engine and mounts the rig in it.
+    await open("?fixture&mode=full&setlist=Sunday%20Morning&tab=signal", 1440, 900);
+    await until(`!!document.querySelector("[data-signal-load]")`, 20000);
+    await press("[data-signal-load]");
+    const mounted = await until(`document.documentElement.dataset.signalMounted || (document.documentElement.dataset.engine ?? "").startsWith("failed") && document.documentElement.dataset.engine`, 30000);
+    check("Full: Signal's rig plays through the engine (mounted on input 2)", mounted === "2", String(mounted));
+    check("Full: Load opened the engine", (await js(`document.documentElement.dataset.engine`)) === "open");
+    await press("[data-signal-unload]");
+
     // The engine: a mode that hears opens it on Play; its clock is where the set is.
     await open("?fixture&mode=full&setlist=Sunday%20Morning&tab=lyrics&song=2", 1440, 900);
     check("Control fetches no engine", (await js(`!document.documentElement.dataset.engine`)) === true);
@@ -339,6 +417,30 @@ async function run() {
       && wanted.searchParams.get("redirect_uri") === `${base}/studio/auth/callback` && (wanted.searchParams.get("code_challenge") ?? "").length === 43;
     check("Sign in goes to the issuer with PKCE, back to /studio/auth/callback", pkce, asked.slice(0, 160));
     drive = null;
+
+    if (process.env.DRIVE_NODE) {
+      driveNode = process.env.DRIVE_NODE;
+      await open("", 1440, 900);
+      const failed = await js(`document.querySelector("[data-opening-failed]")?.innerText ?? ""`);
+      check("Drive node: the page opens from it", !failed, failed);
+      check("Drive node: Home lists its set", (await until(`document.body.innerText.includes("Sunday Morning")`, 20000)) === true);
+      await shot("drive-home");
+      // Another device puts a setlist on Drive: the page shows it, unasked.
+      const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
+      if (put.length) {
+        const dir = await mkdtemp(join(tmpdir(), "studio-web-put-"));
+        const file = join(dir, "Evening Prayer.setlist");
+        await writeFile(file, "# Evening Prayer\n\n../Songs/Paper Boats\n");
+        // Its /sync is live before the change (the subscription primed).
+        await wait(3000);
+        execFileSync(put[0], [...put.slice(1), file, "Studio/Setlists"], { stdio: "ignore" });
+        const live = await until(`document.body.innerText.includes("Evening Prayer")`, 30000);
+        check("Drive node: a setlist another device puts shows up live (over /sync)", live === true);
+        await shot("drive-home-live");
+        await rm(dir, { recursive: true, force: true });
+      }
+      driveNode = null;
+    }
   } finally {
     for (const line of logs.filter((l) => !l.startsWith("exception: RuntimeError: unreachable")).slice(0, 12)) console.log("  page " + line);
     await close();

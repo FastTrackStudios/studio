@@ -5,6 +5,12 @@
 //! instrument from the audio interface, each capture the profile names
 //! read from Drive (`Studio/Signal/<path>`), and a [`LinkedRig`] the pages
 //! play, its calls carried to the worklet's port about 30 times a second.
+//!
+//! In a mode that hears (the engine plays the set), the rig is made in the
+//! engine's context and mounted into its graph (`engine.mountSignal`):
+//! heard through a track of its own (input channel [`SIGNAL_INPUT`],
+//! armed, monitored), its fader, sends and routing, as on the desktop. In
+//! Control it plays on its own.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,6 +26,26 @@ use crate::library::Library;
 /// Where Signal's browser rig is served: `apps/signal-web`'s module and
 /// scripts, copied beside the page (`just bundle-web`).
 pub const SIGNAL_BASE: &str = "/studio/signal/";
+
+/// The engine's input channel the rig plays into.
+pub const SIGNAL_INPUT: u32 = 2;
+
+/// The track the rig is heard through in the engine: its own, added to each
+/// session the engine loads (never saved: it's this page's).
+const SIGNAL_TRACK: u64 = 0x5167_0000;
+
+/// What makes the engine hear the rig: its track on [`SIGNAL_INPUT`], armed, monitored.
+pub fn signal_track() -> Vec<project::ProjectAction> {
+    use mixer::{Input, MixerAction, Monitoring};
+    use track::{Track, TrackAction, TrackId};
+    let id = TrackId(SIGNAL_TRACK);
+    vec![
+        TrackAction::AddTrack { track: Track::new(id, "Signal") }.into(),
+        MixerAction::SetInput { id, input: Some(Input::Audio { channel: SIGNAL_INPUT }) }.into(),
+        MixerAction::SetRecordArm { id, armed: true }.into(),
+        MixerAction::SetMonitoring { id, monitoring: Monitoring::On }.into(),
+    ]
+}
 
 /// Drive's folder for the files a profile names (captures, cabinet IRs).
 const SIGNAL_FILES: &str = "Studio/Signal";
@@ -38,6 +64,8 @@ struct Started {
     rig: wasm_bindgen::JsValue,
     /// Set when it's unloaded: the link stops carrying.
     stopped: Rc<std::cell::Cell<bool>>,
+    /// The engine it plays into, if it was mounted.
+    engine: Option<crate::engine::EnginePlayer>,
 }
 
 impl PartialEq for Started {
@@ -48,7 +76,7 @@ impl PartialEq for Started {
 
 /// Signal's page for `tab`, its rig started here or not.
 #[component]
-pub fn SignalTab(tab: Tab, library: Library) -> Element {
+pub fn SignalTab(tab: Tab, library: Library, door: crate::players::Door) -> Element {
     let profile = use_hook(profile);
     let mut started = use_signal(|| None::<Started>);
     let mut failed = use_signal(|| None::<String>);
@@ -73,8 +101,9 @@ pub fn SignalTab(tab: Tab, library: Library) -> Element {
             }
             loading.set(true);
             let (profile, library) = (profile.clone(), library.clone());
+            let engine = door.0.engine();
             spawn(async move {
-                match start(&profile, &library).await {
+                match start(&profile, &library, engine).await {
                     Ok(now) => {
                         failed.set(None);
                         started.set(Some(now));
@@ -124,6 +153,10 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
 /// Stop the worklet's rig and the link.
 fn unload(started: &Started) {
     started.stopped.set(true);
+    if let Some(engine) = &started.engine {
+        engine.keep_inputs(Vec::new());
+        (engine.forward())(&track::TrackAction::RemoveTrack { id: track::TrackId(SIGNAL_TRACK) }.into());
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = web::call(&started.rig, "unload", &[]);
@@ -137,16 +170,23 @@ fn unload(started: &Started) {
 ///
 /// The module didn't load, the microphone was refused, the rig refused the profile.
 #[cfg(target_arch = "wasm32")]
-async fn start(profile: &Profile, library: &Library) -> Result<Started, String> {
-    let (rig, rate) = web::start(profile, library).await?;
+async fn start(profile: &Profile, library: &Library, engine: Option<crate::engine::EnginePlayer>) -> Result<Started, String> {
+    let into = match &engine {
+        Some(engine) => Some(engine.opened().await?),
+        None => None,
+    };
+    let (rig, rate) = web::start(profile, library, into.as_ref()).await?;
+    if let Some(engine) = &engine {
+        engine.keep_inputs(signal_track());
+    }
     let linked = Arc::new(LinkedRig::new(&profile.rig_patches(), rate, Arc::new(studio_web_assembly::builtin_parameters)));
-    let started = Started { linked, rig, stopped: Rc::default() };
+    let started = Started { linked, rig, stopped: Rc::default(), engine };
     web::carry(started.clone());
     Ok(started)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn start(_profile: &Profile, _library: &Library) -> Result<Started, String> {
+async fn start(_profile: &Profile, _library: &Library, _engine: Option<crate::engine::EnginePlayer>) -> Result<Started, String> {
     Err("only a browser starts a rig this way".into())
 }
 
@@ -193,12 +233,23 @@ mod web {
 
     /// The worklet's rig made, the instrument in, `profile` loaded with
     /// its files from Drive; and the context's rate.
-    pub async fn start(profile: &Profile, library: &Library) -> Result<(JsValue, u32), String> {
+    pub async fn start(profile: &Profile, library: &Library, engine: Option<&JsValue>) -> Result<(JsValue, u32), String> {
         let module = import(&format!("{SIGNAL_BASE}signal_rig.js")).await.map_err(|why| format!("Signal's rig isn't served here ({why})"))?;
         let class = Reflect::get(&module, &"SignalRig".into()).map_err(said)?;
         let options = Object::new();
         Reflect::set(&options, &"base".into(), &SIGNAL_BASE.into()).map_err(said)?;
+        // In the engine's context, its output left for the engine to take.
+        if let Some(engine) = engine {
+            Reflect::set(&options, &"context".into(), &Reflect::get(engine, &"context".into()).map_err(said)?).map_err(said)?;
+            Reflect::set(&options, &"connect".into(), &false.into()).map_err(said)?;
+        }
         let rig = ask(&class, "create", &[options.into()]).await?;
+        if let Some(engine) = engine {
+            call(engine, "mountSignal", &[rig.clone(), super::SIGNAL_INPUT.into()])?;
+            if let Some(root) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.document_element()) {
+                let _ = root.set_attribute("data-signal-mounted", &super::SIGNAL_INPUT.to_string());
+            }
+        }
         ask(&rig, "useInput", &["mic".into()]).await.map_err(|why| format!("No instrument: {why}"))?;
         let library = library.clone();
         let fetch_bytes = Closure::<dyn FnMut(JsValue) -> Promise>::new(move |path: JsValue| {

@@ -2,6 +2,9 @@
 //! phone's made-up library (studio-ios's `library::MADE_UP`: keyflow's own
 //! fixture charts laid out as songs, never anyone's real music), one
 //! setlist of them with a made-up lineup, and a share link that opens it.
+//! Each song's session has the web engine's fixture tracks (drums, bass,
+//! keys, vox: `web/engine/dist/fixture`, served at `engine/media/`), so
+//! Session and Mixer show lanes and strips and Full plays something.
 //! Made the way Studio writes them: the setlist store over files in memory.
 
 use std::path::Path;
@@ -17,6 +20,10 @@ pub const MADE_UP: [(&str, &str); 3] = [
     ("Paper Boats", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
     ("Harbor Lights", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
 ];
+
+/// The tracks each made-up song has, and the media each item plays: its
+/// `source`, named from the song's folder as the desktop names it.
+pub const TRACKS: [(&str, &str); 4] = [("Drums", "Media/drums.wav"), ("Bass", "Media/bass.wav"), ("Keys", "Media/keys.wav"), ("Vox", "Media/vox.wav")];
 
 /// The made-up setlist's name.
 pub const MADE_UP_SET: &str = "Sunday Morning";
@@ -43,7 +50,24 @@ pub fn charted(text: &str, title: &str) -> Result<ProjectState, String> {
         next
     };
     let applied = chart_apply::apply(text, title, &ProjectState::default(), &mut fresh).map_err(|why| format!("{title}: {why:?}"))?;
-    ProjectState::default().apply_all(&applied.actions).map_err(|why| format!("{title}: {why:?}"))
+    let charted = ProjectState::default().apply_all(&applied.actions).map_err(|why| format!("{title}: {why:?}"))?;
+    charted.apply_all(&tracks()).map_err(|why| format!("{title}: {why:?}"))
+}
+
+/// The fixture's tracks, each with one 4-second item of its media.
+fn tracks() -> Vec<project::ProjectAction> {
+    use audio_item::AudioItem;
+    use item::{ItemAction, ItemId};
+    use track::{Track, TrackAction, TrackId};
+    TRACKS
+        .iter()
+        .enumerate()
+        .flat_map(|(n, (name, source))| {
+            let id = TrackId(1000 + n as u64);
+            let item = AudioItem::new(*source).item(ItemId(1000 + n as u64), id, 0.0, 4.0);
+            [TrackAction::AddTrack { track: Track::new(id, *name) }.into(), ItemAction::AddItem { item }.into()]
+        })
+        .collect()
 }
 
 /// Drive holding the made-up library; `today` (days since 1970) dates the
@@ -126,9 +150,32 @@ mod tests {
         for n in 0..3 {
             let read = crate::library::read_song(&library.store, &order, n).unwrap();
             assert_eq!(read.none, None, "{}", read.sheet.title);
+            assert!(read.project.tracks.len() >= TRACKS.len(), "{}: lanes and strips to show", read.sheet.title);
             assert!(read.length.is_some_and(|length| length > 0.0), "{}: how long it plays", read.sheet.title);
         }
         let shared = pollster::block_on(drive.open_share(&share())).unwrap();
         assert_eq!(crate::library::shared_setlist(&library.store, &shared), Some(id));
+    }
+
+    /// The made-up library as files under `$STUDIO_WEB_FIXTURE_OUT`
+    /// (`Studio/…`), to seed a Drive node for the browser check
+    /// (`tests/web/drive-fixture.sh`).
+    #[test]
+    #[ignore = "writes files: run by tests/web/drive-fixture.sh"]
+    fn write_the_made_up_library_out() {
+        let out = std::path::PathBuf::from(std::env::var("STUDIO_WEB_FIXTURE_OUT").expect("STUDIO_WEB_FIXTURE_OUT"));
+        let drive = drive(20_000).unwrap();
+        let mut folders = vec![drive_access::DocPath::new("Studio").unwrap()];
+        while let Some(folder) = folders.pop() {
+            for entry in pollster::block_on(drive.list(&org(), Some(&folder))).unwrap().entries {
+                if entry.dir {
+                    folders.push(entry.path);
+                    continue;
+                }
+                let file = out.join(entry.path.as_str());
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, pollster::block_on(drive.read(&org(), &entry.path)).unwrap()).unwrap();
+            }
+        }
     }
 }

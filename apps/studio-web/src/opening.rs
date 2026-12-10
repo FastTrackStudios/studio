@@ -8,7 +8,7 @@ use launcher_model::navigation::{Opened, Place, Tab, Where};
 use setlist::SetlistId;
 
 /// What the URL asks for.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opening {
     pub place: Option<Place>,
     /// A setlist, by name.
@@ -25,8 +25,27 @@ pub struct Opening {
     pub fixture: bool,
     /// The device playing the set, followed: its show link's WebSocket URL.
     pub follow: Option<String>,
-    /// How much engine this page runs (`?mode=synced|follow|full`; Control: none).
+    /// How much engine this page starts with (`?mode=synced|follow|full`;
+    /// Control: none), until the Session page's switch says otherwise.
     pub mode: crate::engine::Mode,
+}
+
+impl Default for Opening {
+    fn default() -> Opening {
+        Opening {
+            place: None,
+            setlist: None,
+            tab: None,
+            song: None,
+            realtime: false,
+            share: None,
+            org: None,
+            fixture: false,
+            follow: None,
+            // A page opens hearing nothing: listening is a choice.
+            mode: crate::engine::Mode::Control,
+        }
+    }
 }
 
 /// A place by the name the pill says, any case.
@@ -91,7 +110,7 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             "org" => opening.org = Some(value),
             "fixture" => opening.fixture = true,
             "follow" => opening.follow = Some(value),
-            "mode" => opening.mode = crate::engine::Mode::named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?,
+            "mode" => opening.mode = crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?,
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}
         }

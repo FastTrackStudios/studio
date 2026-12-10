@@ -42,6 +42,7 @@ mod pages {
     pub mod live;
     pub mod looks;
     pub mod macros;
+    pub mod mode;
     pub mod sessions;
     pub mod set;
     pub mod shows;
@@ -69,6 +70,7 @@ pub use pages::desk::{Picked, RigAddresses, RigTest};
 pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewSwitch, now_ms, set_clock_offset};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
+pub use pages::mode::{ModeSwitch, with_setting};
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill

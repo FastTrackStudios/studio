@@ -12,10 +12,12 @@ mod fixture;
 mod library;
 mod lights;
 mod opening;
+mod players;
 mod session_view;
 mod sheet;
 mod show;
 mod signal;
+mod split;
 
 fn main() {
     // In a browser: the page. Spans go to the console (dioxus's logger).

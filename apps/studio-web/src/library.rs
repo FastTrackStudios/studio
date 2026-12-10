@@ -3,11 +3,19 @@
 //! into memory, and the same setlist store desktop Studio runs over them
 //! (`setlist-files`). A song's session is fetched when its set opens. The
 //! rest is studio-ios's `library`, read from memory instead of a disk.
+//!
+//! **Written back** ([`save`]): each file whose text changed since it was
+//! read is written to Drive over the version read (its hash as listed);
+//! one changed elsewhere first is refused by Drive ([`DriveError::Conflict`])
+//! and read again ([`watch`] does the same for every change another
+//! device makes), so an edit is never written over one not seen.
 
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
+use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
 use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard, SongSheet};
 use project::ProjectState;
@@ -66,6 +74,15 @@ pub struct Library {
     pub drive: AnyDrive,
     pub org: OrgId,
     pub store: Rc<Store>,
+    /// Each file's hash on Drive, as last listed, read or written here.
+    pub hashes: Rc<RefCell<BTreeMap<DocPath, String>>>,
+    /// Each file's text as Drive has it (what's changed since is saved).
+    saved: Rc<RefCell<BTreeMap<PathBuf, String>>>,
+    /// Being written now: a change told for one of these is this page's own.
+    writing: Rc<RefCell<BTreeSet<DocPath>>>,
+    /// A save running, and another asked for meanwhile.
+    saving: Rc<Cell<bool>>,
+    again: Rc<Cell<bool>>,
 }
 
 impl PartialEq for Library {
@@ -90,9 +107,142 @@ pub async fn open(drive: AnyDrive, org: OrgId) -> Result<Library, DriveError> {
     for (path, bytes) in futures_util::future::join_all(reads).await {
         read.insert(path, String::from_utf8_lossy(&bytes?).into_owned());
     }
+    let hashes: BTreeMap<DocPath, String> = listed.iter().filter_map(|entry| Some((entry.path.clone(), entry.hash.clone()?))).collect();
+    let saved: BTreeMap<PathBuf, String> = read.iter().filter_map(|(path, text)| Some((store_path(path)?, text.clone()))).collect();
     let files = listed.iter().filter_map(|entry| Some((store_path(&entry.path)?, read.remove(&entry.path))));
     let store = studio_web_assembly::store(folders(), studio_web_assembly::MemoryFiles::new(files));
-    Ok(Library { drive, org, store: Rc::new(store) })
+    Ok(Library {
+        drive,
+        org,
+        store: Rc::new(store),
+        hashes: Rc::new(RefCell::new(hashes)),
+        saved: Rc::new(RefCell::new(saved)),
+        writing: Rc::default(),
+        saving: Rc::default(),
+        again: Rc::default(),
+    })
+}
+
+/// What a save did: files written, and each refused because it changed
+/// elsewhere first (read again since).
+#[derive(Debug, Default, PartialEq)]
+pub struct Saved {
+    pub written: usize,
+    pub conflicts: Vec<DocPath>,
+}
+
+/// Every file whose text changed since Drive had it, written over the
+/// version read; one changed elsewhere first read again instead.
+///
+/// # Errors
+///
+/// Drive refused a write for another reason, or couldn't be reached.
+pub async fn save(library: &Library) -> Result<Saved, DriveError> {
+    let changed: Vec<(PathBuf, DocPath, String)> = library
+        .store
+        .files()
+        .listed()
+        .into_iter()
+        .filter(|(_, known)| *known)
+        .filter_map(|(path, _)| {
+            let text = library.store.files().read(&path).ok()?;
+            let same = library.saved.borrow().get(&path) == Some(&text);
+            (!same).then_some((path.clone(), doc_path(&path)?, text))
+        })
+        .collect();
+    let mut saved = Saved::default();
+    for (path, doc, text) in changed {
+        let base = library.hashes.borrow().get(&doc).cloned();
+        library.writing.borrow_mut().insert(doc.clone());
+        let wrote = library.drive.write(&library.org, &doc, text.clone().into_bytes(), base.as_deref()).await;
+        library.writing.borrow_mut().remove(&doc);
+        match wrote {
+            Ok(hash) => {
+                library.hashes.borrow_mut().insert(doc, hash);
+                library.saved.borrow_mut().insert(path, text);
+                saved.written += 1;
+            }
+            Err(DriveError::Conflict { .. }) => {
+                reread(library, &doc).await?;
+                saved.conflicts.push(doc);
+            }
+            Err(other) => return Err(other),
+        }
+    }
+    Ok(saved)
+}
+
+/// [`save`] soon: one at a time, a save asked for while one runs done after it.
+pub fn save_soon(library: &Library, told: impl Fn(Result<Saved, DriveError>) + 'static) {
+    library.again.set(true);
+    if library.saving.replace(true) {
+        return;
+    }
+    let library = library.clone();
+    dioxus::prelude::spawn(async move {
+        while library.again.replace(false) {
+            let saved = save(&library).await;
+            told(saved);
+        }
+        library.saving.set(false);
+    });
+}
+
+/// `doc` read again from Drive into the store (Drive's version now).
+async fn reread(library: &Library, doc: &DocPath) -> Result<(), DriveError> {
+    let Some(path) = store_path(doc) else { return Ok(()) };
+    let bytes = library.drive.read(&library.org, doc).await?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    library.store.files().fill(&path, text.clone());
+    library.saved.borrow_mut().insert(path, text);
+    // Its hash as listed: the next write is made over this version.
+    if let Some((folder, _)) = doc.as_str().rsplit_once('/')
+        && let Ok(listing) = library.drive.list(&library.org, DocPath::new(folder).as_ref()).await
+        && let Some(hash) = listing.entries.into_iter().find(|entry| &entry.path == doc).and_then(|entry| entry.hash)
+    {
+        library.hashes.borrow_mut().insert(doc.clone(), hash);
+    }
+    Ok(())
+}
+
+/// Told, until dropped, each file another device changes in the
+/// setlists' folder and the songs' folders: read again into the store,
+/// then `changed` called. This page's own writes aren't told.
+pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscription> {
+    let changed: Rc<dyn Fn()> = Rc::new(changed);
+    let mut folders: BTreeSet<DocPath> = library.store.files().listed().iter().filter_map(|(path, _)| doc_path(path.parent()?)).collect();
+    folders.extend(DocPath::new("Studio/Setlists"));
+    folders
+        .into_iter()
+        .map(|folder| {
+            let (library, changed) = (library.clone(), changed.clone());
+            library.drive.clone().subscribe(
+                &library.org.clone(),
+                &folder,
+                Box::new(move |change| {
+                    let known = library.hashes.borrow().get(&change.path).cloned();
+                    if change.gone || library.writing.borrow().contains(&change.path) || (change.hash.is_some() && change.hash == known) {
+                        return;
+                    }
+                    // A setlist's or song's file is read now (a new one too); one
+                    // not read yet (a session not opened) when it's opened.
+                    let read = read_first(&change.path) || store_path(&change.path).is_some_and(|path| library.store.files().read(&path).is_ok());
+                    if let Some(hash) = change.hash.clone() {
+                        library.hashes.borrow_mut().insert(change.path.clone(), hash);
+                    }
+                    if !read {
+                        return;
+                    }
+                    let (library, changed) = (library.clone(), changed.clone());
+                    dioxus::prelude::spawn(async move {
+                        if reread(&library, &change.path).await.is_ok() {
+                            changed();
+                        }
+                    });
+                }),
+            )
+        })
+        .collect()
 }
 
 /// Each song of `order` whose session isn't read yet, fetched.
@@ -113,7 +263,9 @@ pub async fn fetch_sessions(library: &Library, order: &RunningOrder) {
     });
     for (file, read) in futures_util::future::join_all(reads).await {
         if let Ok(bytes) = read {
-            library.store.files().fill(&file, String::from_utf8_lossy(&bytes).into_owned());
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            library.store.files().fill(&file, text.clone());
+            library.saved.borrow_mut().insert(file, text);
         }
     }
 }
@@ -336,6 +488,32 @@ mod tests {
         assert_eq!(section_step(&starts, 10.4, -1), Some(0.0), "just past it: the one before");
         assert_eq!(section_step(&starts, 31.0, 1), None, "none after the last");
         assert_eq!(section_step(&starts, 0.2, -1), None, "none before the first");
+    }
+
+    #[test]
+    fn an_edit_is_saved_over_the_version_read_and_one_changed_elsewhere_is_read_again() {
+        let drive = crate::fixture::drive(20_000).unwrap();
+        let org = crate::fixture::org();
+        let library = pollster::block_on(open(AnyDrive::Fake(drive.clone()), org.clone())).unwrap();
+        let id = setlist_named(&library.store, crate::fixture::MADE_UP_SET).unwrap();
+        assert_eq!(pollster::block_on(save(&library)).unwrap(), Saved::default(), "nothing changed, nothing written");
+        let mut details = library.store.resolve(id.clone()).unwrap().setlist.details.clone();
+        details.venue = "Main hall".into();
+        library.store.execute(setlist::SetlistAction::SetDetails { setlist: id.clone(), details: details.clone() }).unwrap();
+        let saved = pollster::block_on(save(&library)).unwrap();
+        assert!(saved.written >= 1 && saved.conflicts.is_empty(), "{saved:?}");
+        // Drive has it: a fresh page reads the new venue.
+        let fresh = pollster::block_on(open(AnyDrive::Fake(drive.clone()), org.clone())).unwrap();
+        assert_eq!(fresh.store.resolve(id.clone()).unwrap().setlist.details.venue, "Main hall");
+        // Another device changes it; this page, not yet told, edits its old copy.
+        details.venue = "Chapel".into();
+        fresh.store.execute(setlist::SetlistAction::SetDetails { setlist: id.clone(), details: details.clone() }).unwrap();
+        pollster::block_on(save(&fresh)).unwrap();
+        details.venue = "Garden".into();
+        library.store.execute(setlist::SetlistAction::SetDetails { setlist: id.clone(), details }).unwrap();
+        let refused = pollster::block_on(save(&library)).unwrap();
+        assert_eq!((refused.written, refused.conflicts.len()), (0, 1), "not written over a version it didn't see");
+        assert_eq!(library.store.resolve(id).unwrap().setlist.details.venue, "Chapel", "read again: Drive's version");
     }
 
     #[test]

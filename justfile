@@ -464,7 +464,7 @@ studio-connect-ableton-windows:
 # Studio on the web (docs/web.md): Signal's rig module beside the page,
 # then `dx bundle`; served from target/dx/studio-web/release/web/public.
 bundle-web: web-signal web-engine web-stage
-    cd apps/studio-web && dx bundle --platform web -p studio-web --release
+    cd apps/studio-web && dx bundle --platform web -p studio-web --release --features split --wasm-split
 
 # Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
 web-signal:
@@ -472,11 +472,14 @@ web-signal:
     mkdir -p apps/studio-web/public/signal
     cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js apps/studio-web/public/signal/
 
-# The web audio engine (apps/studio-web-engine) copied to the page's public/engine/.
+# The web audio engine (apps/studio-web-engine) copied to the page's public/engine/,
+# with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
 web-engine:
     bash web/engine/build.sh
-    mkdir -p apps/studio-web/public/engine
+    test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
+    mkdir -p apps/studio-web/public/engine/media
     cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js apps/studio-web/public/engine/
+    cp web/engine/dist/fixture/*.wav apps/studio-web/public/engine/media/
 
 # Ignition's stage (apps/stage-page, its own wasm, bundled by dx) beside the
 # page's (stage/), with the stage's own meshes (stage/meshes/) and, for the

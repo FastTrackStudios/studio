@@ -1,7 +1,7 @@
 //! The set heard: the web audio engine (`apps/studio-web-engine`, served
 //! at `/studio/engine/` by `just web-engine`) as the page's [`ShowPlayer`],
-//! for the modes that need sound (Synced, Follow, Full: `?mode=`; Control,
-//! the default, fetches none of it). It opens on the first press that plays
+//! for the modes that need sound (Synced, Follow, Full: the Session page's
+//! switch, or `?mode=`; Control, the default, fetches none of it). It opens on the first press that plays
 //! (the browser lets audio start from a press), its media through Drive's
 //! signed URLs (`DriveMedia`; the made-up library's plain ranges), and
 //! loads each song's session as the set reaches it. Its playhead is then
@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+pub use launcher_model::device_mode::Mode;
 use project::ProjectAction;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 
@@ -21,33 +22,47 @@ use crate::show::{ClockPlayer, now_ms};
 /// Where the engine's module and scripts are served.
 pub const ENGINE_BASE: &str = "/studio/engine/";
 
-/// How much engine this page runs (`?mode=`), the Session page's four.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Mode {
-    /// No sound: the set read along with.
-    #[default]
-    Control,
-    /// The references, in time with the show.
-    Synced,
-    /// Following the show's transport.
-    Follow,
-    /// The whole session, its own transport.
-    Full,
+/// A mode by the name the switch gives it, any case (`?mode=`).
+pub fn mode_named(name: &str) -> Option<Mode> {
+    Mode::ALL.into_iter().find(|mode| mode.name().eq_ignore_ascii_case(name))
 }
 
-impl Mode {
-    pub fn named(name: &str) -> Option<Mode> {
-        Some(match name.to_ascii_lowercase().as_str() {
-            "control" => Mode::Control,
-            "synced" => Mode::Synced,
-            "follow" => Mode::Follow,
-            "full" => Mode::Full,
-            _ => return None,
-        })
+/// The media id of an item's `source` in the song whose folder is `folder`
+/// (its Drive tree path): the Drive tree path of the file (`source` names
+/// it from the song's folder, as the desktop writes it), whose hash is
+/// signed; on plain ranges, the file's name under the media URL.
+pub fn media_id(folder: &str, source: &str, plain: bool) -> String {
+    let source = source.trim_start_matches("./");
+    if plain {
+        return source.rsplit('/').next().unwrap_or(source).to_owned();
     }
+    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    for part in source.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
 
-    pub fn hears(self) -> bool {
-        self != Mode::Control
+/// Each audio item's `source` in `project` (as JSON) made `id(source)`.
+pub fn rename_media(project: &mut serde_json::Value, id: &dyn Fn(&str) -> String) {
+    match project {
+        serde_json::Value::Array(values) => values.iter_mut().for_each(|value| rename_media(value, id)),
+        serde_json::Value::Object(object) => {
+            if object.get("kind").and_then(serde_json::Value::as_str) == Some("audio")
+                && let Some(source) = object.get_mut("data").and_then(|data| data.get_mut("source"))
+                && let Some(named) = source.as_str()
+            {
+                *source = serde_json::Value::String(id(named));
+            }
+            object.values_mut().for_each(|value| rename_media(value, id));
+        }
+        _ => {}
     }
 }
 
@@ -70,6 +85,13 @@ struct Engine {
     loaded: Option<SongOf>,
     /// What to do once open and loaded, latest last.
     queued: Vec<ShowAction>,
+    /// Edits made on every session loaded: the page's inputs (Signal's track).
+    inputs: Vec<ProjectAction>,
+    /// Let go: nothing more is done.
+    closed: bool,
+    /// Why it didn't open.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser opens it"))]
+    failed: Option<String>,
 }
 
 /// The engine, as the set's player.
@@ -100,13 +122,78 @@ impl EnginePlayer {
         })
     }
 
-    /// The session of `song`, as JSON for the engine.
+    /// The session of `song`, as JSON for the engine, each item's media
+    /// named by its id ([`media_id`]).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's engine loads it"))]
     fn project_json(&self, song: &SongOf) -> Option<String> {
         let store = &self.library.store;
         let order = crate::library::running_order(store, &setlist::SetlistId(song.setlist.clone()))?;
         let read = crate::library::read_song(store, &order, song.song)?;
-        serde_json::to_string(&read.project).ok()
+        let folder = match &order.songs().get(song.song)?.what {
+            launcher_model::RowKind::Song { folder: Some(folder), .. } => crate::library::doc_path(std::path::Path::new(folder)).map(|path| path.0).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let plain = matches!(self.media, Media::Plain(_));
+        let mut project = serde_json::to_value(&read.project).ok()?;
+        rename_media(&mut project, &|source| media_id(&folder, source, plain));
+        serde_json::to_string(&project).ok()
+    }
+
+    /// The engine let go: stopped, its context closed.
+    pub fn close(&self) {
+        let mut engine = self.engine.borrow_mut();
+        engine.closed = true;
+        engine.queued.clear();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(js) = engine.js.take() {
+            web::close(&js);
+        }
+    }
+
+    /// `actions` made on the session loaded now and on every one after
+    /// (an input's track: Signal's rig heard through it).
+    pub fn keep_inputs(&self, actions: Vec<ProjectAction>) {
+        #[cfg(target_arch = "wasm32")]
+        if let (Some(js), true) = (self.engine.borrow().js.clone(), self.engine.borrow().loaded.is_some()) {
+            actions.iter().for_each(|action| web::act(&js, action));
+        }
+        self.engine.borrow_mut().inputs = actions;
+    }
+
+    /// The engine's page-side object once open, opened now if it isn't
+    /// (a press made this happen: the browser lets audio start).
+    ///
+    /// # Errors
+    ///
+    /// It didn't open (why), or was let go.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn opened(&self) -> Result<wasm_bindgen::JsValue, String> {
+        let start = {
+            let mut engine = self.engine.borrow_mut();
+            let start = engine.js.is_none() && !engine.opening && !engine.closed;
+            if start {
+                engine.opening = true;
+            }
+            start
+        };
+        if start {
+            web::open(self.clone());
+        }
+        loop {
+            {
+                let engine = self.engine.borrow();
+                if let Some(js) = &engine.js {
+                    return Ok(js.clone());
+                }
+                if engine.closed {
+                    return Err("the engine was let go".into());
+                }
+                if !engine.opening {
+                    return Err(engine.failed.clone().unwrap_or_else(|| "the engine didn't open".into()));
+                }
+            }
+            crate::browser::next_frame().await;
+        }
     }
 }
 
@@ -120,7 +207,7 @@ impl ShowPlayer for EnginePlayer {
             let open = engine.js.is_some();
             #[cfg(not(target_arch = "wasm32"))]
             let open = false;
-            let start = !open && !engine.opening && matches!(action, ShowAction::PlayFrom { .. } | ShowAction::Play | ShowAction::Cue { .. });
+            let start = !open && !engine.opening && !engine.closed && matches!(action, ShowAction::PlayFrom { .. } | ShowAction::Play | ShowAction::Cue { .. });
             if start {
                 engine.opening = true;
             }
@@ -203,15 +290,21 @@ mod web {
         wasm_bindgen_futures::spawn_local(async move {
             match opened(&player).await {
                 Ok(js) => {
-                    said("open");
                     let mut engine = player.engine.borrow_mut();
-                    engine.js = Some(js);
                     engine.opening = false;
+                    // Let go while it opened: closed again at once.
+                    if engine.closed {
+                        close(&js);
+                        return;
+                    }
+                    said("open");
+                    engine.js = Some(js);
                 }
                 Err(why) => {
                     said(&format!("failed: {why}"));
                     let mut engine = player.engine.borrow_mut();
                     engine.opening = false;
+                    engine.failed = Some(why);
                     engine.queued.clear();
                     return;
                 }
@@ -239,6 +332,20 @@ mod web {
                 let options = Object::new();
                 set(&options, "api", &api.as_str().into());
                 set(&options, "space", &org.as_str().into());
+                // An id is a tree path: signed by the hash Drive lists for it.
+                let hashes = player.library.hashes.clone();
+                let source = Closure::<dyn Fn(JsValue) -> JsValue>::new(move |id: JsValue| {
+                    let id = id.as_string().unwrap_or_default();
+                    let body = Object::new();
+                    let hash = drive_access::DocPath::new(&id).and_then(|path| hashes.borrow().get(&path).cloned());
+                    match hash {
+                        Some(hash) => set(&body, "hash", &hash.into()),
+                        None => set(&body, "hash", &id.into()),
+                    }
+                    body.into()
+                });
+                set(&options, "source", source.as_ref());
+                source.forget();
                 construct(&module, "DriveMedia", &[options.into()])?
             }
             Media::Plain(base) => construct(&module, "HttpRangeMedia", &[base.as_str().into()])?,
@@ -278,6 +385,8 @@ mod web {
                 {
                     if ask(&js, "load", &[project]).await.is_ok() {
                         player.engine.borrow_mut().loaded = Some(song);
+                        let inputs = player.engine.borrow().inputs.clone();
+                        inputs.iter().for_each(|action| act(&js, action));
                         let _ = ask(&js, "seek", &[wanted.seconds.into()]).await;
                         if wanted.playing {
                             let _ = ask(&js, "play", &[]).await;
@@ -307,6 +416,15 @@ mod web {
         });
     }
 
+    /// The engine stopped and its context closed.
+    pub fn close(js: &JsValue) {
+        let _ = call(js, "stop", &[]);
+        if let Ok(context) = Reflect::get(js, &"context".into()) {
+            let _ = call(&context, "close", &[]);
+        }
+        said("closed");
+    }
+
     /// Where the engine's transport is: seconds, playing.
     pub fn playhead(js: &JsValue) -> Option<(f64, bool)> {
         let head = call(js, "playhead", &[]).ok()?;
@@ -334,8 +452,20 @@ mod tests {
 
     #[test]
     fn modes_are_named_as_the_session_page_names_them_and_only_control_is_silent() {
-        assert_eq!(Mode::named("Synced"), Some(Mode::Synced));
-        assert_eq!(Mode::named("nope"), None);
-        assert!(!Mode::Control.hears() && Mode::Full.hears());
+        assert_eq!(mode_named("synced"), Some(Mode::Synced));
+        assert_eq!(mode_named("nope"), None);
+        let opens = |mode| launcher_model::device_mode::DeviceMode { mode, ..Default::default() }.opens_audio();
+        assert!(!opens(Mode::Control) && opens(Mode::Full));
+    }
+
+    #[test]
+    fn an_items_media_is_named_from_its_songs_folder() {
+        assert_eq!(media_id("Studio/Songs/Paper Boats", "Media/drums.wav", false), "Studio/Songs/Paper Boats/Media/drums.wav");
+        assert_eq!(media_id("Studio/Songs/Paper Boats", "../Shared/click.wav", false), "Studio/Songs/Shared/click.wav");
+        assert_eq!(media_id("Studio/Songs/Paper Boats", "Media/drums.wav", true), "drums.wav", "plain ranges: the file under the media URL");
+        let mut project = serde_json::json!({"items": [{"kind": "audio", "data": {"source": "Media/a.wav"}}, {"kind": "midi", "data": {"source": "x"}}]});
+        rename_media(&mut project, &|source| format!("S/{source}"));
+        assert_eq!(project["items"][0]["data"]["source"], "S/Media/a.wav");
+        assert_eq!(project["items"][1]["data"]["source"], "x", "only audio items' media");
     }
 }

@@ -9,6 +9,8 @@ resolver = "3"
 # (Cargo reads a glob that matches nothing as a literal path, so each of the
 # three folders must keep at least one crate.)
 members = ["foundation/*", "features/*/*/*", "apps/*", "xtask"]
+# Third-party crates patched for a reason their FTS-PATCH.md gives.
+exclude = ["vendor/printpdf"]
 
 [workspace.package]
 version = "0.1.0"
@@ -475,6 +477,9 @@ tuner-dsp = { path = "features/signal/performance/tuner-dsp" }
 unison = { path = "features/dsp/pitch/unison" }
 unison-engine = { path = "features/dsp/pitch/unison-engine" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
+# printpdf with its JS API behind a feature: its wasm exports kept the
+# Session chunk in the web page's first download (vendor/printpdf/FTS-PATCH.md).
+printpdf = { path = "vendor/printpdf" }
 video = { path = "foundation/video" }
 video-decoder = { path = "features/items/video/video-decoder" }
 video-decoder-conformance = { path = "features/items/video/video-decoder-conformance" }
@@ -541,6 +546,10 @@ hound = "3.5.1"
 rubato = "0.16.2"
 # The project document (today's Studio pins 1.18.0; its documents are read by it).
 loro = "=1.18.0"
+# Drive's own client (its /sync over Loro), for the web app's live tree and
+# writes (web-drive-access, wasm only); Drive's content hash for a blob put.
+drive-client = { git = "https://github.com/FastTrackStudios/drive", rev = "034d853b4b4b575f2624f90954c10c985704b29b" }
+blake3 = "1.8"
 serde_json = "1"
 # The lighting evaluator's per-frame arena (light-arena).
 bumpalo = { version = "3.20", features = ["allocator-api2"] }

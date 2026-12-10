@@ -28,11 +28,15 @@ rustflags = [
 # The browser (signal-web's worklet, studio-web): wasm's 128-bit SIMD, which
 # every browser has had since 2023 (Safari 16.4). A NAM capture runs five
 # times faster with it (apps/signal-web/js/test/bench.mjs: 734 µs a quantum
-# without, 142 µs with). Frame pointers as everywhere.
+# without, 142 µs with). Frame pointers as everywhere. getrandom 0.3 picks
+# its browser backend from the cfg (drive-client's documents, Frame's ids),
+# as Drive's own .cargo/config.toml sets it. Only the wasm table: native
+# builds keep their flags, and so their cache keys.
 [target.wasm32-unknown-unknown]
 rustflags = [
   "-C", "force-frame-pointers=yes",
   "-C", "target-feature=+simd128",
+  "--cfg", 'getrandom_backend="wasm_js"',
 ]
 
 # Git dependencies (architect) fetch through the git CLI, with its credentials.

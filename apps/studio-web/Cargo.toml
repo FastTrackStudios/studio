@@ -9,6 +9,11 @@ description = "Studio in a browser: the Launcher's pages (Home, setlists, Overvi
 [package.metadata.style]
 kind = "app"
 
+[features]
+# The page in chunks (`just bundle-web`: `dx bundle --wasm-split`): the
+# Session views, Signal and Ignition each fetched when first opened (src/split.rs).
+split = ["dioxus/wasm-split"]
+
 [dependencies]
 # Home: what it shows and what a press does, and its page.
 launcher-model.workspace = true
@@ -22,6 +27,11 @@ studio-web-assembly.workspace = true
 # A song's session read from its file, its chart's page and text.
 project.workspace = true
 session-text.workspace = true
+# The made-up songs' tracks and items, and Signal's track in the engine.
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+mixer.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
 # The made-up library's songs, laid out from their charts.

@@ -101,3 +101,14 @@ fn the_pad_maps_its_corners_to_the_ends_and_back() {
     let (left, top) = pad_place(pan, tilt);
     assert!((left - 25.0).abs() < 0.01 && (top - 75.0).abs() < 0.01, "{left} {top}");
 }
+
+#[test]
+fn the_mode_switchs_settings_ride_inside_their_mode() {
+    use launcher_model::device_mode::{DeviceMode, Mode};
+    let follow = DeviceMode { mode: Mode::Follow, ..DeviceMode::default() };
+    let remote = crate::with_setting(follow, "remote", true);
+    assert!(remote.control_ableton && remote.mode == Mode::Follow, "Remote Ableton is a setting of Follow");
+    let detached = crate::with_setting(DeviceMode::default(), "detached", true);
+    assert!(detached.keep_ableton_link && detached.mode == Mode::Full, "Detached is a setting of Full");
+    assert_eq!(crate::with_setting(follow, "nonsense", true), follow);
+}
