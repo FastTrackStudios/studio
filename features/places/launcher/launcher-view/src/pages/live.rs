@@ -608,7 +608,10 @@ pub fn ActionBlock(desk: PhoneDesk, on_light: Callback<LightAsk>) -> Element {
                                         }
                                         let at = now_ms();
                                         let y = event.client_coordinates().y;
-                                        if let Some(press) = start(pad, &busk.peek(), at) {
+                                        // The read ends before the press writes the busk
+                                        // (held in an `if let`, it panicked: the phone's crash).
+                                        let press = start(pad, &busk.peek(), at);
+                                        if let Some(press) = press {
                                             pressing.set(Some(Press { dock: pad, gesture: Gesture::down(y, at), pointer: event.pointer_id(), y }));
                                             send.call(press);
                                         }

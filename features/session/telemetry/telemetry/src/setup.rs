@@ -83,8 +83,17 @@ fn quiet_dependencies(level: LevelFilter) -> tracing_subscriber::filter::Targets
     tracing_subscriber::filter::Targets::new().with_default(level).with_target("loro_internal", LevelFilter::WARN).with_target("loro", LevelFilter::WARN)
 }
 
-/// How long the collector has to answer at start.
+/// How long the collector has to answer at start, unless
+/// `STUDIO_OTLP_PROBE_MS` says otherwise (a phone over a tailnet relay
+/// can take longer than a machine's own collector).
 pub const PROBE: std::time::Duration = std::time::Duration::from_millis(300);
+
+fn probe() -> std::time::Duration {
+    std::env::var("STUDIO_OTLP_PROBE_MS")
+        .ok()
+        .and_then(|ms| ms.trim().parse::<u64>().ok())
+        .map_or(PROBE, std::time::Duration::from_millis)
+}
 
 /// Where spans and metrics are sent, as the exporters read it from `var`:
 /// the traces' own endpoint, else the shared one, else OTLP's default.
@@ -110,16 +119,33 @@ fn host_and_port(endpoint: &str) -> Option<String> {
 }
 
 /// Whether anything listens at `endpoint`: a TCP connection within
-/// [`PROBE`] to any of its addresses.
+/// [`PROBE`] (or `STUDIO_OTLP_PROBE_MS`) to any of its addresses.
 fn answers(endpoint: &str) -> bool {
     use std::net::{TcpStream, ToSocketAddrs};
     let Some(address) = host_and_port(endpoint) else { return false };
-    address.to_socket_addrs().is_ok_and(|mut addresses| addresses.any(|at| TcpStream::connect_timeout(&at, PROBE).is_ok()))
+    address.to_socket_addrs().is_ok_and(|mut addresses| addresses.any(|at| TcpStream::connect_timeout(&at, probe()).is_ok()))
 }
 
 /// OpenTelemetry's own switch: export unless `OTEL_SDK_DISABLED` is `true`.
 fn exporting(sdk_disabled: Option<&str>) -> bool {
     !sdk_disabled.is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+}
+
+impl Telemetry {
+    /// Whether spans go anywhere: a collector answered at start.
+    pub fn exporting(&self) -> bool {
+        self.export.is_some()
+    }
+
+    /// Send what's queued now rather than with the next batch: for spans
+    /// that must not wait (a crash report, when the app may go down again).
+    pub fn flush(&self) {
+        if let Some((traces, _)) = &self.export {
+            if let Err(why) = traces.force_flush() {
+                tracing::debug!(error = %why, "telemetry: flush failed");
+            }
+        }
+    }
 }
 
 impl Drop for Telemetry {

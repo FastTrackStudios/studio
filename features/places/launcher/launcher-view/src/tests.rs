@@ -193,3 +193,52 @@ fn now_playing_says_the_time_and_how_far_through() {
     let unknown = crate::NowPlaying { seconds: 5.0, ..crate::NowPlaying::default() };
     assert_eq!((unknown.clock().as_str(), unknown.through()), ("0:05", 0.0));
 }
+
+/// The action pads, pressed as a finger would, on a busk run here.
+mod pads {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use dioxus::prelude::*;
+    use launcher_model::busk::Busk;
+
+    /// Where the window's busk is handed to the test.
+    #[derive(Clone)]
+    struct Out(Rc<Cell<Option<Signal<Busk>>>>);
+
+    impl PartialEq for Out {
+        fn eq(&self, other: &Out) -> bool {
+            Rc::ptr_eq(&self.0, &other.0)
+        }
+    }
+
+    /// The pads alone, over a busk handed out.
+    #[component]
+    fn Pads(out: Out) -> Element {
+        let busk = use_signal(Busk::default);
+        use_context_provider(|| crate::BuskShared(busk));
+        use_hook(|| out.0.set(Some(busk)));
+        rsx! {
+            crate::pages::live::ActionBlock { desk: launcher_model::desk::PhoneDesk::default(), on_light: move |_| {} }
+        }
+    }
+
+    /// A pad pressed while its busk was read (the read held over the
+    /// press's write) panicked, and a panic in a touch aborts the phone's
+    /// app: TestFlight build 1796886401's crash, on a GROOVE press.
+    #[test]
+    fn a_pad_press_writes_the_busk_it_reads() {
+        let out = Out(Rc::new(Cell::new(None)));
+        let vdom = VirtualDom::new_with_props(Pads, PadsProps { out: out.clone() });
+        let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
+        window.settle(0.0);
+        let busk = out.0.get().expect("mounted");
+        let pad = window.middle("[data-live-pad=GROOVE]").expect("the GROOVE pad");
+        window.down(pad, 10.0);
+        window.settle(20.0);
+        assert!(window.in_runtime(|| busk.peek().groove.is_some()), "the press held the groove");
+        window.up(pad, 30.0);
+        window.settle(40.0);
+        assert!(window.in_runtime(|| busk.peek().groove.is_none()), "letting go let it go");
+    }
+}

@@ -110,7 +110,7 @@ objc2-metal = { version = "0.3.2", default-features = false, features = ["std", 
 [target.'cfg(target_os = "ios")'.dependencies]
 # The audio session the engine plays in (`audio_session`).
 objc2-avf-audio = { version = "0.3.2", features = ["AVAudioSession", "AVAudioSessionTypes"] }
-objc2-foundation = { version = "0.3.2", features = ["NSError", "NSString"] }
+objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSError", "NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
