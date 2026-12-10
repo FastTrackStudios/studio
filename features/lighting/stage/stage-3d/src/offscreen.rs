@@ -74,12 +74,20 @@ impl Steps {
     }
 }
 
-/// The stage's picture on the GPU: the texture the stage draws into on a
-/// device its host lent ([`Offscreen::lend`]), which the host samples where
-/// it is. `number` counts the frames drawn into it, from 1.
+/// How many textures the stage draws into in turn: the newest finished
+/// one is shown while the next is drawn, and one more is spare, so a
+/// texture is drawn into again only two frames after it was shown.
+pub const SLOTS: usize = 3;
+
+/// A finished frame of the stage on the GPU: the texture (of the stage's
+/// own device) holding it, which of the [`SLOTS`] that is, and its size.
+/// `number` counts the frames, from 1. A host on the same physical GPU
+/// samples it where it is (on Metal, the texture is the device's, whichever
+/// queue drew it).
 #[derive(Debug, Clone)]
 pub struct GpuPicture {
     pub texture: wgpu::Texture,
+    pub slot: usize,
     pub width: u32,
     pub height: u32,
     pub number: u64,
@@ -89,10 +97,9 @@ pub struct GpuPicture {
 #[derive(Default)]
 struct Shared {
     latest: Mutex<Option<Arc<Picture>>>,
-    /// Drawing on a lent device: the texture and the frames drawn into it.
+    /// Drawing into textures ([`Offscreen::start_textures`]): the newest
+    /// finished one.
     latest_gpu: Mutex<Option<GpuPicture>>,
-    /// The device lent, until the thread takes it.
-    lent: Mutex<Option<crate::shared_gpu::SharedGpu>>,
     /// The size the host shows the stage at, physical pixels.
     shown: Mutex<(u32, u32)>,
     steps: Mutex<Steps>,
@@ -121,31 +128,21 @@ impl Offscreen {
         Offscreen { shared, thread }
     }
 
-    /// The stage, drawn on the device its host lends ([`Offscreen::lend`]):
-    /// nothing is drawn until then, and no picture leaves the GPU
-    /// ([`Offscreen::latest_gpu`]).
+    /// The stage, drawn into textures its host samples where they are
+    /// ([`Offscreen::latest_gpu`]): no picture leaves the GPU.
     #[must_use]
-    pub fn start_shared(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shown: (u32, u32)) -> Offscreen {
+    pub fn start_textures(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shown: (u32, u32)) -> Offscreen {
         let shared = Arc::new(Shared { shown: Mutex::new(shown), ..Shared::default() });
         let on_thread = shared.clone();
         let thread = std::thread::Builder::new()
             .name("stage-3d".to_owned())
-            .spawn(move || draw_shared(&config, dmx, gdtf, spend, &on_thread))
+            .spawn(move || draw_textures(&config, dmx, gdtf, spend, &on_thread))
             .ok();
         Offscreen { shared, thread }
     }
 
-    /// The host's device, for a stage started with
-    /// [`Offscreen::start_shared`]: it draws on it from now on. Only the
-    /// first one lent counts.
-    pub fn lend(&self, gpu: crate::shared_gpu::SharedGpu) {
-        let mut lent = self.shared.lent.lock().unwrap_or_else(PoisonError::into_inner);
-        if lent.is_none() {
-            *lent = Some(gpu);
-        }
-    }
-
-    /// The texture the stage draws into on the lent device, once it does.
+    /// The newest finished frame, for a stage started with
+    /// [`Offscreen::start_textures`].
     #[must_use]
     pub fn latest_gpu(&self) -> Option<GpuPicture> {
         self.shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner).clone()
@@ -237,31 +234,20 @@ fn draw(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend:
     drop(span);
 }
 
-/// The stage's thread on a lent device: waits for it, builds the app on
-/// it drawing into a texture of that device, then steps no faster than
-/// `spend.fps`. The texture is made again when the host's size changes.
-fn draw_shared(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shared: &Shared) {
-    let gpu = loop {
-        if shared.stop.load(Ordering::Relaxed) {
-            return;
-        }
-        if let Some(gpu) = shared.lent.lock().unwrap_or_else(PoisonError::into_inner).take() {
-            break gpu;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
+/// The stage's thread drawing into textures: built, then stepped no faster
+/// than `spend.fps`, each step into the next of [`SLOTS`] textures and
+/// finished on the GPU before it is published. The textures are made again
+/// when the host's size changes.
+fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shared: &Shared) {
     let shown = *shared.shown.lock().unwrap_or_else(PoisonError::into_inner);
     let mut size = spend.picture_size(shown);
-    let (mut texture, view) = target(&gpu.device, size);
     let config = VizConfig { width: size.0, height: size.1, quality: spend.quality, ..config.clone() };
-    let mut headless = Headless::build_shared(config, dmx, gdtf, &gpu, view);
-    let span = tracing::info_span!("stage_3d.offscreen", width = size.0, height = size.1, fps = spend.fps, gpu = "shared").entered();
-    // The last frame's GPU work is done; the time from one frame's start to
-    // its work done is the step's.
-    let done = Arc::new(AtomicBool::new(true));
-    let mut gpu_started = Instant::now();
+    let mut headless = Headless::build_for_views(config, dmx, gdtf);
+    let device = headless.render_device();
+    let mut slots: Vec<wgpu::Texture> = (0..SLOTS).map(|_| target(&device, size)).collect();
+    let span = tracing::info_span!("stage_3d.offscreen", width = size.0, height = size.1, fps = spend.fps, into = "textures").entered();
     let mut last = Instant::now().checked_sub(spend.frame_time()).unwrap_or_else(Instant::now);
-    let mut number = 0;
+    let mut number: u64 = 0;
     while !shared.stop.load(Ordering::Relaxed) {
         if shared.paused.load(Ordering::Relaxed) {
             std::thread::sleep(spend.frame_time() * 4);
@@ -269,35 +255,23 @@ fn draw_shared(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>,
         }
         let wanted = spend.picture_size(*shared.shown.lock().unwrap_or_else(PoisonError::into_inner));
         if wanted != size {
-            let (made, view) = target(&gpu.device, wanted);
-            headless
-                .world_mut()
-                .resource_mut::<bevy::render::texture::ManualTextureViews>()
-                .insert(bevy::camera::ManualTextureViewHandle(0), view);
-            texture = made;
             size = wanted;
+            slots = (0..SLOTS).map(|_| target(&device, size)).collect();
         }
         let wait = spend.frame_time().saturating_sub(last.elapsed());
         if !wait.is_zero() {
             std::thread::sleep(wait);
         }
-        // The last frame's GPU work not done yet: no new frame on top of it
-        // (the GPU would fall behind, and the window's frames with it).
-        if !done.load(Ordering::Acquire) {
-            // Non-blocking: it runs the callbacks of work done, nothing else.
-            let _ = gpu.device.poll(wgpu::PollType::Poll);
-            std::thread::sleep(std::time::Duration::from_millis(2));
-            continue;
-        }
-        let ms = gpu_started.elapsed().as_secs_f64() * 1e3;
         last = Instant::now();
-        headless.step_unwaited();
-        done.store(false, Ordering::Release);
-        let flag = done.clone();
-        gpu.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
-        gpu_started = last;
+        #[expect(clippy::cast_possible_truncation, reason = "a frame's number modulo a few slots")]
+        let slot = (number % SLOTS as u64) as usize;
+        let Some(texture) = slots.get(slot).cloned() else { continue };
+        headless.set_view(view_of(&texture, size));
+        // Drawn and finished on the GPU (not pipelined; the poll waits).
+        headless.step();
+        let ms = last.elapsed().as_secs_f64() * 1e3;
         number += 1;
-        *shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner) = Some(GpuPicture { texture: texture.clone(), width: size.0, height: size.1, number });
+        *shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner) = Some(GpuPicture { texture, slot, width: size.0, height: size.1, number });
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);
         steps.add(ms);
         steps.pictures = number;
@@ -310,26 +284,30 @@ fn draw_shared(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>,
 }
 
 /// A texture for the stage to draw into and its host to sample: stored as
-/// plain RGBA8, drawn through an sRGB view, so what the host samples is the
-/// sRGB bytes a readback would have given (its pictures are sRGB).
-fn target(device: &wgpu::Device, size: (u32, u32)) -> (wgpu::Texture, bevy::render::texture::ManualTextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("stage-3d shared target"),
+/// plain RGBA8, drawn through an sRGB view ([`view_of`]), so what the host
+/// samples is the sRGB bytes a readback would have given.
+fn target(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("stage-3d picture"),
         size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
+        // TEXTURE_BINDING and COPY_SRC: what its host's renderer does with it.
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
-    });
+    })
+}
+
+/// The sRGB view the stage draws `texture` through.
+fn view_of(texture: &wgpu::Texture, size: (u32, u32)) -> bevy::render::texture::ManualTextureView {
     let view = texture.create_view(&wgpu::TextureViewDescriptor { format: Some(wgpu::TextureFormat::Rgba8UnormSrgb), ..wgpu::TextureViewDescriptor::default() });
-    let manual = bevy::render::texture::ManualTextureView {
+    bevy::render::texture::ManualTextureView {
         texture_view: view.into(),
         size: bevy::math::UVec2::new(size.0, size.1),
         view_format: wgpu::TextureFormat::Rgba8UnormSrgb,
-    };
-    (texture, manual)
+    }
 }
 
 /// A readback's rows (each padded to [`ROW_ALIGN`]) packed, for a picture

@@ -51,7 +51,6 @@ pub mod orbit;
 pub mod process_view;
 pub mod offscreen;
 pub mod recording;
-pub mod shared_gpu;
 pub mod paths;
 pub mod props;
 pub mod spawn;

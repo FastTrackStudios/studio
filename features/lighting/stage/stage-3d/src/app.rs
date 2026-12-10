@@ -1298,30 +1298,20 @@ impl Headless {
         dmx: DmxUniverses,
             gdtf: Option<GdtfLibrary>,
     ) -> Self {
-        Self::assemble(config, dmx, gdtf, None, None)
+        Self::assemble(config, dmx, gdtf, Target::Image)
     }
 
-    /// The app drawing on `gpu` (another renderer's device: a window's)
-    /// into `view`, a texture that renderer owns and draws from as it is:
-    /// no picture copied back to the CPU. `view`'s size is `config`'s.
+    /// The app drawing into texture views its caller gives
+    /// ([`Headless::set_view`]) on the app's own device
+    /// ([`Headless::render_device`]), each frame finished on the GPU when
+    /// [`Headless::step`] returns: rendering isn't pipelined, so the frame a
+    /// step draws is that step's. Nothing is drawn before a view is set.
     #[must_use]
-    pub fn build_shared(
-        config: VizConfig,
-        dmx: DmxUniverses,
-        gdtf: Option<GdtfLibrary>,
-        gpu: &crate::shared_gpu::SharedGpu,
-        view: bevy::render::texture::ManualTextureView,
-    ) -> Self {
-        Self::assemble(config, dmx, gdtf, Some(gpu), Some(view))
+    pub fn build_for_views(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>) -> Self {
+        Self::assemble(config, dmx, gdtf, Target::Views)
     }
 
-    fn assemble(
-        config: VizConfig,
-        dmx: DmxUniverses,
-        gdtf: Option<GdtfLibrary>,
-        gpu: Option<&crate::shared_gpu::SharedGpu>,
-        view: Option<bevy::render::texture::ManualTextureView>,
-    ) -> Self {
+    fn assemble(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, target: Target) -> Self {
         let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
         let spec = CameraSpec::new(&config, quality);
         let (width, height) = (config.width, config.height);
@@ -1351,10 +1341,6 @@ impl Headless {
                     // have not finished compiling, and a snapshot can catch
                     // a scene mid-warm-up.
                     synchronous_pipeline_compilation: true,
-                    render_creation: gpu.map_or_else(
-                        || RenderPlugin::default().render_creation,
-                        crate::shared_gpu::SharedGpu::render_creation,
-                    ),
                     ..default()
                 })
                 .set(TaskPoolPlugin {
@@ -1371,15 +1357,13 @@ impl Headless {
             gdtf: Mutex::new(gdtf),
         });
 
-        let target: RenderTarget = match view {
-            Some(view) => {
-                let handle = bevy::camera::ManualTextureViewHandle(0);
-                app.world_mut()
-                    .resource_mut::<bevy::render::texture::ManualTextureViews>()
-                    .insert(handle, view);
-                RenderTarget::TextureView(handle)
+        let target: RenderTarget = match target {
+            Target::Views => {
+                // A frame drawn the step it is asked for, not the next.
+                app.add_plugins(PipelinedOff);
+                RenderTarget::TextureView(VIEW)
             }
-            None => image_target(&mut app, width, height),
+            Target::Image => image_target(&mut app, width, height),
         };
 
         let camera_target = target.clone();
@@ -1425,12 +1409,18 @@ impl Headless {
             .expect("polling the render device");
     }
 
-    /// One frame, not waited for: on a device another renderer shares (a
-    /// window's), a blocking poll holds the device while the GPU works, and
-    /// the window's own frames wait behind it. Whoever steps paces itself
-    /// on the queue ([`wgpu::Queue::on_submitted_work_done`]).
-    pub fn step_unwaited(&mut self) {
-        self.subapps.update();
+    /// The device the app draws with: where the views for
+    /// [`Headless::build_for_views`] are made.
+    #[must_use]
+    pub fn render_device(&self) -> wgpu::Device {
+        self.subapps.main.world().resource::<RenderDevice>().wgpu_device().clone()
+    }
+
+    /// Draw the next frames into `view` (made on
+    /// [`Headless::render_device`]), for an app built with
+    /// [`Headless::build_for_views`].
+    pub fn set_view(&mut self, view: bevy::render::texture::ManualTextureView) {
+        self.world_mut().resource_mut::<bevy::render::texture::ManualTextureViews>().insert(VIEW, view);
     }
 
     /// The main world, to read what was spawned and what it shows.
@@ -1448,6 +1438,29 @@ impl Headless {
             .as_image()
             .expect("offscreen target is an image")
             .clone()
+    }
+}
+
+/// What a headless app draws into.
+enum Target {
+    /// An image of its own, read back by whoever wants its pixels.
+    Image,
+    /// The view its caller sets, under [`VIEW`].
+    Views,
+}
+
+/// The one view a [`Target::Views`] app draws into.
+const VIEW: bevy::camera::ManualTextureViewHandle = bevy::camera::ManualTextureViewHandle(0);
+
+/// Rendering in step with the main world: the render sub-app stays in the
+/// app (no render thread), so the frame a step extracts is drawn by it.
+struct PipelinedOff;
+
+impl Plugin for PipelinedOff {
+    fn build(&self, app: &mut App) {
+        // The pipelining plugin takes the render app away in `cleanup` when
+        // this sub-app exists; without it the render app stays.
+        app.remove_sub_app(bevy::render::pipelined_rendering::RenderExtractApp);
     }
 }
 

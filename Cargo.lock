@@ -20676,6 +20676,7 @@ dependencies = [
  "lyrics-view",
  "notation-view",
  "objc2 0.6.5",
+ "objc2-metal 0.3.2",
  "objc2-ui-kit 0.3.2",
  "peniko 0.6.1",
  "project",

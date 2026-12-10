@@ -60,10 +60,15 @@ serde_json.workspace = true
 # The library's folder on a desktop run.
 dirs = "7"
 
+# The stage's Metal textures taken into the window's device as they are
+# (`lights::gpu::import`): the objc2-metal wgpu-hal is built on.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6.4"
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLTexture", "MTLResource"] }
+
 # The UIScene lifecycle iOS 27 requires (`ios_scene`): the objc2 winit is
 # built on.
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2 = "0.6.4"
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
