@@ -104,6 +104,9 @@ delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 desk-items = { path = "features/lighting/playback/desk-items" }
 desk-view = { path = "features/lighting/playback/desk-view" }
+drive-access = { path = "features/session/drive/drive-access" }
+drive-access-conformance = { path = "features/session/drive/drive-access-conformance" }
+drive-access-fake = { path = "features/session/drive/drive-access-fake" }
 drum-hits = { path = "features/lighting/shows/drum-hits" }
 device-input = { path = "features/engine/graph/device-input" }
 device-settings = { path = "features/engine/device-settings/device-settings" }
@@ -373,6 +376,7 @@ show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-import = { path = "features/lighting/shows/show-import" }
 show-player = { path = "features/lighting/shows/show-player" }
+show-position = { path = "features/session/transport-link/show-position" }
 showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }
 signal-conformance = { path = "features/signal/chain/signal-conformance" }
@@ -419,6 +423,7 @@ studio-ios-assembly = { path = "apps/studio-ios-assembly" }
 studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 studio-web-engine = { path = "apps/studio-web-engine" }
+studio-web-assembly = { path = "apps/studio-web-assembly" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }
@@ -485,6 +490,7 @@ view-test = { path = "features/ui/bench/view-test" }
 vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
+web-drive-access = { path = "features/session/drive/web-drive-access" }
 which-key = { path = "features/ui/kit/which-key" }
 workspace = { path = "features/ui/workspace/workspace" }
 
