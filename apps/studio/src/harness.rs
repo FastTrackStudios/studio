@@ -85,6 +85,9 @@ pub struct Options {
     /// `AppShell` (`hosted::Hosted`), the setlist in the shell's title bar.
     #[cfg(feature = "window")]
     pub shell: bool,
+    /// Home's places for the first window (its songs, setlists, recent
+    /// projects): none, no Home (a session's window).
+    pub home: Option<Rc<crate::launcher::Places>>,
 }
 
 impl Default for Options {
@@ -97,6 +100,7 @@ impl Default for Options {
             screenset: "Session".into(),
             #[cfg(feature = "window")]
             shell: false,
+            home: None,
         }
     }
 }
@@ -258,7 +262,7 @@ impl Harness {
             presents: false,
             themes: None,
             control: None,
-            home: None,
+            home: self.options.home.clone().filter(|_| self.people.is_empty()),
         };
         let slot = platform.screen.clone();
         #[cfg(feature = "window")]
