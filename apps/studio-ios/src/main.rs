@@ -2,7 +2,8 @@
 //! setlist's Setlist, Chart, Lyrics and Lights tabs in the pill at the
 //! foot), drawn by Blitz in one window, reading the songs and setlists in
 //! the app's own folder (`library`), with the 3D stage drawn in this
-//! process on the Lights tab (`lights`).
+//! process on the Lights tab (`lights`) and Ignition run in it too (`here`,
+//! `busk`): no other machine and no password needed.
 //!
 //! `just bundle-ios sim|device` (scripts/bundle/ios.sh) builds it for the simulator or a phone; on a
 //! desktop it runs in a window too (`cargo run -p studio-ios`), which is
@@ -11,8 +12,10 @@
 mod app;
 mod audio_session;
 mod bench;
+mod busk;
 mod engine;
 mod frames;
+mod here;
 #[cfg(target_os = "ios")]
 mod ios_scene;
 mod library;

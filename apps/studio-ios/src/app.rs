@@ -7,6 +7,11 @@
 //! set, the guide and a section's skip on the engine, the Session tabs
 //! over it, the Signal tabs over its rig (`phone_pages`). Load on demand:
 //! nothing starts until it's used.
+//!
+//! Ignition runs on the phone by itself too (`here`, `busk`): the Console
+//! busks the song's desk on the engine, its programmed show plays on the
+//! song's position, the stage draws it. Linking to a lights machine is
+//! optional (`link`: a tap on the Console's chip).
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -120,14 +125,20 @@ fn Phone(given: Given) -> Element {
         }
     });
     use_context_provider(StageSlot::default);
-    // The link to the lights machine's Ignition: kept with the window, so
-    // it stays up from tab to tab.
+    // The link to a lights machine's Ignition, closed until asked for:
+    // kept with the window, so once up it stays up from tab to tab.
     let root = given.folders.songs.parent().map_or_else(|| given.folders.songs.clone(), Path::to_path_buf);
     let link = crate::link::use_lights_link(root);
     crate::bench::use_energy_sweep(link.busk);
     // The engine and the rig, in this process: started when first used.
     let (phone, now) = crate::phone_pages::use_engine(&given.folders);
     let folders = Rc::new(given.folders.clone());
+    // Ignition on the phone, over that engine: its busk, kept with the
+    // window across tabs and songs.
+    let here = crate::here::use_here(phone.clone());
+    let mut at = use_signal(Where::default);
+    let on_ignition = use_memo(move || at.read().tab().is_some_and(Tab::is_lights));
+    crate::busk::use_ignition(here.clone(), on_ignition);
     let read = {
         let folders = folders.clone();
         move || library::home(&folders, launcher_model::date_of(today_days()))
@@ -140,7 +151,6 @@ fn Phone(given: Given) -> Element {
         }
     });
     let mut listed = use_signal(read.clone());
-    let mut at = use_signal(Where::default);
     let mut order = use_signal(|| None::<RunningOrder>);
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -217,6 +227,11 @@ fn Phone(given: Given) -> Element {
             Does::Nothing => {}
         }
     };
+    // The song Ignition shows: the phone's engine on it (unless playing).
+    let showing = library::setlist_of(&at.read().stack).map(|id| {
+        let entry = order.read().as_ref().filter(|order| order.id == id).and_then(|order| order.songs().get(at.read().song).map(|row| row.entry));
+        (id, entry)
+    });
     let shown = frame();
     let tab = at.read().tab();
     let page = match tab {
@@ -228,6 +243,7 @@ fn Phone(given: Given) -> Element {
                 shown: ((shown.width * shown.scale) as u32, (launcher_view::feed_height(shown.width) * shown.scale) as u32),
                 tab,
                 realtime: matches!(at.read().top(), Some(Opened::Realtime)),
+                showing: showing.clone(),
             }
         },
         _ => crate::phone_pages::page(tab, &at.read(), order.read().as_ref(), chart.read().as_ref(), launcher_view::page_width(width()), &phone),
@@ -249,23 +265,64 @@ fn Phone(given: Given) -> Element {
     }
 }
 
-/// An Ignition tab: the stage, started on first show.
+/// An Ignition tab: the stage, started on first show, and the pages over
+/// it driving the phone's own Ignition (on `showing`, the setlist and song
+/// shown) or, once someone connects, the lights machine's. The connect
+/// sheet opens only from the Console's chip.
 #[component]
-fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool) -> Element {
+fn LightsTab(files: StageFiles, shown: (u32, u32), tab: Tab, realtime: bool, showing: Option<(setlist::SetlistId, Option<setlist::EntryId>)>) -> Element {
     let slot: StageSlot = use_context();
     let stage = use_hook(|| slot.get_or_start(&files, shown));
     use_context_provider(|| stage.clone());
-    // Ignition's pages drive the lights machine's busk over the link; with
-    // no link set up yet, the connect sheet over them.
     let link: crate::link::LightsLink = use_context();
-    crate::link::use_remote_console(&link);
-    let sheet = !link.configured() || (link.sheet)();
+    let here: crate::here::Screen = use_context();
+    let linked = (link.linked)();
+    {
+        let (here, stage) = (here.clone(), stage.clone());
+        use_effect(use_reactive((&showing, &linked), move |(showing, linked)| {
+            if let Ok(stage) = stage.as_ref() {
+                here.attach(&stage.live);
+            }
+            // Linked: the stage plays the lights machine's sACN, not ours.
+            here.draw(!linked);
+            if linked {
+                return;
+            }
+            match &showing {
+                Some((setlist, entry)) => here.show_song(setlist, *entry),
+                None => {
+                    here.start();
+                }
+            }
+        }));
+    }
     rsx! {
-        lights::LightsPage { tab, realtime }
-        if sheet {
+        if linked {
+            RemoteLights { tab, realtime }
+        } else {
+            LocalLights { tab, realtime }
+        }
+        if (link.sheet)() {
             crate::link::ConnectSheet {}
         }
     }
+}
+
+/// Ignition's pages on the phone's own Ignition (`busk`, given at the
+/// window), the chip saying so.
+#[component]
+fn LocalLights(tab: Tab, realtime: bool) -> Element {
+    let link: crate::link::LightsLink = use_context();
+    crate::link::use_link_chip(&link);
+    rsx! { lights::LightsPage { tab, realtime, local: true } }
+}
+
+/// Ignition's pages driving the lights machine's busk over the link.
+#[component]
+fn RemoteLights(tab: Tab, realtime: bool) -> Element {
+    let link: crate::link::LightsLink = use_context();
+    crate::link::use_remote_console(&link);
+    rsx! { lights::LightsPage { tab, realtime, local: false } }
 }
 
 /// The page under a song's head: its engraved chart, or its lyrics, from

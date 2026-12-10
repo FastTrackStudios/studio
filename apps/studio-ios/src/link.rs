@@ -1,17 +1,22 @@
-//! The phone driving the lights machine's Ignition (`ignition-link` over
-//! `studio_ios_assembly::lights_link`, `docs/devices-and-modes.md`): the
-//! Console's presses go there, and its busk and desk come back to be shown.
-//! The phone runs no busk of its own while linked; its 3D stage still plays
-//! the sACN the lights machine sends it.
+//! The phone driving another machine's Ignition, when asked (`ignition-link`
+//! over `studio_ios_assembly::lights_link`, `docs/devices-and-modes.md`):
+//! the Console's presses go there, and its busk and desk come back to be
+//! shown. **Optional**: the app runs Ignition on the phone by itself
+//! (`ignition`), and links only once someone taps the Console's chip
+//! ("On this phone") and connects. Its 3D stage then plays the sACN the
+//! lights machine sends it.
 //!
 //! - Where and how: the machine (`voyager.local`, or `host:port`) and the
-//!   pass shown on its Console, entered once on the connect sheet
+//!   pass shown on its Console, entered on the connect sheet
 //!   ([`ConnectSheet`]) and remembered in the app's folder
-//!   (`.lights-link`, never shown by the Files app), or given by
-//!   `STUDIO_LIGHTS` and `STUDIO_LIGHTS_PASS` on a desktop run.
-//! - The link stays up across tabs (it lives with the window), rejoins by
-//!   itself when the network drops, and says how it stands on the
-//!   Console's chip ("Lights · voyager ● 12 ms").
+//!   (`.lights-link`, never shown by the Files app) to fill the sheet the
+//!   next time, or given by `STUDIO_LIGHTS` and `STUDIO_LIGHTS_PASS` on a
+//!   desktop run. Remembered is not connected: the app always opens on
+//!   the phone, and the sheet never opens by itself.
+//! - Once connected the link stays up across tabs (it lives with the
+//!   window), rejoins by itself when the network drops, and says how it
+//!   stands on the Console's chip ("Lights · voyager ● 12 ms");
+//!   Disconnect on the sheet goes back to the phone.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -82,11 +87,16 @@ struct Open {
     desk: DeskLink,
 }
 
+/// What the Console's chip says while the phone runs Ignition itself.
+pub const ON_THIS_PHONE: &str = "On this phone";
+
 /// The phone's link to the lights machine, shared by the window's pages.
 #[derive(Clone)]
 pub struct LightsLink {
     root: PathBuf,
     open: Rc<RefCell<Option<Open>>>,
+    /// The settings remembered from last time (the sheet starts from them).
+    kept: Rc<RefCell<Option<Settings>>>,
     /// The busk and desk as the lights machine last sent them.
     pub busk: Signal<Busk>,
     pub desk: Signal<Option<PhoneDesk>>,
@@ -99,6 +109,8 @@ pub struct LightsLink {
     /// sends back while a finger moves is a press or two behind.
     pressed_at: Rc<std::cell::Cell<f64>>,
     behind: Rc<std::cell::Cell<bool>>,
+    /// Linked to a lights machine (what the pages drive), as a render reads it.
+    pub linked: Signal<bool>,
 }
 
 /// How long after this phone's last press what the lights machine sends
@@ -107,15 +119,27 @@ pub struct LightsLink {
 const HOLD_ECHO_MS: f64 = 250.0;
 
 impl LightsLink {
-    /// Whether settings are there (the Ignition tab shows the Console, else
-    /// the connect sheet).
-    pub fn configured(&self) -> bool {
+    /// Whether the phone is linked to a lights machine (else Ignition runs
+    /// on the phone).
+    pub fn connected(&self) -> bool {
         self.open.borrow().is_some()
     }
 
-    /// The settings in use, for the sheet to start from.
+    /// The settings in use, else the remembered ones, for the sheet to
+    /// start from.
     pub fn settings(&self) -> Option<Settings> {
-        self.open.borrow().as_ref().map(|open| open.settings.clone())
+        self.open.borrow().as_ref().map(|open| open.settings.clone()).or_else(|| self.kept.borrow().clone())
+    }
+
+    /// Back to the phone: the link closed (its settings still remembered).
+    pub fn disconnect(&self) {
+        let closed = self.open.borrow_mut().take();
+        if let Some(open) = closed {
+            *self.kept.borrow_mut() = Some(open.settings);
+        }
+        launcher_view::set_clock_offset(0.0);
+        let mut linked = self.linked;
+        linked.set(false);
     }
 
     /// Link to `machine` with `pass`, kept for next time.
@@ -127,7 +151,10 @@ impl LightsLink {
         let settings = Settings { machine: machine.trim().to_owned(), pass: pass.trim().to_owned(), me };
         let opened = open(&settings)?;
         settings.keep(&self.root);
+        *self.kept.borrow_mut() = Some(settings);
         *self.open.borrow_mut() = Some(opened);
+        let mut linked = self.linked;
+        linked.set(true);
         Ok(())
     }
 
@@ -176,18 +203,23 @@ pub fn machine_name(machine: &str) -> String {
     host.trim_end_matches(".local").to_owned()
 }
 
-/// The link for the window: opened from `root`'s settings, polled every
-/// 40 ms (what arrived shown, the busk's clock set to the lights
-/// machine's), its chip kept. Given to the pages as a context.
+/// A link not connected, `root`'s remembered settings kept for the sheet.
+fn closed(root: PathBuf, busk: Signal<Busk>, desk: Signal<Option<PhoneDesk>>, chip: Signal<Option<(String, String)>>, sheet: Signal<bool>, linked: Signal<bool>) -> LightsLink {
+    let kept = Settings::read(&root);
+    LightsLink { root, open: Rc::new(RefCell::new(None)), kept: Rc::new(RefCell::new(kept)), busk, desk, chip, sheet, linked, pressed_at: Rc::default(), behind: Rc::default() }
+}
+
+/// The link for the window: closed (Ignition runs on the phone) with
+/// `root`'s remembered settings ready for the sheet; once connected,
+/// polled every 40 ms (what arrived shown, the busk's clock set to the
+/// lights machine's), its chip kept. Given to the pages as a context.
 pub fn use_lights_link(root: PathBuf) -> LightsLink {
     let busk = use_signal(Busk::default);
     let desk = use_signal(|| None::<PhoneDesk>);
-    let chip = use_signal(|| None::<(String, String)>);
+    let chip = use_signal(|| Some(local_chip()));
     let sheet = use_signal(|| false);
-    let link = use_hook(|| {
-        let opened = Settings::read(&root).and_then(|settings| open(&settings).inspect_err(|why| tracing::warn!(error = %why, "studio-ios: the kept lights link didn't open")).ok());
-        LightsLink { root: root.clone(), open: Rc::new(RefCell::new(opened)), busk, desk, chip, sheet, pressed_at: Rc::default(), behind: Rc::default() }
-    });
+    let linked = use_signal(|| false);
+    let link = use_hook(|| closed(root.clone(), busk, desk, chip, sheet, linked));
     use_context_provider(|| link.clone());
     let polled = link.clone();
     use_future(move || {
@@ -198,8 +230,9 @@ pub fn use_lights_link(root: PathBuf) -> LightsLink {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
                 let mut open = link.open.borrow_mut();
                 let Some(open) = open.as_mut() else {
-                    if chip.peek().is_some() {
-                        chip.set(None);
+                    let here = local_chip();
+                    if chip.peek().as_ref() != Some(&here) {
+                        chip.set(Some(here));
                     }
                     continue;
                 };
@@ -241,14 +274,25 @@ pub fn use_lights_link(root: PathBuf) -> LightsLink {
     link
 }
 
-/// The Console's contexts on a phone: the busk shown is the lights
-/// machine's, every press goes there, the chip says the link and opens the
-/// connect sheet.
+/// The chip while Ignition runs on the phone: its words and dot.
+pub fn local_chip() -> (String, String) {
+    (ON_THIS_PHONE.to_owned(), "green".to_owned())
+}
+
+/// The Console's contexts on a linked phone: the busk shown is the lights
+/// machine's, every press goes there.
 pub fn use_remote_console(link: &LightsLink) {
     use_context_provider(|| launcher_view::BuskShared(link.busk));
     let pressing = link.clone();
     let remote = use_callback(move |press: BuskPress| pressing.press(press));
     use_context_provider(|| launcher_view::RemoteBusk(remote));
+    use_link_chip(link);
+}
+
+/// The Console's chip, linked or not: what it says (`On this phone`, or
+/// the link's state), a tap opening the connect sheet (and dialling again
+/// while linked). The only way the sheet opens.
+pub fn use_link_chip(link: &LightsLink) {
     let mut sheet = link.sheet;
     let retrying = link.clone();
     let open_sheet = use_callback(move |()| {
@@ -275,8 +319,9 @@ pub fn pass_shown(typed: &str) -> String {
     out
 }
 
-/// The connect sheet: the machine and the pass, typed on keys of its own
-/// (no system keyboard needed), Connect.
+/// The connect sheet, opened only by a tap on the Console's chip: the
+/// machine and the pass, typed on keys of its own (no system keyboard
+/// needed), Connect; Close back to the phone, Disconnect while linked.
 #[component]
 pub fn ConnectSheet() -> Element {
     let link: LightsLink = use_context();
@@ -287,6 +332,7 @@ pub fn ConnectSheet() -> Element {
     let mut said = use_signal(|| None::<String>);
     let mut sheet = link.sheet;
     let connecting = link.clone();
+    let disconnecting = link.clone();
     let connect = move |_| {
         if let Err(why) = studio_ios_assembly::check_pass(&pass.peek()) {
             said.set(Some(why));
@@ -306,12 +352,22 @@ pub fn ConnectSheet() -> Element {
     rsx! {
         div { "data-link-sheet": "", style: "position:absolute; inset:0; z-index:30; background:rgba(4,4,6,.92); display:flex; flex-direction:column; gap:12px; padding:20px 16px; box-sizing:border-box; font:14px system-ui, sans-serif; color:#cfd3da;",
             div { style: "display:flex; justify-content:space-between; align-items:center;",
-                span { style: "font-weight:700; font-size:16px; color:#f2f3f5;", "Connect to the lights" }
-                if link.configured() {
-                    button { "data-link-press": "close", style: "background:none; border:none; color:#9aa0aa; font-size:14px;", onclick: move |_| sheet.set(false), "Close" }
+                span { style: "font-weight:700; font-size:16px; color:#f2f3f5;", "Connect to Voyager" }
+                button { "data-link-press": "close", style: "background:none; border:none; color:#9aa0aa; font-size:14px;", onclick: move |_| sheet.set(false), "Close" }
+            }
+            span { style: "font-size:12px; color:#8a909a;", "Optional: Ignition runs on this phone by itself. Connect to drive the lights machine's instead; the pass is on its Console, beside the venue." }
+            if link.connected() {
+                button { "data-link-press": "disconnect", style: "height:40px; border-radius:8px; border:1px solid #2c2f36; background:#121318; color:#e8eaee; font-weight:700;",
+                    onclick: move |_| {
+                        disconnecting.disconnect();
+                        sheet.set(false);
+                    },
+                    "Disconnect · back to this phone"
                 }
             }
-            span { style: "font-size:12px; color:#8a909a;", "The pass is on the lights machine's Console, beside the venue." }
+            // The phone as the rig's backup (its lights out to the rig's
+            // network): not yet.
+            span { "data-link-rig": "not-yet", style: "font-size:12px; color:#6c727c;", "Send to the rig from this phone: not yet" }
             button { "data-link-field": "machine", style: if editing_machine() { format!("{field}{on}") } else { field.to_owned() }, onclick: move |_| editing_machine.set(true),
                 span { style: "color:#8a909a; font:12px system-ui;", "Machine" }
                 span { "{machine}" }
@@ -374,6 +430,87 @@ mod tests {
         assert_eq!(machine_name("voyager.local:47710"), "voyager");
         assert_eq!(machine_name("192.168.1.20"), "192.168.1.20");
         assert_eq!(pass_shown("K7QM2XRD9H"), "K7QM-2XRD-9H");
+    }
+
+    /// What the window hands the test once mounted.
+    #[derive(Clone)]
+    struct Out(Rc<RefCell<Option<LightsLink>>>);
+
+    impl PartialEq for Out {
+        fn eq(&self, other: &Out) -> bool {
+            Rc::ptr_eq(&self.0, &other.0)
+        }
+    }
+
+    /// A window holding the phone's link as the app does: the Console's
+    /// chip (a button saying its words) and the sheet when it's up.
+    #[component]
+    fn Window(root: PathBuf, out: Out) -> Element {
+        let link = use_lights_link(root);
+        use_hook(|| *out.0.borrow_mut() = Some(link.clone()));
+        use_link_chip(&link);
+        rsx! {
+            Chip {}
+            if (link.sheet)() {
+                ConnectSheet {}
+            }
+        }
+    }
+
+    #[component]
+    fn Chip() -> Element {
+        let launcher_view::LinkChip(words, press) = use_context();
+        let said = words().map(|(words, _)| words).unwrap_or_default();
+        rsx! {
+            button { "data-chip": "{said}", style: "width:200px; height:40px;",
+                onclick: move |_| {
+                    if let Some(press) = press {
+                        press.call(());
+                    }
+                },
+                "{said}"
+            }
+        }
+    }
+
+    fn window(root: &Path) -> (headless_window::Headless, Out) {
+        let out = Out(Rc::new(RefCell::new(None)));
+        let vdom = VirtualDom::new_with_props(Window, WindowProps { root: root.to_path_buf(), out: out.clone() });
+        let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
+        window.settle(10.0);
+        (window, out)
+    }
+
+    #[test]
+    fn the_app_opens_on_the_phone_with_no_sheet_even_with_a_pass_remembered() {
+        let root = tempfile::tempdir().expect("a folder");
+        Settings { machine: "voyager.local".into(), pass: "K7QM-2XRD-9HTA".into(), me: 1234 }.keep(root.path());
+        let (window, out) = window(root.path());
+        let link = out.0.borrow().clone().expect("mounted");
+        assert!(window.find("[data-link-sheet]").is_none(), "no sheet opens by itself");
+        assert!(!link.connected(), "remembered isn't connected");
+        assert!(window.find("[data-chip=\"On\u{a0}this\u{a0}phone\"]").is_some(), "the chip says the phone runs it");
+        assert_eq!(link.settings().map(|s| s.machine), Some("voyager.local".to_owned()), "the sheet starts from what was remembered");
+    }
+
+    #[test]
+    fn connecting_is_opt_in_from_the_chip_and_close_goes_back() {
+        let root = tempfile::tempdir().expect("a folder");
+        let (mut window, out) = window(root.path());
+        let link = out.0.borrow().clone().expect("mounted");
+        let chip = window.middle("[data-chip]").expect("the chip");
+        window.down(chip, 20.0);
+        window.up(chip, 40.0);
+        window.settle(60.0);
+        assert!(window.find("[data-link-sheet]").is_some(), "a tap on the chip opens the sheet");
+        assert!(window.find("[data-link-rig=not-yet]").is_some(), "sending to the rig is marked not yet");
+        assert!(!link.connected(), "opening the sheet connects nothing");
+        let close = window.middle("[data-link-press=close]").expect("Close");
+        window.down(close, 80.0);
+        window.up(close, 100.0);
+        window.settle(120.0);
+        assert!(window.find("[data-link-sheet]").is_none(), "Close goes back to the phone");
+        assert!(!link.connected());
     }
 
     #[test]

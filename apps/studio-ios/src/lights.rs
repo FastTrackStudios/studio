@@ -3,7 +3,9 @@
 //! answer here) at what a phone may spend (`stage_3d::budget::Spend`), its
 //! pictures drawn by a Blitz widget on the window's own device.
 //!
-//! The lights: the sACN the desktop's engine sends on the venue's network
+//! The lights, on their own: Ignition's engine on the phone (`here`), its
+//! outlet's universes written where the wire's would be. Linked to a
+//! lights machine instead (`link`): the sACN the desktop's engine sends on the venue's network
 //! (its DMX output pointed at this phone, `--dmx-to <phone>`: unicast, as
 //! multicast needs an entitlement Apple grants by request), once anything
 //! arrives; until then the recording shipped with the app, played on a
@@ -73,6 +75,9 @@ impl StageFiles {
 pub struct Stage {
     pub offscreen: Offscreen,
     pub lights: Arc<Mutex<Lights>>,
+    /// What the wire writes, or the phone's own engine: what the stage
+    /// plays once anything arrives.
+    pub live: stage_3d::DmxUniverses,
     /// The look held on the rig in Realtime (none: the wire or the
     /// recording), and the house look's bytes it starts from.
     pub held: stage_3d::recording::Held,
@@ -96,6 +101,7 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     let most = venue.fixtures.iter().filter_map(|fixture| fixture.universe).max().unwrap_or(1).max(1);
     let (stage, live) = (stage_3d::DmxUniverses::new(), stage_3d::DmxUniverses::new());
     stage_3d::dmx::spawn_sacn_listener(live.clone(), most, sacn_port);
+    let heard = live.clone();
     let recording = std::fs::read(&files.recording)
         .map_err(|why| why.to_string())
         .and_then(|packed| Recording::from_packed(&packed, RECORDING.1, RECORDING.2));
@@ -118,7 +124,7 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     // On Apple GPUs the stage's textures are drawn as they are (`gpu`): no
     // picture leaves the GPU. Elsewhere (a desktop run) each is read back.
     let offscreen = if cfg!(target_vendor = "apple") { Offscreen::start_textures(config, stage, gdtf, spend, shown) } else { Offscreen::start(config, stage, gdtf, spend, shown) };
-    Ok(Stage { offscreen, lights, held, house, venue_name })
+    Ok(Stage { offscreen, lights, live: heard, held, house, venue_name })
 }
 
 /// The venue's own look (`venue.ig-venue`'s `look`: haze, exposure,
@@ -144,11 +150,12 @@ fn look(venue: &Path, config: &mut stage_3d::VizConfig) {
     }
 }
 
-/// What the Lights tab says over the stage: where the lights come from,
-/// and the frame time.
-pub fn caption(lights: Lights, venue: &str, timing: Timing) -> String {
+/// What the Lights tab says over the stage: where the lights come from
+/// (`local`: the phone's own Ignition, else the wire), and the frame time.
+pub fn caption(lights: Lights, local: bool, venue: &str, timing: Timing) -> String {
     let from = match lights {
         Lights::Held => "Realtime · house look",
+        Lights::Live if local => "on this phone",
         Lights::Live => "live sACN",
         Lights::Recorded => "recorded show",
         Lights::Dark => "waiting for sACN",
@@ -164,9 +171,10 @@ pub fn caption(lights: Lights, venue: &str, timing: Timing) -> String {
 /// the controls, their status line saying where the lights come from and
 /// what a frame takes. `tab` is Ignition's tab showing; `realtime`, the
 /// stage holds the house look (no set: nothing synced) instead of following
-/// the wire or the recording.
+/// the wire or the recording; `local`, the pages drive the phone's own
+/// Ignition (`here`, `busk`), else the lights machine's over the link.
 #[component]
-pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Element {
+pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool, local: bool) -> Element {
     let stage: Option<Rc<Result<Stage, String>>> = try_use_context();
     let Some(stage) = stage else { return rsx! {} };
     let stage = match stage.as_ref() {
@@ -218,7 +226,7 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Eleme
                 futures_timer::Delay::new(std::time::Duration::from_millis(250)).await;
                 if let Ok(stage) = watched.as_ref() {
                     let lights = *stage.lights.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let now = caption(lights, &stage.venue_name, stage.offscreen.timing());
+                    let now = caption(lights, local, &stage.venue_name, stage.offscreen.timing());
                     if *said.peek() != now {
                         said.set(now);
                     }
@@ -230,12 +238,25 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Eleme
         let stage = stage.clone();
         move || CustomWidgetAttr::new(StageWidget { stage, gpu: None, textures: Vec::new(), shown: None })
     });
-    // The lights machine's desk and what the pages ask of it, over the link.
+    // The desk and what the pages ask of it: the phone's own Ignition, or
+    // the lights machine's over the link.
     let link: Option<crate::link::LightsLink> = try_use_context();
-    let desk = link.as_ref().and_then(|link| (link.desk)());
+    let here: Option<crate::here::Screen> = try_use_context();
+    let shown_desk: Option<crate::busk::ShownDesk> = try_use_context();
+    let desk_live: Option<crate::busk::DeskLive> = try_use_context();
+    let own = use_signal(launcher_model::busk::Busk::default);
+    let busk = try_use_context::<launcher_view::BuskShared>().map_or(own, |shared| shared.0);
+    let desk = if local { shown_desk.and_then(|crate::busk::ShownDesk(desk)| desk()) } else { link.as_ref().and_then(|link| (link.desk)()) };
     let asking = link.clone();
     let on_light = move |ask: launcher_model::live_fx::LightAsk| {
-        if let Some(link) = &asking {
+        if local {
+            if let Some(here) = &here {
+                crate::busk::ask(here, busk, None, ask);
+                if let Some(crate::busk::DeskLive(live)) = desk_live {
+                    crate::busk::refresh_live(here, live);
+                }
+            }
+        } else if let Some(link) = &asking {
             link.ask(ask);
         }
     };
@@ -246,7 +267,7 @@ pub fn LightsPage(tab: launcher_model::navigation::Tab, realtime: bool) -> Eleme
             tab,
             status: said(),
             on_feed,
-            on_light: link.is_some().then(|| EventHandler::new(on_light)),
+            on_light: (local || link.is_some()).then(|| EventHandler::new(on_light)),
             desk,
             venue,
         }

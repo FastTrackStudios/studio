@@ -25,6 +25,19 @@ ignition-link.workspace = true
 # The setlists and songs, through the store the assembly names.
 setlist.workspace = true
 studio-ios-assembly.workspace = true
+# Ignition on the phone by itself (`here`, `busk`): the busk's glue (the
+# desktop's `lights_busk`) over the phone's engine (`engine`, the
+# dependencies below): the desk, its palettes and looks, the venue's rig,
+# Ignition's library, the effect library, the song's sections.
+playback.workspace = true
+palette.workspace = true
+patch.workspace = true
+light-patch.workspace = true
+show-import.workspace = true
+ignition-library.workspace = true
+effect-library.workspace = true
+progress-view-model.workspace = true
+time.workspace = true
 # A song's session, read from its file, and its chart's page and text.
 project.workspace = true
 session-text.workspace = true
@@ -106,3 +119,5 @@ fontique.workspace = true
 tempfile = "3"
 # A reference proxy written for the engine's tests.
 hound.workspace = true
+# The window's link, chip and sheet pressed as a finger would (`link`'s tests).
+headless-window.workspace = true

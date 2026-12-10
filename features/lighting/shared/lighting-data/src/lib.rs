@@ -34,9 +34,10 @@ static ROOT: OnceLock<PathBuf> = OnceLock::new();
 /// The folder that holds `data/`, standing in for the old lighting folder:
 /// `$STUDIO_LIGHTING_DATA` if set; else, in an installed app,
 /// `<program's folder>/../Resources/lighting-data` (macOS's
-/// `Contents/Resources`) or `<program's folder>/../lib/Studio/lighting-data`
-/// (Linux's `/usr/lib/Studio`, where `dx bundle` puts resources) when it is
-/// there; else this crate's own folder in the checkout it was built from.
+/// `Contents/Resources`), `<program's folder>/../lib/Studio/lighting-data`
+/// (Linux's `/usr/lib/Studio`, where `dx bundle` puts resources) or
+/// `<program's folder>/lighting-data` (an iOS app, flat: what
+/// `scripts/bundle/ios.sh` copies in) when it is there; else this crate's own folder in the checkout it was built from.
 pub fn root() -> &'static Path {
     ROOT.get_or_init(|| {
         let program = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
@@ -50,7 +51,7 @@ fn found(variable: Option<PathBuf>, program: Option<&Path>, checkout: &Path) -> 
         return set;
     }
     let folder = program.and_then(Path::parent);
-    let bundled = ["../Resources/lighting-data", "../lib/Studio/lighting-data"]
+    let bundled = ["../Resources/lighting-data", "../lib/Studio/lighting-data", "lighting-data"]
         .into_iter()
         .filter_map(|inside| folder.map(|folder| folder.join(inside)))
         .find(|bundled| bundled.join("data").is_dir());
@@ -81,6 +82,10 @@ mod root_tests {
         std::fs::create_dir_all(usr.join("lib/Studio/lighting-data/data")).expect("our folder");
         assert_eq!(found(None, Some(&usr.join("bin/studio")), checkout), usr.join("bin/../lib/Studio/lighting-data"), "Linux's /usr/lib/Studio");
         std::fs::remove_dir_all(&usr).expect("our folder");
+        let ios = std::env::temp_dir().join(format!("lighting-data-root-ios-{}", std::process::id()));
+        std::fs::create_dir_all(ios.join("Studio.app/lighting-data/data")).expect("our folder");
+        assert_eq!(found(None, Some(&ios.join("Studio.app/studio-ios")), checkout), ios.join("Studio.app/lighting-data"), "an iOS app, flat");
+        std::fs::remove_dir_all(&ios).expect("our folder");
     }
 }
 

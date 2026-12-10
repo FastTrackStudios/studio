@@ -34,7 +34,8 @@
 #     shell's SDKROOT/DEVELOPER_DIR name the macOS SDK, so an iOS build needs
 #     the real xcrun first on PATH, both unset, and the C compiler and linker
 #     for each iOS target the Xcode SDK's clang (written into target/bin-ios);
-#   - the stage's files (`lights::StageFiles::bundled`) and LIBRARY's show
+#   - the stage's files (`lights::StageFiles::bundled`), the lighting data
+#     Ignition's engine reads (`lighting_data::root`) and LIBRARY's show
 #     (`library::give_bundled`): dx 0.8.0-alpha.3 puts no `resources` in an
 #     iOS app, so they are copied in after it;
 #   - BUILD_NO / MARKETING_VER, when set, as CFBundleVersion /
@@ -95,6 +96,16 @@ cp -R "${VENUE:-$data/venues/room138-cbu}" "$stage/venue"
 cp -R "$data/gdtf" "$stage/gdtf"
 cp -R "$ROOT/features/lighting/stage/stage-3d/assets" "$stage/assets"
 cp "$data/goldens/out-of-the-black.frames.zz" "$stage/lights.frames.zz"
+
+# The lighting data Ignition's engine reads on the phone (`here`): the
+# venues a session pairs with by name, the profiles, the fixture types
+# (`lighting_data::root`, `<app>/lighting-data`). The fixture profiles are
+# the stage's copy above, not again.
+rm -rf "$app/lighting-data"
+mkdir -p "$app/lighting-data/data"
+for part in "$data"/*; do
+    [ "$(basename "$part")" = gdtf ] || cp -R "$part" "$app/lighting-data/data/"
+done
 
 # The show the app opens on (`library::give_bundled`), when LIBRARY names one.
 rm -rf "$app/library"
