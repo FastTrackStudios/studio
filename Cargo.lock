@@ -20731,10 +20731,15 @@ dependencies = [
  "architect",
  "carrier",
  "ignition-link",
+ "item",
  "lan-carrier",
  "launcher-model",
+ "project",
+ "session-text",
+ "set-performance",
  "setlist",
  "setlist-files",
+ "track",
 ]
 
 [[package]]
