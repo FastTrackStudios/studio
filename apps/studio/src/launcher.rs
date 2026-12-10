@@ -194,6 +194,30 @@ pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Elem
         Ask::Load(name) => asking.run_action(actions::Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name: Some(name) })),
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
+    // A phone linked to a lights machine drives that machine's Ignition:
+    // its busk and desk shown, every press and ask sent there
+    // (`phone::link`); else the phone's own, the Console's chip opening
+    // the connect sheet.
+    #[cfg(feature = "phone")]
+    if let Some(link) = try_use_context::<crate::phone::link::LightsLink>() {
+        let sheet = (link.sheet)().then(|| rsx! { crate::phone::link::ConnectSheet {} });
+        if (link.linked)() {
+            let (asking, desk) = (link.clone(), (link.desk)());
+            let on_light = move |asked: launcher_model::live_fx::LightAsk| asking.ask(asked);
+            return rsx! {
+                crate::phone::link::Remote {
+                    launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk, on_desk, patch, on_address, tested, on_test, feed, status, venue }
+                }
+                {sheet}
+            };
+        }
+        return rsx! {
+            crate::phone::link::Local {
+                launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
+            }
+            {sheet}
+        };
+    }
     rsx! {
         launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
     }
@@ -536,6 +560,10 @@ pub fn LauncherPanel() -> Element {
     // The setlist's songs, read off this thread: the one shown first
     // (`launcher_home::loader`); what's read so far, by song, for the
     // setlist open.
+    // The phone's link to a lights machine's Ignition, closed until asked
+    // for: kept with the window, so once up it stays up from tab to tab.
+    #[cfg(feature = "phone")]
+    crate::phone::link::use_lights_link(crate::phone::library_root());
     let loader = use_hook(|| std::rc::Rc::new(SongLoader::start(std::sync::Arc::new(launcher_home::files::Disk))));
     let mut reads = use_signal(std::collections::HashMap::<usize, SongRead>::new);
     let go = {
@@ -639,6 +667,8 @@ pub fn LauncherPanel() -> Element {
     // one at the window (`setlist=<id>[,tab=chart|lyrics|setlist][,song=N]`).
     {
         let mut go = go.clone();
+        #[cfg(feature = "phone")]
+        let listening = screen.clone();
         use_hook(move || {
             // The file followed, as it says now, else STUDIO_LAUNCHER_AT: a
             // window drawn anew (a headless look) opens where it was asked.
@@ -646,7 +676,14 @@ pub fn LauncherPanel() -> Element {
             // A phone's launch (`--setlist <name> --tab …`, `phone::opening`).
             #[cfg(feature = "phone")]
             if let Some(next) = crate::phone::starting_at() {
-                go(next);
+                go(next.clone());
+                // `--listen`: the set heard from the song shown, once opened.
+                if crate::phone::listening()
+                    && let Some(order) = order.peek().as_ref()
+                {
+                    let from = order.songs().get(next.song).map(|row| row.entry);
+                    listen(&listening, &order.id, from);
+                }
                 return;
             }
             if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()) {

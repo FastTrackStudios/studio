@@ -112,6 +112,11 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     let most = venue.fixtures.iter().filter_map(|fixture| fixture.universe).max().unwrap_or(1).max(1);
     let (stage, live) = (stage_3d::DmxUniverses::new(), stage_3d::DmxUniverses::new());
     stage_3d::dmx::spawn_sacn_listener(live.clone(), most, sacn_port);
+    // And on sACN's own port: what a lights machine the phone is linked to
+    // sends the venue's network (the engine's own goes to `sacn_port`).
+    if sacn_port != stage_3d::dmx::SACN_PORT {
+        stage_3d::dmx::spawn_sacn_listener(live.clone(), most, stage_3d::dmx::SACN_PORT);
+    }
     let heard = live.clone();
     let recording = std::fs::read(&files.recording)
         .map_err(|why| why.to_string())

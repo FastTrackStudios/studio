@@ -245,8 +245,11 @@ fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool
         let (width, scale) = crate::phone::window_width();
         ((width * scale) as u32, (launcher_view::feed_height(width) * scale) as u32)
     });
+    // Linked to a lights machine (`phone::link`): the stage plays the sACN
+    // that machine sends, not this engine's.
+    let linked = try_use_context::<crate::phone::link::LightsLink>().is_some_and(|link| (link.linked)());
     if let Some(hub) = &screen.platform.hub {
-        hub.borrow_mut().route_stage(&instance, (!blind).then(|| (port, universes.clone())));
+        hub.borrow_mut().route_stage(&instance, (!blind && !linked).then(|| (port, universes.clone())));
     }
     let dropped = (screen.platform.hub.clone(), instance.clone());
     use_drop(move || {

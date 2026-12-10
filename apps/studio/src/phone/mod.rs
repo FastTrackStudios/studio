@@ -24,6 +24,7 @@ pub mod frames;
 #[cfg(target_os = "ios")]
 pub mod ios_scene;
 pub mod layout_log;
+pub mod link;
 pub mod opening;
 
 use std::path::PathBuf;
@@ -167,6 +168,12 @@ pub fn started(exporting: bool, flush: impl FnOnce()) {
 /// `--song`, `--realtime`, `--place`); none: Home.
 pub fn starting_at() -> Option<Where> {
     STARTING.get().cloned()
+}
+
+/// Whether the launch asked to listen from the song shown as soon as it
+/// opens (`--listen`, as its Play press).
+pub fn listening() -> bool {
+    OPENING.get().is_some_and(|opening| opening.listen)
 }
 
 /// The window's width, logical pixels, and its scale: what the stage's
