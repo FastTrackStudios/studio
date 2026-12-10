@@ -33,6 +33,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     pace_to_display();
     no_layers_on_a_phone();
+    app::to_the_bottom_edge();
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,

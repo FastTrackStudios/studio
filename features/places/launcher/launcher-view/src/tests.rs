@@ -118,15 +118,19 @@ fn the_mode_switchs_settings_ride_inside_their_mode() {
 mod foot {
     use dioxus::prelude::*;
 
-    /// The foot alone, as a phone's page has it, at `at`.
+    /// The foot alone, as a phone's page has it, at `at`; `low` the
+    /// phone's place for it (the app's `--ln-foot-low` and `--ln-dots-room`,
+    /// the page laid out over the home indicator's band), else the
+    /// launcher's own.
     #[component]
-    fn FootAt(at: launcher_model::navigation::Where) -> Element {
+    fn FootAt(at: launcher_model::navigation::Where, low: Option<u32>) -> Element {
+        let place = low.map_or(String::new(), |low| format!("--ln-foot-low: {low}px; --ln-dots-room: {low}px;"));
         rsx! {
             style { {crate::STYLE} }
             style { {crate::APP_STYLE} }
             style { {crate::HOME_STYLE} }
             style { {crate::LAUNCHER_STYLE} }
-            div { class: "ln", "data-home": "", "data-home-width": "phone", style: "position:absolute; inset:0;",
+            div { class: "ln", "data-home": "", "data-home-width": "phone", style: "position:absolute; inset:0; {place}",
                 div { class: "ln-main", style: "position:absolute; inset:0;",
                     crate::chrome::Foot { at, phone: true, on_press: move |_| {} }
                 }
@@ -135,8 +139,8 @@ mod foot {
     }
 
     /// Where the pill and the dots are, laid out at a phone's size.
-    fn foot_at(at: launcher_model::navigation::Where) -> ((f32, f32, f32, f32), Option<(f32, f32, f32, f32)>) {
-        let vdom = VirtualDom::new_with_props(FootAt, FootAtProps { at });
+    fn foot_at(at: launcher_model::navigation::Where, low: Option<u32>) -> ((f32, f32, f32, f32), Option<(f32, f32, f32, f32)>) {
+        let vdom = VirtualDom::new_with_props(FootAt, FootAtProps { at, low });
         let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
         window.settle(0.0);
         window.settle(500.0);
@@ -148,13 +152,19 @@ mod foot {
     fn the_pill_sits_where_it_would_with_no_dots() {
         use launcher_model::navigation::{Opened, Place, Tab, Where};
         let opened = |opened: Opened| Where { stack: vec![opened], tab: Some(Tab::Ignition), ..Where::at(Place::Setlists) };
-        // A setlist has four sets, so dots; Realtime has Ignition's alone, so none.
-        let (with, dots) = foot_at(opened(Opened::Setlist(setlist::SetlistId("sunday".into()))));
-        let (without, none) = foot_at(opened(Opened::Realtime));
-        let dots = dots.expect("a setlist's foot has its sets' dots");
-        assert!(none.is_none(), "Realtime's foot has no dots");
-        assert_eq!((with.1, with.3), (without.1, without.3), "the pill's top and height: the same with dots and without");
-        assert!(dots.1 >= with.1 + with.3, "the dots are under the pill, not beside or over it: {dots:?} vs {with:?}");
+        // The launcher's own place (14 over the edge), and a phone's laid
+        // out over its home indicator's band (8 over it, the dots in those 8).
+        for (low, over) in [(None, 14.0), (Some(8), 8.0)] {
+            // A setlist has four sets, so dots; Realtime has Ignition's alone, so none.
+            let (with, dots) = foot_at(opened(Opened::Setlist(setlist::SetlistId("sunday".into()))), low);
+            let (without, none) = foot_at(opened(Opened::Realtime), low);
+            let dots = dots.expect("a setlist's foot has its sets' dots");
+            assert!(none.is_none(), "Realtime's foot has no dots");
+            assert_eq!((with.1, with.3), (without.1, without.3), "the pill's top and height: the same with dots and without");
+            assert!((874.0 - (with.1 + with.3) - over).abs() < 0.5, "the pill ends {over} over the edge: {with:?}");
+            assert!(dots.1 >= with.1 + with.3, "the dots are under the pill, not beside or over it: {dots:?} vs {with:?}");
+            assert!(dots.1 + dots.3 <= 874.5, "the dots are on the screen: {dots:?}");
+        }
     }
 }
 

@@ -1212,6 +1212,70 @@ mod tests {
         (window, out)
     }
 
+    /// Ignition's Console as the phone's window has it (app.rs): inside
+    /// the Launcher's phone page, laid out to the screen's bottom edge, the
+    /// foot low in the home indicator's band (`foot_vars`); `now` a song
+    /// the engine has (the now-playing bar's state).
+    #[component]
+    fn PhonePage(phone: crate::engine::PhoneEngine, now: bool) -> Element {
+        let out = use_hook(|| Out(Rc::new(RefCell::new(None))));
+        let home = use_signal(launcher_model::Launcher::default);
+        let at = use_signal(|| Where::at(Place::Home).push(Opened::Realtime).show_tab(Tab::Ignition));
+        let order = use_signal(|| None);
+        let session = use_signal(|| None);
+        let song = use_signal(|| None);
+        let width = use_signal(|| 402.0);
+        let page = rsx! { Window { phone, out } };
+        let (now, on_now) = if now {
+            (Some(launcher_view::NowPlaying { title: "Song".into(), playing: true, ..launcher_view::NowPlaying::default() }), Some(EventHandler::new(|_| {})))
+        } else {
+            (None, None)
+        };
+        rsx! {
+            div { style: "position:absolute; inset:0; background:#000; display:flex; flex-direction:column; {crate::app::foot_vars(34.0)}",
+                div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
+                    launcher_view::LauncherPage { home, at, order, session, song, width, page, on_does: |_| {}, now, on_now }
+                }
+            }
+        }
+    }
+
+    /// On a phone the whole Console sits above the foot's pill, the holds
+    /// (Walk-in, Blue out, Blackout) its last row: the action tiles shrink
+    /// to fit, never under a thumb's 56px, and never run on over the holds
+    /// (their words made each 110px high, under the holds and the pill).
+    /// The pill sits `FOOT_LOW` over the screen's edge. Heights: the iPhone's
+    /// page to its bottom edge (874 less the top inset, 62), the safe area's
+    /// (less 34 more), and a shorter phone's.
+    #[test]
+    fn the_holds_sit_above_the_pill_on_a_phone() {
+        for (height, now) in [(812, false), (812, true), (778, false), (700, false), (700, true)] {
+            let root = tempfile::tempdir().expect("a folder");
+            let folders = crate::library::Folders::in_root(root.path());
+            std::fs::create_dir_all(&folders.songs).expect("songs");
+            std::fs::create_dir_all(&folders.setlists).expect("setlists");
+            let phone = crate::engine::PhoneEngine::new(folders, studio_engine::Output::Null);
+            let vdom = VirtualDom::new_with_props(PhonePage, PhonePageProps { phone, now });
+            let mut window = headless_window::Headless::new(vdom, (402, height), 0.0);
+            window.settle(10.0);
+            window.settle(500.0);
+            let at = format!("at {height} high (now playing: {now})");
+            let (_, pill, _, pill_tall) = window.find("[data-home-pill]").unwrap_or_else(|| panic!("the pill {at}"));
+            #[expect(clippy::cast_precision_loss, reason = "a phone's height")]
+            let edge = height as f32;
+            #[expect(clippy::cast_possible_truncation, reason = "a few pixels")]
+            let low = crate::app::FOOT_LOW as f32;
+            assert!((edge - (pill + pill_tall) - low).abs() < 0.5, "{at} the pill ends at {}, not {low} over the edge", pill + pill_tall);
+            let (_, hold, _, hold_tall) = window.find("[data-console-hold]").unwrap_or_else(|| panic!("the holds {at}"));
+            assert!(hold + hold_tall <= pill, "{at} the holds end at {} under the pill's top {pill}", hold + hold_tall);
+            for act in ["HIT", "STOP", "ENDING"] {
+                let (_, top, _, tall) = window.find(&format!("[data-console-act={act}]")).unwrap_or_else(|| panic!("{act} {at}"));
+                assert!(top + tall <= hold + 0.5, "{at} {act} ends at {} over the holds from {hold}", top + tall);
+                assert!(tall >= 55.5, "{at} {act} is {tall} high: under a thumb's 56");
+            }
+        }
+    }
+
     #[test]
     fn the_look_and_colour_tiles_open_their_pages() {
         let root = tempfile::tempdir().expect("a folder");
