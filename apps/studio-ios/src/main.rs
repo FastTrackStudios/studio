@@ -36,12 +36,20 @@ fn main() -> ExitCode {
         }
     };
     let folders = library::Folders::in_root(&library_root());
+    let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    // The show the app was built with (`ios/build.sh`'s LIBRARY), first.
+    if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
+        match library::give_bundled(&folders, &bundled) {
+            Ok(true) => tracing::info!(folder = %folders.setlists.display(), "studio-ios: an empty folder given the show the app was built with"),
+            Ok(false) => {}
+            Err(why) => tracing::warn!(error = %why, "studio-ios: the bundled show wasn't copied"),
+        }
+    }
     match library::give_made_up(&folders, app::today_days()) {
         Ok(true) => tracing::info!(folder = %folders.setlists.display(), "studio-ios: an empty folder given the made-up library"),
         Ok(false) => {}
         Err(why) => tracing::warn!(error = %why, "studio-ios: the made-up library wasn't written"),
     }
-    let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
     let stage = lights::StageFiles::find(resources.as_deref());
     // iOS 27 stops an app that doesn't adopt scenes: the delegate Info.plist
     // names is registered before UIKit looks it up.

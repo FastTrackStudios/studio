@@ -7,6 +7,15 @@
 #   apps/studio-ios/ios/build.sh device    a release .app for a phone
 #                                          (signed by whoever installs it)
 #
+#   LIBRARY=<folder>  a show's `Songs/` and `Setlists/` (Studio's data
+#       folder, e.g. a copy of voyager:/Volumes/dev-drive/studio-data/recital)
+#       copied into the .app's `library/` (each song's .song, .session and
+#       analysis; never its history): the app copies it into its own folder
+#       on first launch when that has no setlists. Read only: the source is
+#       never written.
+#   VENUE=<folder>    the venue the 3D stage shows, instead of the
+#       checkout's room138-cbu (e.g. Voyager's edited copy).
+#
 # Prints the .app's path last. Enters the checkout's dev shell itself.
 #
 # dx: dioxus-cli 0.8.0-alpha.3, the version of the dioxus the workspace
@@ -74,10 +83,23 @@ data="$root/features/lighting/shared/lighting-data/data"
 stage="$app/stage"
 rm -rf "$stage"
 mkdir -p "$stage"
-cp -R "$data/venues/room138-cbu" "$stage/venue"
+cp -R "${VENUE:-$data/venues/room138-cbu}" "$stage/venue"
 cp -R "$data/gdtf" "$stage/gdtf"
 cp -R "$root/features/lighting/stage/stage-3d/assets" "$stage/assets"
 cp "$data/goldens/out-of-the-black.frames.zz" "$stage/lights.frames.zz"
+
+# The show the app opens on (`library::give_bundled`), when LIBRARY names one.
+rm -rf "$app/library"
+if [ -n "${LIBRARY:-}" ]; then
+    [ -d "$LIBRARY/Setlists" ] || { echo "LIBRARY=$LIBRARY has no Setlists folder" >&2; exit 1; }
+    mkdir -p "$app/library/Songs" "$app/library/Setlists"
+    cp "$LIBRARY"/Setlists/*.setlist "$app/library/Setlists/"
+    for song in "$LIBRARY"/Songs/*/; do
+        name="$(basename "$song")"
+        mkdir -p "$app/library/Songs/$name"
+        find "$song" -maxdepth 1 -type f \( -name '*.session' -o -name '*.song' -o -name '*.analysis.json' \) -exec cp {} "$app/library/Songs/$name/" \;
+    done
+fi
 
 # What Studio needs of iOS beyond what dx writes.
 plist="$app/Info.plist"

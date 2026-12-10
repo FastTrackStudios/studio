@@ -46,6 +46,43 @@ pub fn session_file(folder: &Path) -> Option<PathBuf> {
     Some(folder.join(format!("{name}.session")))
 }
 
+/// The library the app was built with (`ios/build.sh`'s `LIBRARY`: a
+/// show's `Songs` and `Setlists`, copied into the .app's `library`),
+/// copied into `folders` when there are no setlists there yet: the phone
+/// opens on the show's set, its charts and lyrics. Whether it copied it.
+///
+/// # Errors
+///
+/// A folder or file couldn't be copied (the words).
+pub fn give_bundled(folders: &Folders, bundled: &Path) -> Result<bool, String> {
+    let has_any = std::fs::read_dir(&folders.setlists).is_ok_and(|mut entries| entries.next().is_some());
+    if has_any || !bundled.join("Setlists").is_dir() {
+        return Ok(false);
+    }
+    for (from, to) in [(bundled.join("Songs"), &folders.songs), (bundled.join("Setlists"), &folders.setlists)] {
+        copy_tree(&from, to).map_err(|why| format!("{} → {}: {why}", from.display(), to.display()))?;
+    }
+    Ok(true)
+}
+
+/// `from`'s files and folders, copied into `to` (made where missing).
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    if !from.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (path, into) = (entry.path(), to.join(entry.file_name()));
+        if path.is_dir() {
+            copy_tree(&path, &into)?;
+        } else {
+            std::fs::copy(&path, &into)?;
+        }
+    }
+    Ok(())
+}
+
 /// The made-up library written into `folders` when there are no setlists
 /// there yet; `today` (days since 1970) dates its setlist five days on.
 /// Whether it wrote it.
@@ -362,5 +399,27 @@ mod tests {
         let order = running_order(&folders, &setlist_named(&folders, MADE_UP_SET).unwrap()).unwrap();
         let read = read_song(&order, 1).unwrap();
         assert!(read.none.as_deref().is_some_and(|why| why.contains("Paper Boats")), "{read:?}");
+    }
+}
+
+#[cfg(test)]
+mod bundled_tests {
+    use super::*;
+
+    #[test]
+    fn a_bundled_show_is_copied_into_an_empty_folder_once_and_never_over_what_is_there() {
+        let (bundle, root) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+        std::fs::create_dir_all(bundle.path().join("Songs/Fire")).expect("made");
+        std::fs::create_dir_all(bundle.path().join("Setlists")).expect("made");
+        std::fs::write(bundle.path().join("Songs/Fire/Fire.session"), "session").expect("written");
+        std::fs::write(bundle.path().join("Setlists/Recital.setlist"), "../Songs/Fire\n").expect("written");
+        let folders = Folders::in_root(root.path());
+        assert_eq!(give_bundled(&folders, bundle.path()), Ok(true));
+        assert!(folders.songs.join("Fire/Fire.session").is_file());
+        assert!(folders.setlists.join("Recital.setlist").is_file());
+        std::fs::write(folders.setlists.join("Recital.setlist"), "kept").expect("edited on the phone");
+        assert_eq!(give_bundled(&folders, bundle.path()), Ok(false), "setlists there: left alone");
+        assert_eq!(std::fs::read_to_string(folders.setlists.join("Recital.setlist")).expect("there"), "kept");
+        assert_eq!(give_bundled(&Folders::in_root(&root.path().join("none")), &root.path().join("no bundle")), Ok(false));
     }
 }
