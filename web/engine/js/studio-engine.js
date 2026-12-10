@@ -19,6 +19,9 @@
 export const CHUNK = 16384;
 
 /** Media read by HTTP range requests under `base`. */
+/** The engine's input channels (`INPUT_CHANNELS` in the crate). */
+export const INPUT_CHANNELS = 8;
+
 export class HttpRangeMedia {
   constructor(base) {
     this.base = new URL(base, location.href).href;
@@ -31,6 +34,45 @@ export class HttpRangeMedia {
 }
 
 /** Every audio item's media id in a project (its JSON). */
+/**
+ * Media read from Drive (docs/web.md, "Data access"): each file signed
+ * once by the node (`POST {api}/media/sign`) and range-read through the
+ * signed URL (`{api}/m/{token}`, 206) on the app's own origin, so the
+ * decoder workers need no token. `source(id)` turns an item's `source`
+ * into the sign body: `{hash}` (a proxy in the media store, the default)
+ * or `{location, path}`. The sign request carries the page's sign-in
+ * (the `drive_token` cookie), or `token` as a bearer.
+ */
+export class DriveMedia {
+  constructor({ api = '/studio/api', space, token = null, source = (id) => ({ hash: id }), ttl = 3600 } = {}) {
+    this.api = new URL(api.endsWith('/') ? api : `${api}/`, location.href);
+    Object.assign(this, { space, token, source, ttl });
+    this.urls = new Map();
+  }
+
+  /** Sign every id not signed yet, or about to expire (within 5 min). */
+  async prepare(ids) {
+    const now = Date.now() / 1000;
+    const due = ids.filter((id) => !(this.urls.get(id)?.expires > now + 300));
+    await Promise.all(due.map(async (id) => {
+      const response = await fetch(new URL(`media/sign?space=${encodeURIComponent(this.space)}`, this.api), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
+        body: JSON.stringify({ ...this.source(id), ttl: this.ttl }),
+      });
+      if (!response.ok) throw new Error(`${id}: signing refused (${response.status})`);
+      const { url, expires } = await response.json();
+      // Relative to the API base: `/m/TOKEN` → `{api}/m/TOKEN`.
+      this.urls.set(id, { url: new URL(url.replace(/^\//, ''), this.api).href, expires: expires > 1e9 ? expires : now + expires });
+    }));
+  }
+
+  access() {
+    return { kind: 'urls', urls: Object.fromEntries([...this.urls].map(([id, { url }]) => [id, url])) };
+  }
+}
+
 export function mediaOf(project) {
   const ids = new Set();
   const visit = (value) => {
@@ -57,9 +99,13 @@ export class StudioEngine {
     ]);
     const state = globalThis.crossOriginIsolated ? new SharedArrayBuffer(6 * 8) : null;
     const node = new AudioWorkletNode(context, 'studio-engine', {
-      numberOfInputs: 0,
+      numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [2],
+      // Input channels as they are, one per channel a track can take.
+      channelCount: INPUT_CHANNELS,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'discrete',
       processorOptions: { module, state, reportEvery },
     });
     node.connect(context.destination);
@@ -69,6 +115,7 @@ export class StudioEngine {
   constructor(context, node, media, dist, workers, state) {
     this.context = context;
     this.node = node;
+    this.media = media;
     this.state = state ? new Float64Array(state) : null;
     this.report = null;
     this.listeners = new Set();
@@ -154,6 +201,10 @@ export class StudioEngine {
 
   /** Play `project` (a ProjectState as JSON): its media described first. */
   async load(project) {
+    if (this.media.prepare) {
+      await this.media.prepare(mediaOf(project));
+      for (const worker of this.decoders) worker.postMessage({ type: 'access', access: this.media.access() });
+    }
     await Promise.all(mediaOf(project).map((id) => this.describe(id).catch((why) => this.failures.push({ id, why: String(why) }))));
     await this.settled();
     return this.command({ load: project });
@@ -223,6 +274,38 @@ export class StudioEngine {
   playhead() {
     if (!this.state) return this.report && { seconds: this.report.seconds, playing: this.report.transport.playing };
     return { seconds: this.state[0], playing: this.state[1] === 1, frames: this.state[2], underruns: this.state[3] };
+  }
+
+  /**
+   * Input `channel` (0–7): an AudioNode to connect a source to. A track
+   * whose input is `{audio: {channel}}`, armed and monitored, hears it
+   * (mixed to mono, as the desktop's input channel is one channel).
+   */
+  input(channel) {
+    if (!(channel >= 0 && channel < INPUT_CHANNELS)) throw new RangeError(`no input channel ${channel}`);
+    if (!this.merger) {
+      this.merger = this.context.createChannelMerger(INPUT_CHANNELS);
+      this.merger.connect(this.node);
+      this.inputs = [];
+    }
+    if (!this.inputs[channel]) {
+      const into = new GainNode(this.context, { channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      into.connect(this.merger, 0, channel);
+      this.inputs[channel] = into;
+    }
+    return this.inputs[channel];
+  }
+
+  /**
+   * Signal's rig into the engine, where its track would be
+   * (docs/web.md, "Signal's processor"): the 'signal-rig' node's output
+   * into input `channel`, no longer straight to the speakers. Make the rig
+   * with `SignalRig.create({ context: engine.context, connect: false })`.
+   */
+  mountSignal(rig, channel) {
+    rig.node.disconnect();
+    rig.node.connect(this.input(channel));
+    return rig;
   }
 
   /**

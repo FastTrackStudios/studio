@@ -150,6 +150,33 @@ pub struct WebEngine {
     clock: u64,
     out: AudioBuffer,
     follow: follow::Follow,
+    /// The page's sound into the engine (a Signal rig, a microphone): the
+    /// worklet's input channels, written before each block.
+    input: AudioBuffer,
+    input_writer: device_input::InputWriter,
+    input_reader: device_input::InputReader,
+    inputs: BTreeMap<TrackId, device_input::TrackInputController>,
+}
+
+/// How many input channels the worklet takes (a track's `Input::Audio`
+/// channel picks one). A Signal rig's node goes into one of them.
+pub const INPUT_CHANNELS: u16 = 8;
+
+/// When a track's input is heard: the desktop's `input_hearing`. The web
+/// engine doesn't record, so auto hears it only while stopped.
+fn input_hearing(strip: &mixer::Strip) -> device_input::Hearing {
+    use device_input::Heard;
+    let channel = match strip.input {
+        Some(mixer::Input::Audio { channel }) => channel,
+        _ => 0,
+    };
+    let heard = match strip.monitoring {
+        _ if !strip.armed => Heard::Never,
+        mixer::Monitoring::On => Heard::Always,
+        mixer::Monitoring::Auto => Heard::WhileStopped,
+        mixer::Monitoring::Off => Heard::Never,
+    };
+    device_input::Hearing { channel, heard }
 }
 
 impl WebEngine {
@@ -182,6 +209,7 @@ impl WebEngine {
         }
         graph.commit()?;
         let media = Arc::new(WebMedia::new(rate.hz()));
+        let (input_writer, input_reader) = device_input::device_input(INPUT_CHANNELS.into(), MAX_FRAMES as usize);
         let audio_items = AudioItems { media: media.clone(), rate, keep_pitch: audio_item_player::KeepPitch::default() };
         Ok(WebEngine {
             rate,
@@ -206,6 +234,10 @@ impl WebEngine {
             clock: 0,
             out: AudioBuffer::new(2, MAX_FRAMES),
             follow: follow::Follow::default(),
+            input: AudioBuffer::new(INPUT_CHANNELS, MAX_FRAMES),
+            input_writer,
+            input_reader,
+            inputs: BTreeMap::new(),
         })
     }
 
@@ -323,6 +355,9 @@ impl WebEngine {
         for (id, send) in &mut self.sends {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
+        for (id, input) in &self.inputs {
+            input.follow(input_hearing(&project.mixer.strip(*id)));
+        }
         let envelopes = automate::item_envelopes(project);
         let song = Song { tempo: &project.tempo, timebases: &project.timebases, envelopes: &envelopes };
         for ((track, kind), player) in &self.players {
@@ -348,6 +383,12 @@ impl WebEngine {
                 Role::Send(send) => drop(self.sends.remove(&send)),
                 Role::Meter(track) => drop(self.meters.remove(&track)),
                 Role::Player { track, kind } => drop(self.players.remove(&(track, kind))),
+                // Silent at once: the node leaves at the commit's block.
+                Role::Input(track) => {
+                    if let Some(input) = self.inputs.remove(&track) {
+                        input.follow(device_input::Hearing::default());
+                    }
+                }
                 _ => {}
             }
         }
@@ -392,6 +433,12 @@ impl WebEngine {
                 self.meters.insert(track, meter);
                 self.graph.add(processor)
             }
+            Role::Input(track) => {
+                let hearing = input_hearing(&self.project.mixer.strip(track));
+                let (controller, processor) = device_input::TrackInput::new(self.input_reader.clone(), hearing);
+                self.inputs.insert(track, controller);
+                self.graph.add(processor)
+            }
             Role::Player { track, kind } => {
                 let (processor, player) = self.audio_items.player();
                 self.players.insert((track, kind), player);
@@ -407,6 +454,7 @@ impl WebEngine {
     pub fn render(&mut self, frames: u32) {
         let frames = frames.min(MAX_FRAMES);
         self.media.pump();
+        self.input_writer.write(frames, &self.input);
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
@@ -419,6 +467,13 @@ impl WebEngine {
         // What the real-time side handed back (old schedules, removed
         // processors), freed here between blocks.
         self.graph.collect();
+    }
+
+    /// Input `channel`'s samples for the next [`render`](Self::render)
+    /// (the worklet's input, copied in; stays as written until written
+    /// again). `None` past [`INPUT_CHANNELS`].
+    pub fn input_mut(&mut self, channel: usize) -> Option<&mut [f32]> {
+        (channel < usize::from(INPUT_CHANNELS)).then(|| self.input.channel_mut(channel))
     }
 
     pub fn left(&self) -> &[f32] {
@@ -479,6 +534,7 @@ fn made_here(described: &Description<Role>) -> Description<Role> {
                 | Role::Trim(_)
                 | Role::Meter(_)
                 | Role::Send(_)
+                | Role::Input(_)
                 | Role::Player { kind: audio_item::KIND, .. }
         )
     };

@@ -41,9 +41,13 @@ function text(bytes) {
   return out;
 }
 
+// The engine's input channels (`INPUT_CHANNELS` in the crate).
+const INPUT_CHANNELS = 8;
+
 class StudioEngineProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
+    this.heard = new Array(INPUT_CHANNELS).fill(true);
     const { module, state, reportEvery = 8 } = options.processorOptions;
     this.wasm = new WebAssembly.Instance(module, {}).exports;
     if (this.wasm.start(sampleRate) !== 0) throw new Error(`the engine didn't start: ${this.read()}`);
@@ -104,9 +108,20 @@ class StudioEngineProcessor extends AudioWorkletProcessor {
     }
   }
 
-  process(_inputs, outputs) {
+  process(inputs, outputs) {
     const out = outputs[0];
     const frames = out[0].length;
+    // The page's sound (a Signal rig, a microphone), each input channel
+    // into the engine's; a track armed on that channel hears it. With
+    // nothing connected the channels are empty (or silent): zeros then.
+    const input = inputs[0] ?? [];
+    for (let channel = 0; channel < INPUT_CHANNELS; channel++) {
+      const into = new Float32Array(this.wasm.memory.buffer, this.wasm.input(channel), frames);
+      const from = input[channel];
+      if (from && from.length === frames) into.set(from);
+      else if (this.heard[channel]) into.fill(0);
+      this.heard[channel] = Boolean(from);
+    }
     // The engine's clock is the context's: a ping stamped with the
     // context's time is in it.
     if (this.blocks === 0) this.wasm.clock_at(currentFrame);

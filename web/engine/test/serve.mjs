@@ -21,8 +21,21 @@ export const isolation = {
 
 export function serve(port = 0) {
   const server = createServer(async (request, response) => {
-    const path = normalize(join(root, decodeURIComponent(new URL(request.url, 'http://x').pathname)));
+    let pathname = decodeURIComponent(new URL(request.url, 'http://x').pathname);
     const headers = { ...isolation, 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+    // A fake of Drive's media API (its docs/web.md): signing answers a
+    // token for the fixture file named by `hash`, and `/m/{token}` serves
+    // it by range. Only the shapes are Drive's: no HMAC, no sign-in.
+    if (pathname === '/studio/api/media/sign' && request.method === 'POST') {
+      let body = '';
+      for await (const part of request) body += part;
+      const { hash } = JSON.parse(body);
+      response.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
+      return response.end(JSON.stringify({ url: `/m/${Buffer.from(hash).toString('base64url')}`, expires: 3600 }));
+    }
+    const signed = /^\/studio\/api\/m\/([\w-]+)$/.exec(pathname);
+    if (signed) pathname = `/dist/fixture/${Buffer.from(signed[1], 'base64url').toString()}`;
+    const path = normalize(join(root, pathname));
     try {
       if (!path.startsWith(root)) throw new Error('outside');
       const info = await stat(path);
@@ -70,20 +83,25 @@ function frame(text) {
   return Buffer.concat([head, body]);
 }
 
+/** The whole text frames at the front of `buffer`, and what's left of it. */
 function unframe(buffer) {
   const out = [];
   let at = 0;
   while (at + 2 <= buffer.length) {
     let length = buffer[at + 1] & 127;
     let head = 2;
-    if (length === 126) [length, head] = [buffer.readUInt16BE(at + 2), 4];
+    if (length === 126) {
+      if (at + 4 > buffer.length) break;
+      [length, head] = [buffer.readUInt16BE(at + 2), 4];
+    }
+    if (at + head + 4 + length > buffer.length) break;
     const mask = buffer.subarray(at + head, at + head + 4);
     const body = Buffer.from(buffer.subarray(at + head + 4, at + head + 4 + length));
     for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
     if ((buffer[at] & 15) === 1) out.push(body.toString());
     at += head + 4 + length;
   }
-  return out;
+  return [out, buffer.subarray(at)];
 }
 
 export function leader(server, { from = 1.0 } = {}) {
@@ -96,8 +114,11 @@ export function leader(server, { from = 1.0 } = {}) {
       const now = showClock();
       socket.write(frame(JSON.stringify({ type: 'position', seconds: from + (now - started) / 1e6, at_micros: now, playing: true, rate: 1 })));
     }, 100);
+    let pending = Buffer.alloc(0);
     socket.on('data', (data) => {
-      for (const text of unframe(data)) {
+      const [texts, rest] = unframe(Buffer.concat([pending, data]));
+      pending = rest;
+      for (const text of texts) {
         const m = JSON.parse(text);
         if (m.type === 'ping') {
           const t2 = showClock();

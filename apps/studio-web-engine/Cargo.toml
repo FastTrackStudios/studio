@@ -37,6 +37,7 @@ transport-engine.workspace = true
 metronome.workspace = true
 strip-fader.workspace = true
 strip-meter.workspace = true
+device-input.workspace = true
 audio-item.workspace = true
 audio-item-player.workspace = true
 media.workspace = true

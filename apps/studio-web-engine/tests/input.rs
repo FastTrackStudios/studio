@@ -1,0 +1,62 @@
+//! The page's sound into a track: a Signal rig's node (or a microphone)
+//! into the worklet's input, heard through an armed, monitored track as the
+//! desktop hears the sound card's.
+
+use mixer::{Input, MixerAction, Monitoring};
+use project::{ProjectAction, ProjectState};
+use studio_web_engine::{Command, WebEngine};
+use track::{Track, TrackAction, TrackId};
+use transport::TransportAction;
+
+const RATE: u32 = 48_000;
+const BLOCK: u32 = 128;
+
+/// A track taking input channel 2, armed, with `monitoring`.
+fn project(monitoring: Monitoring) -> ProjectState {
+    let id = TrackId(1);
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: Track::new(id, "Guitar") }.into(),
+        MixerAction::SetInput { id, input: Some(Input::Audio { channel: 2 }) }.into(),
+        MixerAction::SetRecordArm { id, armed: true }.into(),
+        MixerAction::SetMonitoring { id, monitoring }.into(),
+    ];
+    actions.iter().fold(ProjectState::default(), |project, action| project.apply(action).unwrap())
+}
+
+/// The loudest sample out over `blocks` blocks, with a constant 0.5 on
+/// input `channel`.
+fn loudest(engine: &mut WebEngine, channel: usize, blocks: usize) -> f32 {
+    let mut loudest = 0.0f32;
+    for _ in 0..blocks {
+        engine.input_mut(channel).unwrap().fill(0.5);
+        engine.render(BLOCK);
+        let n = BLOCK as usize;
+        loudest = engine.left()[..n].iter().chain(&engine.right()[..n]).fold(loudest, |most, s| most.max(s.abs()));
+    }
+    loudest
+}
+
+#[test]
+fn a_monitored_track_hears_its_input_channel() {
+    let mut engine = WebEngine::new(RATE).unwrap();
+    engine.load(project(Monitoring::On)).unwrap();
+    assert!(loudest(&mut engine, 2, 40) > 0.2, "heard through the track");
+    let mut other = WebEngine::new(RATE).unwrap();
+    other.load(project(Monitoring::On)).unwrap();
+    assert_eq!(loudest(&mut other, 0, 40), 0.0, "another channel isn't the track's");
+}
+
+#[test]
+fn monitoring_follows_the_strip_and_auto_hears_only_while_stopped() {
+    let mut engine = WebEngine::new(RATE).unwrap();
+    engine.load(project(Monitoring::Off)).unwrap();
+    assert_eq!(loudest(&mut engine, 2, 20), 0.0, "monitoring off");
+    let id = TrackId(1);
+    let auto = MixerAction::SetMonitoring { id, monitoring: Monitoring::Auto };
+    engine.command(Command::Project(auto.into())).unwrap();
+    assert!(loudest(&mut engine, 2, 20) > 0.2, "auto, stopped");
+    engine.command(Command::Transport(TransportAction::Play)).unwrap();
+    // Faders glide; past the glide, nothing.
+    loudest(&mut engine, 2, 20);
+    assert_eq!(loudest(&mut engine, 2, 20), 0.0, "auto, playing");
+}

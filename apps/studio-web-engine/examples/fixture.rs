@@ -1,7 +1,8 @@
 //! Write the fixture session for the browser test into a folder:
 //! its media, `project.json` (the project as the desktop engine holds it),
 //! and `reference.f32` (the desktop engine's render of it from the start,
-//! interleaved little-endian `f32`, `FRAMES` frames).
+//! interleaved little-endian `f32`, `FRAMES` frames), and `input.json`
+//! (one track taking input channel 2, armed and monitored: the input test).
 //!
 //! `cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture`
 
@@ -25,5 +26,21 @@ fn main() {
     let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     std::fs::write(folder.join("reference.f32"), bytes).unwrap();
     std::fs::write(folder.join("project.json"), serde_json::to_vec(&engine.project.state()).unwrap()).unwrap();
+    std::fs::write(folder.join("input.json"), serde_json::to_vec(&input()).unwrap()).unwrap();
     println!("wrote {} ({} frames)", folder.display(), session::FRAMES);
+}
+
+/// One track, "Guitar", on input channel 2, armed, monitoring on.
+fn input() -> project::ProjectState {
+    use mixer::{Input, MixerAction, Monitoring};
+    use project::ProjectAction;
+    use track::{Track, TrackAction, TrackId};
+    let id = TrackId(1);
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: Track::new(id, "Guitar") }.into(),
+        MixerAction::SetInput { id, input: Some(Input::Audio { channel: 2 }) }.into(),
+        MixerAction::SetRecordArm { id, armed: true }.into(),
+        MixerAction::SetMonitoring { id, monitoring: Monitoring::On }.into(),
+    ];
+    actions.iter().fold(project::ProjectState::default(), |project, action| project.apply(action).unwrap())
 }

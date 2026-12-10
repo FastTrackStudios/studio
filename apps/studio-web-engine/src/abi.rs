@@ -123,6 +123,13 @@ pub extern "C" fn left() -> *const f32 {
     with(|engine| engine.left().as_ptr()).unwrap_or(core::ptr::null())
 }
 
+/// Where input `channel`'s next block goes (`MAX_FRAMES` floats), or null
+/// past `INPUT_CHANNELS`. The worklet copies its input there before `render`.
+#[unsafe(no_mangle)]
+pub extern "C" fn input(channel: u32) -> *mut f32 {
+    with(|engine| engine.input_mut(channel as usize).map_or(core::ptr::null_mut(), <[f32]>::as_mut_ptr)).unwrap_or(core::ptr::null_mut())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn right() -> *const f32 {
     with(|engine| engine.right().as_ptr()).unwrap_or(core::ptr::null())

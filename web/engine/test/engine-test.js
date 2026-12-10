@@ -1,7 +1,7 @@
 // The web engine in a browser, on the fixture session (dist/fixture/,
 // written by `cargo run -p studio-web-engine --example fixture`).
 // `run.mjs` calls each of `window.tests` and reads what it returns.
-import { StudioEngine, HttpRangeMedia } from '../dist/studio-engine.js';
+import { StudioEngine, HttpRangeMedia, DriveMedia } from '../dist/studio-engine.js';
 
 const fixture = new URL('../dist/fixture/', location.href);
 const log = (line) => (document.getElementById('log').textContent += line + '\n');
@@ -13,8 +13,8 @@ async function session() {
   return { project, reference };
 }
 
-async function open(context) {
-  return StudioEngine.open({ context, media: new HttpRangeMedia(fixture), dist: new URL('../dist/', location.href) });
+async function open(context, media = new HttpRangeMedia(fixture)) {
+  return StudioEngine.open({ context, media, dist: new URL('../dist/', location.href) });
 }
 
 function rms(samples) {
@@ -24,10 +24,45 @@ function rms(samples) {
 window.tests = {
   /** The worklet's samples, rendered offline, against the desktop engine's. */
   async offline() {
+    return nulls(new HttpRangeMedia(fixture));
+  },
+
+  /** The same, its media through Drive's signed URLs (serve.mjs's fake of the API). */
+  async drive() {
+    return nulls(new DriveMedia({ api: '/studio/api', space: 'fixture' }));
+  },
+
+  /**
+   * The page's sound into an armed, monitored track, as a Signal rig's
+   * node goes in (`engine.mountSignal`): a 220 Hz tone into input 2 is
+   * heard; the same tone into input 0, which no track takes, is not.
+   */
+  async input() {
+    const project = await (await fetch(new URL('input.json', fixture))).json();
+    const heard = async (channel) => {
+      const context = new OfflineAudioContext({ numberOfChannels: 2, length: 24000, sampleRate: 48000 });
+      const engine = await open(context);
+      const refused = await engine.load(project);
+      if (refused) throw new Error(JSON.stringify(refused));
+      const tone = new OscillatorNode(context, { frequency: 220 });
+      const rig = { node: tone }; // what mountSignal takes: a source node
+      engine.mountSignal(rig, channel);
+      tone.start();
+      const rendered = await context.startRendering();
+      engine.close();
+      return rms(rendered.getChannelData(0).subarray(4800));
+    };
+    const [taken, other] = [await heard(2), await heard(0)];
+    log(`input: rms ${taken} on the track's channel, ${other} on another`);
+    return { ok: taken > 0.2 && other === 0, rms: taken, otherRms: other };
+  },
+};
+
+async function nulls(media) {
     const { project, reference } = await session();
     const frames = reference.length / 2;
     const context = new OfflineAudioContext({ numberOfChannels: 2, length: frames, sampleRate: 48000 });
-    const engine = await open(context);
+    const engine = await open(context, media);
     const refused = await engine.load(project);
     if (refused) return { ok: false, why: refused };
     await engine.prefetch();
@@ -45,7 +80,9 @@ window.tests = {
     log(`offline: worst difference ${worst} at frame ${at}; ${frames} frames in ${took.toFixed(0)} ms`);
     engine.close();
     return { ok: worst < 1e-5 && loud > 0.1, worst, at, loud, frames, renderMs: took, realtimeFactor: frames / 48 / took, failures: engine.failures };
-  },
+}
+
+Object.assign(window.tests, {
 
   /** Synced: follows a leader over a WebSocket (serve.mjs's fake one, its clock 7 s off). */
   async follows() {
@@ -124,5 +161,5 @@ window.tests = {
       referenceRms: rms(reference),
     };
   },
-};
+});
 log('ready');

@@ -3,6 +3,7 @@
 //
 // The page runs a few of these. Messages in:
 //   {type: 'init', access, rate}  how media is read (see studio-engine.js) and the engine's rate
+//   {type: 'access', access}      new media access (newly signed URLs)
 //   {type: 'probe', id}           what the file is → {type: 'described', id, channels, frames, sourceRate}
 //   {type: 'chunk', id, chunk}    → {type: 'chunk', id, chunk, samples} (samples transferred)
 // A failure answers {type: 'failed', id, chunk?, why}.
@@ -19,8 +20,9 @@ let rate = 48000;
 const files = new Map();
 
 async function range(id, start, end) {
-  if (access.kind === 'http') {
-    const response = await fetch(new URL(id, access.base), { headers: { Range: `bytes=${start}-${end - 1}` } });
+  const url = access.kind === 'http' ? new URL(id, access.base) : access.kind === 'urls' ? access.urls[id] : null;
+  if (url) {
+    const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
     if (!response.ok) throw new Error(`${id}: ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     // A server that ignores ranges sends the whole file.
@@ -115,6 +117,8 @@ self.onmessage = async (event) => {
     if (m.type === 'init') {
       access = m.access;
       rate = m.rate;
+    } else if (m.type === 'access') {
+      access = m.access;
     } else if (m.type === 'probe') {
       const file = await probe(m.id);
       self.postMessage({ type: 'described', id: m.id, channels: file.channels, frames: file.frames, sourceRate: file.sourceRate });
