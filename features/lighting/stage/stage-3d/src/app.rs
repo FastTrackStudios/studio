@@ -1459,8 +1459,12 @@ struct PipelinedOff;
 impl Plugin for PipelinedOff {
     fn build(&self, app: &mut App) {
         // The pipelining plugin takes the render app away in `cleanup` when
-        // this sub-app exists; without it the render app stays.
+        // this sub-app exists; without it the render app stays. The browser
+        // has no render thread (no `pipelined_rendering` there): nothing to take.
+        #[cfg(not(target_arch = "wasm32"))]
         app.remove_sub_app(bevy::render::pipelined_rendering::RenderExtractApp);
+        #[cfg(target_arch = "wasm32")]
+        let _ = app;
     }
 }
 
