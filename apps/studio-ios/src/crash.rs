@@ -138,6 +138,11 @@ pub fn collector_from_bundle() {
         // SAFETY: called from `main` before any thread is started.
         unsafe { std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint) };
     }
+    // Over a tailnet relay the first connection can take a second.
+    if std::env::var_os("STUDIO_OTLP_PROBE_MS").is_none() {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("STUDIO_OTLP_PROBE_MS", "1500") };
+    }
     if std::env::var_os("OTEL_RESOURCE_ATTRIBUTES").is_none() {
         let attributes = format!("host.name=iphone,service.version={}", build());
         // SAFETY: as above.

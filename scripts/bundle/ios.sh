@@ -31,7 +31,9 @@
 #   OTLP_ENDPOINT=<url>  the OTLP/HTTP collector the phone sends its
 #       telemetry and earlier launches' crash reports to (`crash`), written
 #       as Info.plist's StudioOtlpEndpoint. Unset: none, nothing exported.
-#       The phone must reach it (e.g. a tailnet address); a launch's
+#       The phone must reach it: battleship forwards its tailnet :4318 to
+#       its collector (`tailscale serve --tcp 4318`), so
+#       OTLP_ENDPOINT=http://100.68.255.30:4318. A launch's
 #       OTEL_EXPORTER_OTLP_ENDPOINT still wins.
 #
 # Prints the .app's path last. On a Mac with Xcode.
