@@ -40,6 +40,8 @@ strip-meter.workspace = true
 audio-item.workspace = true
 audio-item-player.workspace = true
 media.workspace = true
+# Following another device's transport: the shared clock, the drift controller.
+transport-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

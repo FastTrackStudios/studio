@@ -225,8 +225,61 @@ export class StudioEngine {
     return { seconds: this.state[0], playing: this.state[1] === 1, frames: this.state[2], underruns: this.state[3] };
   }
 
+  /**
+   * Follow the show's transport over a WebSocket (the Synced and Follow
+   * modes): see ShowLink. Returns the link; `link.close()` stops following.
+   */
+  follow(url) {
+    return new ShowLink(this, url);
+  }
+
   close() {
+    this.link?.close();
     this.decoders.forEach((worker) => worker.terminate());
     this.node.disconnect();
+  }
+}
+
+/**
+ * The page's end of the show link: a WebSocket to whoever relays the show
+ * (the Tracks holder, through Drive's node). Messages, as JSON:
+ *   out  {type: 'ping', t1}                        t1: this engine's clock, µs
+ *   in   {type: 'pong', t1, t2, t3}                t2, t3: the show's clock, µs
+ *   in   {type: 'position', seconds, at_micros, playing, rate}   the leader's transport
+ * The engine's clock is the audio context's, so a ping is stamped with
+ * `context.currentTime`. Pings go every `every` ms (10 Hz: the estimator's
+ * window is about 3 s).
+ */
+export class ShowLink {
+  constructor(engine, url, { every = 100 } = {}) {
+    this.engine = engine;
+    engine.link?.close();
+    engine.link = this;
+    this.socket = new WebSocket(url);
+    this.socket.onmessage = (event) => this.heard(JSON.parse(event.data));
+    this.timer = setInterval(() => this.ping(), every);
+  }
+
+  now() {
+    return this.engine.context.currentTime * 1e6;
+  }
+
+  ping() {
+    if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: 'ping', t1: this.now() }));
+  }
+
+  heard(m) {
+    if (m.type === 'pong') {
+      this.engine.command({ clock: { sent: m.t1, there: m.t2, answered: m.t3, received: this.now() } });
+    } else if (m.type === 'position') {
+      this.engine.command({ follow: { seconds: m.seconds, at_micros: m.at_micros, playing: m.playing, rate: m.rate ?? 1 } });
+    }
+  }
+
+  close() {
+    clearInterval(this.timer);
+    this.socket.close();
+    if (this.engine.link === this) this.engine.link = null;
+    return this.engine.command({ follow: null });
   }
 }

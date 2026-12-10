@@ -20305,6 +20305,7 @@ dependencies = [
  "track",
  "transport",
  "transport-engine",
+ "transport-sync",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { serve } from './serve.mjs';
+import { leader, serve } from './serve.mjs';
 
 function chrome() {
   if (process.env.CHROME) return process.env.CHROME;
@@ -87,6 +87,7 @@ const args = process.argv.slice(2);
 const shotAt = args.indexOf('--shot');
 const shot = shotAt >= 0 ? args.splice(shotAt, 3).slice(1) : null;
 const server = await serve();
+leader(server);
 const base = `http://127.0.0.1:${server.address().port}/`;
 const browser = await launch();
 let failed = false;

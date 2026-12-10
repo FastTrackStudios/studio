@@ -55,3 +55,58 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const server = await serve(Number(process.argv[2] ?? 8790));
   console.log(`serving ${root} on http://127.0.0.1:${server.address().port}/`);
 }
+
+// ── A fake leader, for the follow test: a WebSocket at /show that answers
+// pings in its own clock (this process's, 7 s ahead of anyone's) and
+// publishes a transport playing from 1 s, ten times a second. Just enough
+// of RFC 6455 for text frames under 64 KB.
+import { createHash } from 'node:crypto';
+
+const showClock = () => Number(process.hrtime.bigint() / 1000n) + 7e6;
+
+function frame(text) {
+  const body = Buffer.from(text);
+  const head = body.length < 126 ? Buffer.from([0x81, body.length]) : Buffer.from([0x81, 126, body.length >> 8, body.length & 255]);
+  return Buffer.concat([head, body]);
+}
+
+function unframe(buffer) {
+  const out = [];
+  let at = 0;
+  while (at + 2 <= buffer.length) {
+    let length = buffer[at + 1] & 127;
+    let head = 2;
+    if (length === 126) [length, head] = [buffer.readUInt16BE(at + 2), 4];
+    const mask = buffer.subarray(at + head, at + head + 4);
+    const body = Buffer.from(buffer.subarray(at + head + 4, at + head + 4 + length));
+    for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
+    if ((buffer[at] & 15) === 1) out.push(body.toString());
+    at += head + 4 + length;
+  }
+  return out;
+}
+
+export function leader(server, { from = 1.0 } = {}) {
+  const started = showClock();
+  server.on('upgrade', (request, socket) => {
+    if (!request.url.startsWith('/show')) return socket.destroy();
+    const accept = createHash('sha1').update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    const timer = setInterval(() => {
+      const now = showClock();
+      socket.write(frame(JSON.stringify({ type: 'position', seconds: from + (now - started) / 1e6, at_micros: now, playing: true, rate: 1 })));
+    }, 100);
+    socket.on('data', (data) => {
+      for (const text of unframe(data)) {
+        const m = JSON.parse(text);
+        if (m.type === 'ping') {
+          const t2 = showClock();
+          socket.write(frame(JSON.stringify({ type: 'pong', t1: m.t1, t2, t3: showClock() })));
+        }
+      }
+    });
+    socket.on('close', () => clearInterval(timer));
+    socket.on('error', () => clearInterval(timer));
+  });
+  return { position: () => from + (showClock() - started) / 1e6 };
+}

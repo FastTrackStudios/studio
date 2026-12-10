@@ -47,6 +47,34 @@ window.tests = {
     return { ok: worst < 1e-5 && loud > 0.1, worst, at, loud, frames, renderMs: took, realtimeFactor: frames / 48 / took, failures: engine.failures };
   },
 
+  /** Synced: follows a leader over a WebSocket (serve.mjs's fake one, its clock 7 s off). */
+  async follows() {
+    const { project } = await session();
+    const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+    await context.resume();
+    const engine = await open(context);
+    await engine.load(project);
+    const link = engine.follow(`ws://${location.host}/show`);
+    await wait(3000);
+    const report = engine.report;
+    const following = report.following;
+    await link.close();
+    await wait(50);
+    const after = engine.report;
+    engine.close();
+    await context.close();
+    log(`follows: ${JSON.stringify(following)}`);
+    const behindMs = following && following.behind !== null ? following.behind * 1000 : null;
+    return {
+      ok: report.transport.playing && behindMs !== null && Math.abs(behindMs) < 10 && after.following === null,
+      behindMs,
+      roundTripMs: following?.round_trip_ms,
+      rate: following?.rate,
+      seconds: report.seconds,
+      underruns: report.underruns,
+    };
+  },
+
   /** Live: plays, streams in time, seeks, loops and stops. */
   async realtime() {
     const { project, reference } = await session();

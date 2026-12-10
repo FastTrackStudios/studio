@@ -15,6 +15,7 @@
 //!   to 4 bytes, then the chunk's interleaved `f32` samples;
 //! - `command()`, the inbox holding a [`Command`](crate::Command) as JSON;
 //!   0 if it ran, 1 if refused (the refusal as JSON in the outbox);
+//! - `clock_at(frame)` before the first block: the context's frame;
 //! - `render(frames)`, then `left()` and `right()`: where the block's
 //!   samples are;
 //! - `wants()`: the chunks to fetch, as JSON `[["id", chunk], …]` in the
@@ -103,6 +104,13 @@ pub extern "C" fn command() -> u32 {
         }
         None => 1,
     }
+}
+
+/// Start the engine's clock at the audio context's `frame` (before its
+/// first block), so a ping stamped with the context's time is in it.
+#[unsafe(no_mangle)]
+pub extern "C" fn clock_at(frame: f64) {
+    with(|engine| engine.start_clock_at(frame as u64));
 }
 
 #[unsafe(no_mangle)]

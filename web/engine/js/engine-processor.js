@@ -107,6 +107,9 @@ class StudioEngineProcessor extends AudioWorkletProcessor {
   process(_inputs, outputs) {
     const out = outputs[0];
     const frames = out[0].length;
+    // The engine's clock is the context's: a ping stamped with the
+    // context's time is in it.
+    if (this.blocks === 0) this.wasm.clock_at(currentFrame);
     this.wasm.render(frames);
     const memory = this.wasm.memory.buffer;
     const left = new Float32Array(memory, this.wasm.left(), frames);

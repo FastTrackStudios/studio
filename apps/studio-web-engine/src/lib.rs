@@ -28,6 +28,7 @@
 //! engine's sound.
 
 mod automate;
+mod follow;
 pub mod media;
 #[cfg(target_arch = "wasm32")]
 mod abi;
@@ -55,6 +56,7 @@ use track::TrackId;
 use transport::{TransportAction, TransportError, TransportState};
 use transport_engine::TransportController;
 
+pub use follow::{Exchange, Leader};
 pub use media::WebMedia;
 
 /// The longest block the worklet hands the engine: Web Audio's render
@@ -74,6 +76,11 @@ pub enum Command {
     /// (mixer, items, tracks, routing, tempo…).
     Project(ProjectAction),
     Transport(TransportAction),
+    /// One exchange with the show's clock: [`Exchange`].
+    Clock(Exchange),
+    /// Follow this device's transport (Synced, Follow), or stop following
+    /// (`null`). Sent again with each position the leader publishes.
+    Follow(Option<Leader>),
 }
 
 /// Why a command was refused.
@@ -113,6 +120,10 @@ pub struct Report {
     pub underruns: u64,
     pub master: mixer::Levels,
     pub tracks: BTreeMap<u64, mixer::Levels>,
+    /// Following a leader: how far behind it this engine was at the last
+    /// step, seconds (negative: ahead), and the round trip to the show's
+    /// clock, ms.
+    pub following: Option<follow::Following>,
 }
 
 /// The engine. See the crate's notes.
@@ -138,6 +149,7 @@ pub struct WebEngine {
     project: ProjectState,
     clock: u64,
     out: AudioBuffer,
+    follow: follow::Follow,
 }
 
 impl WebEngine {
@@ -193,6 +205,7 @@ impl WebEngine {
             project: ProjectState::default(),
             clock: 0,
             out: AudioBuffer::new(2, MAX_FRAMES),
+            follow: follow::Follow::default(),
         })
     }
 
@@ -220,6 +233,34 @@ impl WebEngine {
                 }
                 self.transport.execute(action).map_err(|why| Refused::Transport { why })
             }
+            Command::Clock(exchange) => {
+                self.follow.exchange(exchange);
+                Ok(())
+            }
+            Command::Follow(leader) => {
+                // A rate other than 1 while following is a correction: never heard as pitch.
+                self.audio_items.keep_pitch.set(leader.is_some());
+                if self.follow.lead(leader) {
+                    // Not following any more: at its own rate again.
+                    let _ = self.transport.execute(TransportAction::SetPlayRate { rate: 1.0 });
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The engine's clock, microseconds: where the next block starts. The
+    /// clock every [`Exchange`]'s local stamps are in.
+    pub fn clock_micros(&self) -> f64 {
+        self.clock as f64 * 1e6 / f64::from(self.rate.hz())
+    }
+
+    /// Start the engine's clock at `frame` (the audio context's frame its
+    /// first block plays at), so its clock is the context's. Before any
+    /// block only.
+    pub fn start_clock_at(&mut self, frame: u64) {
+        if self.clock == 0 {
+            self.clock = frame;
         }
     }
 
@@ -369,6 +410,8 @@ impl WebEngine {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
+        let micros = self.clock_micros();
+        self.follow.step(&self.transport, micros);
         let block = Block::new(self.clock, frames, self.rate);
         // Never too long: `frames` is clamped to what the graph was made for.
         let _ = self.processor.process_into::<Audio>(&block, self.nodes[&Role::Outlet], &mut self.out);
@@ -413,6 +456,7 @@ impl WebEngine {
             underruns: ::media::MediaStore::underruns(&*self.media),
             master: self.master_meter.levels(),
             tracks: self.meters.iter().map(|(track, meter)| (track.0, meter.levels())).collect(),
+            following: self.follow.report(),
         }
     }
 }

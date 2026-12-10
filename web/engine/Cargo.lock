@@ -954,6 +954,7 @@ dependencies = [
  "track",
  "transport",
  "transport-engine",
+ "transport-sync",
 ]
 
 [[package]]
@@ -1140,6 +1141,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "transport-sync"
+version = "0.1.0"
+dependencies = [
+ "web-time",
+]
+
+[[package]]
 name = "transpose"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1184,6 +1192,10 @@ dependencies = [
  "thiserror",
  "track",
 ]
+
+[[package]]
+name = "web-time"
+version = "1.1.0"
 
 [[package]]
 name = "windows-link"
