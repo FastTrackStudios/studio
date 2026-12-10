@@ -23,9 +23,12 @@ mod library;
 mod lights;
 mod link;
 mod opening;
+#[cfg(test)]
+mod open_timing;
 mod phone_pages;
 mod rig;
 mod session_views;
+mod song_loader;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

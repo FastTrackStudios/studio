@@ -401,24 +401,40 @@ pub fn session_facts(folder: &Path) -> SessionFacts {
     }
 }
 
-/// Setlist `id`'s running order, each song given the key, tempo and length
-/// its chart says where the set doesn't.
+/// Setlist `id`'s running order from its file and its songs' `.song` files
+/// alone (no session is read: what the Overview shows the moment a setlist
+/// opens), each song given the key, tempo and length its `.song` says where
+/// the set doesn't. What neither says comes later from its chart
+/// ([`fill_from`], as each song is read: `song_loader`).
 pub fn running_order(folders: &Folders, id: &SetlistId) -> Option<RunningOrder> {
     let store = studio_ios_assembly::setlist_store(folders.songs.clone(), folders.setlists.clone());
     let resolved = store.resolve(id.clone()).ok()?;
-    let mut order = launcher_model::running_order(&resolved, &store.library());
-    for row in &mut order.rows {
-        if let RowKind::Song { key, tempo, length, folder: Some(folder), .. } = &mut row.what
-            && (key.is_none() || tempo.is_none() || length.is_none())
-            && let Ok(project) = read_session(Path::new(folder))
-        {
-            let page = chart_editing::page(&project, &row.title);
-            *key = key.take().or_else(|| page.key.clone());
-            *tempo = tempo.or(page.tempo);
-            *length = length.or_else(|| song_length(&page));
-        }
+    let library = store.library();
+    let mut order = launcher_model::running_order(&resolved, &library);
+    for (row, entry) in order.rows.iter_mut().zip(&resolved.setlist.entries) {
+        let (RowKind::Song { key, tempo, length, .. }, setlist::Piece::Song { song, title, .. }) = (&mut row.what, &entry.piece) else { continue };
+        let Some(placed) = library.get_or_titled(song, title) else { continue };
+        *tempo = tempo.or(placed.song.tempo);
+        *length = length.or(placed.song.length);
+        *key = key.take().or_else(|| placed.song.key.map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })));
     }
     Some(order)
+}
+
+/// Whether a song row still wants its chart for its key, tempo or length.
+pub fn wants_chart(row: &launcher_model::Row) -> bool {
+    matches!(&row.what, RowKind::Song { key, tempo, length, folder: Some(_), .. } if key.is_none() || tempo.is_none() || length.is_none())
+}
+
+/// `row`'s key, tempo and length, where it has none, from its song as read.
+/// Whether anything changed.
+pub fn fill_from(row: &mut launcher_model::Row, read: &SongRead) -> bool {
+    let RowKind::Song { key, tempo, length, .. } = &mut row.what else { return false };
+    let was = (key.clone(), *tempo, *length);
+    *key = key.take().or_else(|| read.page.key.clone());
+    *tempo = tempo.or(read.page.tempo);
+    *length = length.or_else(|| song_length(&read.page));
+    was != (key.clone(), *tempo, *length)
 }
 
 /// How long a chart plays: where its last bar ends, seconds.
@@ -451,6 +467,19 @@ pub struct SongRead {
     /// bar's sections and length while the engine has another song).
     pub entry: Option<setlist::EntryId>,
     pub project: project::ProjectState,
+    /// Still being read (`song_loader`): the head from the set's own
+    /// information, the page to come.
+    pub loading: bool,
+}
+
+/// Song `n` of `order` while its session is still being read: its head as
+/// the set says it, and the words Chart and Lyrics show meanwhile.
+pub fn coming(order: &RunningOrder, n: usize) -> Option<SongRead> {
+    let songs = order.songs();
+    let row = songs.get(n)?;
+    let RowKind::Song { key, tempo, .. } = &row.what else { return None };
+    let sheet = SongSheet { number: n + 1, of: songs.len(), title: row.title.clone(), key: key.clone(), tempo: *tempo, ..SongSheet::default() };
+    Some(SongRead { none: Some(format!("Loading {}…", row.title)), entry: Some(row.entry), loading: true, sheet, ..SongRead::default() })
 }
 
 /// Song `n` of `order`'s songs, read from its session's file.
@@ -473,7 +502,7 @@ pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
     sheet.tempo = page.tempo;
     sheet.sections = page.sections.iter().map(|section| (section.name.clone(), section.bars.len())).collect();
     let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
-    Some(SongRead { sheet, page, text: text.unwrap_or_default(), none, entry, project })
+    Some(SongRead { sheet, page, text: text.unwrap_or_default(), none, entry, project, loading: false })
 }
 
 /// `text` with its placeholder title ("Chart", "Song") made `song`'s
@@ -535,20 +564,26 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    /// Song `entry` of setlist `id` in `folders`.
-    pub fn read(folders: &Folders, id: &SetlistId, entry: setlist::EntryId) -> Option<Loaded> {
-        let order = running_order(folders, id)?;
-        let song = order.songs().iter().position(|row| row.entry == entry)?;
-        let read = read_song(&order, song)?;
+    /// Song `entry` of `order`, from what's in memory: its row (title,
+    /// length), and its chart's sections once it's read (`read`, none
+    /// while it's still coming).
+    pub fn of(order: &RunningOrder, entry: setlist::EntryId, read: Option<&SongRead>) -> Option<Loaded> {
+        let songs = order.songs();
+        let song = songs.iter().position(|row| row.entry == entry)?;
+        let row = songs[song];
         let mut sections: Vec<(f64, String)> = read
-            .page
-            .sections
+            .map(|read| &read.page.sections[..])
+            .unwrap_or_default()
             .iter()
             .filter_map(|section| section.bars.iter().flat_map(|bar| bar.plays.iter().map(|(start, _)| *start)).reduce(f64::min).map(|start| (start, section.name.clone())))
             .collect();
         sections.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let length = song_length(&read.page).or_else(|| Some(read.project.end()).filter(|end| *end > 0.0));
-        Some(Loaded { title: read.sheet.title, song, set: order.name.clone(), sections, length })
+        let listed = match &row.what {
+            RowKind::Song { length, .. } => *length,
+            _ => None,
+        };
+        let length = read.and_then(|read| song_length(&read.page).or_else(|| Some(read.project.end()).filter(|end| *end > 0.0))).or(listed);
+        Some(Loaded { title: row.title.clone(), song, set: order.name.clone(), sections, length })
     }
 
     /// The bar's line `seconds` in: the section playing and the set.
@@ -624,7 +659,8 @@ mod tests {
         let (_root, folders) = made_up();
         let id = setlist_named(&folders, MADE_UP_SET).unwrap();
         let order = running_order(&folders, &id).unwrap();
-        let loaded = Loaded::read(&folders, &id, order.songs()[1].entry).unwrap();
+        let read = read_song(&order, 1);
+        let loaded = Loaded::of(&order, order.songs()[1].entry, read.as_ref()).unwrap();
         assert_eq!((loaded.title.as_str(), loaded.song, loaded.set.as_str()), ("Paper Boats", 1, MADE_UP_SET));
         assert!(loaded.length.is_some_and(|length| length > 0.0), "{loaded:?}");
         let (start, name) = loaded.sections.last().cloned().expect("sections");

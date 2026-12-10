@@ -19,7 +19,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use launcher_model::RunningOrder;
 use setlist::{EntryId, Hearing, PerformAction, SetPerformer as _, SetlistId};
@@ -68,6 +69,27 @@ pub struct PhoneEngine {
     /// Where the lighting outlet's DMX goes (Ignition's stage), put back
     /// on the engine when it starts again.
     lights: Rc<RefCell<Option<dmx_out::DmxOutRef>>>,
+    /// Presses that load songs, run off the window's thread ([`PhoneEngine::soon`]).
+    jobs: Arc<Jobs>,
+}
+
+/// A press's work on the engine, off the window's thread.
+type Job = Box<dyn FnOnce() -> Result<(), String> + Send>;
+
+/// The thread presses run on, one after another in the order pressed:
+/// opening a song reads its session (half a second to two on a phone),
+/// and the setlist player holds its lock all the while, so the window
+/// never waits on it: where the set is ([`PhoneEngine::now`]) is the last
+/// reading until the job is done.
+#[derive(Default)]
+struct Jobs {
+    send: Mutex<Option<mpsc::Sender<Job>>>,
+    /// Jobs pressed and not done yet.
+    pending: AtomicUsize,
+    /// Where the set was when last read.
+    last: Mutex<Now>,
+    /// What a job was refused, for the window to say.
+    refused: Mutex<Vec<String>>,
 }
 
 impl PartialEq for PhoneEngine {
@@ -80,7 +102,114 @@ impl PhoneEngine {
     /// The engine for `folders`, not started: it plays through the sound
     /// card (`Output::Null` in tests).
     pub fn new(folders: Folders, output: Output) -> PhoneEngine {
-        PhoneEngine { folders: Rc::new(folders), output, running: Rc::default(), lights: Rc::default() }
+        PhoneEngine { folders: Rc::new(folders), output, running: Rc::default(), lights: Rc::default(), jobs: Arc::default() }
+    }
+
+    /// `job` run on the engine's press thread, after any pressed before it;
+    /// a refusal kept for [`PhoneEngine::refusals`].
+    fn soon(&self, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        let jobs = self.jobs.clone();
+        let mut send = jobs.send.lock().unwrap_or_else(PoisonError::into_inner);
+        if send.is_none() {
+            let (sender, received) = mpsc::channel::<Job>();
+            let worker = jobs.clone();
+            let spawned = std::thread::Builder::new().name("phone engine presses".into()).spawn(move || {
+                for job in received {
+                    let _span = tracing::info_span!("studio_ios.press").entered();
+                    if let Err(why) = job() {
+                        tracing::warn!(error = %why, "studio-ios: a press was refused");
+                        worker.refused.lock().unwrap_or_else(PoisonError::into_inner).push(why);
+                    }
+                    worker.pending.fetch_sub(1, Ordering::AcqRel);
+                }
+            });
+            match spawned {
+                Ok(_) => *send = Some(sender),
+                Err(why) => {
+                    drop(send);
+                    tracing::warn!(%why, "studio-ios: no thread for presses: run here");
+                    if let Err(why) = job() {
+                        jobs.refused.lock().unwrap_or_else(PoisonError::into_inner).push(why);
+                    }
+                    return;
+                }
+            }
+        }
+        jobs.pending.fetch_add(1, Ordering::AcqRel);
+        if let Some(sender) = send.as_ref()
+            && sender.send(Box::new(job)).is_err()
+        {
+            jobs.pending.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    /// Whether a press is still being done on the engine.
+    pub fn busy(&self) -> bool {
+        self.jobs.pending.load(Ordering::Acquire) > 0
+    }
+
+    /// What presses were refused since last asked.
+    pub fn refusals(&self) -> Vec<String> {
+        std::mem::take(&mut *self.jobs.refused.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Listen (`Does::Listen`, [`listen_on`]), done off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// The engine didn't start (the rest is said by [`PhoneEngine::refusals`]).
+    pub fn listen_soon(&self, setlist: &SetlistId, from: Option<EntryId>) -> Result<(), String> {
+        let (engine, setlist) = (self.engine()?, setlist.clone());
+        self.soon(move || listen_on(&engine, &setlist, from));
+        Ok(())
+    }
+
+    /// Play the set (`Does::PlaySetlist`, [`play_on`]), done off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// As [`PhoneEngine::listen_soon`].
+    pub fn play_set_soon(&self, setlist: &SetlistId, from: Option<EntryId>, full: bool) -> Result<(), String> {
+        let (engine, setlist) = (self.engine()?, setlist.clone());
+        self.soon(move || play_on(&engine, &setlist, from, full));
+        Ok(())
+    }
+
+    /// The now-playing bar's play (Listen on the song loaded), off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is loaded.
+    pub fn toggle_soon(&self) -> Result<(), String> {
+        let setlist = self.now().setlist.ok_or("nothing is loaded")?;
+        self.listen_soon(&setlist, None)
+    }
+
+    /// The now-playing bar's song before or after ([`step_on`]),
+    /// off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is loaded.
+    pub fn step_song_soon(&self, by: isize) -> Result<(), String> {
+        let engine = self.started().ok_or("nothing is loaded")?;
+        self.soon(move || step_on(&engine, by));
+        Ok(())
+    }
+
+    /// Song `entry` of `setlist` loaded and sought to `seconds` (a press on
+    /// the song bar), off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// As [`PhoneEngine::listen_soon`].
+    pub fn seek_soon(&self, setlist: &SetlistId, entry: EntryId, seconds: f64) -> Result<(), String> {
+        let (engine, setlist) = (self.engine()?, setlist.clone());
+        self.soon(move || {
+            load_on(&engine, &setlist, entry)?;
+            engine.execute(EngineAction::Transport(TransportAction::Seek { seconds })).map_err(|why| why.to_string())
+        });
+        Ok(())
     }
 
     /// The engine if it's started; never starts it.
@@ -143,8 +272,15 @@ impl PhoneEngine {
     }
 
     /// Where the set is now; nothing playing when the engine isn't started.
+    /// While a press is being done (`soon`), the last reading: the
+    /// setlist player is busy loading a song.
     pub fn now(&self) -> Now {
-        self.started().map(|engine| now_of(&engine)).unwrap_or_default()
+        if self.busy() {
+            return self.jobs.last.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        }
+        let now = self.started().map(|engine| now_of(&engine)).unwrap_or_default();
+        self.jobs.last.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&now);
+        now
     }
 
     /// Listen (`Does::Listen`): the set heard by its references from
@@ -154,47 +290,9 @@ impl PhoneEngine {
     /// # Errors
     ///
     /// The engine didn't start, or the setlist player refused (the words).
+    #[cfg(test)]
     pub fn listen(&self, setlist: &SetlistId, from: Option<EntryId>) -> Result<(), String> {
-        let engine = self.engine()?;
-        let now = now_of(&engine);
-        let same_set = now.setlist.as_ref() == Some(setlist);
-        let same_song = same_set && (from.is_none() || from == now.entry);
-        if !engine.hearing().is_reference() {
-            engine.hear(Hearing::Reference).map_err(|why| why.to_string())?;
-        }
-        if same_song {
-            let action = if now.playing { TransportAction::Stop } else { TransportAction::Play };
-            return engine.execute(EngineAction::Transport(action)).map_err(|why| why.to_string());
-        }
-        if same_set {
-            let entry = from.ok_or("no song to go to")?;
-            engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
-        } else {
-            open_set(&engine, setlist, from)?;
-        }
-        engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())
-    }
-
-    /// Play the set (`Does::PlaySetlist`): opened from `from` and played;
-    /// `full`, every track heard, as made (only what's on the phone sounds),
-    /// else by its references.
-    ///
-    /// # Errors
-    ///
-    /// As [`PhoneEngine::listen`].
-    pub fn play_set(&self, setlist: &SetlistId, from: Option<EntryId>, full: bool) -> Result<(), String> {
-        let engine = self.engine()?;
-        let now = now_of(&engine);
-        if now.setlist.as_ref() != Some(setlist) {
-            open_set(&engine, setlist, from)?;
-        } else if let Some(entry) = from.filter(|entry| Some(*entry) != now.entry) {
-            engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
-        }
-        let by = if full { Hearing::Stems } else { Hearing::Reference };
-        if engine.hearing() != by {
-            engine.hear(by).map_err(|why| why.to_string())?;
-        }
-        engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())
+        listen_on(&*self.engine()?, setlist, from)
     }
 
     /// The set loaded on `entry` of `setlist` without playing: a Session
@@ -206,12 +304,7 @@ impl PhoneEngine {
     /// As [`PhoneEngine::listen`].
     pub fn load_song(&self, setlist: &SetlistId, entry: EntryId) -> Result<Arc<Engine>, String> {
         let engine = self.engine()?;
-        let now = now_of(&engine);
-        if now.setlist.as_ref() != Some(setlist) {
-            open_set(&engine, setlist, Some(entry))?;
-        } else if now.entry != Some(entry) {
-            engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
-        }
+        load_on(&engine, setlist, entry)?;
         Ok(engine)
     }
 
@@ -221,6 +314,7 @@ impl PhoneEngine {
     /// # Errors
     ///
     /// Nothing is loaded, or the transport refused.
+    #[cfg(test)]
     pub fn toggle(&self) -> Result<(), String> {
         let setlist = self.now().setlist.ok_or("nothing is loaded")?;
         self.listen(&setlist, None)
@@ -232,19 +326,9 @@ impl PhoneEngine {
     /// # Errors
     ///
     /// Nothing is loaded, or there's no song there.
+    #[cfg(test)]
     pub fn step_song(&self, by: isize) -> Result<(), String> {
-        const RESTART_AFTER: f64 = 3.0;
-        let engine = self.started().ok_or("nothing is loaded")?;
-        let now = now_of(&engine);
-        if by < 0 && now.seconds > RESTART_AFTER {
-            return self.transport(TransportAction::Seek { seconds: 0.0 });
-        }
-        let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
-        engine.perform(action).map_err(|why| why.to_string())?;
-        if now.playing {
-            engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())?;
-        }
-        Ok(())
+        step_on(&*self.started().ok_or("nothing is loaded")?, by)
     }
 
     /// The guide heard with the references, or not.
@@ -284,6 +368,73 @@ impl PhoneEngine {
         let seconds = section_step(&starts, at, by, project.end());
         self.transport(TransportAction::Seek { seconds })
     }
+}
+
+/// Listen on `engine` (`Does::Listen`): the set heard by its references
+/// from `from` (else its first song); the song playing paused, on again
+/// when paused. Opens the set when it isn't the one loaded.
+fn listen_on(engine: &Engine, setlist: &SetlistId, from: Option<EntryId>) -> Result<(), String> {
+    let now = now_of(engine);
+    let same_set = now.setlist.as_ref() == Some(setlist);
+    let same_song = same_set && (from.is_none() || from == now.entry);
+    if !engine.hearing().is_reference() {
+        engine.hear(Hearing::Reference).map_err(|why| why.to_string())?;
+    }
+    if same_song {
+        let action = if now.playing { TransportAction::Stop } else { TransportAction::Play };
+        return engine.execute(EngineAction::Transport(action)).map_err(|why| why.to_string());
+    }
+    if same_set {
+        let entry = from.ok_or("no song to go to")?;
+        engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
+    } else {
+        open_set(engine, setlist, from)?;
+    }
+    engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())
+}
+
+/// Play the set on `engine` (`Does::PlaySetlist`): opened from `from`
+/// and played; `full`, every track heard, as made (only what's on the
+/// phone sounds), else by its references.
+fn play_on(engine: &Engine, setlist: &SetlistId, from: Option<EntryId>, full: bool) -> Result<(), String> {
+    let now = now_of(engine);
+    if now.setlist.as_ref() != Some(setlist) {
+        open_set(engine, setlist, from)?;
+    } else if let Some(entry) = from.filter(|entry| Some(*entry) != now.entry) {
+        engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
+    }
+    let by = if full { Hearing::Stems } else { Hearing::Reference };
+    if engine.hearing() != by {
+        engine.hear(by).map_err(|why| why.to_string())?;
+    }
+    engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())
+}
+
+/// Song `entry` of `setlist` loaded on `engine` ([`PhoneEngine::load_song`]).
+fn load_on(engine: &Engine, setlist: &SetlistId, entry: EntryId) -> Result<(), String> {
+    let now = now_of(engine);
+    if now.setlist.as_ref() != Some(setlist) {
+        open_set(engine, setlist, Some(entry))?;
+    } else if now.entry != Some(entry) {
+        engine.perform(PerformAction::GoToSong { entry }).map_err(|why| why.to_string())?;
+    }
+    Ok(())
+}
+
+/// The song before (`by` < 0) or after on `engine`, playing on when it
+/// was; back, to the song's start first when a few seconds in.
+fn step_on(engine: &Engine, by: isize) -> Result<(), String> {
+    const RESTART_AFTER: f64 = 3.0;
+    let now = now_of(engine);
+    if by < 0 && now.seconds > RESTART_AFTER {
+        return engine.execute(EngineAction::Transport(TransportAction::Seek { seconds: 0.0 })).map_err(|why| why.to_string());
+    }
+    let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
+    engine.perform(action).map_err(|why| why.to_string())?;
+    if now.playing {
+        engine.perform(PerformAction::PlaySetlist).map_err(|why| why.to_string())?;
+    }
+    Ok(())
 }
 
 /// Where a step of `by` sections from `at` lands, given the sections'
@@ -518,5 +669,36 @@ mod tests {
         assert_eq!(section_step(&starts, 15.0, 1, 60.0), 30.0);
         assert_eq!(section_step(&starts, 31.0, 1, 60.0), 60.0, "past the last: the end");
         assert_eq!(section_step(&[], 5.0, -1, 60.0), 0.0);
+    }
+
+    #[test]
+    fn a_play_pressed_loads_off_the_window_s_thread_and_where_the_set_is_never_waits() {
+        let root = tempfile::tempdir().unwrap();
+        let (folders, id, _) = library_with_a_reference(root.path());
+        let order = library::running_order(&folders, &id).unwrap();
+        let phone = PhoneEngine::new(folders, Output::Null);
+        let started = Instant::now();
+        phone.listen_soon(&id, Some(order.songs()[1].entry)).unwrap();
+        let pressed = started.elapsed();
+        // Asked while the song loads: the last reading, at once.
+        let asked = Instant::now();
+        let _ = phone.now();
+        assert!(asked.elapsed() < Duration::from_millis(50), "where the set is waited {:?}", asked.elapsed());
+        let now = wait(&phone, "the song pressed, playing", |now| now.playing && now.song_in(&order) == Some(1));
+        assert!(now.seconds < 5.0, "{now:?}");
+        assert!(pressed < Duration::from_millis(500), "the press returned after {pressed:?}");
+        phone.step_song_soon(-1).unwrap();
+        wait(&phone, "the song before", |now| now.song_in(&order) == Some(0));
+        phone.toggle_soon().unwrap();
+        wait(&phone, "paused", |now| !now.playing);
+        assert!(phone.refusals().is_empty());
+        let other = SetlistId("no such set".into());
+        phone.listen_soon(&other, None).unwrap();
+        let started = Instant::now();
+        while phone.busy() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(phone.refusals().len(), 1, "the refusal kept for the window to say");
     }
 }

@@ -14,6 +14,7 @@
 //! optional (`link`: a tap on the Console's chip).
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -24,6 +25,7 @@ use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
 use crate::library::{self, Folders, SongRead};
 use crate::lights::{self, Stage, StageFiles};
 use crate::opening::Opening;
+use crate::song_loader::{Arrived, SongLoader};
 
 /// What `main` hands the window.
 #[derive(Debug, Clone)]
@@ -192,14 +194,33 @@ fn Phone(given: Given) -> Element {
     let mut chart = use_signal(|| None::<SongRead>);
     let mut said = use_signal(|| None::<String>);
     let width = use_memo(move || frame().width);
+    // The setlist's songs, read off this thread: the one shown first
+    // (`song_loader`); what's read so far, by song, for the setlist open.
+    let loader = use_hook(|| Rc::new(SongLoader::start()));
+    let mut reads = use_signal(HashMap::<usize, SongRead>::new);
     let go = {
-        let folders = folders.clone();
+        let (folders, loader) = (folders.clone(), loader.clone());
         move |next: Where| {
             let was = at.peek().clone();
             match library::setlist_of(&next.stack) {
-                Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => order.set(library::running_order(&folders, &id)),
+                Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {
+                    // The Overview from the setlist's own information, now;
+                    // the songs' sessions after, the one shown first.
+                    let opened = library::running_order(&folders, &id);
+                    match &opened {
+                        Some(opened) => loader.open(opened, next.song),
+                        None => loader.close(),
+                    }
+                    reads.set(HashMap::new());
+                    order.set(opened);
+                }
+                Some(_) if was.song != next.song && !reads.peek().contains_key(&next.song) => loader.show(next.song),
                 Some(_) => {}
-                None => order.set(None),
+                None => {
+                    loader.close();
+                    reads.set(HashMap::new());
+                    order.set(None);
+                }
             }
             if let Some(Opened::Session(path)) = next.top()
                 && was.top() != next.top()
@@ -209,7 +230,11 @@ fn Phone(given: Given) -> Element {
             if matches!(next.tab(), Some(Tab::Chart | Tab::Lyrics))
                 && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
             {
-                let read = order.peek().as_ref().and_then(|order| library::read_song(order, next.song));
+                let kept = reads.peek().get(&next.song).cloned();
+                if kept.is_none() {
+                    loader.show(next.song);
+                }
+                let read = order.peek().as_ref().and_then(|order| kept.or_else(|| library::coming(order, next.song)));
                 song.set(read.as_ref().map(|read| read.sheet.clone()));
                 chart.set(read);
             }
@@ -220,6 +245,31 @@ fn Phone(given: Given) -> Element {
             at.set(next);
         }
     };
+    // The songs as they're read: kept, their rows filled in, and the one
+    // Chart or Lyrics waits on shown; and what a press done off this
+    // thread was refused, said.
+    use_future({
+        let (loader, phone) = (loader.clone(), phone.clone());
+        move || {
+            let (loader, phone) = (loader.clone(), phone.clone());
+            async move {
+                loop {
+                    let arrived = loader.arrived();
+                    if !arrived.is_empty() {
+                        let playing = order.peek().as_ref().and_then(|order| phone.now().song_in(order));
+                        for arrived in arrived {
+                            take_song(arrived, order, reads, chart, song, &at.peek(), playing);
+                        }
+                    }
+                    if let Some(why) = phone.refusals().pop() {
+                        said.set(Some(why));
+                    }
+                    let every = if loader.busy() || phone.busy() { READ_EVERY } else { IDLE_READ_EVERY };
+                    futures_timer::Delay::new(every).await;
+                }
+            }
+        }
+    });
     crate::bench::use_tab_swaps(at, go.clone());
     // A page's tile that names a library (the Look tile, the colour tile)
     // opens its tab, as the tab bar would.
@@ -238,10 +288,16 @@ fn Phone(given: Given) -> Element {
     });
     // Chart and Lyrics follow the song playing.
     use_effect({
-        let mut go = go.clone();
+        let (mut go, loader) = (go.clone(), loader.clone());
         move || {
             let now = now.read();
             let playing = order.peek().as_ref().and_then(|order| now.song_in(order));
+            // The song the engine has: its chart read next, ahead of the rest.
+            if let Some(playing) = playing
+                && !reads.peek().contains_key(&playing)
+            {
+                loader.show(playing);
+            }
             if now.playing
                 && let Some(next) = crate::phone_pages::follow(&at.peek(), playing)
             {
@@ -266,7 +322,18 @@ fn Phone(given: Given) -> Element {
     });
     let loaded = use_memo({
         let folders = folders.clone();
-        move || loaded_key().and_then(|(setlist, entry)| library::Loaded::read(&folders, &setlist, entry).map(|loaded| (setlist, loaded)))
+        move || {
+            let (setlist, entry) = loaded_key()?;
+            // The set shown: from memory (its rows, and its chart once read);
+            // another: its rows, from its files (no session read).
+            let shown = order.read().clone().filter(|order| order.id == setlist);
+            let other = || library::running_order(&folders, &setlist);
+            let order = shown.or_else(other)?;
+            let song = order.songs().iter().position(|row| row.entry == entry);
+            let reads = reads.read();
+            let read = song.and_then(|song| reads.get(&song)).filter(|read| read.entry == Some(entry));
+            library::Loaded::of(&order, entry, read).map(|loaded| (setlist, loaded))
+        }
     });
     let now_playing = loaded.read().as_ref().map(|(_, loaded)| {
         let now = now.read();
@@ -276,9 +343,9 @@ fn Phone(given: Given) -> Element {
         let (phone, mut go) = (phone.clone(), go.clone());
         move |press: launcher_view::NowPress| {
             let done = match press {
-                launcher_view::NowPress::Toggle => phone.toggle(),
-                launcher_view::NowPress::Previous => phone.step_song(-1),
-                launcher_view::NowPress::Next => phone.step_song(1),
+                launcher_view::NowPress::Toggle => phone.toggle_soon(),
+                launcher_view::NowPress::Previous => phone.step_song_soon(-1),
+                launcher_view::NowPress::Next => phone.step_song_soon(1),
                 launcher_view::NowPress::Open => {
                     if let Some((setlist, loaded)) = loaded.peek().clone() {
                         go(Where { tab: Some(Tab::Chart), song: loaded.song, ..Where::at(Place::Setlists).push(Opened::Setlist(setlist)) });
@@ -363,6 +430,46 @@ fn Phone(given: Given) -> Element {
                 }
             }
         }
+    }
+}
+
+/// How often the songs being read are looked for, and when none are.
+const READ_EVERY: std::time::Duration = std::time::Duration::from_millis(30);
+const IDLE_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How many songs' reads are kept (each its whole session): the shown
+/// song's neighbours stay, the farthest go (read again when shown).
+const KEEP_READ: usize = 8;
+
+/// A song read (`song_loader`) taken in: its row given the key, tempo and
+/// length its `.song` didn't say, kept (the farthest from the song shown
+/// let go past [`KEEP_READ`], never it nor the song `playing`), and shown
+/// when Chart or Lyrics waits on it.
+fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut reads: Signal<HashMap<usize, SongRead>>, mut chart: Signal<Option<SongRead>>, mut song: Signal<Option<SongSheet>>, at: &Where, playing: Option<usize>) {
+    if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
+        return;
+    }
+    let Arrived { song: n, read, .. } = arrived;
+    let wanting = order.peek().as_ref().and_then(|order| {
+        let row = order.rows.iter().position(|row| Some(row.entry) == read.entry)?;
+        library::wants_chart(&order.rows[row]).then(|| (order.clone(), row))
+    });
+    if let Some((mut filled, row)) = wanting
+        && library::fill_from(&mut filled.rows[row], &read)
+    {
+        order.set(Some(filled));
+    }
+    let waiting = chart.peek().as_ref().is_some_and(|shown| shown.loading && shown.entry == read.entry);
+    if waiting && at.song == n {
+        song.set(Some(read.sheet.clone()));
+        chart.set(Some(read.clone()));
+    }
+    let mut kept = reads.write();
+    kept.insert(n, read);
+    while kept.len() > KEEP_READ {
+        let spare = kept.keys().copied().filter(|kept| *kept != at.song && Some(*kept) != playing);
+        let Some(farthest) = spare.max_by_key(|kept| kept.abs_diff(at.song)) else { break };
+        kept.remove(&farthest);
     }
 }
 

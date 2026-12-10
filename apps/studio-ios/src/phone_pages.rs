@@ -48,12 +48,14 @@ pub fn use_engine(folders: &Folders) -> (PhoneEngine, Signal<Now>) {
     (phone, now)
 }
 
-/// A press that plays: done on the engine. What to say back (a refusal),
-/// or none; `None` from the outer option: not a press that plays.
+/// A press that plays: done on the engine, a song's loading off the
+/// window's thread (`PhoneEngine::listen_soon`; what it's refused comes
+/// back by `PhoneEngine::refusals`). What to say back now (a refusal), or
+/// none; `None` from the outer option: not a press that plays.
 pub fn act(phone: &PhoneEngine, does: &Does) -> Option<Option<String>> {
     let done = match does {
-        Does::Listen { setlist, from, .. } => phone.listen(setlist, *from),
-        Does::PlaySetlist { setlist, from, full, .. } => phone.play_set(setlist, *from, *full),
+        Does::Listen { setlist, from, .. } => phone.listen_soon(setlist, *from),
+        Does::PlaySetlist { setlist, from, full, .. } => phone.play_set_soon(setlist, *from, *full),
         Does::Guide => phone.toggle_guide(),
         Does::Section(by) => phone.step_section(*by),
         _ => return None,
@@ -65,7 +67,7 @@ pub fn act(phone: &PhoneEngine, does: &Does) -> Option<Option<String>> {
 pub fn listen_from(phone: &PhoneEngine, order: Option<&RunningOrder>, song: usize) {
     let Some(order) = order else { return };
     let from = order.songs().get(song).map(|row| row.entry);
-    if let Err(why) = phone.listen(&order.id, from) {
+    if let Err(why) = phone.listen_soon(&order.id, from) {
         tracing::warn!(error = %why, "studio-ios: --listen was refused");
     }
 }
@@ -131,10 +133,11 @@ pub fn here(read: Option<&SongRead>, order: Option<&RunningOrder>, now: &Now) ->
     (entry.is_some() && entry == now.entry && setlist.is_some() && setlist == now.setlist.as_ref()).then_some(now.seconds)
 }
 
-/// The song `read` shows to `seconds` (loading it first when another plays).
+/// The song `read` shows to `seconds` (loading it first when another
+/// plays, off the window's thread).
 pub fn seek(phone: &PhoneEngine, read: Option<&SongRead>, order: Option<&RunningOrder>, seconds: f64) {
     let (Some(entry), Some(setlist)) = (read.and_then(|read| read.entry), order.map(|order| order.id.clone())) else { return };
-    let done = phone.load_song(&setlist, entry).and_then(|_| phone.transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) }));
+    let done = phone.seek_soon(&setlist, entry, seconds.max(0.0));
     if let Err(why) = done {
         tracing::warn!(error = %why, "studio-ios: a seek was refused");
     }
