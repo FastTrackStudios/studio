@@ -45,3 +45,50 @@ fn a_hit_lights_the_stage() {
     let hit = (121..=140).map(|i| lit(&mut ignition, f64::from(i) * 25.0)).max().unwrap_or(0);
     assert!(hit > black, "the hit lit {hit} channels, black out {black}");
 }
+
+/// Every frame's levels from `from` to `to` (25 ms apart).
+fn frames(ignition: &mut Ignition, from: u32, to: u32) -> Vec<Vec<u8>> {
+    (from..=to).map(|i| ignition.frame(f64::from(i) * 25.0).levels.iter().flatten().copied().collect()).collect()
+}
+
+/// The generic actions on a library look the desk has nothing tagged for
+/// (the phone's case): each of Hit, Fill, Build, Stop and Ending fires a
+/// library effect and the rig's output changes from what it was without
+/// the press; Stop Groove freezes.
+#[test]
+fn every_generic_action_changes_what_the_rig_does() {
+    use launcher_model::busk::{BuskPress, Change, Drive};
+    use launcher_model::console::{Action, Controls, fire};
+    use launcher_model::live_fx::FxKind;
+    let look = "Groove Drive";
+    let start = |ignition: &mut Ignition| {
+        let _ = frames(ignition, 1, 4);
+        ignition.busk_press(BuskPress::Change { change: Change::Look(Some(look.to_owned())), at: 100.0 });
+        ignition.busk_press(BuskPress::Change { change: Change::Energy(0.8), at: 100.0 });
+        let _ = frames(ignition, 5, 40);
+    };
+    for action in [Action::Hit, Action::Fill, Action::Build, Action::Stop, Action::Ending] {
+        let (mut plain, mut pressed) = (room(), room());
+        start(&mut plain);
+        start(&mut pressed);
+        let desk = pressed.phone_desk();
+        let kind = action.kind().unwrap_or(FxKind::Hit);
+        let resolved = desk.action_choices(kind, Some(look), 0.8);
+        assert_eq!(resolved.source.map(|s| s.word()), Some("Generic"), "{action:?}: {resolved:?}");
+        let next = resolved.choices.first().cloned();
+        let crash = desk.action_choices(FxKind::Final, Some(look), 0.8).choices.first().cloned();
+        let presses = fire(action, pressed.busk(), next.clone(), &Controls::default(), crash, &[], 1_025.0);
+        assert!(!presses.is_empty(), "{action:?} fires nothing ({next:?})");
+        for press in presses {
+            pressed.busk_press(press);
+        }
+        let (was, now) = (frames(&mut plain, 41, 120), frames(&mut pressed, 41, 120));
+        assert_ne!(was, now, "{action:?} with {next:?} changed nothing");
+    }
+    let mut groove = room();
+    start(&mut groove);
+    let presses = fire(Action::Groove, groove.busk(), None, &Controls::default(), None, &[], 1_025.0);
+    let mut busk = groove.busk().clone();
+    let drives: Vec<Drive> = presses.into_iter().flat_map(|p| busk.press(p)).collect();
+    assert!(drives.contains(&Drive::Freeze(Some(1.0))), "Stop Groove freezes: {drives:?}");
+}

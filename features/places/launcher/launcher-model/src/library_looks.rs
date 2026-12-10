@@ -357,11 +357,17 @@ fn distance(band: &Band, energy: f32) -> f32 {
 #[must_use]
 pub fn in_band(look: &Look, kind: FxKind, energy: f32, choices: &[Tagged]) -> Vec<Tagged> {
     let Some(band) = band_at(look, action_of(kind), energy) else { return choices.to_vec() };
-    // An effect that says its kind plays only as that kind's action (a
-    // continuous glimmer isn't a hit).
-    let of_kind = |c: &Tagged| !c.tags.iter().any(|t| KINDS.contains(&t.as_str())) || c.tags.iter().any(|t| t == action_of(kind));
-    let picked: Vec<Tagged> = choices.iter().filter(|c| of_kind(c) && c.tags.contains(&band.weight) && c.tags.iter().any(|t| band.any.contains(t))).cloned().collect();
+    let picked = of_band(band, kind, choices);
     if picked.is_empty() { choices.to_vec() } else { picked }
+}
+
+/// Of `choices`, those `band` selects for `kind`: its weight and any of
+/// its tags; an effect that says its kind plays only as that kind's
+/// action (a continuous glimmer isn't a hit).
+#[must_use]
+pub fn of_band(band: &Band, kind: FxKind, choices: &[Tagged]) -> Vec<Tagged> {
+    let of_kind = |c: &Tagged| !c.tags.iter().any(|t| KINDS.contains(&t.as_str())) || c.tags.iter().any(|t| t == action_of(kind));
+    choices.iter().filter(|c| of_kind(c) && c.tags.contains(&band.weight) && c.tags.iter().any(|t| band.any.contains(t))).cloned().collect()
 }
 
 /// How much of library look `look` plays at `energy`: below its first

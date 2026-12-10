@@ -107,6 +107,63 @@ pub struct Band {
     pub any: Vec<String>,
 }
 
+/// A generic live action (`actions/<action>.json`): what Hit, Fill, Build,
+/// Stop Groove, Stop or Ending plays in a look that defines nothing of its
+/// own for it (`crate::actions::resolve`: the look's own, else the user
+/// layer's, else the factory's). Effects by tags and by name, on whatever
+/// groups the desk runs them on, never fixtures; timings in beats and bars.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionDefault {
+    /// What the button says it is (`Generic Hit`).
+    pub name: String,
+    /// Which action: `hit`, `fill`, `build`, `stop-groove`, `stop`, `ending`
+    /// (the file's stem).
+    pub action: String,
+    pub about: String,
+    /// Bands over energy, as a look's palette: the desk's tagged effects
+    /// of the band's weight carrying any of its tags.
+    pub palettes: Vec<Band>,
+    /// Library effects by name per energy band: what plays when the desk
+    /// offers nothing the bands select (so the action always has something).
+    pub effects: Vec<NamedBand>,
+    /// Ending only: the `final` crash on letting go, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crash: Vec<String>,
+    /// Its tempo-relative timings.
+    #[serde(default)]
+    pub timing: ActionTiming,
+}
+
+/// Library effects by name over an energy band, calmest band first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedBand {
+    pub energy: [f32; 2],
+    pub weight: String,
+    pub names: Vec<String>,
+}
+
+/// An action's timings, in musical time. Each is optional: an action
+/// says the ones it has.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionTiming {
+    /// How long a hit falls back to the look, beats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decay_beats: Option<f32>,
+    /// How long a fill or a build runs, bars (a build then releases into
+    /// the next look).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_bars: Option<f32>,
+    /// How long a Stop Groove or an Ending rings down, beats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_beats: Option<f32>,
+    /// Where the stage settles after a Stop, 0 to 1 (0: black).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settle: Option<f32>,
+}
+
 /// A colour preset (`presets/<id>.json`) with role slots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

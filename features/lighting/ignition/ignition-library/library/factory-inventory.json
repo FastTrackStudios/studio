@@ -1,6 +1,12 @@
 {
-  "version": "2026.12.09.6",
+  "version": "2026.12.10.1",
   "items": {
+    "action/build": "bc25cd1f565eb78b",
+    "action/ending": "1266003471fc1903",
+    "action/fill": "37d6723ea6f1783d",
+    "action/hit": "48fa7450f3cf03f8",
+    "action/stop": "98128813d2275f27",
+    "action/stop-groove": "a3fa5bd7d3cb0b47",
     "cues/dtla-cinematic-intro": "5246726579bf9b9d",
     "cues/out-of-the-black": "fd3c3794f7bbbb96",
     "effect/alternate": "b4c265aa96311f97",
@@ -126,6 +132,7 @@
     "effect/hir purple dip": "e95f787bee52e88f",
     "effect/hir ripple": "2fd8ad023af97aa4",
     "effect/hir snare": "8139dd0f2b428d40",
+    "effect/hit stop": "e62643e9c674db88",
     "effect/hue rock": "3a198bc01b705cb8",
     "effect/interleave 4": "a47f12beea6d4853",
     "effect/iris chase": "86a234390860a765",

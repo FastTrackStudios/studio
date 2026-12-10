@@ -170,6 +170,21 @@ pub struct PhoneDesk {
     /// JSON: what AUTO's Plan mode plays.
     pub plan: String,
     pub cues: String,
+    /// The person's generic live actions (`<data dir>/studio/lighting/actions`),
+    /// laid over the factory's: what an action plays where the look has
+    /// nothing for it ([`PhoneDesk::action_choices`]).
+    #[serde(default)]
+    pub user_actions: ignition_library::actions::Actions,
+}
+
+/// What a live action plays now and where that came from.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ActionChoices {
+    pub choices: Vec<crate::live_fx::Tagged>,
+    /// The look's own, or a generic action (the person's or the factory's).
+    pub source: Option<ignition_library::actions::Source>,
+    /// The generic action's name (`Generic Hit`); empty for the look's own.
+    pub name: String,
 }
 
 /// A colour preset: its name and its colours, each a colour palette's name
@@ -670,10 +685,55 @@ impl PhoneDesk {
     /// [`PhoneDesk::choices`].
     #[must_use]
     pub fn choices_at(&self, kind: crate::live_fx::FxKind, look: Option<&str>, energy: f32) -> Vec<crate::live_fx::Tagged> {
+        self.action_choices(kind, look, energy).choices
+    }
+
+    /// [`PhoneDesk::choices_at`] and where they came from, resolved look →
+    /// user → factory (docs/ignition/README.md, "The generic actions"): the
+    /// look's own (a library look's band, or a desk look's palette) when it
+    /// finds something; else the generic action's band over the desk's
+    /// effects; else the generic action's named library effects at the
+    /// energy (so an action always has something to play).
+    #[must_use]
+    pub fn action_choices(&self, kind: crate::live_fx::FxKind, look: Option<&str>, energy: f32) -> ActionChoices {
+        use crate::library_looks::{action_of, in_band, of_band};
+        use crate::live_fx::{FxItem, FxKind, Tagged};
+        use ignition_library::actions::{self, Resolved, Source};
+        let library = ignition_library::Library::shared();
         let all = self.choices(kind, look);
-        match look.and_then(|name| ignition_library::Library::shared().look_named(name)) {
-            Some((_, library)) => crate::library_looks::in_band(library, kind, energy, &all),
-            None => all,
+        let action = action_of(kind);
+        let library_look = look.and_then(|name| library.look_named(name)).map(|(_, l)| l);
+        let own = match library_look {
+            Some(l) if l.palettes.get(action).is_some_and(|b| !b.is_empty()) => in_band(l, kind, energy, &all),
+            Some(_) => Vec::new(),
+            None => all.clone(),
+        };
+        if !own.is_empty() {
+            return ActionChoices { choices: own, source: Some(Source::Look), name: String::new() };
+        }
+        let Some(Resolved::Generic { source, action: generic }) = actions::generic(&self.user_actions, &library.actions, action) else {
+            return ActionChoices { choices: all, source: None, name: String::new() };
+        };
+        let tagged = if kind == FxKind::Final { Vec::new() } else { actions::band_at(&generic.palettes, energy).map(|b| of_band(b, kind, &all)).unwrap_or_default() };
+        let choices = if tagged.is_empty() {
+            let (names, weight) = match kind {
+                FxKind::Final => (generic.crash.clone(), "heavy".to_owned()),
+                _ => actions::named_at(generic, energy).map(|b| (b.names.clone(), b.weight.clone())).unwrap_or_default(),
+            };
+            names.into_iter().map(|name| Tagged { item: FxItem::Effect(name), tags: vec![kind.tag().to_owned(), weight.clone()] }).collect()
+        } else {
+            tagged
+        };
+        ActionChoices { choices, source: Some(source), name: generic.name.clone() }
+    }
+
+    /// The generic action `action` (`stop-groove`…) as the person's or the
+    /// factory's layer has it, and which.
+    #[must_use]
+    pub fn generic_action(&self, action: &str) -> Option<(ignition_library::actions::Source, &ignition_library::ActionDefault)> {
+        match ignition_library::actions::generic(&self.user_actions, &ignition_library::Library::shared().actions, action)? {
+            ignition_library::actions::Resolved::Generic { source, action } => Some((source, action)),
+            ignition_library::actions::Resolved::Look(_) => None,
         }
     }
 

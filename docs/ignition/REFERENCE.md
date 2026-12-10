@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.09.6** · 11 looks, 3 holds, 1 overlays · 27 colour presets · 253 effects (253 venue-portable) and 26 song aliases · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.10.1** · 11 looks, 3 holds, 1 overlays · 27 colour presets · 254 effects (254 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -744,6 +744,26 @@ Under it: `breathe` on wash from Walk-in.
 
 Hit strength by energy: 0→0.
 
+## Generic actions (wired)
+
+`actions/<action>.json`: what each live action plays in a look that has no palette of its own for it, or whose palette finds nothing on the desk. Resolved look → user (`<data dir>/studio/lighting/actions/`) → factory; see the guide's "The generic actions".
+
+| Action | Name | Energy | Weight | Tags (any of) | Else plays | Timing | About |
+|---|---|---|---|---|---|---|---|
+| hit | **Generic Hit** | 0–0.4 | light | soft-bump, glimmer, bump | soft bump, glimmer | decay 1 beats | A sharp bump on the beat that falls straight back to the look: a soft colour bump low, a wash bump in the middle, a full-rig flash at the top. Colour bumps take the look's preset, so it suits any look. |
+| | | 0.36–0.72 | medium | bump, colour-bump, back-stab | colour bump, bump | | |
+| | | 0.68–1 | heavy | flash, blast | flash, blast | | |
+| fill | **Generic Fill** | 0–0.45 | medium | comet, meteor, chase | meteor | 1 bars | A drum-fill roll across the groups for a bar: a comet along the bars low, a chase at eighths in the middle, a strobing chase at the top. Held as long as the button is. |
+| | | 0.4–0.75 | heavy | chase, eighths | chase eighths | | |
+| | | 0.7–1 | heavy | strobe, chase | strobe chase | | |
+| build | **Generic Build** | 0–0.45 | medium | riser, fill-up | build | 4 bars | A riser: the rig climbs from the look to full as the build's strength rises over its bars, a chase quickening and strobing at the top, then lets go into the next look. |
+| | | 0.4–0.75 | heavy | riser, fill-up | rig build | | |
+| | | 0.7–1 | heavy | strobe, riser | strobe riser | | |
+| stop-groove | **Generic Stop Groove** | all | — | — | (freezes the look) | ring 2 beats | The band stops and the chord rings: what plays freezes where it is (effects paused) and rings down over the ring time; letting go resumes the look. No effect of its own: it holds the look's. |
+| stop | **Generic Stop** | 0–1 | heavy | hit-stop, cut | hit stop | settle 0.25 | A hit-stop on the cue: everything cut dead, each group's top row left glowing as the held accent, then the stage settles low until the band comes back. |
+| ending | **Generic Ending** | 0–0.55 | light | swell, bloom, fade | bloom, dissolve | ring 4 beats | The end of the song: held, the rig swells (a bloom low, a white-out at the top); let go, a big final crash, then the stage fades to its end state over the ring time. Crash: blast, white out. |
+| | | 0.5–1 | heavy | final, blast | white out | | |
+
 ## Colour presets (data)
 
 | Preset | Back | Accent | Front | Hit | More | Variants | About |
@@ -874,6 +894,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 | Effect | Weight | Tags | Family | Plays as | Song | Portable | About |
 |---|---|---|---|---|---|---|---|
 | drain and hold | light | drain, stop-fx | one-shot | recipe |  | yes | the wash going out light by light over a bar and staying dark — the end of a section, a breakdown arriving |
+| hit stop | heavy | hit-stop, cut, stop-fx | one-shot | per frame |  | yes | everything cut dead on the cue, each group's top row left glowing as the held accent — a band hit-stop, the generic Stop |
 | strip drain | light | bars, drain, stop-fx | one-shot | recipe |  | yes | the bars emptying from one end over a bar and staying dark — the end of a section |
 
 ### ending

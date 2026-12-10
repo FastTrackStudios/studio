@@ -1,0 +1,12 @@
+{
+  "name": "Generic Stop",
+  "action": "stop",
+  "about": "A hit-stop on the cue: everything cut dead, each group's top row left glowing as the held accent, then the stage settles low until the band comes back.",
+  "palettes": [
+    { "energy": [0, 1], "weight": "heavy", "any": ["hit-stop", "cut"] }
+  ],
+  "effects": [
+    { "energy": [0, 1], "weight": "heavy", "names": ["hit stop"] }
+  ],
+  "timing": { "settle": 0.25 }
+}

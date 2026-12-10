@@ -403,3 +403,57 @@ mod plan {
         assert!(drives.iter().any(|d| matches!(d, Drive::Build { item, .. } if *item == FxItem::Effect("riser".into()))), "{drives:?}");
     }
 }
+
+/// The owner's report: on a desk with no tagged effects to offer (a
+/// phone's, its effect list not read), every action of every library look
+/// said "nothing in this look". Now each falls back to the generic action's
+/// named library effects.
+#[test]
+fn every_look_has_all_five_fx_actions_on_a_bare_desk() {
+    use ignition_library::actions::Source;
+    let bare = PhoneDesk { library: Vec::new(), ..desk() };
+    let mut looks: Vec<Option<String>> = Library::shared().looks.values().map(|l| Some(l.name.clone())).collect();
+    looks.extend([None, Some("A desk look".to_owned())]);
+    for look in &looks {
+        for kind in [FxKind::Hit, FxKind::Fill, FxKind::Build, FxKind::Stop, FxKind::Swell, FxKind::Final] {
+            for energy in [0.0, 0.3, 0.6, 1.0] {
+                let got = bare.action_choices(kind, look.as_deref(), energy);
+                assert!(!got.choices.is_empty(), "{look:?}: {kind:?} at {energy}");
+                assert_eq!(got.source, Some(Source::Factory), "{look:?}: {kind:?}");
+                assert!(got.name.starts_with("Generic"), "{}", got.name);
+            }
+        }
+    }
+    let hit = bare.action_choices(FxKind::Hit, Some("Groove Drive"), 1.0);
+    assert!(hit.choices.iter().all(|t| matches!(&t.item, FxItem::Effect(_))), "named library effects");
+    assert!(hit.choices.iter().any(|t| t.item == FxItem::Effect("flash".into())), "the top: a flash: {:?}", hit.choices);
+}
+
+/// Look → user → factory on the desk: the look's own pick wins when it
+/// finds something; the person's generic action wins over the factory's.
+#[test]
+fn the_look_wins_then_the_users_generic_then_the_factorys() {
+    use ignition_library::actions::Source;
+    let mut desk = desk();
+    desk.live_fx = vec![(FxKind::Hit, vec!["hit".into()])];
+    let own = desk.action_choices(FxKind::Hit, Some("Cinematic Hang"), 0.2);
+    assert_eq!((own.source, own.choices.first().map(|t| t.item.clone())), (Some(Source::Look), Some(FxItem::Effect("glimmer".into()))));
+    // Nothing on the desk is a fill: the generic one.
+    assert_eq!(desk.action_choices(FxKind::Fill, Some("Cinematic Hang"), 0.5).source, Some(Source::Factory));
+    let mine = r#"{"name":"My Fill","action":"fill","about":"mine","palettes":[],"effects":[{"energy":[0,1],"weight":"heavy","names":["strobe"]}]}"#;
+    desk.user_actions = ignition_library::actions::read_user([("fill.json", mine)]).0;
+    let fill = desk.action_choices(FxKind::Fill, Some("Cinematic Hang"), 0.5);
+    assert_eq!((fill.source, fill.name.as_str()), (Some(Source::User), "My Fill"));
+    assert_eq!(fill.choices.iter().map(|t| t.item.clone()).collect::<Vec<_>>(), vec![FxItem::Effect("strobe".into())]);
+    assert_eq!(desk.generic_action("stop-groove").map(|(s, a)| (s, a.timing.ring_beats)), Some((Source::Factory, Some(2.0))));
+}
+
+#[test]
+fn a_key_says_where_its_fx_comes_from() {
+    use crate::console::sourced;
+    assert_eq!(sourced("", Some("glimmer".into()), false).as_deref(), Some("glimmer"));
+    assert_eq!(sourced("Generic", Some("flash".into()), false).as_deref(), Some("Generic · flash"));
+    assert_eq!(sourced("Generic", Some("flash".into()), true).as_deref(), Some("flash"), "running: what plays");
+    assert_eq!(sourced("Generic", None, false).as_deref(), Some("Generic"));
+    assert_eq!(sourced("", None, false), None);
+}

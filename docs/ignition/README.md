@@ -12,8 +12,9 @@ This page is three things at once:
 2. **The guide agents read before programming a light show.** If you are an
    agent: read this page, then [concepts](concepts.md), then
    [the workflow](workflow.md), and follow the workflow.
-3. The entry to **[REFERENCE.md](REFERENCE.md)**, every look, preset and effect
-   in the library, generated from the library files so it is never stale.
+3. The entry to **[REFERENCE.md](REFERENCE.md)**, every look, preset, generic
+   action and effect in the library, generated from the library files so it is
+   never stale.
 
 | Page | What it holds |
 |---|---|
@@ -43,6 +44,57 @@ Don't make a one-off in the song or in your user folder and leave it there.
   library pieces. User-custom looks, presets and effects stay possible for a
   person's own taste; they just aren't where a show's missing piece belongs.
 
+## The generic actions
+
+Every look plays all six live actions, whether it says anything about them
+or not. The factory library ships a **generic action** for each, in
+`features/lighting/ignition/ignition-library/library/actions/` (compiled into
+every build, desktop, iOS and web, like the looks; no bundle step copies
+them). The full table, generated, is [REFERENCE.md's "Generic actions"](REFERENCE.md#generic-actions-wired).
+
+| Action | File | What it does | Parameters |
+|---|---|---|---|
+| **Hit** | `actions/hit.json` | a sharp bump on the beat falling straight back to the look: soft colour bump low, wash bump in the middle, full-rig flash at the top | `decay_beats` |
+| **Fill** | `actions/fill.json` | a drum-fill roll across the groups, held as long as the button: comet low, chase at eighths, strobing chase at the top | `length_bars` |
+| **Build** | `actions/build.json` | a riser climbing to full over its bars (the Build fader or length), a quickening chase/strobe at the top, letting go into the next look | `length_bars` |
+| **Stop Groove** | `actions/stop-groove.json` | no effect: what plays freezes and rings down; letting go resumes the look (the Ring control, 2 beats by default) | `ring_beats` |
+| **Stop** | `actions/stop.json` | a hit-stop: everything cut dead on the cue (`hit stop`), each group's top row held as the accent, then the stage settles low | `settle` |
+| **Ending** | `actions/ending.json` | held, a swell (bloom low, white-out at the top); let go, the final crash (`crash`), then the fade over the ring time | `ring_beats`, `crash` |
+
+**A file's fields.** `name` (what the key says), `action` (the file's
+stem), `about`; `palettes`: energy bands like a look's (`energy`, `weight`,
+`any` tags) over the effects the desk offers; `effects`: per energy band,
+library effects **by name**, played when the desk offers nothing the bands
+select (so an action always has something, even on a phone whose effect list
+hasn't been read); `crash` (Ending's final hit); `timing` in musical time:
+`decay_beats`, `length_bars`, `ring_beats`, `settle` (0 to 1). Effects are
+named, never fixtures: they play on the groups the desk runs them on, so the
+same file works on every rig, and colour effects take the look's preset.
+
+**Resolution, at every press** (`ignition_library::actions::resolve`,
+`PhoneDesk::action_choices`):
+
+1. **The look's own**: a library look's palette band for the action at the
+   energy now (or a desk look's palette), when it finds an effect on the desk.
+2. **The user's generic action**: `<data dir>/studio/lighting/actions/<action>.json`.
+3. **The factory's generic action**: its bands over the desk's effects,
+   else its named effects at the energy.
+
+Stop Groove is never a look's: it freezes whatever plays. The keys say where
+the FX comes from: the look's own shows just the effect's name, a generic
+action's shows `Generic · flash` (`Mine · …` for the user's own), and the
+controls panel names the action (`flash · Generic Hit`); the panel's
+controls (picker, Ring, Bars, Settle, Crash) work the same for both.
+
+**Overriding one.** Copy the factory file into
+`<data dir>/studio/lighting/actions/` (same file name), change it, and it
+plays wherever a look has nothing of its own, from the next time Ignition
+opens. A file that doesn't read is left out and the factory's plays. Delete it
+to get the factory's back. To change one for everybody, edit the factory file
+in the repo (then bump the version and regenerate the reference, as in
+"Promoting an item"). To give one look its own Hit instead, add a `hit`
+palette to the look.
+
 ## Status: what plays today, what is data
 
 The library is ahead of the engine on purpose: the formats are fixed and
@@ -69,6 +121,7 @@ Every field the engine can't read yet is stored anyway and marked **data**.
 | Intent cues at `bar.beat` times and `follow` rules on the beat or every n bars in named sections: hits and stabs (by role, at their strength), blackouts for their beats, stops, builds, swells; `move` and `pattern` fire an effect of their tags on their roles | **wired** |
 | Intent cues' `follow` on drum pieces or markers, `order`/`side`/`zone`/`points` targets, per-attribute `timing`, `cut-except` as a cut (it plays as a hit on its roles), cue modes (All / Hits only / Off) and the per-venue override | **data** |
 | Factory/user layering of looks and presets, update report, stale overrides, findings for removed items | **data**: pure functions in `ignition_library::layers`; the effect folder already layers factory and user |
+| Generic actions: every look plays Hit, Fill, Build, Stop Groove, Stop and Ending; where the look has nothing of its own (or nothing on the desk), the user's generic action, else the factory's (`library/actions/`), by tags then by named library effects; the keys say `Generic` | **wired** (`ignition_library::actions`, `PhoneDesk::action_choices`, the Console's keys) |
 | Talking: a toggle of its own (next to Focus), the House / Talking overlay laid over whatever plays at its own `level`, whatever the Energy fader (0 too) and the focus; its key on the key groups lighting the venue's talking point (else the centre, else the lead), the audience and house through their roles, in its white preset; on again after every stage change, its columns given back when off; House / Talking on the Looks page and in a plan section is the same toggle, an older `talking` focus reads as it | **wired** (`launcher_model::talking`, `Drive::Talking`, `lights_busk::talking`, `plan_player`) |
 
 ## Where the library lives and how it updates
@@ -78,7 +131,7 @@ Every field the engine can't read yet is stored anyway and marked **data**.
 | Layer | Where | Who writes it | On install or update |
 |---|---|---|---|
 | **Factory** | In the Studio binary: `features/lighting/effects/light-effect-library/library/*.luau` (`light_effect_library::shipped::FILES`) and `features/lighting/ignition/ignition-library/library/**/*.json` (`ignition_library::FILES`), compiled in with `include_str!`, like the fixture types and the default profile | This repository, through PRs | Replaced wholesale: it *is* the binary |
-| **User** | `<data dir>/studio/lighting/`: `effects/` (today), `looks/` and `presets/` (designed). `<data dir>` is `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` or `~/.local/share` on Linux (`dirs::data_dir()`, `studio_config::Config::lighting_effects`) | The person, Studio's editors, agents (`effect_library.*`) | Never touched |
+| **User** | `<data dir>/studio/lighting/`: `effects/` and `actions/` (today), `looks/` and `presets/` (designed). `<data dir>` is `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` or `~/.local/share` on Linux (`dirs::data_dir()`, `studio_config::Config::lighting_effects`) | The person, Studio's editors, agents (`effect_library.*`) | Never touched |
 
 This builds on what is already there rather than adding a path scheme: the
 effects have shipped in the binary with a user folder laid over them since the
@@ -166,7 +219,7 @@ Promoting a user item to the factory is moving it into this repository:
 | What | Where |
 |---|---|
 | Effects (factory) | `features/lighting/effects/light-effect-library/library/` |
-| Looks, presets, roles, example venues, plans, cues (factory) | `features/lighting/ignition/ignition-library/library/` |
+| Looks, presets, generic actions, roles, example venues, plans, cues (factory) | `features/lighting/ignition/ignition-library/library/` |
 | Their formats, in Rust | `features/lighting/ignition/ignition-library/src/format.rs` |
 | The default profile (roles a venue binds, colours, the baked recipes) | `features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile` |
 | The busk's model and its wiring | `features/places/launcher/launcher-model` (`busk`, `live_fx`, `auto`), `apps/studio/src/lights_busk.rs`, `features/lighting/WIRING.md` |

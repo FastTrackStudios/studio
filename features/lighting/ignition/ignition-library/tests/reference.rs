@@ -155,6 +155,20 @@ fn the_library_holds_together() {
             }
         }
     }
+    for (id, a) in &library.actions {
+        for b in &a.palettes {
+            need(WEIGHTS.contains(&b.weight.as_str()), format!("action {id}: weight {:?}", b.weight));
+            for tag in &b.any {
+                need(tags.contains(tag), format!("action {id}: tag {tag:?} is on no effect"));
+            }
+        }
+        for b in &a.effects {
+            need(WEIGHTS.contains(&b.weight.as_str()), format!("action {id}: weight {:?}", b.weight));
+        }
+        for name in a.effects.iter().flat_map(|b| &b.names).chain(&a.crash) {
+            need(names.contains(name.as_str()), format!("action {id}: effect {name:?} isn't in the library"));
+        }
+    }
     for (path, text) in ignition_library::FILES {
         if !path.starts_with("venues/") {
             for name in ROOM_NAMES {
@@ -182,11 +196,12 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
         "> Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; \
          don't edit it, edit the files. The guide is [README.md](README.md).\n>\n\
          > **Factory library version {}** · {looks} looks, {} holds, {overlays} overlays · {} colour presets · {} effects ({portable} venue-portable) and {aliases} song aliases · \
-         {} roles · {} example venues · {} plans · {} cue files\n",
+         {} generic actions · {} roles · {} example venues · {} plans · {} cue files\n",
         library.version(),
         library.looks.len() - looks - overlays,
         library.presets.len(),
         effects.len() - aliases,
+        library.actions.len(),
         library.roles.len(),
         library.venues.len(),
         library.plans.len(),
@@ -276,6 +291,35 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
         let _ = writeln!(o, "\nHit strength by energy: {}.", curve.join(", "));
         if !l.include.is_empty() || !l.exclude.is_empty() {
             let _ = writeln!(o, "Include: {}. Exclude: {}.", or_none(&l.include), or_none(&l.exclude));
+        }
+    }
+
+    let _ = writeln!(
+        o,
+        "\n## Generic actions (wired)\n\n`actions/<action>.json`: what each live action plays in a look that has no palette of its own \
+         for it, or whose palette finds nothing on the desk. Resolved look → user (`<data dir>/studio/lighting/actions/`) → factory; \
+         see the guide's \"The generic actions\".\n\n| Action | Name | Energy | Weight | Tags (any of) | Else plays | Timing | About |\n|---|---|---|---|---|---|---|---|"
+    );
+    for id in ignition_library::actions::ACTIONS {
+        let Some(a) = library.actions.get(id) else { continue };
+        let t = &a.timing;
+        let timing: Vec<String> = [
+            t.decay_beats.map(|v| format!("decay {v} beats")),
+            t.length_bars.map(|v| format!("{v} bars")),
+            t.ring_beats.map(|v| format!("ring {v} beats")),
+            t.settle.map(|v| format!("settle {v}")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let crash = if a.crash.is_empty() { String::new() } else { format!(" Crash: {}.", a.crash.join(", ")) };
+        if a.effects.is_empty() {
+            let _ = writeln!(o, "| {id} | **{}** | all | — | — | (freezes the look) | {} | {}{crash} |", a.name, timing.join(", "), esc(&a.about));
+        }
+        for (n, b) in a.effects.iter().enumerate() {
+            let tags = a.palettes.iter().find(|p| p.energy == b.energy).map_or_else(String::new, |p| p.any.join(", "));
+            let (head, rest) = if n == 0 { (format!("| {id} | **{}** ", a.name), format!("{} | {}{crash} |", timing.join(", "), esc(&a.about))) } else { ("| | ".to_owned(), "| |".to_owned()) };
+            let _ = writeln!(o, "{head}| {}–{} | {} | {tags} | {} | {rest}", b.energy[0], b.energy[1], b.weight, b.names.join(", "));
         }
     }
 

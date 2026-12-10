@@ -41,6 +41,7 @@ pub fn item_id(path: &str) -> Option<String> {
         "venues" => "venue",
         "plans" => "plan",
         "cues" => "cues",
+        "actions" => "action",
         "" if stem == "roles" => return Some("roles".to_owned()),
         _ => return None,
     };

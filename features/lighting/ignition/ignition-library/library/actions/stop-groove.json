@@ -1,0 +1,8 @@
+{
+  "name": "Generic Stop Groove",
+  "action": "stop-groove",
+  "about": "The band stops and the chord rings: what plays freezes where it is (effects paused) and rings down over the ring time; letting go resumes the look. No effect of its own: it holds the look's.",
+  "palettes": [],
+  "effects": [],
+  "timing": { "ring_beats": 2 }
+}

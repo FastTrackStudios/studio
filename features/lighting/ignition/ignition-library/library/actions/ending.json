@@ -1,0 +1,15 @@
+{
+  "name": "Generic Ending",
+  "action": "ending",
+  "about": "The end of the song: held, the rig swells (a bloom low, a white-out at the top); let go, a big final crash, then the stage fades to its end state over the ring time.",
+  "palettes": [
+    { "energy": [0, 0.55], "weight": "light", "any": ["swell", "bloom", "fade"] },
+    { "energy": [0.5, 1], "weight": "heavy", "any": ["final", "blast"] }
+  ],
+  "effects": [
+    { "energy": [0, 0.55], "weight": "light", "names": ["bloom", "dissolve"] },
+    { "energy": [0.5, 1], "weight": "heavy", "names": ["white out"] }
+  ],
+  "crash": ["blast", "white out"],
+  "timing": { "ring_beats": 4 }
+}

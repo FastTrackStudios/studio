@@ -11,6 +11,7 @@
 //! the engine reads today, and which are documented but not yet wired, is
 //! the guide's "Status" table.
 
+pub mod actions;
 pub mod format;
 pub mod layers;
 
@@ -19,7 +20,7 @@ mod files;
 use std::collections::BTreeMap;
 
 pub use files::FILES;
-pub use format::{Band, Cue, Cues, Look, Manifest, Plan, Preset, Role, Roles, Target, Venue};
+pub use format::{ActionDefault, ActionTiming, NamedBand, Band, Cue, Cues, Look, Manifest, Plan, Preset, Role, Roles, Target, Venue};
 
 /// The library, read: each kind by id (the file stem).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -31,6 +32,8 @@ pub struct Library {
     pub venues: BTreeMap<String, Venue>,
     pub plans: BTreeMap<String, Plan>,
     pub cues: BTreeMap<String, Cues>,
+    /// The generic live actions, by action (`hit`, `stop-groove`…).
+    pub actions: BTreeMap<String, ActionDefault>,
 }
 
 /// A file that didn't read: its path and why.
@@ -110,6 +113,16 @@ impl Library {
             "venues" => drop(self.venues.insert(id, parse(text)?)),
             "plans" => drop(self.plans.insert(id, parse(text)?)),
             "cues" => drop(self.cues.insert(id, parse(text)?)),
+            "actions" => {
+                let action: ActionDefault = parse(text)?;
+                if action.action != id {
+                    return Err(format!("its action is {:?}, its file {id:?}", action.action));
+                }
+                if !actions::ACTIONS.contains(&id.as_str()) {
+                    return Err(format!("{id:?} is no live action (one of {:?})", actions::ACTIONS));
+                }
+                drop(self.actions.insert(id, action));
+            }
             _ => return Err(format!("no kind of library file lives in {folder:?}")),
         }
         Ok(())

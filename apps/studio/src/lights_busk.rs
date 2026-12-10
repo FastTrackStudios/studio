@@ -139,6 +139,9 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
     };
     desk.points = focus_points(palettes).into_iter().map(|(name, _)| name).collect();
     desk.library_looks = launcher_model::library_looks::listed(ignition_library::Library::shared());
+    // The person's generic live actions over the factory's (a file that
+    // doesn't read is left out: the factory's plays).
+    desk.user_actions = dirs::data_dir().map(|data| ignition_library::actions::read_user_folder(&ignition_library::actions::user_folder(&data)).0).unwrap_or_default();
     desk.plan.clone_from(&show.plan);
     desk.cues.clone_from(&show.cues);
 }

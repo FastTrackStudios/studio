@@ -7,7 +7,7 @@ use super::{FILES, Library, Resolved, resolve};
 fn every_library_file_is_listed() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("library");
     let mut on_disk = Vec::new();
-    for folder in ["", "looks", "presets", "venues", "plans", "cues"] {
+    for folder in ["", "actions", "looks", "presets", "venues", "plans", "cues"] {
         for entry in std::fs::read_dir(root.join(folder)).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.ends_with(".json") && name != "factory-inventory.json" {
@@ -183,4 +183,82 @@ fn an_older_look_with_a_talking_focus_still_reads() {
     let text = old.to_string();
     let library = Library::read([("looks/mine.json", text.as_str())]).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(library.looks["mine"].focus["default"], "talking");
+}
+
+/// The factory library ships all six generic actions, in the binary.
+#[test]
+fn the_factory_library_ships_all_six_generic_actions() {
+    use crate::actions::ACTIONS;
+    let library = Library::factory().unwrap_or_else(|e| panic!("{e:?}"));
+    let shipped: Vec<&str> = library.actions.keys().map(String::as_str).collect();
+    let mut want = ACTIONS.to_vec();
+    want.sort_unstable();
+    assert_eq!(shipped, want);
+    for action in ACTIONS {
+        assert!(FILES.iter().any(|(path, _)| *path == format!("actions/{action}.json")), "{action} isn't in the binary");
+        assert!(Library::shared().actions.contains_key(action), "{action} isn't in the shared library");
+    }
+}
+
+/// Every effect a generic action names is a shipped library effect, and
+/// every action but Stop Groove (a freeze) names one at every energy.
+#[test]
+fn every_generic_action_names_shipped_effects_at_every_energy() {
+    let effects = light_effect_library::Library::shipped();
+    let library = Library::factory().unwrap_or_default();
+    for (id, action) in &library.actions {
+        for name in action.effects.iter().flat_map(|b| &b.names).chain(&action.crash) {
+            assert!(effects.effect(name).is_some(), "{id} names {name:?}, no shipped effect");
+        }
+        if id == "stop-groove" {
+            assert!(action.timing.ring_beats.is_some(), "Stop Groove rings");
+            continue;
+        }
+        for energy in [0.0, 0.2, 0.5, 0.8, 1.0] {
+            let band = crate::actions::named_at(action, energy).unwrap_or_else(|| panic!("{id} at {energy}"));
+            assert!(!band.names.is_empty(), "{id} at {energy}");
+        }
+    }
+}
+
+/// Look → user → factory: a look's own palette wins, then the person's
+/// generic action, then the factory's.
+#[test]
+fn an_action_resolves_look_then_user_then_factory() {
+    use crate::actions::{Source, resolve};
+    let factory = Library::factory().unwrap_or_default();
+    let none = crate::actions::Actions::new();
+    let look = &factory.looks["groove-drive"];
+    assert_eq!(resolve(Some(look), &none, &factory.actions, "hit").map(|r| r.source()), Some(Source::Look));
+    let mut bare = look.clone();
+    bare.palettes.clear();
+    assert_eq!(resolve(Some(&bare), &none, &factory.actions, "hit").map(|r| r.source()), Some(Source::Factory));
+    let mine = r#"{"name":"My Hit","action":"hit","about":"mine","palettes":[],"effects":[{"energy":[0,1],"weight":"heavy","names":["blast"]}]}"#;
+    let (user, errors) = crate::actions::read_user([("hit.json", mine)]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let picked = resolve(Some(&bare), &user, &factory.actions, "hit");
+    assert_eq!(picked.map(|r| r.source()), Some(Source::User));
+    assert!(matches!(picked, Some(crate::actions::Resolved::Generic { action, .. }) if action.name == "My Hit"));
+    assert_eq!(resolve(Some(look), &user, &factory.actions, "hit").map(|r| r.source()), Some(Source::Look), "the look's own still wins");
+    assert_eq!(resolve(None, &none, &factory.actions, "stop-groove").map(|r| r.source()), Some(Source::Factory));
+}
+
+/// Every factory look resolves all six actions to something.
+#[test]
+fn every_factory_look_resolves_all_six_actions() {
+    let factory = Library::factory().unwrap_or_default();
+    let none = crate::actions::Actions::new();
+    for (id, look) in &factory.looks {
+        for action in crate::actions::ACTIONS {
+            assert!(crate::actions::resolve(Some(look), &none, &factory.actions, action).is_some(), "{id}: {action}");
+        }
+    }
+}
+
+#[test]
+fn an_action_file_must_name_its_own_action() {
+    let wrong = r#"{"name":"x","action":"fill","about":"x","palettes":[],"effects":[]}"#;
+    assert!(Library::read([("actions/hit.json", wrong)]).is_err());
+    let unknown = r#"{"name":"x","action":"wobble","about":"x","palettes":[],"effects":[]}"#;
+    assert!(Library::read([("actions/wobble.json", unknown)]).is_err());
 }

@@ -232,6 +232,19 @@ pub fn tag_of(running: bool, picked: bool) -> (&'static str, &'static str) {
     }
 }
 
+/// What an executor's key says it fires next: `next`, marked with where it
+/// comes from (`source`, the resolution's word: empty for the look's own,
+/// `Generic` or `Mine` for a generic action) unless it's running; with
+/// nothing next, the source alone.
+#[must_use]
+pub fn sourced(source: &str, next: Option<String>, running: bool) -> Option<String> {
+    match (next, source.is_empty() || running) {
+        (Some(next), true) => Some(next),
+        (Some(next), false) => Some(format!("{source} · {next}")),
+        (None, _) => (!source.is_empty()).then(|| source.to_owned()),
+    }
+}
+
 /// What a press on an executor does, as presses on the busk: `down` its
 /// finger down (or a press on it latched and running, which ends it).
 /// `next` is the FX shown on it; `crash` the ending's final hit.

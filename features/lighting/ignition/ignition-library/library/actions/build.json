@@ -1,0 +1,16 @@
+{
+  "name": "Generic Build",
+  "action": "build",
+  "about": "A riser: the rig climbs from the look to full as the build's strength rises over its bars, a chase quickening and strobing at the top, then lets go into the next look.",
+  "palettes": [
+    { "energy": [0, 0.45], "weight": "medium", "any": ["riser", "fill-up"] },
+    { "energy": [0.4, 0.75], "weight": "heavy", "any": ["riser", "fill-up"] },
+    { "energy": [0.7, 1], "weight": "heavy", "any": ["strobe", "riser"] }
+  ],
+  "effects": [
+    { "energy": [0, 0.45], "weight": "medium", "names": ["build"] },
+    { "energy": [0.4, 0.75], "weight": "heavy", "names": ["rig build"] },
+    { "energy": [0.7, 1], "weight": "heavy", "names": ["strobe riser"] }
+  ],
+  "timing": { "length_bars": 4 }
+}

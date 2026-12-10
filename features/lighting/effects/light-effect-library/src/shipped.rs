@@ -192,6 +192,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("hir-purple-dip.luau", include_str!("../library/hir-purple-dip.luau")),
     ("hir-ripple.luau", include_str!("../library/hir-ripple.luau")),
     ("hir-snare.luau", include_str!("../library/hir-snare.luau")),
+    ("hit-stop.luau", include_str!("../library/hit-stop.luau")),
     ("hue-rock.luau", include_str!("../library/hue-rock.luau")),
     ("interleave-4.luau", include_str!("../library/interleave-4.luau")),
     ("iris-chase.luau", include_str!("../library/iris-chase.luau")),

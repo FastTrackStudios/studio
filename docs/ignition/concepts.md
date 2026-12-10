@@ -238,6 +238,10 @@ bump; at Slam a blast.
 | **Stop** | a one-time stop effect, then the stage at 25% (not black) | — | a band stop; Black Out is its own button |
 | **Ending** | tap: the whole ending | hold: swell; press again while holding: a `final` crash, chainable | the end of a song |
 
+A look that says nothing for an action (or whose pick finds nothing on the
+desk) plays the **generic action** instead: the user's, else the factory's
+(README, "The generic actions"). So no key is ever empty.
+
 The panel shows the **next FX** each action will fire (picked at random,
 avoiding repeats, from its palette); ‹ › chooses another. **Latch / Let go**:
 a slid action stays on until let go. One mouse works as well as multi-touch:

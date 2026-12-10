@@ -182,17 +182,25 @@ pub fn Console(
     let leads = now.pending.leads.clone().unwrap_or(now.leads.clone());
 
     // Each action's palette (the look's band at the energy) and what it fires next.
-    let palette = |action: Action| -> Vec<Tagged> {
+    let resolved = |action: Action| -> launcher_model::desk::ActionChoices {
         match action.kind() {
             Some(FxKind::Swell) => {
-                let swells = desk.choices_at(FxKind::Swell, now.look.as_deref(), now.energy);
-                if swells.is_empty() { desk.choices_at(FxKind::Final, now.look.as_deref(), now.energy) } else { swells }
+                let swells = desk.action_choices(FxKind::Swell, now.look.as_deref(), now.energy);
+                if swells.choices.is_empty() { desk.action_choices(FxKind::Final, now.look.as_deref(), now.energy) } else { swells }
             }
-            Some(kind) => desk.choices_at(kind, now.look.as_deref(), now.energy),
-            None => Vec::new(),
+            Some(kind) => desk.action_choices(kind, now.look.as_deref(), now.energy),
+            // Stop Groove freezes what plays: never the look's, always the generic one's.
+            None => desk
+                .generic_action("stop-groove")
+                .map(|(source, generic)| launcher_model::desk::ActionChoices { choices: Vec::new(), source: Some(source), name: generic.name.clone() })
+                .unwrap_or_default(),
         }
     };
-    let palettes: Vec<Vec<Tagged>> = Action::ALL.iter().map(|a| palette(*a)).collect();
+    let resolutions: Vec<launcher_model::desk::ActionChoices> = Action::ALL.iter().map(|a| resolved(*a)).collect();
+    let palettes: Vec<Vec<Tagged>> = resolutions.iter().map(|r| r.choices.clone()).collect();
+    // What each button says it plays from: nothing for the look's own,
+    // "Generic" (or "Mine") for a generic action.
+    let sources: Vec<String> = resolutions.iter().map(|r| r.source.map_or("", |s| s.word()).to_owned()).collect();
     let next: Vec<Option<Tagged>> = Action::ALL
         .iter()
         .map(|a| a.kind().and_then(|kind| model::next_of(&now, &palettes[slot(*a) as usize], state.pins.get(&slot(*a)), if kind == FxKind::Swell { FxKind::Build } else { kind }, at)))
@@ -211,7 +219,7 @@ pub fn Console(
             let controls = ui.peek().controls.clone();
             let out = model::fire(action, &b, next[slot(action) as usize].clone(), &controls, crash.clone(), &hits, now_ms());
             if out.is_empty() {
-                say.call((format!("{}: nothing in this look's palette", action.word()), true));
+                say.call((format!("{}: no effect to play here", action.word()), true));
                 return false;
             }
             let latched = ui.peek().latch.contains(&action);
@@ -515,6 +523,7 @@ pub fn Console(
                                         say,
                                         palette: palettes[slot(action) as usize].clone(),
                                         next: next[slot(action) as usize].clone(),
+                                        generic: resolutions[slot(action) as usize].name.clone(),
                                         all_hits: all_hits.clone(),
                                         steps: steps.clone(),
                                         on_stop: stop,
@@ -535,6 +544,7 @@ pub fn Console(
                                         Action::Hit if now.view == View::Blind => now.audition.as_ref().map(|i| i.name().to_owned()).or(nx),
                                         _ => nx,
                                     };
+                                    let nx = model::sourced(&sources[slot(action) as usize], nx, running);
                                     let start = start.clone();
                                     rsx! {
                                         button { key: "{action.word()}",
@@ -796,6 +806,8 @@ fn ActionPanel(
     say: Callback<(String, bool)>,
     palette: Vec<Tagged>,
     next: Option<Tagged>,
+    /// The generic action it plays from (`Generic Fill`); empty: the look's own.
+    generic: String,
     all_hits: Vec<Tagged>,
     steps: Steps,
     on_stop: Callback<Action>,
@@ -841,6 +853,10 @@ fn ActionPanel(
                 Action::Groove => Some("Freeze and ring".to_owned()),
                 _ => shown,
             };
+            let shown = match (shown, generic.is_empty()) {
+                (Some(name), false) => Some(format!("{name} · {generic}")),
+                (shown, _) => shown,
+            };
             let (tag_class, tag) = tag_of(running, pin.is_some());
             let (label, value, reads): (&str, f32, String) = match action {
                 Action::Fill => ("Energy after", controls.fill_after, steps.label(controls.fill_after)),
@@ -885,7 +901,7 @@ fn ActionPanel(
                     button { "data-console-pick": "-1", onclick: move |_| step_back(-1), "‹" }
                     button { class: "cn-pname", title: "Tap for random", "data-console-pick": "0",
                         onclick: move |_| { ui.write().pins.remove(&n); },
-                        span { class: "n", {shown.unwrap_or_else(|| "Nothing in this look".to_owned())} }
+                        span { class: "n", {shown.unwrap_or_else(|| if generic.is_empty() { "No effects on this desk".to_owned() } else { generic.clone() })} }
                         span { class: "cn-tag {tag_class}", "{tag}" }
                     }
                     button { "data-console-pick": "1", onclick: move |_| step(1), "›" }

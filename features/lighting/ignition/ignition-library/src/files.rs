@@ -4,6 +4,12 @@
 
 /// Each file's path in the library and its text.
 pub const FILES: &[(&str, &str)] = &[
+    ("actions/build.json", include_str!("../library/actions/build.json")),
+    ("actions/ending.json", include_str!("../library/actions/ending.json")),
+    ("actions/fill.json", include_str!("../library/actions/fill.json")),
+    ("actions/hit.json", include_str!("../library/actions/hit.json")),
+    ("actions/stop-groove.json", include_str!("../library/actions/stop-groove.json")),
+    ("actions/stop.json", include_str!("../library/actions/stop.json")),
     ("cues/dtla-cinematic-intro.json", include_str!("../library/cues/dtla-cinematic-intro.json")),
     ("cues/out-of-the-black.json", include_str!("../library/cues/out-of-the-black.json")),
     ("library.json", include_str!("../library/library.json")),

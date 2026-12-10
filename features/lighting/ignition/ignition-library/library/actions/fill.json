@@ -1,0 +1,16 @@
+{
+  "name": "Generic Fill",
+  "action": "fill",
+  "about": "A drum-fill roll across the groups for a bar: a comet along the bars low, a chase at eighths in the middle, a strobing chase at the top. Held as long as the button is.",
+  "palettes": [
+    { "energy": [0, 0.45], "weight": "medium", "any": ["comet", "meteor", "chase"] },
+    { "energy": [0.4, 0.75], "weight": "heavy", "any": ["chase", "eighths"] },
+    { "energy": [0.7, 1], "weight": "heavy", "any": ["strobe", "chase"] }
+  ],
+  "effects": [
+    { "energy": [0, 0.45], "weight": "medium", "names": ["meteor"] },
+    { "energy": [0.4, 0.75], "weight": "heavy", "names": ["chase eighths"] },
+    { "energy": [0.7, 1], "weight": "heavy", "names": ["strobe chase"] }
+  ],
+  "timing": { "length_bars": 1 }
+}
