@@ -1080,6 +1080,28 @@ impl Busk {
         vec![hit(&tagged.item, true)]
     }
 
+    /// The transport started (Play, a followed start, a setlist's): the
+    /// engine lets go of a freeze then (`let_freeze_go_on_play`), so STOP
+    /// and STOP GROOVE are let go of here too. The Console shows them
+    /// released, STOP GROOVE's ring stops freezing the stage again, and
+    /// STOP's settle still queued is called off. What's left to drive: the
+    /// stop effect's end, and the freeze let go (already gone in the engine:
+    /// sent so a busk on another engine agrees). Nothing when neither is
+    /// held.
+    pub fn transport_started(&mut self) -> Vec<Drive> {
+        let mut out = self.let_stop_go();
+        if self.groove.take().is_some() && !out.contains(&Drive::Freeze(None)) {
+            out.push(Drive::Freeze(None));
+        }
+        out
+    }
+
+    /// Whether STOP or STOP GROOVE is held (a freeze laid or due).
+    #[must_use]
+    pub fn freezing(&self) -> bool {
+        self.stop.is_some() || self.groove.is_some()
+    }
+
     /// STOP let go: its effect's end and the settle called off, the stage
     /// as the look has it.
     fn let_stop_go(&mut self) -> Vec<Drive> {

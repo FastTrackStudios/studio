@@ -303,6 +303,21 @@ the round trip and the clock offset.
   busk keeps what it holds until released). **Back to song** lets go of
   everything at once: talking off, look and holds cleared, auto off, cues back
   to All. (`launcher_model::busk::SongCues`, `playback::Live::locks_for`.)
+  In the engine, Song cues work as column locks (`playback.lock_column`).
+  The window sends them after each of the busk's drives, phone or Console,
+  and they reach the engine's desk (tests/lights_link.rs reads them back).
+  A locked column's hold never ends, so the song's **presses** on that
+  column are cut (`desk_items::played`). Song clips that aren't presses (cue
+  clips, lanes aimed at groups rather than desk columns) are not governed by
+  Song cues: they keep playing under the busk's item. Colour and position
+  come from the busk, but a song cue's dimmer can still show through. A show
+  meant to be busked over is written as presses (`desk_items::unreachable`
+  lists what isn't).
+- **STOP and Play.** Play lets go of a freeze in the engine
+  (`let_freeze_go_on_play`). The window's busk clock sees the transport
+  start and lets go of STOP and STOP GROOVE too (`Busk::transport_started`).
+  The Console and the phone then show them released, and STOP GROOVE's ring
+  or a queued STOP settle can't freeze the stage again after Play.
 - **The lights never wait on the phone.** A dropped phone changes nothing on
   the lights machine: the busk keeps its state, and the phone rejoins on its
   own.

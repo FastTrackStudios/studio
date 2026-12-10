@@ -15,7 +15,8 @@ use std::{
 
 use dioxus::prelude::ReadableExt;
 use ignition_link::{DeskLink, Status};
-use launcher_model::busk::{BuskPress, Hold};
+use launcher_model::busk::{BuskPress, Hold, SongCues};
+use launcher_model::live_fx::{FxItem, Tagged};
 use studio::harness::Harness;
 use studio::lights_link;
 
@@ -84,6 +85,10 @@ fn the_window_hosts_the_lights_link_with_no_lights_panel_across_song_changes_and
 
     let mut harness = Harness::open(&songs.join("One"), studio::harness::Options::default()).expect("the session opens");
     harness.join("Cody").expect("a window on the Session screenset: no launcher, no Ignition tab");
+    // The window's engine-served presses (`playback.*`), as the desktop's
+    // windows have them (main.rs).
+    let engine = harness.engine.clone();
+    harness.people[0].studio.borrow_mut().set_recorder(engine);
     harness.setlist(&songs.display().to_string(), &setlists.display().to_string(), "set").expect("the setlist opens");
     until("the window serves the link", &mut harness, None, |h, _| chip(h) == format!("Phone pass {pass}"));
 
@@ -104,6 +109,30 @@ fn the_window_hosts_the_lights_link_with_no_lights_panel_across_song_changes_and
     until("black out came back after the song change", &mut harness, Some(&mut link), |h, p| {
         p.is_some_and(|p| p.busk().is_some_and(|b| b.hold == Some(Hold::BlackOut))) && chip(h).ends_with("1 phone")
     });
+
+    // Song cues from the phone reach the engine: a column the busk holds
+    // locked against the song's next press under Off, let be under All.
+    let wash = playback::ColumnId(1);
+    let mut column = playback::Column::new(wash, "Wash colour", Some(palette::Target::Group("Wash".into())), playback::Family::Colour);
+    column.entries = vec![playback::Entry { id: playback::EntryId(1), name: "Red".into(), content: playback::Content::Off, mode: playback::Mode::default(), releases_all: false, tags: Vec::new() }];
+    harness.people[0].screen.run_action(actions::Action::Desk(playback::DeskAction::AddColumn { column, index: 0 }));
+    harness.frames(10);
+    harness.people[0].screen.run_playback(playback::PlaybackAction::SelectEntry { column: wash, entry: playback::EntryId(1) }).expect("the busk takes the wash");
+    let locked = |h: &Harness| h.people[0].screen.desk_live().columns.get(&wash).map(|state| state.locked);
+    assert_eq!(locked(&harness), Some(false), "held, not locked, under All");
+    link.press(BuskPress::SongCues(SongCues::Off)).expect("sent");
+    until("Off locked the wash in the engine", &mut harness, Some(&mut link), |h, p| locked(h) == Some(true) && p.is_some_and(|p| p.busk().is_some_and(|b| b.cues == SongCues::Off)));
+    link.press(BuskPress::SongCues(SongCues::All)).expect("sent");
+    until("All let it be again", &mut harness, Some(&mut link), |h, _| locked(h) == Some(false));
+
+    // STOP from the phone, then Play: the engine lets go of the freeze and
+    // the busk with it, the STOP button shown released on the phone too.
+    let halt = Tagged { item: FxItem::Entry("Halt".into()), tags: vec!["stop".into()] };
+    link.press(BuskPress::Stop { item: Some(halt), at: now() }).expect("sent");
+    until("STOP held, on the phone", &mut harness, Some(&mut link), |_, p| p.is_some_and(|p| p.busk().is_some_and(|b| b.stop.is_some())));
+    harness.transport(transport::TransportAction::Play).expect("plays");
+    until("Play let go of STOP, on the phone", &mut harness, Some(&mut link), |_, p| p.is_some_and(|p| p.busk().is_some_and(|b| b.stop.is_none())));
+    harness.transport(transport::TransportAction::Stop).expect("stops");
     drop(link);
 
     // The setting off: no host, the chip says so, the port shut; kept.

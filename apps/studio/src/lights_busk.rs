@@ -770,9 +770,21 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
         let mut busk = busk;
         async move {
             let mut ticks: u32 = 0;
+            let mut was_playing = screen.transport.peek().playing;
             loop {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
                 ticks = ticks.wrapping_add(1);
+                // The transport started: the engine let go of any freeze
+                // (`let_freeze_go_on_play`); STOP and STOP GROOVE let go
+                // of here too, so the Console (and a phone's) shows them
+                // released and the groove's ring doesn't freeze it again.
+                let playing = screen.transport.peek().playing;
+                if playing && !was_playing && busk.peek().freezing() {
+                    let drives = busk.write().transport_started();
+                    let now = busk.peek().clone();
+                    drive(&screen, &now, drives);
+                }
+                was_playing = playing;
                 if ticks % LIVE_EVERY == 0 && *shown.peek() {
                     refresh_live(&screen, live);
                 }

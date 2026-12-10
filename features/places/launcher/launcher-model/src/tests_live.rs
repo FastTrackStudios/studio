@@ -171,6 +171,28 @@ fn stop_groove_freezes_and_rings_down() {
     assert_eq!(busk.tick(62_000.0), vec![]);
 }
 
+/// Play lets go of a freeze in the engine (`let_freeze_go_on_play`): the
+/// busk lets go of STOP and STOP GROOVE with it, so the Console shows them
+/// released and nothing freezes the stage again after Play.
+#[test]
+fn play_lets_go_of_stop_and_stop_groove() {
+    let mut busk = playing("Verse");
+    let halt = tagged("Halt", &["stop"]);
+    let item = halt.item.clone();
+    busk.press(BuskPress::Stop { item: Some(halt), at: 0.0 });
+    assert!(busk.freezing() && crate::console::Action::Stop.running(&busk), "STOP lit");
+    // Play before the effect's end and the settle: both called off.
+    assert_eq!(busk.transport_started(), vec![Drive::Hit { item, down: false }, Drive::Freeze(None)]);
+    assert!(!busk.freezing() && !crate::console::Action::Stop.running(&busk), "STOP shown released");
+    assert_eq!(busk.tick(5_000.0), vec![], "no settle freezes the stage after Play");
+    // STOP GROOVE: its ring stops.
+    busk.press(BuskPress::Groove { down: true, at: 6_000.0 });
+    assert_eq!(busk.transport_started(), vec![Drive::Freeze(None)]);
+    assert!(!crate::console::Action::Groove.running(&busk), "STOP GROOVE shown released");
+    assert_eq!(busk.tick(7_000.0), vec![], "the ring doesn't freeze it again");
+    assert_eq!(busk.transport_started(), vec![], "nothing held, nothing to do");
+}
+
 #[test]
 fn an_ending_tapped_is_the_whole_end() {
     let mut busk = playing("Verse");
