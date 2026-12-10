@@ -17,7 +17,10 @@ publisher = "FastTrackStudios"
 category = "Music"
 copyright = "© FastTrackStudios"
 short_description = "Ignition: each song's light show, played with the band"
-icon = ["../../scripts/desktop/icon-1024.png"]
+# Ignition's own icon, as its App Store Connect record (app.fasttrackstudio.ignition,
+# app 6806678359) has it: copied from the old Ignition app's catalog (bundle/ios/,
+# the iOS app's icon too, compiled by the TestFlight signing step).
+icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
 # Paths are from apps/ignition (dx runs here); as Studio's (its Dioxus.toml).
 resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
 external_bin = ["../../target/bundle/stage-viz"]
@@ -41,6 +44,8 @@ info_plist_path = "../../target/bundle/Info.plist"
 deployment_target = "16.0"
 
 [ios.plist]
+# What iOS shows under the icon (the record's name is "Ignition - by FastTrackStudio").
+CFBundleDisplayName = "Ignition"
 CFBundlePackageType = "APPL"
 MinimumOSVersion = "16.0"
 UILaunchScreen = {}

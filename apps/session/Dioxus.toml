@@ -15,7 +15,10 @@ publisher = "FastTrackStudios"
 category = "Music"
 copyright = "© FastTrackStudios"
 short_description = "Session: the setlists, the songs and the show's timeline"
-icon = ["../../scripts/desktop/icon-1024.png"]
+# Session's own icon, as its App Store Connect record (app.fasttrackstudio.session,
+# app 6806678117) has it: copied from the old Session app's catalog (bundle/ios/,
+# the iOS app's icon too, compiled by the TestFlight signing step).
+icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
 # Paths are from apps/session (dx runs here). The lighting data: a session's
 # own lighting items are read with it (shown, not played).
 resources = ["../../features/lighting/shared/lighting-data"]
@@ -37,6 +40,8 @@ info_plist_path = "../../target/bundle/Info.plist"
 deployment_target = "16.0"
 
 [ios.plist]
+# What iOS shows under the icon (the record's name is "Session - by FastTrackStudio").
+CFBundleDisplayName = "Session"
 CFBundlePackageType = "APPL"
 MinimumOSVersion = "16.0"
 UILaunchScreen = {}
