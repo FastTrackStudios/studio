@@ -52,6 +52,10 @@ in
     OPENSSL_LIB_DIR = "${lib.getLib pkgs.openssl}/lib";
     OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
     OPENSSL_NO_VENDOR = "1";
+  } // lib.optionalAttrs linux {
+    # The web build runs on Linux hosts only; keeping its wasm C++ toolchain
+    # here spares macOS shells (airlock's iOS/macOS bundles) from building a
+    # wasi cross toolchain they never use.
     # Read only by the `cc` crate compiling C++ for wasm32 (luau0-src) and by
     # luau-web's build script, so no other crate's kache key moves.
     CXX_wasm32_unknown_unknown = "${wasmClang}/bin/clang++";
@@ -66,7 +70,6 @@ in
     CXXSTDLIB_wasm32_unknown_unknown = "c++";
     LUAU_WEB_LIBCXX = "${wasm.llvmPackages_18.libcxx}/lib";
     LUAU_WEB_LIBC = "${wasm.wasilibc}/lib/wasm32-wasip1";
-  } // lib.optionalAttrs linux {
     # Put on the library path by `just studio` only (never the whole
     # shell's: rustc and the linker would see it too).
     STUDIO_WINDOW_LIBRARY_PATH = lib.makeLibraryPath windowLibraries;
