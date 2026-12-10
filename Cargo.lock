@@ -11189,6 +11189,7 @@ dependencies = [
  "launcher-model",
  "playback",
  "setlist",
+ "web-time",
 ]
 
 [[package]]
@@ -13721,6 +13722,7 @@ dependencies = [
  "tool",
  "tool-conformance",
  "tool-host",
+ "web-time",
 ]
 
 [[package]]
@@ -21631,9 +21633,12 @@ dependencies = [
  "frame",
  "fts-theme",
  "kurbo 0.13.1",
+ "naga 30.0.2",
  "peniko 0.6.1",
  "thiserror 2.0.21",
  "tw_merge",
+ "uuid",
+ "wgpu 30.0.2",
 ]
 
 [[package]]

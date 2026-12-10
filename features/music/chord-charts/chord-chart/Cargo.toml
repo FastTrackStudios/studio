@@ -26,3 +26,7 @@ music-catalog.workspace = true
 spelling.workspace = true
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 helgoboss-midi = "0.4.0"
+
+# A v4 id's randomness in a browser comes from its crypto (uuid's `js`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { version = "1", features = ["js"] }
