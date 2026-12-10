@@ -290,7 +290,9 @@ pub fn main_as(product: Product) -> ExitCode {
     let given: Vec<String> = std::env::args().skip(1).collect();
     // A command (`do`, `mcp`, `look`, …) takes no launch defaults.
     let command = given.first().is_some_and(|first| !first.starts_with("--") && !Path::new(first).exists());
-    let mut args: Vec<String> = if command { given } else { product.defaults().into_iter().chain(given).collect() };
+    // A phone's launch arguments are its own (`phone::opening`): no desktop defaults.
+    let defaults = if cfg!(feature = "phone") { Vec::new() } else { product.defaults() };
+    let mut args: Vec<String> = if command { given } else { defaults.into_iter().chain(given).collect() };
     // A phone: its pacing, safe area, crashes and folders, before any
     // thread; its launch arguments are its own (`phone::opening`).
     #[cfg(feature = "phone")]

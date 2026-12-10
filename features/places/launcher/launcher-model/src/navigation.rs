@@ -418,6 +418,17 @@ impl App {
         }
     }
 
+    /// The places it has: Ignition, Home and the setlists (no sessions of
+    /// its own, no rigs).
+    pub fn places(self) -> Vec<Place> {
+        PLACES.into_iter().filter(|place| self == App::Studio || matches!(place, Place::Home | Place::Setlists)).collect()
+    }
+
+    /// Whether it makes projects (Home's New project).
+    pub fn makes_projects(self) -> bool {
+        self == App::Studio
+    }
+
     /// Whether its pill has `set`.
     pub fn has(self, set: TabSet) -> bool {
         match self {

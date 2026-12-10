@@ -4,7 +4,7 @@
 //! window back to the Launcher.
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{MORE, More, Opened, PLACES, Place, Round, Tab, TabSet, Where};
+use launcher_model::navigation::{MORE, More, Opened, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
 
 use crate::icons::{I, Icon};
@@ -167,7 +167,7 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
                 }
             }
             div { class: "sidetabs",
-                for place in PLACES {
+                for place in at.app.places() {
                     {
                         let count = home.count(place).map(|n| n.to_string()).unwrap_or_default();
                         let on = at.place == place;
@@ -428,11 +428,13 @@ pub fn Foot(
         }
         Some(_) => (Vec::new(), None),
         None if phone => {
-            let tabs = PLACES
-                .iter()
-                .map(|&place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
+            let tabs = at
+                .app
+                .places()
+                .into_iter()
+                .map(|place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
                 .collect();
-            (tabs, Some(("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))
+            (tabs, at.app.makes_projects().then(|| ("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))
         }
         None => (Vec::new(), None),
     };

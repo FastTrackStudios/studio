@@ -372,6 +372,9 @@ fn ignitions_pill_has_only_the_overview_and_the_lights() {
     assert_eq!(at.show_set(TabSet::Session), at, "a set the app hasn't changes nothing");
     assert_eq!(at.show_tab(Tab::Signal), at, "nor does a tab of one");
     assert_eq!(on_sunday().sets().len(), 4, "Studio has all four");
+    assert_eq!(App::Ignition.places(), [Place::Home, Place::Setlists], "no sessions, no rigs");
+    assert!(!App::Ignition.makes_projects());
+    assert_eq!(App::Studio.places().len(), 4);
 }
 
 #[test]
