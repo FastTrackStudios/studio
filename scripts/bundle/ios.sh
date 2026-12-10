@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Studio for iPhone (apps/studio-ios): `dx bundle --platform ios`
-# (apps/studio-ios/Dioxus.toml, which holds the Info.plist keys), plus
-# what dx doesn't do. `just bundle-ios sim|device`.
+# Studio for iPhone (apps/studio with the `phone` feature, docs/one-app.md):
+# `dx bundle --platform ios` (apps/studio/Dioxus.toml's [ios] and
+# [ios.plist], which hold the Info.plist keys), plus what dx doesn't do. `just bundle-ios sim|device`.
 #
 #   sim       a debug .app for the simulator, signed ad hoc
 #   sim-release  the same, built release: the stage at its real speed
@@ -88,11 +88,11 @@ export CXX_aarch64_apple_ios="$bin_ios/clang++-iphoneos"
 export CC_aarch64_apple_ios_sim="$bin_ios/clang-iphonesimulator"
 export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
 
-cd "$ROOT/apps/studio-ios"
+cd "$ROOT/apps/studio"
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
-    --package-types ios ${flags[@]+"${flags[@]}"} >&2
+    --package-types ios --features phone ${flags[@]+"${flags[@]}"} >&2
 
-out="$ROOT/target/dx/studio-ios/$profile/ios"
+out="$ROOT/target/dx/studio/$profile/ios"
 app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
 
@@ -158,6 +158,9 @@ plist="$app/Info.plist"
 [ -z "${MARKETING_VER:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VER" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :StudioOtlpEndpoint" "$plist" 2>/dev/null || true
 [ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
+# The phone's identifier ([bundle]'s is the Mac app's): beside old Studio's
+# on the same phone. TestFlight's upload signs it as the existing record.
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${IOS_BUNDLE_ID:-app.fasttrackstudio.studio.rewrite}" "$plist"
 plutil -lint "$plist" >/dev/null
 
 if [ "$target" = aarch64-apple-ios-sim ]; then
