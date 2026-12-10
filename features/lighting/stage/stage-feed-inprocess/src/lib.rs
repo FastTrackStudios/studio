@@ -263,13 +263,18 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
     // Each picture the stage finishes wakes the page: the window draws
     // only when something wakes it, and a widget's new picture isn't a
     // change to the page, so without this the feed moved only when a
-    // timer or a touch happened to draw a frame. A stage not shown makes
-    // no pictures and wakes nothing. (`STUDIO_STAGE_WAKE=0`: not woken, to
-    // measure the difference.)
+    // timer or a touch happened to draw a frame. The wake is a write to
+    // `pictures`, read only by `Woken` (which draws nothing): a task that
+    // changes no signal leaves the runtime's poll saying "no work", and
+    // Blitz asks its widgets for a new picture only after a poll that
+    // worked (measured: woken 60/s, 1 frame/s without it). A stage not
+    // shown makes no pictures and wakes nothing. (`STUDIO_STAGE_WAKE=0`:
+    // not woken, to measure the difference.)
+    let mut pictures = use_signal(|| 0_u64);
     use_future({
-        let watched = stage.clone();
+        let (watched, meter) = (stage.clone(), meter.clone());
         move || {
-            let watched = watched.clone();
+            let (watched, meter) = (watched.clone(), meter.clone());
             async move {
                 let Ok(stage) = watched.as_ref() else { return };
                 let off = |name: &str| std::env::var(name).is_ok_and(|wake| wake == "0");
@@ -279,6 +284,8 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
                 let mut seen = 0;
                 loop {
                     seen = stage.offscreen.next_picture(seen).await;
+                    meter.woken.set(meter.woken.get() + 1);
+                    pictures.set(seen);
                 }
             }
         }
@@ -368,6 +375,7 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
     };
     rsx! {
         div { "data-stage-3d": "frames", style: "width:100%; height:100%; position:relative;",
+            Woken { pictures }
             object {
                 "data": widget,
                 "data-stage-feed": "",
@@ -379,6 +387,14 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
             }
         }
     }
+}
+
+/// Reads `pictures`, so the page has work each time the stage finishes
+/// one (see `StageFeed`); draws nothing.
+#[component]
+fn Woken(pictures: ReadSignal<u64>) -> Element {
+    let _ = pictures();
+    rsx! {}
 }
 
 /// The stage's pictures, drawn filling the widget as a layer over the page.
@@ -416,6 +432,10 @@ struct Meter {
     /// The hand's camera input since the last line: orbits, pans,
     /// pinches, backs.
     camera: std::cell::Cell<[u32; 4]>,
+    /// The page woken for a new picture, and the widget painted, since
+    /// the last line.
+    woken: std::cell::Cell<u64>,
+    painted: std::cell::Cell<u64>,
     /// Asked for: read once, when the feed mounts.
     on: std::cell::OnceCell<bool>,
 }
@@ -466,9 +486,11 @@ impl Meter {
         #[expect(clippy::cast_precision_loss, reason = "frame counts")]
         let rate = |n: u64| n as f64 / secs;
         let line = format!(
-            "stage fps: made {:.1}, shown {:.1}, longest gap {} ms, camera (orbit, pan, pinch, back) {:?}",
+            "stage fps: made {:.1}, shown {:.1}, woken {:.1}, painted {:.1}, longest gap {} ms, camera (orbit, pan, pinch, back) {:?}",
             rate(made - made_then),
             rate(shown - shown_then),
+            rate(self.woken.take()),
+            rate(self.painted.take()),
             self.longest.take().as_millis(),
             self.camera.take()
         );
@@ -550,6 +572,7 @@ impl blitz_dom::Widget for StageWidget {
     }
 
     fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, _scale: f64) -> anyrender::Scene {
+        self.meter.painted.set(self.meter.painted.get() + 1);
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();
         if self.gpu.is_none() {
