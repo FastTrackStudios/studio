@@ -13,7 +13,7 @@
 
 use dioxus::prelude::*;
 use launcher_model::navigation::Tab;
-use launcher_model::{Press, Row, RowKind, RunningOrder, SongLights, artist_and_length};
+use launcher_model::{Press, Row, RowKind, RunningOrder, SongLights, SongRig, artist_and_length};
 use setlist::Date;
 
 use crate::icons::{I, Icon};
@@ -21,9 +21,17 @@ use crate::look;
 use crate::pieces::{Bar, Cal, Cover, Hero, Joined, MON, Page, Picture, Tool};
 
 /// A setlist's page. `lighting` is Ignition's: each song shows its
-/// lighting where Studio shows its key, and there is no Listen.
+/// lighting where Studio shows its key, and there is no Listen. `rigs` is
+/// Signal's: each song shows its rig there, and there is no Listen either.
 #[component]
-pub fn SetView(order: Option<RunningOrder>, today: Option<Date>, phone: bool, lighting: bool, on_press: EventHandler<Press>) -> Element {
+pub fn SetView(
+    order: Option<RunningOrder>,
+    today: Option<Date>,
+    phone: bool,
+    lighting: bool,
+    #[props(default)] rigs: bool,
+    on_press: EventHandler<Press>,
+) -> Element {
     let back = move |()| on_press.call(Press::Back);
     let Some(order) = order else {
         return rsx! {
@@ -110,7 +118,7 @@ pub fn SetView(order: Option<RunningOrder>, today: Option<Date>, phone: bool, li
                         }
                         if count > 0 {
                             span { class: "ln-setacts",
-                                if !lighting {
+                                if !lighting && !rigs {
                                 button {
                                     class: "playset",
                                     "data-home-press": "play-the-set",
@@ -135,6 +143,7 @@ pub fn SetView(order: Option<RunningOrder>, today: Option<Date>, phone: bool, li
                 SetList {
                     rows: order.rows.clone(),
                     lights: lighting.then(|| order.lights.clone()),
+                    rigs: rigs.then(|| order.rigs.clone()),
                     on_press,
                 }
                 if missing > 0 {
@@ -163,9 +172,15 @@ pub fn SetView(order: Option<RunningOrder>, today: Option<Date>, phone: bool, li
 /// The running order: each act a card under its name, its count and
 /// length (the prototype's show page, `pageProject`'s `ssec` and
 /// `scard`); songs before any act in a card of their own. With `lights`
-/// (Ignition), each song shows its lighting in place of its key.
+/// (Ignition), each song shows its lighting in place of its key; with
+/// `rigs` (Signal), its rig.
 #[component]
-fn SetList(rows: Vec<Row>, lights: Option<Vec<(setlist::EntryId, SongLights)>>, on_press: EventHandler<Press>) -> Element {
+fn SetList(
+    rows: Vec<Row>,
+    lights: Option<Vec<(setlist::EntryId, SongLights)>>,
+    #[props(default)] rigs: Option<Vec<(setlist::EntryId, SongRig)>>,
+    on_press: EventHandler<Press>,
+) -> Element {
     let mut acts: Vec<(Option<String>, Vec<Row>)> = Vec::new();
     for row in rows {
         match row.what {
@@ -209,6 +224,9 @@ fn SetList(rows: Vec<Row>, lights: Option<Vec<(setlist::EntryId, SongLights)>>, 
                                     lights: lights.as_ref().map(|lights| {
                                         lights.iter().find(|(entry, _)| *entry == row.entry).map(|(_, each)| each.clone()).unwrap_or(SongLights::Dark)
                                     }),
+                                    rig: rigs.as_ref().map(|rigs| {
+                                        rigs.iter().find(|(entry, _)| *entry == row.entry).map(|(_, each)| each.clone()).unwrap_or(SongRig::NoRig)
+                                    }),
                                     on_press,
                                 }
                             }
@@ -247,9 +265,10 @@ pub(crate) fn SongArt(title: String, art: Option<String>) -> Element {
 }
 
 /// A row of an act: a song (its art, its title over its tempo and length,
-/// its key, or its lighting when `lights` is given), or an item.
+/// its key, or its lighting when `lights` is given, or its rig when `rig`
+/// is), or an item.
 #[component]
-fn EntryRow(row: Row, lights: Option<SongLights>, on_press: EventHandler<Press>) -> Element {
+fn EntryRow(row: Row, lights: Option<SongLights>, #[props(default)] rig: Option<SongRig>, on_press: EventHandler<Press>) -> Element {
     let entry = row.entry;
     let open = move |_| on_press.call(Press::Song(entry));
     let body = match &row.what {
@@ -281,9 +300,10 @@ fn EntryRow(row: Row, lights: Option<SongLights>, on_press: EventHandler<Press>)
                     }
                 }
                 span { class: "rcol",
-                    match &lights {
-                        Some(lights) => rsx! { LightsChip { lights: lights.clone() } },
-                        None => rsx! { KeyChip { cur: key.clone() } },
+                    match (&lights, &rig) {
+                        (Some(lights), _) => rsx! { LightsChip { lights: lights.clone() } },
+                        (None, Some(rig)) => rsx! { RigChip { rig: rig.clone() } },
+                        (None, None) => rsx! { KeyChip { cur: key.clone() } },
                     }
                 }
             }
@@ -351,6 +371,26 @@ pub fn LightsChip(lights: SongLights) -> Element {
             title: lights.words(),
             aria_label: lights.words(),
             Icon { name: I::Bulb, size: 13, w: 2.2 }
+            b { "{label}" }
+        }
+    }
+}
+
+/// A song's rig, Signal's in place of the key: its profile by name (its
+/// patches in its title), or none.
+#[component]
+pub fn RigChip(rig: SongRig) -> Element {
+    let label = match &rig {
+        SongRig::Rig { profile, .. } => profile.clone(),
+        SongRig::NoRig => "None".to_string(),
+    };
+    rsx! {
+        span {
+            class: "ln-songlights",
+            "data-song-rig": rig.kind(),
+            title: rig.words(),
+            aria_label: rig.words(),
+            Icon { name: I::Pads, size: 13, w: 2.2 }
             b { "{label}" }
         }
     }

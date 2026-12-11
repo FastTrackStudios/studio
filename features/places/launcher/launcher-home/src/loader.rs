@@ -187,6 +187,7 @@ mod tests {
             facts: launcher_model::SetFacts::default(),
             teams: Vec::new(),
             lights: Vec::new(),
+            rigs: Vec::new(),
         }
     }
 
