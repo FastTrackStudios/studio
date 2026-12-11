@@ -19594,6 +19594,8 @@ name = "signal-rig-link"
 version = "26.12.2"
 dependencies = [
  "amp-sim",
+ "carrier",
+ "carrier-fake",
  "comp",
  "delay",
  "drum-trigger",
@@ -19612,6 +19614,7 @@ dependencies = [
  "signal",
  "signal-performance",
  "signal-performance-conformance",
+ "signal-performance-fake",
  "transient",
  "unison",
 ]
