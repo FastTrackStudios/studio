@@ -108,6 +108,7 @@
   10 effect-library
    1 effect-library-conformance
    3 effect-library-folder
+   8 effect-making
    3 effect-slot
   23 effect-stack
    0 engine

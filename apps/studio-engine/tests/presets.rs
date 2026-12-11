@@ -2,6 +2,7 @@
 //! from a track's chain is a file in the library's folder, and loading it
 //! back is one step of the project, undone by one undo.
 
+mod studio_parts;
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
 use project::{HistoryAction, Project as _, ProjectAction};
 use serde_json::{Value, json};
@@ -9,7 +10,7 @@ use studio_engine::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackId};
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

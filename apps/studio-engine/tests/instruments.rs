@@ -7,6 +7,7 @@
 //! and an effect after
 //! the instrument takes its sound.
 
+mod studio_parts;
 use std::path::{Path, PathBuf};
 
 
@@ -16,7 +17,8 @@ use midi::{Midi, MidiEvent};
 use midi_item::{MidiItem, MidiItemAction, Note, NoteId, TICKS_PER_QUARTER as Q};
 use processor::{Format, Processor, Rig};
 use project::{Project, ProjectAction};
-use studio_engine::{Config, EffectStatus, Engine, EngineAction, Output};
+use studio_engine::{Config, Engine, EngineAction, Output};
+use effect_making::{EffectStatus};
 use time::{Block, SampleRate};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -51,7 +53,7 @@ fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
 }
 
 fn engine_with(effect: &str, state: Option<String>) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()
@@ -311,13 +313,13 @@ fn muting_a_track_mutes_its_midi_so_a_held_note_doesnt_come_back_when_unmuted() 
     // so what it plays shows exactly whether the note was ended.
     let host = Arc::new(plugin_host_fake::FakeHost::new());
     let sound = Arc::clone(&host);
-    let engine = studio_engine::start_hosting(
+    let engine = studio_parts::start_hosting(
         Config {
             output: Output::Offline,
             block_frames: BLOCK,
             ..Config::default()
         },
-        Some(studio_engine::Hosting {
+        Some(effect_making::Hosting {
             host: Arc::clone(&host) as plugin_host::PluginHostRef,
             sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
             reloading: None,

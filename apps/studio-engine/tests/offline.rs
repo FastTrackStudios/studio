@@ -1,6 +1,7 @@
 //! A project whose media isn't all here: it opens and plays the rest, the
 //! missing media is offline, and relinking it by action (one step) plays it.
 
+mod studio_parts;
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
 use audio_item::AudioItem;
@@ -42,7 +43,7 @@ fn loudest(engine: &Engine, frames: u64) -> f32 {
 fn a_project_with_missing_media_plays_the_rest_and_relinking_plays_it() {
     let folder = tempfile::tempdir().unwrap();
     tone(&folder.path().join("here.wav"), 220.0);
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
     engine.new_session(folder.path()).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine

@@ -1,0 +1,34 @@
+//! Engines started as Studio starts them: its built-in effects and its
+//! plug-in hosting given, its parts registered (`studio_assembly` names
+//! them for the app; an assembly can't be a dependency here, so the test
+//! names the same crates). The functions keep the engine's own names, so
+//! the tests read as they did.
+
+#![allow(dead_code)]
+
+/// Studio's built-in effects: the assembly's own source, so the engine's
+/// tests make effects as Studio does without depending on an assembly.
+#[path = "../../../studio-assembly/src/effects.rs"]
+pub mod built_in_effects;
+
+use audio_device::DeviceError;
+use effect_making::Hosting;
+use studio_engine::{Config, Engine};
+
+/// An engine as Studio makes it, hosting no plug-ins.
+pub fn start(config: Config) -> Result<Engine, DeviceError> {
+    start_hosting(config, None)
+}
+
+/// An engine as Studio makes it, hosting plug-ins through `hosting`.
+pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
+    let engine = studio_engine::start_with(config, hosting, self::built_in_effects::all())?;
+    register(&engine);
+    Ok(engine)
+}
+
+/// Studio's parts, registered on `engine` (not the chart: its tests
+/// register it themselves, and check its refusal without it).
+pub fn register(engine: &Engine) {
+    let _ = engine;
+}

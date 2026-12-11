@@ -1,17 +1,19 @@
 //! A track's effects are a signal chain: the chain's own actions
 //! (`effects.*`), run by name through the dispatch, are heard.
 
+mod studio_parts;
 use effect_chains::Owner;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::Project;
-use studio_engine::{Config, EffectStatus, Engine, Output};
+use studio_engine::{Config, Engine, Output};
+use effect_making::{EffectStatus};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
 fn engine() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

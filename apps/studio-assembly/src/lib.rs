@@ -9,6 +9,8 @@
 //! pass shown on this machine. And what draws lighting items' pictures in the arrangement
 //! ([`item_pictures`]).
 
+pub mod effects;
+
 use std::{
     io,
     net::SocketAddr,
@@ -397,6 +399,13 @@ pub fn new_lights_pass(pass_file: &Path) -> io::Result<String> {
 #[must_use]
 pub fn song_template(project: ProjectRef, media: media::MediaStoreRef) -> song_template::SongTemplateRef {
     Arc::new(Traced(golden_prepare::GoldenTemplate::new(project, media)))
+}
+
+/// Studio's built-in effects and instruments, and CLAP hosting: what
+/// every engine Studio makes is given (`studio_engine::start_with_effects`).
+#[must_use]
+pub fn built_in_effects() -> effect_making::BuiltInsRef {
+    effects::all()
 }
 
 /// The engine's features Studio has ([`engine_part::Part`]): each app

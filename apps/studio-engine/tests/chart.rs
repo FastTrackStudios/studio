@@ -11,6 +11,7 @@
 //!   the chart says. Worked out by hand on chart-repeats' shape: a 16 s
 //!   bass tone and its chart, with no reference files.
 
+mod studio_parts;
 mod template;
 use template::Prepares as _;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ use track::{Track, TrackId};
 
 /// An offline engine with the chart part registered, as Studio's is.
 fn offline() -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
@@ -39,7 +40,7 @@ fn offline() -> Engine {
 
 #[test]
 fn without_the_chart_part_the_charts_actions_are_refused_by_name() {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("offline");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("offline");
     let why = run(&engine, "read.get_chart", json!({})).expect_err("no chart part here").to_string();
     assert!(why.contains("chart") && why.contains("this app doesn't have"), "{why}");
 }
@@ -119,7 +120,7 @@ fn repeats_song(dir: &Path, charts: &[(&str, &str)]) -> PathBuf {
 }
 
 fn opened(file: &Path) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
         ..Config::default()
@@ -290,7 +291,7 @@ fn a_session_moved_elsewhere_keeps_its_chart_and_shows_it() {
 
     let elsewhere = tempfile::tempdir().unwrap();
     copy_without_charts(here.path(), elsewhere.path());
-    let moved = studio_engine::start(Config {
+    let moved = studio_parts::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
         ..Config::default()

@@ -3,6 +3,7 @@
 //! answered, the transport sent where it said), the link ticked on a
 //! thread of its own as the window's devices loop does.
 
+mod studio_parts;
 use std::{
     net::{Ipv4Addr, SocketAddr, UdpSocket},
     sync::atomic::{AtomicBool, Ordering},
@@ -58,7 +59,7 @@ fn free_port() -> u16 {
 /// `body` with an offline engine whose link is ticked every 4 ms, and Live
 /// at the returned address.
 fn with_live(body: impl FnOnce(&Engine, SocketAddr)) {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline");
     let live = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
     let address = live.local_addr().expect("bound");
     let stop = AtomicBool::new(false);

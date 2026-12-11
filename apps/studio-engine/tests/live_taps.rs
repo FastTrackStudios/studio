@@ -6,6 +6,7 @@
 //! where the song is rendered; a tap no one reads keeps only its last
 //! seconds and counts what it wrote over.
 
+mod studio_parts;
 architect::rt::count_allocations!();
 
 use std::path::Path;
@@ -37,7 +38,7 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 /// Track 1 holding four seconds of a full-scale 1 kHz sine (48 frames a
 /// cycle: its crest falls on a frame), its fader at -6 dB, playing.
 fn sine_track(dir: &Path) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()

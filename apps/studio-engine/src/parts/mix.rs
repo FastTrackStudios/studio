@@ -117,6 +117,9 @@ pub(crate) struct Mix {
     /// What makes hosted plug-ins' sound, when a host runs. Shared with
     /// the mixdown, whose copies of the song host instances of their own.
     pub(crate) hosting: Option<Arc<Hosting>>,
+    /// The built-in effects the app gave the engine (`register_effects`):
+    /// none until it does. Shared with the mixdown too.
+    pub(crate) built_ins: crate::effects::BuiltInsRef,
     /// What effects are made for: the longest block, and its channels.
     pub(crate) max_frames: u32,
     pub(crate) channels: u16,
@@ -504,12 +507,15 @@ impl Mix {
             })
             .collect();
         let hosting = self.hosting.as_deref();
-        let takes = |block: &signal::Block| Some(effects::takes(block, hosting));
+        let built_ins = &self.built_ins;
+        let takes = |block: &signal::Block| Some(effects::takes(block, built_ins, hosting));
+        let midi_out = |block: &signal::Block| effects::midi_out(block, built_ins);
+        let key_in = |block: &signal::Block| effects::key_in(block, built_ins);
         let makes = Makes {
             players: &plays,
             effect: &takes,
-            midi_out: &effects::midi_out,
-            key_in: &effects::key_in,
+            midi_out: &midi_out,
+            key_in: &key_in,
         };
         let mut next = project_graph::describe(project, &makes);
         // The open live taps, by edges off the strips' nodes.
@@ -526,7 +532,7 @@ impl Mix {
             .iter()
             .filter(|(id, node)| {
                 project_graph::effects::find(&project.effects, **id).is_some_and(|run| {
-                    let alone = |block: &signal::Block| (!effects::by_its_processor(block)).then(|| effects::chain_of_one(block));
+                    let alone = |block: &signal::Block| (!effects::by_its_processor(block, &self.built_ins)).then(|| effects::chain_of_one(block));
                     // A rig's profile edited keeps its patches: followed live below.
                     let live = node.patches.is_some() && crate::rig::same_patches(node.made.state.as_deref(), run.block.state.as_deref());
                     run.block.kind.processor() != node.made.kind.processor()
@@ -1130,16 +1136,16 @@ impl Mix {
                 self.made_effects += 1;
                 let mut patches = None;
                 let made = if crate::rig::holds_patches(&block) {
-                    let made = crate::rig::make(&block, making).map(|(control, made)| {
+                    let made = crate::rig::make(&block, &self.built_ins, making).map(|(control, made)| {
                         patches = Some(control);
                         made
                     });
                     self.rig_unmade = made.as_ref().err().map(ToString::to_string);
                     made
                 } else {
-                    effects::make_caught(&block, hosting, making)
+                    effects::make_caught(&block, &self.built_ins, hosting, making)
                 };
-                let (stage, shown) = loaded_as(&block, hosting, run.owner, project);
+                let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {
                     Ok(_) => self.loading.item_once(stage, &shown, 0),
                     Err(why) => {
@@ -1156,7 +1162,7 @@ impl Mix {
                             (Some(instance), Some(hosting)) => {
                                 hosting.host.parameters(instance).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default()
                             }
-                            _ => effects::parameters_of(&block).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
+                            _ => effects::parameters_of(&block, &self.built_ins).map(|listed| listed.into_iter().map(|p| p.id).collect()).unwrap_or_default(),
                         };
                         let (controller, processor) =
                             EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
@@ -1166,7 +1172,7 @@ impl Mix {
                         };
                         (Box::new(processor) as Box<dyn processor::Processor>, EffectNode {
                             // Its values follow (a chain of it alone holds its own).
-                            made: match effects::by_its_processor(&block) {
+                            made: match effects::by_its_processor(&block, &self.built_ins) {
                                 true => signal::Block { params: BTreeMap::new(), ..block },
                                 false => block,
                             },
@@ -1184,7 +1190,7 @@ impl Mix {
                     }
                     Err(why) => {
                         tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
-                        (effects::unavailable(effects::takes(&block, hosting)), EffectNode {
+                        (effects::unavailable(effects::takes(&block, &self.built_ins, hosting)), EffectNode {
                             made: block,
                             controller: None,
                             parameters: Box::new(|_| None),
@@ -1214,7 +1220,7 @@ impl Mix {
         for role in adding {
             let Role::Effect(id) = role else { continue };
             let Some(run) = project_graph::effects::find(&project.effects, *id) else { continue };
-            match loaded_as(&run.block, hosting, run.owner, project).0 {
+            match loaded_as(&run.block, &self.built_ins, hosting, run.owner, project).0 {
                 loading::Stage::Instruments => instruments += 1,
                 _ => effects += 1,
             }
@@ -1239,8 +1245,8 @@ impl Mix {
 
 /// The stage making `block` is part of (an instrument: it takes MIDI
 /// alone) and what a person calls it: `Pro-Q 4 on Vocals`.
-fn loaded_as(block: &signal::Block, hosting: Option<&effects::Hosting>, owner: effect_chains::Owner, project: &ProjectState) -> (loading::Stage, String) {
-    let stage = match effects::takes(block, hosting) {
+fn loaded_as(block: &signal::Block, built_ins: &effects::BuiltInsRef, hosting: Option<&effects::Hosting>, owner: effect_chains::Owner, project: &ProjectState) -> (loading::Stage, String) {
+    let stage = match effects::takes(block, built_ins, hosting) {
         project_graph::Takes::Midi => loading::Stage::Instruments,
         project_graph::Takes::Audio | project_graph::Takes::AudioAndMidi => loading::Stage::Effects,
     };

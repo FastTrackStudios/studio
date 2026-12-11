@@ -4,6 +4,7 @@
 //! undone by one undo; a backup opened as a session renders what the
 //! song rendered.
 
+mod studio_parts;
 use std::path::Path;
 
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
@@ -18,7 +19,7 @@ use track::{Track, TrackId};
 const RATE: u32 = 48_000;
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

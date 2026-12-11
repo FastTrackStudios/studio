@@ -8,6 +8,7 @@
 //! (`ramp_wav`), on the offline output: what the setlist renders is nulled
 //! against the same song rendered alone by an engine of its own.
 
+mod studio_parts;
 use std::path::{Path, PathBuf};
 
 use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
@@ -35,7 +36,7 @@ fn ramp_wav(path: &Path, base: f32, seconds: u32) {
 }
 
 fn offline() -> Engine {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 256, rate: SampleRate::constant(RATE), ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, rate: SampleRate::constant(RATE), ..Config::default() }).unwrap();
     engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
     engine
 }

@@ -40,6 +40,7 @@
 //! renderer's gone stale). The one with a latent plug-in stays ignored,
 //! as in old Studio, for the reason on it.
 
+mod studio_parts;
 use std::path::{Path, PathBuf};
 
 use effect_chains::{EffectsAction, Owner};
@@ -106,7 +107,7 @@ fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) ->
         }));
     }
     std::fs::write(folder.join("song.json"), serde_json::json!({"tracks": entries, "items": items}).to_string()).unwrap();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK as u32,
         rate: SampleRate::constant(SR),

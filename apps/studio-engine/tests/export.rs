@@ -2,6 +2,7 @@
 //! project beside its session's own file, the file read back by the REAPER
 //! import being the same project; a name that's a path refused.
 
+mod studio_parts;
 use std::path::Path;
 
 use project::{Project as _, ProjectState};
@@ -16,7 +17,7 @@ fn run(engine: &studio_engine::Engine, body: serde_json::Value) -> Result<Option
 fn the_song_is_written_as_a_reaper_project_beside_its_file_and_reads_back_the_same() {
     let dir = tempfile::tempdir().expect("a folder");
     let song = dir.path().join("Song");
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).expect("an offline engine");
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).expect("an offline engine");
     engine.new_session(&song).expect("a session");
     let r1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/6985ad98f/sessions/multitrack-click/multitrack-click.RPP");
     engine.open(&r1).expect("R1 imports");

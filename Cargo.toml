@@ -143,6 +143,7 @@ effect-library = { path = "features/lighting/effects/effect-library" }
 effect-library-conformance = { path = "features/lighting/effects/effect-library-conformance" }
 effect-library-folder = { path = "features/lighting/effects/effect-library-folder" }
 effect-library-show = { path = "features/lighting/effects/effect-library-show" }
+effect-making = { path = "features/engine/plugin-hosting/effect-making" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engine-part = { path = "features/engine/parts/engine-part" }

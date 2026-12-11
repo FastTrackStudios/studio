@@ -84,7 +84,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         .build()
         .map_err(|why| why.to_string())?;
     runtime.block_on(async move {
-        let engine = studio_engine::start(options.config).map_err(|why| why.to_string())?;
+        let engine = studio_engine::start_with_effects(options.config, studio_assembly::built_in_effects()).map_err(|why| why.to_string())?;
         for part in studio_assembly::engine_parts() {
             engine.register(part);
         }

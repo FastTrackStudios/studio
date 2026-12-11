@@ -7,6 +7,7 @@
 //! message's stamp is the test's.
 #![cfg(unix)]
 
+mod studio_parts;
 mod follow_support;
 
 use std::sync::Arc;
@@ -57,7 +58,7 @@ fn heading(engine: &Engine) -> f64 {
 }
 
 fn offline() -> Engine {
-    studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
+    studio_parts::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline")
 }
 
 /// An engine with the lit song, following `source` on a virtual port of
@@ -183,7 +184,7 @@ fn clock_a_pointer_and_the_song_note_place_a_jump_past_the_pointer_s_reach() {
     assert!((rig.at() - (4.0 + 2.0 / 24.0)).abs() < 1e-6, "two ticks on: {}", rig.at());
 
     // The same place played from the arrangement, by hand.
-    let by_hand = studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).unwrap();
+    let by_hand = studio_parts::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).unwrap();
     by_hand.project.execute_all(follow_support::lit_song().building_actions()).unwrap();
     run(&by_hand, "transport.set_metronome", json!({"on": false})).unwrap();
     run(&by_hand, "transport.seek", json!({"seconds": rig.at()})).unwrap();
@@ -687,7 +688,7 @@ fn rss_mib() -> f64 {
 #[ignore = "needs a copy of the recital's data named by RECITAL_COPY"]
 fn recital_what_opening_each_song_costs() {
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
     let mut folders: Vec<_> = std::fs::read_dir(root.join("Songs")).unwrap().map(|e| e.unwrap().path()).collect();
     folders.sort();
     let base = rss_mib();
@@ -724,7 +725,7 @@ fn recital_what_opening_each_song_costs() {
 fn recital_the_setlist_made_ready() {
     use setlist::{EntryId, PerformAction, SetPerformer as _, SetlistId};
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
     engine.open_setlists(setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") });
     let base = rss_mib();
     let began = std::time::Instant::now();
@@ -860,7 +861,7 @@ fn going_back_and_forth_starts_no_lighting_thread() {
     use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
     let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
     let unlit = project::ProjectState::from(project::Parts { tracks: vec![track::Track::new(track::TrackId(1), "Lights").into()], ..project::Parts::default() });
     for (n, project) in [(1, follow_support::lit_song()), (2, unlit)] {
         let folder = folders.songs.join(format!("Song {n}"));
@@ -937,7 +938,7 @@ fn a_switch_lands_whole_on_one_block() {
     use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
     let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
     for (n, base) in [(1, 0.1_f32), (2, 0.6)] {
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
@@ -1002,7 +1003,7 @@ fn a_switch_lands_whole_on_one_block() {
 fn recital_what_an_edit_costs_on_a_lit_song() {
     use project::Project as _;
     let root = std::path::PathBuf::from(std::env::var("RECITAL_COPY").expect("RECITAL_COPY"));
-    let engine = studio_engine::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
     engine.open(&root.join("Songs/Out Of The Black")).unwrap();
     let state = engine.project.state();
     let mut lit: Vec<item::Item> = state.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();

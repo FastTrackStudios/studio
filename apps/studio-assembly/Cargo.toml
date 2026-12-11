@@ -16,6 +16,55 @@ chart-part.workspace = true
 project.workspace = true
 media.workspace = true
 song-template.workspace = true
+# The engine's effects: what it asks (`effect-making`), and Studio's
+# built-ins and CLAP hosting, named here (`effects`).
+effect-making.workspace = true
+project-graph.workspace = true
+signal.workspace = true
+parameters.workspace = true
+processor.workspace = true
+serde_json.workspace = true
+# CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
+clap-host.workspace = true
+plugin-instance.workspace = true
+reverb-engine.workspace = true
+eq-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
+unison-engine.workspace = true
+delay-engine.workspace = true
+transient-engine.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+mic-modeling-engine.workspace = true
+drum-trigger-engine.workspace = true
+synth-engine.workspace = true
+synth-dsp.workspace = true
+sampler-engine.workspace = true
+sampler-bank.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+guide-instrument.workspace = true
+# The built-ins' contracts: their parameters by name.
+reverb.workspace = true
+delay.workspace = true
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+transient.workspace = true
+mic-modeling.workspace = true
+drum-trigger.workspace = true
+nam.workspace = true
+amp-sim.workspace = true
+synth.workspace = true
+sampler.workspace = true
 golden-prepare.workspace = true
 sync.workspace = true
 carrier.workspace = true
@@ -43,3 +92,10 @@ audio-session-none.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 audio-session-ios.workspace = true
+
+[dev-dependencies]
+# The built-ins' ports, checked (tests/effects.rs).
+time.workspace = true
+transport.workspace = true
+midi.workspace = true
+audio.workspace = true

@@ -87,19 +87,36 @@ impl Engine {
         if mix.hosting.is_some() {
             return;
         }
-        let host = clap_host::ClapHost::new(clap_host::Setup {
-            folders,
-            helper: Some(scan_helper()),
-            editors: false,
-        });
-        plugin_instance::hosted::install_loader(host.loader());
-        mix.hosting = Some(Arc::new(effects::clap(&host)));
+        // An app whose built-ins host no plug-ins (Ignition) has no host.
+        let Some(hosting) = mix.built_ins.host(folders) else { return };
+        mix.hosting = Some(Arc::new(hosting));
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {
                 node.made.kind = signal::BlockKind::Signal(String::new());
             }
         }
         mix.follow(&self.project.state());
+    }
+
+    /// Register the app's built-in effects (`fts:reverb`, `fts:sampler`, …)
+    /// and its way to host plug-ins: what the app's assembly gives
+    /// (`built-in-effects`). Until it's called the engine has none: a slot
+    /// of one is put in the graph passing its sound through. Every slot
+    /// unavailable is made again.
+    pub fn register_effects(&self, built_ins: effects::BuiltInsRef) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.built_ins = built_ins;
+        for node in mix.effects.values_mut() {
+            if matches!(node.status, EffectStatus::Unavailable { .. }) {
+                node.made.kind = signal::BlockKind::Signal(String::new());
+            }
+        }
+        mix.follow(&self.project.state());
+    }
+
+    /// The built-in effects the app registered.
+    pub fn built_ins(&self) -> effects::BuiltInsRef {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).built_ins.clone()
     }
 
     pub(crate) fn plugin_host(&self) -> Option<plugin_host::PluginHostRef> {
@@ -124,6 +141,7 @@ impl Engine {
                 .collect();
             (Arc::clone(&hosting.host), hosting.reloading.clone(), instances)
         };
+        let built_ins = self.built_ins();
         let json = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
         let state = self.project.state();
         let refused = actions::Refusal::PluginHost;
@@ -147,7 +165,7 @@ impl Engine {
                         };
                         let parameters = match instance {
                             Some(instance) => host.parameters(instance).map_or(block.params.len(), |listed| listed.len()),
-                            None => effects::parameters_of(block).map_or(block.params.len(), |listed| listed.len()),
+                            None => effects::parameters_of(block, &built_ins).map_or(block.params.len(), |listed| listed.len()),
                         };
                         Some(EffectListing {
                             slot: id,
@@ -182,8 +200,8 @@ impl Engine {
                     }),
                     // A built-in effect: its contract's parameters, by name, each
                     // holding the slot's value (or the contract's default).
-                    (Some((_, _, block)), None) if effects::parameters_of(block).is_some() => {
-                        let contract = effects::parameters_of(block).unwrap_or_default();
+                    (Some((_, _, block)), None) if effects::parameters_of(block, &built_ins).is_some() => {
+                        let contract = effects::parameters_of(block, &built_ins).unwrap_or_default();
                         let listed: Vec<ParameterListing> = contract
                             .iter()
                             .enumerate()
@@ -311,18 +329,6 @@ pub struct EffectReport {
     pub effect: String,
     #[serde(flatten)]
     pub status: EffectStatus,
-}
-
-/// The scan's helper (`clap-scan`): beside this program, or one folder up
-/// (cargo puts tests in `deps/`).
-pub(crate) fn scan_helper() -> PathBuf {
-    let name = format!("clap-scan{}", std::env::consts::EXE_SUFFIX);
-    let here = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default();
-    let beside = here.join(&name);
-    match (beside.exists(), here.parent()) {
-        (false, Some(up)) if up.join(&name).exists() => up.join(&name),
-        _ => beside,
-    }
 }
 
 /// Control surfaces, and what each has said (stamped) not yet handled.

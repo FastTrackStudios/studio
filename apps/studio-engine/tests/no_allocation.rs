@@ -43,6 +43,7 @@
 //! second under load), so its sweep takes minutes. Its own tests
 //! (`mic-modeling-engine`) sweep its parameters on the audio thread.
 
+mod studio_parts;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
@@ -60,7 +61,8 @@ use signal::Block as Effect;
 use midi::{Midi, MidiEvent};
 use parameters::{Parameter, Steps, Unit};
 use processor::{Format, Rig};
-use studio_engine::{Making, registry};
+use studio_engine::{registry};
+use effect_making::{Making};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
@@ -338,12 +340,12 @@ enum RigMove {
 fn sweep_rig() -> Result<Option<String>, String> {
     let patches = made_up_rig();
     let making = Making { rate: RATE, max_frames: FRAMES };
-    let (control, mut processor) = studio_engine::rig::build(&patches, making).map_err(|why| format!("signal patches: not built: {why}"))?;
+    let (control, mut processor) = studio_engine::rig::build(&patches, &studio_parts::built_in_effects::all(), making).map_err(|why| format!("signal patches: not built: {why}"))?;
     let mut moves = Vec::new();
     for (id, chain) in &patches.patches {
         moves.push(RigMove::Play(id.clone()));
         for block in chain.lanes.iter().flat_map(|lane| &lane.blocks) {
-            let parameters = studio_engine::rig::parameters_of(block).unwrap_or_default();
+            let parameters = studio_engine::rig::parameters_of(block, &studio_parts::built_in_effects::all()).unwrap_or_default();
             for parameter in &parameters {
                 for v in values_of(parameter) {
                     let value = parameter.plain(parameters::Normalized::new(v));
@@ -452,7 +454,7 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
         rate: RATE,
         max_frames: FRAMES,
     };
-    let made = registry::make(&slot, None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
+    let made = registry::make(&slot, &studio_parts::built_in_effects::all(), None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
     let (count, started) = (lists.len(), std::time::Instant::now());
     let mut processor = made.processor;
     let set = made.parameters;
@@ -673,7 +675,7 @@ fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_move
     let mut failures = Vec::new();
     let mut not_swept = Vec::new();
     for round in 0..rounds {
-        for name in registry::built_ins() {
+        for name in registry::built_ins(&studio_parts::built_in_effects::all()) {
             if name == "mic-modeling" && std::env::var_os("NO_ALLOCATION_SLOW").is_none() {
                 if round == 0 {
                     not_swept.push("mic-modeling: its models load on every change (NO_ALLOCATION_SLOW=1 sweeps it)".into());

@@ -2,6 +2,7 @@
 //! step, which one undo takes back; prepared again, no step; opening
 //! without it, the file alone.
 
+mod studio_parts;
 mod template;
 use template::Prepares as _;
 use std::path::{Path, PathBuf};
@@ -63,7 +64,7 @@ fn fixture(name: &str) -> Fixture {
 }
 
 fn opened(fixture: &Fixture) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
         ..Config::default()

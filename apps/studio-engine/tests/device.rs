@@ -3,6 +3,7 @@
 //! runs; a change is kept in the config folder's file and read again by the
 //! next engine; Stop returns where play started unless told to stay.
 
+mod studio_parts;
 use std::path::Path;
 
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
@@ -11,7 +12,7 @@ use studio_engine::{Config, Engine, Output};
 use transport::{StopBehaviour, Transport as _};
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
@@ -143,7 +144,7 @@ fn stop_returns_where_play_started_unless_this_device_says_stay() {
 /// seconds it measures.
 #[test]
 fn the_engine_plays_two_seconds_to_the_null_device_with_no_dropout() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Null,
         ..Config::default()
     })

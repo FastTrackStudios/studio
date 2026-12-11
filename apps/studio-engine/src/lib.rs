@@ -71,10 +71,10 @@ pub(crate) struct Asked {
 }
 
 pub use meters::{Meters, MixLevels};
-pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
+pub(crate) use effects::{EffectStatus, Hosting};
 /// The registry of built-in effects: what each is, and making one alone (for tests that sweep them all).
 pub mod registry {
-    pub use crate::effects::{BLOCKS, ENGINES, built_ins, make, one_block};
+    pub use crate::effects::{BLOCKS, built_ins, make, one_block};
 }
 
 use architect::{Traced, rt::BlockStats};
@@ -436,22 +436,32 @@ struct Guard {
     _thread: render_ahead_player::AheadThread,
 }
 
-#[doc(inline)]
-
 /// Build the engine and open its output, with no plug-in host: every hosted
 /// effect is unavailable (its sound passes through).
 pub fn start(config: Config) -> Result<Engine, DeviceError> {
     start_hosting(config, None)
 }
 
+/// [`start`], the app's built-in effects registered at once
+/// ([`Engine::register_effects`]).
+pub fn start_with_effects(config: Config, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
+    start_shared(config, None, built_ins)
+}
+
 /// Build the engine and open its output, hosting plug-ins through `hosting`.
 pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
-    start_shared(config, hosting.map(Arc::new))
+    start_with(config, hosting, Arc::new(effect_making::NoBuiltIns))
+}
+
+/// Build the engine and open its output, hosting plug-ins through
+/// `hosting`, making the app's built-in effects with `built_ins`.
+pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
+    start_shared(config, hosting.map(Arc::new), built_ins)
 }
 
 /// [`start_hosting`] with a host another engine shares (the mixdown's
 /// copies of the song use the live engine's).
-fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine, DeviceError> {
+fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
     // The graph's blocks: the device's, or the guard's where longer.
     let format = Format {
         max_frames: config.buffer_guard.map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
@@ -701,6 +711,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
         hosting,
+        built_ins,
         max_frames: format.max_frames,
         channels: config.channels,
         uncommitted: false,

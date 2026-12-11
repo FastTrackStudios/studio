@@ -7,6 +7,7 @@
 //! real session the same way, by cross-correlating what renders against the
 //! item's source file, and prints the offset at several times.
 
+mod studio_parts;
 use std::path::Path;
 
 use project::ProjectState;
@@ -32,7 +33,7 @@ fn mono(wav: &[u8]) -> Vec<f32> {
 
 /// An engine playing `project`, offline, the metronome off.
 fn engine_with(project: &ProjectState) -> Engine {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 480, ..Config::default() }).expect("offline opens");
     // One step, as opening it does (video items need no device offline).
     engine.project.execute_all(project.building_actions()).expect("the session builds");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
@@ -140,7 +141,7 @@ fn measure_a_session_live() {
     let source_path = audio_item::AudioItem::from_data(&item.data).expect("its data").source.0.clone();
     let source = mono(&std::fs::read(Path::new(&source_path)).unwrap());
     let beat = 60.0 / 85.001;
-    let engine = studio_engine::start(Config { output: Output::Null, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("null opens");
+    let engine = studio_parts::start(Config { output: Output::Null, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("null opens");
     engine.project.execute_all(project.building_actions()).expect("builds");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     if std::env::var_os("PLAYBACK_GUARD").is_some() {
@@ -174,7 +175,7 @@ fn measure_a_setlist_song() {
     let beat = 60.0 / 85.001;
     for live in [false, true] {
         let output = if live { Output::Null } else { Output::Offline };
-        let engine = studio_engine::start(Config { output, block_frames: 480, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("opens");
+        let engine = studio_parts::start(Config { output, block_frames: 480, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("opens");
         engine.open_setlists(Folders { songs: data.join("Songs"), setlists: data.join("Setlists") });
         let performer = engine.performer().unwrap();
         { use setlist::SetPerformer as _; performer.perform(setlist::PerformAction::OpenSetlist { setlist: id.clone(), from: None }).expect("opens"); }
@@ -272,7 +273,7 @@ fn what_plays_from_a_seek_is_the_source_there() {
 fn what_plays_live_from_a_seek_is_the_source_there() {
     let dir = tempfile::tempdir().unwrap();
     let (project, source) = shaped_like_sleigh_ride(dir.path(), 100.0);
-    let engine = studio_engine::start(Config { output: Output::Null, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("null opens");
+    let engine = studio_parts::start(Config { output: Output::Null, buffer_guard: Some(studio_engine::BufferGuard::default()), ..Config::default() }).expect("null opens");
     engine.project.execute_all(project.building_actions()).expect("builds");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     for at in [28.2352, 90.0] {

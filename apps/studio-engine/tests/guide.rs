@@ -5,6 +5,7 @@
 //! renders what it renders with no guide at all, sample for sample (what
 //! the references' prepared set compares).
 
+mod studio_parts;
 mod template;
 use template::Prepares as _;
 use std::path::Path;
@@ -23,7 +24,7 @@ use track::{Track, TrackAction, TrackId};
 const RATE: u32 = 48_000;
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

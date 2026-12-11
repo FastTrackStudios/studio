@@ -4,6 +4,7 @@
 //! √2: the meter reads after the fader); a muted strip reads nothing; a
 //! track the engine hasn't is `None`.
 
+mod studio_parts;
 use std::path::Path;
 
 use audio_item::AudioItem;
@@ -23,7 +24,7 @@ fn run(engine: &Engine, action: ProjectAction) {
 /// Track 1 holding a second of a full-scale 1 kHz sine (48 frames a cycle:
 /// its crest falls on a frame), its fader at `gain`.
 fn sine_track(dir: &Path, gain: f64) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 480,
         ..Config::default()

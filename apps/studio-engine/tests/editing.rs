@@ -4,6 +4,7 @@
 //! on WAV files this test writes: detect, lanes, quantize, the quantize
 //! one undo step that undoing puts back exactly.
 
+mod studio_parts;
 use std::path::Path;
 
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
@@ -23,7 +24,7 @@ const ERRORS_MS: [f64; 14] = [4.0, -7.0, 9.0, -3.0, 11.0, -10.0, 6.0, -5.0, 2.5,
 const OVERHEAD: usize = 37;
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

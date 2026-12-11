@@ -18,6 +18,7 @@
 //!   is heard (old `first_audio::arm`, `observe`, the `transport.play`
 //!   span's `play.first_audio_ms`). Ignored, its scenario in its doc.
 
+mod studio_parts;
 #[allow(dead_code)] // each old suite's port uses part of it
 mod old_support;
 

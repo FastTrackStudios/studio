@@ -6,6 +6,7 @@
 //! offset between the two is 0 offline (`video_outlet`'s rule). Where
 //! there's no decoder (not macOS), the picture stays black.
 
+mod studio_parts;
 use std::time::Duration;
 
 use item::{ItemAction, ItemId};
@@ -20,7 +21,7 @@ const BLOCK: u32 = 480;
 
 fn engine(folder: &std::path::Path) -> Engine {
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/card.mp4"), folder.join("card.mp4")).unwrap();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()

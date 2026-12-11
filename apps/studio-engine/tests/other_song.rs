@@ -5,6 +5,7 @@
 //! song 2 afterwards plays the edited copy (one copy of a song). Song 2 is
 //! rendered offline meanwhile; what needs the live engine is refused.
 
+mod studio_parts;
 use std::path::{Path, PathBuf};
 
 use project::Project as _;
@@ -34,7 +35,7 @@ fn write_wav(path: &Path, value: f32, frames: u32) {
 }
 
 fn engine() -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 256,
         rate: SampleRate::constant(RATE),

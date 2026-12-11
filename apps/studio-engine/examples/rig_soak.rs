@@ -5,6 +5,8 @@
 //! cargo run --profile release-fast -p studio-engine --example rig_soak -- \
 //!     --device "Audio Bridge 2-A" --block 128 --seconds 1200 --every 5
 
+#[path = "../tests/studio_parts/mod.rs"]
+mod studio_parts;
 use std::time::{Duration, Instant};
 
 use studio_engine::{Config, Output};
@@ -25,7 +27,7 @@ fn main() {
         output_at: 0,
         buffer: 0,
     }));
-    let engine = std::sync::Arc::new(studio_engine::start(Config {
+    let engine = std::sync::Arc::new(studio_parts::start(Config {
         output: Output::SoundCard,
         block_frames: block,
         inputs: 2,

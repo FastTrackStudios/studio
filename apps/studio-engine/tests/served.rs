@@ -13,6 +13,7 @@
 //! - **not served**: refused as not served, with the engine it waits on
 //!   ([`WAITS_ON`], kept by hand; checked against what the dispatch did).
 
+mod studio_parts;
 use std::{collections::BTreeMap, fmt::Write as _, path::PathBuf};
 
 use actions::{Action, ActionError, CATALOG, Effect, Refusal, Request};
@@ -23,7 +24,7 @@ use studio_engine::{Config, Engine, Output};
 /// (here an empty library in a folder of its own, gone with the engine),
 /// who one is from the local account.
 fn offline() -> (Engine, tempfile::TempDir) {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

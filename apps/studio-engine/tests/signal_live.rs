@@ -6,6 +6,7 @@
 //! once, with nothing remade; a chain saved as a preset is in the engine's
 //! list straight away.
 
+mod studio_parts;
 use effect_chains::{EffectsAction, Owner};
 use project::{Project as _, ProjectAction};
 use render::Listening as _;
@@ -21,7 +22,7 @@ const BLOCK: u32 = 480;
 /// The live fixture on an offline engine whose inputs hear the riff, its
 /// chain the drive, the amp and the cabinet (files in `dir`), stopped.
 fn live_rig(dir: &std::path::Path) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()
@@ -192,7 +193,7 @@ fn worship_patches() -> signal::Patches {
 #[test]
 fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
     let engine = std::sync::Arc::new(
-        studio_engine::start(Config {
+        studio_parts::start(Config {
             output: Output::Offline,
             block_frames: 128,
             ..Config::default()
@@ -235,7 +236,7 @@ fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
         return;
     }
     let engine = std::sync::Arc::new(
-        studio_engine::start(Config {
+        studio_parts::start(Config {
             output: Output::Offline,
             block_frames: 128,
             ..Config::default()
@@ -285,7 +286,7 @@ fn the_rig_beside_a_session_plays_on_a_track_of_its_own_and_starts_again_there()
 
 /// The rig started on an engine keeps the contract's promises.
 fn started(patches: &signal::Patches) -> std::sync::Arc<dyn signal_performance::LiveRig> {
-    let engine = std::sync::Arc::new(studio_engine::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens"));
+    let engine = std::sync::Arc::new(studio_parts::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens"));
     engine.start_rig("Bass", patches, 0).expect("the rig starts")
 }
 
@@ -302,7 +303,7 @@ fn two_patches() -> signal::Patches {
 }
 
 fn offline() -> std::sync::Arc<Engine> {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 128, ..Config::default() }).expect("the offline output always opens");
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.play_at_inputs(live::guitar(RATE)).expect("offline: its inputs can be fed");
     std::sync::Arc::new(engine)

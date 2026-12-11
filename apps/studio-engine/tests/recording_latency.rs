@@ -5,6 +5,7 @@
 //! device's inputs hear its own output 600 frames late (a cable); the
 //! click track plays through the test plug-ins' Gain Delay (64 frames).
 
+mod studio_parts;
 use audio_device::Latency;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
@@ -40,7 +41,7 @@ fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction
 fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_too() {
     test_plugins::binary("clap-host", "clap-scan");
     let folder = tempfile::tempdir().unwrap();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         loopback: Some(ROUND_TRIP),

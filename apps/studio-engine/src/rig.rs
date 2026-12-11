@@ -28,7 +28,7 @@ use signal_performance::{DeviceHealth, FootController, LiveRig, Profile, RigErro
 use project::Project as _;
 use track::TrackId;
 
-use crate::effects::{self, Made, Making, Unmade, Values};
+use crate::effects::{self, BuiltInsRef, Made, Making, Unmade, Values};
 
 /// The block kind `signal-live`'s sessions saved a rig as (its state the
 /// same patches): still made, as a Signal fx with patches.
@@ -153,9 +153,9 @@ fn rig_track(state: &project::ProjectState) -> (TrackId, bool) {
 
 /// The engine's registry, as a patch makes its blocks: each block made
 /// alone, as a track's chain makes it.
-fn make_block() -> MakeBlock {
-    Arc::new(|block: &signal::Block, making: signal_engine::patches::Making| {
-        let made = effects::make(block, None, Making { rate: making.rate, max_frames: making.max_frames });
+fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
+    Arc::new(move |block: &signal::Block, making: signal_engine::patches::Making| {
+        let made = effects::make(block, &built_ins, None, Making { rate: making.rate, max_frames: making.max_frames });
         // A capture not on this machine: the amp passes its input through,
         // so the rest of the rig still plays.
         if made.is_err() && missing_capture(block) {
@@ -193,10 +193,10 @@ fn making_of(making: Making) -> signal_engine::patches::Making {
 /// The Signal fx with patches `block` made for `making`: its control, and
 /// the effect for the graph, its [`signal::PATCH`] value (plain, or its
 /// number 0 as a position) picking the patch.
-pub(crate) fn make(block: &signal::Block, making: Making) -> Result<(Arc<PatchesControl>, Made), Unmade> {
+pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Making) -> Result<(Arc<PatchesControl>, Made), Unmade> {
     let failed = |why: String| Unmade::Failed { id: "fts:signal".into(), why };
     let patches = patches_of(block).ok_or_else(|| failed("its state holds no patches".into()))?;
-    let (control, processor) = signal_engine::patches::build(&patches, making_of(making), make_block()).map_err(|why| failed(why.to_string()))?;
+    let (control, processor) = signal_engine::patches::build(&patches, making_of(making), make_block(built_ins.clone())).map_err(|why| failed(why.to_string()))?;
     let picks = control.clone();
     let parameter = patch_parameter();
     Ok((control, Made {
@@ -217,21 +217,21 @@ pub(crate) fn make(block: &signal::Block, making: Making) -> Result<(Arc<Patches
     }))
 }
 
-/// The patches of `patches` built for `making` as the engine builds them,
-/// alone (for a test that drives them by hand).
+/// The patches of `patches` built for `making` as the engine builds them
+/// with `built_ins`, alone (for a test that drives them by hand).
 ///
 /// # Errors
 ///
 /// No patches, or a block that couldn't be built.
-pub fn build(patches: &Patches, making: Making) -> Result<(Arc<PatchesControl>, signal_engine::patches::PatchesProcessor), RigError> {
-    signal_engine::patches::build(patches, making_of(making), make_block()).map_err(RigError::from)
+pub fn build(patches: &Patches, built_ins: &BuiltInsRef, making: Making) -> Result<(Arc<PatchesControl>, signal_engine::patches::PatchesProcessor), RigError> {
+    signal_engine::patches::build(patches, making_of(making), make_block(built_ins.clone())).map_err(RigError::from)
 }
 
 /// The parameters block `block` has (its contract: ids, names, ranges,
 /// defaults), for a face to draw and edit; none for one the engine has no
-/// contract for.
-pub fn parameters_of(block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
-    effects::parameters_of(block)
+/// contract for (`built_ins`: the app's built-in effects).
+pub fn parameters_of(block: &signal::Block, built_ins: &BuiltInsRef) -> Option<Vec<parameters::Parameter>> {
+    effects::parameters_of(block, built_ins)
 }
 
 /// The rig on a track as a screen reaches it: that track's patches (as the
@@ -283,7 +283,7 @@ impl LiveRig for EngineRig {
         self.control().ok_or_else(|| RigError::NotStarted { why: "the track holds no patches".into() })?.replace_patch(id, chain).map_err(RigError::from)
     }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
-        parameters_of(block)
+        parameters_of(block, &self.engine.built_ins())
     }
     fn health(&self) -> DeviceHealth {
         let status = self.engine.device_status();

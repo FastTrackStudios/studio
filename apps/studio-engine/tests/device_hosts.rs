@@ -5,6 +5,7 @@
 //! on the computer's own virtual ports (CoreMIDI, ALSA), a MIDI clock is
 //! followed and one is led.
 
+mod studio_parts;
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
 use mackie_control::{mcu, taper};
 use project::Project as _;
@@ -13,7 +14,7 @@ use studio_engine::{Config, Engine, Output};
 use track::{Track, TrackId};
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

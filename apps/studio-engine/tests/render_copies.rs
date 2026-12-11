@@ -4,6 +4,7 @@
 //! itself included (its own editor, which the project doesn't hold), and
 //! the live instances play on untouched.
 
+mod studio_parts;
 #[allow(dead_code)] // the support shared by the old suites' ports; this uses part
 mod old_support;
 

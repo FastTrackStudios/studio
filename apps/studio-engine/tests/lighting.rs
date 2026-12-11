@@ -3,6 +3,7 @@
 //! real graph as the DMX frames `lighting-item`'s pure function predicts,
 //! and an edit to a clip shows from the next frame.
 
+mod studio_parts;
 use std::collections::{BTreeMap, HashMap};
 
 use dmx::{Dmx, Universe};
@@ -266,7 +267,7 @@ fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
     use studio_engine::{Config, Output as Sound};
     use transport::Transport;
 
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Sound::Offline,
         ..Config::default()
     })
@@ -318,7 +319,7 @@ fn the_engine_reads_out_the_lights_it_sends() {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     assert_eq!(engine.lights(), None, "no lighting yet");
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
@@ -340,7 +341,7 @@ fn the_engine_reads_out_the_lights_it_sends() {
 #[test]
 fn dmx_outputs_are_patched_and_listed_by_name() {
     use studio_engine::{Config, Output as Sound};
-    let engine = studio_engine::start(Config { output: Sound::Offline, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Sound::Offline, ..Config::default() }).unwrap();
     let run = |name: &str, mut value: serde_json::Value| {
         value["action"] = serde_json::json!(name);
         let body: action_call::Value = serde_json::from_value(value).unwrap();
@@ -368,7 +369,7 @@ fn flashes_under(ceiling: Option<f32>) -> usize {
         let flash = Clip::new(ClipId(n + 1), LaneId(1), n as f64 * 0.125, 0.0625, ClipContent::Cue { list: CueListId(1), cue: CueId(1) });
         item = item.apply(&Edit::AddClip { clip: flash }).unwrap();
     }
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     engine.project.execute_all(project_of(&item).building_actions()).unwrap();
     if let Some(max_hz) = ceiling {
         let ceiling: project::ProjectAction = serde_json::from_value(serde_json::json!({ "action": "set_strobe", "max_hz": max_hz, "enabled": true })).expect("light_safety.set_strobe");
@@ -417,7 +418,7 @@ fn a_scheme_in_use_colours_what_names_its_slot() {
     let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
     let primary = ClipContent::Preset { kind: lighting_item::PresetKind::Set, name: "primary".into(), palettes: lighting_item::Palettes { colour: Some("Primary".into()), level: Some(1.0), ..lighting_item::Palettes::default() } };
     item = item.apply(&Edit::AddClip { clip: Clip::new(ClipId(1), LaneId(1), 0.0, 8.0, primary) }).unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     engine.project.execute_all(project_of(&item).building_actions()).unwrap();
     let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a palette action") };
     for json in [
@@ -472,7 +473,7 @@ fn a_lighting_item_playing_reaches_a_usb_ports_bytes() {
     use transport::Transport as _;
 
     let (mut master, port) = pty();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Sound::Offline,
         dmx: DmxOutput::Sender,
         ..Config::default()
@@ -542,7 +543,7 @@ fn render_for(engine: &studio_engine::Engine, seconds: f64) {
 fn playing_with(on_stop: serde_json::Value) -> (studio_engine::Engine, [u8; 512]) {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     set_on_stop(&engine, on_stop);
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
@@ -662,7 +663,7 @@ fn desk_engine() -> studio_engine::Engine {
 fn desk_engine_of(item: &LightingItem) -> studio_engine::Engine {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     engine.project.execute_all(project_of(item).building_actions()).unwrap();
     let action = |json: serde_json::Value| -> project::ProjectAction { serde_json::from_value(json).expect("a project action") };
     let palette = |name: &str, body: serde_json::Value| serde_json::json!({ "action": "add_palette", "palette": { "name": name, "body": body } });
@@ -869,7 +870,7 @@ fn a_locked_column_outlasts_the_next_clip_until_released() {
 fn a_venue_folder_becomes_the_sessions_rig_in_one_action_and_one_undo() {
     use project::Project as _;
     use studio_engine::{Config, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     let answer = press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }));
     let fixtures = answer["fixtures"].as_u64().expect("how many came in");
     assert!(fixtures > 10, "{answer}");
@@ -913,7 +914,7 @@ fn a_show_is_converted_to_presses_only_once_and_says_what_it_left() {
     let body: action_call::Value = serde_json::from_value(serde_json::json!({ "action": "desk_convert.convert_show" })).unwrap();
     let refused = with_desk.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() }).expect_err("a desk is there");
     assert!(refused.to_string().contains("desk already"), "{refused}");
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     let answer = press(&engine, serde_json::json!({ "action": "desk_convert.convert_show" }));
     assert_eq!((answer["presses"].clone(), answer["left_as_they_were"].clone(), answer["columns"].clone()), (serde_json::json!(0), serde_json::json!(2), serde_json::json!(0)), "{answer}");
@@ -943,7 +944,7 @@ fn the_drums_hits_are_read_from_the_sessions_markers() {
 fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
     use project::Project as _;
     use studio_engine::{Config, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     press(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }));
     press(&engine, serde_json::json!({ "action": "desk_convert.desk_from_rig" }));
     let made = engine.project.state().show.desk.clone();
@@ -970,7 +971,7 @@ fn the_rig_the_desk_and_its_refresh_are_each_one_undo() {
 fn an_edit_to_nothing_lit_builds_no_show() {
     use project::Project as _;
     use studio_engine::{Config, Output};
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
     engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
     let built = engine.lighting_builds();
     assert!(built >= 1, "built once to play");
@@ -997,7 +998,7 @@ fn a_session_that_copied_a_venue_in_opens_paired_with_its_copy_dropped() {
     use studio_engine::{Config, Output};
     let here = tempfile::tempdir().unwrap();
     let folder = here.path().join("Song");
-    let older = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let older = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     older.new_session(&folder).unwrap();
     let data = lighting_data::root().join("data");
     let mut docs = light_fixture::Library::load_dir(data.join("fixtures"));
@@ -1010,7 +1011,7 @@ fn a_session_that_copied_a_venue_in_opens_paired_with_its_copy_dropped() {
     assert!(std::fs::read_to_string(&saved).unwrap().contains("start_channel"));
     drop(older);
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     engine.open(&folder).unwrap();
     let state = engine.project.state();
     assert_eq!(state.show.venue, "room138-cbu", "paired with the copy's own venue");
@@ -1042,7 +1043,7 @@ fn a_paired_sessions_rig_is_edited_in_the_venue() {
     for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     let call = |body: serde_json::Value| {
         let body: action_call::Value = serde_json::from_value(body).unwrap();
         engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() })
@@ -1123,7 +1124,7 @@ fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
     use studio_engine::{Config, Output};
     let here = tempfile::tempdir().unwrap();
     let folder = here.path().join("Song");
-    let older = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let older = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     older.new_session(&folder).unwrap();
     let mark = |id: u64, at: f64, name: &str| project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(id), at, name) });
     older
@@ -1143,7 +1144,7 @@ fn a_session_with_drum_markers_opens_with_them_as_hit_items() {
     older.save().unwrap();
     drop(older);
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
     engine.open(&folder).unwrap();
     let state = engine.project.state();
     let names: Vec<String> = state.marks.markers().iter().map(|m| m.name.clone()).collect();
@@ -1185,7 +1186,7 @@ fn a_user_effect_made_through_the_action_plays_and_hot_reloads() {
     use project::Project as _;
     use studio_engine::{Config, EngineAction, Output};
     let folder = tempfile::tempdir().unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
     engine.open_effect_library(folder.path());
     let left = LaneId(1);
     let item = LightingItem {
@@ -1233,7 +1234,7 @@ fn a_luau_phaser_file_plays_live_and_steps_over_beats() {
         "return {\n\tfamily = \"intensity\",\n\tabout = \"on two beats, off two\",\n\tphaser = { speed = { beats = 4 }, transition = 0, steps = { { Dimmer = 1 }, { Dimmer = 0 } } },\n}\n",
     )
     .unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
     engine.open_effect_library(folder.path());
     let left = LaneId(1);
     let item = LightingItem {
@@ -1279,7 +1280,7 @@ fn a_user_library_effect_is_placed_through_the_lens_and_plays() {
         }
     }
     let folder = tempfile::tempdir().unwrap();
-    let engine = Arc::new(studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap());
+    let engine = Arc::new(studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap());
     engine.open_effect_library(folder.path());
     let item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
     engine.project.execute_all(project_of(&item).building_actions()).unwrap();
@@ -1326,7 +1327,7 @@ fn a_hand_edit_to_an_effect_file_plays_within_a_tenth_of_a_second() {
     use studio_engine::{Config, EngineAction, Output};
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("test-glow.luau"), glow("0.4")).unwrap();
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
     engine.open_effect_library(folder.path());
     let left = LaneId(1);
     let item = LightingItem {
@@ -1372,7 +1373,7 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
     std::fs::create_dir_all(&library).unwrap();
     std::fs::write(library.join("test-glow.luau"), glow("0.4")).unwrap();
     let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
     engine.open_effect_library(&library);
     let left = LaneId(1);
     let item = LightingItem {
@@ -1436,7 +1437,7 @@ fn a_frame_effect_hears_the_kicks_and_the_section_while_playing() {
         "return {\n\tfamily = \"intensity\",\n\tabout = \"the kick, red in the chorus\",\n\tframe = function(ctx, fixture, p)\n\t\tlocal kick = ctx.hits.kick\n\t\tlocal chorus = ctx.section and ctx.section.name == \"Chorus\"\n\t\treturn { Dimmer = kick and kick.level or 0, [\"ColorAdd.Red\"] = chorus and 1 or 0 }\n\tend,\n}\n",
     )
     .unwrap();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

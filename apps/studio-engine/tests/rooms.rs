@@ -2,10 +2,11 @@
 //! from plain files in the folder the configuration names (`room-files`),
 //! one Styx file a room; refused as not served until it's told where.
 
+mod studio_parts;
 use studio_engine::{Config, Engine, Output};
 
 fn engine() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })

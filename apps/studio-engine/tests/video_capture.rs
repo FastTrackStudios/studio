@@ -5,6 +5,7 @@
 //! long; on macOS its file (written by AVFoundation) decodes back to the
 //! frames captured, in order. Elsewhere starting is refused: no encoder here.
 
+mod studio_parts;
 use std::sync::{Arc, Mutex};
 
 use action_call::Value as Body;
@@ -51,7 +52,7 @@ impl VideoDevice for Shared {
 const FORMAT: CaptureFormat = CaptureFormat { width: 64, height: 36, rate: FrameRate::PAL, pixels: PixelFormat::Rgba8 };
 
 fn engine(folder: &std::path::Path) -> (Engine, Shared) {
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
     engine.new_session(folder).unwrap();
     engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(1), "Camera") }.into()).unwrap();
     let mut fake = FakeVideoDevice::new();

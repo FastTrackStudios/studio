@@ -23,6 +23,7 @@
 //!   (crate-private): its tests are ported as the behaviour they protect,
 //!   through the engine: a path delayed to meet a latent one.
 
+mod studio_parts;
 #[allow(dead_code)] // each old suite's port uses part of it
 mod old_support;
 

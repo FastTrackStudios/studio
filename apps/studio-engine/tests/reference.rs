@@ -41,6 +41,7 @@
 //! Ignored by default: the renders and staged sessions are on thebattleship
 //! only. `just reference` runs it.
 
+mod studio_parts;
 mod template;
 use template::Prepares as _;
 use std::path::{Path, PathBuf};
@@ -278,7 +279,7 @@ fn difference(new: &[f32], old: &[f32]) -> f64 {
 /// Open the staged session in a fresh offline engine and render the song;
 /// the render is also kept in `keep`, to listen to or compare.
 fn render(rpp: &Path, set: &Set, keep: &Path) -> (Vec<f32>, Vec<String>) {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
         ..Config::default()

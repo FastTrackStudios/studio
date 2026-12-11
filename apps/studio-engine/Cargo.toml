@@ -12,13 +12,14 @@ kind = "assembly"
 [dependencies]
 # The features an app's assembly registers (chart, …).
 engine-part.workspace = true
+# What the engine asks of the app's built-in effects and plug-in host (`built-in-effects` answers for Studio).
+effect-making.workspace = true
 effect-library.workspace = true
 effect-library-folder.workspace = true
 light-effect-library.workspace = true
 # The lighting stage's fixture types, kept to tell when the stage changed.
 fixture.workspace = true
 curve.workspace = true
-guide-instrument.workspace = true
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
@@ -153,34 +154,6 @@ plugin-host.workspace = true
 recorder.workspace = true
 recording.workspace = true
 comping.workspace = true
-# CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
-clap-host.workspace = true
-plugin-instance.workspace = true
-reverb-engine.workspace = true
-eq-engine.workspace = true
-modulation-engine.workspace = true
-pitch-engine.workspace = true
-unison-engine.workspace = true
-reverb.workspace = true
-reverb-dsp.workspace = true
-delay-engine.workspace = true
-delay.workspace = true
-transient-engine.workspace = true
-transient.workspace = true
-comp-engine.workspace = true
-gate-engine.workspace = true
-limiter-engine.workspace = true
-saturation-engine.workspace = true
-mic-modeling-engine.workspace = true
-drum-trigger-engine.workspace = true
-synth-engine.workspace = true
-synth-dsp.workspace = true
-sampler-engine.workspace = true
-sampler-bank.workspace = true
-nam-engine.workspace = true
-amp-sim-engine.workspace = true
-# The amp simulator's rig, read from its slot's state.
-amp-sim.workspace = true
 signal-engine.workspace = true
 signal.workspace = true
 # The live rig: its contract (the profile, its patches, the services a
@@ -261,7 +234,38 @@ schemars.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 hound.workspace = true
 tracing.workspace = true
-# The built-ins' contracts: their parameters by name (`effects::parameters_of`).
+
+[dev-dependencies]
+# Studio's built-in effects and CLAP hosting, registered in the tests that play them as Studio registers them.
+effect-making.workspace = true
+# The built-ins' own crates, as the tests drive and compare them.
+clap-host.workspace = true
+plugin-instance.workspace = true
+reverb-engine.workspace = true
+eq-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
+unison-engine.workspace = true
+reverb.workspace = true
+reverb-dsp.workspace = true
+delay-engine.workspace = true
+delay.workspace = true
+transient-engine.workspace = true
+transient.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+mic-modeling-engine.workspace = true
+drum-trigger-engine.workspace = true
+synth-engine.workspace = true
+synth-dsp.workspace = true
+sampler-engine.workspace = true
+sampler-bank.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+amp-sim.workspace = true
+guide-instrument.workspace = true
 eq.workspace = true
 comp.workspace = true
 gate.workspace = true
@@ -275,8 +279,6 @@ drum-trigger.workspace = true
 nam.workspace = true
 synth.workspace = true
 sampler.workspace = true
-
-[dev-dependencies]
 # Songs prepared by the golden template, as Session's assembly gives it (tests/template).
 golden-prepare.workspace = true
 song-template.workspace = true

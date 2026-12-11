@@ -14,6 +14,7 @@
 //! makes them noise). The rule that counts a block over is tested with given
 //! numbers in `tests/graph/meters.rs`.
 
+mod studio_parts;
 use std::time::Instant;
 
 use studio_engine::{Config, EngineAction, Output};
@@ -59,7 +60,7 @@ fn a_sixteen_track_three_minute_project_renders() {
     let path = folder.join("song.json");
     std::fs::write(&path, serde_json::json!({"tracks": tracks, "items": items}).to_string()).unwrap();
 
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 256,
         ..Config::default()

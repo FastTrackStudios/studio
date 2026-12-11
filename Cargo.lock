@@ -7443,6 +7443,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-making"
+version = "26.12.2"
+dependencies = [
+ "parameters",
+ "plugin-host",
+ "processor",
+ "project-graph",
+ "serde",
+ "signal",
+ "thiserror 2.0.21",
+ "time 26.12.2",
+]
+
+[[package]]
 name = "effect-slot"
 version = "26.12.2"
 dependencies = [
@@ -20883,27 +20897,76 @@ dependencies = [
 name = "studio-assembly"
 version = "26.12.2"
 dependencies = [
+ "amp-sim",
+ "amp-sim-engine",
  "architect",
  "arrangement-canvas",
+ "audio",
  "audio-session",
  "audio-session-ios",
  "audio-session-none",
  "carrier",
  "chart-part",
+ "clap-host",
+ "comp",
+ "comp-engine",
+ "delay",
+ "delay-engine",
+ "drum-trigger",
+ "drum-trigger-engine",
+ "effect-making",
  "engine-part",
+ "eq",
+ "eq-engine",
+ "gate",
+ "gate-engine",
  "golden-prepare",
+ "guide-instrument",
  "item",
  "lan-carrier",
  "lighting-pictures",
+ "limiter",
+ "limiter-engine",
  "loopback-carrier",
  "media",
+ "mic-modeling",
+ "mic-modeling-engine",
+ "midi",
+ "modulation",
+ "modulation-engine",
+ "nam",
+ "nam-engine",
+ "parameters",
+ "pitch",
+ "pitch-engine",
+ "plugin-instance",
+ "processor",
  "project",
  "project-document",
+ "project-graph",
+ "reverb",
+ "reverb-engine",
+ "sampler",
+ "sampler-bank",
+ "sampler-engine",
+ "saturation",
+ "saturation-engine",
+ "serde_json",
  "setlist",
  "setlist-files",
+ "signal",
  "socket-carrier",
  "song-template",
  "sync",
+ "synth",
+ "synth-dsp",
+ "synth-engine",
+ "time 26.12.2",
+ "transient",
+ "transient-engine",
+ "transport",
+ "unison",
+ "unison-engine",
 ]
 
 [[package]]
@@ -20983,6 +21046,7 @@ dependencies = [
  "effect-chains",
  "effect-library",
  "effect-library-folder",
+ "effect-making",
  "effect-slot",
  "engine-part",
  "engine-readings",
