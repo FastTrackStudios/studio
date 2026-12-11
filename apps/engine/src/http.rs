@@ -88,6 +88,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         for part in studio_assembly::engine_parts() {
             engine.register(part);
         }
+        engine.register_import(studio_assembly::import());
         let engine = Arc::new(engine);
         let listener = tokio::net::TcpListener::bind(&options.addr)
             .await

@@ -82,14 +82,11 @@ project.workspace = true
 timeline.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
 actions.workspace = true
-# Reading a REAPER project, and opening it as the project's actions.
-rpp.workspace = true
-rpp-to-project.workspace = true
-# The song written as a REAPER project (`project_export.export_project`).
-project-to-rpp.workspace = true
+# What the app's import part answers (REAPER projects, old Studio's songs):
+# `studio_assembly::import` for Studio.
+project-import.workspace = true
+# `project_export.export_project`'s contract.
 project-export.workspace = true
-# Old Studio's saved songs, imported into a new session folder.
-old-session.workspace = true
 # Metric names.
 telemetry.workspace = true
 # Implementations: named here and nowhere else.
@@ -236,6 +233,13 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# REAPER projects and old Studio's songs, registered in the tests as Studio
+# registers them (tests/studio_parts includes the assembly's import.rs),
+# and an exported project read back (tests/export.rs).
+rpp.workspace = true
+rpp-to-project.workspace = true
+project-to-rpp.workspace = true
+old-session.workspace = true
 # Studio's built-in effects and CLAP hosting, registered in the tests that play them as Studio registers them.
 effect-making.workspace = true
 # The built-ins' own crates, as the tests drive and compare them.

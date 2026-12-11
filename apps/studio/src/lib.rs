@@ -29,6 +29,7 @@ pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engi
     for part in studio_assembly::engine_parts() {
         engine.register(part);
     }
+    engine.register_import(studio_assembly::import());
     Ok(engine)
 }
 

@@ -291,6 +291,7 @@
    2 project-file-conformance
    0 project-file-fake
    3 project-graph
+   9 project-import
    3 project-to-rpp
    4 quantize-dsp
    7 realtime-thread

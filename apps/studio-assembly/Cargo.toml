@@ -19,6 +19,13 @@ song-template.workspace = true
 # The engine's effects: what it asks (`effect-making`), and Studio's
 # built-ins and CLAP hosting, named here (`effects`).
 effect-making.workspace = true
+# REAPER projects and old Studio's songs (`import`): what the engine asks,
+# and the readers and writer named here.
+project-import.workspace = true
+rpp.workspace = true
+rpp-to-project.workspace = true
+project-to-rpp.workspace = true
+old-session.workspace = true
 project-graph.workspace = true
 signal.workspace = true
 parameters.workspace = true

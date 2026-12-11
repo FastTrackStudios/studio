@@ -11,6 +11,10 @@
 #[path = "../../../studio-assembly/src/effects.rs"]
 pub mod built_in_effects;
 
+/// REAPER projects and old Studio's songs: the assembly's own source too.
+#[path = "../../../studio-assembly/src/import.rs"]
+pub mod import;
+
 use audio_device::DeviceError;
 use effect_making::Hosting;
 use studio_engine::{Config, Engine};
@@ -30,5 +34,5 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
 /// Studio's parts, registered on `engine` (not the chart: its tests
 /// register it themselves, and check its refusal without it).
 pub fn register(engine: &Engine) {
-    let _ = engine;
+    engine.register_import(std::sync::Arc::new(self::import::ReaperImport));
 }

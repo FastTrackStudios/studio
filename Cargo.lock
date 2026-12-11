@@ -16721,6 +16721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-import"
+version = "26.12.2"
+dependencies = [
+ "project",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "project-to-rpp"
 version = "26.12.2"
 dependencies = [
@@ -20936,6 +20945,7 @@ dependencies = [
  "modulation-engine",
  "nam",
  "nam-engine",
+ "old-session",
  "parameters",
  "pitch",
  "pitch-engine",
@@ -20944,8 +20954,12 @@ dependencies = [
  "project",
  "project-document",
  "project-graph",
+ "project-import",
+ "project-to-rpp",
  "reverb",
  "reverb-engine",
+ "rpp",
+ "rpp-to-project",
  "sampler",
  "sampler-bank",
  "sampler-engine",
@@ -21128,6 +21142,7 @@ dependencies = [
  "project-export",
  "project-file",
  "project-graph",
+ "project-import",
  "project-to-rpp",
  "realtime-thread",
  "recorder",

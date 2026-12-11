@@ -345,6 +345,7 @@ project-file = { path = "features/project/project-file/project-file" }
 project-file-conformance = { path = "features/project/project-file/project-file-conformance" }
 project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
+project-import = { path = "features/project/import/project-import" }
 project-to-rpp = { path = "features/project/export/project-to-rpp" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 realtime-thread = { path = "features/engine/devices/realtime-thread" }

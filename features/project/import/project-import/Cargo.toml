@@ -1,0 +1,15 @@
+[package]
+name = "project-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the engine asks of whoever imports and exports songs: REAPER projects read and written, old Studio's songs found and imported"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+serde = { workspace = true, features = ["std", "derive"] }
+serde_json.workspace = true

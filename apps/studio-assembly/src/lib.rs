@@ -10,6 +10,7 @@
 //! ([`item_pictures`]).
 
 pub mod effects;
+pub mod import;
 
 use std::{
     io,
@@ -406,6 +407,13 @@ pub fn song_template(project: ProjectRef, media: media::MediaStoreRef) -> song_t
 #[must_use]
 pub fn built_in_effects() -> effect_making::BuiltInsRef {
     effects::all()
+}
+
+/// REAPER projects and old Studio's songs, read and written: what every
+/// engine Studio makes is given (`Engine::register_import`).
+#[must_use]
+pub fn import() -> Arc<dyn project_import::Importing> {
+    Arc::new(import::ReaperImport)
 }
 
 /// The engine's features Studio has ([`engine_part::Part`]): each app

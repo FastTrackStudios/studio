@@ -108,7 +108,7 @@ use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
 use plugin_host::{InstanceId, PluginHost, Reloading as _};
 use project_graph::{Makes, Plays, Role};
-use rpp_to_project::NotCarried;
+use project_import::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
@@ -426,6 +426,9 @@ pub struct Engine {
     /// The features the app's assembly registered ([`Engine::register`]):
     /// their actions run there, and are refused by name without them.
     parts: std::sync::RwLock<BTreeMap<engine_part::PartName, Arc<dyn engine_part::Part>>>,
+    /// REAPER projects and old Studio's songs, read and written, when the
+    /// app's assembly gave them ([`Engine::register_import`]).
+    importing: std::sync::RwLock<Option<Arc<dyn project_import::Importing>>>,
 }
 
 /// Buffer Guard's control side: what it shares with the block and the
@@ -880,6 +883,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
         parts: std::sync::RwLock::new(BTreeMap::new()),
+        importing: std::sync::RwLock::new(None),
     })
 }
 

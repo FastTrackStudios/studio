@@ -22,7 +22,8 @@ impl Engine {
         match action {
             // The song as a REAPER project, beside its own file.
             Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => {
-                self.export_project(request).map(|exported| answer(serde_json::to_value(exported))).map_err(Refusal::ProjectExport)
+                let Some(importing) = self.importing() else { return Err(engine_part::not_in_this_app(action, project_import::IMPORT)) };
+                self.export_project(importing.as_ref(), request).map(|exported| answer(serde_json::to_value(exported))).map_err(Refusal::ProjectExport)
             }
             _ => unreachable!("routed here by `run`"),
         }
@@ -32,20 +33,20 @@ impl Engine {
     /// Write the song as `request` asks (a REAPER project) beside its
     /// session's text file, so its media paths still find the audio; what
     /// the file can't hold is said in the answer (`project-to-rpp`).
-    pub(crate) fn export_project(&self, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
+    pub(crate) fn export_project(&self, importing: &dyn project_import::Importing, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
         let opened_from = self.session.text_file();
         let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
         let file = project_export::file_name(request, &self.song_title(), name.as_deref())?;
         let folder = self.session_folder().ok_or(project_export::ExportError::NoFile)?;
         let state = self.project.state();
-        let written = project_to_rpp::write(&state);
+        let written = importing.write_reaper(&state);
         let path = folder.join(&file);
         std::fs::write(&path, &written.text).map_err(|why| project_export::ExportError::Unwritable { why: why.to_string() })?;
         Ok(project_export::Exported {
             file: path.display().to_string(),
             tracks: u32::try_from(state.tracks.len()).unwrap_or(u32::MAX),
             chained: Vec::new(),
-            not_written: written.not_written.iter().map(ToString::to_string).collect(),
+            not_written: written.not_written,
         })
     }
 
@@ -67,12 +68,11 @@ impl Engine {
     /// the song is converted where it is and its media paths stay as they
     /// were.
     pub fn import_old_session(&self, from: &Path, to: &Path) -> Result<project_file::ImportReport, OpenError> {
-        let opened = old_session::open(from, to).map_err(|why| OpenError::OldSessionUnread {
-            path: from.display().to_string(),
-            why,
-        })?;
+        let unread = |why: String| OpenError::OldSessionUnread { path: from.display().to_string(), why };
+        let importing = self.importing().ok_or_else(|| unread("this app doesn't import old Studio's songs".into()))?;
+        let opened = importing.import_old(from, to).map_err(unread)?;
         if same_folder(from, to) {
-            keep_old_in_backups(to)?;
+            keep_old_in_backups(importing.as_ref(), to)?;
         }
         self.session.create(to)?;
         self.media_in(to);
@@ -85,16 +85,13 @@ impl Engine {
             .not_carried
             .iter()
             .map(|entry| project_file::NotCarriedNote {
-                place: entry.place.to_string(),
-                what: serde_json::to_value(&entry.what)
-                    .ok()
-                    .and_then(|value| value.get("what")?.as_str().map(str::to_owned))
-                    .unwrap_or_default(),
-                said: entry.what.to_string(),
+                place: entry.place.as_str().unwrap_or_default().to_owned(),
+                what: entry.what.get("what").and_then(serde_json::Value::as_str).map(str::to_owned).unwrap_or_default(),
+                said: entry.said.clone(),
             })
             .collect();
         Ok(project_file::ImportReport {
-            format: opened.format.name().to_owned(),
+            format: opened.format,
             title: opened.title,
             folder: to.display().to_string(),
             file: file.display().to_string(),
@@ -123,18 +120,18 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 /// beside it, the old pair's session file, a Styx folder) into
 /// `folder/Backups/`. Refused before anything moves when one is there
 /// already.
-fn keep_old_in_backups(folder: &Path) -> Result<(), OpenError> {
+fn keep_old_in_backups(importing: &dyn project_import::Importing, folder: &Path) -> Result<(), OpenError> {
     let failed = |path: &Path| {
         let path = path.display().to_string();
         move |why| OpenError::KeepingOld { path, why }
     };
-    let found = old_session::find(folder).ok_or_else(|| OpenError::OldSession {
+    let found = importing.find_old(folder).ok_or_else(|| OpenError::OldSession {
         path: folder.display().to_string(),
         format: "none found".into(),
     })?;
-    let named: Vec<String> = [&found.store, &found.session, &found.styx]
-        .into_iter()
-        .flatten()
+    let named: Vec<String> = found
+        .files
+        .iter()
         .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
         .collect();
     let entries = std::fs::read_dir(folder).map_err(failed(folder))?;
