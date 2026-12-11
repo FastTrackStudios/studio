@@ -1265,6 +1265,8 @@ pub enum Press {
     Round,
     /// Teams' "+ add people", in the bar.
     AddPeople,
+    /// A split app's Overview: into the app's own view.
+    OpenView,
 }
 
 /// What a press does: for the app to do, or where Home goes.
@@ -1357,14 +1359,18 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             .get(n)
             .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Session(card.path.clone())))),
         Press::Song(entry) => match songs.iter().position(|row| row.entry == entry) {
+            // A split app opens its own view on the song (docs/apps.md).
+            Some(n) if at.app.view().is_some() => Does::Go(Where { song: n, ..at.open_view() }),
             Some(n) => listen(n, at.show_tab(Tab::Chart)),
             None => Does::Nothing,
         },
+        Press::OpenView => Does::Go(at.open_view()),
         Press::Round => match at.round() {
             Some(navigation::Round::Play) => press(home, at, order, Press::Primary),
             Some(navigation::Round::Guide) => Does::Guide,
             Some(navigation::Round::LightingSettings) => Does::LightingSettings,
             Some(navigation::Round::More) => Does::Go(at.show_tab(Tab::More)),
+            Some(navigation::Round::Open) => Does::Go(at.open_view()),
             None => Does::Nothing,
         },
         Press::AddPeople => Does::AddPeople,
@@ -1403,6 +1409,9 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Realtime => Does::Go(at.push(Opened::Realtime)),
         Press::Set(set) => Does::Go(at.show_set(set)),
         Press::Swipe(by) => Does::Go(at.swipe_set(by)),
+        // A split app's Open goes into its own view (docs/apps.md), as its
+        // round button does; Studio's opens the set to perform.
+        Press::OpenSet if at.app.view().is_some() => Does::Go(at.open_view()),
         Press::OpenSet => match play(None, None) {
             Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist { setlist, from, on, full: true },
             other => other,

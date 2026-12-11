@@ -188,6 +188,8 @@ pub enum Round {
     LightingSettings,
     /// The More sheet: the default, for a tab with no button of its own.
     More,
+    /// A split app's Overview: into the app's own view (Open Ignition).
+    Open,
 }
 
 impl Round {
@@ -198,6 +200,7 @@ impl Round {
             Round::Guide => "Guide: click, count-ins and cues with the reference",
             Round::LightingSettings => "Lighting settings",
             Round::More => "More",
+            Round::Open => "Open",
         }
     }
 }
@@ -409,6 +412,7 @@ pub enum App {
     Studio,
     Session,
     Ignition,
+    Signal,
 }
 
 impl App {
@@ -418,6 +422,28 @@ impl App {
             App::Studio => "Studio",
             App::Session => "Session",
             App::Ignition => "Ignition",
+            App::Signal => "Signal",
+        }
+    }
+
+    /// A split app's own view (docs/apps.md): the one set of tabs opening
+    /// a setlist leads into from its Overview. Studio has none: its pill
+    /// swipes between every set.
+    pub fn view(self) -> Option<TabSet> {
+        match self {
+            App::Studio => None,
+            App::Session => Some(TabSet::Session),
+            App::Ignition => Some(TabSet::Ignition),
+            App::Signal => Some(TabSet::Signal),
+        }
+    }
+
+    /// `set`'s tabs in this app: Ignition's view is Ignition · Looks · FX ·
+    /// Rig (its Macros in More); every other set as the set has them.
+    pub fn tabs(self, set: TabSet) -> &'static [Tab] {
+        match (self, set) {
+            (App::Ignition, TabSet::Ignition) => &[Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig],
+            _ => set.tabs(false),
         }
     }
 
@@ -430,6 +456,7 @@ impl App {
                 App::Studio => true,
                 App::Session => *place != Place::Signal,
                 App::Ignition => matches!(place, Place::Home | Place::Setlists),
+                App::Signal => matches!(place, Place::Home | Place::Setlists | Place::Signal),
             })
             .collect()
     }
@@ -438,7 +465,7 @@ impl App {
     pub fn makes_projects(self) -> bool {
         match self {
             App::Studio | App::Session => true,
-            App::Ignition => false,
+            App::Ignition | App::Signal => false,
         }
     }
 
@@ -448,6 +475,7 @@ impl App {
             App::Studio => true,
             App::Session => matches!(set, TabSet::Overview | TabSet::Session),
             App::Ignition => matches!(set, TabSet::Overview | TabSet::Ignition),
+            App::Signal => matches!(set, TabSet::Overview | TabSet::Signal),
         }
     }
 }
@@ -588,7 +616,14 @@ impl Where {
 
     /// The pill's sets: the top's that this app has.
     pub fn sets(&self) -> Vec<TabSet> {
-        self.top().map(|top| top.sets().iter().copied().filter(|set| self.app.has(*set)).collect()).unwrap_or_default()
+        let sets: Vec<TabSet> = self.top().map(|top| top.sets().iter().copied().filter(|set| self.app.has(*set)).collect()).unwrap_or_default();
+        // A split app shows one set at a time (no swipe, no dots): the
+        // tab's, else the first.
+        if self.app.view().is_some() {
+            let showing = self.tab().and_then(Tab::set).filter(|set| sets.contains(set)).or_else(|| sets.first().copied());
+            return showing.into_iter().collect();
+        }
+        sets
     }
 
     /// The pill's set showing: the tab's, else the first set.
@@ -611,10 +646,24 @@ impl Where {
     /// and the last.
     #[must_use]
     pub fn swipe_set(&self, by: isize) -> Where {
+        // A split app's sets aren't swiped between.
+        if self.app.view().is_some() {
+            return self.clone();
+        }
         let sets = self.sets();
         let Some(now) = self.set().and_then(|set| sets.iter().position(|each| *each == set)) else { return self.clone() };
         let next = now.saturating_add_signed(by).min(sets.len().saturating_sub(1));
         self.show_set(sets[next])
+    }
+
+    /// A split app's own view, from a setlist's Overview: its main tab
+    /// (Ignition's live page). Studio, or nothing open: nothing changes.
+    #[must_use]
+    pub fn open_view(&self) -> Where {
+        match (self.app.view(), self.top()) {
+            (Some(view), Some(top)) if top.sets().contains(&view) => self.show_tab(view.main()),
+            _ => self.clone(),
+        }
     }
 
     /// What the pill shows: the set's tabs, and More when the set's round
@@ -622,6 +671,11 @@ impl Where {
     pub fn pill(&self, cued: bool) -> Vec<Tab> {
         let Some(top) = self.top() else { return Vec::new() };
         match self.set() {
+            // A split app's Overview has Open in the round's place: More in the pill.
+            Some(set) if self.app.view().is_some() => {
+                let more = (set.has_more() || set == TabSet::Overview) && top.tabs().contains(&Tab::More);
+                self.app.tabs(set).iter().copied().chain(more.then_some(Tab::More)).collect()
+            }
             Some(set) => set
                 .tabs(cued)
                 .iter()
@@ -638,6 +692,10 @@ impl Where {
         let top = self.top()?;
         let tab = self.tab()?;
         let round = tab.round();
+        // A split app's Overview and Teams: Open, into the app's view.
+        if round == Round::More && tab.set() == Some(TabSet::Overview) && self.app.view().is_some_and(|view| top.sets().contains(&view)) {
+            return Some(Round::Open);
+        }
         // More needs a sheet to open: a setlist's (its tabs have More).
         (round != Round::More || top.tabs().contains(&Tab::More)).then_some(round)
     }

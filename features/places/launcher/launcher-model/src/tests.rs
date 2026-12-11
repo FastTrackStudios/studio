@@ -362,29 +362,59 @@ fn each_kind_has_its_tabs_and_its_primary() {
 }
 
 #[test]
-fn ignitions_pill_has_only_the_overview_and_the_lights() {
-    use crate::navigation::{App, TabSet};
+fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swipe() {
+    use crate::navigation::{App, Round, TabSet};
     let at = Where { app: App::Ignition, ..on_sunday() };
-    assert_eq!(at.sets(), [TabSet::Overview, TabSet::Ignition]);
-    let lights = at.swipe_set(1);
-    assert_eq!((lights.tab(), lights.set()), (Some(Tab::Ignition), Some(TabSet::Ignition)), "the next set is the lights");
-    assert_eq!(lights.swipe_set(1).set(), Some(TabSet::Ignition), "held at the last");
-    assert_eq!(at.show_set(TabSet::Session), at, "a set the app hasn't changes nothing");
-    assert_eq!(at.show_tab(Tab::Signal), at, "nor does a tab of one");
-    assert_eq!(on_sunday().sets().len(), 4, "Studio has all four");
+    assert_eq!(at.tab(), Some(Tab::Overview), "a setlist opens on its Overview");
+    assert_eq!(at.sets(), [TabSet::Overview], "one set at a time: no dots");
+    assert_eq!(at.swipe_set(1), at, "no swipe");
+    assert_eq!(at.round(), Some(Round::Open), "the round button opens Ignition");
+    assert_eq!(at.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::More]);
+    // Open: Ignition's own view, one set of tabs.
+    let lights = at.open_view();
+    assert_eq!((lights.tab(), lights.sets()), (Some(Tab::Ignition), vec![TabSet::Ignition]));
+    assert_eq!(lights.pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More]);
+    assert_eq!(lights.round(), Some(Round::LightingSettings));
+    assert_eq!(lights.swipe_set(-1), lights, "no swipe back either");
+    // Back, from any of its tabs: the Overview.
+    assert_eq!(lights.show_tab(Tab::Looks).pop().tab(), Some(Tab::Overview));
+    assert_eq!(at.show_tab(Tab::Session), at, "a set the app hasn't changes nothing");
     assert_eq!(App::Ignition.places(), [Place::Home, Place::Setlists], "no sessions, no rigs");
     assert!(!App::Ignition.makes_projects());
     assert_eq!(App::Studio.places().len(), 4);
 }
 
 #[test]
-fn sessions_pill_has_the_overview_and_the_timeline_and_no_rigs() {
+fn a_song_pressed_in_a_split_app_opens_its_view_on_that_song() {
+    use crate::navigation::App;
+    let order = running_order(&resolved(), &library());
+    let at = Where { app: App::Ignition, ..on_sunday() };
+    let does = |pressed| press(&home(), &at, Some(&order), pressed);
+    match does(Press::Song(EntryId(2))) {
+        Does::Go(next) => assert_eq!((next.tab(), next.song), (Some(Tab::Ignition), 0), "opened, not listened to"),
+        other => panic!("{other:?}"),
+    }
+    match does(Press::OpenSet) {
+        Does::Go(next) => assert_eq!(next.tab(), Some(Tab::Ignition), "the set page's Open: into the view too"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(does(Press::Song(EntryId(1))), Does::Nothing, "a section isn't a song");
+    assert_eq!(does(Press::OpenView), Does::Go(at.open_view()));
+    assert_eq!(does(Press::Round), Does::Go(at.open_view()));
+    assert_eq!(does(Press::Swipe(1)), Does::Go(at.clone()), "a swipe goes nowhere");
+}
+
+#[test]
+fn session_and_signal_open_into_their_own_views_the_same_way() {
     use crate::navigation::{App, TabSet};
-    let at = Where { app: App::Session, ..on_sunday() };
-    assert_eq!(at.sets(), [TabSet::Overview, TabSet::Session]);
-    assert_eq!(at.show_set(TabSet::Ignition), at, "the lights are Ignition's");
+    let session = Where { app: App::Session, ..on_sunday() };
+    assert_eq!(session.sets(), [TabSet::Overview]);
+    assert_eq!(session.open_view().pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]);
     assert_eq!(App::Session.places(), [Place::Home, Place::Sessions, Place::Setlists], "the rigs are Signal's");
     assert!(App::Session.makes_projects());
+    let signal = Where { app: App::Signal, ..on_sunday() };
+    assert_eq!(signal.open_view().pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]);
+    assert_eq!(signal.open_view().show_tab(Tab::Ignition), signal.open_view(), "not Ignition's");
 }
 
 #[test]

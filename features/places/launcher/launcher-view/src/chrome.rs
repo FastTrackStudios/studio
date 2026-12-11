@@ -263,6 +263,8 @@ pub fn round_look(round: Round) -> (I, &'static str, &'static str) {
         Round::Guide => (I::Metronome, "guide", "round ln-prim ln-guide-round"),
         Round::LightingSettings => (I::Gear, "lighting-settings", "round ln-prim ln-gear"),
         Round::More => (I::More, "more-round", "round ln-prim ln-more-round"),
+        // A split app's Overview: into its own view.
+        Round::Open => (I::ChevRight, "open-view", "round prim ln-prim ln-open-view"),
     }
 }
 
@@ -420,6 +422,7 @@ pub fn Foot(
                 let (icon, name, class) = round_look(round);
                 let label = match (round, top.primary()) {
                     (Round::Play, Some(label)) => label.to_owned(),
+                    (Round::Open, _) => format!("Open {}", at.app.name()),
                     _ => round.name().to_owned(),
                 };
                 (label, icon, name, class)
@@ -442,6 +445,7 @@ pub fn Foot(
         return rsx! {};
     }
     let at_place = at.top().is_none();
+    let in_view = at.app.view().is_some() && at.set() == at.app.view();
     rsx! {
         div { class: "ln-foot", "data-home-foot": "",
             if let Some((now, on_now)) = now {
@@ -469,6 +473,18 @@ pub fn Foot(
                 }
             }
             div { class: "ln-footrow",
+                // A split app in its own view (docs/apps.md): Back, out to
+                // the set's Overview, its pages having no bar of their own.
+                if in_view {
+                    button {
+                        class: "round ln-back",
+                        "data-home-press": "back",
+                        title: "Overview",
+                        aria_label: "Back to the Overview",
+                        onclick: move |_| on_press.call(Press::Back),
+                        Icon { name: I::ChevLeft, size: 22, w: 2.2 }
+                    }
+                }
                 if !tabs.is_empty() {
                     div {
                         // Keyed by the set: a new set's tabs slide in.
@@ -497,6 +513,8 @@ pub fn Foot(
                                 "data-home-tab": if class.contains("place") { String::new() } else { label.clone() },
                                 "data-home-place": if class.contains("place") { label.clone() } else { String::new() },
                                 "aria-current": if on { "page" } else { "false" },
+                                // The same for tests, whose tree keeps `data-` only.
+                                "data-home-on": if on { "page" } else { "" },
                                 onclick: move |_| on_press.call(press.clone()),
                                 Icon { name: icon, size: 20 }
                                 span { "{label}" }

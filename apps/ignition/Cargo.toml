@@ -26,6 +26,12 @@ window = ["studio/window"]
 # The iPhone app (`ignition-ios`, scripts/bundle/ios.sh with APP=ignition):
 # Studio's phone build launched as Ignition.
 phone = ["studio/phone"]
+# Studio's in-process harness, for tests/home.rs (`--features showcase`).
+showcase = ["studio/showcase"]
+
+[[test]]
+name = "home"
+required-features = ["showcase"]
 
 [dependencies]
 # For now, all of it: Studio's library launched as Ignition. The transition
@@ -45,3 +51,8 @@ carrier.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 tempfile = "3"
+# tests/home.rs: Home on a phone-sized window, in process.
+library-bundle.workspace = true
+launcher-home.workspace = true
+studio-assembly.workspace = true
+studio-config.workspace = true

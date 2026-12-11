@@ -287,9 +287,16 @@ static PRODUCT: OnceLock<Product> = OnceLock::new();
 static OPENS_AT: OnceLock<String> = OnceLock::new();
 
 /// Where Home opens as this app's launch asks, in `STUDIO_LAUNCHER_AT`'s
-/// words (Ignition: the set's Ignition tab); none for Studio.
+/// words (a split app: the set's Overview); none for Studio.
 pub fn opens_at() -> Option<String> {
     OPENS_AT.get().cloned()
+}
+
+/// This process is `product` from now on, as [`main_as`] makes it: for a
+/// test that runs an app's window in process. Set once: a later call
+/// keeps the first.
+pub fn act_as(product: Product) {
+    let _ = PRODUCT.set(product); // Once: a second asks nothing new.
 }
 
 /// Which app this process is ([`main_as`]); Studio unless told.
@@ -444,11 +451,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         _ => (None, args.to_vec()),
     };
     let options = Options::parse(&args)?;
-    // Ignition opens Home on the set's Ignition tab: the Console and the stage.
-    if product() == Product::Ignition
+    // A split app opens Home on the set's Overview (docs/apps.md: no swipe
+    // between sets; Open goes into the app's own view from there).
+    if product() != Product::Studio
         && let Some(setlist) = options.setlists.last()
     {
-        let _ = OPENS_AT.set(format!("setlist={setlist},tab=ignition")); // Once, at launch: nothing read it yet.
+        let _ = OPENS_AT.set(format!("setlist={setlist}")); // Once, at launch: nothing read it yet.
     }
     // Signal Live plays through the rig's interface, as the setup says.
     let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));

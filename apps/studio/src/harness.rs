@@ -282,13 +282,18 @@ impl Harness {
         let renderer = self.options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(self.options.size.0, self.options.size.1), Vec::new()));
         self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false, renderer });
         self.log.push(format!("{name} joined"));
-        // Until the session has arrived and the window has drawn it.
+        // Until the session has arrived and the window has drawn it. On
+        // Home (`options.home`) the arrangement may not be on screen at all
+        // (a split app lands on the Overview): the session is enough, and
+        // the test waits for what it looks for.
+        let drawn_needed = self.options.home.is_none();
         for _ in 0..20_000 {
             self.frames(1);
             let engine_items = self.engine.project.state().items.all().len();
             let person = self.people.last().expect("just joined");
             let latest = person.studio.borrow().latest();
-            if engine_items > 0 && latest.current && latest.project.items.all().len() == engine_items && person.screen.geometry.borrow().is_some() {
+            let drawn = !drawn_needed || person.screen.geometry.borrow().is_some();
+            if engine_items > 0 && latest.current && latest.project.items.all().len() == engine_items && drawn {
                 break;
             }
         }
