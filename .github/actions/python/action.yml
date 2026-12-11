@@ -1,0 +1,32 @@
+# python3 on PATH for the self-hosted pool, whose job PATH has none. Two things
+# need it: stylo's build script (`cargo check` fails with "Can't find python"),
+# and CI's own scripts under scripts/.
+#
+# It goes on the job's PATH, not into devenv.nix's `packages`: a package there
+# joins PKG_CONFIG_PATH (python ships lib/pkgconfig), which alsa-sys's build
+# script watches, so every crate above it would miss the shared kache. The
+# devenv shell inherits the job's PATH, as it does on a developer's machine.
+#
+# The nixpkgs revision is devenv.yaml's `nixpkgs` (already in the host's store
+# once the devenv shell has been entered): move it with that, not alone.
+
+name: python3
+description: python3 on PATH, from the shell's nixpkgs, unless the host has it.
+
+runs:
+  using: composite
+  steps:
+    - name: python3 on PATH
+      shell: bash
+      run: |
+        set -euo pipefail
+        for d in /nix/var/nix/profiles/default/bin /run/current-system/sw/bin; do
+          [ -d "$d" ] && PATH="$PATH:$d"
+        done
+        if command -v python3 >/dev/null; then
+          python3 --version
+          exit 0
+        fi
+        py="$(nix build --accept-flake-config --no-link --print-out-paths 'github:NixOS/nixpkgs/8ce4ef6cb6f871616146b9fe26d2a5ae594e94fe#python3')"
+        echo "$py/bin" >> "$GITHUB_PATH"
+        "$py/bin/python3" --version

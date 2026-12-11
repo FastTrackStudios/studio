@@ -71,6 +71,8 @@ jobs:
       # The pool: the devenv shell, the same one every worktree uses.
       - if: ${{ runner.environment == 'self-hosted' }}
         uses: ./.github/actions/devenv
+      - if: ${{ runner.environment == 'self-hosted' }}
+        uses: ./.github/actions/python
       - name: The devenv shell, and the pinned toolchain
         if: ${{ runner.environment == 'self-hosted' }}
         run: |
@@ -118,6 +120,8 @@ jobs:
 
       - if: ${{ runner.environment == 'self-hosted' }}
         uses: ./.github/actions/devenv
+      - if: ${{ runner.environment == 'self-hosted' }}
+        uses: ./.github/actions/python
       - name: The devenv shell, and the pinned toolchain
         if: ${{ runner.environment == 'self-hosted' }}
         run: |
