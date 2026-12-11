@@ -7444,7 +7444,7 @@ dependencies = [
 
 [[package]]
 name = "effect-making"
-version = "26.12.2"
+version = "26.12.3"
 dependencies = [
  "parameters",
  "plugin-host",
@@ -7453,7 +7453,7 @@ dependencies = [
  "serde",
  "signal",
  "thiserror 2.0.21",
- "time 26.12.2",
+ "time 26.12.3",
 ]
 
 [[package]]
@@ -10681,7 +10681,7 @@ dependencies = [
 
 [[package]]
 name = "ignition-web"
-version = "26.12.2"
+version = "26.12.3"
 dependencies = [
  "dioxus",
  "launcher-model",
@@ -16733,7 +16733,7 @@ dependencies = [
 
 [[package]]
 name = "project-import"
-version = "26.12.2"
+version = "26.12.3"
 dependencies = [
  "project",
  "serde",
@@ -19047,7 +19047,7 @@ dependencies = [
 
 [[package]]
 name = "session-web"
-version = "26.12.2"
+version = "26.12.3"
 dependencies = [
  "dioxus",
  "launcher-model",
@@ -19907,7 +19907,7 @@ dependencies = [
 
 [[package]]
 name = "signal-web-app"
-version = "26.12.2"
+version = "26.12.3"
 dependencies = [
  "dioxus",
  "launcher-model",
@@ -21014,7 +21014,7 @@ dependencies = [
  "synth-engine",
  "system-video-decoder",
  "system-video-writer",
- "time 26.12.2",
+ "time 26.12.3",
  "transient",
  "transient-engine",
  "transport",
@@ -24549,7 +24549,7 @@ dependencies = [
 
 [[package]]
 name = "video-making"
-version = "26.12.2"
+version = "26.12.3"
 dependencies = [
  "item",
  "media",

@@ -1,4 +1,4 @@
-# Three apps, three platforms: Session, Ignition, Signal
+# Four apps: FastTrackStudio, Session, Ignition, Signal
 
 Owner, 2026-12-10: Session, Signal and Ignition become separate apps again,
 in this repo, built independently: "instead of needing a single super app,
@@ -23,6 +23,36 @@ plays its show against that timeline, Signal its patch changes; neither is a
 thin receiver of cues. Only Session plays the tracks: Ignition and Signal
 load no track audio. Ignition on its own clock plays each song's
 reference, nothing else (see Ignition's playback).
+
+## FastTrackStudio: the organizational app (owner, 2026-12-11)
+
+FastTrackStudio is an app of its own, at **fasttrackstudio.app**: the
+organizational layer that ties the other three together, and the main thing
+a client sees.
+
+| it holds | the others |
+|---|---|
+| teams and people, their roles and parts | read who is playing and what part |
+| events, lineups and setlist planning | pull the set and its songs; they don't edit the plan |
+| shares (a setlist, a song, a part) | open what was shared |
+| client work: mix reviews (listen, comment, approve) and anything else a client does | publish renders and versions for review |
+
+Session, Signal and Ignition don't each carry the planning, teams and
+client UI. Each pulls the set from FastTrackStudio, lands on its Overview
+of that set, and opens into its own view (Session · Mixer · FX · Editor,
+Signal · Switches · Macros · Browser, Ignition · Looks · FX · Rig). The
+same sign-in (fts-auth) and storage (Drive, the VPS vault) cover all four.
+
+Follows from this:
+- Teams, events/lineups and setlist editing move out of Session (and the
+  combined Studio) into FastTrackStudio; the Overview in each app becomes a
+  read of the set it pulled.
+- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`),
+  web first (fasttrackstudio.app), then desktop and iOS, built from the same
+  crates (setlists, teams, people, shares, the listen/render path for
+  reviews).
+- Open: whether the chart and lyrics views stay in Session or are
+  FastTrackStudio's (players read them; clients may too).
 
 ## One shared session (owner, 2026-12-10)
 
