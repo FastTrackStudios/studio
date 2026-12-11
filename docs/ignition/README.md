@@ -22,6 +22,7 @@ This page is three things at once:
 | [layers.md](layers.md) | The two layers (system ~95%, song intent cues the rest), the plan format, the intent-cue format, the per-venue override, the runtime layering |
 | [venues.md](venues.md) | Making a show portable: mapping a rig to roles, sides and order, fallbacks, the strobe ceiling, unmapped findings |
 | [workflow.md](workflow.md) | Step by step: programming a new show (for agents and people) |
+| [mcp.md](mcp.md) | `ignition mcp`: Ignition's MCP server, registering it in Claude Code, and the four jobs an agent does through it |
 | [examples.md](examples.md) | Worked examples: DTLA's opening, a template rock song, Out Of The Black's hits, one show on two venues |
 | [recital-actions.md](recital-actions.md) | JT's Senior Recital read song by song: how it does hits, fills, builds, stops and endings, which patterns became the generic actions and library looks, the coverage of the show by the factory library (95.3%), the mapping method, and two songs rebuilt from the library and rendered beside the designer show |
 | [REFERENCE.md](REFERENCE.md) | The library, generated |
