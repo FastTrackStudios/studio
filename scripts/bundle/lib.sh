@@ -43,6 +43,17 @@ workspace_version() {
     awk '/^\[workspace.package\]/{p=1;next} /^\[/{p=0} p && /^version *=/{gsub(/[" ]/,"",$0); sub(/version=/,"",$0); print; exit}' "$ROOT/Cargo.toml"
 }
 
+# The version every app of the family shows (CalVer YY.M.MICRO, docs/apps.md
+# "Versions"), on iOS, Mac, Linux and web alike. One source, no app has its
+# own: VERSION if set, else the tag's version that `release.sh stamp` left in
+# .release-version, else the committed [workspace.package] version.
+app_version() {
+    if [ -n "${VERSION:-}" ]; then echo "$VERSION"
+    elif [ -s "$ROOT/.release-version" ]; then tr -d ' \n' < "$ROOT/.release-version"
+    else workspace_version
+    fi
+}
+
 # Build stage-viz (the 3D stage's own program) and put it where Dioxus.toml's
 # `external_bin` names it: target/bundle/stage-viz-<target triple>. dx builds
 # only the app's own package; it copies this beside the app's program.

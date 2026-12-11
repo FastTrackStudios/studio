@@ -202,6 +202,32 @@ signing, notarizing, resources iOS can't take). Bundle ids:
 Studio's). `cargo xtask layout` checks each crate's kind; an app depends on
 assemblies, ui, libraries and contracts, never on another app.
 
+**Versions (owner, 2026-12-10).** Every app of the family shows one
+CalVer version, `YY.M.MICRO` like Studio's (this month `26.12.N`), on iOS,
+Mac, Linux and web. It comes from the repo's one source,
+`[workspace.package] version` in `Cargo.toml`: what `release.sh stamp`
+writes from the tag (into `.release-version` and the manifest), what dx
+writes into each bundle and `CARGO_PKG_VERSION` shows in the app. No app
+or Dioxus.toml carries its own. `scripts/bundle/lib.sh`'s `app_version`
+reads it (`VERSION`, else `.release-version`, else the manifest);
+`ios.sh` and `testflight.sh` set `CFBundleShortVersionString` from it,
+`macos.sh` and `linux.sh` name their files with it, and a web build takes
+the crate version dx reads. The build number stays the upload's unix time
+(`BUILD_NO`). `26.12.x` sorts above the first Ignition upload's `0.2.0` in
+App Store Connect.
+
+**Phone navigation in the split apps (owner, 2026-12-10).** No pill
+swipe and no set dots. Each app lands on the Overview (Overview, Teams,
+Chart, Lyrics); opening a setlist or a song (the round **Open** button, or
+a song) goes into that app's own view, one tab set: Ignition · Looks · FX ·
+Rig (the stage feed on top), Signal · Switches · Macros · Browser, Session ·
+Mixer · FX · Editor. **Back** (beside the pill, the view's pages having no
+bar of their own) returns to the Overview; the set page's own Open goes
+into the view too. The model is
+`launcher_model::navigation` (`App::view`, `Where::open_view`,
+`Round::Open`); `apps/ignition/tests/home.rs` checks it headless. The
+combined Studio keeps its swipe.
+
 ## Where it stands, and the order
 
 **Now (rw/apps-split):** everything still lives in `apps/studio`'s library

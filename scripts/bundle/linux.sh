@@ -18,7 +18,7 @@ cd "$ROOT"
 
 arch="$(uname -m)"
 triple="$arch-unknown-linux-gnu"
-VERSION="$(workspace_version)"
+VERSION="$(app_version)"
 PROFILE="${PROFILE:-release-fast}"
 OUT_DIR="${OUT_DIR:-$ROOT/target/desktop}"
 PACKAGES="${PACKAGES:-appimage deb}"

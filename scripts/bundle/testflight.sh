@@ -5,7 +5,11 @@
 # built in `device` mode, signed as the record's bundle id with its App
 # Store profile, its own icons compiled in, then validated or uploaded.
 #
-#   APP=ignition|session BUILD_NO=<n> MARKETING_VER=<v> scripts/bundle/testflight.sh
+#   APP=ignition|session scripts/bundle/testflight.sh
+#
+#   MARKETING_VER    the version shown (default: lib.sh `app_version`, the
+#                    family's CalVer, e.g. 26.12.0); never set per app
+#   BUILD_NO         the build number (default: unix time)
 #
 #   UPLOAD=1         upload (else validate only)
 #   TESTED=<file>    What to Test, set once the build is processed, and the
@@ -23,7 +27,10 @@ case "$APP" in
     session) Name=Session; bundle=app.fasttrackstudio.session ;;
     *) echo "APP is ignition or session, not $APP" >&2; exit 2 ;;
 esac
-: "${BUILD_NO:?BUILD_NO}" "${MARKETING_VER:?MARKETING_VER}"
+# shellcheck source=lib.sh
+source "$ROOT/scripts/bundle/lib.sh"
+MARKETING_VER="${MARKETING_VER:-$(app_version)}"
+BUILD_NO="${BUILD_NO:-$(date +%s)}"
 KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
 SIGN_ID="Apple Distribution: CODY JAMES WRIGHT (28C2G63DA7)"
 asc() { ruby "$ROOT/scripts/bundle/testflight.rb" "$@"; }

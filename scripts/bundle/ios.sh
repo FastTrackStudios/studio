@@ -52,8 +52,9 @@
 #     Ignition's engine reads (`lighting_data::root`) and LIBRARY's show
 #     (`library::refresh_bundled`): dx 0.8.0-alpha.3 puts no `resources` in an
 #     iOS app, so they are copied in after it;
-#   - BUILD_NO / MARKETING_VER, when set, as CFBundleVersion /
-#     CFBundleShortVersionString (dx writes the crate's version for both);
+#   - CFBundleShortVersionString = MARKETING_VER (default: lib.sh
+#     `app_version`, the family's CalVer) and CFBundleVersion = BUILD_NO
+#     (default: unix time); dx would write the crate's version for both;
 #   - the simulator's ad hoc signature, after those edits.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -184,8 +185,8 @@ if [ -n "${LIBRARY:-}" ]; then
 fi
 
 plist="$app/Info.plist"
-[ -z "${BUILD_NO:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NO" "$plist"
-[ -z "${MARKETING_VER:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VER" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NO:-$(date +%s)}" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${MARKETING_VER:-$(app_version)}" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :StudioOtlpEndpoint" "$plist" 2>/dev/null || true
 [ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
 # The phone's identifier ([bundle]'s is the Mac app's): beside old Studio's

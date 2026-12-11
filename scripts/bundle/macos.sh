@@ -35,7 +35,7 @@ enter_dev_shell "$@"
 cd "$ROOT"
 
 triple=aarch64-apple-darwin
-VERSION="${VERSION:-$(workspace_version)}"
+VERSION="$(app_version)"
 BUILD_NO="${BUILD_NO:-$(date +%s)}"
 OUT_DIR="${OUT_DIR:-$ROOT/target/desktop}"
 PROFILE="${PROFILE:-release-fast}"
