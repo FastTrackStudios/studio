@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""`cargo xtask layout`, held to a committed baseline: it may get better, never worse.
+
+The tree has layout problems that are known and being worked down (each is a
+line `cargo xtask layout` prints). Failing on all of them would block every PR;
+ignoring them would let new ones in. So `layout-baseline.txt` records them, and
+this gate fails on:
+
+  * a problem the baseline doesn't have (a new violation), or
+  * a recompile count above the baseline's for the same problem (an
+    implementation or crate that now rebuilds more of the graph).
+
+Fewer problems, or smaller counts, pass and print how to lower the baseline.
+
+    scripts/layout-gate.py                 run `cargo xtask layout` and check it
+    scripts/layout-gate.py --from FILE     check a saved output (the tests use this)
+    scripts/layout-gate.py --record        write the baseline (refuses a worse one)
+    scripts/layout-gate.py --record --allow-worse
+
+Baseline format, one problem per line, sorted: `<recompile count or 0><TAB><key>`.
+The key is the tool's line with the volatile parts cut out: source line numbers
+and the "recompiles N crates, was M: a, b, c" detail (the count is kept apart).
+Only the integrator records (AGENTS.md: `layout-budget.txt` and its
+recording); a PR that raises the baseline says why in its message.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE = ROOT / "layout-baseline.txt"
+
+PROBLEM = re.compile(r"^layout: (?!\d+ problem)(.+)$")
+# `recompiles 6 crates, more than impl-recompile-limit (3): a, b.`
+# `now recompiles 12 crates, was 10: a, b.`   `(it recompiles 5)`
+RECOMPILES = re.compile(
+    r"recompiles (\d+)( crates)?(, was \d+)?(, more than [\w-]+ \(\d+\))?(: [\w, -]+)?"
+)
+SOURCE_LINE = re.compile(r"(\.rs):\d+")
+
+
+def normalise(line: str) -> tuple[str, int]:
+    """The problem's stable key, and its recompile count (0 when it has none)."""
+    count = 0
+
+    def take(match: re.Match[str]) -> str:
+        nonlocal count
+        count = int(match.group(1))
+        return "recompiles"
+
+    key = RECOMPILES.sub(take, line, count=1)
+    return SOURCE_LINE.sub(r"\1", key), count
+
+
+def problems(output: str) -> dict[str, list[int]]:
+    """Key -> the counts of every line with that key, largest first."""
+    found: dict[str, list[int]] = defaultdict(list)
+    for line in output.splitlines():
+        match = PROBLEM.match(line.rstrip())
+        if match:
+            key, count = normalise(match.group(1))
+            found[key].append(count)
+    return {key: sorted(counts, reverse=True) for key, counts in found.items()}
+
+
+def read_baseline(path: Path) -> dict[str, list[int]]:
+    found: dict[str, list[int]] = defaultdict(list)
+    for line in path.read_text().splitlines():
+        if line and not line.startswith("#"):
+            count, key = line.split("\t", 1)
+            found[key].append(int(count))
+    return {key: sorted(counts, reverse=True) for key, counts in found.items()}
+
+
+def render(found: dict[str, list[int]]) -> str:
+    rows = sorted((key, count) for key, counts in found.items() for count in counts)
+    header = (
+        "# `cargo xtask layout` problems that are known: scripts/layout-gate.py fails on any\n"
+        "# problem not listed here, or a recompile count above its number. It only goes down:\n"
+        "# `scripts/layout-gate.py --record` after fixing some. Format: count<TAB>problem.\n"
+    )
+    return header + "".join(f"{count}\t{key}\n" for key, count in rows)
+
+
+def compare(found: dict[str, list[int]], known: dict[str, list[int]]) -> tuple[list[str], list[str]]:
+    """(worse, better): what the tree added or raised, and what it fixed or lowered."""
+    worse: list[str] = []
+    better: list[str] = []
+    for key, counts in found.items():
+        base = known.get(key, [])
+        for i, count in enumerate(counts):
+            if i >= len(base):
+                worse.append(f"new: {key}" + (f" (recompiles {count})" if count else ""))
+            elif count > base[i]:
+                worse.append(f"{key}: recompiles {count}, baseline {base[i]}")
+            elif count < base[i]:
+                better.append(f"{key}: recompiles {count}, baseline {base[i]}")
+    for key, base in known.items():
+        for _ in range(len(base) - len(found.get(key, []))):
+            better.append(f"fixed: {key}")
+    return worse, better
+
+
+def run_layout() -> tuple[int, str]:
+    done = subprocess.run(
+        ["cargo", "xtask", "layout"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    return done.returncode, done.stdout + done.stderr
+
+
+def main(argv: list[str]) -> int:
+    args = argv[1:]
+    record = "--record" in args
+    allow_worse = "--allow-worse" in args
+    if "--from" in args:
+        output = Path(args[args.index("--from") + 1]).read_text()
+        status = 0
+    else:
+        status, output = run_layout()
+    found = problems(output)
+    if status != 0 and not found:
+        # The tool didn't run (a build error, no workspace): not "no problems".
+        sys.stderr.write(output[-4000:])
+        print("layout-gate: `cargo xtask layout` failed without naming any problem", file=sys.stderr)
+        return 2
+    total = sum(len(counts) for counts in found.values())
+
+    if BASELINE.exists():
+        worse, better = compare(found, read_baseline(BASELINE))
+    else:
+        worse, better = [], []
+        if not record:
+            print(f"layout-gate: no {BASELINE.name}; run with --record", file=sys.stderr)
+            return 2
+
+    if record:
+        if worse and not allow_worse:
+            print("layout-gate: refusing to record a worse baseline (--allow-worse to force):", file=sys.stderr)
+            print("\n".join(f"  {line}" for line in worse), file=sys.stderr)
+            return 1
+        BASELINE.write_text(render(found))
+        print(f"layout-gate: recorded {total} problems in {BASELINE.name}")
+        return 0
+
+    if better:
+        print(f"layout-gate: better than the baseline ({len(better)}); lower it with scripts/layout-gate.py --record:")
+        print("\n".join(f"  {line}" for line in better[:20]))
+    if worse:
+        print(f"layout-gate: WORSE than the baseline ({len(worse)}):", file=sys.stderr)
+        print("\n".join(f"  {line}" for line in worse), file=sys.stderr)
+        return 1
+    print(f"layout-gate: ok, {total} known problems, none new, none above their baseline")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

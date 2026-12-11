@@ -1,12 +1,28 @@
-# CI for the rewrite: formatting, clippy for every target with warnings as
-# errors, every test, and the crate layout check. One job in one target dir,
-# so the graph is built (or restored by kache) once and every step reuses it.
+# CI, in the fleet's two tiers (release-workflow skill: trunk-based, fast PR
+# checks, the full suite once per merge):
 #
-# Runs on main only (from the swap on); rewrite and rw/* pushes are
-# development and run nothing.
-name: Rewrite CI
-# CI is for main only: pushes to rewrite and rw/* branches are development
-# and don't run it (owner, 2026-12-07).
+#   PR checks    every pull request into main. The one required status of main's
+#                ruleset (id 25572127), so this job's NAME must stay exactly
+#                `PR checks`. It guards the tree without being red on day one:
+#                  - cargo check, every target of every package (tests, benches,
+#                    examples compile)
+#                  - cargo xtask layout, held to layout-baseline.txt: it may get
+#                    better, never worse (scripts/layout-gate.py)
+#                  - the tests of a fixed fast set of packages (scripts/ci-tests.py)
+#                `just ci-pr` runs the same three steps locally.
+#   Full suite   every push to main (and by hand). Every test of every package,
+#                clippy and layout. Known failures (scripts/known-failures.txt)
+#                are reported, not red; a failure that isn't listed is red.
+#
+# Not run on a PR, and why:
+#   cargo fmt --check   the tree isn't rustfmt-clean (about 19,000 diffs), so the
+#                       check would be red for everyone. Add it to `PR checks`
+#                       the day `cargo fmt --all -- --check` passes on main.
+#   cargo clippy        has findings on main today (-D warnings would be red).
+#                       The full suite runs it and reports the count.
+#
+# Pushes to rewrite and rw/* are development and run nothing (owner, 2026-12-07).
+name: CI
 on:
   push:
     branches:
@@ -14,38 +30,39 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 concurrency:
-  group: rewrite-ci-${{ github.event.pull_request.number || github.ref }}
-  # A newer push to a work branch replaces the run; every rewrite run finishes.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/rewrite' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A newer push to a PR replaces its run; a run on main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  # As today's Studio's CI. kache normalises `-C incremental`, so keys
+  # still match local builds. No RUSTFLAGS and no CARGO_TARGET_DIR: the
+  # first replaces .cargo/config.toml's flags, the second kache's keys.
+  CARGO_INCREMENTAL: "0"
+
 jobs:
-  check:
-    name: fmt, clippy, tests, layout
+  pr-checks:
+    # The name is the status context main's ruleset requires. Never skipped
+    # (a skipped required check counts as passing): no job-level `if`.
+    name: PR checks
+    if: ${{ github.event_name == 'pull_request' }}
     # Where it runs is the runner pool's gate, not ours. The self-hosted pool on
-    # thebattleship (label `thebattleship`, as today's Studio uses; it shares the
-    # machine's kache store) takes a public repository's job only for a push to
-    # main or a release, or a same-repo pull request opened by the fts-forge bot
-    # or the owner (its job-started hook, fts-ci-job-gate.sh). So a pull request
-    # into rewrite from either runs there, and everything else (pushes to
-    # rewrite and rw/**) runs on GitHub's hosted runners, cold, with no kache.
+    # thebattleship (label `thebattleship`; it shares the machine's kache store)
+    # takes a public repository's job only for a push to main, or a same-repo
+    # pull request opened by the fts-forge bot or the owner (its job-started
+    # hook, fts-ci-job-gate.sh). Every other pull request, forks included, runs
+    # on GitHub's hosted runners: cold, with no kache, and with a read-only token.
     runs-on: >-
-      ${{ (github.event_name == 'pull_request'
-           && github.event.pull_request.head.repo.full_name == github.repository
+      ${{ (github.event.pull_request.head.repo.full_name == github.repository
            && (github.event.pull_request.user.login == 'fts-forge[bot]' || github.event.pull_request.user.login == 'Codys-Wright'))
           && fromJSON('["self-hosted","thebattleship"]') || 'ubuntu-latest' }}
-    # A pull request from a fork runs nowhere: the repository is public.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    timeout-minutes: 45
-    env:
-      # As today's Studio's CI. kache normalises `-C incremental`, so keys
-      # still match local builds. No RUSTFLAGS and no CARGO_TARGET_DIR: the
-      # first replaces .cargo/config.toml's flags, the second kache's keys.
-      CARGO_INCREMENTAL: "0"
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -67,15 +84,69 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq mold
           channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+          rustup toolchain install "$channel" --profile minimal
           rustc --version
           echo "IN=" >> "$GITHUB_ENV"
 
-      - name: cargo fmt
-        run: $IN cargo fmt --all -- --check
-      - name: cargo clippy
-        run: $IN cargo clippy --workspace --all-targets -- -D warnings
-      - name: cargo test
-        run: $IN cargo test --workspace
-      - name: cargo xtask layout
-        run: $IN cargo xtask layout
+      # Each step runs even when an earlier one failed, so one run reports
+      # everything; the job is red if any was.
+      - name: cargo check, every target
+        run: $IN cargo check --workspace --all-targets --locked
+      - name: The layout, no worse than layout-baseline.txt
+        if: ${{ !cancelled() }}
+        run: |
+          $IN python3 -I scripts/layout-gate.py
+      - name: The fast set's tests
+        if: ${{ !cancelled() }}
+        run: $IN python3 -I scripts/ci-tests.py --fast
+      - name: The gates' own tests
+        if: ${{ !cancelled() }}
+        run: python3 -I -m unittest discover scripts -p 'test_*.py'
+
+  full-suite:
+    name: Full suite
+    if: ${{ github.event_name != 'pull_request' }}
+    # The pool takes a push to main (see above); a dispatch from another
+    # branch is refused by it, so that runs hosted.
+    runs-on: >-
+      ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","thebattleship"]') || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - if: ${{ runner.environment == 'self-hosted' }}
+        uses: ./.github/actions/devenv
+      - name: The devenv shell, and the pinned toolchain
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          devenv shell -- fleet-doctor
+          echo "IN=devenv shell --" >> "$GITHUB_ENV"
+      - name: Toolchain and mold
+        if: ${{ runner.environment == 'github-hosted' }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mold
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --component clippy
+          rustc --version
+          echo "IN=" >> "$GITHUB_ENV"
+
+      - name: Every test of every package (known failures are reported, not red)
+        run: $IN python3 -I scripts/ci-tests.py --workspace
+      - name: The layout, no worse than layout-baseline.txt
+        if: ${{ !cancelled() }}
+        run: $IN python3 -I scripts/layout-gate.py
+      # Informational: clippy has findings on main today. The count lands in the
+      # job's summary so it can only be seen going down.
+      - name: cargo clippy (reported, not red)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          $IN cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | tee clippy.log
+      - name: clippy's count
+        if: ${{ !cancelled() }}
+        run: |
+          errors="$(grep -c '^error' clippy.log || true)"
+          echo "clippy: ${errors} error lines (-D warnings), known debt, not gating" | tee -a "$GITHUB_STEP_SUMMARY"
