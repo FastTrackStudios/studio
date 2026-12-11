@@ -13,6 +13,8 @@ kind = "library"
 # The project's regions, tempo map and length: what the bar is drawn from.
 project.workspace = true
 marker.workspace = true
+# Which regions are the sections: the shared base's rule.
+song-base.workspace = true
 tempo-map.workspace = true
 render.workspace = true
 time.workspace = true

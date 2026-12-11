@@ -104,14 +104,6 @@ pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<Pr
     actions
 }
 
-/// Whether a track's own name makes it a reference: `Reference` (any
-/// case, as Studio's sessions and old Studio's folders name it), or
-/// tagged `+G:REFERENCE` (old Studio's group tag, on a song's
-/// `SONG REFERENCE` track).
-fn names_a_reference(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case("reference") || name.to_ascii_uppercase().contains("+G:REFERENCE")
-}
-
 /// Whether a track's own name makes it a guide: the click, count-ins and
 /// spoken cues a band plays to (`Guide`, `Click`, `Count-in`, `Cues`, any
 /// case), or tagged `+G:GUIDE` or `+G:CLICK`.
@@ -126,36 +118,13 @@ fn names_a_guide(name: &str) -> bool {
 /// The reference tracks of `project`: each track named or tagged a
 /// reference, and every track in one (a `Reference` folder's children).
 pub fn reference_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
-    tracks_named(project, names_a_reference)
+    song_base::reference_tracks(&project.tracks)
 }
 
 /// The guide tracks of `project`, as [`reference_tracks`]: each named or
 /// tagged a guide, and every track in a guide folder.
 pub fn guide_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
-    tracks_named(project, names_a_guide)
-}
-
-/// Each track of `project` whose name, or a folder it's in, `names` says.
-fn tracks_named(project: &ProjectState, names: fn(&str) -> bool) -> BTreeSet<TrackId> {
-    let tracks = project.tracks.all();
-    let named = |id: TrackId| tracks.iter().find(|track| track.id == id);
-    tracks
-        .iter()
-        .filter(|track| {
-            // Up through its folders (a merged document never loops: `Tracks` drops one).
-            let mut at = Some(*track);
-            let mut steps = 0;
-            while let Some(one) = at {
-                if names(&one.name) {
-                    return true;
-                }
-                steps += 1;
-                at = one.parent.filter(|_| steps < tracks.len()).and_then(named);
-            }
-            false
-        })
-        .map(|track| track.id)
-        .collect()
+    song_base::tracks_named(&project.tracks, names_a_guide)
 }
 
 /// What the engine plays of `project` in reference mode: only the

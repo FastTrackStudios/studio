@@ -11423,6 +11423,7 @@ dependencies = [
  "setlist",
  "show-import",
  "signal",
+ "song-base",
  "studio-config",
  "tracing",
  "web-time",
@@ -16454,6 +16455,7 @@ dependencies = [
  "marker",
  "project",
  "render",
+ "song-base",
  "tempo-map",
  "time 26.12.2",
 ]
@@ -18944,6 +18946,7 @@ dependencies = [
  "setlist-conformance",
  "setlist-fake",
  "song",
+ "song-base",
  "song-key",
  "thiserror 2.0.21",
  "track",
@@ -19217,6 +19220,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-follow"
+version = "26.12.2"
+dependencies = [
+ "serde",
+ "show-position",
+]
+
+[[package]]
 name = "show-import"
 version = "26.12.2"
 dependencies = [
@@ -19264,6 +19275,7 @@ dependencies = [
  "carrier-fake",
  "serde",
  "serde_json",
+ "show-follow",
  "show-position",
 ]
 
@@ -19987,6 +19999,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-base"
+version = "26.12.2"
+dependencies = [
+ "architect",
+ "marker",
+ "schemars",
+ "serde",
+ "tempo-map",
+ "track",
+]
+
+[[package]]
+name = "song-base-project"
+version = "26.12.2"
+dependencies = [
+ "audio-item",
+ "project",
+ "render",
+ "serde_json",
+ "song-base",
+]
+
+[[package]]
 name = "song-chart"
 version = "26.12.2"
 dependencies = [
@@ -20615,6 +20650,7 @@ dependencies = [
  "setlist-bar",
  "setlist-import",
  "show",
+ "show-follow",
  "show-import",
  "show-link",
  "show-position",
@@ -20626,6 +20662,7 @@ dependencies = [
  "signal-view",
  "signal-view-model",
  "song",
+ "song-base",
  "stage-feed-inprocess",
  "stage-link",
  "stage-picture",

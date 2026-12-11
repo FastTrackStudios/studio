@@ -190,7 +190,10 @@ audio-session-ios = { path = "features/platform/audio-session/audio-session-ios"
 audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
 crash-report = { path = "features/platform/crash-report/crash-report" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
+show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
+song-base = { path = "features/session/song-base/song-base" }
+song-base-project = { path = "features/session/song-base/song-base-project" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }

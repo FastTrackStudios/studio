@@ -1,13 +1,12 @@
 //! The link over the fake carrier: a follower hears where the set is and
 //! projects it on its own clock, offset by the pings; the host sends on a
-//! change, a heartbeat and to a follower that came, not on every poll; the
-//! steering rule opens the song first, then plays, stops and seeks only
-//! when out.
+//! change, a heartbeat and to a follower that came, not on every poll.
 
 use std::sync::Arc;
 
 use carrier::{CarrierRef, PeerId};
 use carrier_fake::FakeNetwork;
+use show_position::{ShowPosition, SongOf};
 
 use super::*;
 
@@ -94,22 +93,6 @@ fn a_follower_that_loses_the_host_reads_lost_and_follows_on_from_the_last_cue() 
     assert!(matches!(link.status(3_000.0), Status::Lost { .. }), "{:?}", link.status(3_000.0));
     let wanted = link.wanted(3_000.0).expect("the last cue kept");
     assert!(wanted.playing && (wanted.seconds - 63.0).abs() < 0.1, "playing on: {wanted:?}");
-}
-
-#[test]
-fn the_song_is_opened_first_then_the_transport_follows() {
-    let wanted = Wanted { entry: Some(4), seconds: 30.0, playing: true };
-    let here = Here { entry: Some(3), seconds: 0.0, playing: false };
-    assert_eq!(steer(here, wanted), [Step::GoToSong { entry: 4 }], "nothing else until the song is open");
-    let here = Here { entry: Some(4), ..here };
-    assert_eq!(steer(here, wanted), [Step::Seek { seconds: 30.0 }, Step::Play]);
-    let playing = Here { entry: Some(4), seconds: 30.02, playing: true };
-    assert_eq!(steer(playing, wanted), [], "within the seek threshold: plays on");
-    assert_eq!(steer(Here { seconds: 30.1, ..playing }, wanted), [Step::Seek { seconds: 30.0 }], "out: seeks");
-    let stopped = Wanted { playing: false, ..wanted };
-    assert_eq!(steer(playing, stopped), [Step::Stop, Step::Seek { seconds: 30.0 }]);
-    assert_eq!(steer(Here { playing: false, seconds: 30.0, ..playing }, stopped), [], "parked there");
-    assert_eq!(steer(Here { entry: None, ..playing }, Wanted { entry: None, ..wanted }), [], "no set either side: the transport alone");
 }
 
 #[test]

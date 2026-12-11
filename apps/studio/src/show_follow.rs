@@ -1,7 +1,7 @@
 //! The coordinator's show link in the apps (`docs/apps.md`): the Session
 //! app hosts it, publishing where its set plays; Ignition started with
 //! `--follow-session <host>` follows it, its own engine kept on the
-//! coordinator's song and place (`show_link::steer`).
+//! coordinator's song and place (`show_follow::steer`).
 //!
 //! Each side is a thread of its own polled every [`TICK`], reading and
 //! driving the engine as any client does (`engine.run`), so the windows'
@@ -22,7 +22,9 @@ use actions::{Action, Request};
 use carrier::PeerId;
 use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
-use show_link::{Ask, Cue, Here, ShowHost, ShowLink, Status, Step};
+// `::`: this module shares the contract's name.
+use ::show_follow::{Ask, Cue, Here, Step};
+use show_link::{ShowHost, ShowLink, Status};
 use show_position::{ShowPosition, SongOf};
 use studio_engine::Engine;
 use transport::{Transport as _, TransportAction};
@@ -185,10 +187,10 @@ struct Steering {
 }
 
 impl Steering {
-    fn steer(&mut self, engine: &Engine, wanted: show_link::Wanted) {
+    fn steer(&mut self, engine: &Engine, wanted: ::show_follow::Wanted) {
         let entry = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.current.0);
         let (seconds, playing) = playhead(engine);
-        for step in show_link::steer(Here { entry, seconds, playing }, wanted) {
+        for step in ::show_follow::steer(Here { entry, seconds, playing }, wanted) {
             let action = match step {
                 Step::GoToSong { entry } => {
                     if self.song_asked.is_some_and(|(asked, at)| asked == entry && at.elapsed() < SONG_AGAIN) {

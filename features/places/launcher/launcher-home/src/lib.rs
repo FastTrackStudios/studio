@@ -404,7 +404,7 @@ fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> l
         }
         None => None,
     };
-    let cues = progress_view_model::sections(&project.marks).into_iter().map(|region| Cue { name: region.name.clone(), at: region.start }).collect();
+    let cues = song_base::sections(&project.marks).into_iter().map(|region| Cue { name: region.name.clone(), at: region.start }).collect();
     let playback = items.iter().any(|item| item.kind != lighting_item::KIND);
     Shows { names, loaded, cues, playback }
 }

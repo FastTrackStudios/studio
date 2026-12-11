@@ -19,6 +19,7 @@ chart-editing.workspace = true
 session-text.workspace = true
 lighting-item.workspace = true
 progress-view-model.workspace = true
+song-base.workspace = true
 show-import.workspace = true
 studio-config.workspace = true
 base64.workspace = true

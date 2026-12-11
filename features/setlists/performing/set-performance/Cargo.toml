@@ -13,6 +13,8 @@ kind = "impl"
 setlist.workspace = true
 set-playback.workspace = true
 project.workspace = true
+# Which tracks are the reference: the shared base's rule.
+song-base.workspace = true
 mixer.workspace = true
 track.workspace = true
 item.workspace = true

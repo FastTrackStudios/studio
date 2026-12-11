@@ -158,8 +158,8 @@
   35 keyflow-lang
    0 keyflow-lsp
    0 kf
-  13 level-scale
    2 launcher-home
+  13 level-scale
    1 library-bundle
   25 light-arena
    1 light-beams
@@ -341,7 +341,9 @@
   76 show
   14 show-cook
    0 show-engine
+   4 show-follow
    9 show-import
+   3 show-link
   15 show-player
    0 showcase
    3 showcase-kit
@@ -365,6 +367,8 @@
    4 slip-dsp
    3 socket-carrier
   16 song
+  23 song-base
+   0 song-base-project
   62 song-chart
   68 song-key
   19 song-map

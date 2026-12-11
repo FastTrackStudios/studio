@@ -14,6 +14,8 @@ kind = "library"
 carrier.workspace = true
 # What travels: where the set is (song, seconds, playing, when).
 show-position.workspace = true
+# What travels and the follower's rule: the contract this carries.
+show-follow.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 

@@ -1,0 +1,20 @@
+[package]
+name = "song-base-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's shared base read out of its project: sections, tempo map and the reference tracks' audio"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+song-base.workspace = true
+project.workspace = true
+render.workspace = true
+audio-item.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+project = { workspace = true, features = ["fake"] }

@@ -114,6 +114,7 @@ project-file.workspace = true
 palette.workspace = true
 # The song's sections, as Ignition's cues.
 progress-view-model.workspace = true
+song-base.workspace = true
 session.workspace = true
 sync.workspace = true
 carrier.workspace = true
@@ -269,6 +270,7 @@ ignition-library.workspace = true
 ignition-link.workspace = true
 # Session's place to Ignition: the coordinator's show link (`show_follow`).
 show-link.workspace = true
+show-follow.workspace = true
 show-position.workspace = true
 launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
