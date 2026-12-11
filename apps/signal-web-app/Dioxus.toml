@@ -1,0 +1,19 @@
+# Signal on the web: `just web-app-signal` (dx bundle --platform web
+# -p signal-web-app --release), served as it is from
+# target/dx/signal-web-app/release/web/public, with a config.json beside index.html
+# (docs/apps.md, "Web").
+[application]
+name = "signal-web-app"
+
+[web.app]
+title = "Signal"
+# Served under /signal/, beside Studio's /studio/ on the same origin
+# (Drive's API at /studio/api, named by config.json).
+base_path = "signal"
+
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+# Smallest for its speed: the pages' code is far from the hot path (the rig's DSP is its own module).
+level = "z"

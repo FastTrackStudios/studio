@@ -6,6 +6,8 @@
 //! song, where it was, playing on if it was); the old engine is let go.
 //! `?mode=` picks the first.
 
+#![cfg_attr(not(all(feature = "session-pages", feature = "signal-pages")), allow(dead_code, reason = "switching modes and forwarding edits are the Session views', the engine's door Signal's: a page without them uses less"))]
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

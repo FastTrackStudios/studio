@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
-use launcher_model::navigation::{Opened, Tab, Where};
+use launcher_model::navigation::{Tab, Where};
 use launcher_model::device_mode::DeviceMode;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use show_position::{ShowAction, ShowPlayer, SongOf};
@@ -139,7 +139,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
     // link itself when asked; else the clock, or another device's player.
     let media = match &config {
         Some(config) => crate::engine::Media::Drive { api: config.drive.clone(), org: library.org.0.clone() },
-        None => crate::engine::Media::Plain(format!("{}media/", crate::engine::ENGINE_BASE)),
+        None => crate::engine::Media::Plain(format!("{}media/", crate::engine::engine_base())),
     };
     let follow = opening.follow.clone();
     let made_from = library.clone();
@@ -157,18 +157,40 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
             _ => (Rc::new(show::ClockPlayer::default()), None),
         }
     };
-    let players = crate::players::Players::new(DeviceMode { mode: opening.mode, ..DeviceMode::default() }, make);
+    let product = crate::product::get();
+    // Ignition and Signal load no track audio: Control, whatever was asked.
+    let mode = if product.plays_tracks() { opening.mode } else { launcher_model::device_mode::Mode::Control };
+    let players = crate::players::Players::new(DeviceMode { mode, ..DeviceMode::default() }, make);
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none();
-    Ok(Ready { start: opening.at(setlist), library, players, note, writes })
+    // A split app lands on a set's Overview (docs/apps.md): the one asked
+    // for, else the next one Home lists.
+    let setlist = match (setlist, product.app.view(), opening.place) {
+        (None, Some(_), None) if !opening.realtime => first_setlist(&library, browser::today_days()),
+        (setlist, ..) => setlist,
+    };
+    let start = Where { app: product.app, ..opening.at(setlist) };
+    Ok(Ready { start, library, players, note, writes })
+}
+
+/// The setlist a split app lands on: the first Home lists from today
+/// on (not studio work), else the last before it.
+fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
+    let today = launcher_model::date_of(today);
+    let sets: Vec<_> = library::home(&library.store, today).setlists.into_iter().filter(|card| !card.studio).collect();
+    sets.iter().find(|card| card.date.is_none_or(|date| date >= today)).or(sets.last()).map(|card| card.id.clone())
 }
 
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
     let Ready { library, start, players, note, writes } = ready;
+    #[cfg(not(feature = "session-pages"))]
+    let _ = writes; // Only the Session views edit: nothing else writes.
     let player: Rc<dyn ShowPlayer> = players.clone();
+    #[cfg(feature = "session-pages")]
     let forward = Some(players.forward());
+    #[cfg_attr(not(feature = "session-pages"), expect(unused_mut, reason = "only the Session views' mode switch changes it"))]
     let mut mode = use_signal(|| players.mode());
     let width = browser::use_width();
     let today = launcher_model::date_of(browser::today_days());
@@ -258,6 +280,7 @@ pub fn Studio(ready: Ready) -> Element {
     });
     // An edit saved to Drive: written over the version read, or (changed
     // elsewhere first) read again and said.
+    #[cfg(feature = "session-pages")]
     let keep_session = {
         let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
         move |file: std::path::PathBuf| -> crate::session_view::Keep {
@@ -403,6 +426,7 @@ pub fn Studio(ready: Ready) -> Element {
     let guide = position.read().guide;
     let tab = at.read().tab();
     let page = match tab {
+        #[cfg(feature = "session-pages")]
         Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
             (Some(read), Some(id)) => {
                 let n = at.read().song;
@@ -430,15 +454,18 @@ pub fn Studio(ready: Ready) -> Element {
             }
             _ => rsx! {},
         },
+        #[cfg(feature = "signal-pages")]
         Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => {
             let props = crate::signal::SignalTabProps { tab, library: library.clone(), door: crate::players::Door(players.clone()) };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Signal(props) } }
         }
+        #[cfg(feature = "lights-pages")]
         Some(tab) if tab.is_lights() => {
-            let song = (shows_playing && seconds() >= 0.0).then(|| seconds());
-            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width(), library: library.clone(), seconds: song };
+            let song = (shows_playing && seconds() >= 0.0).then_some(seconds());
+            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)), width: width(), library: library.clone(), seconds: song };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Ignition(props) } }
         }
+        #[cfg(feature = "chart-pages")]
         Some(Tab::Chart | Tab::Lyrics) => match chart() {
             Some(read) => rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } },
             None => rsx! {},
@@ -472,17 +499,18 @@ pub fn Studio(ready: Ready) -> Element {
 /// Opening: the library being read, or why it can't be.
 #[component]
 pub fn App() -> Element {
+    let name = crate::product::get().name();
     let opening = use_hook(Opening::from_page);
     let ready = use_resource(move || open(opening.clone()));
     match &*ready.read() {
         None => rsx! {
-            div { "data-opening": "", style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif;", "Opening Studio…" }
+            div { "data-opening": "", style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif;", "Opening {name}…" }
         },
         Some(Err(Refused::SignIn { issuer, callback })) => {
             let (issuer, callback) = (issuer.clone(), callback.clone());
             rsx! {
                 div { "data-sign-in": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
-                    div { style: "font-size:22px; font-weight:700;", "Studio" }
+                    div { style: "font-size:22px; font-weight:700;", "{name}" }
                     div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
                     button {
                         style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
@@ -493,7 +521,7 @@ pub fn App() -> Element {
             }
         }
         Some(Err(Refused::Said(why))) => rsx! {
-            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "Studio couldn't open: {why}" }
+            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
         },
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
     }

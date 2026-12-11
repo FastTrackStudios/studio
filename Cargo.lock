@@ -10680,6 +10680,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-web"
+version = "26.12.2"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "studio-web",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19037,6 +19046,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-web"
+version = "26.12.2"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "studio-web",
+]
+
+[[package]]
 name = "set-performance"
 version = "26.12.2"
 dependencies = [
@@ -19882,6 +19900,15 @@ dependencies = [
  "time 26.12.2",
  "transient-engine",
  "unison-engine",
+]
+
+[[package]]
+name = "signal-web-app"
+version = "26.12.2"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "studio-web",
 ]
 
 [[package]]

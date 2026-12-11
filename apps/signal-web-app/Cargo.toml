@@ -1,0 +1,23 @@
+[package]
+name = "signal-web-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal in a browser: the set's Overview with each song's rig, opening into Signal · Switches · Macros · Browser over a rig in the page's AudioWorklet (apps/signal-web); studio-web's shell as Signal"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# For now, studio-web's shell launched as Signal, with only Signal's pages.
+# The transition (docs/apps.md): the shell and each app's pages move to
+# crates of their own, an assembly per app, and this dependency on another
+# app goes, as `ignition → studio` does on the desktop.
+studio-web = { path = "../studio-web", default-features = false, features = ["signal-pages"] }
+# Which app of the family it is (its pill's sets, its view).
+launcher-model.workspace = true
+
+# dx's renderer is chosen through the package's own dioxus: the DOM.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dioxus = { workspace = true, features = ["web"] }

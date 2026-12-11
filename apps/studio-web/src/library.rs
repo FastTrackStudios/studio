@@ -10,6 +10,8 @@
 //! and read again ([`watch`] does the same for every change another
 //! device makes), so an edit is never written over one not seen.
 
+#![cfg_attr(not(feature = "session-pages"), allow(dead_code, reason = "saving to Drive is the Session views' (the only pages that edit): without them nothing is saved"))]
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -373,6 +375,7 @@ pub fn read_song(store: &Store, order: &RunningOrder, n: usize) -> Option<SongRe
 }
 
 /// A chart's words, lit as sung (Studio's `screen::lyrics_of`).
+#[cfg(feature = "chart-pages")]
 pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
     let mut stamps: Vec<(f64, String)> = page
         .sections
