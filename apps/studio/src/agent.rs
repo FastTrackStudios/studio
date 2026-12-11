@@ -188,9 +188,21 @@ fn architect_mcp_images() -> &'static str {
 pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(client.clone(), session::Author::LOCAL));
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
+    let mut surfaces = vec![actions.clone(), windows];
+    surfaces.extend(lights(&actions));
+    crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
+}
+
+/// The lighting lens and the set's lights beside the table: every app's but
+/// Session's, which has no lighting tools at all (`ignition mcp` is where
+/// the lights are made).
+fn lights(actions: &Arc<dyn Surface>) -> Vec<Arc<dyn Surface>> {
+    if crate::launch::product() == crate::launch::Product::Session {
+        return Vec::new();
+    }
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
     let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
-    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set])))
+    vec![lighting, set]
 }
 
 /// The effect library as the app plays it: the shipped effects with the
@@ -331,6 +343,28 @@ pub const IGNITION_MCP_HELP: &str = "ignition mcp: Ignition's MCP server on stdi
 Claude Code: claude mcp add ignition -- ignition mcp
 ";
 
+/// What `session mcp --help` prints.
+pub const SESSION_MCP_HELP: &str = "session mcp: Session's MCP server on stdio, attached to the running Session
+
+  session mcp [--tools multitrack,songs] [--socket <path>] [--start] [--http 127.0.0.1:<port>]
+  session mcp --library <folder> [--setlist <id>]
+  session mcp --offline [--session <folder>]
+
+  --tools a,b      the tool sets offered from the start (default: multitrack,songs); every action is reachable
+                   through `run` whatever the sets. Sets: multitrack, songs, transport, mix, edit, comp, midi,
+                   chart, listen, session, devices, window, all
+  --socket         attach to the app serving that control socket (default: the newest running Session; a
+                   Studio or Ignition running beside it is never chosen)
+  --start          start a headless Session when none is running
+  --library        a headless Session of its own over a library folder (<folder>/Songs, <folder>/Setlists),
+                   stopped when the server ends: working on songs without the app open (use a copy)
+  --setlist        with --library: the setlist it opens
+  --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
+  --offline        an engine of this process's own, no window, one session (tests)
+
+Claude Code: claude mcp add session -- session mcp
+";
+
 /// What `studio mcp --help` prints.
 pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached to the running Studio (its session and windows)
 
@@ -354,7 +388,8 @@ From a shell: studio do <action> field=value… | studio look --out window.png
 fn profile() -> &'static studio_mcp::Profile {
     match crate::launch::product() {
         crate::launch::Product::Ignition => &studio_mcp::IGNITION,
-        crate::launch::Product::Studio | crate::launch::Product::Session => &studio_mcp::STUDIO,
+        crate::launch::Product::Session => &studio_mcp::SESSION,
+        crate::launch::Product::Studio => &studio_mcp::STUDIO,
     }
 }
 
@@ -363,7 +398,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     let profile = profile();
     let me = profile.name.to_lowercase();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{}", if profile.name == "Ignition" { IGNITION_MCP_HELP } else { MCP_HELP });
+        print!("{}", match profile.name { "Ignition" => IGNITION_MCP_HELP, "Session" => SESSION_MCP_HELP, _ => MCP_HELP });
         return Ok(());
     }
     // Studio adds its windows' set; an app of one domain starts with its own.
@@ -440,9 +475,9 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
         engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
-    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
-    let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
-    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting, set]))))
+    let mut surfaces = vec![actions.clone()];
+    surfaces.extend(lights(&actions));
+    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(surfaces))))
 }
 
 /// `--start`: a headless app of its own started (on `session`, if

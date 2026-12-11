@@ -66,6 +66,86 @@ pub const SETS: &[Set] = &[
         ],
     },
     Set {
+        name: "multitrack",
+        about: "What every Session task starts and ends with: the set and the song read, the transport, the faders (volume, pan, mute, solo, trim, polarity, a send's level), mix snapshots, measuring and listening, history marks, undo and save",
+        ops: &[
+            "engine",
+            "studio.windows",
+            "studio.look",
+            "studio.use_song",
+            "read.get_setlists",
+            "read.get_setlist",
+            "read.get_project",
+            "read.get_transport",
+            "read.get_session",
+            "read.get_chart",
+            "read.get_chart_at",
+            "read.get_followed_song",
+            "transport.play",
+            "transport.stop",
+            "transport.seek",
+            "history.undo",
+            "history.redo",
+            "watch.changes_since",
+            "project_file.open_session",
+            "project_file.save_session",
+            "project_history.mark_history",
+            "project_history.restore_history",
+            "project_history.begin_history_step",
+            "project_history.end_history_step",
+            "mixer.set_volume",
+            "mixer.set_pan",
+            "mixer.set_mute",
+            "mixer.set_solo",
+            "mixer.set_trim",
+            "mixer.set_polarity",
+            "routing.set_send_level",
+            "mix_snapshot.take_snapshot",
+            "mix_snapshot.recall_snapshot",
+            "mix_snapshot.compare_snapshot",
+            "listen.measure_mix",
+            "listen.listen",
+            "listen.align_mics",
+            "plugin_query.list_effects",
+            "effects_read.list_chains",
+        ],
+    },
+    Set {
+        name: "songs",
+        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change (not the teams, events and lineups: those are FastTrackStudio's)",
+        ops: &[
+            "read.get_library",
+            "read.get_setlist_problems",
+            "read.get_set_performance",
+            "library.put_song",
+            "library.remove_song",
+            "library.set_artist",
+            "library.set_tags",
+            "setlist.create_setlist",
+            "setlist.rename_setlist",
+            "setlist.delete_setlist",
+            "setlist.duplicate_setlist",
+            "setlist.add_entry",
+            "setlist.remove_entry",
+            "setlist.move_entry",
+            "setlist.set_entry_key",
+            "setlist.set_entry_arrangement",
+            "setlist.set_entry_notes",
+            "setlist.set_entry_colour",
+            "setlist.set_entry_transition",
+            "perform.open_setlist",
+            "perform.close_setlist",
+            "perform.play_setlist",
+            "perform.stop_setlist",
+            "perform.next_song",
+            "perform.previous_song",
+            "perform.go_to_song",
+            "song_key.change_song_key",
+            "song_key.set_key_change",
+            "song_key.remove_key_change",
+        ],
+    },
+    Set {
         name: "ignition",
         about: "What every lighting task starts and ends with: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song open or not (studio.use_song), the project and session read, playing, stopping and seeking, undo and redo, and saving",
         ops: &[
@@ -351,7 +431,8 @@ pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> S
 
 /// `profile`'s server over `surface` (and `scripts` for the `script` tool).
 pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
-    let offered = |name: &str| profile.offers.is_none_or(|offers| offers.contains(&name));
+    // Studio offers every set but Session's own (`multitrack`, `songs`).
+    let offered = |name: &str| profile.offers.map_or(!matches!(name, "multitrack" | "songs"), |offers| offers.contains(&name));
     let mut sets: Vec<ToolSet> = SETS.iter().filter(|set| offered(set.name)).map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
     let more = unsorted(surface.ops());
     if profile.more && !more.is_empty() {
@@ -369,6 +450,9 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
         None => server,
     }
 }
+
+mod session_app;
+pub use session_app::{INSTRUCTIONS as SESSION_INSTRUCTIONS, SESSION, prompts as session_prompts};
 
 #[cfg(test)]
 mod tests;

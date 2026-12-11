@@ -1,0 +1,126 @@
+//! Session's MCP profile (`session mcp`, docs/session/mcp.md): the
+//! multitrack app's own name, instructions and prompts, over the same
+//! action table as every app of the family. Its start set is `multitrack`;
+//! `songs` (the set's order, keys and transitions) is offered beside it (both in [`crate::SETS`]); the rest of what it
+//! offers are the sets Studio has, never the lighting ones, and never the
+//! teams, events and planning that moved to FastTrackStudio.
+
+use architect_mcp::Prompt;
+
+use crate::Profile;
+
+/// What a Session agent is told when it connects: what it can do, and the
+/// workflow (docs/session/mcp.md).
+pub const INSTRUCTIONS: &str = "Session, the multitrack app: setlists and songs, the transport, the multitrack mixer (levels, pan, mute and solo, sends, plug-ins on tracks, gain staging, loudness), editing and comping, MIDI, and each song's chart and lyrics. \
+Everything is a named action (`contract.action`, a tool `contract_action`); `actions` searches them, `describe` gives one's schema, `run` calls any, `batch` makes several one undo step, `script` runs Luau as one. \
+Offered now: `multitrack` (reading the set and a song, the transport, the faders, snapshots, measuring, undo and save); `tools` adds `songs` (the set's order, keys and transitions), `mix` (sends, plug-ins and Signal chains, variants), `edit`, `comp`, `midi`, `chart`, `listen`, `transport`, `session`, `devices`, `window`. Lighting is Ignition's and the rig is Signal's (a Signal chain loads on a track like a plug-in: `effects_*`); teams, events and planning are FastTrackStudio's. \
+Workflow for a song: \
+1. `read_get_setlist` lists the set's songs; `studio_use_song {song: \"<title>\"}` points every later call at that song, open or not (none: the open one): its tracks, items, sends, fader and chain edits and renders work on it as it is. What needs the live engine (the chart reads, edit events, the transport) needs the song open: `perform_open_setlist {setlist, from: <entry>}` opens the song at an entry (the first playable without `from`); `perform_go_to_song {entry}` moves a window on to another. `read_get_project` is the song (large: read one part at a time). \
+2. Take a way back before you change the sound: `mix_snapshot_take_snapshot {id, name}` for faders, pans, sends and plug-in state (`mix_snapshot_recall_snapshot` puts it back); `project_history_mark_history {name}` for items and edits. \
+3. Measure before and after: `listen_measure_mix {span, tracks}` (loudness and spectrum per track), `listen_listen` (a point of the chain, quicker over a section). A volume is a gain (1 unchanged; 0.5 is -6 dB), a trim is dB. \
+4. `project_file_save_session` writes the song; `history_undo` takes a step back. \
+A refusal says `class`, `detail` (the contract's own error) and `see` (what to read first).";
+
+/// Session: the multitrack app. Its own start and second sets; the mixer,
+/// editing, comping, MIDI, chart and listening sets on request; no lighting,
+/// no `more`.
+pub const SESSION: Profile = Profile {
+    name: "Session",
+    scheme: "session",
+    offers: Some(&[
+        "multitrack",
+        "songs",
+        "transport",
+        "mix",
+        "edit",
+        "comp",
+        "midi",
+        "chart",
+        "listen",
+        "session",
+        "devices",
+        "window",
+    ]),
+    more: false,
+    // Small on purpose: what a client holds from the first message (the
+    // test `session_starts_small_enough_for_a_client`); the rest is `tools`.
+    default_sets: &["multitrack"],
+    instructions: INSTRUCTIONS,
+    prompts,
+};
+
+/// The prompts for Session's jobs: mix a song, mix its drums, edit and comp,
+/// prepare a setlist, update a chart and its lyrics.
+pub fn prompts() -> Vec<Prompt> {
+    let song = || {
+        (
+            "song".to_owned(),
+            "The song's title in the setlist (read_get_setlist lists them).".to_owned(),
+            true,
+        )
+    };
+    vec![
+        Prompt {
+            name: "mix-a-song".into(),
+            description: "Mix a song: gain stage, then balance, then tone, measuring as you go, with a way back.".into(),
+            arguments: vec![song(), ("brief".into(), "What the mix should be, in words (optional).".into(), false)],
+            text: "Mix {{song}}. Brief: {{brief}}\n\n\
+1. studio_use_song {song: \"{{song}}\"}. read_get_project: the tracks and folders (`tracks`: id, name, parent), the sends, the snapshots. Read one part at a time; it is large.\n\
+2. A way back: mix_snapshot_take_snapshot {id, name: \"before-mix\"}, and project_history_mark_history {name: \"before-mix\"} for the items.\n\
+3. Gain stage first, the order that makes the rest easier: pick the loudness each group should hit and measure it, listen_measure_mix {span: {from, to}, tracks: [ids]} (a section, not the whole song, unless it is the last check), then set the group's fader with mixer_set_volume {id, gain} (a gain: 1 is unchanged, 0.5 is -6 dB) or the input with mixer_set_trim {id, db}. Leave the processing as it is; move the fader after it.\n\
+4. Balance on the folders and buses with mixer_set_volume and mixer_set_pan, mixer_set_mute and mixer_set_solo to listen to a part. Sends: routing_set_send_level {id, gain}, routing_add_send {send}. Measure again with listen_measure_mix.\n\
+5. Tone, after the balance: plug-ins and Signal chains on a track are the `effects` actions (plugin_query_list_effects {track} lists what is there, effects_read_list_chains the chains by owner; a chain's layers are addressed by name, `Main` first: effects_add_layer {owner: {track}, layer: {id, name, blocks: []}} for another, effects_add_block {owner, layer: \"<layer name>\", block: {id: \"<a decimal number>\", kind: {signal: \"eq\"}, name}}, effects_set_block_parameter {owner, layer, block, parameter, value}, effects_bypass_block); check a block with effects_read_get_block_analysis, and a point of the chain with listen_listen. Variants to compare: mix_variants_create_mix_variant_group, mix_variants_add_mix_variant.\n\
+6. mix_snapshot_compare_snapshot against \"before-mix\", mix_read_compare_mixes for the numbers. Wrong? mix_snapshot_recall_snapshot. Then project_file_save_session. Report what moved, in dB, and what you measured.\n\
+A drum kit is its own job: the mix-drums prompt.".into(),
+        },
+        Prompt {
+            name: "mix-drums".into(),
+            description: "Mix a multitrack drum kit, in the order that works: polarity and alignment, leveling, the -23 LUFS lock, balance, gates, tone.".into(),
+            arguments: vec![song(), ("bus".into(), "The drums' folder or bus track name (default: Drums).".into(), false)],
+            text: "Mix the drums of {{song}} (folder: {{bus}}); its audio must be here (a library copy without its media measures silence and detects no hits). The workflow is the `drum-mixing` skill (~/.claude/skills/drum-mixing/SKILL.md): follow its order, finish each step and check its \"Done when\" before the next. The calls, in Session's names:\n\n\
+0. Open the song (the edit reads and the leveling need the live engine): perform_open_setlist {setlist, from: <entry>}; read_get_project for the kit's tracks (folders: Kick, Snare, Toms, Cymbals, Rooms; mics and sample tracks under them). mix_snapshot_take_snapshot {id, name: \"before-drum-mix\"} (and one before each step); project_history_mark_history {name} before edits to items.\n\
+1. Polarity and alignment, per piece with more than one source (a close mic, a sample, a fundamental track): listen_align_mics {sum, hits, mics, max_ms: 8} dry first; widen max_ms if the best delay is on the edge. The fix is a mixer_set_polarity {id, inverted} and an item_slip_item {id, by} (or the align block, effects_add_block). The kit's hits are an edit group's events: editing_add_edit_group {group: {id, name, tracks: [{track}]}}, edit_mark_kinds {group} (names the tracks by kit kind), edit_detect {group, span} and edit_read_events {group}. Check the samples first: they are often inverted or late.\n\
+2. Leveling, before any compressor: edit_level {group, range_db, classes} (each stroke toward its drum's median, written as the take envelope of the close mics). Read what moved from edit_read_change_list.\n\
+3. Gain stage, set once: the whole kit at -23 LUFS integrated, then locked (what should be louder moves, the drums don't). listen_measure_mix {span, tracks: [the folder and its pieces]} over the song's sections, set the folder's fader with mixer_set_volume {id, gain} by the difference, measure again. Do not repeat a whole-song measure for every change: use listen_listen over a section.\n\
+4. Balance inside the kit on the pieces' folder faders (mixer_set_volume), against the reference balance in the skill; check the -23 lock after.\n\
+5. Gates: each piece folder's gate is keyed by its trigger; read effects_read_get_chain per folder and check the key. A piece hit rarely must not fail open. effects_set_block_parameter, effects_set_block_key.\n\
+6. Tone, then polish: compression and EQ per piece and on the bus as `effects` blocks, measured with effects_read_get_block_analysis and listen_listen over a chorus, level-matched; the mix_variants actions to keep an A and a B for the owner.\n\
+Then mix_snapshot_take_snapshot {name: \"drum-mix-v1\"}, project_file_save_session, and note what you found in the skill's log.".into(),
+        },
+        Prompt {
+            name: "edit-and-comp".into(),
+            description: "Edit a song's items and comp its takes, with a way back at each step.".into(),
+            arguments: vec![song(), ("change".into(), "What to edit or comp, in words (a track, a section, what is wrong).".into(), true)],
+            text: "In {{song}}, edit and comp: {{change}}.\n\n\
+1. studio_use_song {song: \"{{song}}\"} (open it, perform_open_setlist {setlist, from: <entry>}, for the edit reads and read_get_chart); read_get_project (`items`: id, track, position, length, takes; `marks` for the sections). project_history_mark_history {name: \"before-edit\"}.\n\
+2. Edit items: item_split_item {id, at, new_id}, item_move_item {id, track, position}, item_trim_item, item_set_fades {id, fade_in, fade_out} (seconds), item_slip_item {id, by} (content under the edges, for alignment), item_set_item_mute. Computed edits (quantise, level, fix, a grid from hits): edit_detect, edit_plan, edit_apply, edit_level, and edit_read_explain and edit_read_events to see what they would do first.\n\
+3. Comp: takes of one item go to lanes with takes_explode_takes {item, new_ids}; comping_add_lane, comping_create_comp {id, name, owner}, comping_add_comp_area / comping_comp_whole_lane {comp, lane, start, end, owner}, comping_set_comp_area_fades for the seams. Choose between takes with comp_analysis_rank_takes, comp_analysis_survey_seams and comp_analysis_propose_best_comp; comping_set_active_comp picks the comp that plays.\n\
+4. Group the steps that belong together in one undo step (`batch`). Check with read_get_project and listen_listen over the seam. Wrong? history_undo, or project_history_restore_history to the mark.\n\
+5. project_file_save_session. Report each change.".into(),
+        },
+        Prompt {
+            name: "prep-a-setlist".into(),
+            description: "Prepare a setlist for playing: its songs and their order, keys and transitions, and each song's click and cues.".into(),
+            arguments: vec![("setlist".into(), "The setlist's id (read_get_setlists lists them).".into(), true), ("brief".into(), "What the set should do, in words (optional).".into(), false)],
+            text: "Prepare the setlist {{setlist}} to play. Brief: {{brief}}\n\n\
+1. read_get_setlist {setlist: \"{{setlist}}\"}: its entries (song, title, key, transition) and, for each song, whether it is here, its length and key; read_get_setlist_problems for what is missing. read_get_library lists every song there is.\n\
+2. The order and the songs: setlist_add_entry {setlist, piece, at}, setlist_remove_entry, setlist_move_entry {setlist, entry, to}; a song not in the library is library_put_song first. Each entry's key: setlist_set_entry_key {setlist, entry, key: {root, minor, sharps}} (the song's own key is in read_get_setlist's `availability`); its arrangement and notes: setlist_set_entry_arrangement, setlist_set_entry_notes.\n\
+3. Transitions: setlist_set_entry_transition {setlist, entry, transition: \"segue\" | \"stop\"} (segue: the next starts on the sample this one ends).\n\
+4. Each song's click and cues (the guide): studio_use_song {song}, read_get_project for the Guide, Click and Cues tracks, the tempo (`tempo`) and the sections (`marks`); read_get_chart_at for a bar. Fix what is wrong with the tempo and marker actions, transport_set_metronome {on}, and the guide's items (item_move_item, item_set_item_mute). A song's key change: song_key_change_song_key.\n\
+5. Check the set plays through: perform_open_setlist {setlist} opens at `from` or its first playable song (read_get_followed_song says which), perform_next_song moves on. project_file_save_session for each song changed (the setlist file itself is written by the setlist actions). Report the order, keys and transitions as they are now.\n\
+The people, events and lineups of a set are FastTrackStudio's, not here.".into(),
+        },
+        Prompt {
+            name: "update-chart-and-lyrics".into(),
+            description: "Change a song's chart (chords, sections, key) and its lyrics, check them against the song, save.".into(),
+            arguments: vec![song(), ("setlist".into(), "The setlist the song is in (read_get_setlists lists them).".into(), true), ("change".into(), "What to change, in words (a chord, a section's name, a line of lyrics, the key).".into(), true)],
+            text: "In {{song}} (setlist {{setlist}}), change: {{change}}.\n\n\
+1. Open the song: perform_open_setlist {setlist, from: <entry>} (the chart reads need it open). read_get_chart: the chart summed up (sections, and its Keyflow `text` with the lyrics); read_get_chart_at {at} the bar at a time. project_history_mark_history {name: \"before-chart\"}.\n\
+2. Small changes by bar: chart_set_chord, chart_set_rest, chart_set_push, chart_add_bar, chart_remove_bar, chart_name_section {section, name} (a section's number from 1), chart_move_section, chart_set_key {bar, key}, chart_set_lyric {bar, words} (blank: none). A key change of the whole song: song_key_change_song_key {root, sharps}.\n\
+3. A larger change: the chart is Keyflow text (`.kf`): read it back (read_get_chart) and write all of it with chart_set_chart_text {text} (or song_chart_set_chart {text}, which also takes the tempo and sections); the `keyflow` skill has the syntax.\n\
+4. Conform the chart to the song: its sections and bars against the session's markers and tempo map (read_get_project `marks`, `tempo`); read_get_chart_at over each section's first bar.\n\
+5. project_file_save_session. Report what changed.".into(),
+        },
+        crate::prompts().into_iter().find(|prompt| prompt.name == "explain-refusal").expect("Studio's prompts explain a refusal"),
+    ]
+}
