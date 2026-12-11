@@ -453,8 +453,11 @@ pub fn Foot(
     }
     let at_place = at.top().is_none();
     let in_view = at.app.view().is_some() && at.set() == at.app.view();
+    // Over Ignition's busk page the transport and the bar take the
+    // Console's look (console.css), not Home's.
+    let console = at.app == App::Ignition && at.tab() == Some(Tab::Ignition) && at.drives_the_engine();
     rsx! {
-        div { class: "ln-foot", "data-home-foot": "",
+        div { class: "ln-foot", "data-home-foot": "", "data-foot-look": if console { "console" } else { "" },
             if let Some((now, on_now)) = now {
                 NowPlayingBar { now, on_now }
             }

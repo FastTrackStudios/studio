@@ -267,6 +267,11 @@ every app shares (`actions`, `studio-engine`, `launcher-home`,
 `timeline-view`, `session-people`). Dropping them is part of the crate
 extraction (step 5 of the order below), not a flag on today's binary.
 
+Ignition's live page keeps the Console's look (owner, 2026-12-10); the
+transport and the song's bar over it take that look too (`.ln-foot`
+`data-foot-look="console"`), and the Console leaves room for them. Home's
+coming design is its own and doesn't restyle the busk page.
+
 ## Where it stands, and the order
 
 **Now (rw/apps-split):** everything still lives in `apps/studio`'s library

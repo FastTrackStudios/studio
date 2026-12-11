@@ -37,6 +37,10 @@ required-features = ["showcase"]
 name = "seek"
 required-features = ["showcase"]
 
+[[test]]
+name = "badge"
+required-features = ["showcase"]
+
 [dependencies]
 # For now, all of it: Studio's library launched as Ignition. The transition
 # (docs/apps.md): Ignition's pages and assembly move to crates of their own,
@@ -46,6 +50,7 @@ studio = { path = "../studio", default-features = false }
 dioxus.workspace = true
 
 [dev-dependencies]
+headless-window.workspace = true
 studio-engine.workspace = true
 ignition-link.workspace = true
 launcher-model.workspace = true

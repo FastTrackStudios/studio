@@ -10566,6 +10566,7 @@ version = "26.12.1"
 dependencies = [
  "carrier",
  "dioxus",
+ "headless-window",
  "ignition-link",
  "lan-carrier",
  "launcher-home",

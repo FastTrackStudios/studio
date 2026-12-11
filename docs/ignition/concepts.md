@@ -274,6 +274,16 @@ is designed.)
 live hit is the last auditioned). GO fires what waits; BACK returns to the
 previous look. Go mode (Immediate, Next-Beat) is a setting.
 
+**Where it is.** The Console's badge (`cn-vbadge`) top right of the stage, and
+on Ignition's other pages (Looks, FX, Rig, the show page) the same badge
+(`ViewBadge`) top right of the feed, or in the status bar when the feed is
+hidden. A tap only hints; a hold of `BADGE_HOLD_MS` moves it on and sets when
+state presses land (`badge_held`: at once Live, on GO otherwise). Queued and
+Blind outline the whole screen in their colour (`cn-edge`, `lv-edge`). No
+segmented view or Go mode chips anywhere; `apps/ignition/tests/badge.rs`
+checks one badge on every tab. Next-Beat has no control yet: it waits for the
+Lighting settings sheet (not built).
+
 **Intent.** Never frozen while preparing the next look: the busker designs the
 next section blind while hitting the current one live.
 

@@ -583,12 +583,6 @@
    bar, the action block and its dock, Macros, Looks, FX, Colour Presets. */
 .lv { display: flex; flex-direction: column; gap: 10px; }
 .lv-row { display: flex; gap: 8px; align-items: stretch; }
-.lv-chips { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.lv-chipset { display: flex; gap: 2px; padding: 2px; border-radius: 14px; background: rgba(0,0,0,.62); }
-.lv-chip { height: 24px; padding: 0 9px; border-radius: 12px; color: #c9c9d1; font-size: 11px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
-.lv-chip[aria-pressed="true"] { background: #ededf0; color: #0b0b0d; }
-.lv-chip.vblind[aria-pressed="true"] { background: #5b9dff; color: #fff; }
-.lv-chip.vqueued[aria-pressed="true"] { background: #ffb547; color: #1a0d00; }
 .lv-status { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; margin: 0 16px 6px; padding: 0 6px 0 12px; border-radius: 20px; background: #10223d; color: #cfe1ff; }
 .lv-status.vqueued, .lv-status.vlive { background: #2b1d06; color: #ffd59a; }
 .lv-status-dot { width: 8px; height: 8px; border-radius: 4px; background: currentColor; }
@@ -779,3 +773,34 @@
 .ln-person { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); font-size: 15px; }
 .ln-teamopen { color: var(--ink-3); font-style: italic; }
 .ln-teamnote { flex: none; color: var(--ink-3); font-size: 13px; }
+
+/* The one Live · Queued · Blind badge, in the Console's look (console.css
+   .cn-vbadge): top right of the feed, or in the status bar when the feed is
+   hidden. */
+.lv-badge-at { position: absolute; top: 8px; right: 8px; }
+.lv-vbadge { height: 30px; min-width: 84px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; flex: none; background: rgba(8,8,10,.8); border: 1px solid #26262c; border-radius: 0; color: #e9e7e2; font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-weight: 800; letter-spacing: .12em; }
+.lv-vbadge .lv-led { width: 7px; height: 7px; border-radius: 50%; background: #ff4b4b; box-shadow: 0 0 6px #ff4b4b; }
+.lv-vbadge.vqueued { color: #5b9dff; border-color: #5b9dff; }
+.lv-vbadge.vqueued .lv-led { background: #5b9dff; box-shadow: 0 0 6px #5b9dff; }
+.lv-vbadge.vblind { color: #a07bff; border-color: #a07bff; }
+.lv-vbadge.vblind .lv-led { background: #a07bff; box-shadow: 0 0 6px #a07bff; }
+
+/* Over Ignition's busk page (the Console): the transport and the song's bar
+   in the Console's look (console.css): flat, square, hairlines, amber. */
+.ln-foot[data-foot-look="console"] .ln-foot-progress { background: #08080a; border: 1px solid #26262c; border-radius: 0; box-shadow: none; }
+.ln-foot[data-foot-look="console"] .ln-transport { height: 44px; gap: 0; padding: 0; background: #08080a; border: 1px solid #26262c; border-radius: 0; box-shadow: none; }
+.ln-foot[data-foot-look="console"] .ln-tr { flex: 1; width: auto; height: 42px; border-radius: 0; color: #b0aea8; border-right: 1px solid #26262c; }
+.ln-foot[data-foot-look="console"] .ln-tr:last-child { border-right: 0; }
+.ln-foot[data-foot-look="console"] .ln-tr:hover { background: #18181c; color: #e9e7e2; }
+.ln-foot[data-foot-look="console"] .ln-tr.play { height: 42px; background: #ff9a1f; color: #1c0e00; }
+.lv-vbadge { position: relative; }
+.lv-vbadge-hint { position: absolute; top: calc(100% + 4px); right: 0; padding: 3px 6px; background: #08080a; border: 1px solid #26262c; color: #b0aea8; font-size: 9.5px; letter-spacing: .08em; white-space: nowrap; text-transform: uppercase; }
+/* Queued and Blind outline the whole screen in their colour, as the
+   Console's edge does, on Ignition's other pages too. */
+.lv-edge { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+.lv-edge.vqueued { box-shadow: inset 0 0 0 3px #5b9dff, inset 0 0 28px rgba(91,157,255,.22); }
+.lv-edge.vblind { box-shadow: inset 0 0 0 3px #a07bff, inset 0 0 28px rgba(160,123,255,.25); }
+/* The Console leaves room for the foot: with the transport and the song's
+   bar there, their height too (the bar ~50px, the transport 44px, gaps). */
+.ln[data-home-transport="on"] .cn .cn-footspace { height: calc(var(--ln-foot-low, 14px) + 62px + 116px); }
+.ln[data-home-transport="on"] .cn .cn-ctl { min-height: calc(456px + var(--ln-foot-low, 14px) + 62px + 116px); }

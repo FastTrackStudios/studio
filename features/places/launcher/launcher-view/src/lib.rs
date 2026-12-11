@@ -68,7 +68,7 @@ pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, SignalView};
 pub use pages::desk::{Picked, RigAddresses, RigTest};
-pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewSwitch, now_ms, set_clock_offset};
+pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, now_ms, set_clock_offset};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
