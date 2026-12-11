@@ -1,0 +1,32 @@
+[package]
+name = "headless-window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A window with no screen, for any view's tests: a Dioxus root laid out and drawn by Blitz on the CPU (inner HTML parsed, Frame's custom widgets painted), sent real pointer, key and wheel events, read back as a tree and as pixels, held to snapshots"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a painted view publishes of what it draws (its anchors), put in a tree.
+tool.workspace = true
+dioxus.workspace = true
+# Blitz's document, its events and its painter on the CPU (no GPU on CI),
+# as the window has them: inner HTML parsed, custom widgets painted.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+blitz-html.workspace = true
+blitz-traits.workspace = true
+blitz-paint = { workspace = true, features = ["custom-widget"] }
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+# Pixel snapshots (MIT or Apache-2.0).
+png = "0.17"
+# Which characters the window's font draws (MIT or Apache-2.0).
+skrifa = "0.44"
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true

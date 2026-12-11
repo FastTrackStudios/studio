@@ -1,0 +1,33 @@
+[package]
+name = "project-conversion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Other DAWs' projects (Ableton, Pro Tools, AAF, DAWproject) converted to a REAPER project"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["all-formats"]
+all-formats = ["protools", "ableton", "aaf", "dawproject"]
+protools = ["dep:pro-tools"]
+ableton = ["dep:ableton"]
+aaf = ["dep:interchange", "interchange?/aaf"]
+dawproject = ["dep:interchange", "interchange?/dawproject"]
+
+[dependencies]
+rpp.workspace = true
+ableton = { workspace = true, optional = true }
+pro-tools = { workspace = true, optional = true }
+interchange = { workspace = true, optional = true, default-features = false }
+tracing.workspace = true
+
+[dev-dependencies]
+# The converter round trip writes into a folder of its own (tests/pt_rpp_roundtrip.rs).
+tempfile = "3.8"
+
+[[example]]
+name = "warp_pins"
+required-features = ["ableton"]

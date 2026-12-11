@@ -1,0 +1,282 @@
+//! The input modes on the engraved page: keyflow-lang's note input
+//! (`keyflow_lang::edit::input`: by note name, by duration, via syntax)
+//! driven by keys and presses, each edit written back as the chart's
+//! action.
+//!
+//! Where the input is lives in the document's units (a bar and a tick),
+//! never in pixels, so the same modes work wherever the music is drawn:
+//! here, or a MIDI item engraved in the arrangement (#1139).
+//!
+//! An edit is written through the chart's text for now: the changed bars
+//! written into the `.kf` (`commit::write_bars`, the syntax typed spliced
+//! in by `commit::splice_syntax`) and sent as `chart.set_chart_text`. The
+//! notation document (#943, #944) replaces that with actions on the
+//! notated MIDI, which an arrangement item needs too.
+
+use chart::ChartAction;
+use keyflow_lang::edit::commit::{splice_syntax, write_bars};
+use keyflow_lang::edit::{InputState, Mode, Op, Pos, Score, Target};
+
+use crate::keys::{Held, op_for};
+
+/// The chart as note input reads it: its text, parsed, and its bars.
+#[derive(Clone)]
+pub struct Model {
+    pub text: String,
+    pub chart: chord_chart::Chart,
+    pub score: Score,
+}
+
+impl PartialEq for Model {
+    fn eq(&self, other: &Self) -> bool {
+        // What it is read from: the same text is the same model.
+        self.text == other.text
+    }
+}
+
+impl Model {
+    /// `text` read for note input.
+    ///
+    /// # Errors
+    ///
+    /// The text doesn't read as a chart.
+    pub fn read(text: &str) -> Result<Model, String> {
+        let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+        let score = Score::from_text(text, &chart);
+        Ok(Model { text: text.to_owned(), chart, score })
+    }
+}
+
+/// The input modes' view state: the note input state, and in the syntax
+/// mode what is being typed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Input {
+    pub state: InputState,
+    pub typed: String,
+}
+
+impl Input {
+    pub fn mode(&self) -> Mode {
+        self.state.mode
+    }
+}
+
+/// What a key or press did in the input modes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub input: Input,
+    /// The edit it makes.
+    pub action: Option<ChartAction>,
+    /// What it couldn't do, or something the person should be told.
+    pub said: Option<String>,
+}
+
+/// `key` in the input modes, or None when it isn't theirs (Normal mode's
+/// own keys: the selection's).
+pub fn key(model: &Model, input: &Input, key: &str, held: Held) -> Option<Step> {
+    if input.mode() == Mode::Syntax && !(held.ctrl && matches!(key, "t" | "T")) {
+        return Some(syntax_key(model, input, key));
+    }
+    // Y: notes instead of chord symbols, or back (the status line says so).
+    if input.mode().is_input() && !held.ctrl && !held.alt && matches!(key, "y" | "Y") {
+        let other = match input.state.target {
+            Target::Chords => Target::Notes,
+            Target::Notes => Target::Chords,
+        };
+        return Some(apply(model, input, Op::Target(other)));
+    }
+    let op = op_for(key, held, input.mode())?;
+    Some(apply(model, input, op))
+}
+
+/// A press on the bar and tick (keyflow's 384 a whole) at `at`, in a note
+/// input mode: the cursor goes there. None in Normal mode.
+pub fn press(model: &Model, input: &Input, at: Pos) -> Option<Step> {
+    input.mode().is_input().then(|| apply(model, input, Op::MoveTo(at)))
+}
+
+/// `op` applied: the state moved, and the bars it changed written into the
+/// text as one action.
+pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
+    let mut state = input.state.clone();
+    let mut score = model.score.clone();
+    let outcome = state.apply(&mut score, op);
+    let typed = if state.mode == Mode::Syntax { input.typed.clone() } else { String::new() };
+    if let Some(why) = outcome.refused {
+        return Step { input: Input { state, typed }, action: None, said: Some(why) };
+    }
+    if outcome.changed.is_empty() {
+        return Step { input: Input { state, typed }, action: None, said: outcome.note };
+    }
+    match write_bars(&model.text, &model.chart, &score, &outcome.changed) {
+        Ok(text) => Step { input: Input { state, typed }, action: Some(ChartAction::SetChartText { text }), said: outcome.note },
+        // Nothing written: the state stays where it was.
+        Err(why) => Step { input: input.clone(), action: None, said: Some(why) },
+    }
+}
+
+/// A key in the syntax mode: typed text gathers at the cursor; Enter
+/// writes it over the bars from the cursor's (`C / / / | Am7 / F G`) and
+/// moves past them; Escape leaves the mode.
+fn syntax_key(model: &Model, input: &Input, key: &str) -> Step {
+    let mut next = input.clone();
+    let mut action = None;
+    let mut said = None;
+    match key {
+        "Escape" => {
+            let _ = next.state.apply(&mut model.score.clone(), Op::Escape);
+            next.typed.clear();
+        }
+        "Backspace" => {
+            next.typed.pop();
+        }
+        "Enter" => match splice_syntax(&model.text, &model.chart, next.state.cursor.bar, &next.typed) {
+            Ok((text, bars)) => {
+                action = Some(ChartAction::SetChartText { text });
+                next.state.cursor = Pos { bar: next.state.cursor.bar + bars, tick: 0 };
+                next.typed.clear();
+            }
+            Err(why) => said = Some(why),
+        },
+        one if one.chars().count() == 1 => next.typed.push_str(one),
+        _ => {}
+    }
+    Step { input: next, action, said }
+}
+
+/// The input's place as the published geometry names it: the bar (from
+/// 1) and the tick (the engraver's 1920 a whole).
+pub fn place(at: Pos) -> (u32, i32) {
+    (at.bar as u32 + 1, i32::try_from(at.tick).unwrap_or(0) * 5)
+}
+
+/// A bar (from 1) and a tick (the engraver's) as the input's place.
+pub fn pos(bar: u32, tick: i32) -> Pos {
+    Pos { bar: bar.saturating_sub(1) as usize, tick: (tick.max(0) / 5) as u32 }
+}
+
+/// What the status line says in an input mode: the mode, what the next
+/// key enters and where (keyflow-lang's own line), and in the syntax mode
+/// what is typed.
+pub fn status(model: &Model, input: &Input) -> String {
+    let line = input.state.status(&model.score);
+    match input.mode() {
+        Mode::Syntax => format!("{line} · typed: {}▏ (Enter writes it from here)", input.typed),
+        _ => line,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CHART: &str = "S\n120bpm 4/4\n\nVS 4\nG\nD\nEm\nC\n";
+
+    fn model(text: &str) -> Model {
+        Model::read(text).expect("reads")
+    }
+
+    fn written(step: &Step) -> String {
+        match &step.action {
+            Some(ChartAction::SetChartText { text }) => text.clone(),
+            other => panic!("no text written: {other:?} ({:?})", step.said),
+        }
+    }
+
+    fn keys(model: &Model, input: Input, keys: &[(&str, Held)]) -> (Input, Vec<Step>) {
+        let mut input = input;
+        let mut steps = Vec::new();
+        for (k, held) in keys {
+            let step = key(model, &input, k, *held).unwrap_or_else(|| panic!("{k} is an input key"));
+            input = step.input.clone();
+            steps.push(step);
+        }
+        (input, steps)
+    }
+
+    const NONE: Held = Held { shift: false, ctrl: false, alt: false };
+
+    #[test]
+    fn by_note_name_a_letter_enters_at_the_duration_and_moves_on() {
+        let model = model(CHART);
+        let (input, steps) = keys(&model, Input::default(), &[("n", NONE), ("6", NONE), ("a", NONE)]);
+        assert_eq!(input.mode(), Mode::NoteName);
+        let text = written(steps.last().unwrap());
+        let after = Model::read(&text).expect("what's written reads");
+        let bar = keyflow_lang::edit::ChordBar::from_measure(keyflow_lang::edit::bars(&after.chart)[0]);
+        assert!(bar.events.iter().any(|e| matches!(&e.slot, keyflow_lang::edit::Slot::Chord(c) if c == "A")), "an A in bar 1: {text}");
+        assert_eq!(input.state.cursor.bar, 0);
+        assert_eq!(input.state.cursor.tick, 192, "on by a half");
+    }
+
+    #[test]
+    fn a_key_that_moves_writes_nothing() {
+        let model = model(CHART);
+        let (input, steps) = keys(&model, Input::default(), &[("n", NONE), ("ArrowRight", Held { ctrl: true, ..NONE })]);
+        assert!(steps.iter().all(|s| s.action.is_none()));
+        assert_eq!(input.state.cursor.bar, 1);
+    }
+
+    #[test]
+    fn via_syntax_what_is_typed_is_written_over_the_bars_from_the_cursor() {
+        let model = model(CHART);
+        let start = Input { state: InputState { cursor: Pos { bar: 1, tick: 0 }, ..InputState::default() }, typed: String::new() };
+        let (input, steps) = keys(&model, start, &[("t", Held { ctrl: true, ..NONE })]);
+        assert_eq!(input.mode(), Mode::Syntax);
+        assert!(steps[0].action.is_none());
+        let typing: Vec<(&str, Held)> = "Am7 // F // | Bb".chars().map(|c| (if c == ' ' { " " } else { Box::leak(c.to_string().into_boxed_str()) as &str }, NONE)).collect();
+        let (input, _) = keys(&model, input, &typing);
+        assert_eq!(input.typed, "Am7 // F // | Bb");
+        let entered = key(&model, &input, "Enter", NONE).expect("syntax");
+        let text = written(&entered);
+        assert!(text.contains("Am7 // F //") && text.contains("Bb"), "{text}");
+        assert_eq!(entered.input.state.cursor.bar, 3, "past the two bars written");
+        assert!(entered.input.typed.is_empty());
+        Model::read(&text).expect("what's written reads");
+    }
+
+    #[test]
+    fn syntax_that_does_not_fit_or_read_is_refused_and_nothing_written() {
+        let model = model(CHART);
+        // Five quarters in a bar of four.
+        let input = Input { state: InputState { mode: Mode::Syntax, cursor: Pos { bar: 1, tick: 0 }, ..InputState::default() }, typed: "C_4 C_4 C_4 C_4 C_4".into() };
+        let refused = key(&model, &input, "Enter", NONE).expect("syntax");
+        assert_eq!(refused.action, None, "{:?}", refused.action);
+        assert!(refused.said.is_some(), "says why");
+        assert_eq!(refused.input.typed, "C_4 C_4 C_4 C_4 C_4", "what was typed kept");
+        let nothing = Input { typed: String::new(), ..input };
+        assert_eq!(key(&model, &nothing, "Enter", NONE).expect("syntax").action, None, "nothing typed");
+    }
+
+    #[test]
+    fn escape_leaves_any_mode_and_normal_keys_are_not_input_keys() {
+        let model = model(CHART);
+        let syntax = Input { state: InputState { mode: Mode::Syntax, ..InputState::default() }, typed: "Am".into() };
+        assert_eq!(key(&model, &syntax, "Escape", NONE).unwrap().input.mode(), Mode::Normal);
+        let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
+        assert_eq!(key(&model, &noting, "Escape", NONE).unwrap().input.mode(), Mode::Normal);
+        assert_eq!(key(&model, &Input::default(), "c", NONE), None, "Normal's own");
+    }
+
+    #[test]
+    fn y_switches_note_input_between_chord_symbols_and_notes() {
+        let model = model(CHART);
+        let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
+        let notes = key(&model, &noting, "y", NONE).expect("an input key");
+        assert_eq!(notes.input.state.target, Target::Notes);
+        assert_eq!(key(&model, &notes.input, "y", NONE).expect("an input key").input.state.target, Target::Chords);
+        assert_eq!(key(&model, &Input::default(), "y", NONE), None, "Normal mode's");
+    }
+
+    #[test]
+    fn a_press_in_note_input_moves_the_cursor_there() {
+        let model = model(CHART);
+        let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
+        // Bar 3 is one chord the whole bar: the cursor goes to it.
+        let step = press(&model, &noting, pos(3, 960)).expect("note input");
+        assert_eq!(step.input.state.cursor, Pos { bar: 2, tick: 0 });
+        assert_eq!(place(Pos { bar: 2, tick: 192 }), (3, 960));
+        assert_eq!(pos(3, 960), Pos { bar: 2, tick: 192 });
+        assert_eq!(press(&model, &Input::default(), pos(3, 0)), None, "Normal mode's press selects");
+    }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "audio-item-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Plays one track's audio items, to the sample: decoded media, offset, fades and gain, following the document through its controller"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+item.workspace = true
+audio-item.workspace = true
+media.workspace = true
+transport.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+# A rate that keeps its pitch, a pitch shift that keeps its time.
+stretch-dsp.workspace = true
+# An item's envelopes: their curves, and the faders' balance law for pan.
+curve.workspace = true
+mixer.workspace = true
+
+[dev-dependencies]
+# The warp's properties over any markers (src/warp.rs).
+proptest = "1"
+track.workspace = true
+media = { workspace = true, features = ["fake"] }
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true
+# A follower given a song (tests/streaming.rs).
+tempo-map.workspace = true
+timebase.workspace = true

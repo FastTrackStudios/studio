@@ -1,0 +1,22 @@
+[package]
+name = "signal-performance-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A live rig's files: the profile and setup as JSON under Signal's home, block presets and captures"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+signal-performance.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3.8"
+# The rig's files' promises (tests/it/conformance.rs).
+signal-performance-conformance.workspace = true

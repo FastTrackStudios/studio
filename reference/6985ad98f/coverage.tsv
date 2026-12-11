@@ -1,0 +1,381 @@
+# What covers each of the old engine's actions (actions.json), MCP tools (mcp-tools.json) and old Studio's app actions (studio-actions.json, kind `studio`).
+# kind	old	verdict	note
+# verdict: `covered: <contract.action>, …` (every name must be in actions::CATALOG; `(dispatch)` is actions::Request itself),
+#          `missing: <the contract it belongs in>`, or `not carried: <why>`.
+# ACTION-COVERAGE.md is made from this by `cargo test -p actions --test coverage` (UPDATE_COVERAGE=1 rewrites it).
+action	AGENT_RUN	covered: (dispatch), project_history.begin_history_step	the call is actions::Request; its if_revision and step are history::RunGuard, checked by History::admit (stale refusal, the named step opened at the first call); who it is by is Request.by (an agent is a person of its own in session)
+action	AGENT_STEP_BEGIN	covered: project_history.begin_history_step	timeout_s 3700 by default, put between 1 s and a day (old agent.rs:142, 157)
+action	AGENT_STEP_END	covered: project_history.end_history_step	old answered `undo: null` for no such step; here it is refused (NoOpenStep). How many steps it holds: History::steps_named
+action	ARRANGE_COPY	covered: item.add_item	copies are new items
+action	ARRANGE_DELETE	covered: item.split_item, item.remove_item	the parts in an area: split at its edges, then removed
+action	ARRANGE_EDIT	covered: item.split_item, item.trim_item, item.remove_item	a razor's carve, as one step
+action	ARRANGE_FADE	covered: item.set_fades
+action	ARRANGE_ITEM_VOLUME	covered: audio_item.set_item_gain
+action	ARRANGE_MARKERS	covered: marker.add_marker, marker.move_marker, marker.remove_marker, marker.add_region, marker.set_region_bounds, marker.remove_region
+action	ARRANGE_MOVE	covered: item.move_item	marks joined to items (carried along in old Studio) aren't in any contract
+action	ARRANGE_SLIP	covered: item.move_item, item.trim_item	a slip is a move and a trim back, as one step
+action	ARRANGE_SPLIT	covered: item.split_item
+action	ARRANGE_TAKE_VOLUME	covered: automation.add_point, automation.set_point, automation.remove_point	the item's volume envelope (automation target item_volume)
+action	ARRANGE_TEMPO	covered: tempo.add_tempo_point, tempo.move_tempo_point, tempo.set_point_tempo, tempo.set_point_signature, tempo.remove_tempo_point
+action	ARRANGE_TRIM	covered: item.trim_item, item.set_rate	a stretch is a rate
+action	AUDIO_PEAKS	covered: listen.read_track_peaks	a track's audio (as TRACK_SAMPLES mixes it) as 400 peaks unless asked, 4000 at most; render::peaks_of. A file's own peaks (the .sessionpeaks ladder) are media::MediaPeaks
+action	AUTOMATION_BY_SECTION	covered: automation.write_points, automation_items.add_pool, automation_items.add_automation_item, automation_items.remove_automation_item	planned by automation::by_section (plan, ramps, pooled); the sections' levels are measured by an implementation
+action	AUTOMATION_CLEAR	covered: automation.clear_points
+action	AUTOMATION_ITEM	covered: automation_items.add_pool, automation_items.add_automation_item, automation_items.remove_automation_item	a fresh pool's curve is automation::curve_between; another instance is an item of the same pool
+action	AUTOMATION_ITEMS_EDIT	covered: automation_items.add_pool, automation_items.add_automation_item, automation_items.set_pool_points, automation_items.move_automation_item, automation_items.set_automation_item_bounds, automation_items.remove_automation_item, automation_items.set_automation_item_rate, automation_items.set_automation_item_level, automation_items.set_automation_item_combine, automation_items.set_automation_item_muted, automation_items.split_automation_item, automation_items.duplicate_automation_item, automation_items.unpool, automation_items.move_automation_item_to_envelope, automation_items.generate_pool	its item_* edits; its other edits are the item, marker, tempo, automation and timeline actions ARRANGE_EDIT and the rest already map to
+action	AUTOMATION_LANES	covered: read.get_project	every envelope is in the project
+action	AUTOMATION_LANE_SET	covered: automation.show_envelope, automation.set_envelope_bypassed, automation.set_envelope_placement, automation.set_lane_height, automation.set_envelope_colour, automation.set_envelope_order
+action	AUTOMATION_MENU	covered: read.get_project, plugin_query.list_effects, plugin_query.list_effect_parameters	the envelopes shown and the mode are the project's; the effects and a plug-in's parameters are the listing; the leveler's lanes are vocal-leveling's
+action	AUTOMATION_MODE	covered: automation.set_track_mode, automation.set_envelope_bypassed	the mode is the track's; old Studio's off on one envelope is a bypass
+action	AUTOMATION_POINTS_EDIT	covered: automation.add_point, automation.move_point, automation.delete_point, automation.move_points, automation.stretch_points, automation.scale_points, automation.offset_points, automation.compress_points, automation.tilt_points, automation.set_shapes, automation.ramp_between, automation.thin_points, automation.shift_span, automation.cut_span, automation.copy_span, automation.paste_span, automation.clear_envelope	points by id; set_point and remove_point are the index forms, kept for one release
+action	AUTOMATION_SECTIONS	covered: listen.measure_sections	each region's level and how much is sung, by render::section_contents (loud above halfway, vocal from a quarter)
+action	AUTOMATION_SET_MODE	covered: automation.set_track_mode	a track's own mode, with or without envelopes
+action	AUTOMATION_SHOW	covered: automation.add_envelope, automation.show_envelope, automation.automate, automation.show_envelopes
+action	AUTOMATION_WRITE	covered: automation.write_points, automation_writing.begin_touch, automation_writing.touch_value, automation_writing.end_touch, automation_writing.punch_preview, automation_writing.set_mode_override	writing by hand through the modes (touch, latch, latch-preview, write, trim-read): one thinned write_points a pass
+action	CHART_APPLY	covered: song_chart.set_chart, tempo.replace_tempo_map, marker.add_region, marker.remove_region, item.add_item, item.remove_item	one step: the chart's text kept, its tempo, meter and sections, the click, count and cues generated again; parsing (and refusing text that doesn't) is keyflow-lang's
+action	COMP_BEST	covered: comp_analysis.propose_best_comp, comping.add_comp_area	the plan is a read (comping_dsp::phrases, clear_of_hits, stay_or_leave over quantize_dsp::comp::rank); doing it is one add_comp_area per phrase per track as one step; the safety mark is history's
+action	COMP_CANDIDATES	covered: comp_analysis.rank_takes	quantize_dsp::comp::rank per stretch; a take's colour name is the view's
+action	COMP_CHOOSE	covered: comping.add_comp_area	one per track of the group over the stretch (it takes over what it covers); making the edit lane again is drum-edit's
+action	COMP_CYCLE	covered: comp_analysis.rank_takes, comping.add_comp_area	the next take is quantize_dsp::comp::step over the ranking
+action	COMP_KEEP	covered: comp_holds.keep_comp_stretch, comp_holds.release_comp_stretch	the key's toggle is CompHolds::holding then one of the two
+action	COMP_MAIN	covered: comp_holds.set_main_take, comping.add_comp_area	comping it back in is add_comp_area over CompHolds::outside of where another plays; the safety mark is history's
+action	COMP_SEAMS	covered: comp_analysis.survey_seams, comping.move_comp_area_edge	seams and their room are comping_dsp::seams, allowed, moves; the best cut is quantize_dsp::seam::best
+action	COMP_SEAM_TRIM	covered: comping.move_comp_area_edge, comping.set_comp_area_fades	on the edit lanes (drum-edit's) it is the same two actions on their comp
+action	DRUMS_APPLY	covered: edit.apply	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_BARS	covered: edit_read.bars	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_BENCH	covered: edit.bench	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_COMPARE	covered: edit_read.compare	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_EDIT_EXPORT	covered: edit_read.change_list	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_EDIT_LANES	covered: edit.set_up_lanes	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_EDIT_SET	covered: editing.set_settings	a general action, run by the engine; the drum behaviour is the drums preset
+action	DRUMS_EDIT_SETTINGS	covered: edit_read.settings	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_FIX	covered: edit.fix	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_FUNDAMENTAL	covered: edit_read.fundamental	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_GROOVE	covered: edit_read.groove	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_GROUP	covered: group.create_group, group.set_linked, group.add_member	the kit's tracks linked for record_arm and media_edit only; which tracks is the golden template's names (track-template)
+action	DRUMS_HITS_CHECK	covered: edit_read.notes_in_step	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_HITS_MIDI	covered: edit.events_to_notes	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_LEVEL	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
+action	DRUMS_PLAN	covered: edit.plan	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_PLAY_LANE	covered: comping.play_lane	per track; every drum track at once is one call per track
+action	DRUMS_REFERENCE	covered: edit_read.written_notes, editing.set_note_map	the written part by class through the group's note map, or by note number, paged, a span narrowing it
+action	DRUMS_REFERENCE_MAP	covered: edit_read.note_map, editing.set_note_map	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REMOVE	covered: edit.remove_span	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REQUANTIZE	covered: edit.requantize	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REVERT	covered: edit.revert	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REVIEW	covered: edit_read.review	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_TRIGGERS	covered: mixer.set_mute, routing.set_send_tap	each trigger muted and its sends pre-fader; the trigger tracks found by the template's names
+action	DRUMS_TRIGGERS_FROM_MICS	covered: edit.key_from_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_VERBS	covered: effects.add_block, effects.set_block_parameter, mixer.set_volume	the template's reverb values on each Verb return
+action	EDIT_LEVEL	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
+action	EDIT_QUANTIZE	covered: edit.quantize_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	EDIT_REVERT	covered: edit.revert	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	EDIT_SCOPE	covered: edit_read.scope	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	ENGINE_EXT_DEV	not carried: the old engine's out-of-process extensions (an algorithm crate built with cargo and hot-swapped as a process): its process model; the rewrite's algorithms are crates an assembly names
+action	ENGINE_EXT_DEV_END	not carried: as ENGINE_EXT_DEV: the old process model's extension processes
+action	ENGINE_EXT_LIST	not carried: as ENGINE_EXT_DEV: which extension processes are loaded and which provides each service
+action	ENGINE_EXT_USE	not carried: as ENGINE_EXT_DEV: choosing an extension process to provide a service at run time; the rewrite's assembly names implementations
+action	FX_ADD	covered: effects.add_block
+action	FX_AUTOMATE	covered: automation.add_envelope, automation.automate, automation.write_points	a parameter target, by its stable id or a built-in's name; automate makes, shows and arms in one step
+action	FX_AUTOMATION	covered: read.get_project
+action	FX_ENABLE	covered: effects.bypass_block
+action	FX_LIST	covered: plugin_query.list_effects	plugin_host::EffectListing (slot, place, name, on, parameter count)
+action	FX_MOVE	covered: effects.move_block, effects_move.move_block_to_chain
+action	FX_PARAMS	covered: plugin_query.list_effect_parameters	plugin_host::ParameterListing; the filter keeps names containing it, in any case
+action	FX_RELOAD	covered: plugin_query.reload_plugin	plugin_host::Reloading; refused for a path that isn't a bundle or has no instance
+action	FX_REMOVE	covered: effects.remove_block
+action	FX_SET	covered: effects.set_block_parameter	by key (an index is its number) or normalized value; by name or the plugin's own words is the host's
+action	FX_STATE	covered: read.get_project	an effect's state is in the project (effects.set_block_state)
+action	FX_STATE_SET	covered: effects.set_block_state
+action	FX_UNAUTOMATE	covered: automation.clear_points, automation.remove_envelope, automation.unautomate
+action	HITS_ADD	covered: edit.add_snapped_event, editing.add_event	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_AUDIT	covered: edit_read.audit	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_DELETE	covered: edit.delete	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_DETECT	covered: edit.detect, editing.replace_found	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_EXPLAIN	covered: edit_read.explain	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_LIST	covered: edit_read.events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_MARK	covered: editing.mark_events	a general action, run by the engine; the drum behaviour is the drums preset
+action	HITS_MOVE	covered: editing.move_event	a general action, run by the engine; the drum behaviour is the drums preset
+action	HITS_PLACE	covered: edit.place, editing.set_placed	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_REMOVE	covered: editing.remove_edit_events	a general action, run by the engine; the drum behaviour is the drums preset
+action	HITS_RENEW_IDS	covered: edit.renew_ids, editing.rename_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_SETTINGS	covered: editing.set_detect_settings, edit_read.detect_settings	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_STRETCH	covered: edit.stretch	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	ITEMS_DELETE	covered: item.remove_item
+action	ITEMS_SELECT	covered: timeline.select_items
+action	ITEMS_SET	covered: item.move_item, item.trim_item, item.set_rate, item.set_fades, item.set_item_mute, audio_item.set_item_gain
+action	ITEM_ADD	covered: item.add_item	an audio item playing a file; a fixed lane isn't there (lanes are comping's)
+action	ITEM_SPLIT	covered: item.split_item
+action	LISTEN	covered: listen.listen	points, span, solo, fresh, exact; seconds and TrackIds instead of words (the front end resolves bars and sections); PNGs are a front end's
+action	LISTEN_AB	covered: listen.listen, mix_snapshot.take_snapshot, mix_snapshot.recall_snapshot	listen, the change as ordinary actions (one batch), listen, recall the snapshot taken first; render::Figures::minus is its difference. One call needs actions' batch
+action	LISTEN_ALIGN	covered: listen.align_mics	the analysis, render::choose_fix (best score, smaller move within 0.1 dB, only past 0.2 dB); `apply` is ordinary actions (mixer.set_polarity; delay and all-pass through Signal's align block, the signal worker's)
+action	LISTEN_BLOCK	covered: listen.listen	a listen of two points (block_pre, block_post) and Figures::minus
+action	LISTEN_CACHE	covered: listen.read_listen_cache, listen.set_listen_cache_limit, listen.forget_listen_cache	32768 MB unless set; 0 or none is the default again
+action	LISTEN_HITS	covered: listen.listen_hits	the hits are passed as times (the piece's hit markers are drum-edit's); the sum and mics as TrackIds
+action	LISTEN_LIVE	covered: listen.open_live_tap, listen.close_live_tap	render::LiveTaps: at most 8, keep 1–120 s (10), never on a Signal block, one already open stays as it is
+action	LISTEN_LIVE_READ	covered: listen.read_live_taps	3 s unless asked, at most what the tap keeps
+action	LISTEN_RENDER	covered: listen.render_points	48 kHz 32-bit float stereo WAV (render::LISTEN_FORMAT)
+action	MARKER_INSERT	covered: marker.add_marker	count-in, start, songstart, songend and end are markers by name
+action	MIX_DIFF	covered: mix_read.compare_mixes	a snapshot, a variant or the mix as it stands; `names`/`parents`/`head` are read.get_project (MixSnapshots); FX state sizes aren't said
+action	MIX_EXPORT	covered: project_export.export_project	the request, the file-name rule and the refusals are project-export's; the .RPP writer behind it is still to build
+action	MIX_MEASURE	covered: listen.measure_mix	the default `tracks` (the Drums folder) is the front end's: the request names them
+action	MIX_RENDER	covered: listen.render_mix	a render::RenderRequest with bypass_signal, exact, full
+action	MIX_RESTORE	covered: mix_snapshot.recall_snapshot	its mixer, routing and effect actions in the same step
+action	MIX_SNAPSHOT	covered: mix_snapshot.take_snapshot	a snapshot by id with a name; mix variants (group:variant) are mix-variants'
+action	MIX_STATE	covered: read.get_project
+action	MIX_VARIANTS_BLIND	covered: mix_variants.set_mix_variants_blind, mix_variants.reveal_mix_variants	`on` and `reveal` are two actions; the seed is the caller's (the old took the clock when none was given)
+action	MIX_VARIANTS_CREATE	covered: mix_variants.create_mix_variant_group	
+action	MIX_VARIANTS_END	covered: mix_variants.end_mix_variants	the mix before is put back as no undo step (Outcome::silent)
+action	MIX_VARIANTS_MATCH	covered: mix_variants.set_mix_variant_loudness, mix_variants.unmatch_mix_variants	each variant's integrated loudness is measured from an offline render of it (render's measuring); the action takes the numbers and makes the trims (mix_variants::trims)
+action	MIX_VARIANTS_STATE	covered: read.get_project	the groups are document state; get_project must give MixVariants::redacted() so a blind group's names stay hidden
+action	MIX_VARIANT_ADD	covered: mix_variants.add_mix_variant	`set` is typed (VariantChange by TrackId, SendId, SlotId); finding a track, send or effect by name is the front end's
+action	MIX_VARIANT_KEEP	covered: mix_variants.keep_mix_variant	the mix before put back silently, then the variant as one undo step (Outcome::then); the snapshots' head can't name a variant (mix_snapshot's head is a SnapshotId)
+action	MIX_VARIANT_NEXT	covered: mix_variants.switch_mix_variant	to: next
+action	MIX_VARIANT_PICK	covered: mix_variants.rate_mix_variant	pick: true on the one playing
+action	MIX_VARIANT_PREV	covered: mix_variants.switch_mix_variant	to: previous
+action	MIX_VARIANT_RATE	covered: mix_variants.rate_mix_variant	
+action	MIX_VARIANT_SWITCH	covered: mix_variants.switch_mix_variant	by id, label number, next or previous; a label's letters are mix_variants::label_number
+action	NOTES_WRITE	covered: midi_item.remove_notes, midi_item.add_notes, midi_item.remove_events, midi_item.add_events	one step through the engine; the active take is the item's content
+action	ORGANIZE_PRESS	covered: marker.add_marker, marker.add_region, marker.set_region_bounds, tempo.add_tempo_point, tempo.set_point_signature	a toolbar gesture at the cursor or over the selection; the guide's items regenerated after it are item actions
+action	PERF_RECENT	not carried: the spans are the collector's and OpenObserve's (AGENTS.md: telemetry exports OTLP to the collector, which forwards to OpenObserve); querying recent spans is OpenObserve's, not an action
+action	POI_ADD	covered: points_of_interest.add_point_of_interest	marker::PointsOfInterest; `at` as bar/section text is the front end's
+action	POI_EDIT	covered: points_of_interest.set_point_of_interest_note, points_of_interest.set_point_of_interest_done, points_of_interest.move_point_of_interest	several fields are those actions as one step; the id left out (the one stepped to last) is the device's view
+action	POI_LIST	covered: read.get_project	points_of_interest in the project; `current` (stepped to last) is the device's view state
+action	POI_REMOVE	covered: points_of_interest.remove_points_of_interest, points_of_interest.remove_done_points_of_interest	
+action	POI_STEP	covered: timeline.set_edit_cursor	the point is marker::PointsOfInterest::step_from (pure); framing its bars is the view's
+action	POI_TOGGLE	covered: points_of_interest.set_point_of_interest_done	a toggle is set_done with the other value
+action	QUANTIZE	covered: edit.quantize_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	RENDER_WORKER	not carried: where the old engine's renders ran (a worker process of its own); the new engine renders offline in its own graph
+action	ROOM	covered: read.get_rooms, read.get_session	proposed read read.get_rooms (not in the catalog yet): the values are room::Room, room::RoomDoc; who is here is read.get_session
+action	ROOMS	covered: read.get_rooms	proposed read (not in the catalog yet; by org: room::Rooms::of_org)
+action	ROOM_CREATE	covered: room.create_room	
+action	ROOM_JOIN	covered: connection.connect, session.join, session.follow	connect by the room's link, join as a member, follow the leader
+action	ROOM_LEAD	covered: room.lead_room, connection.share	the leader's pass is the room store's, never a value
+action	ROOM_LEAVE	covered: session.leave, connection.disconnect
+action	ROOM_LOAD	covered: room.load_into_room	opening the file here is the engine's (setlist / project-file)
+action	SECTION_INSERT	covered: marker.add_region
+action	SENDS_LIST	covered: read.get_project
+action	SEND_ADD	covered: routing.add_send
+action	SEND_REMOVE	covered: routing.remove_send
+action	SEND_SET	covered: routing.set_send_level, routing.set_send_pan, routing.set_send_mute, routing.set_send_tap
+action	SESSION_ACTIONS	covered: read.list_actions
+action	SESSION_ALTERNATIVES	covered: project_file_read.list_versions	the same list as SESSION_VERSIONS
+action	SESSION_ARRANGE	covered: workspace.set_arranging	a toggle there; here the state it goes to. View state (the window's)
+action	SESSION_AUDIO	covered: read.get_audio_health	proposed read answering performance_meter::AudioHealth (the callback, the render ahead, the sources' memory)
+action	SESSION_AUDIO_DEVICE	covered: audio_output.choose_output	this device's setting (audio_device::OutputChoice), not the song's
+action	SESSION_BACKUP	covered: project_file.backup_session	answers project_file::BackupReport; the target is project_file::backup_path
+action	SESSION_CHANGES	covered: project_history_read.list_changes	50 a page, 500 at most; complete: false once older steps are forgotten (KEPT 2000) or since is from before a restart
+action	SESSION_CHART	covered: read.get_chart	proposed read answering song_chart::ChartSummary (written, or generated from the markers)
+action	SESSION_CHART_AT	covered: read.get_chart_at	proposed read answering song_chart::ChartPlace (song_chart::place_at over the chart's played bars)
+action	SESSION_CHECKPOINT	covered: project_file.checkpoint_session	a version of the file forked from the one open
+action	SESSION_CHECKPOINTS_PRUNE	covered: project_file.prune_checkpoints	old prune_plan, ported (project_file::prune_plan)
+action	SESSION_CHECK_SAVED	covered: project_file.check_saved_session	answers project_file::SavedCheck; the comparison is the implementation's
+action	SESSION_CLOSE	covered: perform.close_setlist	stops the set and closes it; the last song stays loaded
+action	SESSION_DOCKS	covered: workspace.set_docks_hidden	the docks come back as they were; one shown meanwhile stays. Device state
+action	SESSION_DOCK_EDGE	covered: workspace.set_edge_size, workspace.set_edge_shown	Device state
+action	SESSION_DOCK_FLOAT	covered: dock.set_float_bounds	the tree is dock-model's Dockspace; Device state
+action	SESSION_DOCK_SPLIT	covered: dock.set_split_share	Device state
+action	SESSION_EDIT_STATE	covered: read.get_session	the edit cursor and time selection are each person's presence
+action	SESSION_FOLD	covered: timeline.fold_track
+action	SESSION_FOLLOWED	covered: read.get_followed_song	setlist, entry, song id, title, session folder, chart file, key in effect (SetPerformer::followed)
+action	SESSION_GO_TO_END	covered: timeline.set_edit_cursor	at the song's end (project::ProjectState::end)
+action	SESSION_GO_TO_START	covered: timeline.set_edit_cursor	at 0
+action	SESSION_GROUPING	covered: group.set_ganging
+action	SESSION_HEAR	covered: perform.hear	by stems or reference; applied to the song open and to each song as it's loaded (one step in that song's history); asked: read.get_set_performance's hearing
+action	SESSION_HISTORY	covered: project_history_read.list_history	steps and marks, newest first, restorable
+action	SESSION_HISTORY_RESTORE	covered: project_history.restore_history	a step by revision or a mark by name, as one new step; the store writes the state then over the state now
+action	SESSION_ITEM_STYLE	covered: arrangement.set_item_style	timeline::ItemStyle; Device state (an app option)
+action	SESSION_JOBS	covered: jobs.list_jobs
+action	SESSION_JOB_CANCEL	covered: jobs.cancel_job	not_cancellable and not_running are refusals (JobError)
+action	SESSION_LIVE	covered: perform.set_live	roll-on; asked: read.get_set_performance's live. A segue entry rolls on with it off
+action	SESSION_LOOP	covered: transport.set_looping
+action	SESSION_MARK_KINDS	covered: edit.mark_kinds, editing.set_track_kind	each kit track's kind (piece, sum, mic, trigger, sub, sample, reverb) on its edit group track; mark_kinds names them by the template's naming (editing::kit_kind_of), one set_track_kind each
+action	SESSION_MODE	covered: workspace.set_mode	View state
+action	SESSION_MULTITRACKS	covered: streaming.load_multitracks	media-streaming
+action	SESSION_NEW	covered: project_file.new_session	form parsed by project_file::parse_section (old session_new::section); the tracks and markers it lays out are ordinary track/marker/tempo actions
+action	SESSION_OPEN	covered: project_file.open_session	a version by name or any song by path
+action	SESSION_OPENING	covered: project_file_read.get_opening
+action	SESSION_PAGE	covered: arrangement.set_page, timeline.set_edit_cursor	the page worked out by timeline::arrangement::frame_page; the group's tracks are the caller's
+action	SESSION_PANEL	covered: dock.toggle_panel_kind
+action	SESSION_PANEL_CLOSE	covered: dock.close_panel
+action	SESSION_PANEL_MAXIMIZE	covered: dock.maximize_panel
+action	SESSION_PANEL_MOVE	covered: dock.move_panel, dock.attach_panel
+action	SESSION_PANEL_OPEN	covered: dock.open_panel, dock.duplicate_panel
+action	SESSION_PANEL_SHOW	covered: dock.show_panel
+action	SESSION_PANEL_TABS	covered: dock.set_stack_chrome
+action	SESSION_PERF	covered: read.get_performance	proposed read answering performance_meter::PerformanceMeter, sorted and limited by PerformanceMeter::tracks_by
+action	SESSION_PHASE	covered: workspace.set_phase	an unknown phase is refused (the old one ignored it)
+action	SESSION_PLAY_FROM	covered: transport.seek, transport.play
+action	SESSION_PLAY_PAUSE	covered: transport.play, transport.stop	the toggle is the front end's
+action	SESSION_PLAY_STOP	covered: transport.play, transport.stop	the toggle is the front end's
+action	SESSION_PREPARE	covered: streaming.prepare_for_sharing	media-streaming: proxies at media_streaming::proxy_path, peaks at media::peaks_path
+action	SESSION_RECENT	covered: project_file_read.list_recent
+action	SESSION_REDO	covered: history.redo
+action	SESSION_RENDER_AHEAD	covered: render_ahead.set_render_ahead	this device's setting, not the song's
+action	SESSION_SAVE	covered: project_file.save_session
+action	SESSION_SCREENSET	covered: workspace.recall_screenset	by id, number key or name
+action	SESSION_SCREENSET_SAVE	covered: workspace.save_screenset	for the window's form class
+action	SESSION_SCREENSET_SAVE_AS	covered: workspace.save_screenset_as	a taken name is refused
+action	SESSION_SECTIONS	covered: read.get_project
+action	SESSION_SEEK	covered: transport.seek
+action	SESSION_SELECTION	covered: read.get_session
+action	SESSION_SELECT_TRACK	covered: timeline.select_tracks
+action	SESSION_SONG	covered: perform.go_to_song, perform.next_song, perform.previous_song	by entry id (a front end finds a title's or a number's entry); refused past either end and for a song not here (NotHere)
+action	SESSION_SONGS	covered: read.get_set_performance, read.get_setlist	order and current from the performance; each entry's state (open/arriving) is Here/NotHere from the setlist resolved
+action	SESSION_SONG_NEXT	covered: perform.next_song
+action	SESSION_SONG_PREV	covered: perform.previous_song
+action	SESSION_SONG_SET	covered: setlist.set_entry_colour, setlist.move_entry, setlist.remove_entry	on the setlist open; the performance follows the change on the next go-to
+action	SESSION_SPAN	covered: read.resolve_span	proposed read (not in the catalog yet), answered by timeline::arrangement::resolve_span
+action	SESSION_STOP	covered: transport.stop
+action	SESSION_STOP_BEHAVIOUR	covered: transport_preferences.set_stop_behaviour	this device's preference, not the document's; transport::after_stop gives the seek
+action	SESSION_STREAMS	covered: streaming.read_streams	media-streaming: least arrived first, local/arriving/streaming by StreamState::of
+action	SESSION_STREAM_QUALITY	covered: streaming.read_stream_quality, streaming.set_stream_quality	this device's setting, proxies by default
+action	SESSION_TEMPO	covered: read.get_project
+action	SESSION_TOGETHER	covered: read.get_session	once get_session carries carrier::ConnectionStatus and sync's Hold.locked; the notices are the setlist's
+action	SESSION_TOGETHER_JOIN	covered: connection.connect, session.join
+action	SESSION_TOGETHER_LEAVE	covered: connection.disconnect, session.leave
+action	SESSION_TOGETHER_LOCK	covered: sync.lock, sync.unlock
+action	SESSION_TOGETHER_SHARE	covered: connection.share
+action	SESSION_TOGETHER_TRANSPORT	covered: session.set_together
+action	SESSION_TRACKS	covered: read.get_project
+action	SESSION_TRANSPORT	covered: read.get_transport
+action	SESSION_UNDO	covered: history.undo
+action	SESSION_VERSIONS	covered: project_file_read.list_versions	with unsaved
+action	SESSION_WINDOW_TARGET	covered: windows.target_window, windows.note_window	the engine's View of its windows
+action	SETLIST_DOWNLOAD	not carried: file sync is Drive's, Studio reads the file system	it fetched a share link's files from a Drive node or copied song folders into an offline folder; songs and setlists are folders now, synced or copied by whatever keeps the folder
+action	SETLIST_DOWNLOADING	not carried: file sync is Drive's, Studio reads the file system	the progress of SETLIST_DOWNLOAD; whether a song is here is Availability (read.get_setlist)
+action	SIGNAL_ANALYSIS	covered: effects_read.get_block_analysis	served: the project's effects read as signal chains
+action	SIGNAL_ANALYZE	covered: analysis.analyze_block, effects.set_block_analysis	the request is checked against the chain (an offline block, a range of time); its result lands as the block's own set_block_analysis
+action	SIGNAL_BLOCK_SET	covered: effects.set_block_parameter, effects.bypass_block	one set_block_parameter per parameter, and the bypass; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_BYPASS	covered: effects.bypass_chain	bypass_chain on each chain on the song; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_CHAIN	covered: effects_read.get_chain	served: the project's effects read as signal chains
+action	SIGNAL_FEED	not carried: live meters and values are the processor's measurements, read from the engine's meters, not actions
+action	SIGNAL_KIT	covered: effects.replace_chain	replace_chain on each of the kit's tracks; making its sends is routing's; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_RUN	covered: effects.bypass_block, effects.set_block_algorithm, effects.bypass_phase, effects.set_phase_makeup, effects.add_block, effects.remove_block, effects.move_block, presets.load_chain_preset	each of Signal's own actions is an action now (SIGNAL_SET, _BLOCK_ADD, _BLOCK_REMOVE, _BLOCK_MOVE, _PRESET_LOAD); a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_SESSION	covered: effects_read.list_chains	every owner's chain: what an editor showing the whole kit reads; served
+action	SLICES_LIST	covered: edit_read.slices	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	SONG_INFO	covered: read.get_project, project_file_read.get_song_file	tempo, meter, tracks, items, markers are the project's; title and file are project-file's; the key is the KEY track's (see SONG_KEY)
+action	SONG_KEY	covered: song_key.change_song_key, item.set_pitch, song_chart.set_chart	one step: every key change moved, each pitched track's items (song_key::plan) given the interval, the chart transposed
+action	TAKES_RANK	covered: item.rate_take	a whole take; a rating over part of a take (a take region) is not carried yet
+action	TAKE_NOTE	covered: item.add_take_marker, item.remove_take_marker	a note is a take marker's name
+action	TEMPO_MAP_SET	covered: tempo.replace_tempo_map
+action	TEMPO_SET	covered: tempo.set_tempo_at
+action	TIME_SELECTION_SET	covered: timeline.set_time_selection
+action	TRACK_ADD_ARRANGEMENT	not carried: the fixed instruments' part model (a part, its arrangements and its rig), dropped by the owner
+action	TRACK_ADD_INSTRUMENT	not carried: the fixed instrument templates (drum kit, bass, guitar), dropped by the owner
+action	TRACK_ADD_PART	not carried: the fixed instruments' part model, dropped by the owner
+action	TRACK_ARM	covered: mixer.set_record_arm, mixer.set_input
+action	TRACK_COMP_FROM_LANE	covered: comping.add_comp_area, comping.comp_whole_lane	a swipe onto the track's comp; a folder's tracks at once is one call per track
+action	TRACK_COPY_TO_LANE	covered: item.add_item	the copy as a new item with its lane
+action	TRACK_DOUBLE	not carried: the fixed instruments' part model (a part doubled keeps its rig), dropped by the owner
+action	TRACK_GRID_FROM_MIDI	covered: edit.grid_from_notes, editing.replace_found_zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	TRACK_ITEMS	covered: read.get_project
+action	TRACK_LANE_STEP	covered: comping.play_next_lane	per track; a folder or group is one call per track
+action	TRACK_MARKERS_SET	covered: track_marks.set_track_markers	
+action	TRACK_MARKER_ADD	covered: track_marks.add_track_marker	`at` as bar/section text is the front end's; the kit folder default is drum-edit's
+action	TRACK_MARKS	covered: read.get_project	track_marks in the project; a folder's count under it: marker::TrackMarks::regions_over
+action	TRACK_MARKS_REMOVE	covered: track_marks.remove_track_marks	
+action	TRACK_MOVE	covered: track.move_track, track.add_track	into a folder, made if it isn't there
+action	TRACK_REGION_ADD	covered: track_marks.add_track_region	a Grid region must name its grid (old allowed none, and every reader skipped it)
+action	TRACK_REGION_EDIT	covered: track_marks.set_track_region_bounds, track_marks.set_track_region_kind, track_marks.set_track_region_note, track_marks.set_track_region_origin	several fields are those actions as one step
+action	TRACK_RENAME	covered: track.rename_track
+action	TRACK_RENDER_LIVE	covered: live_tracks.set_track_render_live	the song's (REAPER's prevent anticipative FX)
+action	TRACK_RESTORE_MIDI	covered: item.remove_item, item.add_item, midi_item.add_notes	one step; reading the track out of the .RPP or .session is rpp-to-project's or session-text's
+action	TRACK_SAMPLES	covered: listen.read_track_samples	8 kHz mono unless asked; more than 96000 values refused
+action	TRACK_SET	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
+action	TRACK_SHOW_LANES	covered: timeline.show_lanes	the window's view
+action	TRANSPORT_RECORD	covered: recorder.toggle_recording, recorder.start_recording, recorder.stop_recording	the record button, by recording's own rule (InProgress); no recorder is built yet, so this engine answers not served
+action	VOCAL_LEVEL	covered: vocal_leveling.set_leveled_item, automation.write_points	each item's four curves kept, their sum written as its item_volume envelope, one step; the analysis is vocal-leveling-dsp's (LevelRequest/Leveled the request and answer). The Signal block path is signal's
+action	VOCAL_LEVELER	covered: read.get_project	the levelers are project state (vocal_leveling::VocalLevelers)
+action	VOCAL_LEVELER_SET	covered: vocal_leveling.set_leveler_stage, vocal_leveling.set_leveler_expanded, automation.write_points	the items' volume written again through the dials, one step
+action	VOCAL_RELEVEL	covered: vocal_leveling.set_leveled_item, automation.write_points
+action	ZONES_ADD	covered: editing.add_zone	a general action, run by the engine; the drum behaviour is the drums preset
+action	ZONES_EDIT	covered: editing.edit_zone	a general action, run by the engine; the drum behaviour is the drums preset
+action	ZONES_FIND	covered: edit.find_zones, editing.replace_found_zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	ZONES_LIST	covered: edit_read.zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+engine-mcp	actions	covered: read.list_actions
+engine-mcp	batch	covered: (dispatch)	actions::Batch run by Engine::run_batch (POST /batch, MCP batch): one undo step, all or nothing, the refused step named, at most 64, if_revision
+engine-mcp	describe	covered: read.list_actions	the engine's MCP lists each action with its schema
+engine-mcp	run	covered: (dispatch)	actions::Request: POST /action, and every action is an MCP tool of its own
+engine-mcp	watch	covered: watch.changes_since	changes::Changes: what happened since a revision (lost when fallen behind), and a subscription; the engine follows its own document (changes-conformance)
+studio-mcp	actions	covered: read.list_actions
+studio-mcp	balance	covered: listen.measure_mix	render::balance: loudest first against a reference, rel_db and share_db; `under`/`depth` pick the tracks (front end)
+studio-mcp	batch	covered: (dispatch)	as engine-mcp batch; the old parallel and $ref are the MCP front end's
+studio-mcp	block_measure	not carried: as SIGNAL_FEED: a block's meter readings are measurements, not an action
+studio-mcp	changes	covered: project_history_read.list_changes
+studio-mcp	describe	covered: read.list_actions
+studio-mcp	drums_fundamental	covered: edit_read.fundamental	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+studio-mcp	drums_level	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
+studio-mcp	engine_status	covered: read.get_audio_health	the device's status with its health
+studio-mcp	fx_params	covered: plugin_query.list_effect_parameters	`choices: true` adds each choice's names
+studio-mcp	fx_set	covered: effects.set_block_parameter	by key (an index is its number) or normalized value; by name or text is the host's
+studio-mcp	hits_list	covered: edit_read.events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+studio-mcp	hits_mark	covered: editing.mark_events	a general action, run by the engine; the drum behaviour is the drums preset
+studio-mcp	job	not carried: studio-mcp's wait for a call it forwarded to the engine over its connection (a separate MCP process: the old process model); long work is a job (jobs.list_jobs) and its result is the action's answer
+studio-mcp	job_cancel	not carried: it only dropped studio-mcp's connection and let the work run on (the old process model); stopping work is jobs.cancel_job
+studio-mcp	jobs	covered: jobs.list_jobs	studio-mcp's own calls in the background are the engine's jobs once MCP runs in the engine
+studio-mcp	listen	covered: listen.listen
+studio-mcp	listen_ab	covered: listen.listen, mix_snapshot.take_snapshot, mix_snapshot.recall_snapshot	as LISTEN_AB
+studio-mcp	listen_align	covered: listen.align_mics
+studio-mcp	listen_cache	covered: listen.read_listen_cache, listen.set_listen_cache_limit, listen.forget_listen_cache
+studio-mcp	listen_hits	covered: listen.listen_hits
+studio-mcp	listen_render	covered: listen.render_points
+studio-mcp	mix_diff	covered: mix_read.compare_mixes	
+studio-mcp	mix_measure	covered: listen.measure_mix
+studio-mcp	mix_restore	covered: mix_snapshot.recall_snapshot
+studio-mcp	mix_snapshot	covered: mix_snapshot.take_snapshot
+studio-mcp	mix_state	covered: read.get_project
+studio-mcp	more	not carried: paging studio-mcp's own long answers; a front end's concern, not an action
+studio-mcp	run	covered: (dispatch)	actions::Request
+studio-mcp	script	not carried: a QuickJS scripting host inside studio-mcp; a client can call the tools itself
+studio-mcp	sections	covered: read.get_project
+studio-mcp	session_mode	covered: workspace.set_mode
+studio-mcp	session_open	covered: perform.open_setlist	the window it opened in is a screen's
+studio-mcp	session_tree	covered: read.get_project
+studio-mcp	signal_block	covered: effects_read.get_block	served
+studio-mcp	signal_block_set	covered: effects.set_block_parameter, effects.bypass_block	as SIGNAL_BLOCK_SET
+studio-mcp	signal_run	covered: effects.bypass_block, effects.set_block_algorithm, effects.bypass_phase, effects.set_phase_makeup, effects.add_block, effects.remove_block, effects.move_block, presets.load_chain_preset	as SIGNAL_RUN
+studio-mcp	track_set	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
+studio-mcp	watch	covered: watch.changes_since	as engine-mcp watch
+# old Studio's app actions (STUDIO_*, studio-actions.json): judged on rw/setlists, applied with the setlist, library, perform and account contracts
+studio	STUDIO_NAVIGATE	not carried: a window's page, not an action of Studio's contracts	screens weren't this task
+studio	STUDIO_ROUTE	not carried: a window's page	screens
+studio	STUDIO_ORGS	covered: read.get_account	organisations and the one Studio is in
+studio	STUDIO_ORG_SWITCH	covered: account.switch_organisation
+studio	STUDIO_ORG_CREATE	missing: account	auth-client has the request (orgs::create_request, created_from): an account.create_organisation in account-auth is a small step
+studio	STUDIO_ACCOUNT	covered: read.get_account, account.refresh	signed in or out, who, organisations; refresh asks the account server again
+studio	STUDIO_SIGN_IN	covered: account.sign_in	already signed in is refused (AlreadySignedIn); the flow (browser or device code) is the app's
+studio	STUDIO_FIRST_RUN	not carried: a screen's view of read.get_account and read.get_setlists
+studio	STUDIO_ORG_MEMBERS	missing: account	the auth server has the route (listMembers); auth-client has no request or reader for it
+studio	STUDIO_ORG_INVITE	missing: account	auth server route createInvitation; nothing in auth-client
+studio	STUDIO_ORG_JOIN	missing: account	auth server route acceptInvitation; nothing in auth-client
+studio	STUDIO_ORG_REMOVE	missing: account	auth server routes; nothing in auth-client
+studio	STUDIO_SETLIST_FILES	covered: read.get_setlists	the setlists are the files under the setlists' folder (no Drive space or location)
+studio	STUDIO_RECORDS	covered: read.get_setlists	a record is a setlist of kind record (old `# kind: studio`); a track's state is read.get_setlist's Availability
+studio	STUDIO_SETLIST_FILE_OPEN	covered: perform.open_setlist	showing it in a page is a screen's
+studio	STUDIO_NOW_PLAYING	covered: read.get_set_performance, read.get_transport	the section playing is the project's markers
+studio	STUDIO_PLAYBACK	covered: perform.play_setlist, perform.stop_setlist
+studio	STUDIO_NEXT	covered: perform.next_song
+studio	STUDIO_PREVIOUS	covered: perform.previous_song	at the first song it's refused (AtTheStart) rather than going back to the start: transport.seek does that
+studio	STUDIO_SEEK	covered: transport.seek
+studio	STUDIO_SETS	covered: read.get_setlists	setlists and series
+studio	STUDIO_SET_CREATE	covered: setlist.create_setlist	a series' meeting by details.series and a date: id <series>_<date>, the rest from the series; already made is refused (SetlistTaken) rather than answered `already`
+studio	STUDIO_SET_UPDATE	covered: setlist.set_details, setlist.rename_setlist
+studio	STUDIO_SERIES_PUT	covered: setlist.put_event	removing: setlist.remove_event (a series is a recurring event)
+studio	STUDIO_LIBRARY	covered: read.get_library	query: Library::search
+studio	STUDIO_LIBRARY_SONG_PUT	covered: library.put_song	by id (a title's slug, SongId::from_title), into a folder named for the title
+studio	STUDIO_SET_SONGS	covered: read.get_setlist
+studio	STUDIO_SET_SONG_ADD	covered: setlist.add_entry	by song id (Library::titled finds a title's); refused for a song not in the library
+studio	STUDIO_SET_SONG_REMOVE	covered: setlist.remove_entry
+studio	STUDIO_SET_DELETE	covered: setlist.delete_setlist	its file goes (old kept the document)
+studio	STUDIO_SET_SONG_MOVE	covered: setlist.move_entry	to a place, not by n places
+studio	STUDIO_SET_SONG_KEY	covered: setlist.set_entry_key	applied to the song when it's loaded (song_key.change_song_key)
+studio	STUDIO_SET_PLAY	covered: perform.open_setlist, perform.play_setlist	from: open_setlist's from
+studio	STUDIO_ARRANGEMENT	not carried: a window's page	an arrangement to play is setlist.set_entry_arrangement
+studio	STUDIO_SESSION_OPEN	covered: perform.open_setlist	the window and its view are a screen's
+studio	STUDIO_SESSION_CLOSE	not carried: a window's (back to the launcher; the set plays on)
+studio	STUDIO_HOME	not carried: a window's
+studio	STUDIO_LAUNCHER_WINDOW	not carried: a window's
+studio	STUDIO_RIG_WINDOW	not carried: a window's (Signal's rig)
+studio	STUDIO_SESSION_VIEW	not carried: a window's
+studio	STUDIO_ENGINE	not carried: the engine's status is the app's	one process: no separate engine to link to

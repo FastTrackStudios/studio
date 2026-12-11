@@ -1,0 +1,22 @@
+{
+  "name": "She's American",
+  "kind": "song",
+  "about": "the album art: the pink box around the white hallway, candy accents later",
+  "slots": {
+    "back": "Pink",
+    "accent": "Open White",
+    "front": "Warm White",
+    "hit": "Open White"
+  },
+  "song": "She's American",
+  "extra": [
+    "Lavender",
+    "Sky",
+    "Magenta"
+  ],
+  "variants": {
+    "Bridge": {
+      "back": "Lavender"
+    }
+  }
+}

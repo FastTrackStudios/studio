@@ -1,0 +1,142 @@
+// One short clip per gesture in the MIDI editor: real pointer and modifier
+// events through the editor (never the resulting action), on the `midi`
+// fixture (four bars in E♭: a chord a bar, Eb3 G3 Bb3 first, under a
+// melody starting on G5; a C#5 in bar 4 a person spelt; a CC 1 swell).
+// The same format as interactions.styx, for the view `midi editor`; each
+// name is one of `midi_editor_view::GESTURES`, so a gesture with no clip
+// shows. What each leaves is a committed snapshot, and `expect` names what
+// must be on screen after ("2 of the note G5" counts). Tested, through the
+// showcase kit's runner, by midi-editor-view's tests/it/interactions.rs.
+//
+// Names (`midi_editor_view::POINTING`): "the note G5 of bar 1", "the start
+// of …", "the end of …", "the row of C4 in bar 2", "the row of C5 at beat
+// 2.3", "the velocity of the note …", "point 2 of the controller lane",
+// "the key G5", "the grid 1/8", "the snap button".
+view "midi editor"
+fixture midi
+interactions (
+    {name "draw a note", binding "alt+drag on empty roll", seconds 2.5, expect ("the note G4 of bar 2"), steps (
+        {at 0.3, does drag, on "the row of G4 in bar 2", to "the row of G4 in bar 3", hold alt, lasts 1.0, says "alt+drag on empty roll: a note as long as the drag"}
+    )}
+    {name "insert a note", binding "double-click empty roll", seconds 2, expect ("the note C5 of bar 2"), steps (
+        {at 0.3, does double_click, on "the row of C5 at beat 2.3", says "double-click empty roll: a note a grid cell long"}
+    )}
+    {name "select a note", binding "click a note", seconds 2, expect ("the selected note G5 of bar 1" "1 of the selected notes"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "click a note"}
+    )}
+    {name "add a note to the selection", binding "shift+click a note", seconds 2.5, expect ("the selected note G5 of bar 1" "the selected note Bb5 of bar 1"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "click one"}
+        {at 1.0, does click, on "the note Bb5 of bar 1", hold shift, says "shift+click another"}
+    )}
+    {name "toggle a note in the selection", binding "ctrl+click a note", seconds 3, expect ("1 of the selected notes" "the selected note Bb5 of bar 1"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "click one"}
+        {at 1.0, does click, on "the note Bb5 of bar 1", hold ctrl, says "ctrl+click another: in"}
+        {at 1.8, does click, on "the note G5 of bar 1", hold ctrl, says "ctrl+click the first: out"}
+    )}
+    {name "marquee selection", binding "drag on empty roll (shift: added)", seconds 2.5, expect ("the selected note Eb3 of bar 1" "the selected note G3 of bar 1" "the selected note Bb3 of bar 1" "3 of the selected notes"), steps (
+        {at 0.3, does drag, on "the row of C4 at beat 1.2", to "the row of D3 at beat 1.3", lasts 1.2, says "drag a rectangle over bar 1's chord"}
+    )}
+    {name "select none", binding "click empty roll, or Escape", seconds 2.5, expect ("0 of the selected notes"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "a note selected"}
+        {at 1.0, does click, on "the row of C4 in bar 3", says "click empty roll: none"}
+    )}
+    {name "select a row", binding "click a key", seconds 2, expect ("3 of the selected note G5"), steps (
+        {at 0.3, does click, on "the key G5", says "click a key: every note on its row"}
+    )}
+    {name "select every note", binding "ctrl+A", seconds 2.5, expect ("26 of the selected notes"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "click a note"}
+        {at 1.0, does key, key "ctrl+a", says "ctrl+A: every note"}
+    )}
+    {name "select notes like this one", binding "shift+double-click a note", seconds 2, expect ("3 of the selected note G5"), steps (
+        {at 0.3, does double_click, on "the note G5 of bar 1", hold shift, says "shift+double-click: every note on its pitch"}
+    )}
+    {name "invert the selection", binding "ctrl+I", seconds 2.5, expect ("25 of the selected notes"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "click a note"}
+        {at 1.0, does key, key "ctrl+i", says "ctrl+I: every other note"}
+    )}
+    {name "move notes", binding "drag a note", seconds 2.5, expect ("0 of the note F5 of bar 2" "2 of the note F5 of bar 3"), steps (
+        {at 0.3, does drag, on "the note F5 of bar 2", by "288 0", lasts 1.0, says "drag the note a bar on"}
+    )}
+    {name "move notes off the grid", binding "shift+drag a note", seconds 2.5, expect ("the note C6 of bar 3"), steps (
+        {at 0.3, does drag, on "the note C6 of bar 3", by "30 0", hold shift, lasts 1.0, says "shift+drag: no snap"}
+    )}
+    {name "copy notes", binding "alt+drag or ctrl+drag a note", seconds 2.5, expect ("the note G5 of bar 1" "the note G5 of bar 2"), steps (
+        {at 0.3, does drag, on "the note G5 of bar 1", by "288 0", hold alt, lasts 1.0, says "alt+drag: a copy, a bar on"}
+    )}
+    {name "resize a note's start", binding "drag a note's left edge", seconds 2.5, expect ("the note Eb5 of bar 2"), steps (
+        {at 0.3, does drag, on "the start of the note Eb5 of bar 2", by "72 0", lasts 1.0, says "drag the start a beat later"}
+    )}
+    {name "resize a note's end", binding "drag a note's right edge", seconds 2.5, expect ("the note Eb5 of bar 2"), steps (
+        {at 0.3, does drag, on "the end of the note Eb5 of bar 2", by "-72 0", lasts 1.0, says "drag the end a beat sooner"}
+    )}
+    {name "erase a note", binding "double-click a note", seconds 2, expect ("0 of the note C6"), steps (
+        {at 0.3, does double_click, on "the note C6 of bar 3", says "double-click a note: it goes"}
+    )}
+    {name "delete notes", binding "Delete", seconds 2.5, expect ("0 of the note C6"), steps (
+        {at 0.3, does click, on "the note C6 of bar 3", says "select a note"}
+        {at 1.0, does key, key "Delete", says "Delete"}
+    )}
+    {name "duplicate notes", binding "ctrl+D", seconds 2.5, expect ("2 of the note C6"), steps (
+        {at 0.3, does click, on "the note C6 of bar 3", says "select a note"}
+        {at 1.0, does key, key "ctrl+d", says "ctrl+D: a copy right after"}
+    )}
+    {name "transpose notes", binding "↑ ↓ (shift: an octave)", seconds 2.5, expect ("2 of the note Ab5 of bar 1"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "select a note"}
+        {at 1.0, does key, key "ArrowUp", says "↑: a semitone up"}
+    )}
+    {name "nudge notes", binding "← →", seconds 2.5, expect ("the note C6 of bar 3"), steps (
+        {at 0.3, does click, on "the note C6 of bar 3", says "select a note"}
+        {at 1.0, does key, key "ArrowRight", says "→: a grid cell later"}
+    )}
+    {name "quantize notes", binding "Q", seconds 3, expect ("the note C6 of bar 3"), steps (
+        {at 0.3, does drag, on "the note C6 of bar 3", by "30 0", hold shift, lasts 0.8, says "a note off the grid"}
+        {at 1.6, does key, key "q", says "Q: back on the grid"}
+    )}
+    {name "mute notes", binding "M", seconds 2.5, expect ("the note C6 of bar 3"), steps (
+        {at 0.3, does click, on "the note C6 of bar 3", says "select a note"}
+        {at 1.0, does key, key "m", says "M: muted"}
+    )}
+    {name "write notes with sharps", binding "#", seconds 2.5, expect ("the note D#5 of bar 2"), steps (
+        {at 0.3, does click, on "the note Eb5 of bar 2", says "select the E♭"}
+        {at 1.0, does key, key "#", says "#: written D♯"}
+    )}
+    {name "write notes with flats", binding "B", seconds 2.5, expect ("the note Db5 of bar 4"), steps (
+        {at 0.3, does click, on "the note C#5 of bar 4", says "select the C♯ a person spelt"}
+        {at 1.0, does key, key "b", says "B: written D♭"}
+    )}
+    {name "let the rule spell notes", binding "N", seconds 2.5, expect ("the note Db5 of bar 4"), steps (
+        {at 0.3, does click, on "the note C#5 of bar 4", says "select the C♯ a person spelt"}
+        {at 1.0, does key, key "n", says "N: the key's rule writes it D♭"}
+    )}
+    {name "set a velocity", binding "drag a stem in the velocity lane", seconds 3, expect ("the selected note G5 of bar 1"), steps (
+        {at 0.3, does click, on "the note G5 of bar 1", says "select a note"}
+        {at 1.0, does drag, on "the velocity of the note G5 of bar 1", by "0 -15", lasts 1.0, says "drag its stem up: louder"}
+    )}
+    {name "add a controller point", binding "click a controller lane", seconds 2, expect ("point 5 of the controller lane"), steps (
+        {at 0.3, does click, on "the controller lane", says "click the lane: a point"}
+    )}
+    {name "move a controller point", binding "drag a point", seconds 2.5, expect ("point 2 of the controller lane"), steps (
+        {at 0.3, does drag, on "point 2 of the controller lane", by "72 -12", lasts 1.0, says "drag a point later and higher"}
+    )}
+    {name "remove a controller point", binding "double-click a point", seconds 2, expect ("0 of point 4 of the controller lane"), steps (
+        {at 0.3, does double_click, on "point 3 of the controller lane", says "double-click a point: it goes"}
+    )}
+    {name "zoom across", binding "ctrl+wheel", seconds 2, steps (
+        {at 0.3, does wheel, on "the note F5 of bar 2", by "-1", hold ctrl, says "ctrl+wheel: zoom about the pointer"}
+    )}
+    {name "zoom the rows", binding "alt+wheel", seconds 2, steps (
+        {at 0.3, does wheel, on "the note F5 of bar 2", by "-1", hold alt, says "alt+wheel: taller rows"}
+    )}
+    {name "scroll the rows", binding "wheel", seconds 2, steps (
+        {at 0.3, does wheel, on "the piano roll", by "3", says "wheel: down the keyboard"}
+    )}
+    {name "scroll across", binding "shift+wheel", seconds 2, steps (
+        {at 0.3, does wheel, on "the piano roll", by "1", hold shift, says "shift+wheel: along"}
+    )}
+    {name "change the grid", binding "click a division", seconds 2, steps (
+        {at 0.3, does click, on "the grid 1/8", says "an eighth-note grid"}
+    )}
+    {name "snap on and off", binding "the snap button", seconds 2, steps (
+        {at 0.3, does click, on "the snap button", says "snap off"}
+    )}
+)

@@ -1,0 +1,28 @@
+// Ignition: the song plays and the lights follow it on the stage (the 3D
+// stage's pane; golden pairs no venue, so it shows the 2D plot, each
+// fixture drawn as the engine sends it). Cody, in Ignition, turns the red
+// cue green while it plays, brings the pars down, places an amber hit at
+// the playhead, lengthens a fade, and takes the blue wash by hand over the
+// timeline and lets it go; Ana watches the same stage on her own screen.
+// The rig and the show are made up for the tree.
+name ignition
+seconds 12
+opens golden
+clients (
+    {name Cody, theme studio, screenset Ignition}
+    {name Ana, theme ableton, screenset Stage, width 800, height 500}
+)
+steps (
+    {at 0.2, group follow, does key, key " ", says "play: the lights follow"}
+    {at 0.4, who Ana, group follow, does wait, lasts 3.0, says "watching the stage", quiet true}
+    {at 4.6, group colour, does click, on "the Green swatch", says "the red cue, green, as it plays"}
+    {at 5.6, group level, does click, on "the level down button of the cue editor", says "the pars down"}
+    {at 5.9, group level, does click, on "the level down button of the cue editor", says "and down"}
+    {at 6.2, group level, does click, on "the level down button of the cue editor", says "and down"}
+    {at 7.0, group place, does click, on "the cue Amber to place", says "an amber hit at the playhead"}
+    {at 8.4, group fade, does click, on "the clip Sweep right in the cue editor", says "pick the sweep back", quiet true}
+    {at 8.7, group fade, does click, on "the fade in longer button of the cue editor", says "a longer fade into it"}
+    {at 9.6, group hand, does click, on "the go button of the cue editor", says "GO by hand: the blue wash over the timeline"}
+    {at 10.8, group hand, does click, on "the release button of the cue editor", says "released: the timeline's lights again"}
+    {at 11.6, group follow, does key, key " ", says "stop"}
+)

@@ -1,0 +1,38 @@
+[package]
+name = "view-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A view test in a few lines: mount one view headless on a fixture, send it pointer, key and wheel gestures, and assert on what it sent, the project after, what it drew (a structural and a pixel snapshot) and what re-rendered"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+view-shell.workspace = true
+# The arrangement's published geometry, what a test aims by.
+tool.workspace = true
+view-fixtures.workspace = true
+# The looks a test switches between.
+theme.workspace = true
+project.workspace = true
+timeline.workspace = true
+timeline-view-model.workspace = true
+# Lighting items' pictures handed to the arrangement (`with_item_pictures`).
+timeline-view.workspace = true
+track.workspace = true
+item.workspace = true
+dioxus.workspace = true
+# The peak store a test hands the arrangement.
+media.workspace = true
+# The window: headless, drawn by Blitz on the CPU (every view's tests have it).
+headless-window.workspace = true
+# The modifier keys a gesture holds.
+blitz-traits.workspace = true
+
+[dev-dependencies]
+# A knob turned by the wheel as a real window sends it (tests/wheel.rs).
+fts-audio-ui.workspace = true
+comping.workspace = true
+transport.workspace = true

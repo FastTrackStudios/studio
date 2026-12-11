@@ -1,0 +1,23 @@
+[package]
+name = "arrangement-table"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The table following an outside player needs, read from its own file: an Ableton set's songs (matched to the setlist's entries), tempo map and song notes"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The set: its locators, tempo map and MIDI tracks.
+ableton.workspace = true
+# The entries the songs are matched to.
+setlist.workspace = true
+# What it makes: the arrangement following reads.
+transport-link.workspace = true
+
+[dev-dependencies]
+flate2 = "1"
+serde_json.workspace = true
+song.workspace = true

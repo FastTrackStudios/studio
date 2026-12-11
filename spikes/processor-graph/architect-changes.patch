@@ -1,0 +1,14 @@
+--- a/crates/architect/src/rt.rs	2026-11-30 04:51:07.535945925 -0800
++++ b/crates/architect/src/rt.rs	2026-11-30 04:51:07.549151012 -0800
+@@ -583,7 +583,10 @@
+         result
+     }
+ 
+-    #[doc(hidden)]
++    /// Say how many frames the processor delays its output by, for the
++    /// [`Meter`] to report. A host that runs processors behind `dyn` (a
++    /// graph) reads each one's latency once and sets it here; [`Timed`] and
++    /// generated processors set it on every block.
+     pub fn set_latency(&self, frames: u32) {
+         self.0.latency_frames.store(frames, Relaxed);
+     }

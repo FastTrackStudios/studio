@@ -1,0 +1,19 @@
+[package]
+name = "effect-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lighting effect library as actions: list, read, create and update effect files and MAtricks presets, the rule for each and its refusals"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+architect.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

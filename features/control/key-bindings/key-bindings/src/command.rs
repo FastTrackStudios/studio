@@ -1,0 +1,303 @@
+//! Studio's own commands: what a key asks of the window, by name, where
+//! what it does depends on what the window shows now (play/stop on whether
+//! it plays, "next track" on which is selected). Old Studio's
+//! `window_queue::Action` (`crates/studio-core/proto/daw-view/src/
+//! window_queue.rs:20` at 6985ad98f), the part of it this window does.
+//!
+//! A binding names one as a call to `command.<name>` with its arguments
+//! (`{"action": "command.step_track", "by": 1}`), beside the contracts'
+//! actions: the profiles' REAPER ids are translated into them when read
+//! (`key-profiles`), and the window turns each into its contracts'
+//! actions from what it shows (`timeline-view-model`'s `commands`). A
+//! command is not an action: nothing stores or undoes it, so it has no
+//! line in `actions`' table; what it becomes does.
+
+use alloc::{borrow::ToOwned, string::String};
+
+use action_call::{Call, Value};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The name a command's call starts with: `command.play_stop`.
+pub const PREFIX: &str = "command.";
+
+/// The mixer's kind of panel, as the window's dock names it.
+pub const MIXER: &str = "mixer";
+
+/// The 3D stage's panel kind, which [`Command::ToggleStage3d`] shows or hides.
+pub const STAGE_3D: &str = "3d stage";
+
+/// What a key asks of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Command {
+    /// Play, or stop when playing (REAPER 40044).
+    PlayStop,
+    Play,
+    Stop,
+    /// Play, or when playing stop where it's heard: a pause (40073, 1008).
+    PlayPause,
+    /// The playhead to the start (40042).
+    GoToStart,
+    /// The playhead to the song's end: its last item, region or marker (40043).
+    GoToEnd,
+    /// The playhead to the loop's start, or its end (40632, 40633).
+    GoToLoopStart,
+    GoToLoopEnd,
+    /// The arrangement following the playhead, or not (40036).
+    ToggleFollow,
+    /// Start recording, or stop with the takes in (1013).
+    ToggleRecording,
+    /// Repeat (loop) on or off, over the time selection when there is one (1068).
+    ToggleRepeat,
+    ToggleMetronome,
+    /// The edit cursor `by` bars on (back when below zero; 40837, 40838).
+    MoveCursorBars { by: i32 },
+    /// The edit cursor `by` beats on: the arrangement's grid step (40646, 40647).
+    MoveCursorBeats { by: i32 },
+    /// The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172).
+    StepMarker { by: i32 },
+    /// The edit cursor to marker `number` (the number on it, else the
+    /// `number`th from the start; 40161 to 40170).
+    GoToMarker { number: u32 },
+    /// A marker at the edit cursor (40157).
+    InsertMarker,
+    Undo,
+    Redo,
+    /// The track `by` below the one selected first (above below zero),
+    /// selected; with `extend`, added to the selection (40285, 40286, 40421, 40420).
+    StepTrack {
+        by: i32,
+        #[serde(default)]
+        extend: bool,
+    },
+    /// Every item (40035, 40182).
+    SelectAllItems,
+    /// Every item on the selected tracks (40528).
+    SelectItemsOnSelectedTracks,
+    /// Every item that overlaps the time selection (40717).
+    SelectItemsInTimeSelection,
+    /// The time selection over the selected items (40290).
+    TimeSelectionToItems,
+    /// Nothing selected: no time selection, items, tracks or marks (40020, 40289).
+    ClearSelection,
+    /// The selected items gone, as one step (40006, 40697).
+    DeleteSelectedItems,
+    /// The selected items under the edit cursor split there (40757).
+    SplitAtCursor,
+    /// The selected items muted, or unmuted when all are (40719).
+    MuteSelectedItems,
+    /// The selected tracks soloed, or unsoloed when all are (40280).
+    SoloSelectedTracks,
+    /// The selected tracks muted, or unmuted when all are (40281).
+    MuteSelectedTracks,
+    /// Zoom in or out (1012, 1011).
+    ZoomIn,
+    ZoomOut,
+    /// The tracks drawn taller or shorter: a step of the rows' zoom (40111, 40112).
+    ZoomRowsIn,
+    ZoomRowsOut,
+    /// `z z`: the whole thing, the song start to end across and every
+    /// track down. Again, to go back (the owner's `z z`; old Studio's was
+    /// SWS's `_SWS_TOGZOOMIMIN`, the selection, which is `z s` here).
+    ZoomAll,
+    /// `z h`: the time selection or the selected items across only, else
+    /// the whole song. Again, to go back (`_SWS_TOGZOOMHORIZ`).
+    ZoomToggleHorizontal,
+    /// `z x`: the whole song, start to end (40295).
+    ZoomSong,
+    /// `z v`: every track, top to bottom (`_SWS_VZOOMFITMIN`).
+    ZoomFitTracks,
+    /// `z t`: the selected tracks fill the lanes, and the time selection
+    /// when there is one. Again, to go back (`_SWS_TOGZOOMTTMIN`).
+    ZoomToggleTracks,
+    /// `z s`: the time selection, else the selected items, across (`_SWS_ZOOMSITMIN`).
+    ZoomSelection,
+    /// `z f`: the selected items, across and down (`_SWS_ITEMZOOMMIN`).
+    ZoomItems,
+    /// `z u` / `z r`: back and forward through the views zoomed to (40848, 40762).
+    ZoomBack,
+    ZoomForward,
+    /// Snapping on or off (1157).
+    ToggleSnap,
+    /// The workspace's screenset in slot `slot` (40454 to 40463).
+    RecallScreenset { slot: u8 },
+    /// The mixer shown in the window it was pressed in, or hidden: the
+    /// arrangement takes its room (40078).
+    ToggleMixer,
+    /// The 3D stage shown in the window it was pressed in, or hidden: the
+    /// arrangement takes its room (Alt+V).
+    #[serde(rename = "toggle_stage_3d")]
+    ToggleStage3d,
+}
+
+impl Command {
+    /// Its name, as a binding calls it: `command.step_track`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Command::PlayStop => "command.play_stop",
+            Command::Play => "command.play",
+            Command::Stop => "command.stop",
+            Command::PlayPause => "command.play_pause",
+            Command::GoToStart => "command.go_to_start",
+            Command::GoToEnd => "command.go_to_end",
+            Command::GoToLoopStart => "command.go_to_loop_start",
+            Command::GoToLoopEnd => "command.go_to_loop_end",
+            Command::ToggleFollow => "command.toggle_follow",
+            Command::ToggleRecording => "command.toggle_recording",
+            Command::ToggleRepeat => "command.toggle_repeat",
+            Command::ToggleMetronome => "command.toggle_metronome",
+            Command::MoveCursorBars { .. } => "command.move_cursor_bars",
+            Command::MoveCursorBeats { .. } => "command.move_cursor_beats",
+            Command::StepMarker { .. } => "command.step_marker",
+            Command::GoToMarker { .. } => "command.go_to_marker",
+            Command::InsertMarker => "command.insert_marker",
+            Command::Undo => "command.undo",
+            Command::Redo => "command.redo",
+            Command::StepTrack { .. } => "command.step_track",
+            Command::SelectAllItems => "command.select_all_items",
+            Command::SelectItemsOnSelectedTracks => "command.select_items_on_selected_tracks",
+            Command::SelectItemsInTimeSelection => "command.select_items_in_time_selection",
+            Command::TimeSelectionToItems => "command.time_selection_to_items",
+            Command::ClearSelection => "command.clear_selection",
+            Command::DeleteSelectedItems => "command.delete_selected_items",
+            Command::SplitAtCursor => "command.split_at_cursor",
+            Command::MuteSelectedItems => "command.mute_selected_items",
+            Command::SoloSelectedTracks => "command.solo_selected_tracks",
+            Command::MuteSelectedTracks => "command.mute_selected_tracks",
+            Command::ZoomIn => "command.zoom_in",
+            Command::ZoomOut => "command.zoom_out",
+            Command::ZoomRowsIn => "command.zoom_rows_in",
+            Command::ZoomRowsOut => "command.zoom_rows_out",
+            Command::ZoomAll => "command.zoom_all",
+            Command::ZoomToggleHorizontal => "command.zoom_toggle_horizontal",
+            Command::ZoomSong => "command.zoom_song",
+            Command::ZoomFitTracks => "command.zoom_fit_tracks",
+            Command::ZoomToggleTracks => "command.zoom_toggle_tracks",
+            Command::ZoomSelection => "command.zoom_selection",
+            Command::ZoomItems => "command.zoom_items",
+            Command::ZoomBack => "command.zoom_back",
+            Command::ZoomForward => "command.zoom_forward",
+            Command::ToggleSnap => "command.toggle_snap",
+            Command::RecallScreenset { .. } => "command.recall_screenset",
+            Command::ToggleMixer => "command.toggle_mixer",
+            Command::ToggleStage3d => "command.toggle_stage_3d",
+        }
+    }
+
+    /// The call a binding holds for it.
+    pub fn call(&self) -> Call {
+        let call = Call::new(self.name());
+        let int = |n: i32| if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into()) };
+        match *self {
+            Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
+            Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
+            Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
+            Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
+            Command::PlayStop
+            | Command::Play
+            | Command::Stop
+            | Command::PlayPause
+            | Command::GoToStart
+            | Command::GoToEnd
+            | Command::GoToLoopStart
+            | Command::GoToLoopEnd
+            | Command::ToggleFollow
+            | Command::ToggleRecording
+            | Command::ToggleRepeat
+            | Command::ToggleMetronome
+            | Command::InsertMarker
+            | Command::Undo
+            | Command::Redo
+            | Command::SelectAllItems
+            | Command::SelectItemsOnSelectedTracks
+            | Command::SelectItemsInTimeSelection
+            | Command::TimeSelectionToItems
+            | Command::ClearSelection
+            | Command::DeleteSelectedItems
+            | Command::SplitAtCursor
+            | Command::MuteSelectedItems
+            | Command::SoloSelectedTracks
+            | Command::MuteSelectedTracks
+            | Command::ZoomIn
+            | Command::ZoomOut
+            | Command::ZoomRowsIn
+            | Command::ZoomRowsOut
+            | Command::ZoomAll
+            | Command::ZoomToggleHorizontal
+            | Command::ZoomSong
+            | Command::ZoomFitTracks
+            | Command::ZoomToggleTracks
+            | Command::ZoomSelection
+            | Command::ZoomItems
+            | Command::ZoomBack
+            | Command::ZoomForward
+            | Command::ToggleSnap
+            | Command::ToggleMixer
+            | Command::ToggleStage3d => call,
+        }
+    }
+
+    /// The frame a zoom command asks the view for (`z` and what follows
+    /// it); `None` for any other command. What it frames depends on the
+    /// lanes' size on screen, which only the window knows, so the window
+    /// frames it (old Studio's `daw_view::zoom::Command`, `crates/
+    /// studio-core/proto/daw-view/src/zoom.rs:19` at 6985ad98f).
+    pub fn zoom(&self) -> Option<Zoom> {
+        Some(match self {
+            Command::ZoomAll => Zoom::All,
+            Command::ZoomToggleHorizontal => Zoom::ToggleHorizontal,
+            Command::ZoomSong => Zoom::Song,
+            Command::ZoomFitTracks => Zoom::FitTracks,
+            Command::ZoomToggleTracks => Zoom::ToggleTracks,
+            Command::ZoomSelection => Zoom::Selection,
+            Command::ZoomItems => Zoom::Items,
+            Command::ZoomBack => Zoom::Back,
+            Command::ZoomForward => Zoom::Forward,
+            _ => return None,
+        })
+    }
+
+    /// The kind of panel a command shows or hides in the window it was
+    /// pressed in (`"mixer"`); `None` for any other command. The window's
+    /// layout is the window's own, so the window toggles it, as the dock's
+    /// `toggle_panel_kind`.
+    pub fn panel(&self) -> Option<&'static str> {
+        match self {
+            Command::ToggleMixer => Some(MIXER),
+            Command::ToggleStage3d => Some(STAGE_3D),
+            _ => None,
+        }
+    }
+
+    /// The command a call names, with its arguments; `None` when it names
+    /// none (an action, or a name nobody has) or its arguments don't fit.
+    pub fn of_call(call: &Call) -> Option<Command> {
+        let name = call.name.strip_prefix(PREFIX)?;
+        let mut fields = call.args.clone();
+        fields.insert(action_call::ACTION.to_owned(), Value::Text(String::from(name)));
+        Command::deserialize(Value::Map(fields)).ok()
+    }
+}
+
+/// A frame a zoom key asks for: [`Command::zoom`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Zoom {
+    /// The whole song across and every track down; a toggle.
+    All,
+    /// The selection across only, else the whole song; a toggle.
+    ToggleHorizontal,
+    /// The whole song across.
+    Song,
+    /// Every track down.
+    FitTracks,
+    /// The selected tracks down, and the time selection across; a toggle.
+    ToggleTracks,
+    /// The time selection, else the selected items, across.
+    Selection,
+    /// The selected items, across and down.
+    Items,
+    /// Back and forward through the views zoomed to.
+    Back,
+    Forward,
+}

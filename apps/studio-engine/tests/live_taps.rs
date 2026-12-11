@@ -1,0 +1,211 @@
+//! Live taps through the engine, by the `listen.*` names: a point copied out
+//! of playback while the song plays and measured over its last seconds.
+//! A tap after the fader of a strip at -6 dB playing a full-scale 1 kHz sine
+//! reads the level worked out by hand; opening and closing taps while it
+//! plays changes nothing heard, sample for sample, and allocates nothing
+//! where the song is rendered; a tap no one reads keeps only its last
+//! seconds and counts what it wrote over.
+
+architect::rt::count_allocations!();
+
+use std::path::Path;
+
+use action_call::Value as Body;
+use actions::{Action, Refusal, Request};
+use audio_item::AudioItem;
+use item::{ItemAction, ItemId};
+use mixer::{MixerAction, StripId};
+use project::ProjectAction;
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, EngineAction, Output};
+use track::{Track, TrackAction, TrackId};
+use transport::{Transport, TransportAction};
+
+const RATE: u32 = 48_000;
+const BLOCK: u32 = 480;
+
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    let body: Body = serde_json::from_value(value.clone()).expect("an object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// Track 1 holding four seconds of a full-scale 1 kHz sine (48 frames a
+/// cycle: its crest falls on a frame), its fader at -6 dB, playing.
+fn sine_track(dir: &Path) -> Engine {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    let path = dir.join("sine.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for n in 0..4 * RATE {
+        writer
+            .write_sample((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() as f32)
+            .expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    let project = |action: ProjectAction| engine.execute(EngineAction::Project(action)).expect("a project action");
+    project(ProjectAction::Track(TrackAction::AddTrack {
+        track: Track::new(TrackId(1), "Sine"),
+    }));
+    let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 4.0);
+    project(ProjectAction::Item(ItemAction::AddItem { item }));
+    project(ProjectAction::Mixer(MixerAction::SetVolume {
+        id: StripId::Track(TrackId(1)),
+        gain: 10_f64.powf(-6.0 / 20.0),
+    }));
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    engine
+}
+
+fn post_fader() -> Value {
+    json!({"track": 1, "at": "post_fader"})
+}
+
+#[test]
+fn a_tap_after_the_fader_of_a_strip_at_minus_6_db_reads_the_level_worked_out_by_hand() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    run(&engine, "listen.open_live_tap", json!({"point": post_fader(), "keep_s": 2.0})).unwrap();
+    engine.render_wav(u64::from(RATE)).unwrap();
+    let read = run(&engine, "listen.read_live_taps", json!({"seconds": 0.5})).unwrap().unwrap();
+    let [reading] = read.as_array().expect("a list").as_slice() else {
+        panic!("{read}")
+    };
+    // By hand: the sine at gain g on both sides (centred, the balance law's
+    // 1 a side): its mean square g²/2, so RMS 20·log10(g/√2); its crest g.
+    let gain = 10_f64.powf(-6.0 / 20.0);
+    let rms = 20.0 * (gain / 2_f64.sqrt()).log10();
+    let figures = &reading["figures"];
+    assert!((figures["rms_dbfs"].as_f64().unwrap() - rms).abs() < 1e-3, "{figures}");
+    assert!(
+        (figures["crest_db"].as_f64().unwrap() - 20.0 * 2_f64.sqrt().log10()).abs() < 0.1,
+        "{figures}"
+    );
+    assert!(
+        (figures["correlation"].as_f64().unwrap() - 1.0).abs() < 1e-9,
+        "the same on both sides"
+    );
+    assert_eq!(reading["seconds"], json!(0.5));
+    let state = &reading["state"];
+    assert_eq!(state["receiving"], json!(true));
+    assert!((state["heard_s"].as_f64().unwrap() - 1.0).abs() < 0.02, "{state}");
+    assert_eq!(state["dropped_blocks"], json!(0));
+}
+
+#[test]
+fn opening_and_closing_taps_while_it_plays_changes_nothing_heard_and_allocates_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = sine_track(dir.path());
+    let tapped = sine_track(dir.path());
+    let points = [
+        post_fader(),
+        json!({"track": 1, "at": "pre_fx"}),
+        json!({"track": 1, "at": "input"}),
+        json!({"track": 1, "at": "post_fx"}),
+    ];
+    let (mut heard, mut tapped_heard) = (Vec::with_capacity(2 * BLOCK as usize), Vec::with_capacity(2 * BLOCK as usize));
+    for block in 0..40 {
+        // Between blocks, as a front end would: one opens, later it closes.
+        if block % 5 == 1 {
+            let point = &points[(block / 5) % points.len()];
+            run(&tapped, "listen.open_live_tap", json!({"point": point, "keep_s": 1.0})).unwrap();
+        }
+        if block % 5 == 4 {
+            let point = &points[(block / 5) % points.len()];
+            run(&tapped, "listen.close_live_tap", json!({"point": point})).unwrap();
+        }
+        heard.clear();
+        tapped_heard.clear();
+        plain.render_into(u64::from(BLOCK), &mut heard).unwrap();
+        // Where the tap goes in (or out) is this block: nothing allocated.
+        architect::rt::assert_no_alloc(|| tapped.render_into(u64::from(BLOCK), &mut tapped_heard).unwrap());
+        assert_eq!(heard, tapped_heard, "block {block}: the same, sample for sample");
+    }
+}
+
+#[test]
+fn a_tap_no_one_reads_keeps_its_last_seconds_and_counts_what_it_wrote_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    run(&engine, "listen.open_live_tap", json!({"point": post_fader(), "keep_s": 1.0})).unwrap();
+    // Three seconds and no reader: the ring went round twice.
+    engine.render_wav(3 * u64::from(RATE)).unwrap();
+    let read = run(&engine, "listen.read_live_taps", json!({"point": post_fader(), "seconds": 5.0}))
+        .unwrap()
+        .unwrap();
+    let reading = &read[0];
+    assert_eq!(reading["seconds"], json!(1.0), "what it keeps, the newest");
+    let dropped = reading["state"]["dropped_blocks"].as_u64().unwrap();
+    assert_eq!(
+        dropped,
+        2 * u64::from(RATE / BLOCK),
+        "the blocks of the second and third seconds wrote over unread frames"
+    );
+    // Closed, it reads nothing; a track the song hasn't can't be tapped.
+    assert_eq!(
+        run(&engine, "listen.close_live_tap", json!({"point": post_fader()})).unwrap(),
+        Some(json!(true))
+    );
+    assert_eq!(run(&engine, "listen.read_live_taps", json!({})).unwrap(), Some(json!([])));
+    assert!(run(&engine, "listen.open_live_tap", json!({"point": {"track": 9, "at": "post_fader"}})).is_err());
+}
+
+/// The trim is heard before the chain: a tap at the input hears the sine as
+/// it plays, one before the effects hears it trimmed, one after the fader
+/// hears the trim and the fader both. Set while playing (the trim's node
+/// joins the graph then), by its action's name, as an agent would.
+#[test]
+fn trim_is_applied_before_the_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    run(&engine, "mixer.set_trim", json!({"id": 1, "db": -12.0})).unwrap();
+    let points = [json!({"track": 1, "at": "input"}), json!({"track": 1, "at": "pre_fx"}), post_fader()];
+    for point in &points {
+        run(&engine, "listen.open_live_tap", json!({"point": point, "keep_s": 2.0})).unwrap();
+    }
+    engine.render_wav(u64::from(RATE)).unwrap();
+    let read = run(&engine, "listen.read_live_taps", json!({"seconds": 0.5})).unwrap().unwrap();
+    let rms = |at: &str| {
+        let reading = read.as_array().expect("a list").iter().find(|r| r["state"]["tap"]["point"]["at"] == json!(at)).unwrap_or_else(|| panic!("{at}: {read}"));
+        reading["figures"]["rms_dbfs"].as_f64().expect("measured")
+    };
+    // A full-scale sine's RMS is -3.01 dBFS; then -12 dB, then -6 dB more.
+    let sine = 20.0 * (1.0 / 2_f64.sqrt()).log10();
+    assert!((rms("input") - sine).abs() < 1e-3, "the input is untrimmed: {}", rms("input"));
+    assert!((rms("pre_fx") - (sine - 12.0)).abs() < 1e-3, "trimmed before the chain: {}", rms("pre_fx"));
+    assert!((rms("post_fader") - (sine - 18.0)).abs() < 1e-2, "trim and fader both: {}", rms("post_fader"));
+}
+
+/// The master's live meter and `listen.measure_mix` read the same
+/// integrated loudness of the same three seconds, within 0.1 LU: one LUFS
+/// in the tree (`dsp_core`'s `LoudnessMeter`), live and offline.
+#[test]
+fn the_live_meter_agrees_with_measure_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sine_track(dir.path());
+    let measured = run(&engine, "listen.measure_mix", json!({"tracks": [1], "span": {"from": 0.0, "to": 3.0}})).unwrap().unwrap();
+    let master = measured["rows"].as_array().expect("rows").iter().find(|row| row["track"].is_null()).unwrap_or_else(|| panic!("the master's row: {measured}"));
+    let offline = master["figures"]["loudness"]["integrated_lufs"].as_f64().expect("measured");
+    engine.render_wav(3 * u64::from(RATE)).unwrap();
+    let live = engine.levels().master().loudness.expect("the master measures loudness");
+    assert!((f64::from(live.integrated) - offline).abs() < 0.1, "live {} against offline {offline}", live.integrated);
+    // By hand: a 1 kHz sine at -X dBFS on both sides reads -X LUFS (EBU
+    // Tech 3341 case 1: K-weighting's gain at 1 kHz meets the -0.691
+    // offset); the fader puts it at -6.02 dBFS a side.
+    assert!((f64::from(live.integrated) + 6.0).abs() < 0.1, "{}", live.integrated);
+}

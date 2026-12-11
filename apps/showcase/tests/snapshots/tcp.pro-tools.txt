@@ -1,0 +1,125 @@
+                      anchor [data-anchor=tcp data-anchor-id=tcp] @0,156 343x850
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:1 data-track=1 data-name=Drums data-renaming=false] @0,156 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:1@mute data-area=mute] @88,180 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:1@solo data-area=solo] @62,180 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:1@monitor data-area=monitor] @36,180 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:1@arm data-area=arm] @10,180 24x16
+                          anchor [data-anchor=tcp-row@folder data-anchor-id=tcp:1@folder data-area=folder] @10,160 14x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:1@name data-area=name] @10,160 303x16
+                          anchor [data-anchor=tcp-row@best-comp data-anchor-id=tcp:1@best-comp data-area=best-comp] @196,180 34x16
+                          anchor [data-anchor=tcp-row@hits data-anchor-id=tcp:1@hits data-area=hits] @166,180 28x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:1@phase data-area=phase] @146,180 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:1@envelopes data-area=envelopes] @114,180 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:1@number data-area=number] @0,156 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:2 data-track=2 data-name=Kick data-renaming=false] @0,217 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:2@mute data-area=mute] @98,241 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:2@solo data-area=solo] @72,241 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:2@monitor data-area=monitor] @46,241 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:2@arm data-area=arm] @20,241 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:2@name data-area=name] @20,221 293x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:2@phase data-area=phase] @156,241 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:2@envelopes data-area=envelopes] @124,241 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:2@number data-area=number] @10,217 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:3 data-track=3 data-name=Snare data-renaming=false] @0,278 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:3@mute data-area=mute] @98,302 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:3@solo data-area=solo] @72,302 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:3@monitor data-area=monitor] @46,302 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:3@arm data-area=arm] @20,302 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:3@name data-area=name] @20,282 293x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:3@phase data-area=phase] @156,302 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:3@envelopes data-area=envelopes] @124,302 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:3@number data-area=number] @10,278 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:4 data-track=4 data-name=Overheads data-renaming=false] @0,339 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:4@mute data-area=mute] @98,363 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:4@solo data-area=solo] @72,363 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:4@monitor data-area=monitor] @46,363 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:4@arm data-area=arm] @20,363 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:4@name data-area=name] @20,343 293x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:4@phase data-area=phase] @156,363 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:4@envelopes data-area=envelopes] @124,363 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:4@number data-area=number] @10,339 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:5 data-track=5 data-name=Bass data-renaming=false] @0,400 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:5@mute data-area=mute] @88,424 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:5@solo data-area=solo] @62,424 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:5@monitor data-area=monitor] @36,424 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:5@arm data-area=arm] @10,424 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:5@name data-area=name] @10,404 303x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:5@phase data-area=phase] @146,424 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:5@envelopes data-area=envelopes] @114,424 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:5@number data-area=number] @0,400 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:6 data-track=6 data-name=Guitars data-renaming=false] @0,461 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:6@mute data-area=mute] @88,485 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:6@solo data-area=solo] @62,485 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:6@monitor data-area=monitor] @36,485 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:6@arm data-area=arm] @10,485 24x16
+                          anchor [data-anchor=tcp-row@folder data-anchor-id=tcp:6@folder data-area=folder] @10,465 14x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:6@name data-area=name] @10,465 303x16
+                          anchor [data-anchor=tcp-row@best-comp data-anchor-id=tcp:6@best-comp data-area=best-comp] @196,485 34x16
+                          anchor [data-anchor=tcp-row@hits data-anchor-id=tcp:6@hits data-area=hits] @166,485 28x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:6@phase data-area=phase] @146,485 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:6@envelopes data-area=envelopes] @114,485 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:6@number data-area=number] @0,461 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:7 data-track=7 data-name=Guitar L data-renaming=false] @0,522 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:7@mute data-area=mute] @98,546 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:7@solo data-area=solo] @72,546 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:7@monitor data-area=monitor] @46,546 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:7@arm data-area=arm] @20,546 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:7@name data-area=name] @20,526 293x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:7@phase data-area=phase] @156,546 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:7@envelopes data-area=envelopes] @124,546 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:7@number data-area=number] @10,522 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:8 data-track=8 data-name=Guitar R data-renaming=false] @0,583 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:8@mute data-area=mute] @98,607 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:8@solo data-area=solo] @72,607 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:8@monitor data-area=monitor] @46,607 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:8@arm data-area=arm] @20,607 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:8@name data-area=name] @20,587 293x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:8@phase data-area=phase] @156,607 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:8@envelopes data-area=envelopes] @124,607 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:8@number data-area=number] @10,583 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:9 data-track=9 data-name=Keys data-renaming=false] @0,644 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:9@mute data-area=mute] @88,668 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:9@solo data-area=solo] @62,668 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:9@monitor data-area=monitor] @36,668 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:9@arm data-area=arm] @10,668 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:9@name data-area=name] @10,648 303x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:9@phase data-area=phase] @146,668 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:9@envelopes data-area=envelopes] @114,668 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:9@number data-area=number] @0,644 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:10 data-track=10 data-name=Vocal data-renaming=false] @0,705 343x98
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:10@mute data-area=mute] @88,729 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:10@solo data-area=solo] @62,729 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:10@monitor data-area=monitor] @36,729 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:10@arm data-area=arm] @10,729 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:10@name data-area=name] @10,709 303x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:10@phase data-area=phase] @146,729 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:10@envelopes data-area=envelopes] @114,729 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:10@number data-area=number] @0,705 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:11 data-track=11 data-name=Harmony data-renaming=false] @0,804 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:11@mute data-area=mute] @88,828 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:11@solo data-area=solo] @62,828 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:11@monitor data-area=monitor] @36,828 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:11@arm data-area=arm] @10,828 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:11@name data-area=name] @10,808 303x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:11@phase data-area=phase] @146,828 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:11@envelopes data-area=envelopes] @114,828 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:11@number data-area=number] @0,804 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:12 data-track=12 data-name=Click data-renaming=false] @0,865 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:12@mute data-area=mute] @88,889 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:12@solo data-area=solo] @62,889 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:12@monitor data-area=monitor] @36,889 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:12@arm data-area=arm] @10,889 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:12@name data-area=name] @10,869 303x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:12@phase data-area=phase] @146,889 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:12@envelopes data-area=envelopes] @114,889 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:12@number data-area=number] @0,865 8x60
+                        anchor [data-anchor=tcp-row data-anchor-id=tcp:1201 data-track=1201 data-name=Lights data-renaming=false] @0,926 343x60
+                          anchor [data-anchor=tcp-row@mute data-anchor-id=tcp:1201@mute data-area=mute] @88,950 24x16
+                          anchor [data-anchor=tcp-row@solo data-anchor-id=tcp:1201@solo data-area=solo] @62,950 24x16
+                          anchor [data-anchor=tcp-row@monitor data-anchor-id=tcp:1201@monitor data-area=monitor] @36,950 24x16
+                          anchor [data-anchor=tcp-row@arm data-anchor-id=tcp:1201@arm data-area=arm] @10,950 24x16
+                          anchor [data-anchor=tcp-row@name data-anchor-id=tcp:1201@name data-area=name] @10,930 303x16
+                          anchor [data-anchor=tcp-row@phase data-anchor-id=tcp:1201@phase data-area=phase] @146,950 18x16
+                          anchor [data-anchor=tcp-row@envelopes data-anchor-id=tcp:1201@envelopes data-area=envelopes] @114,950 30x16
+                          anchor [data-anchor=tcp-row@number data-anchor-id=tcp:1201@number data-area=number] @0,926 8x60
+                        anchor [data-anchor=tcp-empty data-anchor-id=tcp-empty] @0,986 343x20

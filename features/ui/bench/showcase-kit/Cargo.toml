@@ -1,0 +1,43 @@
+[package]
+name = "showcase-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Scripted people using Studio's windows, filmed: a script as data, what can be pointed at by name, windows drawn headless on the CPU, and the clips and stills written out"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a painted view publishes of what it draws (its anchors), found by name.
+tool.workspace = true
+# A theme by name is a pack's theme, loaded as the views' look.
+theme.workspace = true
+# The windows: headless, laid out and drawn by Blitz on the CPU.
+headless-window.workspace = true
+dioxus.workspace = true
+# Windows laid out and drawn headless: Blitz's document, its events and its
+# painter on the CPU (no GPU on CI), as in `view-test`.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+# Inner HTML (the pages a view hosts are SVG markup): the parser the app's window has.
+blitz-html.workspace = true
+blitz-traits.workspace = true
+# Custom widgets painted (a page Frame paints into the scene), as the window's dioxus-native does.
+blitz-paint = { workspace = true, features = ["custom-widget"] }
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+# Scripts and the gallery are Styx, like the project's other text formats.
+facet.workspace = true
+facet-styx.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+# Stills and APNG (MIT or Apache-2.0); GIF (MIT or Apache-2.0); a GIF's
+# palette by NeuQuant (MIT).
+png = "0.17"
+gif = "0.14"
+color_quant = "1.1"
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true

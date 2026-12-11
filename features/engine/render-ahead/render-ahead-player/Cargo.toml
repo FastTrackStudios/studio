@@ -1,0 +1,18 @@
+[package]
+name = "render-ahead-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The render ahead's plan and its player: what a thread rendering ahead of the playhead renders next, and what the real-time block plays of it"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The chunks handed over and given back, lock-free.
+rtrb.workspace = true
+
+[dev-dependencies]
+# No allocation on the player's side.
+architect = { workspace = true, features = ["rt"] }

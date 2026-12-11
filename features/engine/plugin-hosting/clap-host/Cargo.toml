@@ -1,0 +1,62 @@
+[package]
+name = "clap-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Hosting CLAP plug-ins: the scan (out of process), instances on a main thread the host owns, each instance's sound as a processor, parameters, state, latency, tail, editor and crashes"
+
+[package.metadata.style]
+kind = "impl"
+
+[lib]
+doctest = false
+
+# The scan's helper: loads one bundle, prints what it holds or one plug-in's
+# descriptor, and exits. A plug-in that crashes kills it, not the host.
+[[bin]]
+name = "clap-scan"
+path = "src/bin/clap-scan.rs"
+
+[dependencies]
+# The transport's timeline: CLAP's transport for each block.
+transport.workspace = true
+plugin-host.workspace = true
+parameters.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
+# The instruments' plug-in instance trait, which a hosted CLAP also is
+# (`HostedPlugin::load` goes through this host).
+plugin-instance.workspace = true
+# The lock-free queues between the control side and the audio thread.
+architect = { workspace = true, features = ["rt"] }
+rtrb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# CLAP through clack, at the revision old Studio used (MIT OR Apache-2.0):
+# the C ABI with its threads in the types (a main-thread handle can't reach
+# the audio thread). `clap-sys` underneath is the same crate the workspace
+# already has.
+clack-host = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744" }
+clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744", features = [
+    "clack-host",
+    "audio-ports",
+    "note-ports",
+    "params",
+    "state",
+    "latency",
+    "tail",
+    "gui",
+    "log",
+    "thread-check",
+    "timer",
+] }
+
+[dev-dependencies]
+plugin-host-conformance.workspace = true
+# The processor contract's promises, for a hosted plug-in's sound.
+processor-conformance.workspace = true
+test-plugins.workspace = true
+architect = { workspace = true, features = ["rt"] }

@@ -1,0 +1,29 @@
+[package]
+name = "lighting-item"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lighting kind of item: a Super Scene on a track, lanes of clips that play cues, looks, effects, presets or other lighting items in musical time; its composing actions and what it contributes at a time"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# Who a lane or a clip plays on (`Target`, the palette contract's).
+palette.workspace = true
+# The desk column a lane plays (`ColumnId`, the playback contract's).
+playback.workspace = true
+item.workspace = true
+track.workspace = true
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

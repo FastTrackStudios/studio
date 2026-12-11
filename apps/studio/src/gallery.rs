@@ -1,0 +1,470 @@
+//! `studio gallery`: every page of a list shot, for looking at the app
+//! whole (its cohesion, each page's variations) and showing it to
+//! someone. The gallery starts a Studio of its own, headless and offline
+//! (no window, no sound card, no lights, nobody's running Studio touched),
+//! goes to each page through the file Home follows (`STUDIO_LAUNCHER_FOLLOW`,
+//! the words of `STUDIO_LAUNCHER_AT`), draws it at a phone's size
+//! (`studio.look`, drawn from its state), and lays the shots out on one
+//! contact sheet and a page, then stops that Studio.
+//!
+//! `--windowed` does the same in a real window (its presented frame), to
+//! check the headless shots are the window's: `--compare <folder>` says,
+//! page by page, how many pixels differ from another run's. `--running`
+//! shoots a Studio already running instead (started with
+//! `STUDIO_LAUNCHER_FOLLOW` set to `--follow`'s file).
+//!
+//! A list (`apps/studio/gallery/*.txt`) is one page a line, `name | where`,
+//! `## heading` starting a group, `#` a comment:
+//!
+//! ```text
+//! ## Ignition
+//! Ignition · Synced | setlist=<id>,tab=ignition,song=2,ignition=synced
+//! Realtime · Manual | realtime,ignition=manual
+//! ```
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+use crate::agent::{Windows, connect, which};
+
+/// The file Home follows when none is named: Studio started with
+/// `STUDIO_LAUNCHER_FOLLOW` set to it.
+pub fn default_follow() -> PathBuf {
+    std::env::temp_dir().join("studio-home-at")
+}
+
+/// One page of a list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub group: String,
+    pub name: String,
+    pub at: String,
+}
+
+/// The pages `text` lists.
+#[must_use]
+pub fn pages(text: &str) -> Vec<Page> {
+    let mut group = String::new();
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(heading) = line.strip_prefix("##") {
+            group = heading.trim().to_owned();
+        } else if line.is_empty() || line.starts_with('#') {
+        } else if let Some((name, at)) = line.split_once('|') {
+            out.push(Page { group: group.clone(), name: name.trim().to_owned(), at: at.trim().to_owned() });
+        }
+    }
+    out
+}
+
+/// A file's name for `name`: lowercase words joined by dashes.
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').to_owned()
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).cloned()
+}
+
+/// What `studio gallery --help` says.
+pub const HELP: &str = "studio gallery: every page of a list shot in the running Studio, laid out on a contact sheet
+
+  studio gallery [<list.txt>] [--out <folder>] [--size WxH] [--windowed | --running] [--compare <folder>]
+                 [--wait <ms>] [--follow <file>] [--columns N] [--only <word>]
+
+  <list.txt>   the pages, `name | where` a line, `## heading` a group (default apps/studio/gallery/phone.txt)
+  --out        where the shots, sheet.png and index.html go (default target/gallery/<list>,
+               <list>-windowed with --windowed)
+  --size       the window's size, logical px (default 402x874, a phone's)
+  (default)    a Studio of its own, headless and offline, drawn at --size, stopped at the end
+  --windowed   a Studio of its own in a real window of --size (its presented frame): to check
+               the headless shots are what the window shows
+  --running    the Studio already running (newest, or --socket <path>), started with
+               STUDIO_LAUNCHER_FOLLOW=<--follow's file>
+  --compare    another run's folder: each page's differing pixels, and the pages that differ
+  --wait       how long a page has to settle before its shot, ms (default 2500)
+  --follow     with --running, the file Home follows (default $TMPDIR/studio-home-at)
+  --columns    the sheet's columns (default 6)
+  --only       just the pages whose name or group has this word
+";
+
+/// `studio gallery …`.
+pub fn gallery(args: &[String]) -> i32 {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{HELP}");
+        return 0;
+    }
+    match run(args) {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("studio gallery: {why}");
+            1
+        }
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let list = args.first().filter(|arg| !arg.starts_with("--")).map_or_else(|| PathBuf::from("apps/studio/gallery/phone.txt"), PathBuf::from);
+    let text = std::fs::read_to_string(&list).map_err(|why| format!("{}: {why}", list.display()))?;
+    let only = flag(args, "--only").map(|word| word.to_lowercase());
+    let pages: Vec<Page> = pages(&text)
+        .into_iter()
+        .filter(|page| only.as_ref().is_none_or(|word| page.name.to_lowercase().contains(word) || page.group.to_lowercase().contains(word)))
+        .collect();
+    if pages.is_empty() {
+        return Err(format!("{} lists no pages", list.display()));
+    }
+    let stem = list.file_stem().map_or_else(|| "gallery".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let suffix = if args.iter().any(|arg| arg == "--windowed") { "-windowed" } else { "" };
+    let out = flag(args, "--out").map_or_else(|| PathBuf::from("target/gallery").join(format!("{stem}{suffix}")), PathBuf::from);
+    std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
+    let wait = flag(args, "--wait").and_then(|ms| ms.parse().ok()).unwrap_or(2500);
+    let columns = flag(args, "--columns").and_then(|n| n.parse().ok()).unwrap_or(6usize).max(1);
+    let size = flag(args, "--size").as_deref().map_or(Ok(PHONE), size_of)?;
+    let mode = if args.iter().any(|arg| arg == "--running") {
+        Mode::Running
+    } else if args.iter().any(|arg| arg == "--windowed") {
+        Mode::Windowed
+    } else {
+        Mode::Headless
+    };
+    // A Studio of its own follows a file of its own: never the one a
+    // running Studio may follow.
+    let (follow, own) = match mode {
+        Mode::Running => (flag(args, "--follow").map_or_else(default_follow, PathBuf::from), None),
+        Mode::Headless | Mode::Windowed => {
+            let follow = std::env::temp_dir().join(format!("studio-gallery-at-{}", std::process::id()));
+            std::fs::write(&follow, &pages[0].at).map_err(|why| format!("{}: {why}", follow.display()))?;
+            let starting = std::time::Instant::now();
+            let own = Own::start(mode, &follow, size, &out.join("studio.log"))?;
+            eprintln!("studio gallery: started in {:.1} s", starting.elapsed().as_secs_f64());
+            (follow, Some(own))
+        }
+    };
+    let client = match &own {
+        Some(own) => own.client.clone(),
+        None => connect(&which(args))?,
+    };
+    let windows = Windows::new(client);
+    // Headless, the window's drawn at the size asked; windowed, it's its own.
+    let asked = match mode {
+        Mode::Headless => json!({ "picture": true, "width": size.0, "height": size.1 }),
+        Mode::Windowed | Mode::Running => json!({ "picture": true }),
+    };
+    let mut shot = Vec::new();
+    for (n, page) in pages.iter().enumerate() {
+        std::fs::write(&follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
+        std::thread::sleep(Duration::from_millis(wait));
+        let file = out.join(format!("{:02}-{}.png", n + 1, slug(&page.name)));
+        let looking = std::time::Instant::now();
+        match look(&windows, &asked, &file) {
+            Ok(()) => {
+                println!("{:>2}/{} {} → {} (looked at in {:.1} s)", n + 1, pages.len(), page.name, file.display(), looking.elapsed().as_secs_f64());
+                shot.push((page.clone(), file));
+            }
+            Err(why) => eprintln!("{:>2}/{} {}: {why}", n + 1, pages.len(), page.name),
+        }
+    }
+    drop(windows);
+    if let Some(own) = own {
+        own.stop();
+        let _ = std::fs::remove_file(&follow);
+    }
+    let sheet = out.join("sheet.png");
+    contact_sheet(&shot, columns, &sheet)?;
+    std::fs::write(out.join("index.html"), index(&stem, &shot)).map_err(|why| why.to_string())?;
+    println!("sheet: {}\npage: {}", sheet.display(), out.join("index.html").display());
+    if let Some(other) = flag(args, "--compare") {
+        return compare(&out, Path::new(&other), &shot);
+    }
+    Ok(())
+}
+
+/// A phone's size, logical px: the gallery's own.
+const PHONE: (u32, u32) = (402, 874);
+
+/// `402x874`.
+fn size_of(text: &str) -> Result<(u32, u32), String> {
+    text.split_once('x')
+        .and_then(|(width, height)| Some((width.trim().parse().ok()?, height.trim().parse().ok()?)))
+        .ok_or_else(|| format!("--size {text}: WIDTHxHEIGHT, as 402x874"))
+}
+
+/// Which Studio is shot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Its own, headless: each page drawn from its state.
+    Headless,
+    /// Its own, in a window: each page's presented frame.
+    Windowed,
+    /// One already running.
+    Running,
+}
+
+/// A Studio the gallery started, and its control connection.
+struct Own {
+    child: std::process::Child,
+    client: std::sync::Arc<agent_socket::Client>,
+}
+
+impl Own {
+    /// This program, on Home (no session, no setlist), offline (no sound
+    /// card), with no lights sent anywhere and no crowd, following `follow`;
+    /// headless, or in a window of `size`. Attached to once its control
+    /// socket answers.
+    fn start(mode: Mode, follow: &Path, size: (u32, u32), log: &Path) -> Result<Own, String> {
+        let log = std::fs::File::create(log).map_err(|why| format!("{}: {why}", log.display()))?;
+        let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
+        let mut command = std::process::Command::new(me);
+        if mode == Mode::Headless {
+            command.args(["--headless", "--keep"]);
+        }
+        command
+            .arg("--offline")
+            .env("STUDIO_LAUNCHER_FOLLOW", follow)
+            .env("STUDIO_WINDOW_SIZE", format!("{}x{}", size.0, size.1))
+            .env("STUDIO_CONTROL", format!("studio-gallery-{}", std::process::id()))
+            .env_remove("STUDIO_LAUNCHER_AT")
+            .env_remove("STUDIO_CROWD")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            // What it says, kept beside the shots (studio.log).
+            .stderr(log);
+        let mut child = command.spawn().map_err(|why| format!("starting a Studio for the gallery: {why}"))?;
+        let socket = agent_socket::runtime_path().join(format!("control-{}.sock", child.id()));
+        let until = std::time::Instant::now() + Duration::from_secs(90);
+        while std::time::Instant::now() < until {
+            if let Ok(client) = connect(&agent_socket::Which::Socket(socket.clone())) {
+                eprintln!("studio gallery: a {} Studio of its own, process {}", if mode == Mode::Headless { "headless" } else { "windowed" }, child.id());
+                return Ok(Own { child, client });
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                return Err(format!("the gallery's Studio ended before it answered ({status})"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(format!("the gallery's Studio (process {}) didn't open its control socket within 90 s", child.id()))
+    }
+
+    /// Stopped as Ctrl-C stops it (its sockets and lock taken away), killed
+    /// if it hasn't ended within ten seconds.
+    fn stop(mut self) {
+        drop(self.client);
+        if let Ok(pid) = i32::try_from(self.child.id()) {
+            // SAFETY: a signal to the process this gallery started and still holds.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while std::time::Instant::now() < until {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// How `a` and `b` differ: pixels whose colour is off by more than a
+/// shade (anti-aliasing aside), or a size that isn't the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Difference {
+    Same,
+    Pixels(usize),
+    Size((usize, usize), (usize, usize)),
+}
+
+fn difference(a: &Rgba, b: &Rgba) -> Difference {
+    if (a.width, a.height) != (b.width, b.height) {
+        return Difference::Size((a.width, a.height), (b.width, b.height));
+    }
+    let off = a.pixels.chunks(4).zip(b.pixels.chunks(4)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 8)).count();
+    if off == 0 { Difference::Same } else { Difference::Pixels(off) }
+}
+
+/// Each page shot here against the same file in `other`, said; an error
+/// when any differs.
+fn compare(here: &Path, other: &Path, shot: &[(Page, PathBuf)]) -> Result<(), String> {
+    let mut differ = 0;
+    for (page, file) in shot {
+        let Some(name) = file.file_name() else { continue };
+        let theirs = other.join(name);
+        let said = match (read_png(file), read_png(&theirs)) {
+            (Ok(mine), Ok(theirs)) => match difference(&mine, &theirs) {
+                Difference::Same => "the same".to_owned(),
+                Difference::Pixels(n) => {
+                    differ += 1;
+                    format!("{n} pixels differ ({:.2}%)", n as f64 * 100.0 / (mine.width * mine.height) as f64)
+                }
+                Difference::Size(mine, theirs) => {
+                    differ += 1;
+                    format!("{}x{} here, {}x{} there", mine.0, mine.1, theirs.0, theirs.1)
+                }
+            },
+            (_, Err(why)) => {
+                differ += 1;
+                format!("not in {}: {why}", other.display())
+            }
+            (Err(why), _) => format!("unread: {why}"),
+        };
+        println!("{}: {said}", page.name);
+    }
+    if differ == 0 {
+        println!("every page the same as {}", other.display());
+        Ok(())
+    } else {
+        Err(format!("{differ} of {} pages differ from {} (here: {})", shot.len(), other.display(), here.display()))
+    }
+}
+
+/// The window as it is now, written to `file`.
+fn look(windows: &Windows, asked: &Value, file: &Path) -> Result<(), String> {
+    use architect_surface::Surface as _;
+    let seen = windows.call("studio.look", asked.clone()).map_err(|fault| fault.to_string())?;
+    let data = seen.get("_images").and_then(|images| images[0]["data"].as_str()).ok_or("the look came back without a picture")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|why| why.to_string())?;
+    std::fs::write(file, bytes).map_err(|why| format!("{}: {why}", file.display()))
+}
+
+/// An RGBA picture.
+struct Rgba {
+    width: usize,
+    height: usize,
+    pixels: Vec<u8>,
+}
+
+fn read_png(file: &Path) -> Result<Rgba, String> {
+    let decoder = png::Decoder::new(std::fs::File::open(file).map_err(|why| why.to_string())?);
+    let mut reader = decoder.read_info().map_err(|why| why.to_string())?;
+    let mut buffer = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buffer).map_err(|why| why.to_string())?;
+    let (width, height) = (info.width as usize, info.height as usize);
+    let pixels = match info.color_type {
+        png::ColorType::Rgba => buffer[..width * height * 4].to_vec(),
+        png::ColorType::Rgb => buffer[..width * height * 3].chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        other => return Err(format!("{}: {other:?} pictures aren't read", file.display())),
+    };
+    Ok(Rgba { width, height, pixels })
+}
+
+/// `picture` shrunk to `width` wide, its pixels averaged.
+fn shrink(picture: &Rgba, width: usize) -> Rgba {
+    let scale = picture.width as f64 / width as f64;
+    let height = (picture.height as f64 / scale).round() as usize;
+    let mut pixels = vec![0u8; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let (x0, y0) = ((x as f64 * scale) as usize, (y as f64 * scale) as usize);
+            let (x1, y1) = ((((x + 1) as f64 * scale) as usize).min(picture.width).max(x0 + 1), (((y + 1) as f64 * scale) as usize).min(picture.height).max(y0 + 1));
+            let mut sum = [0u32; 4];
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let at = (sy * picture.width + sx) * 4;
+                    for (channel, total) in sum.iter_mut().enumerate() {
+                        *total += u32::from(picture.pixels[at + channel]);
+                    }
+                }
+            }
+            let count = ((x1 - x0) * (y1 - y0)) as u32;
+            let at = (y * width + x) * 4;
+            for channel in 0..4 {
+                pixels[at + channel] = (sum[channel] / count) as u8;
+            }
+        }
+    }
+    Rgba { width, height, pixels }
+}
+
+/// The shots side by side, `columns` a row, on the app's dark ground.
+fn contact_sheet(shots: &[(Page, PathBuf)], columns: usize, file: &Path) -> Result<(), String> {
+    const CELL: usize = 240;
+    const GAP: usize = 24;
+    let pictures: Vec<Rgba> = shots.iter().filter_map(|(_, file)| read_png(file).ok()).map(|picture| shrink(&picture, CELL)).collect();
+    if pictures.is_empty() {
+        return Err("no shots to lay out".into());
+    }
+    let cell_height = pictures.iter().map(|picture| picture.height).max().unwrap_or(0);
+    let rows = pictures.len().div_ceil(columns);
+    let width = columns.min(pictures.len()) * (CELL + GAP) + GAP;
+    let height = rows * (cell_height + GAP) + GAP;
+    let mut sheet: Vec<u8> = [0x16, 0x16, 0x1a, 0xff].repeat(width * height);
+    for (n, picture) in pictures.iter().enumerate() {
+        let (left, top) = (GAP + (n % columns) * (CELL + GAP), GAP + (n / columns) * (cell_height + GAP));
+        for y in 0..picture.height {
+            let from = y * picture.width * 4;
+            let to = ((top + y) * width + left) * 4;
+            sheet[to..to + picture.width * 4].copy_from_slice(&picture.pixels[from..from + picture.width * 4]);
+        }
+    }
+    let mut encoder = png::Encoder::new(std::fs::File::create(file).map_err(|why| why.to_string())?, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|why| why.to_string())?;
+    writer.write_image_data(&sheet).map_err(|why| why.to_string())
+}
+
+/// The gallery's page: each group's shots with their names.
+fn index(title: &str, shots: &[(Page, PathBuf)]) -> String {
+    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let mut body = String::new();
+    let mut group = None::<&str>;
+    for (page, file) in shots {
+        if group != Some(page.group.as_str()) {
+            if group.is_some() {
+                body.push_str("</div>");
+            }
+            body.push_str(&format!("<h2>{}</h2><div class=row>", escape(&page.group)));
+            group = Some(&page.group);
+        }
+        let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        body.push_str(&format!("<figure><img src=\"{}\" loading=lazy><figcaption>{}<small>{}</small></figcaption></figure>", escape(&name), escape(&page.name), escape(&page.at)));
+    }
+    body.push_str("</div>");
+    let value: Value = json!(title);
+    format!(
+        "<!doctype html><meta charset=utf-8><title>{}</title><style>body{{margin:0;padding:24px;background:#111114;color:#ededf0;font:14px system-ui}}h1{{font-size:20px}}h2{{font-size:15px;color:#9a9aa3;margin:28px 0 12px}}.row{{display:flex;flex-wrap:wrap;gap:20px}}figure{{margin:0;width:201px}}img{{width:201px;border-radius:14px;display:block;background:#000}}figcaption{{margin-top:8px;font-weight:650}}small{{display:block;color:#6d6d76;font-weight:400;word-break:break-all}}</style><h1>{}</h1>{body}",
+        escape(value.as_str().unwrap_or_default()),
+        escape(value.as_str().unwrap_or_default())
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_list_is_pages_in_groups() {
+        let pages = super::pages("# a comment\n## Ignition\nSynced | setlist=a,tab=ignition,ignition=synced\n\nRealtime | realtime\n");
+        assert_eq!(pages.len(), 2);
+        assert_eq!((pages[0].group.as_str(), pages[0].name.as_str(), pages[0].at.as_str()), ("Ignition", "Synced", "setlist=a,tab=ignition,ignition=synced"));
+        assert_eq!(super::slug("Ignition · Synced"), "ignition-synced");
+    }
+
+    #[test]
+    fn a_size_is_width_by_height_and_a_phone_by_default() {
+        assert_eq!(super::size_of("402x874"), Ok((402, 874)));
+        assert!(super::size_of("402").is_err());
+    }
+
+    #[test]
+    fn two_shots_differ_by_their_pixels_past_a_shade_or_their_size() {
+        use super::{Difference, Rgba, difference};
+        let picture = |shade: u8| Rgba { width: 2, height: 1, pixels: vec![shade, 0, 0, 255, 10, 10, 10, 255] };
+        assert_eq!(difference(&picture(100), &picture(104)), Difference::Same, "anti-aliasing aside");
+        assert_eq!(difference(&picture(100), &picture(200)), Difference::Pixels(1));
+        let wide = Rgba { width: 1, height: 2, pixels: vec![0; 8] };
+        assert_eq!(difference(&picture(0), &wide), Difference::Size((2, 1), (1, 2)));
+    }
+}

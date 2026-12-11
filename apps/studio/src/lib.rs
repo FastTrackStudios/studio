@@ -1,0 +1,66 @@
+//! Studio, the app: one window holding the transport, the arrangement and
+//! the mixer, editing one project with everyone else in the session.
+//!
+//! - [`studio::Studio`]: one person's state, outside reactive state: their
+//!   copy of the project, their presence and view, everyone else's
+//!   presence, and the one [`studio::Studio::execute`] every edit goes to.
+//! - [`hub::Hub`]: the engine in the session, following the project.
+//! - `session_link` (a library, moved out of here so the view bench joins
+//!   a session without the app): what copies send each other, and the
+//!   version exchange that repairs whatever was lost.
+//! - [`devices`]: the MIDI ports opened, the control surfaces and the
+//!   transport link ticked every few milliseconds.
+//! - [`library`]: where the songs and setlists are, and who one is: the
+//!   app's one configuration read, handed to the engine.
+//! - [`signal_live`]: the bass rig on this engine, the "Signal Live" screenset.
+//! - [`screen`]: the window, drawn from signals that each change only when
+//!   their value does, and [`meter`]: how it's performing.
+
+#[cfg(feature = "showcase")]
+pub mod bench;
+#[cfg(feature = "showcase")]
+pub mod counts;
+#[cfg(feature = "showcase")]
+pub mod harness;
+#[cfg(feature = "showcase")]
+pub mod trace;
+#[cfg(feature = "showcase")]
+pub mod loading_film;
+pub mod agent;
+pub mod gallery;
+pub mod scripting;
+pub mod benchrun;
+pub mod control;
+pub mod crowd;
+pub mod fakes;
+pub mod follow_table;
+pub mod freezes;
+pub mod devices;
+#[cfg(feature = "window")]
+pub mod launcher;
+pub mod lights_busk;
+pub mod lights_link;
+pub mod hosted;
+pub mod hub;
+pub mod keys;
+pub mod library;
+pub mod link_mode;
+pub mod live;
+pub mod meter;
+pub mod opening;
+pub mod presses;
+pub mod rehearse;
+pub mod screen;
+pub mod setlist_import;
+pub mod sets;
+pub mod sync_check;
+#[cfg(feature = "showcase")]
+pub mod showcase;
+pub mod signal_live;
+pub mod song_views;
+pub mod stage;
+pub mod stage_pane;
+pub mod fixture_test_pane;
+pub mod surface_pane;
+pub mod studio;
+pub mod venue_read;

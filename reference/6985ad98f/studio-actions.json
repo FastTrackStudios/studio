@@ -1,0 +1,252 @@
+{
+  "source": "old Studio's app actions (STUDIO_*), read from apps/studio/src/actions.rs at 6985ad98f (its meta! entries): not in actions.json, which lists the engine's; SESSION_MODE and SESSION_SCREENSET, which it also declares, are left out: they are the engine's (actions.json)",
+  "count": 41,
+  "actions": [
+    {
+      "id": "STUDIO_ACCOUNT",
+      "name": "Account",
+      "category": "Orgs",
+      "description": "Who Studio is signed in as, asked of its Drive node (answers signed in or out): `node` (where it is), `signed_in`, `signed_out` (the node wants a sign-in), `who`, `issuer` (the account server) and the `orgs` the node lists for the account."
+    },
+    {
+      "id": "STUDIO_ARRANGEMENT",
+      "name": "Show a song's arrangement",
+      "category": "Playback",
+      "description": "Opens the arrangement page (tracks, clips and sections over time, with a playhead that follows playback) for `song`: a title (or its number, from 0) in what Now Playing holds, else in the setlist file the page shows; the song playing when left out. `play` true plays it, false pauses; left out, it plays as it did."
+    },
+    {
+      "id": "STUDIO_ENGINE",
+      "name": "The engine",
+      "category": "Playback",
+      "description": "Studio's engine (`studio engine`, which plays natively): its status (off, linking, opening, ready with its pid, failed with why) and whether its transport drives Now Playing (else a timer does)."
+    },
+    {
+      "id": "STUDIO_FIRST_RUN",
+      "name": "First run",
+      "category": "Orgs",
+      "description": "Where this person is on the way from signing in to an open setlist, as Home shows it: `step` (`no-organization`, `no-setlist` or `ready`), the org Studio is in (`here`), and each org's setlists (`orgs: [{org, name, setlists: [{title, route}]}]`), each opened by STUDIO_NAVIGATE with its `route`."
+    },
+    {
+      "id": "STUDIO_HOME",
+      "name": "Home",
+      "category": "Session",
+      "description": "Back to Studio's home, the launcher (⌘⇧H): the session's Lighting and Chart windows close, the main window shows the launcher. The engine keeps the set loaded, so going back in is instant."
+    },
+    {
+      "id": "STUDIO_LAUNCHER_WINDOW",
+      "name": "The launcher's window",
+      "category": "Session",
+      "description": "Opens the launcher in a window of its own, titled \"Launcher\" (⌘⇧L), beside the session that plays on."
+    },
+    {
+      "id": "STUDIO_LIBRARY",
+      "name": "Library",
+      "category": "Setlists",
+      "description": "The org's song library: each song's `id`, `title`, `artist`, `key` and `tempo`, those whose title or artist has `query` in it when given."
+    },
+    {
+      "id": "STUDIO_LIBRARY_SONG_PUT",
+      "name": "Add a song to the library",
+      "category": "Setlists",
+      "description": "Adds the song `title` to the org's library, with its `artist`, `key` and `tempo` (BPM) when given, or changes those of the song already there with that title (its id is the title's slug). Answers its `id` and whether it was `added`. STUDIO_SET_SONG_ADD then adds it to a set by its title."
+    },
+    {
+      "id": "STUDIO_NAVIGATE",
+      "name": "Go to a page",
+      "category": "Navigation",
+      "description": "Opens the page at `path` (a route of the app: `/`, `/setlists`, `/set/<id>`, `/library`, `/now/chart`, `/drive/<space>/<location>/<path…>`). Answers the page now showing."
+    },
+    {
+      "id": "STUDIO_NEXT",
+      "name": "Next song",
+      "category": "Playback",
+      "description": "Goes to the next song of what plays, from its start. Answers false at the end of the list."
+    },
+    {
+      "id": "STUDIO_NOW_PLAYING",
+      "name": "Now Playing",
+      "category": "Playback",
+      "description": "What plays: the list's titles and where it is from, the song (`i`, from 0) and whether it plays, its position and length in seconds, and the section playing."
+    },
+    {
+      "id": "STUDIO_ORGS",
+      "name": "Orgs",
+      "category": "Orgs",
+      "description": "The org Studio is in (`here`) and every org this person is in."
+    },
+    {
+      "id": "STUDIO_ORG_CREATE",
+      "name": "Create an organization",
+      "category": "Orgs",
+      "description": "Creates an organization at the account server, as the account signed in here, which becomes its owner: `name`, and `slug` (its id in links and documents; from the name when left out). STUDIO_ORGS lists it, and Studio goes into it just after answering (on desktop it starts again in it, as after STUDIO_SIGN_IN). Answers its `org` (the slug), `name` and the account's `role` (owner)."
+    },
+    {
+      "id": "STUDIO_ORG_INVITE",
+      "name": "Invite someone",
+      "category": "Orgs",
+      "description": "Invites someone into organization `org` (the one Studio is in when left out) as a member: to `email` when given, else by a link anyone who has it may follow. Answers the `link` to send them; whoever opens it accepts with any account (or pastes it into STUDIO_ORG_JOIN). Only an owner or an admin invites."
+    },
+    {
+      "id": "STUDIO_ORG_JOIN",
+      "name": "Join an organization",
+      "category": "Orgs",
+      "description": "Joins the organization an invitation `link` (from STUDIO_ORG_INVITE, or the email) invites into, as the account signed in here. STUDIO_ORGS lists it, and Studio goes into it just after answering (on desktop it starts again in it, as after STUDIO_SIGN_IN). Answers its `org` and the `role` given."
+    },
+    {
+      "id": "STUDIO_ORG_MEMBERS",
+      "name": "An organization's members",
+      "category": "Orgs",
+      "description": "Who is in organization `org` (one of STUDIO_ORGS'; the one Studio is in when left out), from the account server, by account: each one's `account` (its id there), `name`, `email` and `role` (owner, admin or member). Also the asker's own `role` there and whether they `manage` it (invite and remove)."
+    },
+    {
+      "id": "STUDIO_ORG_REMOVE",
+      "name": "Remove a member",
+      "category": "Orgs",
+      "description": "Removes the member whose `account` is given (from STUDIO_ORG_MEMBERS) from organization `org` (the one Studio is in when left out): their access to it ends. Only an owner or an admin removes; the last owner stays."
+    },
+    {
+      "id": "STUDIO_ORG_SWITCH",
+      "name": "Switch org",
+      "category": "Orgs",
+      "description": "Puts Studio in org `org` (one of STUDIO_ORGS' `orgs`): its sets, library and team. Studio goes into it just after answering (on desktop it starts again in it, as after STUDIO_SIGN_IN)."
+    },
+    {
+      "id": "STUDIO_PLAYBACK",
+      "name": "Play or pause",
+      "category": "Playback",
+      "description": "Plays (`playing`: true) or pauses (false) what Now Playing holds; flips it when `playing` is left out."
+    },
+    {
+      "id": "STUDIO_PREVIOUS",
+      "name": "Previous song",
+      "category": "Playback",
+      "description": "Goes to the song before, from its start; at the first song, back to its start."
+    },
+    {
+      "id": "STUDIO_RECORDS",
+      "name": "Records",
+      "category": "Records",
+      "description": "The records (albums: setlist files with `# kind: studio`) in Studio's home and in Drive, each with its `id` (its page is `/records/<id>`), `title`, `org`, the file's `space`, `location` and `path`, and its `tracks` in album order: each one's `title` and `state` (`session`, `no-session`: `= Title`, or `missing`: its folder is not on this computer). Empty until the files are read."
+    },
+    {
+      "id": "STUDIO_RIG_WINDOW",
+      "name": "The rig's window",
+      "category": "Session",
+      "description": "Opens Signal's rig in a window beside the session, titled \"Rig\": `rig` guitar (the default), bass (the guitar rig on the bass) or keys, laid out as the iPad's screen (status, setlist, macros, the grid with its FX row, Edit and the browser, the switches and tuner; or the keys' browser, rack, keyboard and switches). With `audio` (true unless said), the rig's audio opens: the interface's input reaches the outputs at the rig's last patch. Showing the other rig replaces it. STUDIO_RIG_* drive what it shows."
+    },
+    {
+      "id": "STUDIO_ROUTE",
+      "name": "The page showing",
+      "category": "Navigation",
+      "description": "The route of the page the app shows now, and the setlist file it shows (`shown`: its `name` and `songs`, once read), if any."
+    },
+    {
+      "id": "STUDIO_SEEK",
+      "name": "Jump in the song",
+      "category": "Playback",
+      "description": "Moves the playing song to `seconds` from its start."
+    },
+    {
+      "id": "STUDIO_SERIES_PUT",
+      "name": "Make or change a recurring event",
+      "category": "Setlists",
+      "description": "Makes recurring event `id` in the org (a weekly service, a youth night), or changes the one with that id: `name`, the `days` it meets (weekday names, `sunday`, or numbers, 0 for Sunday), and optionally `size` (songs a set), `room`, `starts` and `call` (times, `10:30`), `hue` (0 to 359) and `note` (what one of its days is called, `wednesday: Wednesday night`). Its sets are made with STUDIO_SET_CREATE's `series`."
+    },
+    {
+      "id": "STUDIO_SESSION_CLOSE",
+      "name": "Back to the sets",
+      "category": "Session",
+      "description": "Leaves the session for the launcher, where it was opened from. The set plays on."
+    },
+    {
+      "id": "STUDIO_SESSION_OPEN",
+      "name": "Open the session",
+      "category": "Session",
+      "description": "Opens a set as the session, the whole window: the setlist bar along the top (the set's progress, a tab per song with its own progress), the view in the middle (the arrangement first), the views and the way back to the sets at the foot; natively every song's file is loaded into the engine. `set` a setlist file's `path` (in `location`, `studio-disk` when left out, of `space`, the org Studio is in when left out), else the set already playing or the setlist file shown; `song` the one to start at (a title or a number from 0); `play` true to play; `view` overview, chart, lyrics, editor, arrangement, mixer, fx or setup."
+    },
+    {
+      "id": "STUDIO_SESSION_VIEW",
+      "name": "Show a session view",
+      "category": "Session",
+      "description": "Shows `view` of the session: overview, chart, lyrics, editor, arrangement, mixer, fx or setup."
+    },
+    {
+      "id": "STUDIO_SETLIST_FILES",
+      "name": "Setlist files in Drive",
+      "category": "Setlists",
+      "description": "The `.setlist` files Drive has in the orgs this person is in, each with the `space`, `location` and `path` STUDIO_SETLIST_FILE_OPEN takes. Empty until the app reaches Drive."
+    },
+    {
+      "id": "STUDIO_SETLIST_FILE_OPEN",
+      "name": "Open a setlist file",
+      "category": "Setlists",
+      "description": "Opens the setlist file at `path` in `location` of `space` (from STUDIO_SETLIST_FILES) as a set page."
+    },
+    {
+      "id": "STUDIO_SETS",
+      "name": "Sets",
+      "category": "Setlists",
+      "description": "The sets in the org's index: each one's `id`, title, kind, date, song count and first songs, and the org's recurring events (`id`, `name`, `days` it meets, 0 for Sunday, `size` in songs, room and times)."
+    },
+    {
+      "id": "STUDIO_SET_CREATE",
+      "name": "New set",
+      "category": "Setlists",
+      "description": "Makes a set in the org: `title`, `date` (YYYY-MM-DD), `kind` (service, rehearsal, show, template), and optionally `starts` and `call` (times, `10:30`), `place`, `notes` and `size` (songs it wants). With a recurring event's `series` (STUDIO_SETS lists them, STUDIO_SERIES_PUT makes one) and a `date`, it is that day's meeting: its id is `<series>_<date>`, and what is not given (title, room, times, size) comes from the event. Answers its `id`; a meeting already made is answered with its id and `already: true`, unchanged."
+    },
+    {
+      "id": "STUDIO_SET_DELETE",
+      "name": "Delete a set",
+      "category": "Setlists",
+      "description": "Takes set `id` out of the org's list of sets. Its document is kept, and a setlist file it was written to stays on disk as a plain file (its path is given back)."
+    },
+    {
+      "id": "STUDIO_SET_PLAY",
+      "name": "Play a set",
+      "category": "Playback",
+      "description": "Plays set `id`'s songs in order from song `from` (from 0; the first when left out)."
+    },
+    {
+      "id": "STUDIO_SET_SONGS",
+      "name": "A set's running order",
+      "category": "Setlists",
+      "description": "Set `id`'s running order: each entry's `entry` id, kind, title, artist, key (the set's over the song's) and tempo."
+    },
+    {
+      "id": "STUDIO_SET_SONG_ADD",
+      "name": "Add a song to a set",
+      "category": "Setlists",
+      "description": "Adds the song titled `title` to set `id` (the library's song of that title when there is one), at position `at` (from 0; the end when left out), in `key` when given. Answers its `entry` id."
+    },
+    {
+      "id": "STUDIO_SET_SONG_KEY",
+      "name": "Set a song's key",
+      "category": "Setlists",
+      "description": "Plays entry `entry` of set `id` in `key` (`E`, `F#m`, …); an empty key goes back to the song's own."
+    },
+    {
+      "id": "STUDIO_SET_SONG_MOVE",
+      "name": "Move a song in a set",
+      "category": "Setlists",
+      "description": "Moves entry `entry` of set `id` by `by` places (negative: earlier)."
+    },
+    {
+      "id": "STUDIO_SET_SONG_REMOVE",
+      "name": "Remove a song from a set",
+      "category": "Setlists",
+      "description": "Takes entry `entry` out of set `id`."
+    },
+    {
+      "id": "STUDIO_SET_UPDATE",
+      "name": "Change a set's details",
+      "category": "Setlists",
+      "description": "Changes set `id`'s details: any of `title`, `date` (YYYY-MM-DD), `starts`, `call`, `place`, `notes` and `size` (songs it wants). What is not given stays. Answers the set's details."
+    },
+    {
+      "id": "STUDIO_SIGN_IN",
+      "name": "Sign in",
+      "category": "Orgs",
+      "description": "Signs in through the account server the Drive node names: opens it in the system's browser and waits (up to 5 minutes) for it to come back on a loopback port. Studio then starts again, signed in (`restarting: true`). Already signed in, answers so (`already: true`)."
+    }
+  ]
+}

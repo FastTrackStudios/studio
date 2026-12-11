@@ -1,0 +1,207 @@
+{
+  "name": "Ember Fade",
+  "kind": "look",
+  "intent": "What is left when the song burns down: embers at the foot of the back, sparkles, everything fading.",
+  "when": "Down choruses, outros, the last chord ringing out (For You outro, Sleeptalker DownChorus, Berenstein END).",
+  "avoid": "Anything that needs to grow: this look only goes down.",
+  "roles": {
+    "key": "low on the lead or off",
+    "wash": "off",
+    "back": "embers at the foot, breathing",
+    "towers": "bottom lamps only, glowing",
+    "bars": "sparkles",
+    "floor": "embers",
+    "beams": "off",
+    "movers": "off",
+    "audience": "off",
+    "blinders": "never",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Coals",
+      "at": 0.2,
+      "picture": "a few lamps glowing at the foot",
+      "levels": {
+        "back": 0.15,
+        "towers": 0.15
+      }
+    },
+    {
+      "name": "Sparkle",
+      "at": 0.6,
+      "picture": "embers with sparkles over them",
+      "levels": {
+        "back": 0.3,
+        "towers": 0.3,
+        "bars": 0.3
+      }
+    },
+    {
+      "name": "Glow",
+      "at": 1,
+      "picture": "a warm glow across the back",
+      "levels": {
+        "back": 0.5,
+        "towers": 0.5,
+        "bars": 0.4,
+        "floor": 0.3
+      }
+    }
+  ],
+  "focus": {
+    "default": "silhouette",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "warm",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "ember",
+        "sparkle"
+      ],
+      "roles": [
+        "back",
+        "towers",
+        "bars"
+      ],
+      "from": "Coals"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "bloom"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "sparkle",
+          "fill"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "ring-out"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.15
+    ],
+    [
+      1,
+      0.35
+    ]
+  ],
+  "include": [
+    "ember",
+    "sparkle",
+    "fade"
+  ],
+  "exclude": [
+    "strobe",
+    "blast",
+    "flash",
+    "chaos"
+  ],
+  "used_by": [
+    "For You outro",
+    "Sleeptalker DownChorus",
+    "Berenstein Down Chorus and END",
+    "Heart Isn't Ready END"
+  ]
+}

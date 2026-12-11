@@ -1,0 +1,23 @@
+[package]
+name = "daslight"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Daslight 5 and myDMX 5 showfiles (.dvc, .ev2): read the patch and profiles, write scenes, FX, timelines, and cook recorded DMX into step scenes"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
+lighting-item.workspace = true
+roxmltree = "0.21"
+flate2 = "1"
+base64 = "0.22"
+uuid = { version = "1", features = ["v5"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+serde_json.workspace = true

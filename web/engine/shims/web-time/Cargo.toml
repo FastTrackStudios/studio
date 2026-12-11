@@ -1,0 +1,13 @@
+# Stands in for `web-time` in the worklet's build. The worklet module
+# imports nothing (it is instantiated with `{}` inside an AudioWorklet,
+# where there is no wasm-bindgen glue), and the engine never reads a wall
+# clock: its clock is frames rendered. So `Instant` here is a clock that
+# never moves, and `now()` is its epoch.
+[package]
+name = "web-time"
+version = "1.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"

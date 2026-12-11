@@ -1,0 +1,17 @@
+[package]
+name = "system-clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The computer's monotonic clock, as a time::Clock"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+
+[dev-dependencies]
+# The clock's promises (tests/conformance.rs).
+time-conformance.workspace = true

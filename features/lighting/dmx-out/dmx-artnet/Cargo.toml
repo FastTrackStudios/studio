@@ -1,0 +1,22 @@
+[package]
+name = "dmx-artnet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "DMX out over sACN (E1.31), Art-Net and USB serial (\"Open DMX\") ports: one socket set and a thread per port, any of them per universe, at a bounded rate, with a loopback sink"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+dmx-out.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+# The serial port's calls: termios2/BOTHER (Linux), IOSSIOSPEED (macOS),
+# the break ioctls and tcdrain. No serial-port crate: these few calls are
+# all a DMX frame needs.
+libc.workspace = true
+
+[dev-dependencies]
+dmx-out-conformance.workspace = true

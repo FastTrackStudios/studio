@@ -1,0 +1,26 @@
+[package]
+name = "effect-slot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An effect slot in the graph: any effect's processor, bypassed without a click, mixed with its dry sound delayed by its own latency; or, for an effect that can't be found, a node that passes its sound through"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+curve.workspace = true
+processor.workspace = true
+# Automation: an effect's envelopes, played at the transport's place.
+automation.workspace = true
+transport.workspace = true
+architect = { workspace = true, features = ["rt"] }
+rtrb.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

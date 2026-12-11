@@ -1,0 +1,68 @@
+//! The mixer: a channel strip for every track, drawn 100% by the look's
+//! pack (`mcp.strip`, `mcp.step`: Frame pages), its values read from the
+//! view model's rows (`mixer-view-model`, built from the project and the
+//! timeline) and every press handed, as a contract action, to the one
+//! `execute` it's given.
+//!
+//! This crate is the host: it hands each strip's page its fields
+//! ([`USES`]), asks the page where its hit areas are, and turns a press on
+//! one into what `mixer_view_model::hit` says it asks for. It names no
+//! colour, size or font of a strip: a theme swap changes the whole strip.
+//! (Old Studio drew the strip from a pack the same way: `skin::fields`,
+//! `6985ad98f` `kit/daw-view-kit/src/skin/mod.rs`. The REAPER-shaped Rust
+//! controls once ported from `daw-ui` are gone, by #852.)
+
+// The kit, under the paths this code was written against (`crate::art`,
+// `crate::theme`, `crate::core`, `crate::prelude`).
+use audio_controls::core;
+use strip_art::theme;
+
+pub mod components;
+pub mod controls;
+
+mod prelude {
+    pub(crate) use dioxus::prelude::*;
+}
+
+pub use components::mixer::{ChannelStripPreview, MixerPanel};
+
+/// What the mixer draws with: the pages it asks a pack for and the fields
+/// it hands them, held to the theme's spec by its test.
+pub const USES: ::theme::view::Uses = ::theme::view::Uses {
+    view: "mixer",
+    tokens: &["mixer.strip", "tcp.selected", "rail.ground", "text"],
+    parts: &["mcp.strip", "mcp.step"],
+    fields: FIELDS,
+};
+
+/// Every field the mixer hands its pages: a strip's ([`components::strip`]
+/// lists it against the spec) and a folder step's.
+const FIELDS: &[&str] = &[
+    "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
+    "track.collapsed", "track.depth", "track.input", "track.ground", "track.has_edge", "track.edge", "track.tint", "track.band",
+    "track.parent_send", "ui.rack", "mixer.h", "ui.mixing", "ui.recording", "track.mute", "track.solo", "track.armed", "track.monitor",
+    "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
+    "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
+    "ui.pressed", "meter.rms_left", "meter.rms_right", "track.width", "track.pan_mode", "track.pan_left", "track.pan_right",
+    "track.solo_safe", "track.icon", "track.trim", "track.trim_label", "track.output", "track.notes", "track.has_notes", "folder.tint",
+    "folder.level",
+];
+
+/// The compiled Tailwind chrome classes the mixer panel uses. Exported so
+/// a host window can embed it with `document::Style`: a linked stylesheet
+/// never loads under Blitz. (The strip states its structure inline too, so
+/// it draws without it.)
+pub const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
+
+/// What can be pointed at in the mixer, by name: `(phrase, find)`, for a
+/// script (`showcase`'s vocabulary); see `timeline_view::POINTING`. The
+/// strips are one painted widget: they're found by the anchors the mixer
+/// publishes (`headless_window::with_anchors`).
+pub const POINTING: &[(&str, &str)] = &[
+    ("the mixer", "[data-mixer]"),
+    ("the strip of track {track}", "[data-anchor=strip][data-name={track}]"),
+    ("the fader of track {track}", "[data-anchor=strip][data-name={track}] [data-area=fader]"),
+    ("the mixer mute of track {track}", "[data-anchor=strip][data-name={track}] [data-area=mute]"),
+    ("the mixer solo of track {track}", "[data-anchor=strip][data-name={track}] [data-area=solo]"),
+    ("the FX slot {name}", "[data-fx-slot-named={name}]"),
+];

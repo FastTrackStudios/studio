@@ -1,0 +1,49 @@
+[package]
+name = "drum-trigger-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The drum trigger's face: its editor and the waveform with its threshold"
+
+[package.metadata.style]
+kind = "ui"
+
+# Old Studio's plugin-ui feature names, kept so the code's cfgs are as they
+# were. `trigger-ui` is on by default so the crate's build covers it; `trigger-native` builds dioxus-native, whose network stack needs
+# OpenSSL, which the dev shell does not carry yet.
+[features]
+default = ["trigger-ui"]
+trigger-ui = []
+trigger-native = ["trigger-ui", "dep:theme", "dep:atomic_float", "dep:plugin-core", "plugin-core/editor", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:dioxus"]
+
+[dependencies]
+# The trigger's parameters, algorithms and curves: the contract, not the DSP.
+drum-trigger.workspace = true
+# Neither the DSP nor `dsp-core`: the face reads its parameter tree from
+# `ui/params.rs` (under the native feature).
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+dioxus = { workspace = true, optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+theme = { workspace = true, optional = true }
+plugin-core = { workspace = true, optional = true }
+nice-plug = { workspace = true, optional = true }
+nice-plug-dioxus = { workspace = true, optional = true }
+atomic_float = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
+
+[dev-dependencies]
+parameters.workspace = true
+nice-plug.workspace = true
+serde_json.workspace = true
+
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["trigger-native"]

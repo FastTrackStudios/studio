@@ -1,0 +1,22 @@
+[package]
+name = "playback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lighting desk and its presses: columns of entries (one target, one attribute family, one live entry), the rule for selecting, flashing, releasing and taking a column by hand (#1149, #871)"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# What an entry plays and who a column plays on.
+palette.workspace = true
+# A fixture under test: its number and attributes.
+fixture.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,54 @@
+[package]
+name = "signal-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal in the browser: a live rig's patches made by the registry's browser half, run in an AudioWorklet (wasm, a plain C ABI, no bindgen)"
+
+[package.metadata.style]
+kind = "assembly"
+
+[lib]
+# cdylib: the worklet's module (`cargo build --target wasm32-unknown-unknown`);
+# rlib: the native tests, which run the same code.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The rig: a profile's patches, run with the switch's fade (signal-engine's patches).
+signal.workspace = true
+signal-performance.workspace = true
+# The control calls as messages (and the screen's LiveRig that sends them).
+signal-rig-link.workspace = true
+signal-engine.workspace = true
+# A block that isn't one engine alone runs as a chain of it (cab, sample, a block with an algorithm).
+signal-dsp.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+parameters.workspace = true
+# A block's numbered values, and the node an unmade block leaves.
+project-graph.workspace = true
+# A block's processor id: built in, or a plug-in (none here).
+plugin-host.workspace = true
+effect-slot.workspace = true
+# The engines a browser can make (studio-engine's registry less files on disk and instruments).
+reverb-engine.workspace = true
+delay-engine.workspace = true
+eq-engine.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
+unison-engine.workspace = true
+transient-engine.workspace = true
+drum-trigger-engine.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+# An amp-sim block's rig (its amp and cabinet's paths).
+amp-sim.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+

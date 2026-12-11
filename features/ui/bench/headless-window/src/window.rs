@@ -1,0 +1,683 @@
+//! A window with no screen: any Dioxus root laid out and drawn by Blitz on
+//! the CPU, sent real pointer, key and wheel events through Blitz's own
+//! event driver (hit-testing, bubbling, the view's handlers), and read back
+//! as a structural tree and as pixels.
+//!
+//! Any root can be mounted: the whole Studio window, one view, a gallery
+//! shot, one component. The clock is the caller's: nothing here reads wall
+//! time.
+
+use std::sync::Arc;
+
+use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node};
+use blitz_traits::events::{
+    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers, MouseEventButton,
+    MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
+};
+use blitz_traits::shell::{ColorScheme, Viewport};
+use dioxus::prelude::VirtualDom;
+use dioxus_native_dom::DioxusDocument;
+
+use crate::tree::{Element, Tree};
+
+/// The one font every headless window draws with, whatever the machine
+/// has: FreeSans (GPL with the font exception), the engraver's copy, so
+/// text has the same size and shape on every machine.
+const FONT: &[u8] = include_bytes!("../../../../music/engraving/engraver/fonts/FreeSans.ttf");
+
+/// A point in the window, in pixels.
+pub type At = (f32, f32);
+
+/// RGBA pixels, `width × height`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}x{})", self.width, self.height)
+    }
+}
+
+/// One window, headless.
+pub struct Headless {
+    document: DioxusDocument,
+    size: (u32, u32),
+    held: Modifiers,
+    /// Where the pointer is now, so a key or a release goes where it was.
+    pub pointer: Option<At>,
+    /// The last press: where, and when on the runner's clock.
+    pressed: Option<(At, f64)>,
+    /// How far this press was moved off the spot asked for (see `down`).
+    nudged: (f32, f32),
+    /// The runner's clock when the window last settled.
+    now_ms: f64,
+}
+
+/// How far, in pixels, Blitz lets two presses be apart and still count as
+/// one double click (`blitz-dom`'s `handle_mousedown`).
+const SAME_SPOT_PX: f32 = 2.0;
+
+impl Headless {
+    /// `vdom` (its root and contexts already given) in a window `size` pixels, built once.
+    pub fn new(vdom: VirtualDom, size: (u32, u32), now_ms: f64) -> Headless {
+        let mut document = DioxusDocument::new(
+            vdom,
+            DocumentConfig {
+                viewport: Some(Viewport::new(size.0, size.1, 1.0, ColorScheme::Dark)),
+                font_ctx: Some(blitz_dom::build_single_font_ctx(FONT)),
+                // Inner HTML parsed as the window parses it: the pages a
+                // view hosts are SVG markup.
+                html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
+                ..Default::default()
+            },
+        );
+        document.initial_build();
+        let mut headless = Headless {
+            document,
+            size,
+            held: Modifiers::empty(),
+            pointer: None,
+            pressed: None,
+            nudged: (0.0, 0.0),
+            now_ms,
+        };
+        headless.settle(now_ms);
+        headless
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Run what's due (handlers, spawned tasks, re-renders) and lay out
+    /// again, until nothing changes. Whether anything ran.
+    pub fn settle(&mut self, now_ms: f64) -> bool {
+        self.now_ms = now_ms;
+        let mut any = false;
+        for _ in 0..8 {
+            let worked = self.document.poll(None);
+            self.document.inner_mut().resolve(now_ms);
+            any |= worked;
+            if !worked {
+                break;
+            }
+        }
+        any
+    }
+
+    /// Settled again and again in real time until nothing has run for
+    /// `quiet`, or `most` has passed: what a page finishes on a thread of
+    /// its own (a chart's engraving) arrives before the picture.
+    pub fn settle_until_quiet(&mut self, now_ms: f64, quiet: std::time::Duration, most: std::time::Duration) {
+        let began = std::time::Instant::now();
+        let mut last_work = began;
+        while began.elapsed() < most {
+            if self.settle(now_ms) {
+                last_work = std::time::Instant::now();
+            } else if last_work.elapsed() >= quiet {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// `f` inside the window's runtime, where its signals may be read and set.
+    pub fn in_runtime<R>(&mut self, f: impl FnOnce() -> R) -> R {
+        self.document.vdom.in_runtime(f)
+    }
+
+    // ── what a person does ───────────────────────────────────────────────
+
+    /// Hold `held` (Ctrl, Alt, Shift, Meta) for the events after.
+    pub fn hold(&mut self, held: Modifiers) {
+        self.held = held;
+    }
+
+    fn pointer_event(&self, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        self.pointer_event_of(at, MouseEventButton::Main, buttons)
+    }
+
+    fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        BlitzPointerEvent {
+            id: BlitzPointerId::Mouse,
+            is_primary: true,
+            coords: PointerCoords {
+                page_x: at.0,
+                page_y: at.1,
+                screen_x: at.0,
+                screen_y: at.1,
+                client_x: at.0,
+                client_y: at.1,
+            },
+            button,
+            buttons,
+            mods: self.held,
+            details: PointerDetails::default(),
+            element: Default::default(),
+            active_pointers: Arc::default(),
+        }
+    }
+
+    fn send(&mut self, event: UiEvent, now_ms: f64) {
+        self.document.handle_ui_event(event);
+        self.settle(now_ms);
+    }
+
+    /// A press at `at`. Blitz makes a second press a double click by the
+    /// wall clock (within 500 ms of the last, on the same spot), which a run
+    /// doesn't keep: so a double click is two presses at one moment of the
+    /// runner's clock, and a press on the spot of one from an earlier moment
+    /// is moved a few pixels, so separate steps never make one however long
+    /// the frames between them took to draw.
+    pub fn down(&mut self, at: At, now_ms: f64) {
+        let again = self.pressed.is_some_and(|(was, when)| {
+            when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX
+        });
+        self.nudged = if again { (SAME_SPOT_PX + 1.0, 0.0) } else { (0.0, 0.0) };
+        let at = self.moved(at);
+        self.pressed = Some((at, now_ms));
+        self.pointer = Some(at);
+        self.send(UiEvent::PointerDown(self.pointer_event(at, MouseEventButtons::Primary)), now_ms);
+    }
+
+    /// `at` moved as this press was.
+    fn moved(&self, at: At) -> At {
+        (at.0 + self.nudged.0, at.1 + self.nudged.1)
+    }
+
+    pub fn move_to(&mut self, at: At, pressed: bool, now_ms: f64) {
+        let at = if pressed { self.moved(at) } else { at };
+        self.pointer = Some(at);
+        let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
+        self.send(UiEvent::PointerMove(self.pointer_event(at, buttons)), now_ms);
+    }
+
+    pub fn up(&mut self, at: At, now_ms: f64) {
+        let at = self.moved(at);
+        self.nudged = (0.0, 0.0);
+        self.pointer = Some(at);
+        self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
+    }
+
+    /// The middle button pressed at `at` (a pan, as a person drags one).
+    pub fn middle_down(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::Auxiliary);
+        self.send(UiEvent::PointerDown(event), now_ms);
+    }
+
+    /// The pointer moved to `at` with the middle button held.
+    pub fn middle_move(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::Auxiliary);
+        self.send(UiEvent::PointerMove(event), now_ms);
+    }
+
+    /// The middle button let go at `at`.
+    pub fn middle_up(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        let event = self.pointer_event_of(at, MouseEventButton::Auxiliary, MouseEventButtons::None);
+        self.send(UiEvent::PointerUp(event), now_ms);
+    }
+
+    /// The wheel turned at `at`: `lines` down (negative: up).
+    pub fn wheel(&mut self, at: At, lines: f64, now_ms: f64) {
+        self.move_to(at, false, now_ms);
+        // As a real window sends it (winit's): positive is up, so a wheel
+        // turned `lines` down is sent negative.
+        let event = BlitzWheelEvent {
+            delta: BlitzWheelDelta::Lines(0.0, -lines),
+            coords: self.pointer_event(at, MouseEventButtons::None).coords,
+            buttons: MouseEventButtons::None,
+            mods: self.held,
+            element: Default::default(),
+        };
+        self.send(UiEvent::Wheel(event), now_ms);
+    }
+
+    /// The wheel turned at `at` as [`Headless::wheel`], and the frame that
+    /// follows, timed ([`Headless::frame_cost`]): the event handled, the
+    /// frame not laid out first.
+    pub fn wheel_frame(&mut self, at: At, lines: f64, now_ms: f64) -> FrameCost {
+        self.move_to(at, false, now_ms);
+        let event = BlitzWheelEvent {
+            delta: BlitzWheelDelta::Lines(0.0, -lines),
+            coords: self.pointer_event(at, MouseEventButtons::None).coords,
+            buttons: MouseEventButtons::None,
+            mods: self.held,
+            element: Default::default(),
+        };
+        let started = std::time::Instant::now();
+        self.document.handle_ui_event(UiEvent::Wheel(event));
+        let handled = started.elapsed();
+        let mut cost = self.frame_cost(now_ms);
+        cost.work += handled;
+        cost
+    }
+
+    /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
+    /// to whatever has the focus.
+    pub fn key(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Pressed, KeyState::Released], now_ms);
+    }
+
+    /// A key pressed and held, by its name (`"Control"`), with the keys
+    /// held now ([`Headless::hold`]) as the event's.
+    pub fn key_down(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Pressed], now_ms);
+    }
+
+    /// A key let go.
+    pub fn key_up(&mut self, name: &str, now_ms: f64) {
+        self.key_as(name, &[KeyState::Released], now_ms);
+    }
+
+    fn key_as(&mut self, name: &str, states: &[KeyState], now_ms: f64) {
+        let single = name.chars().count() == 1;
+        let key = if single { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
+        for &state in states {
+            let event = BlitzKeyEvent {
+                key: key.clone(),
+                code: Code::Unidentified,
+                modifiers: self.held,
+                location: Location::Standard,
+                is_auto_repeating: false,
+                is_composing: false,
+                state,
+                text: single.then(|| name.into()),
+            };
+            self.send(if state == KeyState::Pressed { UiEvent::KeyDown(event) } else { UiEvent::KeyUp(event) }, now_ms);
+        }
+    }
+
+    // ── what's there ─────────────────────────────────────────────────────
+
+    /// The cursor the window would show where the pointer is now, by name
+    /// (`Crosshair`, `Default`): what the element under it asks for.
+    #[must_use]
+    pub fn cursor(&self) -> String {
+        format!("{:?}", self.document.inner().get_cursor().unwrap_or_default())
+    }
+
+    /// Every element that carries a `data-` attribute or text of its own,
+    /// with its box: what a script points at, and what a structural
+    /// snapshot is written from.
+    pub fn tree(&self) -> Tree {
+        let doc = self.document.inner();
+        let mut elements = Vec::new();
+        let window = (0.0, 0.0, self.size.0 as f32, self.size.1 as f32);
+        walk(&doc, doc.root_node(), 0, window, None, &mut |node, depth, clip| {
+            let Some(element) = node.element_data() else { return };
+            if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
+                return;
+            }
+            let attrs: Vec<(String, String)> = element
+                .attrs()
+                .iter()
+                .filter(|attr| attr.name.local.starts_with("data-") && &*attr.name.local != "data-dioxus-id")
+                .map(|attr| (attr.name.local.to_string(), attr.value.to_string()))
+                .collect();
+            let text: String = node
+                .children
+                .iter()
+                .filter_map(|child| doc.get_node(*child))
+                .filter_map(|child| child.text_data().map(|text| text.content.trim().to_owned()))
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if attrs.is_empty() && text.is_empty() {
+                return;
+            }
+            let at = node.absolute_position(0.0, 0.0);
+            let size = node.final_layout().size;
+            let rect = (at.x, at.y, size.width, size.height);
+            elements.push(Element {
+                tag: element.name.local.to_string(),
+                attrs,
+                text,
+                depth,
+                rect,
+                shown: intersect(rect, clip),
+            });
+        });
+        Tree { elements }
+    }
+
+    /// The box of the first element matching `selector` (attribute
+    /// selectors, `[data-a=b] [data-c]`) that can be seen: left, top, width,
+    /// height in window pixels.
+    pub fn find(&self, selector: &str) -> Option<(f32, f32, f32, f32)> {
+        crate::tree::find_in(&self.tree(), selector, self.size).map(|element| element.rect)
+    }
+
+    /// Every character drawn as text that the window's font has no glyph
+    /// for: [`missing_glyphs`] of its tree.
+    #[must_use]
+    pub fn missing_glyphs(&self) -> Vec<(String, char)> {
+        missing_glyphs(&self.tree())
+    }
+
+    /// The middle of what [`Headless::find`] finds.
+    pub fn middle(&self, selector: &str) -> Option<At> {
+        self.find(selector).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
+    }
+
+    /// The window drawn on the CPU, settled: painting tells a widget the
+    /// size layout gave it (a page laid out to fit), and what that sets
+    /// runs, and is drawn, before the picture is taken.
+    /// One frame as the window's shell makes it, without rasterizing:
+    /// what's due run first (`work`: handlers, tasks, renders, as the
+    /// window runs them before a frame), then laying out (`resolve`) and
+    /// building the scene (`scene`: the page's boxes and text, the custom
+    /// widgets' scenes), each timed. The window's own split (`LAST_*_MICROS`)
+    /// times the same two, the scene encoded for the GPU rather than
+    /// recorded.
+    pub fn frame_cost(&mut self, now_ms: f64) -> FrameCost {
+        self.now_ms = now_ms;
+        let started = std::time::Instant::now();
+        for _ in 0..8 {
+            if !self.document.poll(None) {
+                break;
+            }
+        }
+        let work = started.elapsed();
+        let started = std::time::Instant::now();
+        self.document.inner_mut().resolve(now_ms);
+        let resolve = started.elapsed();
+        // What the window's shell reads to paint the page rather than keep
+        // it and redraw only the composited widgets (blitz-shell's
+        // `layers_only`): a restyle or a scroll.
+        let page_changed = {
+            let mut inner = self.document.inner_mut();
+            inner.take_scrolled() | inner.resolve_damaged()
+        };
+        let (w, h) = self.size;
+        let mut scene = anyrender::Scene::new();
+        let started = std::time::Instant::now();
+        {
+            let mut inner = self.document.inner_mut();
+            blitz_paint::paint_scene(&mut scene, &mut inner, 1.0, w, h, 0, 0);
+        }
+        FrameCost { work, resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
+    }
+
+    /// What's due run and the page laid out, as a frame begins: the time
+    /// each took (`work`, `resolve`), for a caller that paints the frame
+    /// itself ([`Headless::paint_into`]: on a GPU, as the window does).
+    pub fn prepare(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration) {
+        let (work, resolve, _) = self.prepare_page(now_ms);
+        (work, resolve)
+    }
+
+    /// [`Headless::prepare`], and whether the page itself changed (an
+    /// element changed, a restyle, a scroll): a window paints the page then;
+    /// otherwise only the widgets drawn as layers that have something new.
+    pub fn prepare_page(&mut self, now_ms: f64) -> (std::time::Duration, std::time::Duration, bool) {
+        self.now_ms = now_ms;
+        let started = std::time::Instant::now();
+        for _ in 0..8 {
+            if !self.document.poll(None) {
+                break;
+            }
+        }
+        let work = started.elapsed();
+        let started = std::time::Instant::now();
+        self.document.inner_mut().resolve(now_ms);
+        let resolve = started.elapsed();
+        let page = {
+            let mut inner = self.document.inner_mut();
+            inner.take_mutated() | inner.take_scrolled() | inner.resolve_damaged()
+        };
+        (work, resolve, page)
+    }
+
+    /// The page and its custom widgets painted into `painter`, as the
+    /// window's shell paints a frame (its `encode`).
+    pub fn paint_into(&mut self, painter: &mut impl anyrender::PaintScene) {
+        let (w, h) = self.size;
+        let mut inner = self.document.inner_mut();
+        blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+    }
+
+    pub fn pixels(&mut self) -> Picture {
+        let mut picture = self.paint();
+        for _ in 0..4 {
+            // A widget with more to draw (what a moving view's frame left
+            // for the next) is painted again, as a window would on its next
+            // frame.
+            let widgets = self.document.inner().widgets_need_redraw();
+            if !self.document.poll(None) && !widgets {
+                break;
+            }
+            self.settle(self.now_ms);
+            picture = self.paint();
+        }
+        picture
+    }
+
+    fn paint(&mut self) -> Picture {
+        use anyrender::ImageRenderer as _;
+        let (w, h) = self.size;
+        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+        let mut buffer = Vec::new();
+        let document = &mut self.document;
+        renderer.render_to_vec(
+            |painter| {
+                let mut inner = document.inner_mut();
+                blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+            },
+            &mut buffer,
+        );
+        Picture { width: w, height: h, rgba: buffer }
+    }
+}
+
+/// Every character drawn as text in `tree` that the window's font has no
+/// glyph for (drawn as a box), with the text it's in: what a page or view
+/// asked of a symbol or icon font the window doesn't have.
+#[must_use]
+pub fn missing_glyphs(tree: &Tree) -> Vec<(String, char)> {
+    use skrifa::MetadataProvider as _;
+    let font = skrifa::FontRef::new(FONT).expect("the window's font reads");
+    let charmap = font.charmap();
+    tree.elements
+        .iter()
+        .flat_map(|element| element.text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).map(move |c| (element.text.clone(), c)))
+        .filter(|(_, c)| charmap.map(*c).is_none())
+        .collect()
+}
+
+type Rect = (f32, f32, f32, f32);
+
+/// Every node under `node`, depth first, with its depth among elements and
+/// the box it's clipped to: the window, narrowed by every ancestor that
+/// doesn't show what overflows it, and, inside one that scrolls, by the
+/// headers stuck to its top (`position: sticky; top: …`, the ruler and the
+/// song's bands): what scrolls under them can't be seen or pressed there.
+/// `headers` is the clip a header itself is drawn in, inside a scroller.
+fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, headers: Option<Rect>, visit: &mut dyn FnMut(&Node, usize, Rect)) {
+    let clip = match headers {
+        Some(uncovered) if stuck_to_top(node) => uncovered,
+        _ => clip,
+    };
+    visit(node, depth, clip);
+    let below = depth + usize::from(node.is_element());
+    let (inner, headers) = if clips(node) {
+        // Its own box: a scrolled node's position counts its own scroll,
+        // which moves what's inside it, not the box that clips them.
+        let at = node.absolute_position(0.0, 0.0);
+        let scrolled = node.scroll_offset();
+        let size = node.final_layout().size;
+        let own = intersect((at.x + scrolled.x as f32, at.y + scrolled.y as f32, size.width, size.height), clip);
+        let under = match headers_bottom(doc, node) {
+            Some(bottom) if bottom > own.1 => intersect(own, (own.0, bottom, own.2, (own.1 + own.3 - bottom).max(0.0))),
+            _ => own,
+        };
+        (under, Some(own))
+    } else {
+        (clip, headers)
+    };
+    for child in &node.children {
+        if let Some(child) = doc.get_node(*child) {
+            walk(doc, child, below, inner, headers, visit);
+        }
+    }
+}
+
+/// Whether `node` sticks to the top of what scrolls it.
+fn stuck_to_top(node: &Node) -> bool {
+    let Some(styles) = node.primary_styles() else { return false };
+    format!("{:?}", styles.get_box().position) == "Sticky" && !format!("{:?}", styles.get_position().top).contains("Auto")
+}
+
+/// Where the headers stuck to the top of scroller `node` end, down the
+/// window: the lowest bottom among them (none when it has none). Not
+/// looked for inside another scroller or a header.
+fn headers_bottom(doc: &BaseDocument, node: &Node) -> Option<f32> {
+    let mut bottom: Option<f32> = None;
+    let look = |found: &Node, bottom: &mut Option<f32>| {
+        let at = found.absolute_position(0.0, 0.0);
+        let end = at.y + found.final_layout().size.height;
+        *bottom = Some(bottom.map_or(end, |b: f32| b.max(end)));
+    };
+    let mut stack: Vec<&Node> = node.children.iter().filter_map(|child| doc.get_node(*child)).collect();
+    while let Some(next) = stack.pop() {
+        if stuck_to_top(next) {
+            look(next, &mut bottom);
+        } else if !clips(next) {
+            stack.extend(next.children.iter().filter_map(|child| doc.get_node(*child)));
+        }
+    }
+    bottom
+}
+
+/// Whether `node` cuts off what overflows it (any overflow but `visible`).
+fn clips(node: &Node) -> bool {
+    let Some(styles) = node.primary_styles() else { return false };
+    let shown = |overflow: String| overflow == "Visible";
+    let box_style = styles.get_box();
+    !(shown(format!("{:?}", box_style.overflow_x)) && shown(format!("{:?}", box_style.overflow_y)))
+}
+
+/// The part of `a` inside `b`: zero-sized when they don't meet.
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let (x0, y0) = (a.0.max(b.0), a.1.max(b.1));
+    let (x1, y1) = ((a.0 + a.2).min(b.0 + b.2), (a.1 + a.3).min(b.1 + b.3));
+    (x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::prelude::*;
+
+    use super::*;
+
+    /// A scroller with a header stuck to its top, and a row pulled up 20
+    /// pixels under it (what scrolling does to the first row).
+    #[allow(non_snake_case)]
+    fn Page() -> dioxus::prelude::Element {
+        rsx! {
+            div { style: "height:200px; overflow:scroll;",
+                div { "data-header": "", style: "position:sticky; top:0; height:40px; background:#000;" }
+                div { "data-row": "", style: "margin-top:-20px; height:30px;" }
+            }
+        }
+    }
+
+    /// A button counting its clicks and double clicks.
+    #[allow(non_snake_case)]
+    fn Clicks() -> dioxus::prelude::Element {
+        let mut clicks = use_signal(|| 0);
+        let mut doubles = use_signal(|| 0);
+        rsx! {
+            div {
+                style: "width:100px; height:100px;",
+                onclick: move |_| clicks += 1,
+                ondoubleclick: move |_| doubles += 1,
+                "data-clicks": "{clicks}",
+                "data-doubles": "{doubles}",
+            }
+        }
+    }
+
+    /// Text with a character the window's font lacks (an icon font's
+    /// glyph, drawn as a box) is named, with the text it's in.
+    #[allow(non_snake_case)]
+    fn Glyphs() -> dioxus::prelude::Element {
+        rsx! {
+            div { "Kick ▾" }
+            div { "🎸 Guitars" }
+        }
+    }
+
+    #[test]
+    fn a_character_the_font_has_no_glyph_for_is_found() {
+        let screen = Headless::new(VirtualDom::new(Glyphs), (300, 100), 0.0);
+        let missing: Vec<char> = screen.missing_glyphs().into_iter().map(|(_, c)| c).collect();
+        assert_eq!(missing, ['🎸'], "FreeSans draws the triangle, not the guitar");
+    }
+
+    #[test]
+    fn a_double_click_is_two_presses_at_one_moment_and_separate_clicks_never_are_one() {
+        let mut screen = Headless::new(VirtualDom::new(Clicks), (300, 300), 0.0);
+        let counts = |screen: &Headless| {
+            let tree = screen.tree();
+            let button = tree.elements.iter().find(|e| e.attr("data-clicks").is_some()).expect("the button").clone();
+            (button.attr("data-clicks").unwrap().to_owned(), button.attr("data-doubles").unwrap().to_owned())
+        };
+        let click = |screen: &mut Headless, now_ms: f64| {
+            screen.down((50.0, 50.0), now_ms);
+            screen.up((50.0, 50.0), now_ms);
+        };
+        // Two clicks on one spot, a frame apart on the runner's clock (and
+        // well within 500 ms of the wall's): two clicks, not a double.
+        click(&mut screen, 100.0);
+        click(&mut screen, 200.0);
+        assert_eq!(counts(&screen), ("2".to_owned(), "0".to_owned()));
+        // Two presses at one moment: a double click.
+        click(&mut screen, 1000.0);
+        click(&mut screen, 1000.0);
+        assert_eq!(counts(&screen).1, "1");
+    }
+
+    #[test]
+    fn what_scrolls_under_a_header_stuck_to_the_top_is_covered() {
+        let screen = Headless::new(VirtualDom::new(Page), (300, 300), 0.0);
+        let tree = screen.tree();
+        let find = |name: &str| tree.elements.iter().find(|e| e.attr(name).is_some()).expect(name).clone();
+        let (header, row) = (find("data-header"), find("data-row"));
+        assert_eq!(header.shown, header.rect, "the header itself is seen");
+        let below = header.rect.1 + header.rect.3;
+        assert_eq!(below - row.rect.1, 20.0, "the row starts under the header");
+        assert_eq!((row.shown.1, row.shown.3), (below, 10.0), "only the row's part below the header is seen");
+    }
+}
+
+/// What one frame cost the window to make ([`Headless::frame_cost`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameCost {
+    /// Handling what came in and rendering what it changed (the event's
+    /// handlers, tasks, components): the window does it before each frame.
+    pub work: std::time::Duration,
+    pub resolve: std::time::Duration,
+    pub scene: std::time::Duration,
+    /// How many drawing commands the scene came to.
+    pub commands: usize,
+    /// Whether the frame changed the page (an element restyled, or a
+    /// scroll): a real window then paints the whole page; otherwise it
+    /// keeps the page and repaints only the widgets drawn as layers.
+    pub page_changed: bool,
+}
+
+impl FrameCost {
+    /// The frame's whole time on the CPU: handling and rendering, laying
+    /// out and building the scene.
+    #[must_use]
+    pub fn cpu(&self) -> std::time::Duration {
+        self.work + self.resolve + self.scene
+    }
+}

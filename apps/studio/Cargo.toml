@@ -1,294 +1,310 @@
 [package]
-name = "studio-app"
-description = "Studio, the app: a plain Dioxus app on Drive and app-shell (orgs, setlists, each song's files), growing into the session"
+name = "studio"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
-publish = false
+publish.workspace = true
+description = "Studio, the app: a window with the transport, the arrangement and the mixer, editing one project with everyone else in the session"
 
-# The program is Studio (what the platform shows: its process, its window's
-# app id); the package stays studio-app.
+[package.metadata.style]
+kind = "app"
+
 [[bin]]
-name = "Studio"
+name = "studio"
 path = "src/main.rs"
 
-[dependencies]
-# The release version `--version` prints (FTS_RELEASE_VERSION at build
-# time, else the workspace version). Binaries only depend on it.
-fts-version.workspace = true
-# The app's spans over OTLP and its crash reports (src/telemetry.rs), and in
-# a browser the same build attributes and crash span (src/trace.rs).
-studio-otel.workspace = true
-# The running version for library code (utils::version), set in `main`.
-utils.workspace = true
-session-sync.workspace = true
-# A one-file song read from its bytes (its session part, its id): pure Rust,
-# for the browser too.
-session-format = { workspace = true, features = ["read"] }
-web-time = "1"
-# Several of Drive's answers awaited at once (a setlist's song folders).
-futures-util = "0.3"
-dioxus = { version = "=0.8.0-alpha.3", features = ["router"] }
-# Drive, the local-first sync: live sets, presence and the spine, in the
-# browser and natively (its client keeps copies in Studio's folder and
-# works without a node; src/storage.rs).
-drive-dioxus = { workspace = true, optional = true }
-drive-client = { workspace = true, optional = true }
-drive-spine.workspace = true
-# Drive's registry (projects shared with other orgs): the tree and the
-# registry only, no blob store.
-drive-files.workspace = true
-loro = "1.18"
-# The window: the sidebar and top bar on a desktop, the tab pill, round
-# button, accessory, drawer and sheets on a phone.
-# FastTrackStudios/app-shell, not features/app/shell (the old apps' log
-# ring and update check), which has the same package name: say
-# `-p studio-app`, never `-p app-shell`.
-app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
-# app-shell's native side: the Blitz window without a system frame, the
-# shell's title bar drawing the window's buttons (and dragging it).
-app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8", optional = true }
-# Architect's extensions in app-shell's panes and windows: the session's
-# arrangement, the mixer's window and the engine are the real extensions
-# (extensions/*), hosted here.
-app-shell-extensions = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8", optional = true }
-# Every build: the New session sheet (src/new_session.rs) builds its
-# SESSION_NEW arguments with it.
-serde_json = "1"
-js-sys = { version = "0.3", optional = true }
-# The browser's fetch, for bytes (waveforms, uploads).
-web-sys = { version = "0.3", optional = true, features = ["Window", "Request", "RequestInit", "Response", "Headers", "Blob", "BlobPropertyBag", "Url", "Performance", "Location", "UrlSearchParams", "Document", "Element", "Storage", "History"] }
-# The engine in the page (src/engine_web.rs): daw-standalone in-process,
-# out through an AudioWorklet, the same first-party FX as the desktop's.
-studio-engine = { workspace = true, optional = true, features = ["web"] }
-eyre = { workspace = true, optional = true }
-# A panic in the page said on its console from the first line of `main`
-# (the crash span, src/trace.rs, comes only once the app renders).
-console_error_panic_hook = { version = "0.1", optional = true }
-wasm-bindgen = { version = "0.2", optional = true }
-wasm-bindgen-futures = { version = "0.4", optional = true }
-# Charts: a song's .kf parsed and engraved to SVG in the page, each bar
-# timed to the recording (CPU-only `svg` tier: no wgpu, builds for wasm).
-keyflow = { workspace = true, features = ["text", "svg"] }
-# A song's chart as its session keeps it (src/session_file.rs, `chart`),
-# and, for a song with none, the chart Keyflow generates from its
-# session's markers, composed in the page as the desktop composes it
-# (src/chart_generated.rs, web).
-keyflow-session = { workspace = true }
-# The Action List and its doors (native): what agents drive the app with
-# (src/actions.rs).
-architect = { workspace = true, optional = true, features = ["action-list"] }
-architect-mcp = { workspace = true, optional = true, features = ["http"] }
-architect-control = { workspace = true, optional = true, features = ["server"] }
-architect-scripting = { workspace = true, optional = true, features = ["luau"] }
-facet = { workspace = true, optional = true }
-facet-json = { workspace = true, optional = true }
-futures-channel = { version = "0.3", optional = true }
-tracing = { workspace = true, optional = true }
-# The session's views are the real extensions, linked in and hosted in
-# app-shell's panes (src/hosted.rs): the arrangement, the mixer (in a
-# window of its own), the lyrics and the navigator, each a Studio window
-# on the engine (studio-view-link), and daw-view-kit's own top and bottom
-# bars around them, fed from the same engine link.
-studio-arrangement = { workspace = true, optional = true }
-studio-mixer = { workspace = true, optional = true }
-studio-lyrics = { workspace = true, optional = true }
-studio-navigator = { workspace = true, optional = true }
-# Keyflow's chart view (the live editor and its note-input toolbar, on the
-# song's chart in its one file) and Ignition's visualizer, the real extensions.
-keyflow-extension = { workspace = true, optional = true }
-ignition-pane = { workspace = true, optional = true }
-studio-view-link = { workspace = true, optional = true }
-mixer-view = { workspace = true, optional = true }
-daw-view-kit = { workspace = true, optional = true, features = ["native"] }
-# The views' theme packs: the spec, installs from a link, the check
-# (`THEME_*`, src/themes.rs); the arrangement's declaration of what it uses.
-daw-theme = { workspace = true, optional = true }
-arrangement-view = { workspace = true, optional = true }
-# The app's panels around the views (the top and bottom bars, Setup, the
-# transport bar, the lyrics choice).
-studio-panels = { workspace = true, optional = true }
-# The Editor view.
-midi-editor = { workspace = true, optional = true, features = ["native"] }
-engine-client = { workspace = true, optional = true, features = ["native"] }
-# The window's modes (`SESSION_MODE`, this client's own).
-engine-domain = { workspace = true, optional = true }
-architect-extensions = { workspace = true, optional = true, features = ["host", "linked", "process"] }
-architect-extensions-dioxus = { workspace = true, optional = true }
-architect-settings = { workspace = true, optional = true }
-# Process extensions (the engine's `daw`) and process views (Ignition's
-# room, drawn by its renderer).
-architect-views = { workspace = true, optional = true }
-architect-process-view = { workspace = true, optional = true, features = ["extension"] }
-# Waveform peaks (the sidecar format; no producers in the app).
-drive-sidecars.workspace = true
-# A room's link (`room_link`): what it names, and the Rooms folder the
-# engine linked into a phone's app keeps rooms in. In a browser, the room
-# itself (`room_web`): its file, the leader's door and the member's dial.
-room = { workspace = true, optional = true }
-# Drive's agent on this computer: any Drive file as a real local path,
-# warmed ahead of a set (desktop builds; docs/app-files.md in Drive).
-drive-local = { workspace = true, optional = true }
+# Scripted people in Studio's windows, filmed (`just showcase`).
+[[bin]]
+name = "studio-showcase"
+path = "src/bin/studio-showcase.rs"
+required-features = ["showcase"]
+
+# The golden session at the owner's display size, driven and timed (`just golden-bench`).
+# A script run against a real session, headless (`just harness <script>`).
+[[bin]]
+name = "studio-harness"
+path = "src/bin/studio-harness.rs"
+required-features = ["showcase"]
+
+[[bin]]
+name = "golden-bench"
+path = "src/bin/golden-bench.rs"
+required-features = ["showcase"]
+
+[[test]]
+name = "harness"
+required-features = ["showcase"]
+
+[[test]]
+name = "lights_link"
+required-features = ["showcase"]
 
 [features]
-default = []
-# Drive's code (the live sets, setlist files, songs' files), in every
-# build that has a renderer.
-drive = ["dep:drive-dioxus", "dep:drive-client", "dep:tracing"]
-web = [
-    "dioxus/web", "drive", "dep:js-sys", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:studio-engine", "dep:eyre", "dep:console_error_panic_hook",
-    # The session's arrangement and mixer in the page (src/session.rs):
-    # the same panels the desktop's extensions draw, over the engine in
-    # the page (studio-panels' `web_host`), each widget in a WebGL2 canvas.
-    "dep:studio-panels", "studio-panels/web",
-    "dep:arrangement-view", "arrangement-view/web",
-    "dep:mixer-view", "mixer-view/web",
-    # A browser in a room (src/room_web.rs): the page joins the room a
-    # desktop leads, over iroh through its relay, and follows its leader.
-    "dep:room",
-]
-desktop = ["dioxus/desktop", "local"]
-# The same app drawn by Blitz (the GPU renderer Signal's panes and the
-# engine's views use), on a desktop and on iOS: what the one app runs on
-# outside a browser.
-native = [
-    "dioxus/native",
-    "local",
-    "drive",
-    # The app's spans and crash reports over OTLP (src/telemetry.rs,
-    # src/trace.rs).
-    "dep:opentelemetry",
-    "dep:tracing-opentelemetry",
-    "dep:tracing-subscriber",
-    "dep:app-shell-native",
-    "dep:app-shell-extensions",
-    # The app's Action List served to agents: MCP on loopback with a
-    # token, the control socket, Luau scripts over every action.
-    "dep:architect",
-    "dep:architect-mcp",
-    "dep:architect-control",
-    "dep:architect-scripting",
-    "dep:facet",
-    "dep:facet-json",
-    "dep:futures-channel",
-    "dep:tracing",
-    "dep:studio-arrangement",
-    "dep:studio-mixer",
-    "dep:studio-lyrics",
-    "dep:studio-navigator",
-    "dep:keyflow-extension",
-    "dep:ignition-pane",
-    "dep:studio-view-link",
-    "dep:daw-view-kit",
-    "dep:daw-theme",
-    "dep:arrangement-view",
-    "arrangement-view/native",
-    "dep:studio-panels",
-    "studio-panels/native",
-    "dep:midi-editor",
-    "dep:mixer-view",
-    "mixer-view/native",
-    "dep:engine-client",
-    "dep:engine-domain",
-    "dep:architect-extensions",
-    "dep:architect-extensions-dioxus",
-    "dep:architect-settings",
-    "dep:architect-views",
-    "dep:architect-process-view",
-    "dep:room",
-    # On iPhone and iPad: the engine linked into the app (no second
-    # process there; src/engine.rs). A no-op on every other target.
-    "dep:daw-extension",
-    # On Linux and macOS: Signal's rig, its views linked in (the Rig
-    # window) and its engine a process (src/hosted.rs). A no-op on iOS and
-    # the web, which run no second process (studio#641, #571, #572).
-    "dep:rig-extension",
-    "dep:studio-rig-status",
-    "dep:studio-rig-switches",
-    "dep:studio-rig-setlist",
-    "dep:studio-rig-browser",
-    "dep:studio-rig-grid",
-    "dep:studio-rig-macros",
-    "dep:studio-audio-settings",
-    "dep:studio-keys",
-    # On iPhone and iPad: the UIScene lifecycle iOS 27 requires (winit's
-    # window handed to the app's scene, studio-shell's `ios_scene`).
-    "dep:studio-shell",
-    "dep:raw-window-handle",
-]
-local = ["dep:drive-local"]
-mobile = ["dioxus/mobile"]
+default = ["window"]
+# The window on screen (app-shell on dioxus-native, Blitz): `just studio`.
+# Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
+# gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
+# is its screen and its session, drawn headless (`--headless`).
+window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
+# The showcase: windows headless on the CPU, run from scripts, filmed.
+showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
-# A timer for the moving playheads: the browser's on the web, tokio's
-# (which the desktop and mobile renderers already run) elsewhere.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-gloo-timers = { version = "0.3", features = ["futures"] }
-# The browser's crypto for getrandom 0.3 (Loro's ids).
-getrandom = { version = "0.3", features = ["wasm_js"] }
-
-# The engine on iPhone and iPad, linked in: the daw extension (the same
-# one a desktop runs as a process), its engine started in the app's own
-# process (`native` turns it on).
-[target.'cfg(target_os = "ios")'.dependencies]
-daw-extension = { workspace = true, optional = true }
-# The scene delegate (`StudioSceneDelegate`, named in Info.plist by
-# ios/build.sh) and winit's view handed to it.
-studio-shell = { workspace = true, optional = true }
-raw-window-handle = { version = "0.6", optional = true }
-
-# Signal's rig on a desktop (`native` turns them on): the views linked
-# into the app, and the engine's manifest for its package (its program,
-# `rig-extension`, runs as a process).
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-rig-extension = { workspace = true, optional = true }
-studio-rig-status = { workspace = true, optional = true }
-studio-rig-switches = { workspace = true, optional = true }
-studio-rig-setlist = { workspace = true, optional = true }
-studio-rig-browser = { workspace = true, optional = true }
-studio-rig-grid = { workspace = true, optional = true }
-studio-rig-macros = { workspace = true, optional = true }
-studio-audio-settings = { workspace = true, optional = true }
-studio-keys = { workspace = true, optional = true }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tokio = { version = "1", features = ["time"] }
-# The app's telemetry (src/telemetry.rs, src/trace.rs), on every native
-# target, iOS too.
-opentelemetry = { version = "0.30", optional = true }
-tracing-opentelemetry = { version = "0.31", optional = true }
+[dependencies]
+# Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
+dmx-out.workspace = true
+# The folders the golden template shows shut when a project opens.
+golden-template.workspace = true
+track-colours.workspace = true
+# A chart's folder, shut on open too: the item holding the chart's text (#1139).
+midi-conventions.workspace = true
+# The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
+blitz-traits.workspace = true
+# The window shell with custom widgets on: a widget drawn into its own
+# texture (the arrangement's canvas) is composited over the page Blitz kept,
+# so a scroll repaints the canvas alone. dioxus-native takes blitz-shell
+# without its default features, which compiled that path out.
+blitz-shell = { workspace = true, features = ["custom-widget", "tracing"] }
+# How long the widgets drawn as layers took, a frame (the scripted run's report).
+fts-audio-ui.workspace = true
+session-people.workspace = true
+showcase-kit = { workspace = true, optional = true }
+# A window drawn off screen: the showcase's, and a look an agent asks for (control.rs).
+headless-window.workspace = true
+# The golden bench paints its frames on the GPU, offscreen, as the window does.
+anyrender_vello = { workspace = true, optional = true }
+anyrender.workspace = true
+# The golden bench's trace: every span, written for Perfetto.
 tracing-subscriber = { workspace = true, optional = true }
+# What a showcase opens, and the golden fixture's media written for it.
+view-fixtures = { workspace = true, optional = true }
+audio-files = { workspace = true, optional = true }
+audio-item.workspace = true
+# The offline engine's loopback: a recording hears what plays.
+audio-device = { workspace = true, optional = true }
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# The window thread's own CPU time: a late frame it was busy for is a freeze.
+libc.workspace = true
+# The implementations, named: the engine, the copies of the project, the carrier.
+studio-assembly.workspace = true
+studio-engine.workspace = true
+# The recorder's actions, from the transport bar's record button.
+recording.workspace = true
+# The contracts the app reads and acts through.
+project.workspace = true
+project-file.workspace = true
+# The show's palettes, as the phone's desk shows them.
+palette.workspace = true
+# The song's sections, as Ignition's cues.
+progress-view-model.workspace = true
+session.workspace = true
+sync.workspace = true
+carrier.workspace = true
+# What copies send each other (moved out of here: the view bench joins with it).
+session-link.workspace = true
+timeline.workspace = true
+transport.workspace = true
+# The sections the transport bar's Back and Forward move between (src/presses.rs).
+marker.workspace = true
+track.workspace = true
+mixer.workspace = true
+actions.workspace = true
+history.workspace = true
+# What an agent acts through (control.rs, agent.rs): the control socket, the
+# action table as a surface, the MCP server.
+agent-socket.workspace = true
+action-surface.workspace = true
+studio-mcp.workspace = true
+# Luau over every action: `studio script`, `script.run`, MCP's `script` tool.
+architect-luau.workspace = true
+architect-mcp.workspace = true
+lighting-lens.workspace = true
+architect-surface.workspace = true
+base64.workspace = true
+png.workspace = true
+# Songs and setlists in folders, and who one is: the configuration read once.
+studio-config.workspace = true
+account.workspace = true
+# The platform's config, data and home folders (already in the build).
+dirs = "7"
+# The window's screensets and which is shown (View state).
+workspace.workspace = true
+# The window's look: the theme the workspace names, loaded and provided.
+theme.workspace = true
+# Keys: the contract, the shipped profiles, the sequence being typed, the
+# which-key popup, and whether text is being typed (keys stand aside).
+key-bindings.workspace = true
+key-profiles.workspace = true
+key-sequence.workspace = true
+which-key.workspace = true
+keyboard-focus.workspace = true
+# The views a zoom key framed, for `z u`, `z r` and the toggles.
+timeline-editing.workspace = true
+action-call.workspace = true
+item.workspace = true
+# A best comp the engine proposes, applied.
+comping.workspace = true
+# The screens.
+timeline-view.workspace = true
+# The headless harness fits the canvas's pages in place.
+arrangement-canvas.workspace = true
+# What the arrangement's canvas publishes of what it draws: a script finds it by its anchors.
+tool.workspace = true
+# The engine's peak store, for the arrangement's waveforms.
+media.workspace = true
+# The video panel.
+video-view.workspace = true
+# The MIDI editor, and the actions it sends.
+midi-editor-view.workspace = true
+midi-item.workspace = true
+# The chart panel: the song's chart engraved (the chart view), its edits the
+# named `chart` actions.
+chart.workspace = true
+notation-view.workspace = true
+chart-editing.workspace = true
+# The lyrics panel, under the chart in Chart and Lyrics: the chart's words, lit
+# as they're sung.
+lyrics-view.workspace = true
+# The stage (the engine's lights read through the patch) and the cue editor.
+stage-picture.workspace = true
+stage-view.workspace = true
+lighting-item-view.workspace = true
+# The desk screen: a show's desk live, each press `playback.*`.
+desk-view.workspace = true
+# The surface panel: a screen surface's document and its drawing.
+screen-surface.workspace = true
+screen-surface-view.workspace = true
+patch.workspace = true
+playback.workspace = true
+# The fixture tester's model (a fixture of the rig read for testing).
+fixture-test.workspace = true
+lighting-item.workspace = true
+show.workspace = true
+# The signal chain screen and the mixer strip's faces.
+signal-view.workspace = true
+# Signal Live: the rig's contract and its screen (the rig and its files
+# come from the engine's assembly).
+signal-performance.workspace = true
+signal-live-view.workspace = true
+# The engine's taps between a chain's blocks, read by the Signal panel (live.rs).
+render.workspace = true
+signal.workspace = true
+signal-view-model.workspace = true
+face.workspace = true
+face-form.workspace = true
+effect-chains.workspace = true
+timeline-view-model.workspace = true
+mixer-view.workspace = true
+mixer-canvas.workspace = true
+midi-editor-canvas.workspace = true
+mixer-view-model.workspace = true
+transport-bar.workspace = true
+progress-view.workspace = true
+# The window's frame timer.
+futures-timer.workspace = true
+# A GPU device of its own for the 3D pane drawn headless (stage_pane.rs), and
+# for its paint path's test (tests/layout.rs, ignored).
+pollster.workspace = true
+# Which fixtures light a lead point (Ignition's busk).
+light-patch.workspace = true
+# The effect library's effects, listed for the FX page.
+effect-library.workspace = true
+dock = { workspace = true, features = ["host"] }
+# The 3D stage's pane (`stage_pane.rs`): an architect process view, its
+# frames imported on each window's device and drawn by a Blitz widget.
+architect-process-view = { workspace = true, features = ["host"] }
+wgpu.workspace = true
+wgpu_context.workspace = true
+blitz-dom.workspace = true
+dioxus-native-dom.workspace = true
+peniko.workspace = true
+kurbo.workspace = true
+# The viewer's loopback port added to each universe's output, and taken
+# out again (`Hub::route_stage`).
+stage-link.workspace = true
+dock-model.workspace = true
+dioxus.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+# What opening a session is doing (`splash.rs`), and the splash drawn from it.
+loading.workspace = true
+loading-view.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+app-shell = { workspace = true, optional = true }
+app-shell-native = { workspace = true, optional = true }
+# The window's redraws, counted as the frames it presents (`native.rs`).
+dioxus-native = { workspace = true, optional = true }
 
-# Desktop Studio updating itself from its signed releases (src/self_update.rs):
-# macOS and Linux; iOS updates through TestFlight, the web is its deploy.
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
-studio-shell.workspace = true
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+# `studio import-setlist` and `--setlist`: a vault's setlist made songs,
+# sessions and a setlist, and one opened.
+setlist.workspace = true
+setlist-import.workspace = true
+# The setlist bar across the window's top, and the setlists open.
+setlist-bar.workspace = true
+# Home: New project, the recent projects, the setlists (#985).
+launcher-model.workspace = true
+# Ignition's factory library: looks seeded onto the desk, plans.
+ignition-library.workspace = true
+# Ignition driven from a phone: its presses in, the busk and desk out.
+ignition-link.workspace = true
+launcher-view.workspace = true
+# `studio follow-table`: an outside player's set read into the table
+# following it reads (#1158), and given to the engine with its setlist.
+ableton.workspace = true
+arrangement-table.workspace = true
+transport-link.workspace = true
+# `studio rehearse`: the player's stream, generated, out of a virtual port.
+midi-sync.workspace = true
+midir = "0.11.1"
+# `studio sync-check`: a session's sound at each of a REAPER project's regions.
+rpp.workspace = true
+hound.workspace = true
+# --lighting: old Studio's light shows, through the tree's importer.
+show-import.workspace = true
+light-fixture.workspace = true
+flate2 = "1"
+time.workspace = true
+jiff.workspace = true
+song.workspace = true
+session-text.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
-# song_ids' tests write one-file songs.
-session-format = { workspace = true, features = ["read", "store"] }
-uuid = { workspace = true }
-# org_create's and org_members' tests: orgs and their people through the real issuer's routes
-# (FastTrackStudios/auth's organization service over HTTP, in-memory).
-auth = { workspace = true, features = ["backend-db", "axum"] }
-auth-proto = { workspace = true, features = ["http", "vox"] }
-axum.workspace = true
-reqwest.workspace = true
-sea-orm.workspace = true
-sea-orm-migration.workspace = true
-serde_json = "1"
-# org_members' tests sign people in as Studio does (an OIDC code flow
-# with PKCE), for a first-party access token rather than a session; and
-# web_boot's screenshots, which WebDriver hands over as base64.
+# A fixture under test's attributes (tests/lights.rs).
+fixture.workspace = true
+architect-surface = { workspace = true, features = ["testing"] }
+# Who a lane plays on (`palette::Target`), in the setlist show's test.
+palette.workspace = true
+# The song progress bar's model, read in a test of a show's part on it.
+progress-view-model.workspace = true
+# A real MCP client (the protocol's Rust SDK), driving `studio mcp` over stdio
+# in the agents' end-to-end test (tests/two_processes.rs, mod agents).
+rmcp = { version = "3", default-features = false, features = ["client", "transport-child-process"] }
+tokio = { workspace = true, features = ["rt", "macros", "process"] }
 base64.workspace = true
-sha2.workspace = true
-tokio = { version = "1", features = ["macros", "rt", "net"] }
-# The browser boot test (tests/it/web_boot.rs): the fixture session's proxies
-# encoded where it runs, served from a folder of its own.
-fts-sample = { workspace = true, features = ["engine-native"] }
-tempfile = { workspace = true }
-# web_boot's screens: the org's library, people and a set written to the
-# test's Drive node as another device's edits, through Drive's own client.
-drive-client.workspace = true
+# The session's profile's promises, kept by a window's (tests/layout.rs).
+signal-performance-conformance.workspace = true
+# A chart laid over a song, its folder shut on open (src/studio.rs).
+chart-apply.workspace = true
+# What the library test reads back (tests/library.rs).
+setlist.workspace = true
+audio-item.workspace = true
+tempfile = "3"
+# The R1 fixture's media, written for the two-process test (tests/two_processes.rs): hound, a dependency already.
+dioxus-ssr.workspace = true
+# The lossy network the convergence test needs (a fake: tests only).
+carrier-fake.workspace = true
+mixer.workspace = true
+# A phone joining the lights' link, as the phone's own link does (tests/lights_link.rs).
+lan-carrier.workspace = true
+# The regions the progress test plays through.
+marker.workspace = true
+# A take recorded in one studio, seen in the other (tests/recording_together.rs,
+# tests/gestures.rs: an offline loopback).
+audio-device.workspace = true
+# FTS's files, standing in for a pack the live-reload test edits (tests/showcase.rs).
+fts-theme.workspace = true

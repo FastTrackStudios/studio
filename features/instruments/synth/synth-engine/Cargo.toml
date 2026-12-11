@@ -1,0 +1,26 @@
+[package]
+name = "synth-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The synth on the engine: a processor that plays one generator (oscillator, wavetable, …) from MIDI, to the sample"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+architect = { workspace = true, features = ["rt"] }
+audio.workspace = true
+midi.workspace = true
+parameters.workspace = true
+plugin-instance.workspace = true
+processor.workspace = true
+synth.workspace = true
+synth-dsp.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+time.workspace = true
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

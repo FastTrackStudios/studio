@@ -1,0 +1,292 @@
+//! The engine's [`Mixdown`]: what renders and listens play the song
+//! through. Each is a second engine on the offline output, built with the
+//! same graph the engine plays, holding a copy of the project as it is
+//! now: nothing it does reaches playback or the song.
+//!
+//! What's heard is set on the copy by the mixer's own rules: stems and a
+//! solo by solo; a point by soloing its track and making what comes after
+//! it plain (the master's and each folder above it at unity, centred, their
+//! effects out; and for a point before the fader, the track's fader too,
+//! and its effects from that point on). `Input` and `PreFx` are the same
+//! here: what's sent into a track and its children's sum aren't told apart
+//! yet. A block inside Signal isn't tapped.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use effect_chains::{EffectsAction, Owner as Chain};
+use mixer::{MasterWord, MixerAction, StripId};
+use project::{Project, ProjectAction, ProjectRef, ProjectState};
+use render::{Hears, Mixdown, Mixing, SongNow, Tap};
+use session_history::SessionHistory;
+use track::TrackId;
+use transport::{TransportAction, TransportState};
+
+use crate::{Config, Engine, Output};
+
+/// The engine's mix for renders and listens.
+pub struct EngineMixdown {
+    /// The live engine's mix: its plug-in host and its instances' state,
+    /// which a copy hosts and loads instances of its own from.
+    pub(crate) mix: Arc<Mutex<crate::Mix>>,
+    /// Blocks the copies' effects slept through, all told
+    /// ([`crate::Engine::rendered_asleep`]).
+    pub(crate) slept: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) project: ProjectRef,
+    pub(crate) session: SessionHistory,
+    /// Where relative media is found: the live engine's.
+    pub(crate) media_folder: Arc<Mutex<String>>,
+    pub(crate) config: Config,
+    /// Whether the song is the one the live engine plays, so its hosted
+    /// instances' state is the copies' to load. A song that isn't open
+    /// (`parts::songs`) loads only what its own project holds.
+    pub(crate) live: bool,
+}
+
+/// FNV-1a over the project as JSON: changes with anything in it.
+fn key_of(state: &ProjectState) -> u64 {
+    let bytes = serde_json::to_vec(state).unwrap_or_default();
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+impl EngineMixdown {
+    fn folder(&self) -> String {
+        self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// Plain from the master down to `track`: every folder above it, and the
+/// master, at unity, centred, their effects out.
+fn plain_above(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAction>) {
+    let mut strips = vec![(StripId::Master(MasterWord::Master), Chain::Master)];
+    let mut at = state.tracks.get(track).and_then(|t| t.parent);
+    while let Some(folder) = at {
+        strips.push((StripId::Track(folder), Chain::Track(folder)));
+        at = state.tracks.get(folder).and_then(|t| t.parent);
+    }
+    for (strip, chain) in strips {
+        plain_fader(strip, actions);
+        effects_out(state, chain, 0, actions);
+    }
+}
+
+fn plain_fader(strip: StripId, actions: &mut Vec<ProjectAction>) {
+    actions.push(ProjectAction::Mixer(MixerAction::SetVolume { id: strip, gain: 1.0 }));
+    actions.push(ProjectAction::Mixer(MixerAction::SetPan { id: strip, pan: 0.0 }));
+}
+
+/// The effects of `chain` from place `from` (0: all) taken out: a plain
+/// chain's blocks from that place, or a chain run whole (one place) when
+/// it's all of them.
+fn effects_out(state: &ProjectState, chain: Chain, from: usize, actions: &mut Vec<ProjectAction>) {
+    let Some(of) = state.effects.chain(chain) else { return };
+    let action = |action| ProjectAction::Effects(EffectsAction { owner: chain, action });
+    match project_graph::effects::plain(of) {
+        Some(layer) => actions.extend(layer.blocks.iter().skip(from).map(|block| {
+            action(signal::ChainAction::RemoveBlock {
+                layer: layer.name.clone(),
+                block: block.id.clone(),
+            })
+        })),
+        None if from == 0 => actions.push(action(signal::ChainAction::ReplaceChain {
+            chain: effect_chains::new_chain(chain),
+        })),
+        None => {}
+    }
+}
+
+/// What makes the copy hear `hears`.
+fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, String> {
+    let mut actions = Vec::new();
+    match hears {
+        Hears::Master => {}
+        Hears::Solo { tracks } => {
+            actions.push(ProjectAction::Mixer(MixerAction::ClearSolo));
+            actions.extend(
+                tracks
+                    .iter()
+                    .map(|id| ProjectAction::Mixer(MixerAction::SetSolo { id: *id, soloed: true })),
+            );
+        }
+        Hears::Point { point } => {
+            let track = point.track;
+            if state.tracks.get(track).is_none() {
+                return Err(format!("there's no track {}", track.0));
+            }
+            actions.push(ProjectAction::Mixer(MixerAction::SoloOnly { id: track }));
+            plain_above(state, track, &mut actions);
+            let own = Chain::Track(track);
+            match &point.at {
+                Tap::PostFader => {}
+                Tap::PostFx => plain_fader(StripId::Track(track), &mut actions),
+                Tap::FxOut { place } => {
+                    plain_fader(StripId::Track(track), &mut actions);
+                    effects_out(state, own, *place as usize, &mut actions);
+                }
+                Tap::FxIn { place } => {
+                    plain_fader(StripId::Track(track), &mut actions);
+                    effects_out(state, own, place.saturating_sub(1) as usize, &mut actions);
+                }
+                Tap::Input | Tap::PreFx => {
+                    plain_fader(StripId::Track(track), &mut actions);
+                    effects_out(state, own, 0, &mut actions);
+                }
+                Tap::BlockPre { .. } | Tap::BlockPost { .. } => return Err("a block inside Signal isn't tapped yet".into()),
+            }
+        }
+    }
+    Ok(actions)
+}
+
+/// The items and effects on tracks `heard` silences by the mixer's own
+/// solo rule ([`mixer::Mixer::passes`]), taken out of the copy: what can't
+/// be heard is never loaded or hosted. A copy's players load every item's media whole (it
+/// renders offline, never streaming), so a listen to one point of a
+/// 24-track song read all 24 files first: 8.6 s for a 10 s listen.
+fn silent_items(state: &ProjectState, heard: &[ProjectAction]) -> Vec<ProjectAction> {
+    let Ok(after) = state.apply_all(heard) else { return Vec::new() };
+    let Some(passes) = after.mixer.passes(&after.tracks, &after.routing) else {
+        return Vec::new();
+    };
+    let off: std::collections::HashSet<TrackId> = after
+        .tracks
+        .all()
+        .iter()
+        .zip(&passes)
+        .filter(|(_, pass)| **pass == mixer::Pass::Off)
+        .map(|(track, _)| track.id)
+        .collect();
+    let mut actions: Vec<ProjectAction> = state
+        .items
+        .all()
+        .iter()
+        .filter(|item| off.contains(&item.track))
+        .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
+        .collect();
+    // Nor their effects hosted: a plug-in on a silent track is made, loaded and run for nothing.
+    for track in &off {
+        effects_out(state, Chain::Track(*track), 0, &mut actions);
+    }
+    actions
+}
+
+/// A copy of the song, playing offline, lined up: what it renders starts
+/// where the song does, not as late as its graph is.
+struct Copy {
+    engine: Engine,
+    lined_up: bool,
+    /// Where its effects' sleep is added up when it's done.
+    slept: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        self.slept
+            .fetch_add(self.engine.effects_slept(), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl Mixing for Copy {
+    /// The next `frames` frames. The first time, the graph's latency is
+    /// played and dropped first, as the old engine's render did (its
+    /// master `line_up` by the song's latency, `listen/render.rs`): the
+    /// render is the song in time, whatever its effects' latency.
+    fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
+        if !self.lined_up {
+            self.lined_up = true;
+            let late = self.engine.latency().map_err(|why| why.to_string())?;
+            if late > 0 {
+                let mut dropped = Vec::new();
+                self.engine
+                    .render_into(u64::from(late), &mut dropped)
+                    .map_err(|why| why.to_string())?;
+            }
+        }
+        self.engine.render_into(frames, out).map_err(|why| why.to_string())
+    }
+}
+
+impl Mixdown for EngineMixdown {
+    fn rate(&self) -> u32 {
+        self.config.rate.hz()
+    }
+
+    fn song(&self) -> SongNow {
+        let state = self.project.state();
+        let session: Option<PathBuf> = self.session.folder();
+        SongNow {
+            title: session
+                .as_deref()
+                .and_then(Path::file_name)
+                .map_or_else(|| "Mix".to_string(), |name| name.to_string_lossy().into_owned()),
+            folder: session.map_or_else(|| self.folder(), |folder| folder.display().to_string()),
+            items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
+            tracks: state.tracks.clone(),
+            marks: state.marks.clone(),
+            selection: None,
+            key: key_of(&state),
+        }
+    }
+
+    fn keeps_analysis(&self) -> bool {
+        self.session.folder().is_some()
+    }
+
+    fn content_key(&self) -> u64 {
+        crate::song_analysis::content_key(&self.project.state())
+    }
+
+    /// Read from the files as the song open names them, in a store of its
+    /// own (nothing loaded into playback's).
+    fn stems(&self, rate: u32) -> Result<render::Stems, String> {
+        crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
+    }
+
+    fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
+        let state = self.project.state();
+        // The live engine's plug-in host, and what its instances hold now:
+        // the copy makes instances of its own (the live ones play on,
+        // untouched) and loads that state into them (old Studio's render
+        // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
+        let (hosting, states) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            (mix.hosting.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
+        };
+        // Playing from `from` on its first block, the metronome off: a
+        // render starts there, nothing faded in (a `Play` would fade in
+        // over `transport::DECLICK_FRAMES`, as live play does).
+        let playing = TransportState::new(self.config.rate, self.config.bpm)
+            .apply(TransportAction::SetMetronome { on: false }, 0)
+            .and_then(|state| state.apply(TransportAction::Seek { seconds: from }, 0))
+            .and_then(|state| state.apply(TransportAction::Play, 0))
+            .map_err(|why| why.to_string())?;
+        // A copy hears nothing: it renders what's in the song.
+        let copy = crate::start_shared(
+            Config {
+                output: Output::Offline,
+                inputs: 0,
+                loopback: None,
+                transport: Some(playing),
+                ..self.config
+            },
+            hosting,
+        )
+        .map_err(|why| why.to_string())?;
+        copy.media_in(Path::new(&self.folder()));
+        let mut actions = state.building_actions();
+        let heard = hearing(&state, hears)?;
+        actions.extend(silent_items(&state, &heard));
+        actions.extend(heard);
+        copy.project.execute_all(actions).map_err(|why| why.to_string())?;
+        copy.load_plugin_states(states);
+        Ok(Box::new(Copy {
+            engine: copy,
+            lined_up: false,
+            slept: Arc::clone(&self.slept),
+        }))
+    }
+}

@@ -1,0 +1,83 @@
+# Opening other DAWs' projects
+
+| Crate | Kind | What it does |
+|---|---|---|
+| `rpp` | library | REAPER's `.rpp`, read into types and written back |
+| `rpp-to-project` | library | a `.rpp` opened as Studio's project: the actions that make it, and what isn't carried, said |
+| `project-conversion` | library | Pro Tools, Ableton and DAWproject written out as `.rpp` |
+| `pro-tools`, `ableton`, `logic`, `interchange` (AAF, DAWproject) | library | those formats' readers |
+
+## The corpus
+
+What any claim below rests on: every `.rpp` in this tree (REAPER's
+reference sessions, `rpp`'s fixtures and resources) and old Studio's
+(`git show 6985ad98f:…`, 40 files), 25 different files in all. 11 of them
+were saved by REAPER itself (7.42 to 7.75, Linux and macOS: the header
+names the build); the other 14 were written by hand or by a tool
+(`"7.0"`, `"7.0/fixture"`, `"7.0/test"`), so they can't say what REAPER
+writes. A field is **settled** when REAPER's own documentation says so
+for certain, or a REAPER-saved file shows it varying in a way only one
+reading explains; otherwise it's **unverified**, said so, and not guessed
+at further.
+
+## What was guessed, checked
+
+| Field | Reading now | Settled by | |
+|---|---|---|---|
+| Every colour (track `PEAKCOL`, item `COLOR`, `MARKER` and region) | `0x01BBGGRR`: red in the low byte, `0x0100_0000` set when one is chosen; no flag is none, never black | `rpp`'s builder's own note; the golden template's regions read so make every chorus red (`#c94540`), read the other way blue | settled |
+| `FADEIN`/`FADEOUT` field 3 | the automatic crossfade's length, which is what plays; field 2 keeps the manual length. Was read as the fade's curve | vienna_couch: in all 17 crossfades it equals the item's overlap with its neighbour to the last digit | settled |
+| `FADEIN`/`FADEOUT` field 1, and which field is the curve | field 1 as the shape (REAPER also writes `1.1` there, vienna_couch: read as 1); no curve carried | nothing here varies a shape or a curve; `rpp`'s `FadeCurveType` names are its own, the import maps by number (`item::FadeShape::from_reaper`) | unverified |
+| Item `BEAT 2` | "beats (position only)" (`ItemTimebase::BeatsPositionOnly`), was `Unknown(2)` | ReaScript's `C_BEATATTACHMODE` (-1 default, 0 time, 1 beats, 2 beats position only) | settled |
+| Project `PANLAW` | a gain at the centre, a fraction (1 = 0 dB, 0.5 = -6 dB), carried as the mixer's project law; was read as a whole number and dropped | ReaScript's `D_PANLAW`; every REAPER-saved file writes `1` | settled |
+| Track `VOLPAN` field 3 | the track's pan law (-1 = the project's) | every REAPER-saved track writes `VOLPAN v p -1 -1 1`: that rules out width (whose default, 1, REAPER would write), not a pan law; no file varies it | unverified |
+| Track pan mode, width, dual pan | not read | no REAPER-saved track writes a line for them: where REAPER keeps them can't be seen here | unverified |
+| `MASTERHWOUT` field 3 (a level?) | dropped | every file writes `MASTERHWOUT 0 0 1 0 0 0 0 -1` | unverified |
+| Group names | not read | no file here names a group | unverified |
+| Item `GROUP` | the item group (carried to `Item::group`); wasn't read at all | vienna_couch: each group is one section's stems, all starting together | settled |
+| Item `LOCK`, item `<NOTES>` | not read | no file here has either on an item | unverified |
+| `C_AUTOSTRETCH` | not read | no file here has it | unverified |
+| MIDI `e` and `Em`/`em` | `e` selected, `m` muted (`MidiEvent::selected`, `muted`), written back as read; a muted note-on carries the note muted. `Em` used to fall out of the event list, and its delta with it, moving every later event early | vienna_couch writes one note `e` (on and off); no file has `Em`: the muting is ReaScript's, unseen here | `e` settled, `m` unverified |
+| Take markers (`TKM`) | not read | no file here has one | unverified |
+| `TAKECOLOR` | read, not carried | no contract holds a take's colour | not carried |
+| `RECPASS` | read, not carried | the takes-lanes template numbers passes 1 to 5 across its lanes; nothing in the project holds a recording pass | not carried |
+| `POOLEDEVTS` (pooled MIDI) | each item's own events read | in every file each pool's GUID appears once: sharing can't be seen here | unverified |
+| `LANESOLO` with several lanes playing | the first lane chosen | every file writes `LANESOLO 1 0 0 0 0 0 0 0` | unverified |
+| A take at another rate than its item's | plays at the item's, noted | no contract holds a take's own rate | not carried |
+
+## Read, written, read again
+
+`rpp` reads a file the same every time and writes back what it read:
+for every fixture (and every file under `RPP_CORPUS`: run so over old
+Studio's 40 too, 25 different files in all), parse → `to_rpp_string` → parse gives the same project, by
+`==` and in serde's form (`rpp/tests/corpus.rs`). The reader keeps some
+fields coarser than REAPER wrote them (`PLAYRATE 1 0 0.25 4`'s third
+field as a whole number; `MASTERTRACKVIEW` and others likewise), and the
+writer writes what was kept; the chunk tree (`read_rpp_chunk`,
+`stringify_rpp_node`) is the byte-faithful copy.
+
+Not yet: writing Studio's own project out as an `.rpp` (`project_export`,
+served "not served: an .RPP writer"). That's the other half of
+`rpp-to-project`: tracks with their strips, folders, sends and colours;
+items with their sources, fades, rates, takes and comp lanes; MIDI
+content as events; markers, regions and the tempo map; envelopes by
+address; each signal chain as REAPER plugins (`rpp`'s `stock_fx`
+mapping for the blocks it has, the rest noted). The writer underneath is
+done; the mapping isn't small.
+
+## What still isn't carried
+
+The measure of a faithful open: everything `rpp-to-project` says it
+leaves out (`NotCarried`), over every `.rpp` in the tree.
+
+<!-- not-carried:start (generated by rpp-to-project/tests/not_carried.rs) -->
+
+Over the 19 different `.rpp` files in the tree (`rpp`'s resources and fixtures, the reference sessions):
+
+| not carried | fixtures | why (the importer's words, for one) |
+|---|---|---|
+| `no_audio` | 3 | no audio to play (none): left out |
+| `fade_shape` | 1 | a FastStart fade in: kept, but faded in a straight line until shapes are built |
+| `pooled_midi` | 1 | pooled MIDI: each item keeps its own copy, so editing one no longer edits the others |
+| `take_color` | 1 | a take's own colour: left out (the item's colour is kept) |
+
+<!-- not-carried:end -->

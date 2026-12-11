@@ -1,0 +1,197 @@
+              div [data-midi-editor=1] @0,0 1280x779
+                object [data-editor-canvas=] @0,0 1280x779
+                div [data-geometry=midi-editor] @0,0 1280x779
+                  anchor [data-anchor=grid data-anchor-id=grid:3840 data-grid=1/1 data-selected=false] @8,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:1920 data-grid=1/2 data-selected=false] @45,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:960 data-grid=1/4 data-selected=false] @81,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:480 data-grid=1/8 data-selected=false] @118,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:240 data-grid=1/16 data-selected=true] @154,4 39x20
+                  anchor [data-anchor=grid data-anchor-id=grid:120 data-grid=1/32 data-selected=false] @197,4 39x20
+                  anchor [data-anchor=grid data-anchor-id=grid:320 data-grid=1/8T data-selected=false] @240,4 39x20
+                  anchor [data-anchor=grid data-anchor-id=grid:160 data-grid=1/16T data-selected=false] @283,4 45x20
+                  anchor [data-anchor=control data-anchor-id=control:snap data-control=snap data-on=true] @338,4 39x20
+                  anchor [data-anchor=readout data-anchor-id=readout:9 data-says=Key: Eb] @391,4 57x20
+                  anchor [data-anchor=readout data-anchor-id=readout:10 data-says=26 notes, 0 selected] @458,4 138x20
+                  anchor [data-anchor=ruler data-anchor-id=ruler data-roll-ruler=true] @56,28 1224x24
+                    anchor [data-anchor=beat data-anchor-id=beat:1.1 data-roll-beat=1.1 data-roll-bar=1] @56,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:1.2 data-roll-beat=1.2] @128,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:1.3 data-roll-beat=1.3] @200,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:1.4 data-roll-beat=1.4] @272,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:2.1 data-roll-beat=2.1 data-roll-bar=2] @344,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:2.2 data-roll-beat=2.2] @416,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:2.3 data-roll-beat=2.3] @487,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:2.4 data-roll-beat=2.4] @559,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:3.1 data-roll-beat=3.1 data-roll-bar=3] @631,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:3.2 data-roll-beat=3.2] @703,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:3.3 data-roll-beat=3.3] @775,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:3.4 data-roll-beat=3.4] @847,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:4.1 data-roll-beat=4.1 data-roll-bar=4] @919,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:4.2 data-roll-beat=4.2] @991,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:4.3 data-roll-beat=4.3] @1063,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:4.4 data-roll-beat=4.4] @1135,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:5.1 data-roll-beat=5.1 data-roll-bar=5] @1207,28 1x24
+                    anchor [data-anchor=beat data-anchor-id=beat:5.2 data-roll-beat=5.2] @1278,28 1x24
+                  anchor [data-anchor=keys data-anchor-id=keys data-keys=true] @0,52 56x591
+                    anchor [data-anchor=key data-anchor-id=key:90 data-key=90 data-key-name=Gb6] @0,40 56x12
+                    anchor [data-anchor=key data-anchor-id=key:89 data-key=89 data-key-name=F6] @0,52 56x12
+                    anchor [data-anchor=key data-anchor-id=key:88 data-key=88 data-key-name=E6] @0,64 56x12
+                    anchor [data-anchor=key data-anchor-id=key:87 data-key=87 data-key-name=Eb6] @0,76 56x12
+                    anchor [data-anchor=key data-anchor-id=key:86 data-key=86 data-key-name=D6] @0,88 56x12
+                    anchor [data-anchor=key data-anchor-id=key:85 data-key=85 data-key-name=Db6] @0,100 56x12
+                    anchor [data-anchor=key data-anchor-id=key:84 data-key=84 data-key-name=C6] @0,112 56x12
+                    anchor [data-anchor=key data-anchor-id=key:83 data-key=83 data-key-name=B5] @0,124 56x12
+                    anchor [data-anchor=key data-anchor-id=key:82 data-key=82 data-key-name=Bb5] @0,136 56x12
+                    anchor [data-anchor=key data-anchor-id=key:81 data-key=81 data-key-name=A5] @0,148 56x12
+                    anchor [data-anchor=key data-anchor-id=key:80 data-key=80 data-key-name=Ab5] @0,160 56x12
+                    anchor [data-anchor=key data-anchor-id=key:79 data-key=79 data-key-name=G5] @0,172 56x12
+                    anchor [data-anchor=key data-anchor-id=key:78 data-key=78 data-key-name=Gb5] @0,184 56x12
+                    anchor [data-anchor=key data-anchor-id=key:77 data-key=77 data-key-name=F5] @0,196 56x12
+                    anchor [data-anchor=key data-anchor-id=key:76 data-key=76 data-key-name=E5] @0,208 56x12
+                    anchor [data-anchor=key data-anchor-id=key:75 data-key=75 data-key-name=Eb5] @0,220 56x12
+                    anchor [data-anchor=key data-anchor-id=key:74 data-key=74 data-key-name=D5] @0,232 56x12
+                    anchor [data-anchor=key data-anchor-id=key:73 data-key=73 data-key-name=Db5] @0,244 56x12
+                    anchor [data-anchor=key data-anchor-id=key:72 data-key=72 data-key-name=C5] @0,256 56x12
+                    anchor [data-anchor=key data-anchor-id=key:71 data-key=71 data-key-name=B4] @0,268 56x12
+                    anchor [data-anchor=key data-anchor-id=key:70 data-key=70 data-key-name=Bb4] @0,280 56x12
+                    anchor [data-anchor=key data-anchor-id=key:69 data-key=69 data-key-name=A4] @0,292 56x12
+                    anchor [data-anchor=key data-anchor-id=key:68 data-key=68 data-key-name=Ab4] @0,304 56x12
+                    anchor [data-anchor=key data-anchor-id=key:67 data-key=67 data-key-name=G4] @0,316 56x12
+                    anchor [data-anchor=key data-anchor-id=key:66 data-key=66 data-key-name=Gb4] @0,328 56x12
+                    anchor [data-anchor=key data-anchor-id=key:65 data-key=65 data-key-name=F4] @0,340 56x12
+                    anchor [data-anchor=key data-anchor-id=key:64 data-key=64 data-key-name=E4] @0,352 56x12
+                    anchor [data-anchor=key data-anchor-id=key:63 data-key=63 data-key-name=Eb4] @0,364 56x12
+                    anchor [data-anchor=key data-anchor-id=key:62 data-key=62 data-key-name=D4] @0,376 56x12
+                    anchor [data-anchor=key data-anchor-id=key:61 data-key=61 data-key-name=Db4] @0,388 56x12
+                    anchor [data-anchor=key data-anchor-id=key:60 data-key=60 data-key-name=C4] @0,400 56x12
+                    anchor [data-anchor=key data-anchor-id=key:59 data-key=59 data-key-name=B3] @0,412 56x12
+                    anchor [data-anchor=key data-anchor-id=key:58 data-key=58 data-key-name=Bb3] @0,424 56x12
+                    anchor [data-anchor=key data-anchor-id=key:57 data-key=57 data-key-name=A3] @0,436 56x12
+                    anchor [data-anchor=key data-anchor-id=key:56 data-key=56 data-key-name=Ab3] @0,448 56x12
+                    anchor [data-anchor=key data-anchor-id=key:55 data-key=55 data-key-name=G3] @0,460 56x12
+                    anchor [data-anchor=key data-anchor-id=key:54 data-key=54 data-key-name=Gb3] @0,472 56x12
+                    anchor [data-anchor=key data-anchor-id=key:53 data-key=53 data-key-name=F3] @0,484 56x12
+                    anchor [data-anchor=key data-anchor-id=key:52 data-key=52 data-key-name=E3] @0,496 56x12
+                    anchor [data-anchor=key data-anchor-id=key:51 data-key=51 data-key-name=Eb3] @0,508 56x12
+                    anchor [data-anchor=key data-anchor-id=key:50 data-key=50 data-key-name=D3] @0,520 56x12
+                    anchor [data-anchor=key data-anchor-id=key:49 data-key=49 data-key-name=Db3] @0,532 56x12
+                    anchor [data-anchor=key data-anchor-id=key:48 data-key=48 data-key-name=C3] @0,544 56x12
+                    anchor [data-anchor=key data-anchor-id=key:47 data-key=47 data-key-name=B2] @0,556 56x12
+                    anchor [data-anchor=key data-anchor-id=key:46 data-key=46 data-key-name=Bb2] @0,568 56x12
+                    anchor [data-anchor=key data-anchor-id=key:45 data-key=45 data-key-name=A2] @0,580 56x12
+                    anchor [data-anchor=key data-anchor-id=key:44 data-key=44 data-key-name=Ab2] @0,592 56x12
+                    anchor [data-anchor=key data-anchor-id=key:43 data-key=43 data-key-name=G2] @0,604 56x12
+                    anchor [data-anchor=key data-anchor-id=key:42 data-key=42 data-key-name=Gb2] @0,616 56x12
+                    anchor [data-anchor=key data-anchor-id=key:41 data-key=41 data-key-name=F2] @0,628 56x12
+                    anchor [data-anchor=key data-anchor-id=key:40 data-key=40 data-key-name=E2] @0,640 56x12
+                  anchor [data-anchor=roll data-anchor-id=roll data-roll=1] @56,52 1224x591
+                    anchor [data-anchor=roll-row data-anchor-id=row:90 data-roll-row=90 data-key-name=Gb6] @56,40 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:89 data-roll-row=89 data-key-name=F6] @56,52 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:88 data-roll-row=88 data-key-name=E6] @56,64 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:87 data-roll-row=87 data-key-name=Eb6] @56,76 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:86 data-roll-row=86 data-key-name=D6] @56,88 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:85 data-roll-row=85 data-key-name=Db6] @56,100 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:84 data-roll-row=84 data-key-name=C6] @56,112 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:83 data-roll-row=83 data-key-name=B5] @56,124 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:82 data-roll-row=82 data-key-name=Bb5] @56,136 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:81 data-roll-row=81 data-key-name=A5] @56,148 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:80 data-roll-row=80 data-key-name=Ab5] @56,160 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:79 data-roll-row=79 data-key-name=G5] @56,172 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:78 data-roll-row=78 data-key-name=Gb5] @56,184 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:77 data-roll-row=77 data-key-name=F5] @56,196 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:76 data-roll-row=76 data-key-name=E5] @56,208 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:75 data-roll-row=75 data-key-name=Eb5] @56,220 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:74 data-roll-row=74 data-key-name=D5] @56,232 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:73 data-roll-row=73 data-key-name=Db5] @56,244 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:72 data-roll-row=72 data-key-name=C5] @56,256 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:71 data-roll-row=71 data-key-name=B4] @56,268 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:70 data-roll-row=70 data-key-name=Bb4] @56,280 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:69 data-roll-row=69 data-key-name=A4] @56,292 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:68 data-roll-row=68 data-key-name=Ab4] @56,304 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:67 data-roll-row=67 data-key-name=G4] @56,316 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:66 data-roll-row=66 data-key-name=Gb4] @56,328 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:65 data-roll-row=65 data-key-name=F4] @56,340 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:64 data-roll-row=64 data-key-name=E4] @56,352 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:63 data-roll-row=63 data-key-name=Eb4] @56,364 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:62 data-roll-row=62 data-key-name=D4] @56,376 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:61 data-roll-row=61 data-key-name=Db4] @56,388 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:60 data-roll-row=60 data-key-name=C4] @56,400 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:59 data-roll-row=59 data-key-name=B3] @56,412 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:58 data-roll-row=58 data-key-name=Bb3] @56,424 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:57 data-roll-row=57 data-key-name=A3] @56,436 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:56 data-roll-row=56 data-key-name=Ab3] @56,448 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:55 data-roll-row=55 data-key-name=G3] @56,460 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:54 data-roll-row=54 data-key-name=Gb3] @56,472 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:53 data-roll-row=53 data-key-name=F3] @56,484 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:52 data-roll-row=52 data-key-name=E3] @56,496 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:51 data-roll-row=51 data-key-name=Eb3] @56,508 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:50 data-roll-row=50 data-key-name=D3] @56,520 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:49 data-roll-row=49 data-key-name=Db3] @56,532 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:48 data-roll-row=48 data-key-name=C3] @56,544 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:47 data-roll-row=47 data-key-name=B2] @56,556 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:46 data-roll-row=46 data-key-name=Bb2] @56,568 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:45 data-roll-row=45 data-key-name=A2] @56,580 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:44 data-roll-row=44 data-key-name=Ab2] @56,592 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:43 data-roll-row=43 data-key-name=G2] @56,604 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:42 data-roll-row=42 data-key-name=Gb2] @56,616 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:41 data-roll-row=41 data-key-name=F2] @56,628 1224x12
+                    anchor [data-anchor=roll-row data-anchor-id=row:40 data-roll-row=40 data-key-name=E2] @56,640 1224x12
+                  anchor [data-anchor=velocity-lane data-anchor-id=velocity data-velocity-lane=true] @56,643 1224x64
+                    anchor [data-anchor=stem data-anchor-id=stem:1 data-stem=1 data-note-name=Eb3 data-note-bar=1] @53,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:2 data-stem=2 data-note-name=G3 data-note-bar=1] @53,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:3 data-stem=3 data-note-name=Bb3 data-note-bar=1] @53,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:4 data-stem=4 data-note-name=C3 data-note-bar=2] @341,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:5 data-stem=5 data-note-name=Eb3 data-note-bar=2] @341,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:6 data-stem=6 data-note-name=G3 data-note-bar=2] @341,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:7 data-stem=7 data-note-name=Ab2 data-note-bar=3] @628,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:8 data-stem=8 data-note-name=C3 data-note-bar=3] @628,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:9 data-stem=9 data-note-name=Eb3 data-note-bar=3] @628,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:10 data-stem=10 data-note-name=Bb2 data-note-bar=4] @916,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:11 data-stem=11 data-note-name=D3 data-note-bar=4] @916,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:12 data-stem=12 data-note-name=F3 data-note-bar=4] @916,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:101 data-stem=101 data-note-name=G5 data-note-bar=1] @53,659 7x48
+                    anchor [data-anchor=stem data-anchor-id=stem:102 data-stem=102 data-note-name=Bb5 data-note-bar=1] @125,663 7x44
+                    anchor [data-anchor=stem data-anchor-id=stem:103 data-stem=103 data-note-name=Ab5 data-note-bar=1] @197,665 7x42
+                    anchor [data-anchor=stem data-anchor-id=stem:104 data-stem=104 data-note-name=G5 data-note-bar=1] @269,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:105 data-stem=105 data-note-name=F5 data-note-bar=2] @341,661 7x46
+                    anchor [data-anchor=stem data-anchor-id=stem:106 data-stem=106 data-note-name=Eb5 data-note-bar=2] @484,669 7x38
+                    anchor [data-anchor=stem data-anchor-id=stem:107 data-stem=107 data-note-name=C6 data-note-bar=3] @628,655 7x52
+                    anchor [data-anchor=stem data-anchor-id=stem:108 data-stem=108 data-note-name=Bb5 data-note-bar=3] @700,659 7x48
+                    anchor [data-anchor=stem data-anchor-id=stem:109 data-stem=109 data-note-name=Ab5 data-note-bar=3] @772,665 7x42
+                    anchor [data-anchor=stem data-anchor-id=stem:110 data-stem=110 data-note-name=G5 data-note-bar=3] @808,667 7x40
+                    anchor [data-anchor=stem data-anchor-id=stem:111 data-stem=111 data-note-name=F5 data-note-bar=3] @844,663 7x44
+                    anchor [data-anchor=stem data-anchor-id=stem:112 data-stem=112 data-note-name=C#5 data-note-bar=4] @1060,671 7x36
+                    anchor [data-anchor=stem data-anchor-id=stem:113 data-stem=113 data-note-name=D5 data-note-bar=4] @1132,657 7x50
+                    anchor [data-anchor=stem data-anchor-id=stem:114 data-stem=114 data-note-name=Bb5 data-note-bar=4] @916,662 7x45
+                  anchor [data-anchor=note data-anchor-id=note:1 data-note=1 data-note-name=Eb3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,508 288x11
+                  anchor [data-anchor=note data-anchor-id=note:2 data-note=2 data-note-name=G3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,460 288x11
+                  anchor [data-anchor=note data-anchor-id=note:3 data-note=3 data-note-name=Bb3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,424 288x11
+                  anchor [data-anchor=note data-anchor-id=note:4 data-note=4 data-note-name=C3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,544 288x11
+                  anchor [data-anchor=note data-anchor-id=note:5 data-note=5 data-note-name=Eb3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,508 288x11
+                  anchor [data-anchor=note data-anchor-id=note:6 data-note=6 data-note-name=G3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,460 288x11
+                  anchor [data-anchor=note data-anchor-id=note:7 data-note=7 data-note-name=Ab2 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,592 288x11
+                  anchor [data-anchor=note data-anchor-id=note:8 data-note=8 data-note-name=C3 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,544 288x11
+                  anchor [data-anchor=note data-anchor-id=note:9 data-note=9 data-note-name=Eb3 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,508 288x11
+                  anchor [data-anchor=note data-anchor-id=note:10 data-note=10 data-note-name=Bb2 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,568 288x11
+                  anchor [data-anchor=note data-anchor-id=note:11 data-note=11 data-note-name=D3 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,520 288x11
+                  anchor [data-anchor=note data-anchor-id=note:12 data-note=12 data-note-name=F3 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,484 288x11
+                  anchor [data-anchor=note data-anchor-id=note:101 data-note=101 data-note-name=G5 data-note-bar=1 data-selected=false data-velocity=96 data-spelt=false] @56,172 72x11
+                  anchor [data-anchor=note data-anchor-id=note:102 data-note=102 data-note-name=Bb5 data-note-bar=1 data-selected=false data-velocity=88 data-spelt=false] @128,136 72x11
+                  anchor [data-anchor=note data-anchor-id=note:103 data-note=103 data-note-name=Ab5 data-note-bar=1 data-selected=false data-velocity=84 data-spelt=false] @200,160 72x11
+                  anchor [data-anchor=note data-anchor-id=note:104 data-note=104 data-note-name=G5 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @272,172 72x11
+                  anchor [data-anchor=note data-anchor-id=note:105 data-note=105 data-note-name=F5 data-note-bar=2 data-selected=false data-velocity=92 data-spelt=false] @344,196 144x11
+                  anchor [data-anchor=note data-anchor-id=note:106 data-note=106 data-note-name=Eb5 data-note-bar=2 data-selected=false data-velocity=76 data-spelt=false] @487,220 144x11
+                  anchor [data-anchor=note data-anchor-id=note:107 data-note=107 data-note-name=C6 data-note-bar=3 data-selected=false data-velocity=104 data-spelt=false] @631,112 72x11
+                  anchor [data-anchor=note data-anchor-id=note:108 data-note=108 data-note-name=Bb5 data-note-bar=3 data-selected=false data-velocity=96 data-spelt=false] @703,136 72x11
+                  anchor [data-anchor=note data-anchor-id=note:109 data-note=109 data-note-name=Ab5 data-note-bar=3 data-selected=false data-velocity=84 data-spelt=false] @775,160 36x11
+                  anchor [data-anchor=note data-anchor-id=note:110 data-note=110 data-note-name=G5 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @811,172 36x11
+                  anchor [data-anchor=note data-anchor-id=note:111 data-note=111 data-note-name=F5 data-note-bar=3 data-selected=false data-velocity=88 data-spelt=false] @847,196 72x11
+                  anchor [data-anchor=note data-anchor-id=note:112 data-note=112 data-note-name=C#5 data-note-bar=4 data-selected=false data-velocity=72 data-spelt=true] @1063,244 72x11
+                  anchor [data-anchor=note data-anchor-id=note:113 data-note=113 data-note-name=D5 data-note-bar=4 data-selected=false data-velocity=100 data-spelt=false] @1135,232 72x11
+                  anchor [data-anchor=note data-anchor-id=note:114 data-note=114 data-note-name=Bb5 data-note-bar=4 data-selected=false data-velocity=90 data-spelt=false] @919,136 144x11
+                  anchor [data-anchor=cc-lane data-anchor-id=cc data-cc-lane=CC 1] @56,707 1224x72
+                    anchor [data-anchor=point data-anchor-id=point:10 data-point=10 data-point-index=1 data-value=20] @53,765 7x7
+                    anchor [data-anchor=point data-anchor-id=point:11 data-point=11 data-point-index=2 data-value=60] @341,742 7x7
+                    anchor [data-anchor=point data-anchor-id=point:12 data-point=12 data-point-index=3 data-value=100] @628,719 7x7
+                    anchor [data-anchor=point data-anchor-id=point:13 data-point=13 data-point-index=4 data-value=70] @916,736 7x7
+                  anchor [data-anchor=control data-anchor-id=control:lane data-control=lane] @0,707 56x72
+          div [] @0,779 1280x21 "midi editor · measuring…"

@@ -1,0 +1,18 @@
+[package]
+name = "workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The window's workspace: its mode and phase, its edge docks, its screensets, the dock changes a control asks for, and which window the engine's window actions drive"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,315 @@
+//! `process`, called by hand: the EQ on the engine plays exactly what
+//! eq-dsp's stage plays called directly, parameter and model changes
+//! included; its declared latency is what an impulse measures; nothing is
+//! allocated on the audio thread while another thread changes its
+//! parameters, nor after any parameter of any model is set; and a slot's
+//! list of values is the whole truth.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
+
+use audio::Audio;
+use eq::id;
+use eq_engine::{Eq, EqError, Values};
+use parameters::{Normalized, ParameterId};
+use processor::{Format, Processor, Rig};
+use time::{Block, SampleRate};
+
+architect::rt::count_allocations!();
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const FRAMES: u32 = 256;
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 8,
+};
+
+/// Bursts of a ramp and silence, different per side.
+fn input(n: usize, channel: usize) -> f32 {
+    if (n / 2_000) % 3 == 2 {
+        0.0
+    } else {
+        (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.5
+    }
+}
+
+/// Model `index`'s normalized value.
+fn model(index: usize) -> f64 {
+    index as f64 / (eq::MODELS.len() - 1) as f64
+}
+
+fn band(field: &str, band: usize) -> String {
+    eq::band_id(field, band)
+}
+
+/// Run `blocks` blocks through the engine's EQ, setting `changes`
+/// (block, parameter, normalized value) before their block.
+fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let (controller, mut eq) = Eq::new(RATE, FRAMES);
+    let mut rig = Rig::new(&eq, &FORMAT);
+    let mut out = [Vec::new(), Vec::new()];
+    let mut block = Block::new(0, FRAMES, RATE);
+    for n in 0..blocks {
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("an eq parameter");
+        }
+        rig.clear_inputs(FRAMES);
+        let sound = rig.input::<Audio>(0).expect("a sound in");
+        for channel in 0..2 {
+            for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n * FRAMES as usize + k, channel);
+            }
+        }
+        rig.run(&mut eq, &block);
+        let played = rig.output::<Audio>(0).expect("a sound out");
+        for (channel, out) in out.iter_mut().enumerate() {
+            out.extend_from_slice(played.channel(channel));
+        }
+        block = block.next();
+    }
+    out
+}
+
+/// The same, through eq-dsp's stage called directly: the values written in
+/// where anything changes.
+fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let mut values = Values::default();
+    let mut stage = eq_engine::stage(&values, RATE, FRAMES);
+    let parameters = eq::parameters();
+    let mut out = [Vec::new(), Vec::new()];
+    for n in 0..blocks {
+        let before = values;
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            let at = eq::position(name).expect("an eq parameter");
+            values.0[at] = parameters[at].plain(Normalized::new(*value));
+        }
+        if values != before {
+            eq_engine::sync(&mut stage, &values);
+        }
+        let range = n * FRAMES as usize..(n + 1) * FRAMES as usize;
+        let mut left: Vec<f64> = range.clone().map(|k| f64::from(input(k, 0))).collect();
+        let mut right: Vec<f64> = range.map(|k| f64::from(input(k, 1))).collect();
+        stage.process(&mut left, &mut right);
+        out[0].extend(left.iter().map(|s| *s as f32));
+        out[1].extend(right.iter().map(|s| *s as f32));
+    }
+    out
+}
+
+#[test]
+fn the_places_it_reads_are_the_contracts() {
+    for (at, name) in eq_engine::places() {
+        assert_eq!(eq::position(name), Some(at), "{name}");
+    }
+}
+
+#[test]
+fn it_plays_what_eq_dsp_plays_called_directly_through_parameter_and_model_changes() {
+    let (gain_1, gain_3, on_3) = (band(id::BAND_GAIN, 0), band(id::BAND_GAIN, 2), band(id::BAND_ON, 2));
+    let (freq_3, range_3, place_3) = (band(id::BAND_FREQ, 2), band(id::BAND_DYN_RANGE, 2), band(id::BAND_PLACEMENT, 2));
+    let changes = [
+        (5, &*gain_1, 0.8),
+        (10, &*on_3, 1.0),
+        (10, &*gain_3, 0.2),
+        (15, &*freq_3, 0.6),
+        (20, &*range_3, 0.2),
+        (25, &*place_3, 0.75),
+        (30, id::OUTPUT, 0.4),
+        (35, id::MODEL, model(1)),
+        (38, id::PULTEC_LOW_BOOST, 0.7),
+        (45, id::MODEL, model(2)),
+        (48, id::NEVE_MID_FREQ, 0.5),
+        (48, id::NEVE_MID_GAIN, 0.9),
+        (55, id::MODEL, model(3)),
+        (58, id::API_HIGH_GAIN, 0.2),
+        (62, id::MODEL, model(4)),
+        (64, id::SSL_LMF_GAIN, 0.8),
+        (68, id::MODEL, model(5)),
+        (72, id::MODEL, 0.0),
+        (74, id::CHARACTER, 1.0),
+    ];
+    let engine = through_the_engine(80, &changes);
+    let direct = by_hand(80, &changes);
+    assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
+    for channel in 0..2 {
+        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        }
+    }
+}
+
+/// Where an impulse comes out of `eq`, in frames after it went in.
+fn impulse_lands(eq: &mut eq_engine::EqProcessor, blocks: usize) -> usize {
+    let mut rig = Rig::new(&*eq, &FORMAT);
+    let mut heard = Vec::new();
+    let mut block = Block::new(0, FRAMES, RATE);
+    for n in 0..blocks {
+        rig.clear_inputs(FRAMES);
+        if n == 1 {
+            for channel in 0..2 {
+                rig.input::<Audio>(0).unwrap().channel_mut(channel)[100] = 1.0;
+            }
+        }
+        rig.run(eq, &block);
+        heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        block = block.next();
+    }
+    let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+    peak.0 - (FRAMES as usize + 100)
+}
+
+#[test]
+fn its_declared_latency_is_what_an_impulse_measures() {
+    let (_, mut eq) = Eq::new(RATE, FRAMES);
+    assert_eq!(eq.latency(), 0);
+    assert_eq!(impulse_lands(&mut eq, 4), 0);
+}
+
+#[test]
+fn a_spectral_band_from_the_start_declares_its_stft_and_the_impulse_lands_there() {
+    let mut values = Values::default();
+    for (field, value) in [(id::BAND_ON, 1.0), (id::BAND_SPECTRAL, 1.0), (id::BAND_DYN_RANGE, -6.0)] {
+        values.0[eq::band_position(2, field).unwrap()] = value;
+    }
+    let (_, mut eq) = Eq::with_values(values, RATE, FRAMES);
+    assert!(eq.latency() > 0, "a spectral band delays");
+    let blocks = eq.latency() as usize / FRAMES as usize + 4;
+    assert_eq!(impulse_lands(&mut eq, blocks), eq.latency() as usize);
+}
+
+#[test]
+fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
+    let (controller, _) = Eq::new(RATE, FRAMES);
+    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(EqError::NoSuchParameter { .. })));
+    assert!(controller.set_index(eq::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
+    controller.set_index(eq::position(id::OUTPUT).unwrap() as u32, Normalized::new(0.75)).unwrap();
+    assert_eq!(controller.values().get(id::OUTPUT), 18.0);
+}
+
+#[test]
+fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
+    let (controller, _) = Eq::new(RATE, FRAMES);
+    let (output, gain) = (eq::position(id::OUTPUT).unwrap() as u32, eq::band_position(0, id::BAND_GAIN).unwrap() as u32);
+    controller.set_all([(output, Normalized::new(1.0)), (gain, Normalized::new(1.0)), (9_999, Normalized::new(0.1))]);
+    assert_eq!((controller.values().get(id::OUTPUT), controller.values().band(0, id::BAND_GAIN)), (36.0, 30.0));
+    controller.set_all([(gain, Normalized::new(1.0))]);
+    assert_eq!(controller.values().get(id::OUTPUT), 0.0, "the contract's default output");
+}
+
+#[test]
+fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_model() {
+    let (controller, mut eq) = Eq::new(RATE, FRAMES);
+    let done = Arc::new(AtomicBool::new(false));
+    let turner = {
+        let done = done.clone();
+        thread::spawn(move || {
+            let mut n = 0_u32;
+            while !done.load(Ordering::Relaxed) {
+                let value = Normalized::new(f64::from(n % 100) / 100.0);
+                // Every parameter, the model among them.
+                let _ = controller.set_index(n % eq::PARAMETER_COUNT as u32, value);
+                n += 1;
+            }
+            n
+        })
+    };
+    let mut rig = Rig::new(&eq, &FORMAT);
+    let peak = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut peak = 0.0_f32;
+        for n in 0..2_000 {
+            rig.clear_inputs(FRAMES);
+            if let Some(sound) = rig.input::<Audio>(0) {
+                for (k, sample) in sound.channel_mut(0).iter_mut().enumerate() {
+                    *sample = input(n * FRAMES as usize + k, 0);
+                }
+            }
+            rig.run(&mut eq, &block);
+            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            block = block.next();
+        }
+        peak
+    });
+    done.store(true, Ordering::Relaxed);
+    let changes = turner.join().unwrap();
+    assert!(changes > 0 && peak > 0.0, "it played while {changes} changes were made");
+}
+
+/// Every model; every stage parameter and every parameter of the first,
+/// second and last band (the rest are the same code), each set to three
+/// values: the audio thread allocates nothing in the block after, nor in
+/// the block after it goes back.
+#[test]
+fn no_parameter_of_any_model_allocates_on_the_audio_thread() {
+    let mut measured: Vec<u32> = (1..eq::STAGE_PARAMETERS as u32).collect();
+    for b in [0, 1, eq::BANDS - 1] {
+        measured.extend(eq::BAND_IDS.iter().map(|field| eq::band_position(b, field).unwrap() as u32));
+    }
+    measured.push(eq::PARAMETER_COUNT as u32 - 1);
+    let mut allocated = Vec::new();
+    for m in 0..eq::MODELS.len() {
+        let mut values = Values::default();
+        values.0[0] = m as f64;
+        let (controller, mut eq) = Eq::with_values(values, RATE, FRAMES);
+        let mut rig = Rig::new(&eq, &FORMAT);
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut run = |rig: &mut Rig, eq: &mut eq_engine::EqProcessor| {
+            let ((), calls) = architect::rt::allocator_calls(|| {
+                rig.clear_inputs(FRAMES);
+                if let Some(sound) = rig.input::<Audio>(0) {
+                    for (k, sample) in sound.channel_mut(0).iter_mut().enumerate() {
+                        *sample = input(k, 0);
+                    }
+                }
+                rig.run(eq, &block);
+            });
+            block = block.next();
+            calls
+        };
+        run(&mut rig, &mut eq);
+        let model = (0, Normalized::new(model(m)));
+        for &index in &measured {
+            for value in [0.0, 0.37, 1.0] {
+                controller.set_all([model, (index, Normalized::new(value))]);
+                let set = run(&mut rig, &mut eq);
+                controller.set_all([model]);
+                let back = run(&mut rig, &mut eq);
+                if set + back > 0 {
+                    allocated.push(format!("{} {:?} = {value}: {set} then {back}", eq::MODELS[m].id, eq::parameters()[index as usize].id));
+                }
+            }
+        }
+    }
+    assert!(allocated.is_empty(), "{}", allocated.join("\n"));
+}
+
+/// In a graph (once it has compensated a latency) a band turning spectral
+/// waits, playing as before at the old latency, until the graph
+/// compensates the new one; then the impulse lands there. Run by hand
+/// (never compensated) it moves at once (the test above).
+#[test]
+fn in_a_graph_a_band_turning_spectral_waits_for_its_latency_to_be_compensated() {
+    let (controller, mut eq) = Eq::new(RATE, FRAMES);
+    eq.compensate(0);
+    let set = |field: &str, value: f64| {
+        let at = eq::band_position(2, field).unwrap();
+        controller.set_index(at as u32, eq::parameters()[at].normalize(value)).unwrap();
+    };
+    set(id::BAND_ON, 1.0);
+    set(id::BAND_DYN_RANGE, -6.0);
+    set(id::BAND_SPECTRAL, 1.0);
+    let wanted = controller.latency();
+    assert!(wanted > 0, "the controller asks for the spectral latency");
+    assert_eq!(impulse_lands(&mut eq, 4), 0, "not compensated yet: as before");
+    assert_eq!(eq.latency(), 0);
+    eq.compensate(wanted);
+    assert_eq!(eq.latency(), wanted);
+    let blocks = wanted as usize / FRAMES as usize + 4;
+    assert_eq!(impulse_lands(&mut eq, blocks), wanted as usize);
+}

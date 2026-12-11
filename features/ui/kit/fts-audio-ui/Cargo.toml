@@ -1,0 +1,56 @@
+[package]
+name = "fts-audio-ui"
+version.workspace = true
+# Old Studio's edition, kept: moved as is.
+edition = "2021"
+rust-version.workspace = true
+publish.workspace = true
+description = "FastTrack Studio audio widget kit: knobs, sliders, XY pads and meters for Dioxus (a port of iced_audio)"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+default = []
+nih-plug = []
+probe = ["dep:pollster", "shader"]
+shader = ["dep:bytemuck", "dep:vello", "dep:wgpu", "dep:wgpu_context"]
+
+[dependencies]
+anyrender.workspace = true
+# The theme context the knob reads its colours from (architect-ui's in old
+# Studio; the kit's own now).
+theme.workspace = true
+bytemuck = { workspace = true, features = ["derive"], optional = true }
+dioxus.workspace = true
+dsp-core.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+pollster = { workspace = true, optional = true }
+tracing.workspace = true
+vello = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+wgpu_context = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "macros", "rt"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anyrender_vello.workspace = true
+blitz-dom = { workspace = true, features = ["custom-widget"] }
+blitz-traits.workspace = true
+dioxus-native-dom.workspace = true
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+anyrender_vello.workspace = true
+gloo-timers = { version = "0.3", features = ["futures"] }
+vello.workspace = true
+wasm-bindgen = "=0.2.127"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3.98", features = ["Document", "Element", "HtmlCanvasElement", "Performance", "Window"] }
+wgpu.workspace = true
+wgpu_context.workspace = true

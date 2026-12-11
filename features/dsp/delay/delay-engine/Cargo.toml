@@ -1,0 +1,27 @@
+[package]
+name = "delay-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The delay on the engine: delay-dsp's chain as a processor, its parameters set through its controller by their ids"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+delay.workspace = true
+delay-dsp.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
+parameters.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+transport.workspace = true
+architect = { workspace = true, features = ["rt"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

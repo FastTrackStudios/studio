@@ -1,0 +1,25 @@
+[package]
+name = "plugin-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Plug-in hosting: finding plug-ins, what each is, an instance's life, its parameters, state, latency, tail and editor, crashes and the block list; built-in and hosted alike"
+
+[package.metadata.style]
+kind = "contract"
+
+[features]
+# `FakePluginHost`, for other crates' tests.
+fake = ["architect/fake"]
+
+[dependencies]
+parameters.workspace = true
+architect.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
+serde_json.workspace = true

@@ -1,0 +1,348 @@
+//! Home (#985): New project is one press, instant, and empty; the recent
+//! projects remember it; a recent project opens again. Sessions lists it,
+//! and a song's chart and lyrics are read from its `.session` alone.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use project::Project as _;
+use studio::launcher::{self as home, Places};
+use studio::hub::Hub;
+use studio_engine::{Config, Output};
+
+/// The bound New project is held to here, press to opened: the owner's
+/// target is under 300 ms on battleship (a release build measures far
+/// under it; see the report on #985).
+const NEW_PROJECT_MS: f64 = 300.0;
+
+fn places(root: &std::path::Path) -> Places {
+    Places {
+        songs: root.join("Songs"),
+        setlists: root.join("Setlists"),
+        recent_file: Some(root.join("recent.json")),
+        presets: root.join("Presets"),
+        locks: home::FolderLocks::default(),
+        person: None,
+    }
+}
+
+fn hub() -> Hub {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    Hub::alone(Arc::new(engine))
+}
+
+#[test]
+fn new_project_makes_an_empty_untitled_session_in_the_songs_folder_at_once() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = places(root.path());
+    let mut hub = hub();
+    let started = Instant::now();
+    let first = home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    let took = started.elapsed().as_secs_f64() * 1e3;
+    assert_eq!(first, places.songs.join("Untitled"));
+    assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()), "opened");
+    let state = hub.engine().project.state();
+    assert_eq!((state.tracks.len(), state.items.all().len()), (0, 0), "zero tracks, zero items");
+    assert!(took < NEW_PROJECT_MS, "New project took {took:.0} ms");
+    // The next is "Untitled 2", and both are recent, the latest first.
+    let second = home::new_project(&mut hub, &places, 0.0).expect("another");
+    assert_eq!(second, places.songs.join("Untitled 2"));
+    let titles: Vec<String> = places.recents().list().iter().map(|recent| recent.title.clone()).collect();
+    assert_eq!(titles, ["Untitled 2", "Untitled"]);
+}
+
+#[test]
+fn a_recent_project_opens_again_and_comes_first() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = std::rc::Rc::new(places(root.path()));
+    let mut hub = hub();
+    let first = home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    home::new_project(&mut hub, &places, 0.0).expect("another");
+    home::open_project(&mut hub, &places, &first, 0.0).expect("opening");
+    // Opened apart from the window's frames: each frame steps it on.
+    let opened = loop {
+        if let Some(opened) = hub.step_opening(0.0) {
+            break opened;
+        }
+        std::thread::yield_now();
+    };
+    opened.expect("opens");
+    assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()));
+    assert_eq!(places.recents().list()[0].title, "Untitled");
+    assert!(hub.engine().loading.progress().is_some_and(|load| load.finished() && load.name == "Untitled"), "a load, over");
+}
+
+#[test]
+fn a_recent_project_deleted_from_the_disk_is_not_listed() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = places(root.path());
+    let mut hub = hub();
+    let made = home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    std::fs::remove_dir_all(&made).expect("deleted");
+    assert!(places.recents().list().is_empty());
+}
+
+#[test]
+fn with_nothing_home_offers_to_start_and_says_where() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = places(root.path());
+    let hub = hub();
+    let shown = home::home(&places, hub.engine(), None);
+    assert!(shown.is_empty());
+    assert_eq!(shown.songs_folder, places.songs.display().to_string());
+}
+
+#[test]
+fn studio_with_nothing_asked_for_starts_on_home() {
+    assert!(home::starts_on_launcher(None, &[], false));
+    assert!(
+        !home::starts_on_launcher(Some(std::path::Path::new("Song")), &[], false),
+        "a path opens straight into it"
+    );
+    assert!(!home::starts_on_launcher(None, &["sunday".into()], false), "a setlist opens into it");
+    assert!(!home::starts_on_launcher(None, &[], true), "the stage desk is its own");
+}
+
+#[test]
+fn a_new_project_is_in_sessions_and_its_facts_read_from_its_file() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = places(root.path());
+    let mut hub = hub();
+    let made = home::new_project(&mut hub, &places, 0.0).expect("a new project");
+    let listed = home::sessions(&places.songs);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].title, "Untitled");
+    let facts = home::session_facts(&made);
+    assert_eq!(facts.unread, None, "an empty session reads");
+    assert!(facts.sections.is_empty());
+    let gone = home::session_facts(&root.path().join("Gone"));
+    assert!(gone.unread.is_some(), "a folder not there says so");
+}
+
+/// A song with a chart and a lyric lane, written as its `.session`.
+const SONG: &str = "Lantern\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7\n\nVS 4\nG | Em7 | C | G\n[lyrics lrc]\n@1 Light the lan- @2 tern @3 in the morn- @4 ing\n\nCH 4\nC | G | D | G\n";
+
+fn song_folder(root: &std::path::Path) -> std::path::PathBuf {
+    let folder = root.join("Lantern");
+    std::fs::create_dir_all(&folder).expect("the song's folder");
+    let mut next = 1000;
+    let laid = chart_apply::apply(SONG, "Lantern", &project::ProjectState::default(), &mut || {
+        next += 1;
+        next
+    })
+    .expect("the song lays out");
+    let project = project::ProjectState::default()
+        .apply_all(&laid.actions)
+        .expect("the project takes it");
+    std::fs::write(folder.join("Lantern.session"), session_text::to_text(&project)).expect("its session");
+    folder
+}
+
+fn order(folder: Option<String>) -> launcher_model::RunningOrder {
+    let row = |entry, title: &str, folder| launcher_model::Row {
+        entry: setlist::EntryId(entry),
+        what: launcher_model::RowKind::Song {
+            number: entry as usize,
+            artist: None,
+            key: None,
+            tempo: None,
+            length: None,
+            folder,
+        },
+        title: title.into(),
+        notes: String::new(),
+        segue: false,
+        art: None,
+    };
+    launcher_model::RunningOrder {
+        id: setlist::SetlistId("sunday".into()),
+        name: "Sunday".into(),
+        detail: String::new(),
+        venue: String::new(),
+        notes: String::new(),
+        rows: vec![row(1, "Lantern", folder), row(2, "Gone", None)],
+        cued: false,
+        facts: launcher_model::SetFacts::default(),
+        teams: Vec::new(),
+    }
+}
+
+#[test]
+fn a_songs_chart_and_lyrics_are_read_from_its_session_file_alone() {
+    let root = tempfile::tempdir().expect("a folder");
+    let folder = song_folder(root.path());
+    let read = home::read_song(&order(Some(folder.display().to_string())), 0).expect("the first song");
+    assert_eq!(read.none, None);
+    assert_eq!((read.sheet.number, read.sheet.of), (1, 2));
+    assert_eq!(read.sheet.key.as_deref(), Some("G"));
+    assert_eq!(read.sheet.tempo, Some(120.0));
+    let sections: Vec<&str> = read.sheet.sections.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(sections.len(), 3, "{sections:?}");
+    assert!(read.text.contains("G"), "the chart's text: {}", read.text);
+    let sung: String = read
+        .page
+        .sections
+        .iter()
+        .flat_map(|section| &section.bars)
+        .filter_map(|bar| bar.lyric.clone())
+        .collect();
+    assert!(sung.contains("Light the"), "the lyrics: {sung}");
+    let facts = home::session_facts(&folder);
+    assert!(facts.lyrics);
+    assert_eq!(facts.key.as_deref(), Some("G"));
+}
+
+#[test]
+fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
+    let root = tempfile::tempdir().expect("a folder");
+    let read = home::read_song(&order(None), 1).expect("the second song");
+    assert_eq!(read.none.as_deref(), Some("Gone isn't on this machine"));
+    let broken = root.path().join("Broken");
+    std::fs::create_dir_all(&broken).expect("a folder");
+    std::fs::write(broken.join("Broken.session"), "not a session").expect("written");
+    let read = home::read_song(&order(Some(broken.display().to_string())), 0).expect("the first song");
+    assert!(read.none.is_some(), "a session that doesn't read says so");
+    assert!(home::read_song(&order(None), 5).is_none(), "no such song");
+}
+
+#[test]
+fn a_folder_opened_from_home_is_locked_and_another_studio_is_refused_it() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (song, other) = (root.path().join("Songs/One"), root.path().join("Songs/Two"));
+    // Two Studios' relays, each answering on its socket.
+    let (ours, theirs) = (root.path().join("ours.sock"), root.path().join("theirs.sock"));
+    let _ours = std::os::unix::net::UnixListener::bind(&ours).expect("our relay");
+    let _theirs = std::os::unix::net::UnixListener::bind(&theirs).expect("their relay");
+    let (mine, another) = (home::FolderLocks::default(), home::FolderLocks::default());
+    mine.share_on(ours);
+    another.share_on(theirs);
+    mine.take(&song).expect("ours to take");
+    assert!(song.join(".session-host").exists(), "the lock a start-up open takes");
+    mine.take(&song).expect("taking it again is nothing");
+    let refused = another.take(&song).expect_err("open here already");
+    assert!(refused.contains("open in another Studio"), "{refused}");
+    // Opening another project lets the first go.
+    mine.take(&other).expect("the next");
+    assert_eq!(mine.held(), Some(other));
+    another.take(&song).expect("free again");
+}
+
+#[test]
+fn with_nothing_shared_nothing_is_locked() {
+    let root = tempfile::tempdir().expect("a folder");
+    let locks = home::FolderLocks::default();
+    locks.take(&root.path().join("One")).expect("nothing to name, nothing taken");
+    assert_eq!(locks.held(), None);
+}
+
+#[test]
+fn art_is_read_from_a_songs_folder_and_from_beside_a_setlist() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (song, setlists) = (root.path().join("Songs/One"), root.path().join("Setlists"));
+    std::fs::create_dir_all(&song).expect("a song");
+    std::fs::create_dir_all(&setlists).expect("setlists");
+    assert_eq!(home::art_in(&song, None), None, "no image, no art: a cover is generated");
+    // A song's only image is its art; with several, the one named cover.
+    std::fs::write(song.join("front.png"), b"one").expect("an image");
+    assert_eq!(home::art_in(&song, None).as_deref(), Some("data:image/png;base64,b25l"));
+    std::fs::write(song.join("Cover.jpg"), b"two").expect("its cover");
+    assert_eq!(home::art_in(&song, None).as_deref(), Some("data:image/jpeg;base64,dHdv"));
+    // A setlist's is beside its file, named as it is.
+    assert_eq!(home::art_in(&setlists, Some("Sunday")), None);
+    std::fs::write(setlists.join("Sunday.png"), b"one").expect("its art");
+    assert_eq!(home::art_in(&setlists, Some("Sunday")).as_deref(), Some("data:image/png;base64,b25l"));
+}
+
+/// An engine with two setlists, "sunday" and "friday", of songs 1–2 and
+/// 3–4 (empty sessions in `root`'s songs folder).
+fn two_sets(root: &std::path::Path) -> Hub {
+    use setlist::{Details, Piece, SetlistAction, SetlistId, SetlistStore as _};
+    let hub = hub();
+    let engine = hub.engine().clone();
+    let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
+    for n in 1..=4 {
+        engine.new_session(&songs.join(format!("Song {n}"))).expect("a session");
+        engine.save().expect("saved");
+    }
+    engine.open_library(&studio_config::Config {
+        songs,
+        setlists,
+        presets: root.join("Presets"),
+        factory_presets: None,
+        rooms: root.join("Rooms"),
+        lighting_effects: root.join("Effects"),
+        themes: root.join("Themes"),
+        device_settings: None,
+        person: None,
+        plugin_folders: Vec::new(),
+        file: None,
+        reference: false,
+    });
+    let store = engine.setlist_store().expect("the setlists, opened");
+    for (id, name, first) in [("sunday", "Sunday", 1), ("friday", "Friday", 3)] {
+        let id = SetlistId(id.into());
+        store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: name.into(), details: Details::default() }).expect("made");
+        for n in first..first + 2 {
+            store
+                .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None })
+                .expect("added");
+        }
+    }
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+    hub
+}
+
+fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
+    use setlist::SetPerformer as _;
+    match hub.sets().shown.clone() {
+        Some(setlist) => launcher_model::loaded::Loaded::Set {
+            setlist,
+            current: hub.engine().performer().and_then(|performer| performer.performance()).map(|performance| performance.current),
+            playing,
+        },
+        None => launcher_model::loaded::Loaded::Nothing,
+    }
+}
+
+fn browse(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, entry: setlist::EntryId, now_ms: f64) -> Result<(), String> {
+    let loaded = loaded(hub, playing);
+    home::browse_song(hub, &loaded, setlist, entry, now_ms)
+}
+
+fn play(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, from: Option<setlist::EntryId>, now_ms: f64) -> Result<bool, String> {
+    let loaded = loaded(hub, playing);
+    home::play_from(hub, &loaded, setlist, from, now_ms)
+}
+
+/// Browsing never unloads the loaded set (docs/devices-and-modes.md,
+/// Loaded): another setlist's song looked at is only read, the song
+/// playing isn't moved, and only a play press replaces the set.
+#[test]
+fn browsing_another_set_leaves_the_loaded_set_and_only_play_replaces_it() {
+    use setlist::{EntryId, SetlistId};
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let (sunday, friday) = (SetlistId("sunday".into()), SetlistId("friday".into()));
+    // Nothing loaded: the first set looked at opens.
+    browse(&mut hub, false, &sunday, EntryId(1), 0.0).expect("opened");
+    assert_eq!(hub.sets().shown.as_ref(), Some(&sunday));
+    let folder = hub.engine().session_folder();
+    // Another set's song, looked at: read from its file, Sunday stays.
+    browse(&mut hub, false, &friday, EntryId(1), 0.0).expect("only read");
+    assert_eq!(hub.sets().shown.as_ref(), Some(&sunday), "the loaded set stays");
+    assert_eq!(hub.engine().session_folder(), folder, "the engine untouched");
+    // Sunday's other song while it plays: not moved.
+    browse(&mut hub, true, &sunday, EntryId(2), 0.0).expect("only read");
+    assert_eq!(hub.engine().session_folder(), folder, "the song playing stays");
+    // Stopped: gone to.
+    browse(&mut hub, false, &sunday, EntryId(2), 0.0).expect("gone to");
+    assert!(hub.engine().session_folder().is_some_and(|folder| folder.ends_with("Song 2")));
+    // A play press on Friday replaces it.
+    assert!(play(&mut hub, false, &friday, Some(EntryId(1)), 0.0).expect("opened"));
+    assert_eq!(hub.sets().shown.as_ref(), Some(&friday));
+    assert!(hub.engine().session_folder().is_some_and(|folder| folder.ends_with("Song 3")));
+}

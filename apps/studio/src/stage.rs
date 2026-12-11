@@ -1,711 +1,399 @@
-//! The session's **Stage**: three windows, the layout the launcher made
-//! for a show over three displays (`extensions/launcher/src/layout.rs`,
-//! `stage` and `stage_main`), ported onto app-shell's layout as it is:
+//! The stage desk (`studio --stage-desk`): old Studio's three-window Stage
+//! (`apps/studio/src/stage.rs` at `6985ad98f`), one person on the one
+//! engine, each window full-screen on its own monitor:
 //!
-//! - **main**, "Studio — <set>": the song's progress bar across the top
-//!   (as tall as it is), the arrangement with the mixer beside it on a
-//!   wide display (the mixer 1070 points wide) or under it (0.62) when
-//!   narrower;
-//! - **lighting**, "Lighting — <set>": Ignition's visualizer (0.8) with its cue
-//!   list to the right;
-//! - **chart**: Keyflow's chart, its note-input toolbar on its pane (0.67),
-//!   over the lyrics.
+//! - **middle**, "Studio — <set>": the song's progress bar across the top,
+//!   the arrangement with the mixer beside it on a wide display (1070
+//!   points wide) or under it (0.62) when narrower: the Session screenset;
+//! - **left**, "Chart — <set>": the chart over the lyrics (0.67), both
+//!   following the song: Chart and Lyrics;
+//! - **right**, "Lighting — <set>": Ignition.
 //!
-//! A **studio project** (`# kind: studio` in its setlist file: an album
-//! or a record being made, not a show) needs no lighting: its main window
-//! is the progress bar over the arrangement alone, and the right display's
-//! window, "Mixer — <set>", is the mixer.
+//! A **studio project** (a setlist of kind `record`, old `# kind: studio`:
+//! an album being made, not a show) has no lighting: its middle window is
+//! the progress bar over the arrangement alone (Score), and the right one,
+//! "Mixer — <set>", the mixer.
 //!
-//! The window manager places them by title (Loft's rules on app id
-//! `studio`).
+//! On KDE, Studio places them itself: [`Placement::load`] hands KWin a
+//! script over D-Bus ([`kwin_script`]) that sends each window, by its title
+//! and this process's id, to its monitor and makes it full-screen, now and
+//! whenever it opens again; the script goes when Studio does.
 
-use app_shell::{
-    Axis, Child, Group, GroupId, Node, Pane, PaneId, Rect, Split, SplitId, Window, WindowId,
-    Workspace,
-};
+use std::path::PathBuf;
+use std::process::Command;
 
-pub const ARRANGEMENT: &str = "studio.arrangement/arrangement";
-pub const MIXER: &str = "studio.mixer/mixer";
-pub const PROGRESS: &str = "studio.navigator/progress";
-pub const LYRICS: &str = "studio.lyrics/lyrics";
-pub const CHART: &str = "keyflow/chart";
-pub const SHOW: &str = "ignition/show";
-pub const CUES: &str = "ignition/cues";
+use crate::studio::{CHART_AND_LYRICS, IGNITION, MIXER_ALONE, SCORE};
 
-/// The lighting's window and the chart's.
-pub const LIGHTING_WINDOW: &str = "lighting";
-/// A studio project's mixer window, where a show has its lighting.
-pub const MIXER_WINDOW: &str = "mixer";
-pub const CHART_WINDOW: &str = "chart";
-/// The launcher's own window during a session, titled "Launcher".
-pub const LAUNCHER_WINDOW: &str = "launcher";
-/// Its pane (the window's title; the app draws the window itself).
-pub const LAUNCHER: &str = "studio.launcher";
-
-/// The mixer's width beside the arrangement, points: its strips (the top
-/// groups of a song).
-const MIXER_WIDTH: f64 = 1070.0;
-/// The progress bar's height with its foot, points.
-const PROGRESS_HEIGHT: f64 = 50.0;
-/// A window this much wider than tall puts the mixer beside the
-/// arrangement (an ultrawide); narrower, under it.
-pub const WIDE: f64 = 2.4;
-
-/// A window's shape, points.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Area {
-    pub w: f64,
-    pub h: f64,
+/// The monitors, as this desk names them (`kscreen-doctor -o`).
+pub mod monitor {
+    /// Portrait, 1440×2560.
+    pub const LEFT: &str = "DP-5";
+    /// 5120×1440.
+    pub const MIDDLE: &str = "DP-4";
+    /// 2560×1440.
+    pub const RIGHT: &str = "DP-3";
 }
 
-impl Area {
-    fn wide(self) -> bool {
-        self.w / self.h >= WIDE
-    }
+/// The shipped screenset the middle window shows for a show.
+pub const SESSION: &str = "Session";
+
+/// One of the stage desk's windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageWindow {
+    /// What the desktop knows it by, and places it by.
+    pub title: String,
+    pub screenset: &'static str,
+    /// The monitor it goes on.
+    pub monitor: &'static str,
 }
 
-impl Default for Area {
-    /// The display the first Stage was laid out on.
-    fn default() -> Self {
-        Self {
-            w: 5120.0,
-            h: 1400.0,
-        }
-    }
-}
-
-/// What the stage's panes say: the set's name, the chart's state (the
-/// song's session, `session:<id>`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Names {
-    pub set: String,
-    pub chart_state: String,
-    /// A show or a studio project: which windows it has.
-    pub kind: crate::setfile::Kind,
-}
-
-/// Builds the stage's nodes, numbering groups and splits as it goes.
-struct Builder {
-    next: u64,
-}
-
-impl Builder {
-    fn id(&mut self) -> u64 {
-        let id = self.next;
-        self.next = self.next.saturating_add(1);
-        id
-    }
-
-    fn group(&mut self, pane: &str) -> Node {
-        let mut g = Group::new(GroupId(self.id()));
-        g.tabs.push(PaneId::new(pane));
-        // A view filling its place: no tab bar.
-        g.chrome = app_shell::Chrome::Bare;
-        Node::Group(g)
-    }
-
-    /// `first` and `second` along `axis`, `first` taking `share` of it.
-    fn split(&mut self, axis: Axis, first: Node, second: Node, share: f64) -> Node {
-        #[allow(clippy::cast_possible_truncation)]
-        let share = share.clamp(0.02, 0.98) as f32;
-        Node::Split(Split {
-            id: SplitId(self.id()),
-            axis,
-            children: vec![
-                Child { node: first, share },
-                Child {
-                    node: second,
-                    share: 1.0 - share,
-                },
-            ],
-        })
-    }
-
-    /// The main window's centre: the progress bar across the top, the
-    /// arrangement with the mixer beside it (a wide window) or under it.
-    fn main(&mut self, area: Area) -> Node {
-        let (arrangement, mixer) = (self.group(ARRANGEMENT), self.group(MIXER));
-        let work = if area.wide() {
-            self.split(Axis::Row, arrangement, mixer, 1.0 - MIXER_WIDTH / area.w)
+/// The stage desk for the setlist named `set`, of `kind`: its windows, the
+/// main (middle) one first.
+#[must_use]
+pub fn desk(set: &str, kind: setlist::Kind) -> [StageWindow; 3] {
+    let record = kind == setlist::Kind::Studio;
+    let window = |name: &str, screenset, monitor| StageWindow {
+        title: format!("{name} — {set}"),
+        screenset,
+        monitor,
+    };
+    [
+        window("Studio", if record { SCORE } else { SESSION }, monitor::MIDDLE),
+        window("Chart", CHART_AND_LYRICS, monitor::LEFT),
+        if record {
+            window("Mixer", MIXER_ALONE, monitor::RIGHT)
         } else {
-            self.split(Axis::Column, arrangement, mixer, 0.62)
-        };
-        let progress = self.group(PROGRESS);
-        self.split(Axis::Column, progress, work, PROGRESS_HEIGHT / area.h)
-    }
-
-    /// A studio project's main window: the progress bar over the
-    /// arrangement alone (its mixer has a window of its own).
-    fn main_alone(&mut self, area: Area) -> Node {
-        let arrangement = self.group(ARRANGEMENT);
-        let progress = self.group(PROGRESS);
-        self.split(
-            Axis::Column,
-            progress,
-            arrangement,
-            PROGRESS_HEIGHT / area.h,
-        )
-    }
-}
-
-/// The stage's three windows over `area` (the main window's), its main
-/// window's centre `page` instead when the session shows one of the app's
-/// own pages (its pane given).
-#[must_use]
-pub fn stage(area: Area, names: &Names, page: Option<Pane>) -> Workspace {
-    let studio = names.kind == crate::setfile::Kind::Studio;
-    let mut b = Builder { next: 1 };
-    let mut panes = vec![
-        Pane::new(PROGRESS, PROGRESS, "Progress"),
-        Pane::new(ARRANGEMENT, ARRANGEMENT, "Arrangement"),
-        if studio {
-            Pane::new(MIXER, MIXER, format!("Mixer — {}", names.set))
-        } else {
-            Pane::new(MIXER, MIXER, "Mixer")
+            window("Lighting", IGNITION, monitor::RIGHT)
         },
-        {
-            let mut chart = Pane::new(CHART, CHART, format!("Chart — {}", names.set));
-            chart.state.clone_from(&names.chart_state);
-            chart
-        },
-        Pane::new(LYRICS, LYRICS, "Lyrics"),
-    ];
-    if !studio {
-        panes.push(Pane::new(SHOW, SHOW, format!("Lighting — {}", names.set)));
-        panes.push(Pane::new(CUES, CUES, "Cues"));
-    }
-    let main = match &page {
-        Some(p) => b.group(&p.id.0),
-        None if studio => b.main_alone(area),
-        None => b.main(area),
-    };
-    if let Some(p) = page {
-        panes.push(p);
-    }
-    // The right display: a show's lighting, a studio project's mixer.
-    let right = if studio {
-        Window {
-            bounds: Some(Rect::new(0.0, 0.0, 2560.0, 1440.0)),
-            ..Window::new(WindowId::new(MIXER_WINDOW), b.group(MIXER))
-        }
-    } else {
-        let (show, cues) = (b.group(SHOW), b.group(CUES));
-        let lighting = b.split(Axis::Row, show, cues, 0.8);
-        Window {
-            bounds: Some(Rect::new(0.0, 0.0, 2560.0, 1440.0)),
-            ..Window::new(WindowId::new(LIGHTING_WINDOW), lighting)
-        }
-    };
-    let (chart, lyrics) = (b.group(CHART), b.group(LYRICS));
-    let chart_window = b.split(Axis::Column, chart, lyrics, 0.67);
-    let mut ws = Workspace::new();
-    ws.windows = vec![
-        Window::new(WindowId::main(), main),
-        right,
-        Window {
-            bounds: Some(Rect::new(0.0, 0.0, 1440.0, 2560.0)),
-            ..Window::new(WindowId::new(CHART_WINDOW), chart_window)
-        },
-    ];
-    ws.panes = panes;
-    ws.active = Some(PaneId::new(ARRANGEMENT));
-    ws.next_id = b.next;
-    ws
+    ]
 }
 
-/// The Stage with `centre` (a pane of the Stage's: `CHART`, `LYRICS`,
-/// `SHOW`) filling its main window, the window it had otherwise left out;
-/// with `others` false, the main window alone (`STUDIO_SINGLE_WINDOW`).
-/// Every pane is kept, so what follows the song (the chart's session)
-/// still finds it. `centre` `None` is the Stage as [`stage`] makes it.
+/// The name the script is loaded under: one stage desk's at a time.
+pub const SCRIPT: &str = "studio-stage-desk";
+
+/// The KWin (6) script that puts each of `windows`, a window of process
+/// `pid` titled as it is, full-screen on its monitor: now, when it opens,
+/// and when its title is set after it opens. A window whose monitor isn't
+/// connected is left where it is.
+///
+/// KWin 6 refuses `frameGeometry = screen.geometry` (a `Rect` for a
+/// `RectF`) and has no `Qt.rect`: the window is sent to the monitor
+/// (`workspace.sendClientToScreen`), then made full-screen there.
 #[must_use]
-pub fn with_centre(
-    area: Area,
-    names: &Names,
-    centre: Option<&str>,
-    page: Option<Pane>,
-    others: bool,
-) -> Workspace {
-    let mut ws = stage(area, names, page);
-    if let Some(pane) = centre {
-        let mut b = Builder { next: ws.next_id };
-        let node = b.group(pane);
-        ws.next_id = b.next;
-        ws.windows[0] = Window::new(WindowId::main(), node);
-        // A pane is in one place: the window it was in goes.
-        let id = PaneId::new(pane);
-        let mut first = true;
-        ws.windows.retain(|w| {
-            let main = std::mem::take(&mut first);
-            main || !w.center.as_ref().is_some_and(|n| holds(n, &id))
-        });
-        ws.active = Some(id);
-    }
-    if !others {
-        ws.windows.truncate(1);
-    }
-    ws
-}
+pub fn kwin_script(windows: &[StageWindow], pid: u32) -> String {
+    let places: Vec<String> = windows
+        .iter()
+        .map(|window| format!("    {}: {},", quoted(&window.title), quoted(window.monitor)))
+        .collect();
+    format!(
+        r#"// Studio's stage desk: each window to its monitor, full-screen
+// (written by Studio for process {pid}, unloaded when it ends).
+const PID = {pid};
+const PLACES = {{
+{places}
+}};
 
-/// The rig's window: Signal's screens as the iPad lays them out
-/// (`docs/design/signal-extensions.md`, "The Rig layout"), each pane a
-/// view of one of the rig's extensions (`studio.rig.*`, `studio.keys`).
-pub const RIG_WINDOW: &str = "rig";
-
-/// The guitar rig's panes (`studio.rig.*` views).
-pub mod rig {
-    pub const STATUS: &str = "studio.rig.status/status";
-    pub const TUNER: &str = "studio.rig.status/tuner";
-    pub const SETLIST: &str = "studio.rig.setlist/setlist";
-    pub const MACROS: &str = "studio.rig.macros/macros";
-    pub const GRID: &str = "studio.rig.grid/grid";
-    pub const FX: &str = "studio.rig.grid/fx";
-    pub const EDIT: &str = "studio.rig.grid/edit";
-    pub const BROWSER: &str = "studio.rig.browser/browser";
-    pub const SWITCHES: &str = "studio.rig.switches/switches";
-}
-
-/// The keys rig's panes (`studio.keys` views).
-pub mod keys {
-    pub const BROWSER: &str = "studio.keys/browser";
-    pub const RACK: &str = "studio.keys/rack";
-    pub const LAYERS: &str = "studio.keys/layers";
-    pub const ROUTING: &str = "studio.keys/routing";
-    pub const MIDI: &str = "studio.keys/midi";
-    pub const KEYBOARD: &str = "studio.keys/keyboard";
-    pub const SWITCHES: &str = "studio.keys/switches";
-    pub const MACROS: &str = "studio.keys/macros";
-}
-
-/// Which rig the Rig window shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RigLayout {
-    /// The guitar's (and the bass's: the same rig, another instrument).
-    Guitar,
-    Keys,
-}
-
-impl RigLayout {
-    /// `guitar`, `bass` or `keys`, any case.
-    pub fn parse(name: &str) -> Option<Self> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "guitar" | "bass" => Some(Self::Guitar),
-            "keys" => Some(Self::Keys),
-            _ => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::Guitar => "guitar",
-            Self::Keys => "keys",
-        }
-    }
-
-    /// The pane the window is known by (its first, which titles it).
-    #[must_use]
-    pub const fn first(self) -> &'static str {
-        match self {
-            Self::Guitar => rig::STATUS,
-            Self::Keys => keys::BROWSER,
-        }
-    }
-}
-
-impl Builder {
-    /// `panes` as tabs of one group, the first showing.
-    fn tabs(&mut self, panes: &[&str]) -> Node {
-        let mut g = Group::new(GroupId(self.id()));
-        g.tabs = panes.iter().map(|p| PaneId::new(*p)).collect();
-        Node::Group(g)
-    }
-
-    /// The guitar rig: the status bar across the top; under it the
-    /// setlist on the left, and the macros, the grid (its FX row, Edit and
-    /// the browser as tabs) and the switches (and the tuner) down the
-    /// right.
-    fn guitar_rig(&mut self) -> Node {
-        let status = self.group(rig::STATUS);
-        let setlist = self.group(rig::SETLIST);
-        let macros = self.group(rig::MACROS);
-        let work = self.tabs(&[rig::GRID, rig::FX, rig::EDIT, rig::BROWSER]);
-        let feet = self.tabs(&[rig::SWITCHES, rig::TUNER]);
-        // 14 % macros, 48 % grid, 38 % switches of the right-hand column.
-        let lower = self.split(Axis::Column, work, feet, 0.48 / 0.86);
-        let right = self.split(Axis::Column, macros, lower, 0.14);
-        let body = self.split(Axis::Row, setlist, right, 0.24);
-        self.split(Axis::Column, status, body, 0.09)
-    }
-
-    /// The keys rig: the browser on the left; the rack (its layers,
-    /// routing and MIDI as tabs), the keyboard and the switches (and the
-    /// macros) down the right.
-    fn keys_rig(&mut self) -> Node {
-        let browser = self.group(keys::BROWSER);
-        let rack = self.tabs(&[keys::RACK, keys::LAYERS, keys::ROUTING, keys::MIDI]);
-        let keyboard = self.group(keys::KEYBOARD);
-        let feet = self.tabs(&[keys::SWITCHES, keys::MACROS]);
-        // 50 % rack, 26 % keyboard, 24 % switches.
-        let lower = self.split(Axis::Column, keyboard, feet, 0.26 / 0.5);
-        let right = self.split(Axis::Column, rack, lower, 0.5);
-        self.split(Axis::Row, browser, right, 0.22)
-    }
-}
-
-/// The Rig window showing `layout`, and its panes, its ids taken from
-/// `next_id` on (the workspace's next id after it).
-#[must_use]
-pub fn rig_window(layout: RigLayout, set: &str, next_id: u64) -> (Window, Vec<Pane>, u64) {
-    let mut b = Builder { next: next_id };
-    let titled = |id: &str, title: &str| Pane::new(id, id, title);
-    let window_title = if set.is_empty() {
-        "Rig".to_owned()
-    } else {
-        format!("Rig — {set}")
-    };
-    let (center, panes) = match layout {
-        RigLayout::Guitar => (
-            b.guitar_rig(),
-            vec![
-                titled(rig::STATUS, &window_title),
-                titled(rig::SETLIST, "Setlist"),
-                titled(rig::MACROS, "Macros"),
-                titled(rig::GRID, "Grid"),
-                titled(rig::FX, "FX"),
-                titled(rig::EDIT, "Edit"),
-                titled(rig::BROWSER, "Browser"),
-                titled(rig::SWITCHES, "Switches"),
-                titled(rig::TUNER, "Tuner"),
-            ],
-        ),
-        RigLayout::Keys => (
-            b.keys_rig(),
-            vec![
-                titled(keys::BROWSER, &window_title),
-                titled(keys::RACK, "Rack"),
-                titled(keys::LAYERS, "Layers"),
-                titled(keys::ROUTING, "Routing"),
-                titled(keys::MIDI, "MIDI"),
-                titled(keys::KEYBOARD, "Keyboard"),
-                titled(keys::SWITCHES, "Switches"),
-                titled(keys::MACROS, "Macros"),
-            ],
-        ),
-    };
-    let window = Window {
-        // An iPad's screen, landscape: what the layout was drawn for.
-        bounds: Some(Rect::new(120.0, 120.0, 1366.0, 1024.0)),
-        ..Window::new(WindowId::new(RIG_WINDOW), center)
-    };
-    (window, panes, b.next)
-}
-
-/// Opens the Rig window showing `layout` in `ws`; its first pane made
-/// active. A Rig window already open keeps its window and shows `layout`
-/// in it: its panes swapped, the window itself (the desktop's, with its
-/// place) never closed and made again under the same id, which the
-/// native shell does not draw anew.
-pub fn open_rig(ws: &mut Workspace, layout: RigLayout, set: &str) {
-    let id = WindowId::new(RIG_WINDOW);
-    let (fresh, panes, next) = rig_window(layout, set, ws.next_id);
-    ws.next_id = next;
-    if let Some(window) = ws.windows.iter_mut().find(|w| w.id == id) {
-        if let Some(node) = window.center.take() {
-            ws.panes.retain(|p| !holds(&node, &p.id));
-        }
-        window.center = fresh.center;
-    } else {
-        ws.windows.push(fresh);
-    }
-    ws.panes.extend(panes);
-    ws.active = Some(PaneId::new(layout.first()));
-}
-
-/// Which rig the Rig window in `ws` shows, when it is open.
-#[must_use]
-pub fn rig_shown(ws: &Workspace) -> Option<RigLayout> {
-    let window = ws.window(&WindowId::new(RIG_WINDOW))?;
-    let node = window.center.as_ref()?;
-    [RigLayout::Guitar, RigLayout::Keys]
-        .into_iter()
-        .find(|l| holds(node, &PaneId::new(l.first())))
-}
-
-/// `next` (a Stage laid out again) with the Rig window `was` had, so a
-/// change of view or of the window's shape keeps the rig open.
-pub fn carry_rig(was: &Workspace, next: &mut Workspace) {
-    let id = WindowId::new(RIG_WINDOW);
-    let Some(window) = was.window(&id).cloned() else {
+function place(window) {{
+    const output = PLACES[window.caption];
+    if (!output || window.pid !== PID) {{
         return;
-    };
-    if next.window(&id).is_some() {
+    }}
+    const screen = workspace.screens.find((s) => s.name === output);
+    if (!screen) {{
+        print("stage desk: no monitor " + output + " for " + window.caption + ": left where it is");
         return;
-    }
-    let mut window = window;
-    if let Some(node) = window.center.as_mut() {
-        next.panes
-            .extend(was.panes.iter().filter(|p| holds(node, &p.id)).cloned());
-        // The new Stage numbered its groups and splits from 1: the carried
-        // window's are numbered again past them, so no id is used twice.
-        renumber(node, &mut next.next_id);
-    }
-    next.windows.push(window);
+    }}
+    if (window.output === screen && window.fullScreen) {{
+        return;
+    }}
+    window.fullScreen = false;
+    workspace.sendClientToScreen(window, screen);
+    window.fullScreen = true;
+    print("stage desk: " + window.caption + " on " + output);
+}}
+
+function watch(window) {{
+    place(window);
+    window.captionChanged.connect(() => place(window));
+}}
+
+workspace.windowList().forEach(watch);
+workspace.windowAdded.connect(watch);
+"#,
+        places = places.join("\n"),
+    )
 }
 
-/// Gives every group and split in `node` a new id from `next` on.
-fn renumber(node: &mut Node, next: &mut u64) {
-    let mut take = || {
-        let id = *next;
-        *next = next.saturating_add(1);
-        id
-    };
-    match node {
-        Node::Group(g) => g.id = GroupId(take()),
-        Node::Split(s) => {
-            s.id = SplitId(take());
-            for child in &mut s.children {
-                renumber(&mut child.node, next);
-            }
+/// `text` as a JavaScript string.
+fn quoted(text: &str) -> String {
+    serde_json::Value::from(text).to_string()
+}
+
+/// Whether this desktop is KDE's (KWin places the windows).
+#[must_use]
+pub fn on_kde(current_desktop: Option<&str>) -> bool {
+    current_desktop.is_some_and(|desktops| desktops.split(':').any(|desktop| desktop.eq_ignore_ascii_case("KDE")))
+}
+
+/// The placement script loaded into KWin: unloaded, and its file removed,
+/// when dropped (Studio closing).
+#[derive(Debug)]
+pub struct Placement {
+    file: PathBuf,
+}
+
+impl Placement {
+    /// Write `script` to the runtime folder `dir` and load it into KWin
+    /// over D-Bus as [`SCRIPT`] (one loaded before, a stage desk that
+    /// didn't close, is unloaded first), then run it.
+    ///
+    /// # Errors
+    ///
+    /// The file couldn't be written, or KWin didn't take the script.
+    pub fn load(script: &str, dir: &std::path::Path) -> Result<Placement, String> {
+        let file = dir.join(format!("{SCRIPT}-{}.js", std::process::id()));
+        std::fs::write(&file, script).map_err(|why| format!("{}: {why}", file.display()))?;
+        let placement = Placement { file };
+        // A stage desk left loaded (one that crashed) goes first: KWin keeps one script a name.
+        let _ = scripting("unloadScript", &[SCRIPT]);
+        let path = placement.file.to_string_lossy().into_owned();
+        scripting("loadScript", &[&path, SCRIPT])?;
+        scripting("start", &[])?;
+        // A panic ends the app without dropping this (the window's loop
+        // aborts): the script goes then too.
+        let file = placement.file.clone();
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let _ = scripting("unloadScript", &[SCRIPT]);
+            let _ = std::fs::remove_file(&file);
+            before(info);
+        }));
+        Ok(placement)
+    }
+}
+
+impl Drop for Placement {
+    fn drop(&mut self) {
+        if let Err(why) = scripting("unloadScript", &[SCRIPT]) {
+            eprintln!("studio: the stage desk's placement stayed loaded in KWin: {why}");
         }
+        let _ = std::fs::remove_file(&self.file);
     }
 }
 
-/// Every group and split id in `node`.
-#[cfg(test)]
-fn ids(node: &Node) -> Vec<u64> {
-    match node {
-        Node::Group(g) => vec![g.id.0],
-        Node::Split(s) => std::iter::once(s.id.0)
-            .chain(s.children.iter().flat_map(|c| ids(&c.node)))
-            .collect(),
-    }
-}
-
-/// Whether `node` has `pane` in it.
-fn holds(node: &Node, pane: &PaneId) -> bool {
-    match node {
-        Node::Group(g) => g.tabs.contains(pane),
-        Node::Split(s) => s.children.iter().any(|c| holds(&c.node, pane)),
+/// KWin's scripting `method` called with `args` over the session bus.
+fn scripting(method: &str, args: &[&str]) -> Result<(), String> {
+    let output = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.kde.KWin",
+            "--object-path",
+            "/Scripting",
+            "--method",
+        ])
+        .arg(format!("org.kde.kwin.Scripting.{method}"))
+        .args(args)
+        .output()
+        .map_err(|why| format!("gdbus: {why}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!("KWin's {method}: {}", String::from_utf8_lossy(&output.stderr).trim()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::{CHART_OVER_THE_LYRICS, Holds, MIXER_BESIDE, OVER_THE_MIXER, holds, layout, wide_layout};
+    use dock_model::dockspace::{Dockspace, Node, Share, Side};
 
-    fn views(node: &Node) -> Vec<String> {
-        match node {
-            Node::Group(g) => g.tabs.iter().map(|t| t.0.clone()).collect(),
-            Node::Split(s) => s.children.iter().flat_map(|c| views(&c.node)).collect(),
-        }
-    }
-
-    fn split(node: &Node) -> &Split {
-        match node {
-            Node::Split(s) => s,
-            Node::Group(_) => panic!("a group"),
-        }
-    }
-
-    #[test]
-    fn a_studio_project_has_the_mixer_on_the_right_and_no_lighting() {
-        let names = Names {
-            set: "Crescendum".into(),
-            kind: crate::setfile::Kind::Studio,
-            ..Names::default()
+    /// Every panel kind a layout holds, and where: `(kind, edge)`, the
+    /// centre's edge `None`.
+    fn kinds(space: &Dockspace) -> Vec<(String, Option<Side>)> {
+        let mut out: Vec<(String, Option<Side>)> = Vec::new();
+        let named = |id| {
+            space
+                .panels
+                .iter()
+                .find(|panel| panel.id == id)
+                .map(|panel| panel.kind.0.clone())
+                .expect("a panel of the layout")
         };
-        let ws = stage(Area::default(), &names, None);
-        let main = ws.windows[0].center.as_ref().unwrap();
-        assert_eq!(views(main), [PROGRESS, ARRANGEMENT]);
-        assert_eq!(ws.windows[1].id, WindowId::new(MIXER_WINDOW));
-        assert_eq!(views(ws.windows[1].center.as_ref().unwrap()), [MIXER]);
-        assert!(ws.panes.iter().all(|p| p.id.0 != SHOW && p.id.0 != CUES));
-        let mixer = ws.panes.iter().find(|p| p.id.0 == MIXER).unwrap();
-        assert_eq!(mixer.title, "Mixer — Crescendum");
-    }
-
-    #[test]
-    fn the_stage_on_an_ultrawide_puts_the_mixer_beside_the_arrangement() {
-        let ws = stage(Area::default(), &Names::default(), None);
-        let main = ws.windows[0].center.as_ref().unwrap();
-        let top = split(main);
-        assert_eq!(top.axis, Axis::Column);
-        assert_eq!(views(&top.children[0].node), [PROGRESS]);
-        assert!((f64::from(top.children[0].share) - 50.0 / 1400.0).abs() < 1e-6);
-        let work = split(&top.children[1].node);
-        assert_eq!(work.axis, Axis::Row);
-        assert_eq!(views(&top.children[1].node), [ARRANGEMENT, MIXER]);
-        assert!((f64::from(work.children[1].share) - 1070.0 / 5120.0).abs() < 1e-6);
-        let room = split(ws.windows[1].center.as_ref().unwrap());
-        assert_eq!((room.axis, room.children[0].share), (Axis::Row, 0.8));
-        let chart = ws.windows[2].center.as_ref().unwrap();
-        assert_eq!(split(chart).axis, Axis::Column);
-        assert_eq!(views(chart), [CHART, LYRICS]);
-    }
-
-    #[test]
-    fn the_stage_on_a_16_by_9_puts_the_mixer_under_it() {
-        let ws = stage(
-            Area {
-                w: 2560.0,
-                h: 1440.0,
-            },
-            &Names::default(),
-            None,
-        );
-        let top = split(ws.windows[0].center.as_ref().unwrap());
-        let work = split(&top.children[1].node);
-        assert_eq!(work.axis, Axis::Column);
-        assert!((work.children[0].share - 0.62).abs() < 1e-6);
-    }
-
-    #[test]
-    fn the_chart_fills_the_main_window() {
-        let names = Names {
-            set: "Set".into(),
-            chart_state: "session:x".into(),
-            kind: crate::setfile::Kind::default(),
-        };
-        // The Charts screenset: the chart alone in the main window, its own
-        // window gone, the lighting's kept.
-        let ws = with_centre(Area::default(), &names, Some(CHART), None, true);
-        assert_eq!(views(ws.windows[0].center.as_ref().unwrap()), [CHART]);
-        assert_eq!(ws.windows.len(), 2);
-        assert_eq!(ws.windows[1].id, WindowId::new(LIGHTING_WINDOW));
-        // Every pane is still the Stage's: the chart keeps its session.
-        let chart = ws.panes.iter().find(|p| p.id.0 == CHART).unwrap();
-        assert_eq!(chart.state, "session:x");
-        // One window: no other.
-        let ws = with_centre(Area::default(), &names, Some(CHART), None, false);
-        assert_eq!(ws.windows.len(), 1);
-        // No centre, one window: the Stage's own main window.
-        let ws = with_centre(Area::default(), &names, None, None, false);
-        assert_eq!(ws.windows.len(), 1);
-        assert!(views(ws.windows[0].center.as_ref().unwrap()).contains(&ARRANGEMENT.to_owned()));
-    }
-
-    #[test]
-    fn every_tab_is_a_pane_of_the_layout() {
-        let ws = stage(Area::default(), &Names::default(), None);
-        for w in &ws.windows {
-            for v in views(w.center.as_ref().unwrap()) {
-                assert!(ws.pane(&PaneId::new(&v)).is_some(), "{v}");
+        if let Some(centre) = &space.center {
+            out.extend(
+                centre
+                    .stacks()
+                    .into_iter()
+                    .flat_map(|stack| stack.tabs.clone())
+                    .map(|id| (named(id), None)),
+            );
+        }
+        for side in [Side::Top, Side::Bottom, Side::Left, Side::Right] {
+            if let Some(root) = &space.edges.get(side).root {
+                out.extend(
+                    root.stacks()
+                        .into_iter()
+                        .flat_map(|stack| stack.tabs.clone())
+                        .map(|id| (named(id), Some(side))),
+                );
             }
         }
-        assert_eq!(ws.windows[1].id.0, LIGHTING_WINDOW);
+        out
+    }
+
+    fn shown(screenset: &str) -> Holds {
+        holds(screenset).unwrap_or_else(|| panic!("{screenset} is a screenset this window shows"))
     }
 
     #[test]
-    fn the_rig_window_lays_the_guitar_out_as_the_ipad_does() {
-        let mut ws = stage(Area::default(), &Names::default(), None);
-        let before = ws.windows.len();
-        open_rig(&mut ws, RigLayout::Guitar, "CYA");
-        assert_eq!(ws.windows.len(), before + 1);
-        let window = ws.window(&WindowId::new(RIG_WINDOW)).unwrap();
-        let shown = views(window.center.as_ref().unwrap());
+    fn a_shows_desk_is_old_studios_stage_studio_chart_and_lighting() {
+        let [middle, left, right] = desk("JT's Senior Recital", setlist::Kind::Show);
         assert_eq!(
-            shown,
-            [
-                rig::STATUS,
-                rig::SETLIST,
-                rig::MACROS,
-                rig::GRID,
-                rig::FX,
-                rig::EDIT,
-                rig::BROWSER,
-                rig::SWITCHES,
-                rig::TUNER,
+            middle,
+            StageWindow {
+                title: "Studio — JT's Senior Recital".into(),
+                screenset: SESSION,
+                monitor: monitor::MIDDLE
+            }
+        );
+        assert_eq!(
+            left,
+            StageWindow {
+                title: "Chart — JT's Senior Recital".into(),
+                screenset: CHART_AND_LYRICS,
+                monitor: monitor::LEFT
+            }
+        );
+        assert_eq!(
+            right,
+            StageWindow {
+                title: "Lighting — JT's Senior Recital".into(),
+                screenset: IGNITION,
+                monitor: monitor::RIGHT
+            }
+        );
+    }
+
+    #[test]
+    fn a_studio_projects_desk_has_no_lighting_its_right_window_is_the_mixer() {
+        let [middle, left, right] = desk("Days to Praise", setlist::Kind::Studio);
+        assert_eq!((middle.title.as_str(), middle.screenset), ("Studio — Days to Praise", SCORE));
+        assert_eq!((left.title.as_str(), left.screenset), ("Chart — Days to Praise", CHART_AND_LYRICS));
+        assert_eq!(
+            (right.title.as_str(), right.screenset, right.monitor),
+            ("Mixer — Days to Praise", MIXER_ALONE, monitor::RIGHT)
+        );
+        let mixer = layout(shown(MIXER_ALONE));
+        assert_eq!(kinds(&mixer), vec![("mixer".to_owned(), None)], "the mixer alone");
+        let score = layout(shown(SCORE));
+        assert_eq!(
+            kinds(&score),
+            vec![("arrangement".to_owned(), None), ("transport".to_owned(), Some(Side::Top))],
+            "the progress bar over the arrangement alone"
+        );
+    }
+
+    #[test]
+    fn every_window_of_either_desk_shows_a_screenset_this_window_has() {
+        for kind in [setlist::Kind::Show, setlist::Kind::Studio] {
+            for window in desk("Set", kind) {
+                let _ = shown(window.screenset);
+                assert!(
+                    crate::studio::starting_workspace()
+                        .screensets()
+                        .iter()
+                        .any(|set| set.name == window.screenset),
+                    "{} is in the workspace",
+                    window.screenset
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_chart_window_is_the_chart_over_the_lyrics_at_two_thirds() {
+        let holds = shown(CHART_AND_LYRICS);
+        assert!(!holds.transport, "no progress bar on the music stand");
+        assert_eq!((holds.centre, holds.under), ("chart", Some(("lyrics", 0.67))));
+        assert_eq!(CHART_OVER_THE_LYRICS, 0.67);
+        let space = layout(holds);
+        assert_eq!(kinds(&space), vec![("chart".to_owned(), None), ("lyrics".to_owned(), None)]);
+        let Some(Node::Split { share, .. }) = &space.center else {
+            panic!("the chart and the lyrics split the centre: {:?}", space.center)
+        };
+        assert_eq!(*share, Share::Ratio(0.67), "the chart takes 0.67 of the height");
+        assert_eq!(kinds(&wide_layout(holds)), kinds(&space), "the same on any display");
+    }
+
+    #[test]
+    fn the_studio_window_has_the_mixer_beside_the_arrangement_on_a_wide_display_else_under_it() {
+        let holds = shown(SESSION);
+        assert!(holds.transport, "the song's progress bar across the top");
+        assert_eq!((holds.centre, holds.under), ("arrangement", Some(("mixer", OVER_THE_MIXER))));
+        assert_eq!(OVER_THE_MIXER, 0.62);
+        let desk = layout(holds);
+        let Some(Node::Split { share: under, .. }) = &desk.center else {
+            panic!("{:?}", desk.center)
+        };
+        assert_eq!(*under, Share::Ratio(0.62));
+        let wide = wide_layout(holds);
+        let Some(Node::Split { share: beside, .. }) = &wide.center else {
+            panic!("{:?}", wide.center)
+        };
+        assert_eq!(*beside, Share::Second(MIXER_BESIDE), "the mixer {MIXER_BESIDE} points wide, beside");
+        assert_eq!(MIXER_BESIDE, 1070.0);
+        let mut found = kinds(&wide);
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                ("arrangement".to_owned(), None),
+                ("mixer".to_owned(), None),
+                ("transport".to_owned(), Some(Side::Top))
             ]
         );
-        // Every pane it shows is in the workspace, the first titling it.
-        for id in &shown {
-            assert!(ws.pane(&PaneId::new(id.as_str())).is_some(), "{id}");
-        }
+        // The middle monitor, 5120×1440, is wide; the right one, 2560×1440, isn't.
         assert_eq!(
-            ws.pane(&PaneId::new(rig::STATUS)).unwrap().title,
-            "Rig — CYA"
+            dock_model::screenset::FormClass::desk_window(5120.0, 1440.0),
+            dock_model::screenset::FormClass::Wide
         );
-        assert_eq!(ws.active, Some(PaneId::new(rig::STATUS)));
-        // The status bar across the top, the setlist down the left.
-        let top = split(window.center.as_ref().unwrap());
-        assert_eq!(top.axis, Axis::Column);
-        assert_eq!(views(&top.children[0].node), [rig::STATUS]);
-        assert_eq!(split(&top.children[1].node).axis, Axis::Row);
-        assert_eq!(rig_shown(&ws), Some(RigLayout::Guitar));
-    }
-
-    #[test]
-    fn opening_the_keys_rig_replaces_the_guitars_window() {
-        let mut ws = stage(Area::default(), &Names::default(), None);
-        open_rig(&mut ws, RigLayout::Guitar, "");
-        open_rig(&mut ws, RigLayout::Keys, "");
-        let rigs = ws.windows.iter().filter(|w| w.id.0 == RIG_WINDOW).count();
-        assert_eq!(rigs, 1);
-        assert_eq!(rig_shown(&ws), Some(RigLayout::Keys));
-        assert!(ws.pane(&PaneId::new(rig::STATUS)).is_none());
-        assert_eq!(ws.pane(&PaneId::new(keys::BROWSER)).unwrap().title, "Rig");
-    }
-
-    #[test]
-    fn the_other_rig_is_shown_in_the_same_window_where_it_was() {
-        let mut ws = stage(Area::default(), &Names::default(), None);
-        open_rig(&mut ws, RigLayout::Guitar, "");
-        let at = ws
-            .windows
-            .iter()
-            .position(|w| w.id.0 == RIG_WINDOW)
-            .unwrap();
-        // The person moved it.
-        ws.windows[at].bounds = Some(Rect::new(10.0, 20.0, 800.0, 600.0));
-        open_rig(&mut ws, RigLayout::Keys, "");
-        // Kept, not closed and made again: same place in the list, same bounds.
-        assert_eq!(ws.windows[at].id.0, RIG_WINDOW);
         assert_eq!(
-            ws.windows[at].bounds,
-            Some(Rect::new(10.0, 20.0, 800.0, 600.0))
-        );
-        assert_eq!(rig_shown(&ws), Some(RigLayout::Keys));
-        // No pane left over from the guitar's screens.
-        for gone in [rig::STATUS, rig::GRID, rig::SWITCHES, rig::TUNER] {
-            assert!(ws.pane(&PaneId::new(gone)).is_none(), "{gone}");
-        }
-    }
-
-    #[test]
-    fn a_stage_laid_out_again_keeps_the_rig_open() {
-        let mut was = stage(Area::default(), &Names::default(), None);
-        open_rig(&mut was, RigLayout::Guitar, "");
-        let mut next = with_centre(Area::default(), &Names::default(), Some(CHART), None, true);
-        carry_rig(&was, &mut next);
-        assert_eq!(rig_shown(&next), Some(RigLayout::Guitar));
-        assert!(next.pane(&PaneId::new(rig::SWITCHES)).is_some());
-        // No group or split id used twice across the new Stage and the
-        // carried window, and the next id past them all.
-        let mut all: Vec<u64> = next
-            .windows
-            .iter()
-            .filter_map(|w| w.center.as_ref())
-            .flat_map(ids)
-            .collect();
-        let n = all.len();
-        all.sort_unstable();
-        all.dedup();
-        assert_eq!(all.len(), n, "an id used twice: {all:?}");
-        assert!(all.iter().all(|id| *id < next.next_id));
-        // Twice is still one window.
-        carry_rig(&was, &mut next);
-        assert_eq!(
-            next.windows.iter().filter(|w| w.id.0 == RIG_WINDOW).count(),
-            1
+            dock_model::screenset::FormClass::desk_window(2560.0, 1440.0),
+            dock_model::screenset::FormClass::Desk
         );
     }
 
     #[test]
-    fn rigs_are_named_as_the_launcher_names_them() {
-        assert_eq!(RigLayout::parse("Guitar"), Some(RigLayout::Guitar));
-        assert_eq!(RigLayout::parse("bass"), Some(RigLayout::Guitar));
-        assert_eq!(RigLayout::parse(" Keys "), Some(RigLayout::Keys));
-        assert_eq!(RigLayout::parse("drums"), None);
+    fn the_lighting_window_is_ignition() {
+        let holds = shown(IGNITION);
+        assert!(holds.centre.ends_with("stage"), "Ignition's visualizer: {}", holds.centre);
+        assert!(holds.beside.is_some_and(|(kind, _)| kind == "cue editor"), "the cues on its right");
+    }
+
+    #[test]
+    fn the_script_places_each_window_of_this_process_by_its_title() {
+        let windows = desk("JT's \"Senior\" Recital", setlist::Kind::Show);
+        let script = kwin_script(&windows, 4242);
+        assert!(script.contains("const PID = 4242;"));
+        assert!(script.contains(r#"    "Studio — JT's \"Senior\" Recital": "DP-4","#), "{script}");
+        assert!(script.contains(r#"    "Chart — JT's \"Senior\" Recital": "DP-5","#));
+        assert!(script.contains(r#"    "Lighting — JT's \"Senior\" Recital": "DP-3","#));
+        assert!(
+            script.contains("workspace.sendClientToScreen(window, screen);\n    window.fullScreen = true;"),
+            "sent, then full-screen"
+        );
+        assert!(!script.contains("frameGeometry"), "KWin 6 refuses a Rect for a RectF");
+        assert!(script.contains("window.pid !== PID"), "nobody else's windows");
+    }
+
+    #[test]
+    fn kde_is_named_in_the_current_desktop() {
+        assert!(on_kde(Some("KDE")));
+        assert!(on_kde(Some("ubuntu:KDE")));
+        assert!(!on_kde(Some("niri")));
+        assert!(!on_kde(None));
     }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "sound-card"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The computer's sound card as an audio device, through cpal"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+audio-device.workspace = true
+audio.workspace = true
+time.workspace = true
+cpal.workspace = true
+# The input ring between the input stream and the output's callback.
+rtrb.workspace = true
+
+[dev-dependencies]
+# The audio device's promises (tests/conformance.rs), ignored: they open the card.
+audio-device-conformance.workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "project-to-rpp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The project written as a REAPER project's text, and a list of what the text can't hold yet"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The project and the parts of it the text holds.
+project.workspace = true
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+marker.workspace = true
+mixer.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+effect-chains.workspace = true
+# "Not written", as JSON for the engine's answers.
+serde.workspace = true
+
+[dev-dependencies]
+# The round trip: the text read back by the REAPER import.
+rpp.workspace = true
+rpp-to-project.workspace = true

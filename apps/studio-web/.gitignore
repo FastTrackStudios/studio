@@ -1,0 +1,3 @@
+# Signal's rig and the audio engine, copied in by `just web-signal`, `just web-engine`.
+/public/signal/
+/public/engine/

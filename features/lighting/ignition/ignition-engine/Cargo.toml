@@ -1,0 +1,37 @@
+[package]
+name = "ignition-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition's lights in one place, for a page with no Studio engine: the venue's stage, the effect library, the desk, what's pressed on it, the busk, evaluated to DMX frames"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+show-cook.workspace = true
+show.workspace = true
+light-show.workspace = true
+light-fixture.workspace = true
+lighting-data.workspace = true
+# The desk, played as one more item (desk-items), what's pressed on it (playback).
+desk-items.workspace = true
+playback.workspace = true
+palette.workspace = true
+light-safety.workspace = true
+# The effect library: its recipes and its Luau per-frame effects.
+light-effect-library.workspace = true
+effect-library-show.workspace = true
+# The busk's controls and what each press asks of the desk.
+launcher-model.workspace = true
+# The factory library: looks seeded onto the desk, colour presets, generic actions.
+ignition-library.workspace = true
+item.workspace = true
+track.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+serde_json.workspace = true
+patch.workspace = true
+fixture.workspace = true
+thiserror = "2"

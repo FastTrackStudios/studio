@@ -1,0 +1,48 @@
+{
+  "name": "outdoor rig",
+  "about": "a festival stage: front spots, wash movers, an upstage batten, pixel bars, beam movers, molefays and strobes, uplights",
+  "strobe_ceiling_hz": 10,
+  "roles": {
+    "key": [
+      "Front Spots"
+    ],
+    "wash": [
+      "Wash Movers"
+    ],
+    "back": [
+      "Upstage Batten"
+    ],
+    "bars": [
+      "Pixel Bars"
+    ],
+    "floor": [
+      "Uplights"
+    ],
+    "beams": [
+      "Beam Movers"
+    ],
+    "movers": [
+      "Wash Movers",
+      "Beam Movers"
+    ],
+    "audience": [
+      "Molefays"
+    ],
+    "blinders": [
+      "Molefays"
+    ],
+    "strobe": [
+      "Strobes"
+    ]
+  },
+  "missing": [
+    "towers",
+    "house"
+  ],
+  "sides": "from fixture positions",
+  "points": [
+    "Vocal",
+    "Drums",
+    "Downstage Centre"
+  ]
+}

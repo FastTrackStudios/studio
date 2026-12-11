@@ -1,0 +1,13 @@
+[package]
+name = "transient"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The transient designer's parameters (ids, names, ranges, units, defaults): attack and sustain, their times, the key window and the output"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

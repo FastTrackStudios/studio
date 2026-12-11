@@ -1,0 +1,18 @@
+[package]
+name = "song-chart"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song's chart as document state: its Keyflow text, what a read of it says (sections, count-in), and where the chart is at a time"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

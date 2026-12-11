@@ -1,0 +1,28 @@
+[package]
+name = "setlist-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Songs and setlists as plain Styx files in two folders, read and written through the file system: the setlist store Studio runs"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+setlist.workspace = true
+people.workspace = true
+song.workspace = true
+song-key.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+# Styx's parser into a tree with spans (the version session-text uses):
+# every refusal says where.
+styx-tree = "5.0.0-rc.5"
+
+[dev-dependencies]
+# The example prints an event's reports from a folder.
+event-report.workspace = true
+setlist-conformance.workspace = true
+# Random valid songs and setlists round-trip (the version the workspace locks).
+proptest = "1"
+tempfile = "3.8"

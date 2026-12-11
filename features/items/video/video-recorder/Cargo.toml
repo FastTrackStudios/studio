@@ -1,0 +1,23 @@
+[package]
+name = "video-recorder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Recording video into the session: a capture device's frames placed on the audio clock by a writer thread and written to a file, and the recording that ran given back to finish into items"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+video-decoder.workspace = true
+video-device.workspace = true
+video-item.workspace = true
+
+[dev-dependencies]
+video.workspace = true
+media.workspace = true
+track.workspace = true
+video-device.workspace = true
+video-decoder.workspace = true
+video-item.workspace = true

@@ -1,11 +1,11 @@
-# Large binaries kept out of this repository, linked into place by
-# `just assets`. Each line: the repo they live in (cloned into .assets/<repo>),
-# the path in that repo, and where it goes here when that differs. A path can
-# be a file or a whole directory.
+# Data the tests need that isn't in this repository, and where each test
+# finds it. A test that needs one of these is #[ignore = "needs …"] (TESTS.md
+# lists it by its reason), runs with `--ignored` where the data is, and
+# fails, saying what's missing, when asked for without it. Never a silent
+# pass. (Old Studio linked its private repositories into place with
+# `just assets`; this tree has no such recipe yet.)
 #
-#   studio-assets  private: test fixtures over 1 MB, research captures
-#   rig-models     private: the captures and IRs the rigs ship with
+# Each line: the data set, where it comes from, where a test looks for it.
 
-rig-models  guitar  rig-library/guitar/models
-rig-models  bass    rig-library/bass/models
-
+mic models        mic-models repository (private)   $FTS_MIC_MODELS, else $XDG_DATA_HOME/fts/mic-models, else ~/.local/share/fts/mic-models (the 48000/LD-47K.micm model: mic-modeling-dsp tests/mic.rs, mic-modeling-engine tests/golden.rs)
+reverb IR set     not found: the old reverb repository made it with scripts/fetch_irs.sh, which isn't in old Studio or here   $FTS_IR_SAMPLES, a folder of IR WAVs (reverb-dsp tests/ir_samples.rs)

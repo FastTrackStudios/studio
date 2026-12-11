@@ -1,0 +1,45 @@
+[package]
+name = "rpp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "REAPER project files: read and write .rpp, track templates, FX chains and .rpl setlists; build, combine, diff and peaks"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["parallel"]
+# Per-track parsing on rayon; off for wasm (no threads).
+parallel = ["dep:rayon"]
+# `libc` for the `rpp_perf` measurement binary (Linux/macOS rusage probe).
+binaries = ["dep:libc"]
+
+[dependencies]
+# The tempo maths: one copy, the contract's.
+tempo-map.workspace = true
+time.workspace = true
+nom = "8"
+serde = { version = "1.0", features = ["derive"] }
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+base64 = "0.22.1"
+rayon = { version = "1.12", optional = true }
+libc = { version = "0.2", optional = true }
+
+[dev-dependencies]
+criterion = "0.5"
+# The combined setlists of tests/combine_rpl.rs and setlist_real_rpl.rs, written somewhere temporary.
+tempfile = "3.8"
+# The whole parse, compared in an order-sensitive form (tests/corpus.rs).
+serde_json.workspace = true
+
+[[bench]]
+name = "parse_perf"
+harness = false
+
+[[bin]]
+name = "rpp_perf"
+path = "src/bin/rpp_perf.rs"
+required-features = ["binaries"]

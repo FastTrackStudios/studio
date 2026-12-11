@@ -1,0 +1,698 @@
+//! The project: everything a song's document holds, and the one way to
+//! change it.
+//!
+//! - [`ProjectState`]: the tracks and the items on them, the tempo map, the
+//!   markers and regions, the routing, the mixer's strips, looks and
+//!   settings, the groups and VCAs, the mix snapshots, the effect chains
+//!   and the automation, as plain values. As JSON it's also the
+//!   **neutral description** a project is opened from (`engine open
+//!   song.json`, and every test fixture): `{"tracks": [...], "items":
+//!   [...], ...}`, each track carrying its strip (`gain`, `pan`, `muted`…)
+//!   as step 2's did.
+//! - [`ProjectAction`]: an action of one of those contracts, or undo/redo,
+//!   and [`ProjectState::apply`]: each part changed by its own contract's
+//!   rule, and what depends on something removed removed with it (a
+//!   track's items, sends, strip, effects and envelopes). A grouped gesture
+//!   ([`ProjectAction::Grouped`]) is the gang rule's list of mixer actions
+//!   (`group::Groups::ganged`) and a snapshot recall its list of mixer,
+//!   routing and effect actions (`mix_snapshot::recall`), each one step;
+//!   a plain mixer action moves only its own strip.
+//! - [`Project`]: the service whoever holds the document implements.
+//!
+//! **An importer's seam**: whatever reads another format builds a
+//! [`ProjectState`] (through [`Parts`]) and runs
+//! [`ProjectState::building_actions`] as one step.
+//!
+//! Items keep their places by their **timebase** (`timebase`): after a
+//! tempo edit an item whose timebase is a beats mode stays on its beats
+//! and its seconds follow; after any other edit its beats are pinned again
+//! from its seconds. The project's default and each track's override are
+//! [`ProjectState::timebases`].
+//!
+//! Kept by `project-document` (in memory) and `session-history` (a session
+//! folder: the history in `.session-history`, and `<name>.session`, the
+//! project as text, written and read by `session-text`).
+//!
+//! **Not here yet** (today's document has them; each has a home): ext
+//! state, checkpoints and branches, autosave, migrating the old `.session`
+//! formats, the drift check against the engine. Presence and the window's
+//! view are `timeline`'s, never the document's.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{collections::BTreeMap, string::{String, ToString}, vec::Vec};
+
+pub mod lanes;
+mod apply;
+mod building;
+mod parts;
+mod undo;
+
+pub use parts::{Parts};
+pub use building::{strip_actions, list_building_actions};
+
+use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
+use comping::{CompHoldAction, CompHoldError, CompHolds};
+use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, TrackMarkAction, TrackMarkError, TrackMarks};
+use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
+use render_ahead::{LiveTrackAction, LiveTracks};
+use song_chart::{SongChart, SongChartAction, SongChartError};
+use light_safety::{SafetyAction, SafetyError, SafetyRules};
+use palette::{PaletteAction, PaletteError};
+use playback::{DeskAction, PlaybackError};
+use song_key::{SongKey, SongKeyAction, SongKeyError};
+use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
+use editing::{Editing, EditingAction, EditingError};
+use fixture::{FixtureAction, FixtureError, FixtureLibrary};
+use effect_chains::{EffectChains, EffectsAction, EffectsError, EffectsMove, OwnedChain};
+use effect_chains::old::{ChainSlots, FxAction};
+use group::{GroupAction, GroupError, Groups};
+use item::{Item, ItemAction, ItemError, Items};
+use marker::{MarkerAction, MarkerError, Marks};
+use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
+use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId};
+use patch::{Patch, PatchAction, PatchError};
+use recording::{RecordingAction, RecordingError, RecordingSettings};
+use routing::{Routing, RoutingAction, RoutingError, Send};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use show::{CueList, Declarations, DeclaredAction, DeclaredError, ShowAction, ShowDocument, ShowError};
+use tempo_map::{TempoAction, TempoError, TempoMap};
+use timebase::Placed;
+use timebase::{Timebase, TimebaseAction, TimebaseError, Timebases};
+use track::{Track, TrackAction, TrackError, TrackId, Tracks};
+
+use self::lanes::{Compings, LaneAction, OwnedComping, Owner, TakesAction};
+
+/// The project, as values: what's shown and played.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Parts", into = "Parts")]
+pub struct ProjectState {
+    pub tracks: Tracks,
+    pub items: Items,
+    pub tempo: TempoMap,
+    pub marks: Marks,
+    pub routing: Routing,
+    pub mixer: Mixer,
+    /// Every owner's effects: a signal chain each. The project's own, and
+    /// its only form (a slot list of old opens as its chains).
+    pub effects: EffectChains,
+    pub automation: Automation,
+    /// Every track's lanes and comps, and every item's takes.
+    pub compings: Compings,
+    /// How it records.
+    pub recording: RecordingSettings,
+    pub groups: Groups,
+    pub snapshots: MixSnapshots,
+    /// The project's default item timebase and each track's override.
+    pub timebases: Timebases,
+    /// The edit groups: tracks edited as one, their events, zones and settings.
+    pub editing: Editing,
+    /// The lighting fixture types the show uses.
+    pub fixtures: FixtureLibrary,
+    /// Where each lighting fixture is on the wire and in the room.
+    pub patch: Patch,
+    /// The lighting show: its cue lists.
+    pub show: ShowDocument,
+    /// Each track's own regions and markers (edit zones, notes).
+    pub track_marks: TrackMarks,
+    /// Places to come back to, with a note, done or not.
+    pub points_of_interest: PointsOfInterest,
+    /// Mixes to choose between, in groups.
+    pub mix_variants: MixVariants,
+    /// What each group comped as one holds (by its folder track): the
+    /// main take and the stretches kept.
+    pub comp_holds: BTreeMap<TrackId, CompHolds>,
+    /// The song's key and its changes.
+    pub key: SongKey,
+    /// The song's chord chart, as text.
+    pub chart: SongChart,
+    /// The lighting safety rules: the strobe ceiling, protected fixtures,
+    /// panic, what happens on stop.
+    pub safety: SafetyRules,
+    /// Each leveled track's leveler.
+    pub levelers: VocalLevelers,
+    /// Pools of automation and the items that play them on envelopes.
+    pub automation_items: AutomationItems,
+    /// Tracks rendered live rather than ahead.
+    pub live_tracks: LiveTracks,
+    /// Findings of the lighting check declared meant (a dark count-in),
+    /// kept with the show (#1149).
+    pub declared: Declarations,
+}
+
+/// A track, its channel strip and its look, as a description has them:
+/// one object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackEntry {
+    #[serde(flatten)]
+    pub track: Track,
+    #[serde(flatten)]
+    pub strip: Strip,
+    #[serde(flatten)]
+    pub look: Look,
+    /// Its items' timebase, when it isn't the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timebase: Option<Timebase>,
+}
+
+impl From<Track> for TrackEntry {
+    fn from(track: Track) -> TrackEntry {
+        TrackEntry {
+            track,
+            strip: Strip::default(),
+            look: Look::default(),
+            timebase: None,
+        }
+    }
+}
+
+impl ProjectState {
+    /// Whether this is `other` as far as a view needs to know without
+    /// looking at every item: its items the same list (shared, neither
+    /// changed since one was copied from the other) and everything else
+    /// equal. A project equal to `other` with its items read again apart
+    /// answers no: a view that keeps what it made by this makes it again,
+    /// never wrongly keeps it.
+    #[must_use]
+    pub fn same_as(&self, other: &ProjectState) -> bool {
+        let ProjectState { tracks, items, tempo, marks, routing, mixer, effects, automation, compings, recording, groups, snapshots, timebases, editing, fixtures, patch, show, track_marks, points_of_interest, mix_variants, comp_holds, key, chart, levelers, automation_items, live_tracks, safety, declared } = self;
+        items.shares(&other.items)
+            && *tracks == other.tracks
+            && *tempo == other.tempo
+            && *marks == other.marks
+            && *routing == other.routing
+            && *mixer == other.mixer
+            && *effects == other.effects
+            && *automation == other.automation
+            && *compings == other.compings
+            && *recording == other.recording
+            && *groups == other.groups
+            && *snapshots == other.snapshots
+            && *timebases == other.timebases
+            && *editing == other.editing
+            && *fixtures == other.fixtures
+            && *patch == other.patch
+            && *show == other.show
+            && *track_marks == other.track_marks
+            && *points_of_interest == other.points_of_interest
+            && *mix_variants == other.mix_variants
+            && *comp_holds == other.comp_holds
+            && *key == other.key
+            && *chart == other.chart
+            && *levelers == other.levelers
+            && *automation_items == other.automation_items
+            && *live_tracks == other.live_tracks
+            && *safety == other.safety
+            && *declared == other.declared
+    }
+}
+
+impl ProjectState {
+    /// Tracks and items, everything else as a new song has it. Each made
+    /// valid by its own rule.
+    pub fn from_parts(tracks: impl IntoIterator<Item = Track>, items: impl IntoIterator<Item = Item>) -> ProjectState {
+        Parts {
+            tracks: tracks.into_iter().map(TrackEntry::from).collect(),
+            items: items.into_iter().collect(),
+            ..Parts::default()
+        }
+        .into()
+    }
+
+    /// Whether what holds the parameter at `address` is there: the track,
+    /// send, item (or the item's take), or effect block, by its id; the
+    /// master, the project and the lighting and video systems always are.
+    /// Whether the holder has that parameter is its catalogue's
+    /// (`parameters::Catalogue`): an envelope on one it lacks is kept,
+    /// unresolved, and `automation` refuses the forms no strip has.
+    pub fn has_target(&self, address: &parameters::Address) -> bool {
+        use parameters::Holder;
+        match address.holder {
+            Holder::Track(track) => self.tracks.get(TrackId(track)).is_some(),
+            Holder::Send(send) => self.routing.send(routing::SendId(send)).is_some(),
+            Holder::Item(item) => self.items.get(item::ItemId(item)).is_some(),
+            // A take's envelope is there while the item has that take.
+            Holder::Take { item, lane } => self
+                .items
+                .get(item::ItemId(item))
+                .is_some_and(|item| item.takes.iter().any(|take| take.lane == comping::LaneId(lane))),
+            Holder::Slot(block) => self.effects.block(block).is_some(),
+            Holder::Master | Holder::Project | Holder::Lighting | Holder::Video => true,
+        }
+    }
+
+    /// Whose automation mode the envelope on `address` plays and writes by:
+    /// a strip's own track (or the master); a send's, its source track's;
+    /// an effect block's, the track whose chain holds it (an item's chain,
+    /// that item's track); an item's or take's, the item's track. `None`
+    /// for what no track owns (the project, lighting, video) or what isn't
+    /// there: such an envelope plays as read.
+    pub fn mode_owner(&self, address: &parameters::Address) -> Option<automation::ModeOwner> {
+        use automation::ModeOwner;
+        use parameters::Holder;
+        let item_track = |item: u64| self.items.get(item::ItemId(item)).map(|item| ModeOwner::Track(item.track));
+        match address.holder {
+            Holder::Track(_) | Holder::Master => automation::mode_owner_of(address),
+            Holder::Send(send) => self.routing.send(routing::SendId(send)).map(|send| ModeOwner::Track(send.from)),
+            Holder::Item(item) | Holder::Take { item, .. } => item_track(item),
+            Holder::Slot(block) => {
+                let (owner, _, _) = self.effects.block(block)?;
+                match owner {
+                    effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(ModeOwner::Track(track)),
+                    effect_chains::Owner::Master => Some(ModeOwner::Master),
+                    effect_chains::Owner::Item(item) => item_track(item.0),
+                    effect_chains::Owner::Monitoring => None,
+                }
+            }
+            Holder::Project | Holder::Lighting | Holder::Video => None,
+        }
+    }
+
+    /// Whether `envelope` plays: it has points, isn't bypassed, and its
+    /// track's mode isn't off. What the engine plays and the graph places
+    /// nodes for.
+    pub fn plays(&self, envelope: &Envelope) -> bool {
+        let has_curve = !envelope.points.is_empty() || self.automation_items.on(envelope.id).any(|item| !item.muted);
+        has_curve && !envelope.bypassed && self.mode_for(&envelope.target) != automation::Mode::Off
+    }
+
+    /// Whether `track` has a pre-FX volume or pan envelope that plays: it
+    /// then has a node of its own before its effects.
+    pub fn pre_fx_automated(&self, track: TrackId) -> bool {
+        [parameters::strip::VOLUME_PRE_FX, parameters::strip::PAN_PRE_FX].iter().any(|name| {
+            self.automation
+                .on(&parameters::Address::new(parameters::Holder::Track(track.0), *name))
+                .is_some_and(|envelope| self.plays(envelope))
+        })
+    }
+
+    /// The mode the envelope on `address` plays by (trim-read where no
+    /// track owns it).
+    pub fn mode_for(&self, address: &parameters::Address) -> automation::Mode {
+        self.mode_owner(address).map_or(automation::Mode::TrimRead, |owner| self.automation.mode_of(owner))
+    }
+
+    /// Whether both lanes an edit works between are `track`'s.
+    pub fn has_edit_lanes(&self, track: TrackId, lanes: &editing::EditLanes) -> bool {
+        let owner = Owner::Track(track);
+        self.compings.has_lane(owner, lanes.source) && self.compings.has_lane(owner, lanes.edit)
+    }
+
+}
+
+impl ProjectState {
+    /// Where the song ends, in seconds: `render::song_end`, the latest of
+    /// where its last item ends (muted ones too), its last marker and its
+    /// last region's end, or an `=END` marker; 0 with none of them. A
+    /// whole-song render runs from 0 to here. (The old engine counted
+    /// items only, `engine-listen/src/mix_measure.rs:954` at `6985ad98f`,
+    /// so a song of markers alone rendered nothing.)
+    pub fn end(&self) -> f64 {
+        render::song_end(self.items.all().iter().map(Item::end).fold(0.0, f64::max), &self.marks)
+    }
+
+    /// How many frames a whole-song render is at `rate`: [`end`](Self::end)
+    /// in frames, rounded to the nearest (`mix_measure.rs:326`).
+    pub fn song_frames(&self, rate: u32) -> u64 {
+        // `+ 0.5` then truncating rounds a non-negative number to the
+        // nearest; `f64::round` isn't in `core`.
+        (self.end() * f64::from(rate) + 0.5) as u64
+    }
+}
+
+/// Taking back and doing again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum HistoryAction {
+    /// Take back your own last step, leaving everyone else's alone.
+    Undo,
+    /// Do again the last step you took back.
+    Redo,
+}
+
+/// Everything anyone can do to the project. As JSON each is the inner
+/// action as it is, `{"action": "set_mute", "id": 2, "muted": true}`: every
+/// contract's action names are different, so each reads as exactly one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ProjectAction {
+    Track(TrackAction),
+    Item(ItemAction),
+    Tempo(TempoAction),
+    Marker(MarkerAction),
+    Routing(RoutingAction),
+    Mixer(MixerAction),
+    /// A mixer gesture with its groups: the action and what it does to
+    /// every track that follows the one it moves (`{"grouped": {...}}`).
+    Grouped {
+        grouped: MixerAction,
+    },
+    Group(GroupAction),
+    Snapshot(SnapshotAction),
+    /// An old slot action, run as the chain change it is.
+    Fx(FxAction),
+    Effects(EffectsAction),
+    EffectsMove(EffectsMove),
+    Automation(AutomationAction),
+    Lanes(LaneAction),
+    Takes(TakesAction),
+    Recording(RecordingAction),
+    Timebase(TimebaseAction),
+    Editing(EditingAction),
+    Fixture(FixtureAction),
+    Patch(PatchAction),
+    Show(ShowAction),
+    TrackMarks(TrackMarkAction),
+    PointsOfInterest(PointOfInterestAction),
+    MixVariants(MixVariantAction),
+    /// One group comped as one: its holds, by its folder track.
+    CompHolds(CompHoldsAction),
+    SongKey(SongKeyAction),
+    SongChart(SongChartAction),
+    Safety(SafetyAction),
+    /// The show's typed palettes and schemes (`palette.*`).
+    Palette(PaletteAction),
+    /// The show's desk: its columns and entries (`desk.*`).
+    Desk(DeskAction),
+    Levelers(LevelerAction),
+    AutomationItems(AutomationItemAction),
+    LiveTracks(LiveTrackAction),
+    /// The lighting check's declared findings (`lighting_declared.*`).
+    Declared(DeclaredAction),
+    History(HistoryAction),
+}
+
+/// The grouped mixer gesture as a front end names it, `grouped.gang`:
+/// `{"action": "gang", "grouped": {"action": "set_volume", …}}`. The same
+/// as [`ProjectAction::Grouped`]: the gesture and what it does to every
+/// track that follows the one it moves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Gesture {
+    Gang {
+        /// A mixer action (`mixer.*`), as the mixer reads it.
+        #[schemars(schema_with = "a_mixer_action")]
+        grouped: MixerAction,
+    },
+}
+
+/// `grouped`'s schema: an object the mixer reads, named by its own
+/// contract (`mixer.*`), not by this one.
+fn a_mixer_action(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "description": "a mixer action, as the mixer reads it: {\"action\": \"set_volume\", …}",
+        "required": ["action"]
+    })
+}
+
+impl From<Gesture> for ProjectAction {
+    fn from(gesture: Gesture) -> ProjectAction {
+        match gesture {
+            Gesture::Gang { grouped } => ProjectAction::Grouped { grouped },
+        }
+    }
+}
+
+macro_rules! from_actions {
+    ($($variant:ident($action:ty)),*) => {$(
+        impl From<$action> for ProjectAction {
+            fn from(action: $action) -> ProjectAction {
+                ProjectAction::$variant(action)
+            }
+        }
+    )*};
+}
+from_actions!(
+    Track(TrackAction),
+    Item(ItemAction),
+    Tempo(TempoAction),
+    Marker(MarkerAction),
+    Routing(RoutingAction),
+    Mixer(MixerAction),
+    Group(GroupAction),
+    Snapshot(SnapshotAction),
+    Fx(FxAction),
+    Effects(EffectsAction),
+    EffectsMove(EffectsMove),
+    Automation(AutomationAction),
+    Lanes(LaneAction),
+    Takes(TakesAction),
+    Recording(RecordingAction),
+    Timebase(TimebaseAction),
+    Editing(EditingAction),
+    Fixture(FixtureAction),
+    Patch(PatchAction),
+    Show(ShowAction),
+    TrackMarks(TrackMarkAction),
+    PointsOfInterest(PointOfInterestAction),
+    MixVariants(MixVariantAction),
+    CompHolds(CompHoldsAction),
+    SongKey(SongKeyAction),
+    SongChart(SongChartAction),
+    Safety(SafetyAction),
+    Palette(PaletteAction),
+    Desk(DeskAction),
+    Levelers(LevelerAction),
+    AutomationItems(AutomationItemAction),
+    LiveTracks(LiveTrackAction),
+    Declared(DeclaredAction)
+);
+
+/// What a group comped as one holds, changed: the action's own fields
+/// and its group, named by its folder track: `{"action": "keep_comp_stretch",
+/// "group": 3, "start": 1, "end": 2, "take": "2"}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompHoldsAction {
+    pub group: TrackId,
+    #[serde(flatten)]
+    pub action: CompHoldAction,
+}
+
+/// The track a track-marks action is on.
+fn track_marks_track(action: &TrackMarkAction) -> TrackId {
+    match action {
+        TrackMarkAction::AddTrackMarker { track, .. }
+        | TrackMarkAction::SetTrackMarkers { track, .. }
+        | TrackMarkAction::AddTrackRegion { track, .. }
+        | TrackMarkAction::SetTrackRegionBounds { track, .. }
+        | TrackMarkAction::SetTrackRegionKind { track, .. }
+        | TrackMarkAction::SetTrackRegionNote { track, .. }
+        | TrackMarkAction::SetTrackRegionOrigin { track, .. }
+        | TrackMarkAction::RemoveTrackMarks { track, .. } => *track,
+    }
+}
+
+impl From<Change> for ProjectAction {
+    fn from(change: Change) -> ProjectAction {
+        match change {
+            Change::Mixer(action) => action.into(),
+            Change::Routing(action) => action.into(),
+            Change::Effects(action) => action.into(),
+        }
+    }
+}
+
+/// How an action relates to undo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undo {
+    /// Changes the document: one undo step, with this name.
+    Step(&'static str),
+    /// Moves through the history itself.
+    History,
+}
+
+/// Why a project action was refused: its own contract's reason, or the
+/// project's. (Several contracts share a word, `no_such_track`; as JSON an
+/// error reads back as the first that has it.)
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ProjectError {
+    #[error(transparent)]
+    Track(#[from] TrackError),
+    #[error(transparent)]
+    Item(#[from] ItemError),
+    #[error(transparent)]
+    Tempo(#[from] TempoError),
+    #[error(transparent)]
+    Marker(#[from] MarkerError),
+    #[error(transparent)]
+    Routing(#[from] RoutingError),
+    #[error(transparent)]
+    Mixer(#[from] MixerError),
+    #[error(transparent)]
+    Group(#[from] GroupError),
+    #[error(transparent)]
+    Snapshot(#[from] SnapshotError),
+    #[error(transparent)]
+    Effects(#[from] EffectsError),
+    #[error(transparent)]
+    Automation(#[from] AutomationError),
+    #[error(transparent)]
+    Comping(#[from] comping::CompingError),
+    #[error(transparent)]
+    Recording(#[from] RecordingError),
+    #[error(transparent)]
+    Timebase(#[from] TimebaseError),
+    #[error(transparent)]
+    Editing(#[from] EditingError),
+    #[error(transparent)]
+    Fixture(#[from] FixtureError),
+    #[error(transparent)]
+    Patch(#[from] PatchError),
+    #[error(transparent)]
+    Show(#[from] ShowError),
+    #[error(transparent)]
+    TrackMarks(#[from] TrackMarkError),
+    #[error(transparent)]
+    PointsOfInterest(#[from] PointOfInterestError),
+    #[error(transparent)]
+    MixVariants(#[from] MixVariantError),
+    #[error(transparent)]
+    CompHolds(#[from] CompHoldError),
+    #[error(transparent)]
+    SongKey(#[from] SongKeyError),
+    #[error(transparent)]
+    SongChart(#[from] SongChartError),
+    #[error(transparent)]
+    Safety(#[from] SafetyError),
+    #[error(transparent)]
+    Declared(#[from] DeclaredError),
+    #[error(transparent)]
+    Palette(#[from] PaletteError),
+    #[error(transparent)]
+    Desk(#[from] PlaybackError),
+    #[error(transparent)]
+    Levelers(#[from] LevelerError),
+    #[error(transparent)]
+    AutomationItems(#[from] AutomationItemError),
+    #[error(transparent)]
+    Project(#[from] ProjectRefusal),
+}
+
+/// A refusal that's the project's own, not one contract's.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum ProjectRefusal {
+    /// The session is paired with a venue (`show.venue`): the rig, its
+    /// focus points and its safety fixtures are the venue's, never the
+    /// session's (features/lighting/WIRING.md). Edit the venue.
+    #[error("the session is paired with the venue {venue}: {what} is the venue's ({how})")]
+    Paired { venue: String, what: String, how: String },
+    #[error("there's no track {} to put an item on", track.0)]
+    NoTrackForItem { track: TrackId },
+    #[error("there's nothing for an envelope on {target:?} to move")]
+    NoSuchTarget { target: parameters::Address },
+    #[error("there's no track {} to have an automation mode", track.0)]
+    NoTrackForMode { track: TrackId },
+    #[error("there's no {owner:?} to have lanes")]
+    NoSuchOwner { owner: Owner },
+    #[error("{owner:?} has no lane {}", lane.0)]
+    NoSuchLane { owner: Owner, lane: comping::LaneId },
+    #[error("items sit on lane {}: move or remove them first", lane.0)]
+    LaneInUse { lane: comping::LaneId },
+    #[error("item {} has no takes to explode", item.0)]
+    NoTakes { item: item::ItemId },
+    #[error("exploding needs {expected} new item ids, not {got}")]
+    WrongIdCount { expected: u32, got: u32 },
+    #[error("only two or more items exactly over each other on different lanes of one track implode")]
+    CantImplode,
+    #[error("there's nothing of yours to undo")]
+    NothingToUndo,
+    #[error("there's nothing to redo")]
+    NothingToRedo,
+    #[error("the project file couldn't be read: {why}")]
+    Unreadable { why: String },
+}
+
+/// The project, as everything outside the document sees it: the engine's
+/// front ends, an importer, a test. Whoever holds the document implements
+/// it (`project-document`); a test hands over the generated `FakeProject`.
+#[architect::service(fake)]
+pub trait Project {
+    /// Run an action: one step. `Err` is why it was refused, and nothing changed.
+    #[traced(name = "action", record(action))]
+    fn execute(&self, action: ProjectAction) -> Result<(), ProjectError>;
+
+    /// Run several actions as one step: all of them or none, one undo.
+    fn execute_all(&self, actions: Vec<ProjectAction>) -> Result<(), ProjectError>;
+
+    /// The project as it is now.
+    #[traced(skip)]
+    fn state(&self) -> ProjectState;
+
+    /// The project as last read, never waiting for a read (a window's frame
+    /// can't wait 15 ms for 25,000 items): a copy that reads what arrives
+    /// from elsewhere on a thread of its own answers what that thread read
+    /// last, a moment behind; any other copy reads now.
+    #[traced(skip)]
+    fn latest(&self) -> Latest;
+
+    /// From now until [`end_group`](Project::end_group), this copy's steps
+    /// undo and redo as one: a script's run, an agent's batch of calls. A
+    /// group begun while one is open joins it. Undo is per copy (each
+    /// person's own), so a window groups on its own copy.
+    fn begin_group(&self);
+
+    /// The steps since [`begin_group`](Project::begin_group) are one undo.
+    fn end_group(&self);
+}
+
+/// The project as last read ([`Project::latest`]), and whether that is the
+/// project as it is now. When not, the read is under way: ask again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Latest {
+    pub project: ProjectState,
+    pub current: bool,
+}
+
+impl Latest {
+    /// `project`, read now.
+    #[must_use]
+    pub fn now(project: ProjectState) -> Latest {
+        Latest { project, current: true }
+    }
+}
+
+/// The JSON Schema of [`ProjectAction`]: every action of every part, and undo and redo.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(ProjectAction)
+}
+
+#[cfg(test)]
+mod tests;
+
+/// Whether an owner of effects is there: a track's or its input's chain
+/// while the track is, an item's while the item is, the master's and the
+/// monitoring chain always.
+fn owner_is_there(owner: effect_chains::Owner, tracks: &Tracks, items: &Items) -> bool {
+    match owner {
+        effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => tracks.get(track).is_some(),
+        effect_chains::Owner::Item(item) => items.get(item).is_some(),
+        effect_chains::Owner::Master | effect_chains::Owner::Monitoring => true,
+    }
+}
+
+/// An effects action's undo step name.
+fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
+    use signal::ChainAction as C;
+    match action {
+        C::AddBlock { .. } => "Add effect",
+        C::RemoveBlock { .. } => "Remove effect",
+        C::MoveBlock { .. } => "Move effect",
+        C::ReplaceBlock { .. } => "Replace effect",
+        C::RenameBlock { .. } => "Rename effect",
+        C::BypassBlock { .. } => "Bypass effect",
+        C::SetBlockUnloaded { .. } => "Effect offline",
+        C::SetBlockWet { .. } => "Effect wet",
+        C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
+        C::SetBlockState { .. } => "Effect state",
+        C::BypassChain { .. } => "Bypass effects",
+        C::ReplaceChain { .. } => "Replace effects",
+        _ => "Edit effects",
+    }
+}
+

@@ -1,0 +1,18 @@
+[package]
+name = "project-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Exporting the song as another program's project: the request, the file name it writes (never over the song's own), and what it wrote"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

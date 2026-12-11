@@ -1,0 +1,38 @@
+[package]
+name = "midi-ports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The computer's MIDI ports through midir (CoreMIDI, ALSA, WinMM): ports coming and going, messages in and out stamped to the audio clock through lock-free queues"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+midi-device.workspace = true
+midi.workspace = true
+# The one cross-platform MIDI library: CoreMIDI, ALSA, WinMM.
+midir = "0.11.1"
+# The callback's and the audio thread's queues: wait-free, preallocated.
+rtrb.workspace = true
+# A track's MIDI input as a node of the graph.
+processor.workspace = true
+transport.workspace = true
+time.workspace = true
+# Leading over MIDI: the clock and timecode leaders.
+midi-sync.workspace = true
+transport-link.workspace = true
+
+# ALSA's names for a port, read by its address (midir's own dependency).
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = "0.11.0"
+
+[dev-dependencies]
+rtrb.workspace = true
+processor-conformance.workspace = true
+# Counting allocations: the callback's and the audio thread's work allocate nothing.
+architect = { workspace = true, features = ["rt"] }
+midi-device-conformance.workspace = true
+# Virtual ports, made by the tests as devices plugged in.
+midir = "0.11.1"

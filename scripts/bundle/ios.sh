@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Studio for iPhone (apps/studio-ios): `dx bundle --platform ios`
+# (apps/studio-ios/Dioxus.toml, which holds the Info.plist keys), plus
+# what dx doesn't do. `just bundle-ios sim|device`.
+#
+#   sim       a debug .app for the simulator, signed ad hoc
+#   sim-release  the same, built release: the stage at its real speed
+#   device    a release .app for a phone, signed by whoever installs it
+#             (a development profile for the phone, as old Studio's
+#             deploy-iphone.sh does)
+#
+#   LIBRARY=<folder>  a show's `Songs/` and `Setlists/` (Studio's data
+#       folder, e.g. a copy of voyager:/Volumes/dev-drive/studio-data/recital)
+#       copied into the .app's `library/` (each song's .song, .session,
+#       analysis and light shows, `Ignition/*.ignition`; never its
+#       history): the factory library, which the app makes its own
+#       folder's copy of whenever the bundle differs from the one it last
+#       gave, keeping the phone's edits as `<name>.user-<stamp>`
+#       (`library::refresh_bundled`). Read only: the source is
+#       never written. Each song's reference audio (what the phone's engine
+#       plays: the set heard by its references) is encoded small, AAC at
+#       PROXY_KBPS (128), as `Proxies/<n>.m4a` in the song's folder, and the
+#       copied session pointed at it (`library-proxies`); encoded proxies are
+#       kept in target/ios-proxies, so a rebuild doesn't encode them again.
+#       Other tracks' audio stays off the phone until Drive syncs it.
+#   MEDIA_MAP=<from>=<to>  where the sessions' audio is on this Mac, when
+#       not where the sessions say (the recital's sessions name voyager's
+#       `/Volumes/dev-drive/Ableton/...`): each source starting with <from>
+#       is read from <to> instead. A source that isn't there is said and
+#       left out (that song plays silent on the phone).
+#   VENUE=<folder>    the venue the 3D stage shows, instead of the
+#       checkout's room138-cbu (e.g. Voyager's edited copy).
+#   OTLP_ENDPOINT=<url>  the OTLP/HTTP collector the phone sends its
+#       telemetry and earlier launches' crash reports to (`crash`), written
+#       as Info.plist's StudioOtlpEndpoint. Unset: none, nothing exported.
+#       The phone must reach it: battleship forwards its tailnet :4318 to
+#       its collector (`tailscale serve --tcp 4318`), so
+#       OTLP_ENDPOINT=http://100.68.255.30:4318. A launch's
+#       OTEL_EXPORTER_OTLP_ENDPOINT still wins.
+#
+# Prints the .app's path last. On a Mac with Xcode.
+#
+# What dx doesn't do, and this does:
+#   - Xcode's compilers: nixpkgs ships a fake xcbuild `xcrun`, and the dev
+#     shell's SDKROOT/DEVELOPER_DIR name the macOS SDK, so an iOS build needs
+#     the real xcrun first on PATH, both unset, and the C compiler and linker
+#     for each iOS target the Xcode SDK's clang (written into target/bin-ios);
+#   - the stage's files (`lights::StageFiles::bundled`), the lighting data
+#     Ignition's engine reads (`lighting_data::root`) and LIBRARY's show
+#     (`library::refresh_bundled`): dx 0.8.0-alpha.3 puts no `resources` in an
+#     iOS app, so they are copied in after it;
+#   - BUILD_NO / MARKETING_VER, when set, as CFBundleVersion /
+#     CFBundleShortVersionString (dx writes the crate's version for both);
+#   - the simulator's ad hoc signature, after those edits.
+set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+enter_dev_shell "$@"
+
+mode="${1:-sim}"
+# The proxies' tool, built for this Mac before the iOS compilers take over.
+if [ -n "${LIBRARY:-}" ]; then
+    cargo build -q -p studio-ios-assembly --bin library-proxies >&2
+    proxies_tool="$ROOT/target/debug/library-proxies"
+fi
+case "$mode" in
+    sim) target=aarch64-apple-ios-sim; profile=debug; flags=() ;;
+    sim-release) target=aarch64-apple-ios-sim; profile=release; flags=(--release) ;;
+    device) target=aarch64-apple-ios; profile=release; flags=(--release) ;;
+    *) echo "usage: $0 sim|sim-release|device" >&2; exit 2 ;;
+esac
+dx="$(find_dx)"
+
+bin_ios="$ROOT/target/bin-ios"
+mkdir -p "$bin_ios"
+ln -sf /usr/bin/xcrun "$bin_ios/xcrun"
+for sdk in iphoneos iphonesimulator; do
+    for cc in clang clang++; do
+        printf '#!/bin/sh\nexec /usr/bin/env -u SDKROOT -u DEVELOPER_DIR /usr/bin/xcrun --sdk %s %s "$@"\n' "$sdk" "$cc" > "$bin_ios/$cc-$sdk"
+        chmod +x "$bin_ios/$cc-$sdk"
+    done
+done
+export PATH="$bin_ios:$PATH"
+unset DEVELOPER_DIR SDKROOT
+export IPHONEOS_DEPLOYMENT_TARGET=16.0
+export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER="$bin_ios/clang-iphoneos"
+export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_LINKER="$bin_ios/clang-iphonesimulator"
+export CC_aarch64_apple_ios="$bin_ios/clang-iphoneos"
+export CXX_aarch64_apple_ios="$bin_ios/clang++-iphoneos"
+export CC_aarch64_apple_ios_sim="$bin_ios/clang-iphonesimulator"
+export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
+
+cd "$ROOT/apps/studio-ios"
+DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
+    --package-types ios ${flags[@]+"${flags[@]}"} >&2
+
+out="$ROOT/target/dx/studio-ios/$profile/ios"
+app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
+[ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
+
+# The stage's files, beside the program: the venue, the fixture profiles,
+# the stage's meshes and the recording.
+data="$ROOT/features/lighting/shared/lighting-data/data"
+stage="$app/stage"
+rm -rf "$stage"
+mkdir -p "$stage"
+cp -R "${VENUE:-$data/venues/room138-cbu}" "$stage/venue"
+cp -R "$data/gdtf" "$stage/gdtf"
+cp -R "$ROOT/features/lighting/stage/stage-3d/assets" "$stage/assets"
+cp "$data/goldens/out-of-the-black.frames.zz" "$stage/lights.frames.zz"
+
+# The lighting data Ignition's engine reads on the phone (`here`): the
+# venues a session pairs with by name, the profiles, the fixture types
+# (`lighting_data::root`, `<app>/lighting-data`). The fixture profiles are
+# the stage's copy above, not again.
+rm -rf "$app/lighting-data"
+mkdir -p "$app/lighting-data/data"
+for part in "$data"/*; do
+    [ "$(basename "$part")" = gdtf ] || cp -R "$part" "$app/lighting-data/data/"
+done
+
+# The show the app opens on (`library::refresh_bundled`), when LIBRARY names one.
+rm -rf "$app/library"
+if [ -n "${LIBRARY:-}" ]; then
+    [ -d "$LIBRARY/Setlists" ] || { echo "LIBRARY=$LIBRARY has no Setlists folder" >&2; exit 1; }
+    mkdir -p "$app/library/Songs" "$app/library/Setlists"
+    cp "$LIBRARY"/Setlists/*.setlist "$app/library/Setlists/"
+    for song in "$LIBRARY"/Songs/*/; do
+        name="$(basename "$song")"
+        mkdir -p "$app/library/Songs/$name"
+        find "$song" -maxdepth 1 -type f \( -name '*.session' -o -name '*.song' -o -name '*.analysis.json' \) -exec cp {} "$app/library/Songs/$name/" \;
+        # Its light shows (`Ignition/<name>.ignition`, the one its session's
+        # `light-show` line names joined in when the engine opens it): the
+        # programmed show the phone's stage plays. Backups (`*.bak-*`) stay.
+        if [ -d "$song/Ignition" ]; then
+            mkdir -p "$app/library/Songs/$name/Ignition"
+            find "$song/Ignition" -maxdepth 1 -type f -name '*.ignition' -exec cp {} "$app/library/Songs/$name/Ignition/" \;
+        fi
+    done
+    # Each song's reference audio, as a small proxy beside its session.
+    cache="$ROOT/target/ios-proxies"
+    mkdir -p "$cache"
+    missing=0
+    while IFS=$'\t' read -r folder source proxy; do
+        from="$source"
+        if [ -n "${MEDIA_MAP:-}" ] && [ "${source#"${MEDIA_MAP%%=*}"}" != "$source" ]; then
+            from="${MEDIA_MAP#*=}${source#"${MEDIA_MAP%%=*}"}"
+        fi
+        if [ ! -f "$from" ]; then
+            echo "no reference audio for $(basename "$folder"): $from" >&2
+            missing=$((missing + 1))
+            continue
+        fi
+        key="$(printf '%s %s %s' "$from" "$(stat -f %z "$from")" "${PROXY_KBPS:-128}" | shasum | cut -c1-16)"
+        if [ ! -f "$cache/$key.m4a" ]; then
+            afconvert -f m4af -d aac -b "$(( ${PROXY_KBPS:-128} * 1000 ))" "$from" "$cache/$key.m4a.part"
+            mv "$cache/$key.m4a.part" "$cache/$key.m4a"
+        fi
+        mkdir -p "$(dirname "$folder/$proxy")"
+        cp "$cache/$key.m4a" "$folder/$proxy"
+    done < <("$proxies_tool" "$app/library")
+    echo "reference proxies: $(find "$app/library" -name '*.m4a' | wc -l | tr -d ' ') ($(du -sh "$app/library" | cut -f1) library), $missing missing" >&2
+fi
+
+plist="$app/Info.plist"
+[ -z "${BUILD_NO:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NO" "$plist"
+[ -z "${MARKETING_VER:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VER" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :StudioOtlpEndpoint" "$plist" 2>/dev/null || true
+[ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
+plutil -lint "$plist" >/dev/null
+
+if [ "$target" = aarch64-apple-ios-sim ]; then
+    codesign --force --sign - --timestamp=none "$app" >/dev/null
+fi
+echo "$app"

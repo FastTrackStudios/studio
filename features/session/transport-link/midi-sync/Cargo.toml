@@ -1,0 +1,20 @@
+[package]
+name = "midi-sync"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keeping time over MIDI: following MIDI beat clock and MIDI Time Code (lock, tempo, offset, drift) and leading by sending them, stamped to frames, all pure"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Lock, frame rates, the lost-after time.
+transport-link.workspace = true
+# MTC's decoder and timecode arithmetic.
+timecode.workspace = true
+# What following does to the transport.
+transport.workspace = true
+# Following by rate: old Studio's drift controller (smoothed, PI, slewed).
+transport-sync.workspace = true

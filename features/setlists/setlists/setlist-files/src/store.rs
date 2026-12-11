@@ -1,0 +1,690 @@
+//! The songs and setlists as files in two folders: [`FolderStore`], the
+//! [`SetlistStore`] Studio runs.
+//!
+//! Every answer reads the folders again, so a file another machine synced
+//! in (or a person edited) is what's answered: nothing is kept between
+//! calls. A file that doesn't read is a [`FileProblem`] beside what did;
+//! it never stops the rest loading.
+
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
+
+use setlist::{
+    Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
+};
+use people::{Org, Person, PersonKey, Team, TeamId};
+use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
+
+use crate::{
+    files::{Disk, Files},
+    old,
+    text::{self, TextError},
+};
+
+/// A song's file: `<folder>/<name>.song`.
+pub const SONG: &str = "song";
+/// A setlist's file: `<name>.setlist`.
+pub const SETLIST: &str = "setlist";
+/// An old series' file: `<id>.series`, read as a recurring event and
+/// written back as `<id>.event` (its text kept as `<id>.series.v0`).
+pub const SERIES: &str = "series";
+/// What an old series' file is kept as once it's written as an event.
+pub const SERIES_KEPT: &str = "series.v0";
+/// An event's file: `<name>.event`.
+pub const EVENT: &str = "event";
+/// A person's file: `People/<key>.person`.
+pub const PERSON: &str = "person";
+/// A team's file: `Teams/<id>.team`.
+pub const TEAM: &str = "team";
+/// An organization's file: `<name>.org`, anywhere in the setlists' folder.
+pub const ORG: &str = "org";
+/// Where new people's and teams' files go, in the setlists' folder.
+pub const PEOPLE_FOLDER: &str = "People";
+pub const TEAMS_FOLDER: &str = "Teams";
+/// Each setlist's published revisions, as sent:
+/// `Published/<setlist id>/<revision>.setlist`. Not setlists of their own.
+pub const PUBLISHED_FOLDER: &str = "Published";
+/// The session text a song's folder holds (`session-history`'s `EXTENSION`).
+const SESSION: &str = "session";
+/// The history a session folder holds (`session-history`'s `HISTORY`).
+const HISTORY: &str = ".session-history";
+/// What an old setlist file is kept as, beside it, when it's first
+/// written in this format.
+pub const OLD_KEPT: &str = "setlist.v0";
+
+/// How deep the folders are looked through.
+const DEPTH: usize = 8;
+
+/// Where the songs and the setlists are. Values: whoever reads the
+/// configuration (the app, once) hands them down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folders {
+    pub songs: PathBuf,
+    pub setlists: PathBuf,
+}
+
+/// The songs and setlists in two folders, on the disk unless another
+/// [`Files`] is given ([`FolderStore::over`]).
+pub struct FolderStore<F: Files = Disk> {
+    folders: Folders,
+    files: F,
+    /// One change at a time: each reads, decides and writes.
+    writing: Mutex<()>,
+}
+
+/// What the folders hold, read.
+#[derive(Debug, Default)]
+pub struct Loaded {
+    pub library: Library,
+    /// Each song's file; none for a session folder with no song file.
+    pub song_files: BTreeMap<SongId, PathBuf>,
+    pub setlists: Setlists,
+    pub setlist_files: BTreeMap<SetlistId, SetlistFile>,
+    pub event_files: BTreeMap<EventId, PathBuf>,
+    pub person_files: BTreeMap<PersonKey, PathBuf>,
+    pub team_files: BTreeMap<TeamId, PathBuf>,
+    /// Each published revision's file, by setlist and revision.
+    pub revision_files: BTreeMap<(SetlistId, u32), PathBuf>,
+    pub problems: Vec<FileProblem>,
+}
+
+/// Where a setlist's file is, and whether it's in old Studio's form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetlistFile {
+    pub path: PathBuf,
+    pub old: bool,
+}
+
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn problem(path: &Path, why: impl ToString) -> FileProblem {
+    FileProblem {
+        path: shown(path),
+        line: 0,
+        column: 0,
+        why: why.to_string(),
+    }
+}
+
+fn text_problem(path: &Path, why: &TextError) -> FileProblem {
+    FileProblem {
+        path: shown(path),
+        line: why.line,
+        column: why.column,
+        why: why.problem.to_string(),
+    }
+}
+
+fn files_error(path: &Path) -> impl Fn(std::io::Error) -> SetlistError + '_ {
+    move |why| SetlistError::Files {
+        path: shown(path),
+        why: why.to_string(),
+    }
+}
+
+fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
+}
+
+/// A folder's entries, sorted, hidden ones left out; nothing for a folder
+/// that can't be read (a problem noted).
+fn listing(files: &impl Files, folder: &Path, problems: &mut Vec<FileProblem>) -> Vec<PathBuf> {
+    match files.entries(folder) {
+        Ok(entries) => {
+            let mut out: Vec<PathBuf> = entries
+                .into_iter()
+                .filter(|path| !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.')))
+                .collect();
+            out.sort();
+            out
+        }
+        Err(why) => {
+            problems.push(problem(folder, why));
+            Vec::new()
+        }
+    }
+}
+
+/// `path` relative to `root`, as a path inside it.
+fn relative(root: &Path, path: &Path) -> Option<RelativePath> {
+    let inside = path.strip_prefix(root).ok()?;
+    if inside.as_os_str().is_empty() {
+        return Some(RelativePath::here());
+    }
+    let parts: Option<Vec<String>> = inside
+        .components()
+        .map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            Component::Prefix(_) | Component::RootDir | Component::CurDir | Component::ParentDir => None,
+        })
+        .collect();
+    RelativePath::new(&parts?.join("/")).ok()
+}
+
+/// `path` with `.` and `..` worked out, without asking the disk.
+fn tidy(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn on_disk(root: &Path, path: &RelativePath) -> PathBuf {
+    path.parts().fold(root.to_path_buf(), |out, part| out.join(part))
+}
+
+/// Write `text` to `path` whole or not at all.
+fn write_file(files: &impl Files, path: &Path, text: &str) -> Result<(), SetlistError> {
+    files.write(path, text).map_err(files_error(path))
+}
+
+fn remove_file(files: &impl Files, path: &Path) -> Result<(), SetlistError> {
+    match files.remove(path) {
+        Ok(()) => Ok(()),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(why) => Err(files_error(path)(why)),
+    }
+}
+
+impl FolderStore {
+    /// The folders on the disk.
+    pub fn new(folders: Folders) -> FolderStore {
+        FolderStore::over(folders, Disk)
+    }
+}
+
+impl<F: Files> FolderStore<F> {
+    /// The folders in `files` (a browser's [`crate::MemoryFiles`]).
+    pub fn over(folders: Folders, files: F) -> FolderStore<F> {
+        FolderStore {
+            folders,
+            files,
+            writing: Mutex::new(()),
+        }
+    }
+
+    /// Where the files are.
+    pub fn files(&self) -> &F {
+        &self.files
+    }
+
+    pub fn folders(&self) -> &Folders {
+        &self.folders
+    }
+
+    /// Read both folders.
+    pub fn load(&self) -> Loaded {
+        let mut loaded = Loaded::default();
+        let mut placed = Vec::new();
+        self.songs_in(&self.folders.songs.clone(), 0, &mut placed, &mut loaded);
+        let mut library = Vec::new();
+        for (song, file) in placed {
+            match loaded.song_files.contains_key(&song.song.id) || library.iter().any(|p: &Placed| p.song.id == song.song.id) {
+                true => loaded.problems.push(problem(
+                    &file.clone().unwrap_or_else(|| on_disk(&self.folders.songs, &song.folder)),
+                    format!("another song already has the id `{}`: this one isn't in the library", song.song.id),
+                )),
+                false => {
+                    if let Some(file) = file {
+                        loaded.song_files.insert(song.song.id.clone(), file);
+                    }
+                    library.push(song);
+                }
+            }
+        }
+        loaded.library = Library::from_songs(library);
+        let mut found = Found::default();
+        self.setlists_in(&self.folders.setlists.clone(), 0, &mut found, &mut loaded);
+        let revisions = self.revisions_in(&mut loaded);
+        loaded.setlists = Setlists::from_parts(found.setlists, found.events)
+            .with_people(found.people, found.teams)
+            .with_orgs(found.orgs)
+            .with_revisions(revisions);
+        loaded
+    }
+
+    /// The published revisions: `Published/<setlist id>/<n>.setlist`, each
+    /// a setlist with its publish, kept where its folder and file say.
+    fn revisions_in(&self, loaded: &mut Loaded) -> Vec<Setlist> {
+        let mut revisions = Vec::new();
+        let root = self.folders.setlists.join(PUBLISHED_FOLDER);
+        if !self.files.is_dir(&root) {
+            return revisions;
+        }
+        for folder in listing(&self.files, &root, &mut loaded.problems).into_iter().filter(|path| self.files.is_dir(path)) {
+            for path in listing(&self.files, &folder, &mut loaded.problems).into_iter().filter(|path| self.files.is_file(path) && has_extension(path, SETLIST)) {
+                let read = self.files.read(&path).map_err(|why| problem(&path, why)).and_then(|text| {
+                    text::setlist_from_text(&text).map_err(|why| text_problem(&path, &why))
+                });
+                let one = match read {
+                    Ok(one) => one,
+                    Err(why) => {
+                        loaded.problems.push(why);
+                        continue;
+                    }
+                };
+                let named = path.file_stem().and_then(|stem| stem.to_str()).and_then(|stem| stem.parse::<u32>().ok());
+                let revision = one.details.published.as_ref().map(|published| published.revision);
+                match (named, revision) {
+                    (Some(named), Some(revision)) if named == revision && folder.file_name() == Some(one.id.0.as_ref()) => {
+                        loaded.revision_files.insert((one.id.clone(), revision), path);
+                        revisions.push(one);
+                    }
+                    _ => loaded.problems.push(problem(
+                        &path,
+                        "a published revision is `<setlist id>/<revision>.setlist`, holding that setlist with that revision",
+                    )),
+                }
+            }
+        }
+        revisions
+    }
+
+    /// Every song under `folder`: a folder with a song file is that song;
+    /// one with session text and no song file is a song named for the
+    /// folder (old Studio's songs were session folders); a song's folder
+    /// isn't looked into further (its arrangements are its own).
+    fn songs_in(&self, folder: &Path, depth: usize, out: &mut Vec<(Placed, Option<PathBuf>)>, loaded: &mut Loaded) {
+        if depth > DEPTH {
+            return;
+        }
+        let entries = listing(&self.files, folder, &mut loaded.problems);
+        let song_files: Vec<&PathBuf> = entries.iter().filter(|p| self.files.is_file(p) && has_extension(p, SONG)).collect();
+        let place = relative(&self.folders.songs, folder);
+        if let (Some(file), Some(place)) = (song_files.first(), place.clone()) {
+            for extra in &song_files[1..] {
+                loaded.problems.push(problem(extra, "a folder holds one song: this file isn't read"));
+            }
+            match self.files.read(file) {
+                Ok(text) => match text::song_from_text(&text) {
+                    Ok(song) => out.push((Placed { folder: place, song }, Some((*file).clone()))),
+                    Err(why) => loaded.problems.push(text_problem(file, &why)),
+                },
+                Err(why) => loaded.problems.push(problem(file, why)),
+            }
+            return;
+        }
+        let is_session = entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
+        if is_session && let Some(place) = place.filter(|place| !place.is_here()) {
+            let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let title = old::title_of(&name);
+            if let Some(id) = slug(&name) {
+                let song = Song {
+                    id: SongId(id),
+                    artist: old::artist_of(&name),
+                    ..Song::titled(&title)
+                };
+                out.push((Placed { folder: place, song }, None));
+            }
+            return;
+        }
+        for entry in entries.iter().filter(|p| self.files.is_dir(p)) {
+            self.songs_in(entry, depth + 1, out, loaded);
+        }
+    }
+
+    fn setlists_in(&self, folder: &Path, depth: usize, found: &mut Found, loaded: &mut Loaded) {
+        if depth > DEPTH {
+            return;
+        }
+        for path in listing(&self.files, folder, &mut loaded.problems) {
+            if depth == 0 && self.files.is_dir(&path) && path.file_name().is_some_and(|name| name == PUBLISHED_FOLDER) {
+                continue;
+            }
+            if self.files.is_dir(&path) {
+                self.setlists_in(&path, depth + 1, found, loaded);
+                continue;
+            }
+            let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM, ORG].into_iter().find(|kind| has_extension(&path, kind)) else {
+                continue;
+            };
+            let text = match self.files.read(&path) {
+                Ok(text) => text,
+                Err(why) => {
+                    loaded.problems.push(problem(&path, why));
+                    continue;
+                }
+            };
+            let taken = |what: &str, id: &dyn std::fmt::Display| problem(&path, format!("another {what} already has the id `{id}`"));
+            match kind {
+                SERIES | EVENT => {
+                    let read = if kind == SERIES { text::series_from_text(&text) } else { text::event_from_text(&text) };
+                    match read {
+                        Ok(one) if loaded.event_files.contains_key(&one.id) => loaded.problems.push(taken("event", &one.id)),
+                        Ok(one) => {
+                            loaded.event_files.insert(one.id.clone(), path);
+                            found.events.push(one);
+                        }
+                        Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                    }
+                }
+                PERSON => match text::person_from_text(&text) {
+                    Ok(one) if loaded.person_files.contains_key(&one.key) => loaded.problems.push(taken("person", &one.key)),
+                    Ok(one) => {
+                        loaded.person_files.insert(one.key.clone(), path);
+                        found.people.push(one);
+                    }
+                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                },
+                ORG => match text::org_from_text(&text) {
+                    Ok(one) if found.orgs.iter().any(|org| org.id == one.id) => loaded.problems.push(taken("organization", &one.id)),
+                    Ok(one) => found.orgs.push(one),
+                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                },
+                TEAM => match text::team_from_text(&text) {
+                    Ok(one) if loaded.team_files.contains_key(&one.id) => loaded.problems.push(taken("team", &one.id)),
+                    Ok(one) => {
+                        loaded.team_files.insert(one.id.clone(), path);
+                        found.teams.push(one);
+                    }
+                    Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                },
+                _ => {
+                    let old = old::is_old(&text);
+                    let read = if old {
+                        Ok(self.read_old(&text, &path, &loaded.library))
+                    } else {
+                        text::setlist_from_text(&text)
+                    };
+                    match read {
+                        Ok(one) if loaded.setlist_files.contains_key(&one.id) => loaded.problems.push(taken("setlist", &one.id)),
+                        Ok(one) => {
+                            loaded.setlist_files.insert(one.id.clone(), SetlistFile { path, old });
+                            found.setlists.push(one);
+                        }
+                        Err(why) => loaded.problems.push(text_problem(&path, &why)),
+                    }
+                }
+            }
+        }
+    }
+
+    /// An old setlist file's setlist: path lines found by folder under the
+    /// songs' root, `= Title` lines by title, id lines by id.
+    fn read_old(&self, text: &str, path: &Path, library: &Library) -> Setlist {
+        let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let here = path.parent().unwrap_or(Path::new(""));
+        let found = |placed: &Placed| old::Found {
+            id: placed.song.id.clone(),
+            title: placed.song.title.clone(),
+        };
+        old::to_setlist(&old::parse(text), &name, |line| match line {
+            old::Line::Path(line) => {
+                let folder = tidy(&here.join(line));
+                let folder = relative(&self.folders.songs, &folder)?;
+                let by_session = |placed: &&Placed| placed.session_folder(None).ok().flatten().as_ref() == Some(&folder);
+                library.in_folder(&folder).or_else(|| library.songs().find(by_session)).map(found)
+            }
+            old::Line::Title(title) => library.titled(title).map(found),
+            old::Line::Id { id, .. } => library.get(&SongId((*id).into())).map(found),
+        })
+    }
+
+    /// Setlist `id` with each entry's song looked for on this disk.
+    pub fn resolve_in(&self, loaded: &Loaded, id: &SetlistId) -> Result<Resolved, SetlistError> {
+        let setlist = loaded
+            .setlists
+            .get(id)
+            .ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })?
+            .clone();
+        let availability = setlist.entries.iter().map(|entry| self.availability(&loaded.library, &entry.piece)).collect();
+        Ok(Resolved { setlist, availability })
+    }
+
+    fn availability(&self, library: &Library, piece: &Piece) -> Availability {
+        let Piece::Song { song, arrangement, title, .. } = piece else {
+            return Availability::NotASong;
+        };
+        // By id, else by title: old Studio's setlists name songs by ids
+        // its session folders (read here as songs named for the folder)
+        // don't carry.
+        let Some(placed) = library.get_or_titled(song, title) else {
+            return Availability::NotHere(NotHere::NotInLibrary);
+        };
+        let session = match placed.session_folder(arrangement.as_deref()) {
+            Ok(Some(session)) => session,
+            Ok(None) => return Availability::NotHere(NotHere::NoSession),
+            Err(_) => {
+                return Availability::NotHere(NotHere::NoSuchArrangement {
+                    name: arrangement.clone().unwrap_or_default(),
+                });
+            }
+        };
+        let folder = on_disk(&self.folders.songs, &session);
+        // Present and readable, with a session in it: the file system's
+        // answer, nothing more (whether a sync has finished is the sync's).
+        let readable = self.files.entries(&folder).is_ok_and(|entries| {
+            entries.iter().any(|entry| has_extension(entry, SESSION) || entry.file_name().is_some_and(|name| name == HISTORY))
+        });
+        if !readable {
+            return Availability::NotHere(NotHere::Missing { folder: shown(&folder) });
+        }
+        let song_folder = on_disk(&self.folders.songs, &placed.folder);
+        Availability::Here {
+            folder: shown(&folder),
+            chart: placed.song.chart.as_ref().map(|chart| shown(&on_disk(&song_folder, chart))),
+            length: placed.song.length,
+            key: placed.song.key,
+        }
+    }
+
+    /// Where a new setlist or event named `name` is written:
+    /// `<name>.<extension>` in the setlists' folder, numbered when taken.
+    fn new_file(&self, name: &str, extension: &str, taken: &[&Path]) -> PathBuf {
+        let base = folder_for(name).map_or_else(|| "Setlist".to_string(), |path| path.as_str().replace('/', " "));
+        (1..)
+            .map(|n| match n {
+                1 => self.folders.setlists.join(format!("{base}.{extension}")),
+                n => self.folders.setlists.join(format!("{base} ({n}).{extension}")),
+            })
+            .find(|path| !self.files.exists(path) && !taken.contains(&path.as_path()))
+            .expect("some number is free")
+    }
+
+    /// Write what differs between `before` and `after`.
+    fn write_setlists(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
+        let before = &loaded.setlists;
+        for gone in before.setlists().filter(|s| after.get(&s.id).is_none()) {
+            if let Some(file) = loaded.setlist_files.get(&gone.id) {
+                remove_file(&self.files, &file.path)?;
+            }
+        }
+        let mut made: Vec<PathBuf> = Vec::new();
+        for setlist in after.setlists().filter(|s| before.get(&s.id) != Some(*s)) {
+            let path = match loaded.setlist_files.get(&setlist.id) {
+                Some(SetlistFile { path, old: true }) => {
+                    // Old Studio's text is kept once, beside it, before
+                    // this format replaces it.
+                    let kept = path.with_extension(OLD_KEPT);
+                    if !self.files.exists(&kept) {
+                        self.files.copy(path, &kept).map_err(files_error(&kept))?;
+                    }
+                    path.clone()
+                }
+                Some(SetlistFile { path, old: false }) => path.clone(),
+                None => {
+                    let taken: Vec<&Path> = made.iter().map(PathBuf::as_path).collect();
+                    self.new_file(&setlist.name, SETLIST, &taken)
+                }
+            };
+            write_file(&self.files, &path, &text::setlist_to_text(setlist))?;
+            made.push(path);
+        }
+        self.write_events(loaded, after)?;
+        self.write_revisions(loaded, after)?;
+        let people_folder = self.folders.setlists.join(PEOPLE_FOLDER);
+        write_changed(
+            &self.files,
+            before.people().map(|p| (&p.key, p)).collect(),
+            after.people().map(|p| (&p.key, p)).collect(),
+            &loaded.person_files,
+            |key| people_folder.join(format!("{key}.{PERSON}")),
+            text::person_to_text,
+        )?;
+        let teams_folder = self.folders.setlists.join(TEAMS_FOLDER);
+        write_changed(
+            &self.files,
+            before.teams().map(|t| (&t.id, t)).collect(),
+            after.teams().map(|t| (&t.id, t)).collect(),
+            &loaded.team_files,
+            |id| teams_folder.join(format!("{id}.{TEAM}")),
+            text::team_to_text,
+        )
+    }
+
+    /// Revisions: a new one is written once; a deleted setlist's go with it.
+    fn write_revisions(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
+        let root = self.folders.setlists.join(PUBLISHED_FOLDER);
+        for ((setlist, _), path) in loaded.revision_files.iter().filter(|((setlist, _), _)| after.get(setlist).is_none()) {
+            remove_file(&self.files, path)?;
+            // Empty now, unless something else was put there.
+            self.files.remove_empty_folder(&root.join(&setlist.0));
+        }
+        for setlist in after.setlists() {
+            for one in after.revisions(&setlist.id) {
+                let Some(published) = &one.details.published else { continue };
+                if loaded.revision_files.contains_key(&(setlist.id.clone(), published.revision)) {
+                    continue;
+                }
+                let path = root.join(&setlist.id.0).join(format!("{}.{SETLIST}", published.revision));
+                write_file(&self.files, &path, &text::setlist_to_text(one))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Events: an old `.series` file becomes `<id>.event` beside it the
+    /// first time it's written, its text kept as `<id>.series.v0`.
+    fn write_events(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
+        let before = &loaded.setlists;
+        for gone in before.events().filter(|e| after.event(&e.id).is_none()) {
+            if let Some(path) = loaded.event_files.get(&gone.id) {
+                remove_file(&self.files, path)?;
+            }
+        }
+        for event in after.events().filter(|e| before.event(&e.id) != Some(*e)) {
+            let path = match loaded.event_files.get(&event.id) {
+                Some(path) if has_extension(path, SERIES) => {
+                    let kept = path.with_extension(SERIES_KEPT);
+                    self.files.rename(path, &kept).map_err(files_error(&kept))?;
+                    path.with_extension(EVENT)
+                }
+                Some(path) => path.clone(),
+                None => self.new_file(&event.name, EVENT, &[]),
+            };
+            write_file(&self.files, &path, &text::event_to_text(event))?;
+        }
+        Ok(())
+    }
+
+    fn write_library(&self, loaded: &Loaded, after: &Library) -> Result<(), SetlistError> {
+        let before = &loaded.library;
+        for gone in before.songs().filter(|p| after.get(&p.song.id).is_none()) {
+            match loaded.song_files.get(&gone.song.id) {
+                Some(file) => remove_file(&self.files, file)?,
+                None => {
+                    return Err(SetlistError::Files {
+                        path: shown(&on_disk(&self.folders.songs, &gone.folder)),
+                        why: "this song is its session folder (it has no song file): move the folder out of the songs' folder to take it out"
+                            .into(),
+                    });
+                }
+            }
+        }
+        for placed in after.songs().filter(|p| before.get(&p.song.id) != Some(*p)) {
+            let folder = on_disk(&self.folders.songs, &placed.folder);
+            let name = folder.file_name().map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
+            let file = match loaded.song_files.get(&placed.song.id) {
+                Some(file) if file.parent() == Some(folder.as_path()) => file.clone(),
+                Some(moved_from) => {
+                    remove_file(&self.files, moved_from)?;
+                    folder.join(format!("{name}.{SONG}"))
+                }
+                None => folder.join(format!("{name}.{SONG}")),
+            };
+            write_file(&self.files, &file, &text::song_to_text(&placed.song))?;
+        }
+        Ok(())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        // Nothing is held across a panic but the turn to write.
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the setlists' folder holds, as read.
+#[derive(Default)]
+struct Found {
+    setlists: Vec<Setlist>,
+    events: Vec<Event>,
+    people: Vec<Person>,
+    teams: Vec<Team>,
+    orgs: Vec<Org>,
+}
+
+/// Write the files of what changed between `before` and `after` (keyed the
+/// same), and remove the files of what's gone; a new one goes at `new`.
+fn write_changed<K: Ord, V: PartialEq>(
+    files_at: &impl Files,
+    before: BTreeMap<&K, &V>,
+    after: BTreeMap<&K, &V>,
+    files: &BTreeMap<K, PathBuf>,
+    new: impl Fn(&K) -> PathBuf,
+    to_text: impl Fn(&V) -> String,
+) -> Result<(), SetlistError> {
+    for gone in before.keys().filter(|key| !after.contains_key(*key)) {
+        if let Some(path) = files.get(*gone) {
+            remove_file(files_at, path)?;
+        }
+    }
+    for (key, value) in after.iter().filter(|(key, value)| before.get(*key) != Some(*value)) {
+        let path = files.get(*key).cloned().unwrap_or_else(|| new(key));
+        write_file(files_at, &path, &to_text(value))?;
+    }
+    Ok(())
+}
+
+impl<F: Files> SetlistStore for FolderStore<F> {
+    fn execute(&self, action: SetlistAction) -> Result<(), SetlistError> {
+        let _turn = self.lock();
+        let loaded = self.load();
+        let after = loaded.setlists.apply(&action, &loaded.library)?;
+        self.write_setlists(&loaded, &after)
+    }
+
+    fn change_library(&self, action: LibraryAction) -> Result<(), SetlistError> {
+        let _turn = self.lock();
+        let loaded = self.load();
+        let after = loaded.library.apply(&action)?;
+        self.write_library(&loaded, &after)
+    }
+
+    fn setlists(&self) -> Setlists {
+        self.load().setlists
+    }
+
+    fn library(&self) -> Library {
+        self.load().library
+    }
+
+    fn resolve(&self, id: SetlistId) -> Result<Resolved, SetlistError> {
+        self.resolve_in(&self.load(), &id)
+    }
+
+    fn problems(&self) -> Vec<FileProblem> {
+        self.load().problems
+    }
+}

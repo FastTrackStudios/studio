@@ -1,0 +1,81 @@
+# CI for the rewrite: formatting, clippy for every target with warnings as
+# errors, every test, and the crate layout check. One job in one target dir,
+# so the graph is built (or restored by kache) once and every step reuses it.
+#
+# Runs on main only (from the swap on); rewrite and rw/* pushes are
+# development and run nothing.
+name: Rewrite CI
+# CI is for main only: pushes to rewrite and rw/* branches are development
+# and don't run it (owner, 2026-12-07).
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: rewrite-ci-${{ github.event.pull_request.number || github.ref }}
+  # A newer push to a work branch replaces the run; every rewrite run finishes.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/rewrite' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: fmt, clippy, tests, layout
+    # Where it runs is the runner pool's gate, not ours. The self-hosted pool on
+    # thebattleship (label `thebattleship`, as today's Studio uses; it shares the
+    # machine's kache store) takes a public repository's job only for a push to
+    # main or a release, or a same-repo pull request opened by the fts-forge bot
+    # or the owner (its job-started hook, fts-ci-job-gate.sh). So a pull request
+    # into rewrite from either runs there, and everything else (pushes to
+    # rewrite and rw/**) runs on GitHub's hosted runners, cold, with no kache.
+    runs-on: >-
+      ${{ (github.event_name == 'pull_request'
+           && github.event.pull_request.head.repo.full_name == github.repository
+           && (github.event.pull_request.user.login == 'fts-forge[bot]' || github.event.pull_request.user.login == 'Codys-Wright'))
+          && fromJSON('["self-hosted","thebattleship"]') || 'ubuntu-latest' }}
+    # A pull request from a fork runs nowhere: the repository is public.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    timeout-minutes: 45
+    env:
+      # As today's Studio's CI. kache normalises `-C incremental`, so keys
+      # still match local builds. No RUSTFLAGS and no CARGO_TARGET_DIR: the
+      # first replaces .cargo/config.toml's flags, the second kache's keys.
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      # The pool: the devenv shell, the same one every worktree uses.
+      - if: ${{ runner.environment == 'self-hosted' }}
+        uses: ./.github/actions/devenv
+      - name: The devenv shell, and the pinned toolchain
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          devenv shell -- fleet-doctor
+          echo "IN=devenv shell --" >> "$GITHUB_ENV"
+
+      # GitHub's runners: rustup reads rust-toolchain.toml (1.99.1), and mold
+      # comes from apt, for .cargo/config.toml's `-fuse-ld=mold`.
+      - name: Toolchain and mold
+        if: ${{ runner.environment == 'github-hosted' }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mold
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+          rustc --version
+          echo "IN=" >> "$GITHUB_ENV"
+
+      - name: cargo fmt
+        run: $IN cargo fmt --all -- --check
+      - name: cargo clippy
+        run: $IN cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: $IN cargo test --workspace
+      - name: cargo xtask layout
+        run: $IN cargo xtask layout

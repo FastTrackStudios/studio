@@ -1,0 +1,34 @@
+[package]
+name = "arrangement-raw"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The arrangement alone in a window: the golden session's lanes painted by the canvas's painter through vello, no Dioxus or page, driven by the golden bench's script, each phase's fps printed"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# Folders shut by name (ARRANGEMENT_RAW_SHUT).
+track.workspace = true
+# Fake hits (ARRANGEMENT_RAW_FAKE_HITS): an edit group over the kit's drums.
+editing.workspace = true
+project.workspace = true
+midi-editor-view-model.workspace = true
+# The golden session and its committed peaks.
+golden-session.workspace = true
+# The contract's fake peak store, answering from the committed peaks.
+media = { workspace = true, features = ["fake"] }
+# The lanes the arrangement draws, and the painter that draws them.
+timeline-view.workspace = true
+arrangement-canvas.workspace = true
+theme.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+# A window, and vello drawing into it.
+anyrender.workspace = true
+anyrender_vello.workspace = true
+winit = "0.30"

@@ -1,0 +1,26 @@
+[package]
+name = "saturation-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Saturation: curves, class-A preamp, Deluxe limiter, Bluebox harmonics, emphasis pair, digital stage, oversampling"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["std"]
+# Profiles and the preamp's analysis need std (they were the old dsp's
+# saturate-profiles and saturate-analysis features, both of which implied it).
+std = []
+
+[dependencies]
+# The profiles, curves and band count: the contract's.
+saturation.workspace = true
+dsp-core.workspace = true
+libm = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }
+effect-stack.workspace = true

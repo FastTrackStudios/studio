@@ -1,0 +1,27 @@
+[package]
+name = "light-show-authoring"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Show authoring: a song map to cues (generate, move-in-black), the cue-design lint, hand edits kept across a regeneration, and synced lyrics placed on bars"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+fixture.workspace = true
+light-colour.workspace = true
+light-patch.workspace = true
+light-show.workspace = true
+song-map.workspace = true
+light-effect-library.workspace = true
+light-playback.workspace = true
+# The LRC reader the lyrics are placed from (was keyflow-proto's lrc).
+chord-chart.workspace = true
+anyhow = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+lighting-data.workspace = true

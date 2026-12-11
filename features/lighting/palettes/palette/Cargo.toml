@@ -1,0 +1,22 @@
+[package]
+name = "palette"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Palettes: the named colours, splits, positions, beams, intensities and effects a lighting desk picks from, and the schemes that re-colour a show (#868, #1149)"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# A beam palette's attributes.
+fixture.workspace = true
+# Who a palette is put on (`Target`, a selection's forms).
+patch.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

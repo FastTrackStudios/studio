@@ -1,0 +1,62 @@
+[package]
+name = "show-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Old Studio's light shows brought into the arrangement: a song's cue list and hits as a lighting item on a lighting track, with its clock, ruler, patch and library"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
+lighting-item.workspace = true
+item.workspace = true
+track.workspace = true
+marker.workspace = true
+fixture.workspace = true
+patch.workspace = true
+project.workspace = true
+show-cook.workspace = true
+light-show.workspace = true
+show.workspace = true
+light-fixture.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+thiserror = "2"
+# A paired venue read where Studio's venues are, with its fixture types and profile.
+lighting-data.workspace = true
+# A desk's columns and entries, for the names a show uses.
+playback.workspace = true
+# A venue's safety fixtures (`safety.json`), laid over the show's rules.
+light-safety.workspace = true
+# The drums' hits as hit items in the lighting folder (`drum_markers`).
+drum-hits.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+
+[dev-dependencies]
+# A library look seeded onto a real desk and played (tests/it/library_looks.rs).
+launcher-model.workspace = true
+ignition-library.workspace = true
+light-effect-library.workspace = true
+# Out of the Black as presses of a desk.
+desk-items.workspace = true
+# The hit items, read (tests: their notes, their role).
+midi-item.workspace = true
+midi-conventions.workspace = true
+drum-hits.workspace = true
+# What the rig shows, read as the stage reads it.
+stage-picture.workspace = true
+# Whether a head can reach a focus point (the venue's audience).
+light-patch.workspace = true
+session-text.workspace = true
+loro-project.workspace = true
+flate2 = "1"
+light-frames.workspace = true
+song-map.workspace = true
+item.workspace = true

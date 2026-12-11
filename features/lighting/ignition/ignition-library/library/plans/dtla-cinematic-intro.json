@@ -1,0 +1,138 @@
+{
+  "song": "DTLA Cinematic Intro",
+  "about": "DTLA's opening as one look, an energy ramp and a focus change; the chord blooms and radio break-ups are intent cues (cues/dtla-cinematic-intro.json)",
+  "preset": "nights-out",
+  "sections": [
+    {
+      "bars": [
+        1,
+        28
+      ],
+      "look": "black-out"
+    },
+    {
+      "bars": [
+        29,
+        50
+      ],
+      "look": "cinematic-hang",
+      "energy": {
+        "from": 0.25,
+        "to": 0.75,
+        "steps_every_bars": 4
+      },
+      "focus": "dark"
+    },
+    {
+      "bars": [
+        51,
+        54
+      ],
+      "look": "cinematic-hang",
+      "energy": 1,
+      "focus": "dark",
+      "timed": [
+        {
+          "at": "51.1",
+          "action": "hit",
+          "strength": "max",
+          "fx": {
+            "name": "blast"
+          }
+        }
+      ]
+    },
+    {
+      "bars": [
+        55,
+        58
+      ],
+      "look": "cinematic-hang",
+      "energy": 0.55,
+      "focus": "dark"
+    },
+    {
+      "bars": [
+        59,
+        65
+      ],
+      "look": "riff-hammer",
+      "energy": 0.68,
+      "focus": "dark",
+      "fx": {
+        "hit": {
+          "tags": [
+            "flash"
+          ]
+        }
+      }
+    },
+    {
+      "bars": [
+        66,
+        66
+      ],
+      "look": "black-out",
+      "timed": [
+        {
+          "at": "66.2",
+          "action": "hit",
+          "target": {
+            "roles": [
+              "beams"
+            ]
+          },
+          "strength": "accent",
+          "fx": {
+            "tags": [
+              "mover-pop"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "bars": [
+        67,
+        79
+      ],
+      "look": "peak-chaos",
+      "energy": {
+        "from": 1,
+        "to": 0.68
+      },
+      "focus": "dark",
+      "timed": [
+        {
+          "at": "67.1",
+          "action": "fill",
+          "length_beats": 4,
+          "fx": {
+            "tags": [
+              "strobe",
+              "white"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "bars": [
+        80,
+        82
+      ],
+      "look": "peak-chaos",
+      "energy": 0.84,
+      "timed": [
+        {
+          "at": "80.1",
+          "action": "build",
+          "length_beats": 12,
+          "fx": {
+            "name": "dtla jitter build"
+          }
+        }
+      ]
+    }
+  ]
+}

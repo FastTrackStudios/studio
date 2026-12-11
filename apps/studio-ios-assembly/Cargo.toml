@@ -1,0 +1,34 @@
+[package]
+name = "studio-ios-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The phone's Studio, wired: the setlist store over the songs and setlists in the app's own folders"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+setlist.workspace = true
+# Songs and setlists as files in two folders.
+setlist-files.workspace = true
+# The lights' link to the machine with the lights (a relay on the local
+# network, joined with the pass shown there; rejoins by itself).
+carrier.workspace = true
+lan-carrier.workspace = true
+architect = { workspace = true, features = ["tracing"] }
+
+# `library-proxies` (src/bin): the bundled show's reference audio found as
+# reference mode finds it, and the sessions pointed at its proxies.
+project.workspace = true
+session-text.workspace = true
+set-performance.workspace = true
+item.workspace = true
+
+[dev-dependencies]
+# The test's session: its tracks.
+track.workspace = true
+# The link end to end: the lights machine's side, and what travels.
+ignition-link.workspace = true
+launcher-model.workspace = true

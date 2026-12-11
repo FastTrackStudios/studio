@@ -1,0 +1,30 @@
+[package]
+name = "sampler-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The sampler's voice engine: voices, round robins, articulations, legato, Kontakt's laws, the library spec and the sample map"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+facet-styx = "5.0.0-rc.7"
+facet-toml = "0.50.0-rc.7"
+realfft = "3.0"
+sound-tags = { workspace = true }
+studio-utils = { workspace = true }
+sample-stream = { workspace = true, features = ["load", "engine-core"] }
+serde = { version = "1.0", features = ["derive"] }
+# A voice's envelope segments, inline: a note-on doesn't allocate for them.
+smallvec = "1.15.2"
+tracing = { workspace = true, features = ["std"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sample-stream = { workspace = true, features = ["engine"] }
+
+[dev-dependencies]
+# A restored voice test maps a pack file.
+memmap2 = "0.9"

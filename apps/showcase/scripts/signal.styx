@@ -1,0 +1,30 @@
+// Signal, live: a guitar track armed and monitored, its chain empty, the
+// engine's inputs hearing a riff made up for the tree (plucked strings),
+// the transport stopped. Cody builds the chain: loads the clean rig (a
+// made-up amp capture and cabinet) from the presets, adds a drive and
+// moves it before the amp, adds an echo and a reverb, turns the drive up
+// and the echo's mix, kicks the echo off with its footswitch and on again,
+// and saves the chain. The meters between the blocks and the spectrum are
+// what the engine's taps hear. Ana's window lists the saved chain. (The
+// same faces in the mixer's insert are a bench clip: the Signal
+// screenset's mixer is too short to show a strip's FX list.)
+name signal
+seconds 12
+opens live
+clients (
+    {name Cody, theme studio, screenset Signal, height 1180}
+    {name Ana, theme ableton, screenset Signal, width 900, height 560}
+)
+steps (
+    {at 0.4, group build, does click, on "the preset Clean rig", says "the clean rig from the presets: amp and cabinet"}
+    {at 1.6, group build, does click, on "the fts:saturation in the browser", says "a drive, at the end"}
+    {at 2.6, group build, does drag, on "the name of block saturation", to "the block Amp", lasts 0.8, says "moved before the amp"}
+    {at 4.0, group build, does click, on "the fts:delay in the browser", says "an echo"}
+    {at 4.8, group build, does click, on "the fts:reverb in the browser", says "a reverb"}
+    {at 5.8, group tweak, does drag, on "the drive knob of block saturation", by "0 -70", lasts 1.0, says "more drive: the meters after it rise"}
+    {at 7.3, group tweak, does drag, on "the mix knob of block delay", by "0 -50", lasts 0.8, says "more echo"}
+    {at 8.5, group tweak, does click, on "the footswitch of block delay", says "the echo off"}
+    {at 9.2, group tweak, does click, on "the footswitch of block delay", says "and on"}
+    {at 10.0, group save, does click, on "the save chain button", says "the chain saved as a preset"}
+    {at 10.4, who Ana, group save, does wait, lasts 1.2, says "Ana's list has it"}
+)

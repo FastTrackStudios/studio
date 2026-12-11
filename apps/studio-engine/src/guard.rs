@@ -1,0 +1,533 @@
+//! **Buffer Guard** (the render ahead's engine half, #941): Cubase's dual
+//! buffer and REAPER's anticipative processing in one. The tracks nothing
+//! live touches are rendered ahead of the playhead by a thread of their
+//! own, in blocks of their own size (the guard block, independent of the
+//! device's), up to a window ahead; the device's block runs only the live
+//! tracks and everything they pass through, reading what the tracks ahead
+//! hand them (each fed input's lane) from the player's window.
+//!
+//! - **What is live** ([`live_tracks`]): a track armed with an input
+//!   (monitoring is an armed track's only: the owner's rule), sending MIDI
+//!   to a device, holding lighting or video (real time by decision), with
+//!   an open live tap, or kept live by the song (`LiveTracks`); and
+//!   everything a live track passes through on its way out: its folders,
+//!   its sends' destinations, the master. Selecting a track never makes it
+//!   live. The tracks ahead feeding a live bus are mixed in at the bus's
+//!   input from their chunks (a lane). Meters are live nodes reading their
+//!   track's lane, so they show what is heard.
+//! - **An edit to a track ahead** (fader, pan, mute, a parameter, an item)
+//!   changes the print ([`print_of`]): the render ahead starts a new
+//!   edition just past the playhead and the block crossfades to it (the
+//!   player's editions): heard a guard and a block late, not a window late.
+//! - **The switch** (a track armed or monitored, the setting turned, any
+//!   change to the graph): the render ahead stops where it is, the block
+//!   plays what it has to its end, and from that very frame runs the whole
+//!   graph itself, every processor taking up on the frame it stopped
+//!   (nothing doubled, nothing skipped); then hands the new split over
+//!   again. A locate starts again whole at once.
+//!
+//! The real-time side ([`Guarded`]) never waits, locks or allocates; the
+//! ahead thread may allocate only when the schedule changes.
+
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
+
+use audio::{Audio, AudioBuffer};
+use graph::NodeId;
+use graph_engine::{AheadPass, GraphProcessor, LaneSource};
+use project::ProjectState;
+use project_graph::{Effect, Role};
+use render_ahead_player::{Ahead, Feed, Heard, Player, Wrap};
+use time::{Block, Samples};
+use track::TrackId;
+use transport::{Timeline, TimelineEvent, TransportRef};
+
+/// Buffer Guard's two settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BufferGuard {
+    /// The guarded path's block, frames: what the tracks ahead are
+    /// processed in, whatever the device's block.
+    pub block: u32,
+    /// How far ahead it renders at most, ms (at least one guard block).
+    pub window_ms: u32,
+}
+
+impl Default for BufferGuard {
+    /// REAPER's 200 ms window; blocks of 1,024 (Logic's and Studio One's
+    /// process buffer).
+    fn default() -> Self {
+        BufferGuard { block: 1_024, window_ms: 200 }
+    }
+}
+
+/// What the control side, the ahead thread and the block share.
+#[derive(Default)]
+pub(crate) struct Shared {
+    /// Buffer Guard on (the device setting): the block hands over.
+    pub(crate) on: AtomicBool,
+    /// What the tracks ahead are: changes with any edit to them.
+    pub(crate) print: AtomicU64,
+    /// A print made for a new live set: not an edit of what is rendered
+    /// now (that would cut a new edition of the old split), so it waits
+    /// for the block to hand the new split over, a new run.
+    pub(crate) pending: AtomicU64,
+    pub(crate) pending_set: AtomicBool,
+    /// The render ahead's thread, woken by an edit so it cuts the new
+    /// edition at once rather than at the end of its rest (1 ms).
+    pub(crate) waker: std::sync::OnceLock<std::thread::Thread>,
+    /// The loop the transport wraps at (start and end f64 bits, 0/0 none),
+    /// as the ahead thread last saw it, for the block.
+    wrap_start: AtomicU64,
+    wrap_end: AtomicU64,
+    /// The print the render ahead has taken in (an edit's new edition cut):
+    /// an offline block waits for it, so an edit is heard as soon as it
+    /// would be in real time.
+    seen: AtomicU64,
+}
+
+impl Shared {
+    fn wrap(&self) -> Option<Wrap> {
+        let (start, end) = (f64::from_bits(self.wrap_start.load(Ordering::Relaxed)), f64::from_bits(self.wrap_end.load(Ordering::Relaxed)));
+        (end > start).then_some(Wrap { start, end })
+    }
+}
+
+/// The track an effect is on (its chain's, its input's or its item's).
+fn effect_track(project: &ProjectState, effect: &Effect) -> Option<TrackId> {
+    let owner = match effect {
+        Effect::Block(id) => project.effects.block(*id).map(|(owner, ..)| owner)?,
+        Effect::Chain(owner) => *owner,
+    };
+    match owner {
+        effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => Some(track),
+        effect_chains::Owner::Item(item) => project.items.get(item).map(|item| item.track),
+        _ => None,
+    }
+}
+
+/// The tracks that play live, and everything they pass through on the way
+/// out (old Studio's `live_set`): every other track can be rendered ahead.
+pub(crate) fn live_tracks(project: &ProjectState, tapped: &BTreeSet<TrackId>) -> BTreeSet<TrackId> {
+    let order: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
+    let place = |id: TrackId| order.iter().position(|t| *t == id);
+    let routed: Vec<render_ahead_player::Routed> = project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| {
+            let strip = project.mixer.strip(track.id);
+            let kinds_live = project.items.on(track.id).any(|item| item.kind == lighting_item::KIND || item.kind == video_item::KIND);
+            render_ahead_player::Routed {
+                parent: track.parent.and_then(place),
+                parent_send: project.routing.parent_send(track.id),
+                sends: project.routing.sends_from(track.id).filter_map(|send| send.to_track_id()).filter_map(place).collect(),
+                // Armed with an input: its input can be heard (monitoring
+                // is an armed track's only), so it plays on the device's
+                // block. Monitoring set on a track not armed counts for
+                // nothing.
+                plays_live: (strip.armed && strip.input.is_some())
+                    || strip.midi_output.is_some()
+                    || kinds_live
+                    || tapped.contains(&track.id)
+                    || project.live_tracks.is_live(track.id),
+            }
+        })
+        .collect();
+    render_ahead_player::live_set(&routed).into_iter().zip(order).filter(|(live, _)| *live).map(|(_, id)| id).collect()
+}
+
+/// Whether the node playing `role` is asked to be rendered ahead, the
+/// live tracks being `live`: a track's players, effects, fader, sends and
+/// click (and its MIDI outlet, nothing playing it out) when it isn't live;
+/// never the meters, inputs, outlets read after each block, the master or
+/// the transport.
+pub(crate) fn asked_ahead(role: &Role, project: &ProjectState, live: &BTreeSet<TrackId>) -> bool {
+    let ahead = |track: TrackId| project.tracks.get(track).is_some() && !live.contains(&track);
+    match role {
+        Role::Player { track, .. } | Role::Fader(track) | Role::PreFx(track) | Role::Click(track) | Role::MidiOutlet(track) => {
+            ahead(*track)
+        }
+        Role::Send(send) => project.routing.sends().iter().find(|s| s.id == *send).is_some_and(|s| ahead(s.from)),
+        Role::Effect(effect) => effect_track(project, effect).is_some_and(ahead),
+        _ => false,
+    }
+}
+
+/// One number for what the tracks ahead are: their strips, items, chains,
+/// sends and automation. An edit to any of them changes it (a new edition
+/// from just past the playhead); a rename, or an edit to a live track,
+/// doesn't.
+pub(crate) fn print_of(project: &ProjectState, live: &BTreeSet<TrackId>) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut eat = |value: serde_json::Value| {
+        for byte in value.to_string().bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for track in project.tracks.all().iter().filter(|track| !live.contains(&track.id)) {
+        let id = track.id;
+        eat(serde_json::to_value(project.mixer.strip(id)).unwrap_or_default());
+        eat(serde_json::to_value(project.items.on(id).collect::<Vec<_>>()).unwrap_or_default());
+        eat(serde_json::to_value(project.effects.chain(effect_chains::Owner::Track(id))).unwrap_or_default());
+        eat(serde_json::to_value(project.routing.sends_from(id).collect::<Vec<_>>()).unwrap_or_default());
+    }
+    eat(serde_json::to_value(&project.automation).unwrap_or_default());
+    eat(serde_json::to_value(&project.tempo).unwrap_or_default());
+    hash
+}
+
+/// What renders the tracks ahead: the graph's ahead pass, in guard blocks,
+/// told where each is by a timeline made for it.
+pub(crate) struct EngineAhead {
+    pub(crate) pass: AheadPass,
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) transport: TransportRef,
+    pub(crate) transport_slot: u32,
+    pub(crate) guard: usize,
+    pub(crate) rate: time::SampleRate,
+    /// The device frames its blocks are stamped with: on from each.
+    pub(crate) clock: u64,
+    /// Each lane interleaved over a chunk.
+    pub(crate) scratch: Vec<Vec<f32>>,
+    /// The print last read.
+    pub(crate) taken: u64,
+    /// It holds the ahead steps for the chunk not yet handed over.
+    pub(crate) holding: bool,
+}
+
+impl Ahead for EngineAhead {
+    fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
+        feed.reset(frames, 0, 0);
+        if !self.holding {
+            if !self.pass.begin() {
+                return;
+            }
+            self.holding = true;
+        }
+        let state = transport::Transport::state(&*self.transport);
+        let lanes = self.pass.lanes();
+        if self.scratch.len() != lanes {
+            self.scratch.resize_with(lanes, Vec::new);
+        }
+        for lane in &mut self.scratch {
+            lane.clear();
+        }
+        let mut done = 0;
+        while done < frames {
+            let n = (frames - done).min(self.guard.max(1));
+            let position = at + done as f64;
+            let block = Block::new(self.clock, n as u32, self.rate);
+            let slot = self.transport_slot;
+            self.pass.process(&block, &mut |from, output, buffer| {
+                if from == slot
+                    && output == 0
+                    && let Some(timeline) = buffer.get_mut::<Timeline>()
+                {
+                    timeline.push(TimelineEvent {
+                        offset: 0,
+                        position: Samples(position as i64),
+                        playing: true,
+                        bpm: state.bpm,
+                        metronome: state.metronome,
+                        rate: 1.0,
+                        fraction: 0.0,
+                    });
+                }
+            });
+            for (n_lane, lane) in self.scratch.iter_mut().enumerate() {
+                if let Some(buffer) = self.pass.lane(n_lane) {
+                    interleave(buffer, n, lane);
+                }
+            }
+            self.clock += n as u64;
+            done += n;
+        }
+        for (n_lane, lane) in self.scratch.iter().enumerate() {
+            feed.give_lane(n_lane, lane, false);
+        }
+    }
+
+    fn handed_over(&mut self) {
+        if std::mem::take(&mut self.holding) {
+            self.pass.end();
+        }
+    }
+
+    fn print(&mut self) -> u64 {
+        let print = self.shared.print.load(Ordering::Acquire);
+        self.taken = print;
+        print
+    }
+
+    fn wrap(&self) -> Option<Wrap> {
+        // Called at the top of each round: the last print's edit is cut.
+        self.shared.seen.store(self.taken, Ordering::Release);
+        let state = transport::Transport::state(&*self.transport);
+        let wrap = state
+            .loop_range
+            .filter(|_| state.looping)
+            .map(|range| Wrap { start: range.start.0 as f64, end: range.end.0 as f64 })
+            .filter(|wrap| wrap.end > wrap.start);
+        let (start, end) = wrap.map_or((0.0, 0.0), |wrap| (wrap.start, wrap.end));
+        self.shared.wrap_start.store(start.to_bits(), Ordering::Relaxed);
+        self.shared.wrap_end.store(end.to_bits(), Ordering::Relaxed);
+        wrap
+    }
+}
+
+/// `frames` of `buffer`'s first two channels, interleaved, after `into`.
+fn interleave(buffer: &AudioBuffer, frames: usize, into: &mut Vec<f32>) {
+    let right = 1.min(buffer.channels().saturating_sub(1));
+    for k in 0..frames.min(buffer.frames()) {
+        into.push(buffer.channel(0)[k]);
+        into.push(buffer.channel(right)[k]);
+    }
+}
+
+/// A window's lanes, by number.
+struct Lanes<'a>(&'a Feed);
+
+impl LaneSource for Lanes<'_> {
+    fn lane(&self, lane: usize) -> Option<&[f32]> {
+        // The window keeps the lanes in the order the chunks gave them:
+        // look there first.
+        match self.0.buses.get(lane) {
+            Some(found) if found.track == lane => Some(&found.samples),
+            _ => self.0.lane(lane, false),
+        }
+    }
+}
+
+/// Where the block stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// It runs the whole graph.
+    Whole,
+    /// The ahead steps are the render ahead's; the block plays its window.
+    Ahead,
+    /// Asked back: it plays what was rendered to its end, then whole.
+    Draining,
+    /// Asked back with nothing to play (a locate, a stop): live steps only
+    /// until they're back.
+    Lost,
+}
+
+/// The block's side of Buffer Guard.
+pub(crate) struct Guarded {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) player: Player,
+    pub(crate) transport: NodeId,
+    /// An engine that plays as fast as it can: a block waits for what it
+    /// needs to be rendered (never on a device's thread).
+    pub(crate) offline: bool,
+    mode: Mode,
+    /// Where the next block starts on the timeline, and whether it plays.
+    next: Option<(f64, bool)>,
+    /// A locate under way (the transport's declick said so): device frames
+    /// left until its jump has landed, run whole (the transport fades it).
+    locating: u64,
+}
+
+impl Guarded {
+    pub(crate) fn new(shared: Arc<Shared>, player: Player, transport: NodeId, offline: bool) -> Guarded {
+        Guarded {
+            shared,
+            player,
+            transport,
+            offline,
+            mode: Mode::Whole,
+            next: None,
+            locating: 0,
+        }
+    }
+
+    /// One device block: the graph run as Buffer Guard stands, outlet
+    /// `outlet` into `out`. Real-time safe (but offline, where it waits for
+    /// the render ahead).
+    pub(crate) fn block(&mut self, graph: &mut GraphProcessor, block: &Block, outlet: NodeId, out: &mut AudioBuffer) {
+        self.block_inner(graph, block, outlet, out);
+    }
+
+    fn block_inner(&mut self, graph: &mut GraphProcessor, block: &Block, outlet: NodeId, out: &mut AudioBuffer) {
+        let frames = block.frames as usize;
+        let on = self.shared.on.load(Ordering::Relaxed);
+        let wanted = on && !graph.changes_waiting() && self.locating == 0;
+        match self.mode {
+            Mode::Whole => {
+                let _ = graph.process_into::<Audio>(block, outlet, out);
+                self.follow(graph, block);
+                if let Some((at, true)) = self.next
+                    && wanted
+                    && graph.holds_everything()
+                    && graph.has_ahead()
+                    && graph.hand_over()
+                {
+                    if self.shared.pending_set.swap(false, Ordering::AcqRel) {
+                        self.shared.print.store(self.shared.pending.load(Ordering::Acquire), Ordering::Release);
+                    }
+                    self.player.restart(at, frames, 0);
+                    self.mode = Mode::Ahead;
+                }
+            }
+            Mode::Ahead | Mode::Draining => {
+                if self.locating > 0 {
+                    // A locate: whole through the jump, as soon as the
+                    // steps are back (offline, waiting for them); until
+                    // then the window, which is the old place the
+                    // transport still plays until it lands.
+                    self.player.hold();
+                    if self.back(graph) {
+                        self.player.pause();
+                        self.mode = Mode::Whole;
+                        let _ = graph.process_into::<Audio>(block, outlet, out);
+                        self.follow(graph, block);
+                        return;
+                    }
+                    self.mode = Mode::Draining;
+                }
+                if self.mode == Mode::Ahead && !wanted {
+                    let _ = graph.take_back();
+                    self.player.hold();
+                    self.mode = Mode::Draining;
+                }
+                if self.mode == Mode::Draining && self.drained(graph, frames) {
+                    // Played to the frame the render ahead stopped on:
+                    // whole from here.
+                    self.player.pause();
+                    self.mode = Mode::Whole;
+                    let _ = graph.process_into::<Audio>(block, outlet, out);
+                    self.follow(graph, block);
+                    return;
+                }
+                let start = self.next.map_or(0.0, |(at, _)| at);
+                if self.mode == Mode::Ahead {
+                    self.wait_for(frames);
+                }
+                match self.player.window(start, frames, self.shared.wrap()) {
+                    Heard::Took(_) => {
+                        let _ = graph.process_live_into::<Audio>(block, &Lanes(self.player.heard()), outlet, out);
+                    }
+                    Heard::Elsewhere => {
+                        // A locate: whole at once when the steps are back
+                        // (the transport declicks it), else live alone
+                        // until they are.
+                        self.lose(graph);
+                        if self.back(graph) {
+                            self.mode = Mode::Whole;
+                            let _ = graph.process_into::<Audio>(block, outlet, out);
+                        } else {
+                            let _ = graph.process_live_into::<Audio>(block, &NoLanes, outlet, out);
+                        }
+                    }
+                }
+                self.follow(graph, block);
+                if self.mode == Mode::Ahead && !self.next.is_some_and(|(_, playing)| playing) {
+                    self.lose(graph);
+                }
+            }
+            Mode::Lost => {
+                if self.back(graph) {
+                    self.mode = Mode::Whole;
+                    let _ = graph.process_into::<Audio>(block, outlet, out);
+                } else {
+                    let _ = graph.process_live_into::<Audio>(block, &NoLanes, outlet, out);
+                }
+                self.follow(graph, block);
+            }
+        }
+    }
+
+    /// The ahead steps back: at once on a device's thread (it never
+    /// waits), offline once the render under way has handed its chunk over.
+    fn back(&self, graph: &mut GraphProcessor) -> bool {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if graph.take_back() || !self.offline || std::time::Instant::now() >= until {
+                return graph.holds_everything();
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    fn lose(&mut self, graph: &mut GraphProcessor) {
+        let _ = graph.take_back();
+        self.player.pause();
+        self.mode = Mode::Lost;
+    }
+
+    /// Whether a held run has been played to its end: the steps are back
+    /// (so every chunk rendered has been handed over: the render ahead lets
+    /// them go only after) and none has the next block. Offline it waits
+    /// for one or the other, so a block never runs whole early.
+    fn drained(&mut self, graph: &mut GraphProcessor, frames: usize) -> bool {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            // Back first, then covered: a chunk handed over before the
+            // steps came back is seen.
+            let back = graph.take_back();
+            if self.player.covers(frames) {
+                return false;
+            }
+            if back || !self.offline || std::time::Instant::now() >= until {
+                return back;
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    /// Offline: wait (a while at most) until the next block is rendered.
+    fn wait_for(&mut self, frames: usize) {
+        if !self.offline {
+            return;
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let taken = |shared: &Shared| shared.seen.load(Ordering::Acquire) == shared.print.load(Ordering::Acquire);
+        while !(taken(&self.shared) && self.player.ready(frames)) && std::time::Instant::now() < until {
+            std::thread::yield_now();
+        }
+    }
+
+    /// Where the transport put the block it just ran, so where the next
+    /// one starts: its last timeline event, on.
+    fn follow(&mut self, graph: &GraphProcessor, block: &Block) {
+        // A locate starting: the transport lands a declick on, on its
+        // target a declick on. Rendering ahead, the render ahead is told
+        // (the new place rendered from the landing, heard from the landing
+        // plus the graph's latency); else, or refused, the steps come back
+        // and the block runs whole through it.
+        self.locating = self.locating.saturating_sub(u64::from(block.frames));
+        let declick = graph.output::<Timeline>(self.transport, 1).and_then(|events| events.iter().next().copied());
+        if let Some(event) = declick {
+            let declick = transport::DECLICK_FRAMES;
+            let landing = block.start + declick;
+            let to = event.position.0 as f64 + declick as f64;
+            let played = self.player.played();
+            let frame = (played + landing).checked_sub(block.end());
+            let foreseen = self.mode == Mode::Ahead
+                && frame.is_some_and(|frame| self.player.jump(frame, to, frame + u64::from(graph.latency())));
+            if !foreseen {
+                self.locating = declick + u64::from(block.frames);
+            }
+        }
+        let Some(events) = graph.output::<Timeline>(self.transport, 0) else { return };
+        if let Some(last) = events.iter().filter(|event| event.offset < block.frames).last() {
+            let moved = if last.playing { u64::from(block.frames - last.offset) } else { 0 };
+            // A block ending on the loop's end: the next starts at its start.
+            self.next = Some((Wrap::advanced(self.shared.wrap(), last.position.0 as f64, moved), last.playing));
+        }
+    }
+}
+
+/// No lanes: silence where the tracks ahead would be.
+struct NoLanes;
+
+impl LaneSource for NoLanes {
+    fn lane(&self, _: usize) -> Option<&[f32]> {
+        None
+    }
+}

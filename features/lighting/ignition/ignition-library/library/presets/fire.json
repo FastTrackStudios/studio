@@ -1,0 +1,15 @@
+{
+  "name": "Fire",
+  "kind": "song",
+  "about": "flames: deep red, red, amber, gold; white only for the biggest hits",
+  "slots": {
+    "back": "Deep Red",
+    "accent": "Amber",
+    "front": "Warm White",
+    "hit": "Gold"
+  },
+  "song": "Fire",
+  "extra": [
+    "Red"
+  ]
+}

@@ -1,0 +1,36 @@
+[package]
+name = "signal-rig-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A live rig reached by messages: Signal's screen controlling a rig in the browser's AudioWorklet or on another machine, the rig's calls queued as commands and its state mirrored"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+signal.workspace = true
+signal-performance.workspace = true
+parameters.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+# A built-in block's parameters, its contract's (a face drawn with no rig here).
+plugin-host.workspace = true
+reverb.workspace = true
+delay.workspace = true
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+transient.workspace = true
+drum-trigger.workspace = true
+nam.workspace = true
+amp-sim.workspace = true
+
+[dev-dependencies]
+signal-performance-conformance.workspace = true

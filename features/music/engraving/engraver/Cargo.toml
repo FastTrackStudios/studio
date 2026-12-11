@@ -1,0 +1,112 @@
+[package]
+name = "engraver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Chart layout, rendering and export (SVG, PDF, paint) for Keyflow charts"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# Everything this crate builds natively, so its own tests cover it.
+# Consumers name their tier (`svg` for wasm, `engraver` without `pdf` for iOS).
+# Score import and PDF recognition moved to `finale-import`.
+default = ["engraver", "pdf"]
+
+# CPU-only layout + SVG export. No GPU (wgpu/vello) and no PDF deps, so this
+# compiles cleanly for wasm and lightweight consumers.
+svg = [
+    "dep:kurbo",
+    "dep:peniko",
+    "dep:skrifa",
+    "dep:smufl",
+    "dep:bitflags",
+    "dep:serde_json",
+    "dep:thiserror",
+    "dep:macro_rules_attribute",
+]
+
+# Paint a laid-out chart (and its cursor) into any `anyrender::PaintScene`,
+# without the wgpu pipeline.
+paint = ["svg", "dep:anyrender"]
+
+# Live GPU renderer: `svg` plus the wgpu/vello scene renderer, glyph
+# tessellation (lyon) and text shaping (parley).
+wgpu = [
+    "svg",
+    "paint",
+    "dep:wgpu",
+    "dep:vello",
+    "dep:anyrender",
+    "dep:parley",
+    "dep:lyon",
+    "dep:bytemuck",
+]
+
+# PDF export. Split out because printpdf drags the azul stack, which doesn't
+# compile for iOS.
+pdf = [
+    "svg",
+    "dep:printpdf",
+    "dep:svg2pdf",
+    "dep:usvg",
+    "dep:pdf-writer",
+    "dep:lopdf",
+]
+
+# `svg` + the `wgpu` renderer; PDF export is the separate `pdf` feature.
+engraver = ["svg", "wgpu"]
+engraver-example = ["engraver", "dep:winit", "dep:pollster", "dep:env_logger", "dep:log"]
+
+[dependencies]
+tracing.workspace = true
+color-eyre = "0.6"
+serde = { version = "1.0", features = ["derive"] }
+colored = "3.0"
+regex = "1.11.3"
+derive_more = { version = "1.0", features = ["debug", "display", "from", "error"] }
+
+chord-chart = { workspace = true, features = ["serde"] }
+# The one spelling rule.
+spelling.workspace = true
+keyflow-lang.workspace = true
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+helgoboss-midi = "0.4.0"
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+
+anyrender = { version = "0.14", optional = true }
+wgpu = { version = "30", features = ["wgsl"], optional = true }
+vello = { version = "0.11", optional = true }
+kurbo = { version = "0.13", optional = true }
+peniko = { version = "0.6", optional = true }
+parley = { version = "0.2", optional = true, default-features = false, features = ["std"] }
+skrifa = { version = "0.26", optional = true }
+smufl = { version = "0.2", optional = true }
+lyon = { version = "1.0", optional = true }
+bytemuck = { version = "1.14", features = ["derive"], optional = true }
+bitflags = { version = "2.4", features = ["serde"], optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true, features = ["std"], optional = true }
+macro_rules_attribute = { version = "0.2", optional = true }
+printpdf = { version = "0.8", optional = true, features = ["png"] }
+svg2pdf = { version = "0.13", optional = true }
+usvg = { version = "0.45", optional = true, default-features = false, features = ["text"] }
+pdf-writer = { version = "0.12", optional = true }
+lopdf = { version = "0.36", optional = true }
+
+winit = { version = "0.30", optional = true }
+pollster = { version = "0.4", optional = true }
+env_logger = { version = "0.11", optional = true }
+log = { version = "0.4", optional = true }
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+pollster = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Golden renders and paint benches: `ChartView::paint` rasterised on the
+# CPU (no GPU on CI), recorded into anyrender's own scene, and PNG I/O.
+anyrender = "0.14"
+anyrender_vello_cpu = "0.18"
+png = "0.17"

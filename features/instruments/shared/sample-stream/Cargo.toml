@@ -1,0 +1,57 @@
+[package]
+name = "sample-stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Sample files for the sampler: probe, decode, the .signalpack format, the RAM budget, the cache and streaming"
+
+[package.metadata.style]
+kind = "library"
+
+# Moved from today's `fts-sample` (crates/studio-engine/daw/audio/sample), features as they were.
+[features]
+default = ["load", "write", "engine"]
+# Resident symphonium loads; `probe` needs no feature.
+load = ["dep:symphonium", "dep:crossbeam-channel"]
+# Extra codecs for `load`/`decode_bytes` beyond wav/pcm.
+decode-compressed = ["load", "symphonium/mp3", "symphonium/ogg", "symphonium/vorbis", "symphonium/flac", "symphonium/aac"]
+# The 32-bit-float WAV writer.
+write = ["dep:hound"]
+# The process-wide preload RAM budget.
+budget = []
+# Memory-mapped PCM file source.
+mapped = ["dep:memmap2"]
+# The wasm-clean half of the pack engine: open a pack from bytes and decode it.
+engine-core = [
+    "budget",
+    "dep:arc-swap",
+    "dep:hound",
+    "dep:claxon",
+    "dep:symphonia",
+    "dep:symphonia-bundle-flac",
+    "dep:symphonia-core",
+    "dep:symphonia-format-ogg",
+    "dep:symphonia-codec-vorbis",
+]
+# The native half: mmap'd packs, parallel preload, the streamer threads, the stream cache, pack writing.
+engine-native = ["engine-core", "dep:memmap2", "dep:rayon", "dep:flacenc", "dep:vorbis_rs"]
+engine = ["engine-native"]
+
+[dependencies]
+arc-swap = { version = "1.7", optional = true }
+claxon = { version = "0.4", optional = true }
+crossbeam-channel = { version = "0.5", optional = true }
+flacenc = { version = "0.5.1", optional = true }
+hound = { workspace = true, optional = true }
+memmap2 = { version = "0.9", optional = true }
+rayon = { version = "1.12", optional = true }
+symphonia = { version = "0.5", default-features = false, features = ["flac"], optional = true }
+symphonia-bundle-flac = { version = "0.5", optional = true }
+symphonia-codec-vorbis = { version = "0.5", optional = true }
+symphonia-core = { version = "0.5", optional = true }
+symphonia-format-ogg = { version = "0.5", optional = true }
+symphonium = { version = "0.6", default-features = false, features = ["wav", "pcm", "fft-resampler"], optional = true }
+thiserror = { version = "2.0" }
+tracing = { workspace = true, features = ["std"] }
+vorbis_rs = { version = "0.5", optional = true }

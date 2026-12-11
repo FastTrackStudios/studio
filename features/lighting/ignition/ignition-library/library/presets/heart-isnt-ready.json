@@ -1,0 +1,12 @@
+{
+  "name": "Heart Isn't Ready",
+  "kind": "song",
+  "about": "the album art: deep blue behind dipping into purple, a harsh red in front",
+  "slots": {
+    "back": "Deep Blue",
+    "accent": "Purple",
+    "front": "Red",
+    "hit": "Open White"
+  },
+  "song": "Heart Isn't Ready"
+}

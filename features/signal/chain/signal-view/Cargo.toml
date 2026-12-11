@@ -1,0 +1,67 @@
+[package]
+name = "signal-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chain editor: a signal chain's layers as lanes of faces in their form factor, modules, sends, macros, a processor browser and presets, every gesture an effects or presets action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+signal-view-model.workspace = true
+signal.workspace = true
+effect-chains.workspace = true
+face.workspace = true
+face-form.workspace = true
+parameters.workspace = true
+dioxus.workspace = true
+# The mixer strip's FX slots: their embedded faces (strip.rs).
+mixer-view.workspace = true
+# The built-in processors' parameters, each from its contract (builtin.rs).
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+transient.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+delay.workspace = true
+reverb.workspace = true
+pitch.workspace = true
+unison.workspace = true
+mic-modeling.workspace = true
+drum-trigger.workspace = true
+amp-sim.workspace = true
+nam.workspace = true
+synth.workspace = true
+sampler.workspace = true
+# The faces each processor's view declares.
+reverb-view = { workspace = true, features = ["reverb-ui"] }
+dynamics-view = { workspace = true, features = ["faces"] }
+eq-view = { workspace = true, features = ["faces"] }
+delay-view = { workspace = true, features = ["faces"] }
+saturation-view = { workspace = true, features = ["faces"] }
+modulation-view = { workspace = true, features = ["faces"] }
+mic-modeling-view = { workspace = true, features = ["faces"] }
+amp-sim-view.workspace = true
+
+[dev-dependencies]
+# The editor mounted headless in the view bench (tests/).
+view-test.workspace = true
+# The headless window's snapshot asserts.
+headless-window.workspace = true
+view-shell.workspace = true
+view-fixtures.workspace = true
+timeline-view-model.workspace = true
+project.workspace = true
+track.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+saturation.workspace = true
+face.workspace = true
+parameters.workspace = true
+dioxus.workspace = true
+plugin-host.workspace = true
+timeline.workspace = true

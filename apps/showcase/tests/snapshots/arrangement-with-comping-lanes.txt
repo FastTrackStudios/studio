@@ -1,0 +1,17 @@
+                      anchor [data-anchor=lane data-anchor-id=lane:10 data-track=10 data-name=Vocal] @343,795 8937x114
+                        anchor [data-anchor=take-lane data-anchor-id=take:10:1 data-lane=1 data-number=1] @343,865 8937x22
+                        anchor [data-anchor=take-lane data-anchor-id=take:10:2 data-lane=2 data-number=2] @343,887 8937x22
+                        anchor [data-anchor=comp-area data-anchor-id=comp:10:0:8-16 data-lane=0 data-number=1] @1143,865 800x22
+                        anchor [data-anchor=comp-area data-anchor-id=comp:10:1:16-24 data-lane=1 data-number=2] @1943,887 800x22
+                        anchor [data-anchor=item data-anchor-id=item:1001 data-selected=false data-name=Vocal Verse take 1 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,866 1600x20
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1001@fade-out data-area=fade-out] @2735,866 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1001@fade-in data-area=fade-in] @1143,866 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1001@end data-area=end] @2737,866 12x20
+                          anchor [data-anchor=item@start data-anchor-id=item:1001@start data-area=start] @1137,866 12x20
+                          anchor [data-anchor=item%peaks data-anchor-id=item:1001%peaks data-slot=peaks data-points=1024] @1143,878 1600x6
+                        anchor [data-anchor=item data-anchor-id=item:1002 data-selected=false data-name=Vocal Verse take 2 data-kind=audio data-start=8 data-length=16 data-track-name=Vocal data-waveform=1024] @1143,888 1600x20
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1002@fade-out data-area=fade-out] @2735,888 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1002@fade-in data-area=fade-in] @1143,888 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1002@end data-area=end] @2737,888 12x20
+                          anchor [data-anchor=item@start data-anchor-id=item:1002@start data-area=start] @1137,888 12x20
+                          anchor [data-anchor=item%peaks data-anchor-id=item:1002%peaks data-slot=peaks data-points=1024] @1143,900 1600x6

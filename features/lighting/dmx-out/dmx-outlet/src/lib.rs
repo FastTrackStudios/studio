@@ -1,0 +1,473 @@
+//! The lighting outlet: where the graph's DMX leaves it.
+//!
+//! The **processor** ([`DmxOutlet`]) takes every lighting player's DMX on
+//! its input (`in`, merged by the graph: latest takes precedence), applies
+//! each block's events to the universes it holds, and, when they changed,
+//! publishes them to the control side as one plain value (a `#[state]`:
+//! copied, never allocated). At most [`MAX_UNIVERSES`]; an event on another
+//! is counted and dropped.
+//!
+//! It also follows the transport (`timeline`), for the safety rules'
+//! on-stop (#1159). From the block where the transport goes from playing
+//! to stopped until it plays again, what it publishes (and so what every
+//! output sends, whatever its kind) is the frame on the wire when it
+//! stopped ([`OnStop::Hold`], whatever the players send after: a stop that
+//! returns the playhead to where play started doesn't change the lights),
+//! black ([`OnStop::Black`]), or that frame brought down to black over
+//! [`OnStop::FadeToBlack`]'s seconds, counted in the blocks' frames (wall
+//! time: blocks run while stopped). Play again, and the show's frame at
+//! the playhead is back on that block. (Hold as the frame at the stop is
+//! the default taken on #1159 until the owner says otherwise.) An engine that never played has had no stop: its
+//! lights (a cue taken by hand) are as they are.
+//!
+//! The **control side** ([`Forwarding`]) is one thread that offers the
+//! latest universes to the DMX output service (`dmx_out::DmxOut::send`)
+//! `hz` times a second, stamped with the clock's time; each universe's
+//! limiter there decides what goes on the wire (a changed frame at most
+//! `max_hz`, an unchanged one at least `keepalive_hz`). Where it sends is
+//! set at any time ([`Target`]): nothing, the in-memory fake in tests, or
+//! Art-Net and sACN (`dmx-artnet`) when an output is configured.
+//!
+//! **Held bytes** ([`Source::hold`]): a fixture under test (`playback`'s
+//! `Tests`) is a few channels held at bytes above everything, laid over
+//! the universes each time the control side reads them
+//! ([`Source::lights`]), so the wire, the stage's sACN and every read of
+//! the lights agree, the transport playing or stopped. Nothing of it is on
+//! the audio thread or the lighting tick.
+
+use std::{
+    sync::{
+        Arc, PoisonError, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use dmx::{CHANNELS, Dmx};
+use dmx_out::{DmxOut, DmxOutRef, Frame};
+use light_safety::OnStop;
+use processor::{Inputs, Outputs, Port, Processor};
+use time::{Block, Clock, ClockRef};
+use transport::Timeline;
+
+/// The most universes the outlet holds.
+pub const MAX_UNIVERSES: usize = dmx::UNIVERSES;
+
+/// Every universe the outlet holds, as the control side reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lights {
+    /// Which universe each slot is; `0` is a free slot (universes count from 1).
+    pub numbers: [u16; MAX_UNIVERSES],
+    pub levels: [[u8; CHANNELS]; MAX_UNIVERSES],
+}
+
+impl Default for Lights {
+    fn default() -> Self {
+        Lights {
+            numbers: [0; MAX_UNIVERSES],
+            levels: [[0; CHANNELS]; MAX_UNIVERSES],
+        }
+    }
+}
+
+impl Lights {
+    /// The universes held, as the output service takes them.
+    #[must_use]
+    pub fn frame(&self, at: f64) -> Frame {
+        Frame {
+            at,
+            universes: self.numbers.iter().zip(&self.levels).filter(|(n, _)| **n != 0).map(|(n, levels)| (*n, *levels)).collect(),
+        }
+    }
+
+    /// Universe `number`'s levels, if it's held.
+    #[must_use]
+    pub fn universe(&self, number: u16) -> Option<&[u8; CHANNELS]> {
+        self.numbers.iter().position(|n| *n == number && number != 0).map(|slot| &self.levels[slot])
+    }
+}
+
+/// The lighting outlet.
+#[architect::processor(name = "lighting outlet")]
+pub struct DmxOutlet {
+    /// The universes as the last block left them.
+    #[init(Box::default())]
+    held: Box<Lights>,
+    /// The frame on the wire when the transport stopped: what a fade
+    /// brings down.
+    #[init(Box::default())]
+    at_stop: Box<Lights>,
+    /// What's published while an on-stop dims the show (scratch, kept so
+    /// a block never allocates).
+    #[init(Box::default())]
+    shown: Box<Lights>,
+    /// What the rig does when the transport stops: the project's rule,
+    /// taken at a block's start.
+    #[value]
+    #[init(OnStop::Hold)]
+    pub on_stop: OnStop,
+    /// The transport played on the last block that said.
+    #[init(false)]
+    was_playing: bool,
+    /// Frames since the transport stopped, while it stays stopped.
+    #[init(None)]
+    stopped_for: Option<u64>,
+    /// The share of the stopped frame last published, while dimming.
+    #[init(None)]
+    dimmed: Option<f32>,
+    /// What the control side reads.
+    #[state]
+    #[init(Lights::default())]
+    pub lights: Lights,
+    #[init(0)]
+    dropped_total: u64,
+    /// Events on a universe past [`MAX_UNIVERSES`], ever.
+    #[measure]
+    pub dropped: u64,
+}
+
+const PORTS: &[Port] = &[Port::input::<Dmx>("in"), Port::input::<Timeline>("timeline")];
+
+/// The share of the show `on_stop` leaves `frames` frames after a stop, at
+/// `hz` frames a second.
+#[must_use]
+pub fn gain(on_stop: OnStop, frames: u64, hz: u32) -> f32 {
+    match on_stop {
+        OnStop::Hold => 1.0,
+        OnStop::Black => 0.0,
+        OnStop::FadeToBlack { seconds } => {
+            #[expect(clippy::cast_precision_loss, reason = "seconds of frames, far inside an f64's integers")]
+            let since = frames as f64 / f64::from(hz.max(1));
+            #[expect(clippy::cast_possible_truncation, reason = "a share from 0 to 1")]
+            let left = (1.0 - since / f64::from(seconds.max(f32::EPSILON))).clamp(0.0, 1.0) as f32;
+            left
+        }
+    }
+}
+
+impl Processor for DmxOutletProcessor {
+    fn name(&self) -> &'static str {
+        "lighting outlet"
+    }
+
+    fn ports(&self) -> &[Port] {
+        PORTS
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, _: &mut Outputs<'_>) {
+        // The transport first: a stop keeps the frame the wire had, before
+        // this block's events (a stop that returns the playhead brings the
+        // start's frame with it).
+        let dimming = self.follow_transport(block, inputs);
+        let changed = self.apply(inputs);
+        let Some(gain) = dimming else {
+            if changed || self.dimmed.is_some() {
+                self.lights.set(*self.held);
+            }
+            self.dimmed = None;
+            return;
+        };
+        if self.dimmed.is_none_or(|was| (gain - was).abs() > f32::EPSILON) {
+            let (at_stop, shown) = (&*self.at_stop, &mut *self.shown);
+            shown.numbers = at_stop.numbers;
+            for (into, from) in shown.levels.iter_mut().zip(&at_stop.levels) {
+                for (level, show) in into.iter_mut().zip(from) {
+                    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a level scaled by a share from 0 to 1")]
+                    let dimmed = (f32::from(*show) * gain) as u8;
+                    *level = dimmed;
+                }
+            }
+            self.lights.set(*self.shown);
+            self.dimmed = Some(gain);
+        }
+    }
+}
+
+impl DmxOutletProcessor {
+    /// The block's events applied to the universes held: whether any arrived.
+    fn apply(&mut self, inputs: &Inputs<'_>) -> bool {
+        let Some(events) = inputs.get::<Dmx>(0) else { return false };
+        if events.is_empty() {
+            return false;
+        }
+        let held = &mut *self.held;
+        let mut dropped = 0;
+        for event in events.iter().filter(|event| event.universe != 0) {
+            let slot = match held.numbers.iter().position(|n| *n == event.universe) {
+                Some(slot) => slot,
+                None => match held.numbers.iter().position(|n| *n == 0) {
+                    Some(free) => {
+                        held.numbers[free] = event.universe;
+                        free
+                    }
+                    None => {
+                        dropped += 1;
+                        continue;
+                    }
+                },
+            };
+            if let Some(level) = held.levels[slot].get_mut(usize::from(event.channel)) {
+                *level = event.level;
+            }
+        }
+        if dropped > 0 {
+            self.dropped_total += dropped;
+            self.dropped.set(self.dropped_total);
+        }
+        true
+    }
+
+    /// The transport this block (its last word on playing, if it said):
+    /// while stopped after playing, the share of the stopped frame to show
+    /// (1 for hold).
+    fn follow_transport(&mut self, block: &Block, inputs: &Inputs<'_>) -> Option<f32> {
+        let playing = inputs.get::<Timeline>(1).and_then(|timeline| timeline.iter().last()).map(|event| event.playing);
+        match (playing, self.stopped_for) {
+            (Some(true), _) => self.stopped_for = None,
+            (Some(false), None) if self.was_playing => {
+                self.stopped_for = Some(0);
+                *self.at_stop = *self.held;
+            }
+            (Some(false) | None, Some(frames)) => self.stopped_for = Some(frames + u64::from(block.frames)),
+            (Some(false) | None, None) => {}
+        }
+        if let Some(playing) = playing {
+            self.was_playing = playing;
+        }
+        let on_stop = *self.on_stop.read();
+        self.stopped_for.map(|frames| gain(on_stop, frames, block.rate.hz()))
+    }
+}
+
+/// Where the outlet's DMX is sent; set at any time. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct Target(Arc<RwLock<Option<DmxOutRef>>>);
+
+impl Target {
+    /// Send to `out` from now on; `None` sends nowhere.
+    pub fn set(&self, out: Option<DmxOutRef>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = out;
+    }
+
+    #[must_use]
+    pub fn get(&self) -> Option<DmxOutRef> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// The outlet whose universes are forwarded; replaced when the graph makes
+/// a new one, which is given the on-stop rule the last one had. Cheap to
+/// clone.
+#[derive(Clone, Default)]
+pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>, Arc<RwLock<Held>>);
+
+/// What's held over the show (a fixture under test), and what the safety
+/// rules let through of it: panic lets none of it through, and with
+/// strobes off its strobe channels are held closed.
+#[derive(Debug, Default)]
+struct Held {
+    /// (universe, channel from 0, byte).
+    bytes: Vec<(u16, u16, u8)>,
+    /// The held strobe channels' closed bytes, laid over `bytes` with
+    /// strobes off.
+    strobes: Vec<(u16, u16, u8)>,
+    panic: bool,
+    no_strobes: bool,
+    /// The grand master: these channels (intensities) scaled by the level,
+    /// under what's held.
+    master: Option<(f32, Vec<(u16, u16)>)>,
+}
+
+impl Lights {
+    /// `channels` (universe, channel from 0) scaled by `level`.
+    pub fn scale(&mut self, channels: &[(u16, u16)], level: f32) {
+        for (universe, channel) in channels {
+            let Some(slot) = self.numbers.iter().position(|n| n == universe && *universe != 0) else { continue };
+            if let Some(byte) = self.levels[slot].get_mut(usize::from(*channel)) {
+                *byte = (f32::from(*byte) * level).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    /// `held` (universe, channel from 0, byte) laid over these levels: a
+    /// universe not here takes a free slot; one past [`MAX_UNIVERSES`], or
+    /// a channel past 512, is left out.
+    pub fn hold(&mut self, held: &[(u16, u16, u8)]) {
+        for (universe, channel, byte) in held.iter().copied().filter(|(universe, _, _)| *universe != 0) {
+            let slot = match self.numbers.iter().position(|n| *n == universe) {
+                Some(slot) => slot,
+                None => match self.numbers.iter().position(|n| *n == 0) {
+                    Some(free) => {
+                        self.numbers[free] = universe;
+                        free
+                    }
+                    None => continue,
+                },
+            };
+            if let Some(level) = self.levels[slot].get_mut(usize::from(channel)) {
+                *level = byte;
+            }
+        }
+    }
+}
+
+impl Source {
+    pub fn set(&self, outlet: Option<DmxOutletController>) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(outlet) = &outlet {
+            outlet.set_on_stop(source.1);
+        }
+        source.0 = outlet;
+    }
+
+    /// What the rig does when the transport stops, from the next block on
+    /// (the project's safety rules' on-stop).
+    pub fn set_on_stop(&self, on_stop: OnStop) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        source.1 = on_stop;
+        if let Some(outlet) = &source.0 {
+            outlet.set_on_stop(on_stop);
+        }
+    }
+
+    /// The universes the current outlet last published, with the held
+    /// bytes over them (only those, when no outlet plays).
+    #[must_use]
+    pub fn lights(&self) -> Option<Lights> {
+        let published = self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights);
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        let published = match (&held.master, published) {
+            (Some((level, channels)), Some(mut lights)) => {
+                lights.scale(channels, *level);
+                Some(lights)
+            }
+            (_, published) => published,
+        };
+        if held.bytes.is_empty() || held.panic {
+            return published;
+        }
+        let mut lights = published.unwrap_or_default();
+        lights.hold(&held.bytes);
+        if held.no_strobes {
+            lights.hold(&held.strobes);
+        }
+        Some(lights)
+    }
+
+    /// From now on `held` (universe, channel from 0, byte) is laid over
+    /// what the outlet publishes, above every player; empty: nothing held.
+    /// `strobes` are its strobe channels closed, laid over it while the
+    /// safety rules have strobes off.
+    pub fn hold(&self, held: Vec<(u16, u16, u8)>, strobes: Vec<(u16, u16, u8)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.bytes = held;
+        now.strobes = strobes;
+    }
+
+    /// From the next frame, `channels` (universe, channel from 0: the
+    /// rig's intensities) scaled by `level` on every frame the outlet
+    /// publishes, before what's held; a level of 1 (or none) scales
+    /// nothing.
+    pub fn set_master(&self, level: f32, channels: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.master = (level < 1.0).then_some((level.clamp(0.0, 1.0), channels));
+    }
+
+    /// The safety rules over what's held, from the next frame: `panic`
+    /// lets none of it through (the show's own frame is dark then), and
+    /// with `strobes` off its strobe channels are closed.
+    pub fn set_safety(&self, panic: bool, strobes: bool) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.panic = panic;
+        now.no_strobes = !strobes;
+    }
+}
+
+/// Offer `source`'s universes to `target` once: what the forwarding thread
+/// does each tick, for a test to call by hand.
+pub fn forward_once(source: &Source, target: &Target, at: f64) {
+    if let (Some(lights), Some(out)) = (source.lights(), target.get()) {
+        out.send(lights.frame(at));
+    }
+}
+
+/// The forwarding's period at `hz` offers a second (at most
+/// [`dmx_out::MAX_HZ`]): a microsecond over `1/hz`, so rounding never puts
+/// two offers closer than an output at `hz` takes.
+#[must_use]
+pub fn period(hz: f32) -> f64 {
+    1.0 / f64::from(hz.clamp(1.0, dmx_out::MAX_HZ)) + 1e-6
+}
+
+/// The deadline after `due`, an offer made at `now`: a period on, or `now`
+/// when that is already past by more than a period (the thread was held up).
+#[must_use]
+pub fn next_due(due: f64, now: f64, period: f64) -> f64 {
+    let next = due + period;
+    if now - next > period { now } else { next }
+}
+
+/// The thread that offers the outlet's universes to the output service.
+/// Stops when dropped.
+pub struct Forwarding {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Forwarding {
+    /// Offer `source`'s universes to `target` `hz` times a second, at
+    /// `clock`'s time: on deadlines a period apart, each offer stamped with
+    /// its deadline. (Sleeping a period after each offer made it slower
+    /// than `hz` by the time the offer and the wake-up took, about 34 a
+    /// second for 40, and every few frames one never reached the wire;
+    /// stamped with the time it woke, two offers could land closer than
+    /// the output's `max_hz` allows and the second wait a period.) Fallen
+    /// more than a period behind, it skips to now.
+    #[must_use]
+    pub fn start(source: Source, target: Target, clock: ClockRef, hz: f32) -> Forwarding {
+        let stop = Arc::new(AtomicBool::new(false));
+        let period = period(hz);
+        let stopping = stop.clone();
+        let thread = thread::Builder::new()
+            .name("dmx forwarding".into())
+            .spawn(move || {
+                let mut due = clock.elapsed().0;
+                while !stopping.load(Ordering::Relaxed) {
+                    let now = clock.elapsed().0;
+                    if now < due {
+                        thread::park_timeout(Duration::from_secs_f64(due - now));
+                        continue;
+                    }
+                    forward_once(&source, &target, due);
+                    due = next_due(due, now, period);
+                }
+            })
+            .ok();
+        Forwarding { stop, thread }
+    }
+}
+
+impl Drop for Forwarding {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod master {
+    use super::Lights;
+
+    #[test]
+    fn the_grand_master_scales_only_the_channels_it_names() {
+        let mut lights = Lights::default();
+        lights.hold(&[(1, 0, 200), (1, 1, 100)]);
+        lights.scale(&[(1, 0), (7, 3)], 0.5);
+        assert_eq!((lights.universe(1).unwrap()[0], lights.universe(1).unwrap()[1]), (100, 100), "the dimmer halved, the pan as it was");
+    }
+}

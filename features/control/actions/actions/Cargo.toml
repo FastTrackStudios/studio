@@ -1,0 +1,88 @@
+[package]
+name = "actions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Every action of every contract under one type: a stable name for each (mixer.set_volume), its schema, whether it reads, changes or destroys, who it's by, and refusals that name their contract"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# A video capture's refusals.
+video-decoder.workspace = true
+action-call.workspace = true
+# Every contract with actions: the dispatch type gathers them all.
+transport.workspace = true
+track.workspace = true
+item.workspace = true
+tempo-map.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+automation.workspace = true
+automation-writing.workspace = true
+comping.workspace = true
+recording.workspace = true
+group.workspace = true
+mix-snapshot.workspace = true
+midi-device.workspace = true
+plugin-host.workspace = true
+set-playback.workspace = true
+# Songs, setlists, performing one, and who one is.
+song.workspace = true
+setlist.workspace = true
+account.workspace = true
+project.workspace = true
+timeline.workspace = true
+audio-item.workspace = true
+midi-item.workspace = true
+midi-selection.workspace = true
+chart.workspace = true
+video-item.workspace = true
+timebase.workspace = true
+editing.workspace = true
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
+lighting-item.workspace = true
+room.workspace = true
+render.workspace = true
+media-streaming.workspace = true
+workspace.workspace = true
+history.workspace = true
+project-file.workspace = true
+jobs.workspace = true
+render-ahead.workspace = true
+audio-device.workspace = true
+dmx-out.workspace = true
+# The lights read back (`lights_read`, #1151).
+lights.workspace = true
+# The show's typed palettes (`palette.*`, #868).
+palette.workspace = true
+# The desk and its presses (`desk.*`, `playback.*`, #1149).
+playback.workspace = true
+mix-variants.workspace = true
+song-key.workspace = true
+song-chart.workspace = true
+light-safety.workspace = true
+effect-library.workspace = true
+vocal-leveling.workspace = true
+performance-meter.workspace = true
+effect-chains.workspace = true
+project-export.workspace = true
+changes.workspace = true
+signal.workspace = true
+session.workspace = true
+sync.workspace = true
+carrier.workspace = true
+transport-link.workspace = true
+key-bindings.workspace = true
+control-surface.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

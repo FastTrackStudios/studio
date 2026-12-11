@@ -1,0 +1,18 @@
+[package]
+name = "progress-view-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song progress bar as values: the song's sections as spans with their names, colours and bars, where the playhead is in the song and in its section, and the section after it"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The project's regions, tempo map and length: what the bar is drawn from.
+project.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+render.workspace = true
+time.workspace = true

@@ -1,0 +1,522 @@
+# Studio (the rewrite): every command you need. Run `just` to list them.
+# The devenv shell (direnv, or `devenv shell`) gives the toolchain, mold and kache.
+
+default:
+    @just --list --unsorted
+
+# Every test (seconds once built)
+test:
+    cargo test --workspace
+
+# Clippy for every target, warnings as errors, and the crate layout rules
+check:
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo xtask layout
+
+# Formatting, as CI checks it
+fmt:
+    cargo fmt --all -- --check
+
+# What CI runs, in its order
+ci: fmt check test test-gated
+
+# Add a crate: `just new contract tempo-map project/tempo`, `just new impl transport-engine project/transport`
+new kind name feature="":
+    cargo xtask new {{kind}} {{name}} {{feature}}
+
+# How many crates recompile when each crate is edited, widest first
+rebuilds:
+    cargo xtask layout --rebuilds
+
+# The helpers the engine runs beside itself: `clap-scan`, the plug-in scan's
+# (a scan without it fails). Built where cargo puts the engine and the app.
+helpers:
+    cargo build -p clap-host --bin clap-scan
+
+# Run the engine. It exports to the collector on :4318 (OTEL_SDK_DISABLED=true to stop it)
+engine: helpers
+    cargo run --bin engine
+
+# Null every reference session against the old engine's render, and print the table (needs the renders: thebattleship)
+reference:
+    cargo test --workspace --test reference -- --ignored --nocapture
+
+# The owner's two setlists' charts through the MIDI and back, engraved, with their lyrics; prints the table and checks
+# features/music/CHARTS.md (needs the setlists on this machine). `UPDATE_CHARTS=1 just charts` rewrites the table.
+charts:
+    cargo test -p chart-apply --test it charts:: -- --ignored --nocapture
+
+# Write old-session's fixtures again with old Studio's own writers, from `old`, a checkout of old Studio at
+# 6985ad98f (only read: the writer builds in its own folder). Remove the fixture folders first; it won't overwrite.
+old-session-fixtures old out="features/project/import/old-session/fixtures":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    writer=features/project/import/old-session/fixtures/writer
+    case "$(git -C '{{old}}' rev-parse HEAD)" in 6985ad98f*) ;; *) echo "{{old}} isn't old Studio at 6985ad98f" >&2; exit 1 ;; esac
+    sed 's#@OLD_STUDIO@#{{old}}#g' "$writer/Cargo.toml.in" > "$writer/Cargo.toml"
+    cp '{{old}}/Cargo.lock' "$writer/Cargo.lock"
+    cargo run --manifest-path "$writer/Cargo.toml" -- '{{out}}'
+
+# The app on a session folder (made if it isn't there) or a .rpp, in a window.
+# `--people 2` opens a second person's window. Built first, then run with the
+# libraries the window loads (devenv.nix), so cargo never sees them
+studio path="" *args="": helpers
+    cargo build -p studio
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/studio {{path}} {{args}}
+
+# A plain `cargo run -p studio-ios` finds no Wayland, Vulkan or fontconfig
+# (no window, or one with no fonts): they're the window's libraries
+# (devenv.nix), given only here. `--realtime`, `--setlist <name>`, `--tab <tab>`.
+# The iPhone app on this desktop, at the phone's size, with its fonts
+studio-ios *args="":
+    cargo build -p studio-ios
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/studio-ios {{args}}
+
+# The owner's Merry and Bright setlist made Studio's own (read only from his vault; written to `to`):
+# every song's .rpp a session, its media played where it is, the library's songs and the setlist.
+# `just setlist-import --charts` also lays each song's .kf (and .lrc) into its session.
+setlist-import *args="":
+    cargo build --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio import-setlist \
+        "${MERRY_AND_BRIGHT:-/run/media/Development/setlists/merry-and-bright/vault/Setlists/Merry & Bright - CBU Christmas 2026.md}" \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}" --id merry-and-bright {{args}}
+
+# Step 3: the same, each song's .kf (and .lrc) laid into its session, its bar 1 on the session's SONGSTART;
+# the report (how each chart's sections line up with the session's regions) in <data>/import-report.txt
+setlist-charts:
+    just setlist-import --charts | tee "${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}/import-report.txt"
+
+# Each region of the owner's .rpp, heard where the imported session plays it: the audio at each region's start
+# cross-correlated with his recording (0 ms: in sync), and where the session's region of that name is.
+# `just setlist-sync-check "Silent Night"` (add `--playing` to seek while playing, `--rate 44100` for another rate).
+# Checks a copy: the data folder may be open in a Studio.
+setlist-sync-check song *args="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build -q --profile release-fast -p studio
+    data="${SETLIST_DATA:-/run/media/Development/studio-data/merry-and-bright}"
+    vault="${MERRY_AND_BRIGHT_SONGS:-/run/media/Development/setlists/merry-and-bright/vault/Libraries/Christmas}"
+    copy="$(mktemp -d)"; mkdir -p "$copy/{{song}}"; cp "$data/Songs/{{song}}/{{song}}.session" "$copy/{{song}}/"
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio sync-check "$vault/{{song}}/{{song}}.RPP" "$copy/{{song}}" {{args}}
+    rm -rf "$copy"
+
+# JT's Senior Recital made Studio's own (read only from his recital folder; written to
+# studio-data/recital): the show (one REAPER project) a session, each song a part of it; Out of the
+# Black a session of its own from its light show (show-import: its lighting tracks and scenes, the
+# venue's patch) with its recording. `just setlist recital --dmx-to 127.0.0.1` then plays it, lit.
+recital-import *args="":
+    cargo build --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio import-setlist \
+        "${RECITAL:-/run/media/Development/fts-dev/recital}/vault/Setlists/JT's Senior Recital.md" \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/recital}" --id recital \
+        --show "${RECITAL:-/run/media/Development/fts-dev/recital}/show-v2/Sr. Recital Showcase Project/Sr. Recital Showcase.RPP" \
+        --lighting features/lighting/shared/lighting-data/data --venue room138-cbu --lighting-set jt-recital --charts {{args}} \
+        | tee "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/import-report.txt"
+
+# The USB DMX adapter, first plug-in (#1157): lists the serial ports with their USB ids, uses the one that
+# reports FTDI's 0403:6001 (DMX_USB=<path | serial:N> when there are several), sends `levels` (`1=255,2=128`;
+# every other channel 0) for `seconds`, and reports frames written and dropped, the frame period, the break,
+# reconnections (unplug it and plug it in while it runs). `just dmx-usb`, `just dmx-usb 3600 1=255`.
+dmx-usb seconds="10" levels="":
+    DMX_USB_SECONDS={{seconds}} DMX_USB_LEVELS="{{levels}}" cargo test -q -p dmx-artnet --test device -- --ignored --nocapture --exact a_real_converter
+
+# The serial ports with their USB ids, the DMX adapter marked; opens nothing.
+dmx-usb-ports:
+    cargo test -q -p dmx-artnet --test device -- --ignored --nocapture --exact serial_ports
+
+# Studio on an imported setlist, its first song loaded, every song a switch away: `just setlist`
+# (Merry and Bright), `just setlist recital --dmx-to 127.0.0.1` (a viewer), `just setlist recital --dmx-usb
+# /dev/ttyUSB0` (a USB DMX converter; `serial:<number>` finds it by serial number). Its songs and setlists are
+# studio-data/<id> (SETLIST_DATA names another); more `--setlist <id>` from there open more.
+setlist id="merry-and-bright" *args="": helpers
+    cargo build --profile release-fast -p studio
+    STUDIO_SONGS="${SETLIST_DATA:-/run/media/Development/studio-data/{{id}}}/Songs" \
+    STUDIO_SETLISTS="${SETLIST_DATA:-/run/media/Development/studio-data/{{id}}}/Setlists" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio --setlist {{id}} {{args}}
+
+# A rehearsal of following without Ableton (#1158): what Live would send (MIDI clock, pointer and the song
+# notes; `--mtc` timecode) generated from the recital's follow table, played out of a virtual MIDI port
+# "Studio rehearsal". It prints the `studio do` line that points the following Studio at it.
+# `just rehearse-follow --from 18` (an entry), `--from-beat 4086 --until-beat 4106`, `--mtc`.
+rehearse-follow *args="":
+    cargo build -q --profile release-fast -p studio
+    OTEL_SDK_DISABLED=true RUST_LOG=error target/release-fast/studio rehearse \
+        "${SETLIST_DATA:-/run/media/Development/studio-data/recital}/Setlists/recital.arrangement.json" {{args}}
+
+# The stage desk: old Studio's Stage, Studio on a setlist in three windows of the one engine (apps/studio/src/stage.rs):
+# "Studio — <set>" (the progress bar, the arrangement and the mixer) in the middle, "Chart — <set>" (the chart over
+# the lyrics) on the left, "Lighting — <set>" (Ignition; a studio project's: the mixer) on the right. On KDE Studio
+# puts each full-screen on its monitor itself, by a KWin script it loads and unloads. `just stage-desk recital`
+stage-desk id="merry-and-bright" *args="":
+    just setlist {{id}} --stage-desk {{args}}
+
+# The same, optimised (release-fast: what `just golden-bench` measures): what to
+# judge speed on. `just studio-fast <folder>`
+studio-fast path="" *args="": helpers
+    cargo build --profile release-fast -p studio
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio {{path}} {{args}}
+
+# Every phone page shot headless by Studio itself (apps/studio/gallery/phone.txt; `--windowed` to check against a real
+# window, `--only <word>`, `--help`), with the window's libraries so the 3D stage draws.
+phone-gallery *args="":
+    cargo build --profile release-fast -p studio -p stage-viz
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio gallery {{args}}
+
+# The golden bench's script on your screen: the golden session (a fresh copy in
+# target/golden-open/unbreakable) in a real window, playing, its view moved one
+# step a presented frame (scroll, zoom, rows zoom, deep zoom, fast pans back and
+# forth); each phase's fps on your display at the end, in the terminal and in
+# target/golden-open/unbreakable/bench-report.txt. The window stays open.
+studio-bench: helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/unbreakable && mkdir -p target/golden-open/unbreakable
+    cp features/ui/bench/golden-session/fixture/unbreakable.session target/golden-open/unbreakable/
+    cp -r features/ui/bench/golden-session/fixture/Peaks target/golden-open/unbreakable/
+    STUDIO_BENCH=1 OTEL_SDK_DISABLED=true \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/unbreakable
+
+# The orchestra session (the Ode to Joy excerpt alone on the 17 orchestra
+# tracks, features/ui/bench/golden-session/orchestra) in a real window, from a
+# fresh copy in target/golden-open/orchestra: what the score style is judged on.
+studio-orchestra *args="": helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/orchestra && mkdir -p target/golden-open/orchestra
+    cp features/ui/bench/golden-session/orchestra/orchestra.session target/golden-open/orchestra/
+    OTEL_SDK_DISABLED=true \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/orchestra --screenset Score {{args}}
+
+# The golden bench headless under samply (no frame pointers needed): the
+# profile (open it with `samply load target/profiles/golden-bench.json.gz`,
+# the Firefox Profiler's flame graph and call tree), its main thread as
+# text, and an SVG flame graph (target/profiles/golden-bench.svg).
+profile *args="--screensets Session --rounds 1":
+    cargo build --profile release-fast -p studio --features showcase --bin golden-bench
+    mkdir -p target/profiles
+    OTEL_SDK_DISABLED=true RUST_LOG=warn \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    nix shell nixpkgs#samply -c samply record --save-only --unstable-presymbolicate --rate 2000 \
+        -o target/profiles/golden-bench.json.gz target/release-fast/golden-bench {{args}} > target/profiles/golden-bench.log
+    python3 -I scripts/profile-summary.py target/profiles/golden-bench.json.gz golden-bench 60 --collapsed target/profiles/golden-bench.folded
+    nix shell nixpkgs#inferno -c inferno-flamegraph --title "golden-bench: main thread" --width 2400 < target/profiles/golden-bench.folded > target/profiles/golden-bench.svg
+    @echo "flame graph: target/profiles/golden-bench.svg; interactive: samply load target/profiles/golden-bench.json.gz"
+
+# A script run against a real session, headless (`studio::harness`): the
+# golden session fresh from the fixture, opened by an offline engine on a
+# relay on 127.0.0.1, everyone the script names joining with a copy and a
+# window of their own. Exact by default (the same state and pictures every
+# run); `--live` runs as the desktop window does, `--gpu` renders each frame
+# on the GPU, `--trace x.json` writes every span for Perfetto. What it
+# writes goes in target/harness. `just harness apps/studio/harness/together.harness --live --gpu`
+harness script *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin studio-harness
+    mkdir -p target/harness
+    OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-error}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio-harness {{script}} --out target/harness {{args}}
+
+# The same run under samply: the main thread's flame graph
+# (target/profiles/harness.svg) and its summary, every thread in the
+# profile (`samply load target/profiles/harness.json.gz`).
+harness-profile script *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin studio-harness
+    mkdir -p target/harness target/profiles
+    OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-error}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    nix shell nixpkgs#samply -c samply record --save-only --unstable-presymbolicate --rate 2000 \
+        -o target/profiles/harness.json.gz target/release-fast/studio-harness {{script}} --out target/harness {{args}} > target/profiles/harness.log
+    python3 -I scripts/profile-summary.py target/profiles/harness.json.gz studio-harness 60 --collapsed target/profiles/harness.folded
+    nix shell nixpkgs#inferno -c inferno-flamegraph --title "studio-harness: main thread" --width 2400 < target/profiles/harness.folded > target/profiles/harness.svg
+    @echo "flame graph: target/profiles/harness.svg; interactive: samply load target/profiles/harness.json.gz"
+
+# The golden session with a crowd of made-up collaborators (each a real
+# copy of the session, joined as another machine joins), moving items and
+# groups of them, writing MIDI notes, turning volumes, renaming, recolouring
+# and reordering tracks, pressing mutes, selecting and playing, in places of
+# their own in the song. Every run starts from a fresh copy of the fixture
+# (target/golden-open/crowd/unbreakable, made again each time; the fixture is never
+# written), so it runs the same over and over. A frame the window was busy
+# for is told on the terminal with what ran longest.
+studio-crowd people="3": helpers
+    cargo build --profile release-fast -p studio
+    rm -rf target/golden-open/crowd && mkdir -p target/golden-open/crowd/unbreakable
+    cp features/ui/bench/golden-session/fixture/unbreakable.session target/golden-open/crowd/unbreakable/
+    cp -r features/ui/bench/golden-session/fixture/Peaks target/golden-open/crowd/unbreakable/
+    STUDIO_CROWD={{people}} OTEL_SDK_DISABLED=true RUST_LOG="${RUST_LOG:-warn}" \
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio target/golden-open/crowd/unbreakable
+
+# The arrangement alone in a window (winit and vello, no Dioxus): the golden
+# session through the bench's script, each phase's fps on your display at the
+# end. `just arrangement-raw --once` closes it then.
+arrangement-raw *args="":
+    cargo build --profile release-fast -p arrangement-raw
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    OTEL_SDK_DISABLED=true target/release-fast/arrangement-raw {{args}}
+
+# One view in a window, fast to rebuild: `just bench arrangement --fixture stress`,
+# `just bench mixer --session Song`. The crates around the view build at
+# opt-level 0 (their own keys; nothing else's change): a one-line edit in
+# timeline-view is back on screen in about 3 s instead of 5 (features/ui/README.md).
+bench_fast := "--config profile.dev.package.timeline-view.opt-level=0 --config profile.dev.package.timeline-view-model.opt-level=0 --config profile.dev.package.view-shell.opt-level=0 --config profile.dev.package.view-bench.opt-level=0"
+
+# The chart view alone builds in its own small app (`chart-bench`, no other view in it): `just bench chart`,
+# the engraved page and its input modes, on a made-up chart (`--fixture <name>` of
+# keyflow-lang/fixtures/charts) or `--file song.kf`. It is the performer's Music Stand too (the engraved chart,
+# reflowing on a narrow window): there is no other chart view.
+chart_fast := "--config profile.dev.package.notation-view.opt-level=0 --config profile.dev.package.chart-bench.opt-level=0"
+
+bench view *args="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)"
+    case "{{view}}" in
+      chart)
+        cargo build -p chart-bench {{chart_fast}}
+        exec target/debug/chart-bench {{args}} ;;
+      *)
+        cargo build -p view-bench {{bench_fast}}
+        exec target/debug/view-bench {{view}} {{args}} ;;
+    esac
+
+# The same view joined to a running studio's session: `just bench-join arrangement 127.0.0.1:<port>`
+bench-join view at *args="":
+    cargo build -p view-bench-join
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/view-bench-join {{view}} --join {{at}} {{args}}
+
+# The golden session (features/ui/bench/golden-session) at the owner's display,
+# 5120x1440, opened as the app opens it and driven headless through a fixed script
+# (scroll, zoom, the rows' zoom, a mixer scroll) while it plays; one table of frame
+# times and the screen report's keys, each frame drawn on this machine's GPU
+# (offscreen, as the window draws it). Release-fast: what is measured is what runs.
+# `just golden-bench --screensets Session,Mix --hz 120 --rounds 1`
+golden-bench *args="":
+    cargo build --profile release-fast -p studio --features showcase --bin golden-bench
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    OTEL_SDK_DISABLED=true target/release-fast/golden-bench {{args}} 2> target/golden-bench.log
+
+# The same, drawn off screen for two seconds, printing what it showed: no display, no window build
+studio-headless path="" *args="": helpers
+    cargo run -p studio --no-default-features -- {{path}} --headless {{args}}
+
+# Every package's tests, run on its own, written to TESTS.md (`-- --only a,b` reruns a few)
+tests-md *args:
+    python3 scripts/tests-md.py {{args}}
+
+# The test targets behind `required-features` (the effects' parameter round trips, which need the plug-in shell), each package with its own features; TESTS.md includes them
+test-gated:
+    python3 scripts/tests-md.py --gated
+
+# Check every package on its own (a feature another package switches on doesn't count)
+each-alone *args:
+    python3 scripts/tests-md.py --each-alone {{args}}
+
+# ── the showcase: scripted people in Studio's windows, filmed (apps/showcase/README.md) ──
+
+# A script on real windows in one session (the release-fast build: a 15 s three-window clip in about 7 s), filmed into target/showcase/ (`just showcase everything --steps --png-at 3.5`)
+showcase script="three-clients" *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- run {{script}} {{args}}
+
+# One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
+showcase-shot name *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "{{name}}" {{args}}
+
+# One gallery shot of one view on a fixture, fast (no engine): `just shot Arrangement --theme studio`
+shot name *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- shot "{{name}}" {{args}}
+
+# Every fast gallery shot in every theme and the gallery page (docs/showcase/gallery); `--check` says which look changed
+gallery *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- gallery {{args}}
+
+# One clip per arrangement gesture in every theme, and the page (docs/showcase/interactions)
+interactions *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- interactions {{args}}
+
+# Rebuild the golden session (Unbreakable) from its source, on a machine that has it: GOLDEN_SOURCE=<.session> to name another
+golden:
+    cargo run -q -p golden-session --example build
+
+# The showcase's tests: the kit, the gallery and the interactions, and three real windows in a session
+showcase-test:
+    OTEL_SDK_DISABLED=true cargo test -q -p showcase-kit -p showcase
+    OTEL_SDK_DISABLED=true cargo test -q -p studio --features showcase --test showcase
+
+# Make what the README shows into docs/showcase/: the clips, the step clips, the gallery, the interactions
+showcase-publish:
+    just showcase three-clients --out target/showcase/publish
+    just showcase everything --steps --out target/showcase/publish
+    just showcase chart --steps --out target/showcase/publish
+    just showcase ignition --steps --out target/showcase/publish
+    just showcase signal --out target/showcase/publish
+    mkdir -p docs/showcase/steps
+    cp target/showcase/publish/three-clients.gif target/showcase/publish/everything.gif target/showcase/publish/chart.gif target/showcase/publish/ignition.gif target/showcase/publish/signal.gif docs/showcase/
+    cp target/showcase/publish/everything-*.gif target/showcase/publish/chart-*.gif target/showcase/publish/ignition-*.gif docs/showcase/steps/
+    rm -f docs/showcase/steps/everything-start.gif docs/showcase/steps/chart-start.gif docs/showcase/steps/ignition-start.gif
+    just gallery --out docs/showcase/gallery
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Three people on one project" --out docs/showcase/gallery/studio/three-people-on-one-project.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Chart following playback" --out docs/showcase/gallery/studio/chart-following-playback.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Chart on a phone following playback" --out docs/showcase/gallery/studio/chart-on-a-phone-following-playback.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Ignition" --out docs/showcase/gallery/studio/ignition.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Stage following playback" --out docs/showcase/gallery/studio/stage-following-playback.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Cue editor" --out docs/showcase/gallery/studio/cue-editor.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Signal, played live" --out docs/showcase/gallery/studio/signal-played-live.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "A chain played live" --out docs/showcase/gallery/studio/a-chain-played-live.png
+    just interactions --theme studio --out docs/showcase/interactions
+    du -sh docs/showcase
+
+# The theme packs kept in their own repositories (ableton, protools), at their pinned commits, into the themes folder
+themes into="":
+    scripts/themes.sh "{{into}}"
+
+# A theme pack's gallery, drawn by the showcase in each of its themes, and the README's gallery: `just theme-gallery fts`, or a folder with the outside packs' (`just themes`)
+theme-gallery pack="fts":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{pack}}" in
+      fts) folder=features/ui/themes/fts; looks="studio=Console" ;;
+      *) folder="{{pack}}"; name=$(basename "$folder"); name=${name#studio-}; name=${name%-theme}
+         case "$name" in
+           ableton) looks="ableton=Dark ableton-light=Light" ;;
+           protools) looks="pro-tools=Dark pro-tools-classic=Classic" ;;
+           *) echo "no showcase themes for pack $name" >&2; exit 2 ;;
+         esac
+         export STUDIO_THEMES="${STUDIO_THEMES:-$(dirname "$folder")}" ;;
+    esac
+    for look in $looks; do
+      theme=${look%%=*}
+      OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- stills --theme "$theme" --out "$folder/gallery"
+      # The gesture clips join (`showcase interactions --theme "$theme" --out "$folder/gallery/clips"`) once they draw the window's body.
+    done
+    cargo run -q -p theme --bin daw-theme -- readme "$folder" $looks
+
+# The two-process test (two real Studios on one folder, hosting and joining)
+# run `runs` times in `copies` parallel loops, as a soak under load: stops
+# at the first failure and keeps its whole output in target/soak/. The gate
+# for its launcher race (two Studios started on one new folder at once both
+# hosted it, 1 run in ~10 under load) is 200 passes in a row.
+soak-two-processes runs="25" copies="8":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cargo test -q -p studio --test two_processes --no-run
+    bin=$(ls -t target/debug/deps/two_processes-* | grep -v '\.d$' | head -1)
+    mkdir -p target/soak && rm -f target/soak/*
+    loop() { for n in $(seq 1 {{runs}}); do "$bin" --test-threads=3 > "target/soak/$1-$n.log" 2>&1 || { echo "FAIL: copy $1, run $n (target/soak/$1-$n.log)"; touch target/soak/failed; return 1; }; rm "target/soak/$1-$n.log"; [ -e target/soak/failed ] && return 1; done; }
+    for c in $(seq 1 {{copies}}); do loop "$c" & done
+    wait
+    if [ -e target/soak/failed ]; then exit 1; fi
+    echo "{{runs}} x {{copies}} = $(({{runs}} * {{copies}})) passes in a row"
+
+# studio-connect-ableton (the friend's one download: Studio Link into Live), for this computer.
+# The two that ship: `just studio-connect-ableton-mac` on a Mac (universal), `just studio-connect-ableton-windows`
+# on Windows; or CI's `studio-connect-ableton` workflow, which builds both (.github/workflows/studio-connect-ableton.yml)
+studio-connect-ableton:
+    cargo build --release -p studio-connect-ableton
+    @echo "target/release/studio-connect-ableton"
+
+# The app builds: `dx bundle` on every platform, configured in each app's
+# Dioxus.toml (apps/studio, apps/studio-ios); scripts/bundle/ adds only what
+# dx doesn't do. The Mac's: target/desktop/Studio-<v>-macos-arm64.{dmg,zip},
+# signed, notarized and stapled (NOTARIZE=0 signs only). On airlock.
+bundle-macos:
+    bash scripts/bundle/macos.sh
+
+# target/desktop/Studio-<v>-linux-<arch>.{AppImage,deb}
+bundle-linux:
+    bash scripts/bundle/linux.sh
+
+# The iPhone app: `sim` (debug, for the simulator) or `device` (release,
+# signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
+# bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
+bundle-ios mode="sim":
+    bash scripts/bundle/ios.sh {{mode}}
+
+# On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
+studio-connect-ableton-mac:
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    cargo build --release -p studio-connect-ableton --target aarch64-apple-darwin
+    cargo build --release -p studio-connect-ableton --target x86_64-apple-darwin --config 'target.x86_64-apple-darwin.rustflags=["-C", "target-cpu=x86-64"]'
+    mkdir -p target/studio-connect-ableton
+    lipo -create -output target/studio-connect-ableton/studio-connect-ableton target/aarch64-apple-darwin/release/studio-connect-ableton target/x86_64-apple-darwin/release/studio-connect-ableton
+    # The dev shell's libiconv repointed at macOS's own, then signed ad hoc (a friend's Mac has no /nix/store).
+    bash scripts/desktop/macos-libs.sh guard target/studio-connect-ableton/studio-connect-ableton
+    codesign --force --sign - --identifier app.fasttrackstudio.studio-connect-ableton target/studio-connect-ableton/studio-connect-ableton
+    cd target/studio-connect-ableton && rm -f studio-connect-ableton-macos.zip && ditto -c -k studio-connect-ableton studio-connect-ableton-macos.zip
+    @echo "target/studio-connect-ableton/studio-connect-ableton-macos.zip"
+
+# On Windows: target\x86_64-pc-windows-msvc\release\studio-connect-ableton.exe
+studio-connect-ableton-windows:
+    rustup target add x86_64-pc-windows-msvc
+    cargo build --release -p studio-connect-ableton --target x86_64-pc-windows-msvc
+
+# Studio on the web (docs/web.md): Signal's rig module beside the page,
+# then `dx bundle`; served from target/dx/studio-web/release/web/public.
+bundle-web: web-signal web-engine web-stage
+    cd apps/studio-web && dx bundle --platform web -p studio-web --release --features split --wasm-split
+
+# Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
+web-signal:
+    cargo build -q -p signal-web --target wasm32-unknown-unknown --release
+    mkdir -p apps/studio-web/public/signal
+    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js apps/studio-web/public/signal/
+
+# The web audio engine (apps/studio-web-engine) copied to the page's public/engine/,
+# with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
+web-engine:
+    bash web/engine/build.sh
+    test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
+    mkdir -p apps/studio-web/public/engine/media
+    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js apps/studio-web/public/engine/
+    cp web/engine/dist/fixture/*.wav apps/studio-web/public/engine/media/
+
+# Ignition's stage (apps/stage-page, its own wasm, bundled by dx) beside the
+# page's (stage/), with the stage's own meshes (stage/meshes/) and, for the
+# made-up library, Room 138, its profiles and its recording laid out
+# as lighting-data's data/ (what Drive's Studio/Lighting/ holds), with
+# gdtf/index.json naming the profiles (a folder can't be listed over HTTP).
+web-stage:
+    rm -rf target/dx/stage-page/release/web/public
+    cd apps/stage-page && dx bundle --platform web -p stage-page --release
+    rm -rf apps/studio-web/public/stage && mkdir -p apps/studio-web/public/stage/data/venues apps/studio-web/public/stage/data/profiles apps/studio-web/public/stage/data/goldens
+    cp -r target/dx/stage-page/release/web/public/. apps/studio-web/public/stage/
+    cp -r features/lighting/stage/stage-3d/assets apps/studio-web/public/stage/meshes
+    cp -r features/lighting/shared/lighting-data/data/venues/room138-cbu apps/studio-web/public/stage/data/venues/
+    cp -r features/lighting/shared/lighting-data/data/gdtf apps/studio-web/public/stage/data/gdtf
+    cp features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile apps/studio-web/public/stage/data/profiles/
+    cp features/lighting/shared/lighting-data/data/goldens/out-of-the-black.frames.zz apps/studio-web/public/stage/data/goldens/
+    cd apps/studio-web/public/stage/data/gdtf && find . -name '*.gdtf' | sed 's|^\./||' | sort | jq -R . | jq -s . > index.json
+
+# The page while working on it, the made-up library (`?fixture`).
+web-serve: web-signal web-engine web-stage
+    cd apps/studio-web && dx serve --platform web -p studio-web
+
+# The bundle in headless Chrome: Home, a set, Chart, Lyrics following, a link, sign-in.
+web-check:
+    node tests/web/check.mjs target/dx/studio-web/release/web/public
+
+# The same check against a throwaway Drive node on a spare port (18196):
+# opens from it, then a setlist put from outside shows up live over /sync.
+web-check-drive:
+    tests/web/drive-fixture.sh target/dx/studio-web/release/web/public

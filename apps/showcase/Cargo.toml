@@ -1,0 +1,47 @@
+[package]
+name = "showcase"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio in pictures, fast: one view on a fixture, headless, as a gallery shot per theme (no engine, no other clients); the gallery page and its check"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# Scripts, the vocabulary, the headless window, the encoders.
+showcase-kit.workspace = true
+# The windows: headless, drawn by Blitz on the CPU.
+headless-window.workspace = true
+# One view in the thinnest shell, on a fixture: what the view bench mounts.
+view-shell.workspace = true
+view-fixtures.workspace = true
+# The arrangement's gesture table, for the interactions page.
+timeline-view-model.workspace = true
+# What each view names for a script.
+timeline-view.workspace = true
+mixer-view.workspace = true
+midi-editor-view.workspace = true
+notation-view.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
+lighting-item-view.workspace = true
+lighting-item.workspace = true
+stage-view.workspace = true
+signal-view.workspace = true
+dioxus.workspace = true
+# The golden fixture's waveforms, from its audio: the contract's in-memory
+# peak store (this app is fixtures only, no engine).
+media = { workspace = true, features = ["fake"] }
+# The interactions and the mouse map are Styx.
+facet.workspace = true
+facet-styx.workspace = true
+# The mouse map: what every pointer gesture should do (the profile's data).
+key-profiles.workspace = true
+
+[dev-dependencies]
+# Structural snapshots on disk, as every view test keeps them.
+view-test.workspace = true

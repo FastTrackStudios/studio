@@ -1,0 +1,38 @@
+[package]
+name = "view-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "One view in a window, fast to build: the arrangement, the mixer, the progress bar or the transport, showing a fixture or a session's file, with no engine"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "view-bench"
+path = "src/main.rs"
+
+[features]
+default = ["window", "session"]
+# The window on screen; without it `--headless` is all there is.
+window = ["view-shell/window", "dep:blitz-shell"]
+# `--session`: a session's `.session` text or a REAPER project, read by the
+# contracts' own readers (libraries: no implementation).
+session = ["dep:session-text", "dep:rpp", "dep:rpp-to-project"]
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+view-shell.workspace = true
+# The window shell with custom widgets on, as Studio's window has it: the
+# arrangement's canvas is a texture composited over the page Blitz kept, so
+# a scroll repaints the canvas alone. dioxus-native takes blitz-shell
+# without its default features, which compiled that path out.
+blitz-shell = { workspace = true, features = ["custom-widget"], optional = true }
+view-fixtures.workspace = true
+project.workspace = true
+timeline.workspace = true
+session-text = { workspace = true, optional = true }
+rpp = { workspace = true, optional = true }
+rpp-to-project = { workspace = true, optional = true }

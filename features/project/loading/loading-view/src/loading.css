@@ -1,0 +1,94 @@
+/* Opening a session (loading-view). Studio's look, from its style.css's
+   variables on :root; each with that look's value as its fallback. */
+.loading {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 26px 28px 22px;
+  overflow: hidden;
+  background: var(--sheet, #0e0e11);
+  color: var(--ink, #f4f4f5);
+  font: 400 14px/1.4 var(--font, "Instrument Sans", -apple-system, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+.loading * { box-sizing: border-box; }
+
+.loading .brand { display: flex; align-items: center; gap: 8px; }
+.loading .brand .mark {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: var(--ink, #f4f4f5); color: var(--desk, #000);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 800;
+}
+.loading .brand .name { font-size: 15px; font-weight: 750; letter-spacing: -0.03em; }
+.loading .brand .org { font-size: 15px; font-weight: 500; letter-spacing: -0.03em; color: var(--ink-3, #8b8b94); }
+
+.loading .opening {
+  margin-top: 22px;
+  font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--ink-3, #8b8b94);
+}
+.loading .title {
+  margin-top: 2px;
+  font-size: 30px; line-height: 1.1; font-weight: 720; letter-spacing: -0.025em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.loading .now { margin-top: 18px; min-height: 40px; }
+.loading .now .stage { font-size: 15px; font-weight: 650; }
+.loading .now .item {
+  color: var(--ink-2, #a1a1aa);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.loading .bar {
+  margin-top: 12px; height: 6px; border-radius: 3px; overflow: hidden;
+  background: var(--surface-2, #1f1f23);
+}
+.loading .bar .fill { height: 100%; border-radius: 3px; background: var(--accent, #2dd4bf); }
+.loading .line {
+  margin-top: 8px; display: flex; justify-content: space-between; gap: 12px;
+  font-size: 13px; color: var(--ink-2, #a1a1aa);
+}
+.loading .line .percent { color: var(--ink, #f4f4f5); font-weight: 650; }
+
+.loading .stages {
+  margin-top: 18px; padding: 6px 14px; border-radius: 12px;
+  background: var(--surface, #141417); border: 1px solid var(--rule, #2b2b31);
+}
+.loading .row { display: flex; align-items: center; gap: 10px; height: 26px; font-size: 13px; }
+.loading .row .dot { flex: none; width: 7px; height: 7px; border-radius: 4px; background: var(--rule, #2b2b31); }
+.loading .row .label { flex: 1; color: var(--ink-3, #8b8b94); }
+.loading .row .counts { color: var(--ink-3, #8b8b94); }
+.loading .row.working .dot { background: var(--ink, #f4f4f5); }
+.loading .row.working .label { color: var(--ink, #f4f4f5); font-weight: 600; }
+.loading .row.working .counts { color: var(--ink-2, #a1a1aa); }
+.loading .row.done .dot { background: var(--accent, #2dd4bf); }
+.loading .row.done .label { color: var(--ink-2, #a1a1aa); }
+.loading .row.skipped .dot { background: var(--surface-2, #1f1f23); }
+
+.loading .problems { margin-top: 14px; min-height: 0; overflow: hidden; }
+.loading .problems .heading { font-size: 13px; font-weight: 650; color: var(--live, #f0c24b); }
+.loading .problem { margin-top: 6px; }
+.loading .problem .what { display: flex; gap: 8px; font-size: 13px; }
+.loading .problem .item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loading .problem .kind { flex: none; color: var(--live, #f0c24b); }
+.loading .problem .why {
+  font-size: 12px; color: var(--ink-3, #8b8b94);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Laid over a window already open: the window dimmed, the card centred. */
+.loading-over {
+  position: absolute; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--scrim, rgba(0,0,0,.6));
+}
+.loading-over .card {
+  position: relative; overflow: hidden; border-radius: 16px;
+  border: 1px solid var(--rule, #2b2b31);
+  box-shadow: var(--shadow, 0 6px 20px rgba(0,0,0,.45));
+}

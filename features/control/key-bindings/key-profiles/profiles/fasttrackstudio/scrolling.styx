@@ -1,0 +1,39 @@
+// The zoom keys run Studio's own zoom commands (`command.<name>`, the
+// `key-bindings` contract's `Command`), not REAPER's: old Studio's `z`
+// group (`daw_view::zoom::Command`), with the owner's `z z`, the whole thing.
+bindings (
+    {keys "<plus>",   action "command.zoom_in",       desc "Zoom in horizontal"}
+    {keys "<minus>",  action "command.zoom_out",      desc "Zoom out horizontal"}
+    {keys "<S-plus>", action "command.zoom_rows_in",  desc "Zoom in vertical"}
+    {keys "<S-minus>", action "command.zoom_rows_out", desc "Zoom out vertical"}
+)
+
+which_key (
+    {
+        prefix z,
+        label "Zoom",
+        entries (
+            {key z, label "The whole song, every track (again: back)", action "command.zoom_all"}
+            {key x, label "The whole song across", action "command.zoom_song"}
+            {key h, label "Selection across, else the song (again: back)", action "command.zoom_toggle_horizontal"}
+            {key v, label "Every track, top to bottom", action "command.zoom_fit_tracks"}
+            {key t, label "Selected tracks (again: back)", action "command.zoom_toggle_tracks"}
+            {key s, label "Time selection, else selected items", action "command.zoom_selection"}
+            {key f, label "Selected items, across and down", action "command.zoom_items"}
+            {key u, label "Previous zoom", action "command.zoom_back"}
+            {key r, label "Next zoom", action "command.zoom_forward"}
+        )
+    }
+)
+
+wheel (
+    // Vertical scroll (no modifier)
+    {modifiers "",     action 989,   desc "Scroll view vertically"}
+
+    // Horizontal scroll
+    {modifiers "<S->",   action 977,   desc "Scroll horizontally reversed (Shift+wheel)"}
+    {modifiers "<S->",   action 977,   horizontal true, desc "Scroll horizontally reversed (Shift+horizwheel)"}
+    {modifiers "",     action 977,   horizontal true, desc "Scroll horizontally reversed (horizwheel)"}
+
+    // Zoom wheel bindings live in zoom.styx.
+)

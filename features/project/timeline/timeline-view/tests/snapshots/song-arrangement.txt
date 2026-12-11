@@ -1,0 +1,33 @@
+                    div [data-template-browser=] @6,5 324x20
+                          text [] @0,0 0x0 "Templates"
+                      div [data-template=Drums] @78,6 46x18
+                          text [] @0,0 0x0 "Drums"
+                      div [data-template=Bass] @128,6 40x18
+                          text [] @0,0 0x0 "Bass"
+                      div [data-template=Guitars] @172,6 58x18
+                          text [] @0,0 0x0 "Guitars"
+                      div [data-template=Keys] @234,6 40x18
+                          text [] @0,0 0x0 "Keys"
+                      div [data-template=Vocals] @278,6 52x18
+                          text [] @0,0 0x0 "Vocals"
+                    div [data-toolbar=zoom-out] @344,4 82x22
+                          text [] @0,0 0x0 "− Zoom out"
+                    div [data-toolbar=zoom-in] @430,4 76x22
+                          text [] @0,0 0x0 "+ Zoom in"
+                    div [data-toolbar=zoom-reset] @510,4 50x22
+                          text [] @0,0 0x0 "Reset"
+                    div [data-toolbar=vzoom-out] @564,4 50x22
+                          text [] @0,0 0x0 "Row −"
+                    div [data-toolbar=vzoom-in] @618,4 50x22
+                          text [] @0,0 0x0 "Row +"
+                    div [data-toolbar=vzoom-reset] @672,4 75x22
+                          text [] @0,0 0x0 "Row reset"
+                    div [data-toolbar=concert-pitch] @751,4 101x22
+                          text [] @0,0 0x0 "Concert pitch"
+                  object [data-lanes-canvas= data-drawn=1] @0,30 5120x1389
+                  object [data-lanes-panel=] @0,30 343x1389
+                  object [data-lanes-moving=] @0,30 5120x1389
+                  div [data-pointer-capture=lanes] @0,30 5120x1389
+                    div [data-lanes=origin data-geometry=arrangement] @343,156 4777x1263
+                    div [data-cursor=default] @343,156 4777x1263
+          div [] @0,1419 5120x21 "arrangement · measuring…"

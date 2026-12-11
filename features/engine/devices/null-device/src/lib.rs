@@ -1,0 +1,185 @@
+//! Does the job of `audio-device` with no sound card: a clock thread of its
+//! own calls the engine block after block as time passes, as a sound card
+//! would, and plays what it's handed nowhere. What it was handed is kept
+//! as numbers anyone can read ([`Heard`]): how many frames, and the
+//! loudest sample. So a test (and a machine with no sound card) plays in
+//! real time and can tell sound left the engine.
+//!
+//! The clock thread is the device's real-time thread: it waits for each
+//! block's due time, calls back, and counts with atomics. It allocates
+//! nothing once open (its buffers are made in [`NullDevice::open`]), takes
+//! no lock and logs nothing. A block it was woken for more than a block
+//! late is an xrun.
+//!
+//! Each block's time is kept as well ([`BlockTimes`]): how long the
+//! engine took, against the block's deadline. The device the engine's
+//! performance bench measures with.
+//!
+//! Only an assembly depends on it.
+
+mod times;
+
+pub use times::{BUCKETS, BlockTimes, Summary, percentile_us};
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use audio::AudioBuffer;
+use audio_device::{AudioDevice, Callback, Config, DeviceError, Status};
+use time::Block;
+
+/// What the device was handed, counted as it played.
+#[derive(Default)]
+struct Counts {
+    frames: AtomicU64,
+    xruns: AtomicU64,
+    /// The loudest sample's magnitude, as `f32` bits (for magnitudes, the
+    /// bits order as the numbers do).
+    loudest: AtomicU32,
+    times: BlockTimes,
+}
+
+/// What a null device has played: read from any thread.
+#[derive(Clone, Default)]
+pub struct Heard {
+    counts: Arc<Counts>,
+}
+
+impl Heard {
+    /// Frames it has asked the engine for: its clock.
+    pub fn frames(&self) -> u64 {
+        self.counts.frames.load(Relaxed)
+    }
+
+    /// The loudest sample it was handed, on any channel, since it opened.
+    pub fn loudest(&self) -> f32 {
+        f32::from_bits(self.counts.loudest.load(Relaxed))
+    }
+
+    /// How long each block took the engine, against its deadline.
+    pub fn times(&self) -> &BlockTimes {
+        &self.counts.times
+    }
+}
+
+/// An output that plays nowhere, in real time.
+#[derive(Default)]
+pub struct NullDevice {
+    heard: Heard,
+    config: Option<Config>,
+    stopping: Arc<AtomicBool>,
+    clock: Option<JoinHandle<()>>,
+    starting: Option<fn()>,
+}
+
+impl NullDevice {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One whose clock thread calls `start` once, before its first block:
+    /// a test marks the thread with it, to watch what the thread does.
+    pub fn starting_with(start: fn()) -> Self {
+        let mut device = Self::default();
+        device.starting = Some(start);
+        device
+    }
+
+    /// What it has played, to read while it plays.
+    pub fn heard(&self) -> Heard {
+        self.heard.clone()
+    }
+
+    /// Stop its clock: no block is called back after this returns.
+    pub fn stop(&mut self) {
+        self.stopping.store(true, Relaxed);
+        if let Some(clock) = self.clock.take() {
+            let _ = clock.join();
+        }
+    }
+}
+
+impl Drop for NullDevice {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl AudioDevice for NullDevice {
+    fn name(&self) -> String {
+        "null".into()
+    }
+
+    fn open(&mut self, config: Config, mut callback: Box<dyn Callback>) -> Result<(), DeviceError> {
+        if self.config.is_some() {
+            return Err(DeviceError::AlreadyOpen);
+        }
+        if config.block_frames == 0 || config.rate.hz() == 0 {
+            return Err(DeviceError::Unsupported {
+                hz: config.rate.hz(),
+                channels: config.channels,
+            });
+        }
+        // Its inputs hear nothing: silence, made once.
+        let input = AudioBuffer::new(config.inputs, config.block_frames);
+        let mut out = AudioBuffer::new(config.channels, config.block_frames);
+        let (counts, stopping, starting) = (self.heard.counts.clone(), self.stopping.clone(), self.starting);
+        let hz = u128::from(config.rate.hz());
+        let block = Duration::from_nanos(u64::try_from(u128::from(config.block_frames) * 1_000_000_000 / hz).unwrap_or(u64::MAX));
+        let clock = thread::Builder::new()
+            .name("null device".into())
+            .spawn(move || {
+                if let Some(start) = starting {
+                    start();
+                }
+                let started = Instant::now();
+                let mut frames = 0u64;
+                while !stopping.load(Relaxed) {
+                    let due = started + Duration::from_nanos(u64::try_from(u128::from(frames) * 1_000_000_000 / hz).unwrap_or(u64::MAX));
+                    let now = Instant::now();
+                    if due > now {
+                        thread::sleep(due - now);
+                    }
+                    let woke = Instant::now();
+                    let late = woke.saturating_duration_since(due);
+                    if late > block {
+                        counts.xruns.fetch_add(1, Relaxed);
+                    }
+                    let late_ns = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
+                    callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
+                    let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                    counts.times.record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
+                    let mut loudest = 0.0f32;
+                    for channel in 0..out.channels() {
+                        for sample in out.channel(channel).iter().take(config.block_frames as usize) {
+                            loudest = loudest.max(sample.abs());
+                        }
+                    }
+                    if loudest.is_finite() {
+                        counts.loudest.fetch_max(loudest.to_bits(), Relaxed);
+                    }
+                    frames += u64::from(config.block_frames);
+                    counts.frames.store(frames, Relaxed);
+                }
+            })
+            .map_err(|why| DeviceError::Driver(format!("the null device's clock didn't start: {why}")))?;
+        self.config = Some(config);
+        self.clock = Some(clock);
+        Ok(())
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            config: self.config,
+            frames: self.heard.frames(),
+            xruns: self.heard.counts.xruns.load(Relaxed),
+            ..Status::default()
+        }
+    }
+}

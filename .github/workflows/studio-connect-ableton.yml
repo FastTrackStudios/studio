@@ -1,0 +1,90 @@
+# studio-connect-ableton, the one download a friend runs on the Ableton
+# computer (Studio Link into Live's User Library): built for macOS
+# (universal: Apple silicon and Intel) and Windows (x64), each uploaded as a
+# workflow artifact. Publishes nothing; a release job calls this
+# (`uses: ./.github/workflows/studio-connect-ableton.yml`) and attaches the
+# two files it uploads:
+#
+#   studio-connect-ableton-macos.zip    the universal binary, zipped with ditto (keeps it executable)
+#   studio-connect-ableton-windows.zip  studio-connect-ableton.exe
+#
+# Unsigned: the friend's instructions say how to get past Gatekeeper and
+# SmartScreen (features/session/transport-link/midi-sync/ableton/FRIEND-SETUP.md).
+name: studio-connect-ableton
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches:
+      - rw/ableton-install
+      - rw/release-pipeline
+    paths:
+      - apps/studio-connect-ableton/**
+      - features/session/transport-link/midi-sync/ableton/Studio_Link/**
+      - .github/workflows/studio-connect-ableton.yml
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (universal)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml) and both Mac targets
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustc --version
+      - name: Build both, join them
+        run: |
+          # .cargo/config.toml builds Intel Macs for x86-64-v3 (2013 on), for
+          # the DSP; this program runs on any Intel Mac, so its x86-64 is
+          # plain (rustc takes the last target-cpu).
+          cargo build --release -p studio-connect-ableton --target aarch64-apple-darwin
+          cargo build --release -p studio-connect-ableton --target x86_64-apple-darwin \
+            --config 'target.x86_64-apple-darwin.rustflags=["-C", "target-cpu=x86-64"]'
+          mkdir -p out
+          lipo -create -output out/studio-connect-ableton \
+            target/aarch64-apple-darwin/release/studio-connect-ableton \
+            target/x86_64-apple-darwin/release/studio-connect-ableton
+          lipo -info out/studio-connect-ableton
+          out/studio-connect-ableton --help
+          (cd out && ditto -c -k studio-connect-ableton ../studio-connect-ableton-macos.zip)
+          unzip -l studio-connect-ableton-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-connect-ableton-macos
+          path: studio-connect-ableton-macos.zip
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --target x86_64-pc-windows-msvc
+          rustc --version
+      - name: Build
+        run: |
+          cargo build --release -p studio-connect-ableton --target x86_64-pc-windows-msvc
+          target/x86_64-pc-windows-msvc/release/studio-connect-ableton.exe --help
+          7z a studio-connect-ableton-windows.zip ./target/x86_64-pc-windows-msvc/release/studio-connect-ableton.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-connect-ableton-windows
+          path: studio-connect-ableton-windows.zip
+          if-no-files-found: error

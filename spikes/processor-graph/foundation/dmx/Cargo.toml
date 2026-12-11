@@ -1,0 +1,12 @@
+[package]
+name = "dmx"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "DMX as a media kind: channel levels set at a frame, merged in time order"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true

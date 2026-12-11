@@ -1,0 +1,2455 @@
+//! The arrangement view — ruler, bands, lanes, items, envelopes, cursors —
+//! every part of it a page of the look's pack (`crate::painted`).
+//!
+//! The view lays things out (where each row, item, bar and mark is, from
+//! the view model) and says what each shows; the pack draws it. The lanes
+//! share the track panel's row pitch (a row plus its divider), so a row in
+//! one panel is the same row in the other.
+//!
+//! # What Blitz allows here
+//!
+//! Checked against blitz.is/status/css before this was built: flexbox and
+//! absolute positioning are solid, `overflow:scroll` works but `auto` does
+//! not, and there is no `position:sticky` — so the ruler is a sibling of
+//! the lane area rather than a sticky header, and scrolling is deferred
+//! until the panel needs it (the preview draws a window, not a viewport).
+
+use std::{cell::Cell, collections::HashMap, rc::Rc};
+
+use crate::painted::{self, picture, place};
+use crate::tcp::{EmptyPanel, EnvcpRow, TrackRow, panel_width};
+use ::theme::pages::Values;
+use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
+use crate::prelude::*;
+use ::theme::{current::use_look, look::Look};
+use mixer_store::{use_meters, use_strips, use_track_store};
+use mixer_view_model::Strip as Track;
+use project::ProjectState;
+use timeline::Timeline;
+use timeline_view_model::{song_lanes, 
+    AutomationItemView, Edit, EnvelopeLaneView, EnvelopePreview, ItemPreview, ItemRow as Item, NotePreview,
+    Refusal, gesture,
+};
+
+// What an item shows of its content (`ItemPreview`, `NotePreview`), an
+// envelope's points (`EnvelopePreview`), an envelope in its own lane
+// (`EnvelopeLaneView`) and an automation item (`AutomationItemView`) are
+// the view model's (`timeline_view_model`), built there from the
+// contracts. An audio item's waveform is drawn from its media's peaks
+// (`Waves`, the host's peak store), through the view model's `waveform`.
+
+/// Where waveforms come from: the media's peaks, and a count that moves
+/// when new ones are held (the host sets it from `PeakStore::version`).
+/// Provided as context by the host; without it, items draw plain blocks.
+#[derive(Clone)]
+pub struct Waves {
+    pub store: media::PeakStoreRef,
+    pub version: ReadSignal<u64>,
+    /// Whether each item's media is here: an offline item is drawn so.
+    pub media: Option<media::MediaStoreRef>,
+}
+
+/// Where lighting items' pictures come from (#1144): the host's maker
+/// (Studio's `lighting-pictures`, the engine's evaluator off the window
+/// thread), asked for an item's picture with the show it's drawn from (the
+/// project's lighting parts) and two keys, the show's and the item's.
+/// Provided as context by the host; without it, a lighting item draws its
+/// swatches.
+#[derive(Clone)]
+pub struct ItemPictures(pub std::sync::Arc<PictureMaker>);
+
+/// An item's picture, made by the host: the show, the item, (the show's key,
+/// the item's key); none for an item that has none.
+pub type PictureMaker = dyn Fn(std::sync::Arc<ProjectState>, item::ItemId, (u64, u64)) -> Option<std::sync::Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+
+/// How often the arrangement's parts rendered, counted by the parts
+/// (provided as context by a host that watches). Not reactive state:
+/// counting a render must not cause one.
+#[derive(Debug, Default)]
+pub struct Renders {
+    /// Waveform paths built: one per item whose peaks or zoom bucket changed.
+    pub waveforms: Cell<u32>,
+    /// Renders of other people's pointers' leaf.
+    pub pointers: Cell<u32>,
+    /// Renders of everyone's selections' leaf.
+    pub selections: Cell<u32>,
+    /// Renders of the arrangement itself (its whole tree is diffed again):
+    /// an edit's, never a scroll's or a zoom's.
+    pub arrangement: Cell<u32>,
+}
+
+impl Renders {
+    /// Every count, by name.
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        vec![("waveform", self.waveforms.get()), ("pointers", self.pointers.get()), ("selections", self.selections.get()), ("arrangement", self.arrangement.get())]
+    }
+
+    /// One more render of `part`, when a host counts them.
+    pub(crate) fn count(part: impl Fn(&Renders) -> &Cell<u32>) {
+        if let Some(renders) = try_use_context::<Rc<Renders>>() {
+            let cell = part(&renders);
+            cell.set(cell.get() + 1);
+        }
+    }
+}
+
+/// An envelope's colour, from the look's lane tokens: `lane.volume`,
+/// `lane.pan` (pan and width), `lane.other`, handed to its pages as
+/// `lane.tint`. (Old `EnvelopePreview::colour`.)
+pub(crate) fn envelope_colour(envelope: &EnvelopePreview, look: &Look) -> ::theme::Color {
+    let name = envelope.name.to_ascii_lowercase();
+    if name.contains("volume") {
+        look.lanes.volume
+    } else if name.contains("pan") || name.contains("width") {
+        look.lanes.pan
+    } else {
+        look.lanes.other
+    }
+}
+
+/// A project colour (`0xRRGGBB`) as a look colour.
+fn rgb(c: u32) -> ::theme::Color {
+    painted::rgb(c)
+}
+
+/// A row in the arrange's vertical layout — a track's lane or one of its
+/// envelope lanes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArrangeRowKind {
+    Track(usize),
+    /// `lane` indexes into the track's `EnvelopeLaneView` list.
+    EnvelopeLane {
+        track: usize,
+        lane: usize,
+    },
+}
+
+/// The arrange's vertical plan: every row with its top and height, tracks
+/// interleaved with their envelope lanes.
+///
+/// **This is the alignment contract between the arrange and the TCP
+/// column**, extended from "same pitch" to "same plan": both sides walk
+/// this list, so an envelope lane's envcp row is exactly as tall as the
+/// lane it controls, the way REAPER ties `envcp` height to the lane.
+pub fn plan_rows(
+    tracks: &[Track],
+    lanes: &HashMap<String, Vec<EnvelopeLaneView>>,
+    (row_h, rows): (f32, f32),
+    takes: &HashMap<String, usize>,
+) -> Vec<(ArrangeRowKind, f32, f32)> {
+    let mut out = Vec::new();
+    let mut top = 0.0f32;
+    for (i, track) in tracks.iter().enumerate() {
+        // A track whose take lanes show grows by them, under its head
+        // (old Studio's lane stack: the view model's `lane_stack`).
+        let count = takes.get(&track.guid).copied().unwrap_or(0);
+        // Its own height (saved with the song) times the rows' zoom, or the look's.
+        let own = track.height.map_or(row_h, |height| height as f32 * rows);
+        let row_h = own * (1.0 + timeline_view_model::drag::TAKE_LANE_SHARE as f32 * count as f32);
+        out.push((ArrangeRowKind::Track(i), top, row_h));
+        top += row_h + 1.0;
+        if let Some(track_lanes) = lanes.get(&track.guid) {
+            for (l, lane) in track_lanes.iter().enumerate() {
+                let h = lane.height.max(ENVELOPE_LANE_MIN_H);
+                out.push((ArrangeRowKind::EnvelopeLane { track: i, lane: l }, top, h));
+                top += h + 1.0;
+            }
+        }
+    }
+    out
+}
+
+/// How many take lanes each track shows, by its guid: what its row grows by.
+pub(crate) fn take_lane_counts(project: &ProjectState, view: &timeline::View) -> HashMap<String, usize> {
+    timeline_view_model::lanes_shown(project, view)
+        .iter()
+        .map(|track| (mixer_view_model::guid_of(mixer::StripId::Track(*track)), project.comping(project::lanes::Owner::Track(*track)).lanes().len()))
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// Each track's REAPER-style folder indent — one entry per `tracks[i]`.
+///
+/// `Track::folder_depth` is REAPER's raw delta encoding: positive N on a
+/// track means "this track opens N folder level(s), starting with the
+/// NEXT track"; negative N means "this closes N level(s) after this
+/// track". A track's OWN indent is the running depth *before* its delta
+/// applies — a folder-start track sits at its parent's depth, and its
+/// children (the following tracks, until the levels it opened are
+/// closed) sit one level deeper. Kept as a side table rather than folded
+/// into `plan_rows`'s tuple shape, to avoid rippling into its two
+/// existing consumers (this file's TCP column, `main_window.rs`'s).
+pub fn folder_depths(tracks: &[Track]) -> Vec<u32> {
+    let mut depths = Vec::with_capacity(tracks.len());
+    let mut depth: i32 = 0;
+    for track in tracks {
+        depths.push(depth.max(0) as u32);
+        depth += track.folder_depth;
+    }
+    depths
+}
+
+/// `envcp_min_height` from the theme — the floor a lane cannot resize
+/// below (the view model's, which the resize gesture clamps to).
+pub const ENVELOPE_LANE_MIN_H: f32 = timeline_view_model::ENVELOPE_LANE_MIN_H;
+
+/// The ruler's band, above the lanes.
+const RULER_H: f32 = 26.0;
+
+/// The markers/regions band, directly below the ruler — REAPER's own
+/// marker/region lane. Only rendered in `ArrangementView`'s live,
+/// unified-scroll layout (see its module doc); `ArrangePreview`'s
+/// screenshot path doesn't have live marker/region data to show.
+const MARKER_BAND_H: f32 = 20.0;
+/// The tool bar over the arrangement.
+const HEADER_H: f32 = 30.0;
+/// The bands under the ruler: regions, markers, tempo, and (unless a
+/// window leaves them out) key and chords.
+const fn bands(key_and_chords: bool) -> f32 {
+    if key_and_chords { 5.0 } else { 3.0 }
+}
+
+/// The page an item of `kind` is drawn by (`item.audio`, `item.midi`, …);
+/// one the pack lacks is FTS's.
+pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
+    match kind {
+        "audio" if media => "item.audio",
+        // A shut folder's span: drawn as audio, its children's waveforms in it.
+        "folder" => "item.audio",
+        "midi" => "item.midi",
+        "cue" | "lighting" | "light" => "item.lighting",
+        "video" => "item.video",
+        // A patch change: its patch's name in its patch's colour.
+        "patch" => "item.empty",
+        _ => "item.empty",
+    }
+}
+
+/// What an item's page is handed: its name, colour, state and fades.
+pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, offline: bool, pixels_per_second: f32) -> Values {
+    let label = item.label.clone().unwrap_or_default();
+    let own = item.color.or(track_colour).map(rgb);
+    Values::new()
+        .text("item.name", &label)
+        .flag("item.labelled", !label.is_empty())
+        .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
+        .flag("item.selected", item.selected)
+        .flag("item.muted", item.muted)
+        // A shut folder's item, and a take on a lane shown (their bodies fainter).
+        .flag("item.folder", &*item.kind == "folder")
+        .flag("item.in_lane", false)
+        .flag("item.locked", false)
+        .flag("item.offline", offline)
+        .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))
+        .num("item.fade_out", item.fade_out * f64::from(pixels_per_second))
+        .flag("item.handles", item.selected)
+        .flag("item.loops", false)
+        .num("item.loop_x", 0.0)
+        .num("item.takes", 1.0)
+        .num("item.take", 0.0)
+}
+
+/// The live arrangement view: the lanes beside the track
+/// panel, under the ruler and the marker and region lanes, fed from the
+/// project and the timeline it's handed, every edit handed to `execute`.
+///
+/// (Old Studio's view polled a live `daw_control::Daw` for its items,
+/// markers, regions and envelopes, subscribed to the transport for the
+/// playhead, and ran a keybind profile through `architect-input`. The
+/// data comes in as props now; the keymap is not on rewrite, so keys do
+/// nothing yet: `timeline_view_model::gesture::transport_command` is what
+/// a resolved key asks for.)
+/// What the song's marks are read from.
+/// (The project with only those, the rest as a new one's, and the chart's
+/// item.)
+type SongFrom = (Option<item::Item>, ProjectState);
+/// The song's tempo, key and chord marks.
+type SongMarks = (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>);
+
+/// A project handed to a view: the same as the last one handed (no new
+/// render) when [`ProjectState::same_as`] says so, which looks at no item
+/// (a whole comparison walked 25,000 of them on every render of the window).
+#[derive(Clone)]
+pub struct ProjectProp(pub ProjectState);
+
+impl PartialEq for ProjectProp {
+    fn eq(&self, other: &ProjectProp) -> bool {
+        self.0.same_as(&other.0)
+    }
+}
+
+impl From<ProjectState> for ProjectProp {
+    fn from(project: ProjectState) -> ProjectProp {
+        ProjectProp(project)
+    }
+}
+
+#[component]
+pub fn ArrangementView(
+    /// The project, as it is now.
+    #[props(into)]
+    project: ProjectProp,
+    /// This person's presence and this window's view: selection, the edit
+    /// cursor, zoom, folds.
+    timeline: Timeline,
+    /// The playhead, in seconds: a signal read only by the cursor's own
+    /// leaf (see [`ArrangePreview`]'s `play_position`).
+    play_position: ReadSignal<f32>,
+    /// Where every edit goes: the project's, the timeline's and the
+    /// transport's actions.
+    execute: Callback<Edit, Result<(), Refusal>>,
+    /// The session workflow modes to show in `LeftToolbar`/
+    /// `ModeIndicator` — see the module doc on why `daw-ui` doesn't
+    /// define this list itself. Empty hides both.
+    #[props(default)]
+    modes: Vec<ModeOption>,
+    /// The active mode's slug. Ignored (nothing highlights) if it
+    /// doesn't match any entry in `modes`.
+    #[props(default)]
+    active_mode_slug: String,
+    /// Fired with the clicked mode's slug — the caller owns the actual
+    /// state (see the module doc on why `daw-ui` can't safely do this
+    /// itself for a standalone, non-REAPER host).
+    #[props(default)]
+    on_mode_change: Option<EventHandler<String>>,
+    /// Mode-specific toolbar actions, supplied by the caller — same
+    /// reason `modes` is caller-supplied: `daw-ui` doesn't know what
+    /// each session mode's toolbar should contain. Rendered in
+    /// `TopToolbar` ahead of the always-present zoom actions.
+    #[props(default)]
+    top_actions: Vec<ToolbarAction>,
+    /// Where the pointer is over the lanes, as time and track (none when it
+    /// leaves them): what a person's presence carries. Honours the scroll.
+    #[props(default)]
+    on_pointer: Option<EventHandler<Option<timeline_view_model::gesture::PointerAt>>>,
+    /// Where the lanes are drawn now: scrolled `left` pixels across, at
+    /// `zoom` pixels a second, told each time the view moves (a scroll or a
+    /// zoom moves it before the document hears): for what a host draws over
+    /// them (its pointer's hairline) to line up.
+    #[props(default)]
+    on_scroll: Option<EventHandler<(f64, f64)>>,
+    /// Everyone else here and what each is doing (their selections, razor
+    /// areas, pointer, what they're in the middle of): drawn over the lanes
+    /// by the look's presence pages (`crate::presence`). Read only by those
+    /// pages' leaves.
+    #[props(default)]
+    people: Option<ReadSignal<Vec<timeline_view_model::people::Someone>>>,
+    /// Who this person is (name, colour, role): their own presence is
+    /// `timeline`'s, drawn by the same pages with `person.is_me`.
+    #[props(default)]
+    me: timeline_view_model::people::Someone,
+    /// The tool the pointer would take up here and what this person is in
+    /// the middle of, as they change: their presence, for the others.
+    #[props(default)]
+    on_gesture: Option<EventHandler<(timeline::Tool, Option<timeline::Gesture>)>>,
+    /// What the view draws, as `tool::Geometry` (its lanes, items and
+    /// their pages' hit areas, this person's selection), each time it
+    /// changes: what tools, overlays and annotations work over (#1138).
+    #[props(default)]
+    on_geometry: Option<EventHandler<std::sync::Arc<::tool::Geometry>>>,
+    /// What the arrangement costs, measured for whoever reports for the
+    /// window (`crate::ArrangementMeter`).
+    #[props(default)]
+    meter: Option<crate::ArrangementMeter>,
+    /// Whether the key and chord bands show under the ruler (a window may
+    /// leave them out to give the lanes the room).
+    #[props(default = true)]
+    key_and_chords: bool,
+    /// How wide the track panel is drawn, in pixels; narrower than its full
+    /// width it shows the start of each row (number, name, first controls)
+    /// and gives the lanes the rest. `None`: full width.
+    #[props(default)]
+    track_panel_width: Option<f32>,
+    /// The session's media files, each with its length in seconds: the
+    /// media browser, dragged onto a lane.
+    #[props(default)]
+    media: Vec<(String, f64)>,
+    /// How long the view must rest after a scroll or a zoom before the
+    /// document is told, milliseconds: while it moves, only the canvas
+    /// paints (nothing renders again). 0: told at once, as each move is
+    /// made (a test's).
+    #[props(default)]
+    view_settle_ms: u32,
+    /// A handle a host moves the view through as a scroll or a zoom moves
+    /// it (the scripted run on the owner's screen, `studio --bench`).
+    #[props(default)]
+    driver: Option<Driver>,
+) -> Element {
+    Renders::count(|renders| &renders.arrangement);
+    let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
+    let _span = tracing::info_span!("arrangement.render").entered();
+    let project = project.0;
+    let look = use_look();
+    use_context_provider(painted::PageCache::default);
+    let full_w = panel_width(&look);
+    let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
+    // A track's name being typed: this window's only, never sent.
+    let mut renaming = use_signal(|| None::<gesture::Renaming>);
+    // A meter or a key being typed in the song's bands: this window's only.
+    let mut retyping = use_signal(|| None::<song_lanes::Retyping>);
+    // A template picked up from the browser, and where it was picked up.
+    let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
+    // A media file picked up from the browser: its id and length.
+    let mut media_held = use_signal(|| None::<(String, f64)>);
+    // Every edit goes one way: to `execute`, a refusal reported.
+    let run = move |edit: Option<Edit>| {
+        if let Some(edit) = edit
+            && let Err(why) = execute.call(edit)
+        {
+            tracing::warn!("arrangement: {why}");
+        }
+    };
+    // The track panel's strip controls are the mixer's: they read the
+    // mixer's store and hand their edits to the mixer's `Execute`, which
+    // passes them on to this view's.
+    use_context_provider(|| {
+        mixer_store::Execute(Callback::new(move |edit: mixer_view_model::Edit| {
+            execute.call(edit.into()).map_err(timeline_view_model::mixer_refusal)
+        }))
+    });
+    let store = use_track_store();
+    let strips = mixer_view_model::strips(&project, Some(&timeline));
+    use_strips(store, strips.clone());
+
+    let mut size = use_signal(|| Option::<(f32, f32)>::None);
+    // The view's mounted handle, kept for measuring it.
+    let measured = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
+    // The scroll surface's place in the window and its scroll, for the
+    // pointer: plain cells, so neither a move nor a scroll re-renders this.
+    let scrolled = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    // The tools (#1138): the scene they read, kept up to date.
+    let scene = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::tools::Scene::default())));
+    // Where the canvas is looking: set by a render, and by a scroll or a zoom
+    // between renders (`moving`).
+    let aim = use_hook(arrangement_canvas::Aim::new);
+    // Where the play cursor is: fed from the transport by a leaf of its own
+    // (no element: the canvas draws it, gliding between reports).
+    let play = use_hook(arrangement_canvas::Play::new);
+    // The strips' levels, for the heads' meters: copied in by a leaf of its
+    // own, so a meter moving renders nothing else, and no element.
+    let levels = use_hook(arrangement_canvas::Levels::new);
+    // What's drawn over the lanes for the people here: handed to the
+    // canvas by the presence leaves.
+    let overlay = use_hook(arrangement_canvas::Overlay::new);
+    // Others' pointers glide on a window drawn on the display's clock; one
+    // drawing frame for frame (a test, a harness) draws them where they are.
+    overlay.glide(try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0));
+    // The edit cursor and time selection: set as they change, drawn on the
+    // canvas's moving layer (moving them draws no item again).
+    let edits = use_hook(arrangement_canvas::Edits::new);
+    edits.set(Some(timeline.presence.edit_cursor), timeline.presence.time_selection.map(|range| (range.start, range.end)));
+    // Scroll and zoom move the view here first (old Studio's widget did):
+    // the canvas paints them on its next frame, and the document is told at
+    // most once per round trip (`crate::moving`).
+    let moving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::moving::Moving::default())));
+    let mut moved = use_signal(|| 0u64);
+    // When the view last moved, and whether a send is waiting for it to rest.
+    let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((web_time::Instant::now(), false))));
+    // When the view was last scrolled or zoomed here, if it has been.
+    let view_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<web_time::Instant>)));
+    // The canvas's box and how far the rows scroll (width, height, the
+    // furthest top), and the document's view: what a move between renders
+    // reads.
+    let bounds = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64, 0.0f64))));
+    let document_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline::View::default())));
+    let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    // The surface itself, to measure again: on mount it may not be laid out yet.
+    let surface = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
+    // Pointer moves over the lanes, counted to measure the surface again now and then.
+    let moves = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u32)));
+    // The edit cursor, as a signal its own leaf reads (as the playhead's).
+    let edit_at = timeline.presence.edit_cursor as f32;
+    let edit_position = use_memo(use_reactive!(|edit_at| edit_at));
+    // Both zooms are the window's View (`timeline`): time's, and the rows'
+    // (`View::rows`, a multiple of the look's track height, REAPER's
+    // "track height" zoom).
+    *document_view.borrow_mut() = timeline.view.clone();
+    let view = moving.borrow_mut().settle(&timeline.view);
+    // What's moved here and not yet sent (the last send arrived): sent now.
+    if !resting.get().1 {
+        for action in moving.borrow_mut().sends(&timeline.view) {
+            spawn(async move { run(Some(Edit::Timeline(action))) });
+        }
+    }
+    let pixels_per_second = view.zoom as f32;
+    let band_count = bands(key_and_chords);
+    // The rows' zoom the panel's bounds and the geometry are laid out at
+    // (this render's), and the one moved to since. The canvas's lanes are
+    // laid out once at the look's height, and its camera carries the rows'
+    // zoom (`arrangement_canvas::Plan`): a rows' zoom settling lays nothing
+    // out again (old Studio's: a view change is a transform, not data).
+    let rows_laid = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
+    let rows_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
+    rows_laid.set(view.rows);
+    rows_moved.set(view.rows);
+    // What a tool asked for, done: its edits run, the rows' height set.
+    // A scroll or a zoom, here first: the view moved, the canvas told,
+    // the pointer's mapping and the tools' scene with it; the document
+    // told when nothing sent is still on its way.
+    let move_view = {
+        let (resting, view_moved) = (resting.clone(), view_moved.clone());
+        let (moving, scene, aim, scrolled, bounds, document_view) = (moving.clone(), scene.clone(), aim.clone(), scrolled.clone(), bounds.clone(), document_view.clone());
+        let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
+        use_callback(move |action: timeline::TimelineAction| {
+            let current = scene.borrow().timeline.view.clone();
+            let Some(next) = moving.borrow_mut().apply(&current, &action) else { return };
+            let (width, height, furthest) = bounds.get();
+            // The rows drawn taller or shorter than laid out scroll as far.
+            let rows = next.rows / rows_laid.get().max(f64::EPSILON);
+            let across = (next.scroll * next.zoom).max(0.0);
+            let down = next.top.clamp(0.0, furthest * rows);
+            scrolled.set((across, down));
+            if let Some(handler) = on_scroll {
+                handler.call((across, next.zoom));
+            }
+            rows_moved.set(next.rows);
+            aim.set(arrangement_canvas::Camera { scroll: across / next.zoom.max(f64::EPSILON), zoom: next.zoom, top: down, width, height, rows: next.rows });
+            {
+                let mut held = scene.borrow_mut();
+                held.rows = next.rows as f32;
+                held.pixels_per_second = next.zoom;
+                held.timeline.view = next;
+                (held.across, held.down) = (across, down);
+            }
+            *moved.write() += 1;
+            view_moved.set(Some(web_time::Instant::now()));
+            if view_settle_ms == 0 {
+                for action in moving.borrow_mut().sends(&document_view.borrow()) {
+                    run(Some(Edit::Timeline(action)));
+                }
+                return;
+            }
+            // Told once the view has rested: one waiting task at a time,
+            // waiting again while moves keep coming.
+            resting.set((web_time::Instant::now(), resting.get().1));
+            if !resting.get().1 {
+                resting.set((resting.get().0, true));
+                let (moving, document_view, resting) = (moving.clone(), document_view.clone(), resting.clone());
+                spawn(async move {
+                    let settle = std::time::Duration::from_millis(u64::from(view_settle_ms));
+                    loop {
+                        let since = resting.get().0.elapsed();
+                        if since >= settle {
+                            break;
+                        }
+                        futures_timer::Delay::new(settle - since).await;
+                    }
+                    resting.set((resting.get().0, false));
+                    for action in moving.borrow_mut().sends(&document_view.borrow()) {
+                        run(Some(Edit::Timeline(action)));
+                    }
+                });
+            }
+        })
+    };
+    // A host's driver moves the view as a scroll or a zoom does, and reads
+    // where it's drawn.
+    if let Some(driver) = &driver {
+        let scene = scene.clone();
+        *driver.0.borrow_mut() = Some((Rc::new(move |action| move_view.call(action)), Rc::new(move || scene.borrow().timeline.view.clone())));
+    }
+    // The rows' zoom moved here first, as a scroll is: `factor` times as
+    // tall as now, or to `to`.
+    // Where on the lanes (px down from their top on screen) a rows' zoom
+    // holds still: the wheel's pointer, when a wheel zooms them.
+    let rows_anchor = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
+    let zoom_rows = {
+        let (scene, rows_anchor) = (scene.clone(), rows_anchor.clone());
+        use_callback(move |(factor, to): (f64, Option<f64>)| {
+            let (now, top) = {
+                let held = scene.borrow();
+                (held.timeline.view.rows, held.down)
+            };
+            let rows = to.unwrap_or(now * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS);
+            if (now - rows).abs() > f64::EPSILON {
+                // The row under the anchor stays under it: the scroll grows
+                // with the rows (kept in pixels, it slid toward the top).
+                let at = rows_anchor.get().max(0.0);
+                let top = ((top + at) * rows / now.max(f64::EPSILON) - at).max(0.0);
+                move_view.call(timeline::TimelineAction::SetRows { rows });
+                move_view.call(timeline::TimelineAction::ScrollTracks { top });
+            }
+            rows_anchor.set(0.0);
+        })
+    };
+    let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
+        for act in acts {
+            match act {
+                timeline_view_model::tools::Act::Edit(Edit::Timeline(action)) | timeline_view_model::tools::Act::View(Edit::Timeline(action))
+                    if crate::moving::moves_view(&action) =>
+                {
+                    move_view.call(action);
+                }
+                timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
+                timeline_view_model::tools::Act::Rows(factor) => zoom_rows.call((f64::from(factor), None)),
+                timeline_view_model::tools::Act::Rename(track) => {
+                    let mut typing = renaming;
+                    typing.set(Some(gesture::Renaming { track, typed: String::new() }));
+                }
+                timeline_view_model::tools::Act::Retype(typing) => {
+                    let mut retyped = retyping;
+                    retyped.set(Some(typing));
+                }
+                timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
+            }
+        }
+    };
+    let row_h = crate::tcp::row_height(&look) * view.rows as f32;
+
+    let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
+    // A shut folder's lane shows its children's items merged (old Studio's):
+    // only a folder on screen, its children hidden by the fold.
+    let shut: Vec<track::TrackId> = view
+        .folded
+        .iter()
+        .copied()
+        .filter(|folder| tracks.iter().any(|strip| strip.id == mixer::StripId::Track(*folder)))
+        .collect();
+    // What's made from the project's items, made again only when they (or
+    // the selection, a fold, the look) change: never for a scroll or a zoom.
+    // Built apart from the frames where the host draws on the display's
+    // clock (`builder::Apart`): the newest build made is drawn until the one
+    // asked for is (see `builder`); in place otherwise.
+    let builder = {
+        let apart = try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0);
+        use_hook(|| apart.then(|| std::rc::Rc::new(crate::builder::Builder::start(crate::prelude::dioxus_vdom::schedule_update_any(), crate::prelude::dioxus_vdom::current_scope_id()))))
+    };
+    let built = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::builder::Built>)));
+    // What this person is in the middle of (see `mine` below).
+    let mine_signal = use_signal(|| None::<timeline::Gesture>);
+    // The last build asked for: what it was made from, and its number.
+    let asked_for = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, u64, u64)>)));
+    if let Some(builder) = &builder
+        && let Some(made) = builder.take()
+        && let Some(old) = built.borrow_mut().replace(made)
+    {
+        builder.retire(old);
+    }
+    // An item let go where it was dragged stays drawn there (the drag's
+    // ghost) until the build that has it moved is drawn: never back where
+    // it was for the frames a build takes.
+    let ghost = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(Ghost::Gone)));
+    if let Ghost::Until(asked) = ghost.get()
+        && built.borrow().as_ref().is_some_and(|made| made.asked >= asked)
+    {
+        ghost.set(Ghost::Gone);
+        let mut mine = mine_signal;
+        if mine.peek().is_some() {
+            mine.set(None);
+        }
+    }
+    let derived_from = DerivedFrom {
+        project: ProjectState {
+            items: project.items.clone(),
+            tracks: project.tracks.clone(),
+            compings: project.compings.clone(),
+            tempo: project.tempo.clone(),
+            show: project.show.clone(),
+            patch: project.patch.clone(),
+            fixtures: project.fixtures.clone(),
+            ..ProjectState::default()
+        },
+        colours: tracks.iter().map(|strip| (strip.id, strip.color)).collect(),
+        shut: shut.clone(),
+        look: std::sync::Arc::as_ptr(&look) as usize,
+    };
+    let derived = {
+        let held = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, Derived)>)));
+        // What each item's fields made, kept while they're unchanged.
+        let memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_view_model::ItemsMemo::default())));
+        match built.borrow().as_ref() {
+            // Apart: the newest build's.
+            Some(made) => made.derived.clone(),
+            None => {
+                let mut held = held.borrow_mut();
+                match held.as_ref() {
+                    Some((was, derived)) if *was == derived_from => derived.clone(),
+                    _ => {
+                        let revision = held.as_ref().map_or(1, |(_, derived)| derived.revision + 1);
+                        let derived = Derived::of(&project, &timeline, &look, &tracks, &shut, revision, &mut memo.borrow_mut());
+                        *held = Some((DerivedFrom { ..derived_from.clone() }, derived.clone()));
+                        derived
+                    }
+                }
+            }
+        }
+    };
+    let spans = derived.spans.clone();
+    let item_list = derived.items.clone();
+    let markers = timeline_view_model::markers(&project, Some(&timeline));
+    let regions = timeline_view_model::regions(&project, Some(&timeline));
+    let ruler = timeline_view_model::ruler(&project);
+    // Drawn at the box the dock gives, measured on mount — the same move
+    // the mixer makes, for the same reason.
+    let (w, h) = size.read().unwrap_or(UNMEASURED);
+
+    // The TCP's spacer + row plan mirror `MainWindowPreview`'s "TCP |
+    // arrangement" block exactly — one row list, two renderings, sharing
+    // `plan_rows` so an envcp lane is exactly as tall on both sides.
+    let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
+    let take_counts = take_lane_counts(&project, &view);
+    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
+    // The canvas's rows, at the look's height: its camera scales them.
+    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts);
+
+    let arrange_w = (w - row_w).max(0.0);
+    // Each lane's track (none for an envelope lane), top and height: what
+    // the pointer is mapped over.
+    let pointer_rows: Vec<(Option<track::TrackId>, f32, f32)> = plan
+        .iter()
+        .map(|(kind, top, height)| {
+            let track = match kind {
+                ArrangeRowKind::Track(i) => match tracks[*i].id {
+                    mixer::StripId::Track(track) => Some(track),
+                    mixer::StripId::Master(_) => None,
+                },
+                ArrangeRowKind::EnvelopeLane { .. } => None,
+            };
+            (track, *top, *height)
+        })
+        .collect();
+    // Where things are in the lanes, for presence: rows, tracks, items.
+    // The rows at the look's height, as the canvas lays its lanes out: its
+    // camera carries the rows' zoom onto what presence places (rows already
+    // zoomed were zoomed twice, further off the further down).
+    let presence_lanes = crate::presence::Lanes {
+        rows: base_plan
+            .iter()
+            .zip(&pointer_rows)
+            .map(|((_, top, height), (track, _, _))| (*track, *top, *height))
+            .collect(),
+        tracks: project.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect(),
+        folders: project.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?))).collect(),
+        items: derived.placed.clone(),
+        pixels_per_second,
+        width: 0.0,
+        height: 0.0,
+    };
+    // Other people, their pointers left out: what the selections leaf
+    // reads, so a pointer moving redraws only the pointers.
+    let no_one = use_signal(Vec::new);
+    let people: ReadSignal<Vec<timeline_view_model::people::Someone>> = people.unwrap_or_else(|| no_one.into());
+    let still = use_memo(move || people.read().iter().map(timeline_view_model::people::Someone::without_pointer).collect::<Vec<_>>());
+    let everyone = use_memo(move || people.read().clone());
+    // This person, with what they have: their presence is the timeline's.
+    let me_now = timeline_view_model::people::Someone { presence: timeline.presence.clone(), is_me: true, ..me.clone() };
+    // What this person is in the middle of: set as the pointer moves while
+    // a press holds something, read only by the selections leaf.
+    let mut mine = mine_signal;
+    let mut told = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((timeline::Tool::Pointer, false))));
+    // The pointer over the lanes: where it last was (lanes' coordinates),
+    // and the cursor the tool it would take up shows (a leaf of its own:
+    // Ctrl pressed shows the razor's without the arrangement rendering).
+    let last_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<::tool::Point>)));
+    let mut cursor_now = use_signal(|| "default");
+    // The lanes of each track whose lanes are shown, top first, and its
+    // comp's areas (lane index, start, end): drawn in its row, swiped on.
+    let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
+        .iter()
+        .filter_map(|track| {
+            let comping = project.comping(project::lanes::Owner::Track(*track));
+            let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
+            if lanes.is_empty() {
+                return None;
+            }
+            let areas = comping
+                .active_comp()
+                .or_else(|| comping.comps().first())
+                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end))).collect())
+                .unwrap_or_default();
+            Some((*track, lanes, areas))
+        })
+        .collect();
+    let lane_bands: Vec<LaneBand> = shown_lanes
+        .iter()
+        .map(|(track, lanes, areas)| (mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas.clone()))
+        .collect();
+    // Where the pointer is in the lanes, from the window's coordinates:
+    // time, track and, on a track whose lanes are shown, the lane. `None`
+    // over the track panel or the ruler.
+    let locate: Locate = {
+        let (origin, scrolled, rows, lanes) = (origin.clone(), scrolled.clone(), pointer_rows.clone(), shown_lanes.clone());
+        std::rc::Rc::new(move |client_x: f64, client_y: f64| {
+            let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            // Over the sticky track panel or ruler: not the lanes.
+            if client_x - left < f64::from(row_w) || client_y - top < f64::from(RULER_H + band_count * MARKER_BAND_H) {
+                return None;
+            }
+            let x = client_x - left + across - f64::from(row_w);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+            let at = gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows);
+            let lane = rows
+                .iter()
+                .find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y))
+                .and_then(|(track, top, height)| {
+                    let (_, lanes, _) = lanes.iter().find(|(shown, _, _)| Some(*shown) == *track)?;
+                    timeline_view_model::drag::lane_at(y - f64::from(*top), f64::from(*height), lanes)
+                });
+            Some((at, lane))
+        })
+    };
+    // Where a window point is in the geometry's coordinates (the lanes':
+    // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
+    // and bands it's above the lanes (y negative), whatever the scroll;
+    // over the sticky track panel it's none.
+    let lanes_at = {
+        let (origin, scrolled, scene) = (origin.clone(), scrolled.clone(), scene.clone());
+        std::rc::Rc::new(move |client_x: f64, client_y: f64| {
+            let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            // The tools read the scroll this point was mapped with (a pan
+            // keeps what's under the pointer there), and the lanes' size.
+            {
+                let mut held = scene.borrow_mut();
+                (held.across, held.down) = (across, down);
+                held.lanes_px = f64::from(arrange_w);
+                held.page_px = f64::from(h);
+            }
+            let (local_x, local_y) = (client_x - left, client_y - top);
+            let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            if local_x < 0.0 || local_y < 0.0 {
+                return None;
+            }
+            // Over the panel it's left of the lanes (x negative, unscrolled).
+            let x = if local_x < panel { local_x - panel } else { local_x + across - panel };
+            let y = if local_y < header { local_y - header } else { local_y + down - header };
+            Some(::tool::Point { x, y })
+        })
+    };
+    let project_for_drop = project.clone();
+    let locate_for_drop = locate.clone();
+
+    // TCP and the arrange lanes are ONE scroll surface below (see the
+    // module doc) — no separate scroll container to keep in sync, so
+    // this computes the same content-canvas math `ArrangePreview` does
+    // for its own (non-live, screenshot-only) scroll box.
+    let bar_secs = gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
+    let bar_px = bar_secs as f32 * pixels_per_second;
+    let beat_px = bar_px / ruler.beats_per_bar.max(1) as f32;
+    let draw_beats = beat_px >= 12.0;
+    let content_secs = derived.end as f32 + arrange_w / pixels_per_second.max(1.0);
+    let content_w = (content_secs * pixels_per_second).max(arrange_w);
+    let content_h = plan
+        .iter()
+        .map(|(_, top, rh)| top + rh)
+        .fold(0.0f32, f32::max)
+        .max(h - RULER_H - band_count * MARKER_BAND_H);
+    // The lanes' canvas: what it paints, built again only when that
+    // changes (an edit, a fold, new peaks, another look; never a scroll or
+    // a zoom), and where the view is, which a scroll moves between renders.
+    let previews = derived.previews.clone();
+    let waves: Option<Waves> = try_use_context();
+    let pictures: Option<ItemPictures> = try_use_context();
+    let wave_version = waves.as_ref().map_or(0, |waves| *waves.version.read());
+    // The bars as far as the song and as long again (ten minutes at least):
+    // never read from the zoom, so a zoom never lays the lanes out again.
+    let bars_to = (derived.end * 2.0).max(600.0);
+    let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
+    let bar_marks = bar_starts.clone();
+    let song_marks = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(SongFrom, SongMarks)>)));
+    let published_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
+    // A publish put off while the view moved, and the view at rest since:
+    // read here, so its rest renders this again to publish.
+    let publish_waiting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    let rested = use_signal(|| 0u64);
+    let _ = rested();
+    // Whether each file is offline, asked once each, until the peaks change.
+    let offline_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((0u64, HashMap::<media::MediaId, bool>::new()))));
+    let kept_geometry = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::geometry::Kept::default())));
+    // Each panel row's hit areas, by its track, with what they were laid
+    // out from: laid out again only when its row changed.
+    let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
+    let canvas_lanes = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(CanvasFrom, std::rc::Rc<arrangement_canvas::Lanes>)>)));
+    let kept_items = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::canvas::KeptItems>)));
+    let shown_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::canvas::ShownMemo::default())));
+    let lanes_now = {
+        // The song's tempo, key and chord marks, read again only when what
+        // they're read from changes (the chart's item, the marks, tempo,
+        // key and written chart): building the chord chart was half of what
+        // a render for a view's change cost.
+        let song = {
+            let read = ProjectState { marks: project.marks.clone(), tempo: project.tempo.clone(), key: project.key.clone(), chart: project.chart.clone(), ..ProjectState::default() };
+            // The chart's item, as the build found it.
+            let from = (derived.chart.clone(), read);
+            let mut held = song_marks.borrow_mut();
+            match held.as_ref() {
+                Some((was, song)) if *was == from => song.clone(),
+                _ => {
+                    let song = (song_lanes::tempo_marks(&project), song_lanes::key_marks(&project), song_lanes::chord_marks(&project));
+                    *held = Some((from, song.clone()));
+                    song
+                }
+            }
+        };
+        // Apart: a build asked for whenever what it's made from changed.
+        if let Some(builder) = &builder {
+            let envelope_rows: Vec<(&String, usize)> = env_lanes_snapshot.iter().map(|(guid, lanes)| (guid, lanes.len())).collect();
+            let items_from_now = key_of_parts((format!("{base_plan:?}"), format!("{lane_bands:?}"), format!("{envelope_rows:?}"), wave_version, view.concert));
+            let mut asked = asked_for.borrow_mut();
+            let changed = asked.as_ref().is_none_or(|(from, key, _)| *from != derived_from || *key != items_from_now);
+            if changed {
+                let number = asked.as_ref().map_or(1, |(_, _, number)| number + 1);
+                builder.ask(crate::builder::Job {
+                    asked: number,
+                    project: project.clone(),
+                    timeline: Timeline::default(),
+                    look: look.clone(),
+                    tracks: tracks.clone(),
+                    shut: shut.clone(),
+                    plan: base_plan.clone(),
+                    takes: lane_bands.clone(),
+                    envelopes: env_lanes_snapshot.clone(),
+                    waves: waves.as_ref().map(|waves| (waves.store.clone(), waves.media.clone(), wave_version)),
+                    pictures: pictures.clone(),
+                });
+                *asked = Some((derived_from.clone(), items_from_now, number));
+                if ghost.get() == Ghost::Asked {
+                    ghost.set(Ghost::Until(number));
+                }
+            } else if ghost.get() == Ghost::Asked {
+                // Let go, and nothing to build: the ghost goes now.
+                ghost.set(Ghost::Gone);
+                let mut mine = mine_signal;
+                if mine.peek().is_some() {
+                    mine.set(None);
+                }
+            }
+        }
+        let given = built.borrow().as_ref().map(|made| (made.items.clone(), made.runs.clone()));
+        let from = CanvasFrom { regions: regions.clone(), markers: markers.clone(), song: song.clone(), retyping: retyping.read().clone(), key_and_chords, spans: spans.clone(), depths: depths.clone(), folded: view.folded.clone(), renaming: renaming.read().as_ref().map(|typing| (typing.track, typing.typed.clone())), panel: row_w, tracks: tracks.clone(), plan: base_plan.clone(), derived: derived.revision, look: std::sync::Arc::as_ptr(&look) as usize, waves: wave_version, bars: bar_starts.clone(), beats: ruler.beats_per_bar, top: RULER_H + band_count * MARKER_BAND_H, takes: lane_bands.clone(), envelopes: env_lanes_snapshot.clone(), concert: view.concert };
+        let mut held = canvas_lanes.borrow_mut();
+        match held.as_ref() {
+            Some((was, lanes)) if *was == from => lanes.clone(),
+            _ => {
+                let typed = renaming.peek().clone();
+                let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
+                let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: pictures.as_ref().zip(derived.show.as_ref()), concert: view.concert };
+                if let Some(meter) = &meter {
+                    meter.lanes_built();
+                }
+                let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize, view.concert));
+                let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (crate::canvas::Stores { store: &waves.store, media: waves.media.as_ref() }, wave_version)), try_consume_context::<Rc<Renders>>(), (items_from, &kept_items, &shown_memo), given.clone());
+                lanes.panel = f64::from(row_w);
+                (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
+                (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+                // (The edit cursor and the time selection: the moving layer's.)
+                let typing = retyping.peek().clone();
+                let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: typing.as_ref(), key_and_chords };
+                (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(&look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
+
+                let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
+                lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
+                let lanes = std::rc::Rc::new(lanes);
+                *held = Some((from, lanes.clone()));
+                lanes
+            }
+        }
+    };
+    let mut lanes_signal = use_signal(|| lanes_now.clone());
+    if !std::rc::Rc::ptr_eq(&lanes_signal.peek(), &lanes_now) {
+        lanes_signal.set(lanes_now);
+    }
+    let lanes_h = (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H).max(0.0);
+    let aim_at = {
+        let (aim, rows_moved) = (aim.clone(), rows_moved.clone());
+        move |(across, down): (f64, f64)| {
+            let zoom = f64::from(pixels_per_second).max(f64::EPSILON);
+            let rows = rows_moved.get();
+            aim.set(arrangement_canvas::Camera { scroll: across / zoom, zoom, top: down, width: f64::from(arrange_w), height: f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H), rows });
+        }
+    };
+    // Where the view is scrolled: the view's own state (nothing scrolls
+    // natively), the rows no further than the last at the top (REAPER's).
+    let rows_total = plan.iter().map(|(_, top, height)| top + height).fold(0.0f32, f32::max);
+    let across = (view.scroll * view.zoom).max(0.0);
+    let down = view.top.clamp(0.0, f64::from((rows_total - row_h).max(0.0)));
+    scrolled.set((across, down));
+    aim_at((across, down));
+    // The view moved by the document (a zoom button, a key): the host told,
+    // after this render (a handler setting state mid-render renders again).
+    {
+        let told = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((f64::NAN, f64::NAN))));
+        let now = (across, view.zoom);
+        if told.get() != now {
+            told.set(now);
+            if let Some(handler) = on_scroll {
+                spawn(async move { handler.call(now) });
+            }
+        }
+    }
+    bounds.set((f64::from(arrange_w), f64::from(lanes_h + RULER_H + band_count * MARKER_BAND_H), f64::from((rows_total - row_h).max(0.0))));
+    let (across_px, down_px) = (across as f32, down as f32);
+    // The geometry: what the tools read (the host's), and what's published
+    // to whoever listens, only when it changed.
+    let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
+    // What the tools read: the published geometry as the view is drawn now
+    // (a scroll or a zoom moves the canvas before the next render
+    // publishes; read at the old zoom, every point would be off).
+    let drawn_geometry: DrawnGeometry = {
+        let kept = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(GeometryAt, std::sync::Arc<::tool::Geometry>)>)));
+        let (published, scene, rows_laid) = (published.clone(), scene.clone(), rows_laid.clone());
+        std::rc::Rc::new(move || as_drawn(published.borrow().as_ref()?, &scene.borrow(), rows_laid.get(), &kept))
+    };
+    // The envelope lanes as drawn (their points, their items), by track in
+    // order: a point added, moved or removed is laid out again. (Read from
+    // the map in its own order the key changed at random, so an edit to a
+    // lane was published only when the order happened to differ.)
+    let envelopes_drawn = {
+        let mut lanes: Vec<(&String, &Vec<EnvelopeLaneView>)> = env_lanes_snapshot.iter().collect();
+        lanes.sort_by(|a, b| a.0.cmp(b.0));
+        key_of_parts(format!("{lanes:?}"))
+    };
+    // Published again only when what it's laid out from changed: an edit's
+    // first render (the build asked for not made yet) lays out nothing new.
+    let publish_from = key_of_parts(format!(
+        "{} {:?} {} {} {} {} {} {} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {}",
+        derived.revision,
+        pointer_rows,
+        pixels_per_second,
+        content_w,
+        content_h,
+        row_w,
+        h,
+        arrange_w,
+        (across_px, down_px),
+        timeline.presence,
+        view.folded,
+        tracks.iter().map(|track| (track.id, track.color, track.selected, &track.name)).collect::<Vec<_>>(),
+        (&regions, &markers),
+        (renaming.peek().as_ref().map(|typing| typing.track), retyping.peek().as_ref().map(|typing| typing.typed.clone())),
+        (shown_lanes.len(), envelopes_drawn),
+        wave_version,
+        key_and_chords,
+        std::sync::Arc::as_ptr(&look) as usize,
+    ));
+    // While the view moves (a zoom or a scroll in the last
+    // `PUBLISH_REST_MS`), published once it rests: until then the tools read
+    // the last geometry at the zoom drawn (`as_drawn`). A publish for every
+    // notch of a wheel was 50 to 90 ms each on the golden session, every
+    // item's place changed.
+    let changed = published_from.get() != publish_from;
+    // (A window on its own clock, a test's, publishes frame for frame.)
+    let on_display = try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0);
+    let still_moving = on_display && view_settle_ms > 0 && view_moved.get().is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(PUBLISH_REST_MS));
+    let publish_now = (changed && !still_moving) || published.borrow().is_none();
+    if publish_now {
+        published_from.set(publish_from);
+    } else if changed && !publish_waiting.get() {
+        // Rendered again once the view has rested, to publish then.
+        publish_waiting.set(true);
+        let (view_moved, publish_waiting, mut rested) = (view_moved.clone(), publish_waiting.clone(), rested);
+        spawn(async move {
+            let rest = std::time::Duration::from_millis(PUBLISH_REST_MS);
+            while let Some(since) = view_moved.get().map(|at| at.elapsed())
+                && since < rest
+            {
+                futures_timer::Delay::new(rest - since).await;
+            }
+            publish_waiting.set(false);
+            *rested.write() += 1;
+        });
+    }
+    if publish_now {
+        let colours: Vec<(track::TrackId, Option<u32>)> = tracks
+            .iter()
+            .filter_map(|strip| match strip.id {
+                mixer::StripId::Track(id) => Some((id, strip.color)),
+                mixer::StripId::Master(_) => None,
+            })
+            .collect();
+        let take_lanes: Vec<crate::geometry::TakeLanes> = shown_lanes.iter().map(|(track, lanes, areas)| (*track, lanes.clone(), areas.clone())).collect();
+        // The panel's rows near what's on screen (a screen's height either
+        // side): laying out every row's page for its hit areas was most of
+        // what publishing still cost.
+        let panel_rows: Vec<crate::geometry::PanelRow> = {
+            let mut memo = row_targets_memo.borrow_mut();
+            let mut now = HashMap::new();
+            let rows = plan
+                .iter()
+                .filter(|(_, top, height)| top + height >= down_px - h && *top <= down_px + 2.0 * h)
+                .filter_map(|(kind, top, height)| match kind {
+                    ArrangeRowKind::Track(i) => match tracks[*i].id {
+                        mixer::StripId::Track(track) => {
+                            let from = (tracks[*i].clone(), *i as u32, row_h.to_bits(), depths[*i], view.is_folded(track), std::sync::Arc::as_ptr(&look) as usize);
+                            let targets = match memo.remove(&track) {
+                                Some((was, targets)) if was == from => targets,
+                                _ => std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, depths[*i], tracks[*i].selected, view.is_folded(track))),
+                            };
+                            now.insert(track, (from, targets.clone()));
+                            Some((track, *top, *height, targets))
+                        }
+                        mixer::StripId::Master(_) => None,
+                    },
+                    ArrangeRowKind::EnvelopeLane { .. } => None,
+                })
+                .collect();
+            *memo = now;
+            rows
+        };
+        let envelopes: Vec<crate::geometry::EnvelopeLane> = plan
+            .iter()
+            .filter_map(|(kind, top, height)| match kind {
+                ArrangeRowKind::EnvelopeLane { track, lane } => {
+                    let mixer::StripId::Track(id) = tracks[*track].id else { return None };
+                    let view = env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?;
+                    Some(crate::geometry::EnvelopeLane { id: view.id, name: view.envelope.name.clone(), track: id, top: *top, height: *height, points: view.envelope.points.clone() })
+                }
+                ArrangeRowKind::Track(_) => None,
+            })
+            .collect();
+        // What's known of each item's media: offline, or its waveform drawn.
+        let media = |item: &Item| -> crate::geometry::Media {
+            let Some(waves) = waves.as_ref() else { return crate::geometry::Media::default() };
+            let Some(id) = item.media.clone() else { return crate::geometry::Media::default() };
+            // Offline: the media isn't here. Its waveform is still drawn from
+            // peaks the session carries (the canvas's rule).
+            let held = media::PeakStore::peaks(&*waves.store, id.clone()).is_some();
+            let offline = {
+                let mut memo = offline_memo.borrow_mut();
+                if memo.0 != wave_version {
+                    *memo = (wave_version, HashMap::new());
+                }
+                *memo.1.entry(id.clone()).or_insert_with(|| waves.media.as_ref().is_some_and(|store| media::MediaStore::availability(&**store, id.clone()) == media::Availability::Offline))
+            };
+            let waveform = held && item_page(&item.kind, true) == "item.audio";
+            crate::geometry::Media { offline: offline.then(|| id.0.clone()), waveform }
+        };
+        // The bands under the ruler, and the tempo band's chips (each tempo
+        // mark's tempo, its meter 30 px on), as the canvas draws them.
+        let band_top = -(RULER_H + band_count * MARKER_BAND_H) + RULER_H;
+        let names: &[&'static str] = if key_and_chords { &["regions", "markers", "tempo", "key", "chords"] } else { &["regions", "markers", "tempo"] };
+        let band_rows: Vec<(&'static str, f32, f32)> = names.iter().enumerate().map(|(n, name)| (*name, band_top + n as f32 * MARKER_BAND_H, MARKER_BAND_H)).collect();
+        let chips: Vec<(&'static str, Option<usize>, f64, f64)> = {
+            let typing = retyping.read().clone();
+            let typed = |what: &song_lanes::Retype| typing.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
+            song_lanes::tempo_marks(&project)
+                .iter()
+                .flat_map(|mark| {
+                    let left = mark.at * f64::from(pixels_per_second);
+                    let bpm = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
+                    let meter = typed(&song_lanes::Retype::Signature { index: mark.index }).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
+                    [("tempo", mark.index, left, crate::bands::chip_width(&bpm, false)), ("signature", mark.index, left + 30.0, crate::bands::chip_width(&meter, false))]
+                })
+                .collect()
+        };
+        let region_marks: Vec<(String, f64, f64)> = regions.iter().map(|region| (region.name.clone(), region.time_range.start.seconds().unwrap_or(0.0), region.time_range.end.seconds().unwrap_or(0.0))).collect();
+        let marker_marks: Vec<(String, f64, f64)> = markers
+            .iter()
+            .map(|marker| {
+                let at = marker.position.seconds().unwrap_or(0.0);
+                (marker.name.clone(), at, at)
+            })
+            .collect();
+        let laid = crate::geometry::Laid {
+            kept: &kept_geometry,
+            regions: &region_marks,
+            markers: &marker_marks,
+            bands: &band_rows,
+            chips: &chips,
+            rows: &pointer_rows,
+            colours: &colours,
+            items: &item_list,
+            take_lanes: &take_lanes,
+            lanes: &derived.lanes,
+            envelopes: &envelopes,
+            names: &presence_lanes.tracks,
+            media: &media,
+            panel: (row_w, &panel_rows),
+            empty: (rows_total, (lanes_h + down_px - rows_total).max(MARKER_BAND_H)),
+            renaming: renaming.peek().as_ref().map(|typing| typing.track),
+            ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
+            bars: &bar_marks,
+            pixels_per_second,
+            size: (content_w, content_h),
+            visible: (across_px, down_px, arrange_w, h),
+        };
+        let last = published.borrow().clone();
+        let revision = last.as_ref().map_or(1, |last| last.revision + 1);
+        let publishing = web_time::Instant::now();
+        let now = {
+            let _span = tracing::info_span!("arrangement.publish").entered();
+            crate::geometry::publish(&look, &timeline, &laid, revision)
+        };
+        if let Some(meter) = &meter {
+            meter.published(publishing.elapsed());
+        }
+        let same = last.as_ref().is_some_and(|last| last.anchors == now.anchors && last.size == now.size && last.visible == now.visible && last.axes == now.axes);
+        if !same {
+            let now = std::sync::Arc::new(now);
+            *published.borrow_mut() = Some(now.clone());
+            if let Some(handler) = on_geometry {
+                handler.call(now);
+            }
+        }
+    }
+    // The tools (#1138): the scene they read, kept up to date, and the host
+    // that hands them the lanes' presses.
+    {
+        let mut held = scene.borrow_mut();
+        held.project = project.clone();
+        held.timeline = timeline.clone();
+        held.timeline.view = view.clone();
+        held.pixels_per_second = f64::from(pixels_per_second);
+        held.rows = view.rows as f32;
+    }
+    // A press in the lanes while `z` held the zoom tool: `z` let go then
+    // was the tool's, not the zoom group's first key.
+    let zoom_dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    let tools = use_hook({
+        let scene = scene.clone();
+        move || {
+            let bindings = timeline_view_model::bindings::Bindings::default();
+            scene.borrow_mut().bindings = bindings.clone();
+            let mut host = tool_host::host::Host::new(
+                vec![
+                    Box::new(timeline_view_model::tools::Drag::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Ruler::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Arrange::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Envelope::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::LaneHeight::new()),
+                    Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
+                ],
+                timeline_view_model::tools::profile(&bindings),
+            );
+            // The arrangement's own keys and wheel: the current tool, always.
+            host.arm(timeline_view_model::tools::ARRANGE);
+            tool_host::Shared::new(host)
+        }
+    });
+    let bars = (content_w / bar_px).ceil() as usize + 1;
+
+    // The tool bar's picture (the ruler, the bands and the corner are the
+    // canvas's).
+    let header = crate::toolbars::ground(&look, w.max(1.0), HEADER_H);
+    let lanes_ground = look.arrange.ground.css();
+
+    let zoom_view = view.clone();
+    let zoom_in_view = view.clone();
+    let concert = view.concert;
+    let zoom_actions = vec![
+        ToolbarAction {
+            id: "zoom-out".to_string(),
+            label: "Zoom out".to_string(),
+            glyph: "\u{2212}".to_string(),
+            active: false,
+            color: None,
+            on_click: EventHandler::new(move |_| run(Some(gesture::zoom_by(&zoom_view, 0.8)))),
+        },
+        ToolbarAction {
+            id: "zoom-in".to_string(),
+            label: "Zoom in".to_string(),
+            glyph: "+".to_string(),
+            active: false,
+            color: None,
+            on_click: EventHandler::new(move |_| run(Some(gesture::zoom_by(&zoom_in_view, 1.25)))),
+        },
+        ToolbarAction {
+            id: "zoom-reset".to_string(),
+            label: "Reset".to_string(),
+            // (No ↻: the window's fonts have no glyph for it.)
+            glyph: String::new(),
+            active: false,
+            color: None,
+            on_click: EventHandler::new(move |_| run(Some(gesture::zoom_reset()))),
+        },
+        ToolbarAction {
+            id: "vzoom-out".to_string(),
+            label: "Row \u{2212}".to_string(),
+            glyph: String::new(),
+            active: false,
+            color: None,
+            on_click: EventHandler::new(move |_| zoom_rows.call((0.8, None))),
+        },
+        ToolbarAction {
+            id: "vzoom-in".to_string(),
+            label: "Row +".to_string(),
+            glyph: String::new(),
+            active: false,
+            color: None,
+            on_click: EventHandler::new(move |_| zoom_rows.call((1.25, None))),
+        },
+        ToolbarAction {
+            id: "vzoom-reset".to_string(),
+            label: "Row reset".to_string(),
+            glyph: String::new(),
+            active: false,
+            color: None,
+            on_click: EventHandler::new(move |_| zoom_rows.call((1.0, Some(1.0)))),
+        },
+        // Transposing parts at concert pitch (every staff in the song's
+        // key), or as their players read them.
+        ToolbarAction {
+            id: "concert-pitch".to_string(),
+            label: "Concert pitch".to_string(),
+            glyph: String::new(),
+            active: concert,
+            color: None,
+            on_click: EventHandler::new(move |_| run(Some(timeline::TimelineAction::SetConcertPitch { on: !concert }.into()))),
+        },
+    ];
+
+    // Ctrl, Alt or Shift pressed or let go with the pointer still: the
+    // tool it would take up now (Ctrl: the razor), its cursor and presence.
+    let held_changed = {
+        let (scene, drawn_geometry, last_at, told) = (scene.clone(), drawn_geometry.clone(), last_at.clone(), told.clone());
+        std::rc::Rc::new(move |evt: &KeyboardEvent| {
+            if !matches!(evt.key().to_string().as_str(), "Control" | "Alt" | "Shift" | "Meta") {
+                return;
+            }
+            let (Some(at), Some(geometry)) = (last_at.get(), drawn_geometry()) else { return };
+            let held = evt.modifiers();
+            let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
+            let (tool, holding) = {
+                let scene = scene.borrow();
+                (scene.holding.unwrap_or_else(|| timeline_view_model::tools::tool_of(&scene, &geometry, at, keys)), scene.holding.is_some())
+            };
+            let cursor = cursor_of(tool, holding);
+            let mut cursor_now = cursor_now;
+            if *cursor_now.peek() != cursor {
+                cursor_now.set(cursor);
+            }
+            if told.get().0 != tool && !holding {
+                told.set((tool, false));
+                if let Some(handler) = on_gesture {
+                    handler.call((tool, None));
+                }
+            }
+        })
+    };
+    rsx! {
+        div {
+            style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
+            tabindex: "0",
+            // `s` splits the selected items at the edit cursor (REAPER's).
+            // While a track's name is being typed, every key is the name's.
+            onkeydown: {
+                let (project, tools, drawn_geometry, zoom_dragged) = (project.clone(), tools.clone(), drawn_geometry.clone(), zoom_dragged.clone());
+                let held_changed = held_changed.clone();
+                move |evt: KeyboardEvent| {
+                    let _span = tracing::info_span!("arrangement.key").entered();
+                    held_changed(&evt);
+                    if let Some(typing) = retyping() {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        match song_lanes::retype_key(&typing, &evt.key().to_string(), &project) {
+                            song_lanes::Retyped::Still(next) => retyping.set(Some(next)),
+                            song_lanes::Retyped::Done(edit) => {
+                                retyping.set(None);
+                                run(edit);
+                            }
+                        }
+                        return;
+                    }
+                    if let Some(typing) = renaming() {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        let current = project.tracks.get(typing.track).map(|track| track.name.clone()).unwrap_or_default();
+                        match gesture::rename_key(&typing, &evt.key().to_string(), &current) {
+                            gesture::Typed::Still(next) => renaming.set(Some(next)),
+                            gesture::Typed::Done(edit) => {
+                                renaming.set(None);
+                                run(edit);
+                            }
+                        }
+                        return;
+                    }
+                    // `z` held is the zoom tool (old Studio's), armed until
+                    // it's let go; and it goes on to the window's keys as
+                    // the zoom group's first key (`z z`, `z v`): both, as
+                    // old Studio's arrangement had it.
+                    if is_zoom_key(&evt) {
+                        if !evt.is_auto_repeating() {
+                            zoom_dragged.set(false);
+                        }
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ZOOM);
+                        return;
+                    }
+                    // Every other key goes to the tool host: the gesture
+                    // under way's, else the armed tool's (the arrangement's
+                    // own: `s` splits).
+                    let Some(geometry) = drawn_geometry() else { return };
+                    let held = evt.modifiers();
+                    let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
+                    let armed = tools.0.borrow().armed().map(str::to_owned);
+                    let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Key { name: evt.key().to_string(), held: keys });
+                    // A key a tool used (an edit, a gesture it belongs to, a
+                    // tool armed) stops here; any other goes on to the
+                    // window's bindings.
+                    if !effects.commit.is_empty() || effects.holding.is_some() || effects.armed != armed {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                    }
+                    acted(live(effects));
+                }
+            },
+            onkeyup: {
+                let (tools, zoom_dragged) = (tools.clone(), zoom_dragged.clone());
+                let held_changed = held_changed.clone();
+                move |evt: KeyboardEvent| {
+                    held_changed(&evt);
+                    if is_zoom_key(&evt) {
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                        // Dragged as the zoom tool: `z` was no sequence's
+                        // first key, and the window drops it.
+                        if zoom_dragged.replace(false) {
+                            evt.prevent_default();
+                        }
+                    }
+                }
+            },
+            // Focus gone, the zoom key can't be let go here: the
+            // arrangement's own tool again.
+            onfocusout: {
+                let tools = tools.clone();
+                move |_| {
+                    if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
+                        tools.0.borrow_mut().arm(timeline_view_model::tools::ARRANGE);
+                    }
+                }
+            },
+            // (Old Studio's keybind dispatch sat here, `onkeydown` on a
+            // focusable div: the keymap isn't on rewrite yet.)
+            // `onmounted` gives the initial box; `onresize` (a real
+            // ResizeObserver under the hood) is what keeps it current —
+            // without it the arrange area stayed pinned to whatever size
+            // it happened to be when this component first mounted, never
+            // following the window/dock afterwards.
+            onmouseup: move |evt: MouseEvent| {
+                // A template let go over the arrangement (not where it was picked
+                // up): inserted at the bottom, one step.
+                if let Some((file, seconds)) = media_held() {
+                    media_held.set(None);
+                    let at = evt.client_coordinates();
+                    if let Some((at, _)) = locate_for_drop(at.x, at.y) {
+                        run(gesture::media_drop(&project_for_drop, &file, seconds, at));
+                    }
+                }
+                if let Some((name, x, y)) = template_held() {
+                    template_held.set(None);
+                    let at = evt.client_coordinates();
+                    if (at.x - x).hypot(at.y - y) > 10.0 {
+                        match timeline_view_model::templates::group(name).map(|template| timeline_view_model::templates::insert(&project_for_drop, &template)) {
+                            Some(Ok(edit)) => run(Some(edit)),
+                            Some(Err(why)) => tracing::info!(template = name, refused = %why, "a template wasn't inserted"),
+                            None => {}
+                        }
+                    }
+                }
+            },
+            onresize: move |evt| {
+                if let Ok(size_box) = evt.get_content_box_size()
+                    && size_box.width > 0.0
+                    && size_box.height > 0.0
+                {
+                    size.set(Some((size_box.width as f32, size_box.height as f32)));
+                }
+            },
+            onmounted: move |evt| {
+                *measured.borrow_mut() = Some(evt.data());
+                // Mounted before it's laid out: ask again after each of the
+                // next few layouts until the box has a size.
+                spawn(async move {
+                    for _ in 0..8 {
+                        if let Ok(rect) = evt.get_client_rect().await
+                            && rect.size.width > 0.0
+                            && rect.size.height > 0.0
+                        {
+                            size.set(Some((rect.size.width as f32, rect.size.height as f32)));
+                            return;
+                        }
+                        Yield(false).await;
+                    }
+                });
+            },
+            // Mode dropdown (shows + changes the active mode) + the zoom
+            // actions + the keybind profile picker, sharing one header row.
+            div {
+                style: "position:relative; flex:0 0 auto; height:{HEADER_H}px; display:flex; flex-direction:row; align-items:center; \
+                        justify-content:space-between; gap:8px; overflow:hidden;",
+                {picture(&header, 0.0, 0.0)}
+                div { style: "position:relative; display:flex; align-items:center; gap:8px; padding:0 0 0 6px;",
+                    // The media browser: the session's files, dragged onto a lane.
+                    if !media.is_empty() {
+                        div {
+                            "data-media-browser": "",
+                            style: "display:flex; align-items:center; gap:4px;",
+                            BrowserHead { label: "Media" }
+                            for (file, seconds) in media.iter().cloned() {
+                                {
+                                    let name = file.rsplit('/').next().unwrap_or(&file).trim_end_matches(".wav").to_owned();
+                                    rsx! {
+                                        BrowserChip {
+                                            key: "{file}",
+                                            label: name.clone(),
+                                            attribute: "data-media-file",
+                                            onpress: move |_: MouseEvent| media_held.set(Some((file.clone(), seconds))),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The template browser: drag one onto the arrangement.
+                    div {
+                        "data-template-browser": "",
+                        style: "display:flex; align-items:center; gap:4px;",
+                        BrowserHead { label: "Templates" }
+                        for name in timeline_view_model::templates::OFFERED {
+                            BrowserChip {
+                                key: "{name}",
+                                label: name.to_string(),
+                                attribute: "data-template",
+                                onpress: move |evt: MouseEvent| {
+                                    let at = evt.client_coordinates();
+                                    template_held.set(Some((name, at.x, at.y)));
+                                },
+                            }
+                        }
+                    }
+                    if !modes.is_empty() {
+                        ModeDropdown {
+                            modes: modes.clone(),
+                            active_slug: active_mode_slug.clone(),
+                            on_mode_change: move |slug: String| {
+                                if let Some(handler) = &on_mode_change {
+                                    handler.call(slug);
+                                }
+                            },
+                        }
+                    }
+                }
+                TopToolbar {
+                    actions: top_actions.into_iter().chain(zoom_actions).collect::<Vec<_>>(),
+                }
+                // (The keybind profile picker: not on rewrite, with the keymap.)
+            }
+            div {
+                style: "flex:1 1 0; min-height:0; display:flex; position:relative; background:{lanes_ground};",
+                // The lanes painted by themselves (grid, grounds, items),
+                // under the scroll surface where the lanes show: it stays
+                // put, and paints what the surface's scroll shows.
+                PlayFeed { position: play_position, play: play.clone() }
+                MeterCopy { levels: levels.clone(), strips: tracks.iter().map(|track| track.guid.clone()).collect::<Vec<_>>() }
+                arrangement_canvas::Canvas {
+                    lanes: lanes_signal,
+                    aim: aim.clone(),
+                    play: Some(play.clone()),
+                    levels: Some(levels.clone()),
+                    overlay: Some(overlay.clone()),
+                    edits: Some(edits.clone()),
+                    meter: meter.as_ref().map(|meter| meter.canvas.clone()),
+                    moved: Some(moved.into()),
+                    // Its box is the window's: a resize reaches the view through it.
+                    onsize: move |(width, height): (f64, f64)| {
+                        let now = (width as f32, height as f32 + HEADER_H);
+                        if size.peek().is_none_or(|was| (was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5) {
+                            size.set(Some(now));
+                        }
+                    },
+                    style: "position:absolute; left:0; top:0; right:0; bottom:0;",
+                }
+                // ── TCP + arrange lanes: ONE scroll surface, not two kept
+                // in sync. A previous version scrolled the lanes natively
+                // and mirrored the position into the TCP column via a
+                // signal + transform — every scroll event forced a
+                // re-render of this whole component to update that
+                // transform, which is exactly the kind of full-tree churn
+                // that made the view laggy (the same class of bug the
+                // ~30Hz position cursor had — see `PositionCursor`'s doc).
+                // There is no signal, no mirroring, and so no lag to fix:
+                // the TCP column (`position:sticky; left:0`) and the
+                // ruler (`position:sticky; top:0`, nested so its own
+                // corner patch also sticks left) are just ordinary
+                // content inside the ONE div below that actually scrolls.
+                // The browser's compositor moves them together in the
+                // same paint, the way a frozen pane in a spreadsheet
+                // does — there is no code path where they could drift
+                // apart.
+                div {
+                    style: "position:relative; z-index:1; flex:1 1 0; min-width:0; \
+                            overflow:hidden; cursor:default;",
+                    // A press here holds the pointer until it's let go: a drag
+                    // goes on over the toolbars or outside the window, and its
+                    // release comes here (a release outside never came, and a
+                    // pan stayed held).
+                    "data-pointer-capture": "lanes",
+                    onmounted: {
+                        let (origin, surface) = (origin.clone(), surface.clone());
+                        move |evt: MountedEvent| {
+                            let data = evt.data();
+                            *surface.borrow_mut() = Some(data.clone());
+                            spawn(measure_origin(data, origin.clone()));
+                        }
+                    },
+                    // Where the surface is now: measured each time the
+                    // pointer comes in (the dock may have moved it).
+                    onmouseenter: {
+                        let (origin, surface) = (origin.clone(), surface.clone());
+                        move |_| {
+                            let Some(data) = surface.borrow().clone() else { return };
+                            spawn(measure_origin(data, origin.clone()));
+                        }
+                    },
+                    onscroll: {
+                        let (scrolled, view, aim_at) = (scrolled.clone(), view.clone(), aim_at.clone());
+                        move |evt: ScrollEvent| {
+                            let at = (evt.scroll_left(), evt.scroll_top());
+                            scrolled.set(at);
+                            // The canvas follows on its next frame.
+                            aim_at(at);
+                            // The wheel (or a scrollbar) scrolled the surface: the
+                            // window's view follows, so what it shows is its state.
+                            for edit in gesture::scrolled(&view, at.0, at.1) {
+                                run(Some(edit));
+                            }
+                            if let Some(handler) = on_scroll {
+                                handler.call((at.0, view.zoom));
+                            }
+                        }
+                    },
+                    // A press takes hold of an item's body or edge, a lane
+                    // to swipe, or empty space to select time; letting go
+                    // is the one edit that gesture asks for.
+                    // A press, a move and a release in the lanes go to the
+                    // tool host (#1138), in the lanes' own coordinates: the
+                    // tool the profile picks does the gesture's maths.
+                    onmousedown: {
+                        let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
+                        let (zoom_dragged, ghost_down) = (zoom_dragged.clone(), ghost.clone());
+                        move |evt: MouseEvent| {
+                            // A new press: a ghost still drawn from the last goes.
+                            if ghost_down.replace(Ghost::Gone) != Ghost::Gone && mine.peek().is_some() {
+                                mine.set(None);
+                            }
+                            let at = evt.client_coordinates();
+                            let (Some(at), Some(geometry)) = (lanes_at(at.x, at.y), drawn_geometry()) else { return };
+                            if tools.0.borrow().armed() == Some(timeline_view_model::tools::ZOOM) {
+                                zoom_dragged.set(true);
+                            }
+                            // A press may itself be the edit (Shift on an envelope lane adds a point).
+                            let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held: tool_held_of(&evt), button: button_of(&evt), clicks: 1 });
+                            acted(live(effects));
+                        }
+                    },
+                    // A double-click: a press of two in a row, and its release
+                    // (after the first press and release, as their own).
+                    ondoubleclick: {
+                        let (lanes_at, tools, drawn_geometry) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone());
+                        move |evt: MouseEvent| {
+                            let client = evt.client_coordinates();
+                            let (Some(at), Some(geometry)) = (lanes_at(client.x, client.y), drawn_geometry()) else { return };
+                            let held = tool_held_of(&evt);
+                            let pressed = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Down { at, held, button: button_of(&evt), clicks: 2 });
+                            acted(live(pressed));
+                            let released = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Up { at, held });
+                            acted(live(released));
+                        }
+                    },
+                    onmouseup: {
+                        let (lanes_at, tools, drawn_geometry, scene, origin) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), origin.clone());
+                        let (ghost_up, keep_ghost) = (ghost.clone(), builder.is_some());
+                        move |evt: MouseEvent| {
+                            let Some(geometry) = drawn_geometry() else { return };
+                            let holding = scene.borrow().holding;
+                            let at = evt.client_coordinates();
+                            // Let go past the view's top or left (outside the
+                            // window too): the gesture ends at its edge.
+                            let (left, top) = origin.get();
+                            let raw = match lanes_at(at.x.max(left), at.y.max(top)) {
+                                Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
+                                None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
+                            };
+                            let effects = tools.0.borrow_mut().input(&geometry, &raw);
+                            // Let go: nothing in the middle any more; an item
+                            // moved stays drawn where it was let go until the
+                            // build that has it there is (`Ghost`).
+                            let moved = matches!(*mine.peek(), Some(timeline::Gesture::Item { .. })) && !effects.commit.is_empty();
+                            let had = mine.peek().is_some();
+                            if moved && keep_ghost {
+                                ghost_up.set(Ghost::Asked);
+                            } else if had {
+                                mine.set(None);
+                            }
+                            // Told it's over: the tool held, or the gesture a
+                            // tool that takes up none was in the middle of.
+                            if let Some(handler) = on_gesture
+                                && (holding.is_some() || had)
+                            {
+                                handler.call((holding.unwrap_or(timeline::Tool::Pointer), None));
+                            }
+                            // What the tool did: an edit, or a click's selection.
+                            acted(live(effects));
+                        }
+                    },
+                    // The pointer, as time and track: from the window's
+                    // coordinates, less where this surface is, plus its scroll.
+                    onmousemove: {
+                        let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
+                        let (rows_laid, rows_moved) = (rows_laid.clone(), rows_moved.clone());
+                        let (lanes_at, tools, drawn_geometry, scene, told) = (lanes_at.clone(), tools.clone(), drawn_geometry.clone(), scene.clone(), told.clone());
+                        let (surface, moves, last_at) = (surface.clone(), moves.clone(), last_at.clone());
+                        move |evt: MouseEvent| {
+                            // Measured again now and then: what's above the
+                            // lanes can change with the pointer inside them.
+                            moves.set(moves.get().wrapping_add(1));
+                            if moves.get() % 32 == 0
+                                && let Some(data) = surface.borrow().clone()
+                            {
+                                spawn(measure_origin(data, origin.clone()));
+                            }
+                            let client = evt.client_coordinates();
+                            // Held past the view's top or left: at its edge, so a
+                            // drag goes on along it.
+                            let held = scene.borrow().holding.is_some();
+                            let at = match held {
+                                true => {
+                                    let (left, top) = origin.get();
+                                    lanes_at(client.x.max(left), client.y.max(top))
+                                }
+                                false => lanes_at(client.x, client.y),
+                            };
+                            let Some(geometry) = drawn_geometry() else { return };
+                            // Let go outside the window (no release came here): the
+                            // first move with no button held lets go where it is.
+                            let holding = scene.borrow().holding;
+                            if holding.is_some() && evt.held_buttons().is_empty() {
+                                let raw = match at {
+                                    Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
+                                    None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
+                                };
+                                let effects = tools.0.borrow_mut().input(&geometry, &raw);
+                                if mine.peek().is_some() {
+                                    mine.set(None);
+                                }
+                                if let (Some(handler), Some(tool)) = (on_gesture, holding) {
+                                    handler.call((tool, None));
+                                }
+                                acted(live(effects));
+                                return;
+                            }
+                            if let Some(at) = at {
+                                let effects = tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Move { at, held: tool_held_of(&evt) });
+                                acted(live(effects));
+                            }
+                            // The tool held (or a press here would take up), and
+                            // what the gesture would do if let go now: presence,
+                            // drawn here and sent to the others.
+                            let (tool, going) = {
+                                let scene = scene.borrow();
+                                match (scene.holding, at) {
+                                    (Some(tool), _) => (tool, scene.gesture.clone()),
+                                    // A gesture a tool that takes up no timeline
+                                    // tool is in the middle of (tracks dragged in
+                                    // the panel): drawn and sent the same.
+                                    (None, _) if scene.gesture.is_some() => (timeline::Tool::Pointer, scene.gesture.clone()),
+                                    (None, Some(at)) => (timeline_view_model::tools::tool_of(&scene, &geometry, at, tool_held_of(&evt)), None),
+                                    (None, None) => (timeline::Tool::Pointer, None),
+                                }
+                            };
+                            let changed = *mine.peek() != going;
+                            if changed {
+                                mine.set(going.clone());
+                            }
+                            if changed || told.get() != (tool, going.is_some()) {
+                                told.set((tool, going.is_some()));
+                                if let Some(handler) = on_gesture {
+                                    handler.call((tool, going));
+                                }
+                            }
+                            last_at.set(at);
+                            let cursor = cursor_of(tool, scene.borrow().holding.is_some());
+                            if *cursor_now.peek() != cursor {
+                                cursor_now.set(cursor);
+                            }
+                            // Where the pointer is, at the view as the tool left it
+                            // (a pan moved it under the pointer just now).
+                            if let Some(handler) = on_pointer {
+                                let at = evt.client_coordinates();
+                                let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+                                let x = at.x - left + across - f64::from(row_w);
+                                let y = at.y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
+                                // At the zoom and rows drawn now, which a scroll or a zoom
+                                // moves ahead of the render the rows were laid out in.
+                                let pps = scene.borrow().pixels_per_second;
+                                let y = y * rows_laid.get() / rows_moved.get().max(f64::EPSILON);
+                                handler.call(Some(gesture::pointer_at(x, y, pps, &rows)));
+                            }
+                        }
+                    },
+                    onmouseleave: move |_| {
+                        if let Some(handler) = on_pointer {
+                            handler.call(None);
+                        }
+                    },
+                    // Wheel zoom — `zoom.styx`'s real FastTrackStudio scheme:
+                    // Alt+wheel zooms vertically (row height), Shift+Alt+wheel
+                    // zooms horizontally (timeline), Ctrl+Alt+wheel zooms
+                    // both. Plain wheel is left alone — that's the native
+                    // scroll this whole view is built on (see the module
+                    // doc), not something to intercept.
+                    // The wheel goes to the tool host: the arrangement's own
+                    // tool zooms (Ctrl), scrolls (plain, Shift the time) and
+                    // sets the rows' height (Alt), as the view's own state.
+                    onwheel: {
+                        let (lanes_at, tools, published, scene, scrolled, rows_anchor) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone(), rows_anchor.clone());
+                        move |evt: WheelEvent| {
+                            evt.prevent_default();
+                            // The wheel scrolls and zooms about the pointer at the view as it is
+                            // drawn, and hits nothing: the published geometry as it is (made
+                            // again at every notch of a zoom, it cost tens of milliseconds).
+                            let Some(geometry) = published.borrow().clone() else { return };
+                            // The DOM's convention, as a tool's: positive is down
+                            // and right.
+                            let lines = match evt.delta() {
+                                dioxus::html::geometry::WheelDelta::Lines(lines) => lines.y,
+                                dioxus::html::geometry::WheelDelta::Pixels(px) => px.y / gesture::WHEEL_NOTCH_PX,
+                                dioxus::html::geometry::WheelDelta::Pages(pages) => pages.y * f64::from(h) / gesture::WHEEL_NOTCH_PX,
+                            };
+                            {
+                                let mut held = scene.borrow_mut();
+                                held.across = scrolled.get().0;
+                                held.page_px = f64::from(h);
+                            }
+                            let m = evt.modifiers();
+                            let client = evt.client_coordinates();
+                            // Over the track panel: no time under the pointer.
+                            let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
+                            // A rows' zoom holds the row under the pointer still.
+                            rows_anchor.set((at.y - scrolled.get().1).max(0.0));
+                            let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
+                            let across = match evt.delta() {
+                                dioxus::html::geometry::WheelDelta::Lines(lines) => lines.x,
+                                dioxus::html::geometry::WheelDelta::Pixels(px) => px.x / gesture::WHEEL_NOTCH_PX,
+                                dioxus::html::geometry::WheelDelta::Pages(pages) => pages.x * f64::from(w) / gesture::WHEEL_NOTCH_PX,
+                            };
+                            let effects = {
+                                let _span = tracing::info_span!("arrangement.wheel.tools").entered();
+                                tools.0.borrow_mut().input(&geometry, &tool_host::host::Raw::Wheel { at, lines, across, held: keys })
+                            };
+                            let _span = tracing::info_span!("arrangement.wheel.acted").entered();
+                            acted(live(effects));
+                        }
+                    },
+                    // Where the lanes' box is, unmoved by any scroll: what
+                    // the published geometry (lanes' coordinates, its
+                    // `visible` the scroll) is placed against in the window.
+                    div {
+                        "data-lanes": "origin",
+                        "data-geometry": "arrangement",
+                        style: "position:absolute; left:{row_w}px; top:{RULER_H + band_count * MARKER_BAND_H}px; width:{arrange_w}px; height:{lanes_h}px; pointer-events:none;",
+                    }
+                    // Everyone's presence, this person's own included:
+                    // selections, razor areas, edit cursors, what each is in
+                    // the middle of; the pointers in their own leaf. The
+                    // look's presence pages, drawn by the canvas over the
+                    // lanes; these leaves only hand them over.
+                    crate::presence::Selections {
+                        people: still,
+                        me: me_now.clone(),
+                        mine,
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
+                        overlay: overlay.clone(),
+                    }
+                    // The cursor the tool under the pointer shows, over the lanes.
+                    LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }
+                    crate::presence::Pointers {
+                        people: everyone,
+                        // No items: a pointer is placed by rows alone,
+                        // so an edit doesn't redraw the pointers.
+                        lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, items: crate::presence::Shared::default(), ..presence_lanes.clone() },
+                        overlay: overlay.clone(),
+                    }
+                }
+                RightToolbar { actions: vec![] }
+            }
+        }
+    }
+}
+
+
+// What a key, a ruler click, an item click and a lane drag ask for are the
+// view model's (`timeline_view_model::gesture`): old
+// `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
+// `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
+// peaks and MIDI notes no contract offers yet.
+
+/// A moved item's ghost after it's let go: gone, waiting for the build its
+/// move asks for, or until build `n` is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ghost {
+    Gone,
+    Asked,
+    Until(u64),
+}
+
+/// The cursor a tool shows over the lanes (the platform's own shapes: a
+/// razor's is the crosshair), and a held one's.
+fn cursor_of(tool: timeline::Tool, holding: bool) -> &'static str {
+    use timeline::Tool;
+    match tool {
+        Tool::Razor => "crosshair",
+        Tool::Trim | Tool::Fade | Tool::Slip => "ew-resize",
+        Tool::Move if holding => "grabbing",
+        Tool::Move => "grab",
+        Tool::Time => "text",
+        Tool::Swipe => "cell",
+        Tool::Pointer | Tool::Marquee => "default",
+    }
+}
+
+/// Over the lanes, the cursor the tool under the pointer shows: a leaf of
+/// its own, so a new cursor renders only this. Pointer events pass up to
+/// the lanes' own handlers.
+#[component]
+fn LanesCursor(cursor: ReadSignal<&'static str>, left: f32, top: f32, width: f32, height: f32) -> Element {
+    rsx! {
+        div { "data-cursor": "{cursor}", style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; height:{height}px; cursor:{cursor};" }
+    }
+}
+
+/// The button an event was sent for, as a tool reads it.
+fn button_of(evt: &MouseEvent) -> ::tool::Button {
+    use dioxus::html::input_data::MouseButton;
+    match evt.trigger_button() {
+        Some(MouseButton::Secondary) => ::tool::Button::Right,
+        Some(MouseButton::Auxiliary) => ::tool::Button::Middle,
+        Some(MouseButton::Fourth) => ::tool::Button::Back,
+        Some(MouseButton::Fifth) => ::tool::Button::Forward,
+        Some(MouseButton::Primary | MouseButton::Unknown) | None => ::tool::Button::Left,
+    }
+}
+
+/// The modifier keys an event was sent with, as a tool reads them.
+fn tool_held_of(evt: &MouseEvent) -> ::tool::Held {
+    let held = evt.modifiers();
+    ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() }
+}
+
+/// The modifier keys an event was sent with, as the bindings read them:
+/// Cmd counts as Ctrl (macOS), Option is Alt.
+fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
+    let held = evt.modifiers();
+    timeline_view_model::bindings::Held { ctrl: held.ctrl() || held.meta(), shift: held.shift(), alt: held.alt() }
+}
+
+/// How wide a chip is for its text: about 6 px a character at the pages'
+/// 9 px semibold, and its padding.
+fn chip_width(text: &str) -> f32 {
+    text.chars().count() as f32 * 6.0 + 10.0
+}
+
+#[component]
+fn BrowserHead(label: &'static str) -> Element {
+    let look = use_look();
+    let width = chip_width(label) + 4.0;
+    let drawn = painted::draw(&look, "browser.head", (width, 20.0), &Values::new().text("band.label", label), &format!("head-{label}"));
+    rsx! {
+        div { style: "position:relative; flex:0 0 auto; width:{width}px; height:20px; line-height:0;", dangerous_inner_html: "{drawn.svg}" }
+    }
+}
+
+/// A file or template in a browser, drawn by `browser.chip`: pressed, it's
+/// picked up to be let go over the lanes. `attribute` says which browser's
+/// (`data-media-file` or `data-template`).
+#[component]
+fn BrowserChip(label: String, attribute: &'static str, onpress: EventHandler<MouseEvent>) -> Element {
+    let look = use_look();
+    let width = chip_width(&label) + 6.0;
+    let drawn = painted::draw(&look, "browser.chip", (width, 18.0), &Values::new().text("chip.label", &label), &format!("chip-{label}"));
+    rsx! {
+        div {
+            "data-media-file": if attribute == "data-media-file" { "{label}" },
+            "data-template": if attribute == "data-template" { "{label}" },
+            style: "position:relative; flex:0 0 auto; width:{width}px; height:18px; line-height:0; cursor:grab;",
+            onmousedown: move |evt: MouseEvent| {
+                evt.stop_propagation();
+                onpress.call(evt);
+            },
+            dangerous_inner_html: "{drawn.svg}",
+        }
+    }
+}
+
+/// A track's take lanes drawn: its key, how many, and each lane's band
+/// (index, top, height).
+pub(crate) type LaneBand = (String, usize, Vec<(usize, f64, f64)>);
+
+/// A track whose lanes show, its lanes, and each lane's band.
+type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
+
+/// Where a point of the canvas is: the time and track under it, and the
+/// take lane, if one.
+type Locate = std::rc::Rc<dyn Fn(f64, f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)>>;
+
+/// The view's box until it's measured: large, so the ruler, its bars and
+/// the lanes reach past any window and the surface clips them. (A measure
+/// is refused while the document is busy, which is whenever a task asks,
+/// and Blitz sends no resize events, so the view may never learn its size:
+/// a host that knows it should say. Was 800 × 600: the ruler and lanes
+/// stopped there in every window.)
+const UNMEASURED: (f32, f32) = (3840.0, 2160.0);
+
+/// Pending once, then ready: lets the host lay out (and poll again) before
+/// what follows runs.
+struct Yield(bool);
+
+impl std::future::Future for Yield {
+    type Output = ();
+
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
+/// Measures where the lanes' surface is in the window, into `origin`. A
+/// measurement made while the document is busy (inside an event, during a
+/// render) is refused, so it's tried again on the next turns until it lands;
+/// one left at its first value puts every pointer position off by whatever
+/// was laid out above the lanes after they mounted (the transport panel).
+async fn measure_origin(data: std::rc::Rc<MountedData>, origin: std::rc::Rc<std::cell::Cell<(f64, f64)>>) {
+    for _ in 0..240 {
+        if let Ok(rect) = data.get_client_rect().await {
+            origin.set((rect.origin.x, rect.origin.y));
+            return;
+        }
+        YieldOnce(false).await;
+    }
+}
+
+/// Gives the executor one turn.
+struct YieldOnce(bool);
+
+impl std::future::Future for YieldOnce {
+    type Output = ();
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
+/// What the view does with a tool's effects now: what it commits, and the
+/// view's own moves (a pan, a zoom) it previews, applied as they come.
+fn live(effects: tool_host::host::Effects<timeline_view_model::tools::Act>) -> Vec<timeline_view_model::tools::Act> {
+    let mut acts = effects.commit;
+    if let tool_host::host::Preview::Show { actions, .. } = effects.preview {
+        acts.extend(actions.into_iter().filter(timeline_view_model::tools::Act::is_live));
+    }
+    acts
+}
+
+/// The zoom key: `z` by where it is on the keyboard (old Studio's
+/// `KeyCode::KeyZ`), with no Ctrl, Alt or Super (Ctrl+Z is undo).
+fn is_zoom_key(evt: &KeyboardEvent) -> bool {
+    let held = evt.modifiers();
+    evt.code() == Code::KeyZ && !(held.ctrl() || held.meta() || held.alt())
+}
+
+/// The published geometry read as drawn now ([`as_drawn`]).
+type DrawnGeometry = std::rc::Rc<dyn Fn() -> Option<std::sync::Arc<::tool::Geometry>>>;
+
+/// What a geometry as drawn was made for: the published one's revision,
+/// and the zoom and rows it was moved to (a scroll moves nothing in it: the
+/// tools take the scroll from the scene).
+type GeometryAt = (u64, u64, u64);
+
+/// `published` (laid out at the last render's zoom and rows, `rows_laid`)
+/// as the view is drawn now (`scene`'s zoom, rows and scroll, which a
+/// scroll or a zoom moves before the next render publishes): what's in the
+/// lanes stretched across by the zoom moved and down by the rows moved;
+/// the track panel (left of 0) and the ruler and bands (above 0) as they
+/// were. Made once for each zoom and rows the view is moved to (never for a
+/// scroll: a pan's every move cloned tens of thousands of anchors), kept in
+/// `kept`.
+fn as_drawn(published: &std::sync::Arc<::tool::Geometry>, scene: &timeline_view_model::tools::Scene, rows_laid: f64, kept: &std::cell::RefCell<Option<(GeometryAt, std::sync::Arc<::tool::Geometry>)>>) -> Option<std::sync::Arc<::tool::Geometry>> {
+    let laid_pps = published.axes.first().and_then(|axis| axis.points.get(1)).map_or(1.0, |(px, _)| *px);
+    let (zoom, rows) = (scene.timeline.view.zoom.max(f64::EPSILON), f64::from(scene.rows).max(f64::EPSILON));
+    let (kx, ky) = (zoom / laid_pps.max(f64::EPSILON), rows / rows_laid.max(f64::EPSILON));
+    if (kx - 1.0).abs() < 1e-9 && (ky - 1.0).abs() < 1e-9 {
+        return Some(published.clone());
+    }
+    let at = (published.revision, zoom.to_bits(), rows.to_bits());
+    if let Some((was, geometry)) = kept.borrow().as_ref()
+        && *was == at
+    {
+        return Some(geometry.clone());
+    }
+    let mut geometry = (**published).clone();
+    for anchor in &mut geometry.anchors {
+        let rect = &mut anchor.rect;
+        if rect.x >= 0.0 {
+            (rect.x, rect.w) = (rect.x * kx, rect.w * kx);
+        }
+        if rect.y >= 0.0 {
+            (rect.y, rect.h) = (rect.y * ky, rect.h * ky);
+        }
+    }
+    geometry.size = (geometry.size.0 * kx, geometry.size.1 * ky);
+    (geometry.visible.x, geometry.visible.y) = (scene.across, scene.down);
+    if let Some(axis) = geometry.axes.first_mut() {
+        axis.points = vec![(0.0, 0.0), (zoom, 1.0)];
+    }
+    let geometry = std::sync::Arc::new(geometry);
+    *kept.borrow_mut() = Some((at, geometry.clone()));
+    Some(geometry)
+}
+
+/// How long the view rests before what's drawn is published again, ms
+/// (a wheel's notches come a tenth of a second or so apart).
+const PUBLISH_REST_MS: u64 = 300;
+
+/// A panel row's hit areas, with what they were laid out from: its strip,
+/// index, height, depth, whether it's folded, and the look.
+type RowTargets = ((Track, u32, u32, u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
+
+/// A number for `parts`.
+fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The lanes the arrangement draws for `project`, as a new window's view
+/// shows them (nothing selected, nothing folded), each item's waveform from
+/// `peaks`: what a host that draws the arrangement by itself hands the
+/// canvas (`arrangement-raw`: a window, vello and the canvas's painter, no
+/// Dioxus or page). With the key and chord bands when `key_and_chords`.
+#[must_use]
+pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRef, key_and_chords: bool, (shut, with_lanes): (&[track::TrackId], &[track::TrackId])) -> arrangement_canvas::Lanes {
+    let mut timeline = Timeline::default();
+    timeline.view.folded = shut.to_vec();
+    timeline.view.lanes_shown = with_lanes.to_vec();
+    let view = timeline.view.clone();
+    let strips = mixer_view_model::strips(project, Some(&timeline));
+    let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
+    let derived = Derived::of(project, &timeline, look, &tracks, shut, 1, &mut timeline_view_model::ItemsMemo::default());
+    let env_lanes = timeline_view_model::envelope_lanes(project);
+    let base_plan = plan_rows(&tracks, &env_lanes, (crate::tcp::row_height(look), 1.0), &take_lane_counts(project, &view));
+    let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
+        .iter()
+        .filter_map(|track| {
+            let comping = project.comping(project::lanes::Owner::Track(*track));
+            let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
+            if lanes.is_empty() {
+                return None;
+            }
+            let areas = comping
+                .active_comp()
+                .or_else(|| comping.comps().first())
+                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end))).collect())
+                .unwrap_or_default();
+            Some((mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas))
+        })
+        .collect();
+    let row_w = panel_width(look);
+    let band_count = bands(key_and_chords);
+    let ruler = timeline_view_model::ruler(project);
+    let bar_secs = gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
+    let bars_to = (derived.end * 2.0).max(600.0);
+    let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
+    let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
+    let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: None, concert: view.concert };
+    let kept = std::cell::RefCell::new(None);
+    let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::default())), None);
+    lanes.panel = f64::from(row_w);
+    (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
+    (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
+    let (regions, markers) = (timeline_view_model::regions(project, Some(&timeline)), timeline_view_model::markers(project, Some(&timeline)));
+    let song = (song_lanes::tempo_marks(project), song_lanes::key_marks(project), song_lanes::chord_marks(project));
+    let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: None, key_and_chords };
+    (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
+    let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
+    lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
+    lanes
+}
+
+/// What a host moves the view through ([`ArrangementView`]'s `driver`): a
+/// view action, made as a scroll or a zoom makes it, and the view as drawn
+/// now. Set once the view has rendered.
+#[derive(Clone, Default)]
+pub struct Driver(Rc<std::cell::RefCell<Option<DriverHands>>>);
+
+/// What a [`Driver`] moves the view with, and reads it from.
+type DriverHands = (Rc<dyn Fn(timeline::TimelineAction)>, Rc<dyn Fn() -> timeline::View>);
+
+impl PartialEq for Driver {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Driver {
+    #[must_use]
+    pub fn new() -> Driver {
+        Driver::default()
+    }
+
+    /// Move the view by `action` (a scroll or a zoom); false before the view has rendered.
+    pub fn moves(&self, action: timeline::TimelineAction) -> bool {
+        let mover = self.0.borrow().as_ref().map(|(mover, _)| mover.clone());
+        mover.is_some_and(|mover| {
+            mover(action);
+            true
+        })
+    }
+
+    /// The view as drawn now.
+    #[must_use]
+    pub fn view(&self) -> Option<timeline::View> {
+        let viewer = self.0.borrow().as_ref().map(|(_, viewer)| viewer.clone());
+        viewer.map(|viewer| viewer())
+    }
+}
+
+/// What [`Derived`] is made from (its project by [`ProjectState::same_as`]:
+/// its items by whether they're the same list).
+#[derive(Clone)]
+struct DerivedFrom {
+    /// The project's parts it's made from, the rest as a new project's (a
+    /// solo, a fader, a send: none of them).
+    project: ProjectState,
+    /// Each track's colour (presence's items are drawn in it).
+    colours: Vec<(mixer::StripId, Option<u32>)>,
+    shut: Vec<track::TrackId>,
+    look: usize,
+}
+
+impl PartialEq for DerivedFrom {
+    fn eq(&self, other: &DerivedFrom) -> bool {
+        self.project.same_as(&other.project) && self.colours == other.colours && self.shut == other.shut && self.look == other.look
+    }
+}
+
+/// What the arrangement makes of the project's items: every row of the
+/// lanes, the previews drawn in them, where each is for presence, and where
+/// the song ends. Shared by reference; made again only when what it's made
+/// from changes (an edit, a fold, the look; never the selection).
+#[derive(Clone)]
+pub(crate) struct Derived {
+    pub(crate) revision: u64,
+    pub(crate) items: std::sync::Arc<Vec<Item>>,
+    pub(crate) spans: Vec<timeline_view_model::folds::Span>,
+    pub(crate) previews: std::sync::Arc<HashMap<std::sync::Arc<str>, ItemPreview>>,
+    pub(crate) placed: crate::presence::Shared<Vec<crate::presence::Placed>>,
+    pub(crate) end: f64,
+    /// Each track's take lanes, by its guid.
+    pub(crate) lanes: std::sync::Arc<HashMap<String, crate::canvas::TrackLanes>>,
+    /// Each track's drum, by its guid ([`crate::canvas::roles`]): every
+    /// track's, those inside a shut folder too.
+    pub(crate) roles: std::sync::Arc<HashMap<String, midi_editor_view_model::drum_families::LaneRole>>,
+    /// Every edit group's hits where they play now, on their rows.
+    pub(crate) hits: std::sync::Arc<Vec<timeline_view_model::hits::HitMark>>,
+    /// Each item's fields' serial, by its guid, and the tempo map's key:
+    /// what the lanes keep each item's drawing by.
+    pub(crate) fields: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
+    pub(crate) tempo: u64,
+    /// Each lighting item's face's key, by its guid ([`crate::canvas::Below::faces`]).
+    pub(crate) faces: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
+    /// The show lighting items' pictures are drawn from, and its key: the
+    /// project's lighting parts. None without lighting items.
+    pub(crate) show: Option<(std::sync::Arc<ProjectState>, u64)>,
+    /// The song's chart's item (the MIDI item whose role is the chart).
+    pub(crate) chart: Option<item::Item>,
+}
+
+impl Derived {
+    pub(crate) fn of(project: &ProjectState, timeline: &Timeline, look: &Look, tracks: &[Track], shut: &[track::TrackId], revision: u64, memo: &mut timeline_view_model::ItemsMemo) -> Derived {
+        let _span = tracing::info_span!("arrangement.derive", items = project.items.all().len()).entered();
+        // Not what's selected: that's drawn over them (presence's
+        // `selection.item`, this person's too), so picking an item never
+        // makes 25,000 items again.
+        let _ = timeline;
+        let mut items = memo.items(project, None);
+        let spans = timeline_view_model::folds::spans(project, shut);
+        items.extend(timeline_view_model::folds::rows(project, &spans, &[]));
+        let mut previews = memo.note_previews(project);
+        let lights = timeline_view_model::light_previews(project);
+        // A lighting item's face draws from the show as well as its own
+        // fields: keyed by what it shows, so a scene renamed or recoloured
+        // in the library is drawn again.
+        let faces: HashMap<std::sync::Arc<str>, u64> = lights.iter().map(|(key, preview)| (key.as_str().into(), key_of_parts(format!("{preview:?}")))).collect();
+        previews.extend(lights.into_iter().map(|(key, preview)| (key.into(), preview)));
+        let colours: HashMap<track::TrackId, ::theme::look::Color> = tracks
+            .iter()
+            .filter_map(|strip| match strip.id {
+                mixer::StripId::Track(id) => Some((id, strip.color.map_or(look.tracks.none, |c| look.track(Some(painted::rgb(c)))))),
+                mixer::StripId::Master(_) => None,
+            })
+            .collect();
+        let mut placed: Vec<crate::presence::Placed> = project
+            .items
+            .all()
+            .iter()
+            .map(|item| crate::presence::Placed {
+                id: item.id,
+                track: item.track,
+                start: item.position,
+                end: item.end(),
+                name: memo.name_of(item.id).unwrap_or_else(|| timeline_view_model::item_name(item).into()),
+                colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
+            })
+            .collect();
+        // By id: what presence finds a selected item by (`Lanes::item`).
+        placed.sort_unstable_by_key(|placed| placed.id);
+        let end = items.iter().map(|it| it.position.as_seconds() + it.length.as_seconds()).fold(0.0, f64::max);
+        let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project));
+        let roles = std::sync::Arc::new(crate::canvas::roles(project));
+        let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
+        let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));
+        let chart = memo.chart_item(project).cloned();
+        let show = lighting_show(project, &items, (&fields, tempo), memo.lighting_parts(project));
+        Derived {
+            revision,
+            items: std::sync::Arc::new(items),
+            spans,
+            previews: std::sync::Arc::new(previews),
+            placed: crate::presence::Shared::new(placed),
+            end,
+            lanes,
+            roles,
+            hits,
+            fields,
+            tempo,
+            faces: std::sync::Arc::new(faces),
+            show,
+            chart,
+        }
+    }
+}
+
+/// The parts of `project` a lighting item's picture is drawn from (every
+/// lighting item, as they stack; the tracks they're on; the tempo map; the
+/// fixtures, the patch, the show), the rest left out, and their key: each
+/// lighting item's place and fields' serial (`rows`, `fields`), the tempo
+/// map's key, the tracks, and `parts` (the fixtures', patch's and show's
+/// key, [`timeline_view_model::ItemsMemo::lighting_parts`]). None without
+/// lighting items. Tens of microseconds an edit on Out of the Black (its
+/// items printed whole took 2 ms).
+fn lighting_show(project: &ProjectState, rows: &[Item], (fields, tempo): (&HashMap<std::sync::Arc<str>, u64>, u64), parts: u64) -> Option<(std::sync::Arc<ProjectState>, u64)> {
+    let lighting: Vec<_> = rows
+        .iter()
+        .filter(|row| &*row.kind == "lighting")
+        .map(|row| (&row.guid, &row.track_guid, row.position.as_seconds().to_bits(), row.length.as_seconds().to_bits(), row.offset.as_seconds().to_bits(), row.muted, fields.get(&*row.guid)))
+        .collect();
+    if lighting.is_empty() {
+        return None;
+    }
+    let order: Vec<_> = project.tracks.all().iter().map(|track| track.id).collect();
+    let key = key_of_parts((lighting, format!("{order:?}"), tempo, parts));
+    let show = ProjectState {
+        tracks: project.tracks.clone(),
+        items: project.items.clone(),
+        tempo: project.tempo.clone(),
+        fixtures: project.fixtures.clone(),
+        patch: project.patch.clone(),
+        show: project.show.clone(),
+        safety: project.safety.clone(),
+        ..ProjectState::default()
+    };
+    Some((std::sync::Arc::new(show), key))
+}
+
+/// What the lanes' canvas was built from: built again when any of it changes.
+#[derive(PartialEq)]
+struct CanvasFrom {
+    regions: Vec<timeline_view_model::RegionRow>,
+    markers: Vec<timeline_view_model::MarkerRow>,
+    song: (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>),
+    retyping: Option<song_lanes::Retyping>,
+    key_and_chords: bool,
+    spans: Vec<timeline_view_model::folds::Span>,
+    depths: Vec<u32>,
+    folded: Vec<track::TrackId>,
+    renaming: Option<(track::TrackId, String)>,
+    panel: f32,
+    tracks: Vec<Track>,
+    plan: Vec<(ArrangeRowKind, f32, f32)>,
+    /// Which [`Derived`] the items and previews came from.
+    derived: u64,
+    look: usize,
+    waves: u64,
+    bars: Vec<f64>,
+    beats: u32,
+    top: f32,
+    /// The take lanes shown and the envelope lanes: drawn on the rows.
+    takes: Vec<LaneBand>,
+    envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
+    /// Transposing parts at concert pitch.
+    concert: bool,
+}
+
+/// The strips' meters, copied to the canvas's heads: a leaf of its own,
+/// so a meter moving renders nothing else, and no element. Each level is
+/// scaled as the mixer's meters are (`level-scale`).
+#[component]
+fn MeterCopy(levels: arrangement_canvas::Levels, strips: Vec<String>) -> Element {
+    let meters = use_meters();
+    let scaled = |level: f32| (level_scale::meter_norm(20.0 * f64::from(level.max(1e-6)).log10()) as f32).clamp(0.0, 1.0);
+    for strip in &strips {
+        let now = meters.signal(strip)();
+        levels.set(strip, (scaled(now.peak_left), scaled(now.peak_right)));
+    }
+    rsx! {}
+}
+
+/// The transport's position, told to the canvas's play cursor: a leaf of
+/// its own, so the playhead moving renders nothing else, and no element.
+#[component]
+fn PlayFeed(position: ReadSignal<f32>, play: arrangement_canvas::Play) -> Element {
+    play.report(f64::from(position()), web_time::Instant::now());
+    rsx! {}
+}
+
+#[cfg(test)]
+mod drawn_tests {
+    use super::*;
+    use ::tool::{Anchor, Axis, Along, Geometry, Rect};
+
+    fn published() -> std::sync::Arc<Geometry> {
+        let rect = |x, y, w, h| Rect { x, y, w, h };
+        std::sync::Arc::new(Geometry {
+            view: "arrangement".into(),
+            revision: 3,
+            size: (2_000.0, 600.0),
+            visible: rect(0.0, 0.0, 1_000.0, 500.0),
+            anchors: vec![
+                Anchor::new("item:1", "item", rect(100.0, 60.0, 50.0, 57.0)),
+                Anchor::new("tcp:1", "tcp-row", rect(-300.0, 60.0, 300.0, 60.0)),
+                Anchor::new("bar:2", "bar", rect(200.0, -40.0, 200.0, 26.0)),
+            ],
+            axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (100.0, 1.0)] }],
+        })
+    }
+
+    #[test]
+    fn the_geometry_is_read_at_the_zoom_and_rows_drawn_now_until_the_next_publish() {
+        let kept = std::cell::RefCell::new(None);
+        let mut scene = timeline_view_model::tools::Scene::default();
+        scene.timeline.view.zoom = 100.0;
+        scene.rows = 1.0;
+        let same = as_drawn(&published(), &scene, 1.0, &kept).unwrap();
+        assert_eq!(same.anchors, published().anchors, "drawn as published: as it is");
+        // Zoomed in twice and the rows half again as tall, scrolled 400 px, before the render.
+        scene.timeline.view.zoom = 200.0;
+        scene.rows = 1.5;
+        scene.across = 400.0;
+        let drawn = as_drawn(&published(), &scene, 1.0, &kept).unwrap();
+        let rect = |id: &str| drawn.get(id).unwrap().rect;
+        assert_eq!((rect("item:1").x, rect("item:1").w, rect("item:1").y, rect("item:1").h), (200.0, 100.0, 90.0, 85.5), "the item where it's drawn: 2 s at 200 px a second");
+        assert_eq!((rect("tcp:1").x, rect("tcp:1").y), (-300.0, 90.0), "the panel row: down with its row, never across");
+        assert_eq!((rect("bar:2").x, rect("bar:2").y), (400.0, -40.0), "the ruler's bar: across with time, never down");
+        assert_eq!((drawn.visible.x, drawn.axes[0].points[1].0), (400.0, 200.0));
+    }
+}

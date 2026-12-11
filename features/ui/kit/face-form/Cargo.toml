@@ -1,0 +1,12 @@
+[package]
+name = "face-form"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The form factors a face comes in (a grid block, an FX lane strip, a pedal, an amp head, a rack unit, a 500-series module, a panel, a mini), their sizes and what each must show"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

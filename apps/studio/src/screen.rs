@@ -1,0 +1,3344 @@
+//! The window: the transport on top, the arrangement in the middle, the
+//! mixer below, docked (the kit's `dock`), and the line that says how the
+//! window is performing.
+//!
+//! The [`Studio`] is not reactive state. What the window *draws* from it
+//! is, in pieces that each change only when their value does
+//! ([`Screen::redraw`]):
+//!
+//! | Signal | Changes when | Who re-renders |
+//! |---|---|---|
+//! | `project` | the document changes | the arrangement, the mixer |
+//! | `timeline` | our selection, edit cursor or view changes | the arrangement, the mixer |
+//! | `pointer` | our pointer moves | the pointer's own leaf |
+//! | `others` | someone else moves, selects or comes and goes | their pointers' leaf |
+//! | `playhead` | the transport moves | the arrangement's playhead leaf |
+//! | `transport` | play, stop, loop | the transport bar |
+//! | (memos of `project` and `playhead`) | the sections; the playhead | the progress bar's leaves (`progress_view`'s table) |
+//! | `perf` | once a second | the bottom line |
+//!
+//! So moving the pointer re-renders the pointer, and nothing else
+//! (`tests/rerenders.rs` counts it). Every edit, from every panel, goes to
+//! [`Screen::run`], and from there as one named action to the one
+//! [`Studio::execute`].
+
+use std::{
+    cell::{Cell, RefCell},
+    future::Future,
+    pin::Pin,
+    rc::Rc,
+};
+
+use actions::{Action, Request};
+use dioxus::prelude::*;
+use dock::host::{Catalog, Dock, DockHost, Kind, use_dock, use_dock_provider, use_panel};
+use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Share, Side, Zone};
+use dock_model::intent::DockIntent;
+use dock_model::screenset::{FormClass, Screenset, ScreensetId, Screensets};
+use mixer_view::MixerPanel;
+use progress_view::ProgressBar;
+use project::ProjectState;
+use session::{Author, Device, Pointer, Presence};
+use timeline::Tool;
+use timeline::Timeline;
+use timeline_view::ArrangementView;
+use timeline_view_model::Edit;
+use session_people as people;
+use timeline_view_model::people::Someone;
+use transport::{Transport, TransportAction, TransportState};
+use transport_bar::TransportControlBar;
+
+use crate::hub::Hub;
+use crate::meter::{FrameMeter, Perf};
+use crate::presses::{self, Press};
+use crate::studio::{Studio, named};
+
+/// Presence goes out at most once every this many frames: 30 times a
+/// second at 60 Hz, however fast the pointer moves.
+const PRESENCE_EVERY_FRAMES: u64 = 2;
+/// How often we say who we are and what we have: about two seconds.
+const HEARTBEAT_FRAMES: u64 = 120;
+/// How often everyone's presence is looked at again with nothing heard,
+/// ms: someone goes idle in steps of seconds.
+const PEOPLE_EVERY_MS: f64 = 1_000.0;
+
+/// What the window needs from wherever it runs.
+#[derive(Clone)]
+pub struct Platform {
+    /// "desktop", or "headless" under test: measurements are split by it.
+    pub kind: &'static str,
+    pub studio: Rc<RefCell<Studio>>,
+    /// The engine in this process, when there is one: the window's frame
+    /// loop takes in what arrived for it too.
+    pub hub: Option<Rc<RefCell<Hub>>>,
+    /// This machine's clock, in milliseconds.
+    pub now_ms: fn() -> f64,
+    /// Resolves at the next screen refresh.
+    pub next_frame: fn() -> Pin<Box<dyn Future<Output = ()>>>,
+    /// Filled with the window's [`Screen`] once it's built: for the host
+    /// and the tests.
+    pub screen: Rc<RefCell<Option<Screen>>>,
+    /// The screenset the window opens on: its number key or its name
+    /// (`3`, `Session`, `Collaborate`).
+    pub screenset: String,
+    /// The host counts the frames the window presents ([`Screen::presented`],
+    /// a redraw on the desktop); without, each tick is a frame (headless).
+    pub presents: bool,
+    /// The folder theme packs a person adds are kept in (the config's
+    /// `themes`), if there is one.
+    pub themes: Option<std::path::PathBuf>,
+    /// Where requests from outside (an agent's tools, `crate::control`)
+    /// wait for this window: taken in on each frame.
+    pub control: Option<crate::control::Slot>,
+    /// Where Home finds and makes projects, in a window that has Home (the
+    /// app's own: not a harness's or a showcase's unless asked); with it,
+    /// the places rail and Ctrl+N.
+    pub home: Option<std::rc::Rc<crate::launcher::Places>>,
+}
+
+/// How often each part of the window has rendered. Not reactive state:
+/// counting a render must not cause one.
+#[derive(Debug, Default)]
+pub struct Renders {
+    pub root: Cell<u32>,
+    pub arrangement: Cell<u32>,
+    pub mixer: Cell<u32>,
+    pub transport: Cell<u32>,
+    pub pointer: Cell<u32>,
+    pub midi_editor: Cell<u32>,
+    /// The progress bar's parts, counted by the bar itself.
+    pub progress: Rc<progress_view::Renders>,
+    /// The arrangement's own leaves (others' pointers, everyone's
+    /// selections, waveforms), counted by the view.
+    pub lanes: Rc<timeline_view::Renders>,
+}
+
+impl Renders {
+    fn count(cell: &Cell<u32>) {
+        cell.set(cell.get() + 1);
+    }
+
+    /// Every count, by name, for a test to compare.
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        let window = [
+            ("root", self.root.get()),
+            ("arrangement", self.arrangement.get()),
+            ("mixer", self.mixer.get()),
+            ("transport", self.transport.get()),
+            ("pointer", self.pointer.get()),
+            ("others", self.lanes.pointers.get()),
+            ("selections", self.lanes.selections.get()),
+            ("midi editor", self.midi_editor.get()),
+        ];
+        window.into_iter().chain(self.progress.all()).collect()
+    }
+}
+
+/// A panel its key hid, and the layout on show when it did: the
+/// screenset and form class it was hidden in, and the layout to put back
+/// there, the panel where it was and the room it had.
+#[derive(Debug, Clone)]
+struct Hidden {
+    kind: String,
+    set: Option<ScreensetId>,
+    class: FormClass,
+    layout: Dockspace,
+}
+
+/// What the transport bar shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shown {
+    pub playing: bool,
+    pub looping: bool,
+    /// The engine's recorder is recording.
+    pub recording: bool,
+    /// How many tracks are armed to record.
+    pub armed: usize,
+}
+
+/// The window's handles: what it draws, each a signal, and the Studio
+/// behind them.
+#[derive(Clone)]
+pub struct Screen {
+    pub(crate) platform: Platform,
+    pub project: Signal<ProjectState>,
+    pub timeline: Signal<Timeline>,
+    /// Everyone else's presence: what's drawn of them, not when they
+    /// were last heard from, so a heartbeat with nothing new draws nothing.
+    pub others: Signal<Vec<(Author, Presence)>>,
+    /// Everyone else as the arrangement draws them (`people`), and this
+    /// person.
+    pub people: Signal<Vec<Someone>>,
+    pub me: Signal<Someone>,
+    /// When each of the others last changed what they're doing.
+    seen: Rc<RefCell<people::Seen>>,
+    /// Late frames the window thread was busy for, told as they happen.
+    freezes: Rc<RefCell<crate::freezes::Freezes>>,
+    /// The project's version when it was last read ([`Screen::redraw`]).
+    project_version: Rc<RefCell<Option<sync::Version>>>,
+    /// The project last taken was a read behind its version.
+    project_behind: Rc<Cell<bool>>,
+    /// When everyone's presence was last looked at, and how much had been
+    /// heard then ([`Studio::heard`]).
+    people_looked: Rc<Cell<Option<(f64, u64)>>>,
+    /// Whether the project has a video item: only then is the engine asked
+    /// for the picture (which reads its whole project).
+    has_video: Rc<std::cell::Cell<bool>>,
+    pub pointer: Signal<Option<Pointer>>,
+    /// The arrangement's view, moved by a scripted run (`studio --bench`).
+    pub driver: timeline_view::Driver,
+    /// The scripted run on this screen, when asked for (`STUDIO_BENCH`).
+    pub bench: Rc<RefCell<Option<crate::benchrun::Run>>>,
+    /// Made-up people moving about (`STUDIO_FAKE_PEOPLE=3`), drawn with
+    /// everyone else ([`crate::fakes`]).
+    pub fakes: Option<Rc<RefCell<crate::fakes::Fakes>>>,
+    pub playhead: Signal<f32>,
+    pub transport: Signal<Shown>,
+    /// The transport link as the engine reads it, what the setlist hears,
+    /// the song Ableton is in, and whether the mode menu is open: the top
+    /// bar's mode selector (`link_mode`).
+    pub link: Signal<transport_link::Following>,
+    pub hearing: Signal<setlist::Hearing>,
+    pub link_song: Signal<Option<String>>,
+    pub link_menu: Signal<bool>,
+    /// The link's follow offset, ms (`transport_link.set_follow_offset`).
+    pub link_offset: Signal<f64>,
+    /// The lights' link as the window bar's chip shows it (the Console's
+    /// too), and whether its menu is open (`lights_link`).
+    pub lights_chip: Signal<crate::lights_link::Chip>,
+    pub lights_menu: Signal<bool>,
+    pub perf: Signal<Option<Perf>>,
+    /// What the arrangement costs, taken into each report.
+    pub arrangement: timeline_view::ArrangementMeter,
+    /// What the mixer costs, taken into each report.
+    pub mixer: mixer_canvas::Meter,
+    /// What the MIDI editor costs, taken into each report.
+    pub midi: midi_editor_canvas::Meter,
+    /// What the MIDI editor last published of what it draws (its notes,
+    /// keys, rows and the lane's points).
+    pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// Every strip's levels, for the mixer's meters: the engine's meters
+    /// read each frame (none without an engine in this process).
+    pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
+    meters: Option<studio_engine::Meters>,
+    pub refused: Signal<Option<String>>,
+    pub renders: Rc<Renders>,
+    meter: Rc<RefCell<FrameMeter>>,
+    frames: Rc<Cell<u64>>,
+    /// Where the arrangement's lanes are drawn, `(left, zoom)`: scrolled
+    /// `left` pixels across at `zoom` pixels a second. Read only by what's
+    /// drawn over them (the pointer's hairline).
+    pub scroll: Signal<(f64, f64)>,
+    /// What the arrangement last published of what its canvas draws (its
+    /// anchors): what a script's words find there.
+    pub geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// What the mixer last published of what it draws (its strips).
+    pub mixer_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// The key profile in use, and the sequence being typed (`z` …).
+    keys: Rc<key_bindings::KeyBindings>,
+    sequence: Rc<RefCell<key_sequence::Sequence>>,
+    /// The context of the panel a key went down in, said by the panel as
+    /// the key passes it on its way to the window (none: the window's own).
+    key_context: Rc<RefCell<Option<key_bindings::Context>>>,
+    /// The context the sequence pending is typed in.
+    typed_in: Rc<RefCell<key_bindings::Context>>,
+    /// The views the zoom keys framed: `z u`, `z r` and the toggles walk them.
+    zooms: Rc<RefCell<crate::keys::zoom::History>>,
+    /// Each song's view of the arrangement as this window left it, for the
+    /// run: a song shown first fits across the lanes (`crate::song_views`).
+    song_views: Rc<RefCell<crate::song_views::SongViews>>,
+    /// What the last key did: the bottom line.
+    pub key_line: Signal<Option<String>>,
+    /// While a sequence waits for its next key, what can follow it: shown
+    /// in the bottom line's place.
+    pub which_key: Signal<Option<which_key::WhichKey>>,
+    /// The window's dock, once it's built: what a screenset recalled
+    /// changes.
+    dock: Rc<Cell<Option<Dock>>>,
+    /// Panels hidden by their key (X: the mixer), each with the layout it
+    /// was hidden from: what the next press puts back.
+    hidden: Rc<RefCell<Vec<Hidden>>>,
+    /// The engine's peak store's version as last seen: what the
+    /// arrangement's waveforms watch (with an engine in this process).
+    pub peaks: Signal<u64>,
+    /// When `peaks` was last told (ms): it's told at most every
+    /// [`PEAKS_EVERY_MS`].
+    peaks_told: Rc<Cell<f64>>,
+    /// The picture the video panel shows: the engine's frame in effect at
+    /// the clock frame being heard, worked out each refresh.
+    pub picture: Signal<Option<video_view::Picture>>,
+    /// The stage as the engine's lights leave it (None: no engine here to
+    /// read them from).
+    pub stage: Signal<Option<stage_picture::StagePicture>>,
+    /// The look every view draws in: the theme the workspace names
+    /// (`workspace.set_theme`), provided to the views as
+    /// `theme::current::CurrentLook`.
+    pub look: Signal<std::sync::Arc<theme::Look>>,
+    /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
+    deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// The session's media files and their lengths (seconds): the
+    /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
+    pub media: Signal<Vec<(String, f64)>>,
+    /// What the engine's taps heard of the chain the Signal panel shows
+    /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
+    pub live: Signal<Option<signal_view::Live>>,
+    taps: Rc<RefCell<crate::live::Taps>>,
+    /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
+    pub presets: Signal<signal::Presets>,
+    /// The files the look is drawn from (a pack read from disk), as last
+    /// seen, and when they were last looked at: a change to any redraws
+    /// the window in them ([`THEME_EVERY_MS`]).
+    theme_files: Rc<RefCell<Option<(String, theme::Watch)>>>,
+    theme_looked: Rc<Cell<f64>>,
+    /// The paired venue the stage is drawn from, kept between frames.
+    venue: Rc<RefCell<crate::venue_read::VenueRead>>,
+    /// What [`Screen::stage`] was last drawn from.
+    stage_from: Rc<RefCell<Option<StageFrom>>>,
+    /// The library's setlists (which open here, which shown): the setlist
+    /// bar's switcher. Empty: no setlist open, and the bar takes no room.
+    pub setlists: Signal<Vec<setlist_bar::model::Listed>>,
+    /// The setlist shown: its songs, the one loaded.
+    pub set: Signal<setlist_bar::model::Set>,
+    /// Each of its songs' outlines, as their sessions were read.
+    pub outlines: Signal<std::collections::BTreeMap<setlist::EntryId, setlist_bar::model::Outline>>,
+    /// Where each of its songs was left.
+    pub left_at: Signal<std::collections::BTreeMap<setlist::EntryId, f64>>,
+    /// The hub's setlist revision when they were last read.
+    sets_seen: Rc<Cell<Option<u64>>>,
+    /// The setlist's navigator down the window's left, open.
+    pub navigator: Signal<bool>,
+    /// The setlist is drawn in the window's own title bar (the shell's,
+    /// `native.rs`), not as a row of the window's.
+    pub in_title_bar: Rc<Cell<bool>>,
+}
+
+/// What the stage picture was drawn from: the engine's lights, the venue
+/// (as read: one read, one pointer) and the project's version, as one
+/// value of whatever type they make ([`drawn_from_again`]).
+type StageFrom = Box<dyn std::any::Any>;
+
+/// Whether `now` is what `last` was: keep `now` in its place when it isn't.
+fn drawn_from_again<T: PartialEq + 'static>(last: &RefCell<Option<StageFrom>>, now: T) -> bool {
+    let same = last.borrow().as_ref().and_then(|last| last.downcast_ref::<T>()).is_some_and(|last| *last == now);
+    if !same {
+        *last.borrow_mut() = Some(Box::new(now));
+    }
+    same
+}
+
+/// How often the window looks at its theme's files, by its clock: four
+/// times a second (Frame's `ThemeHost` cadence, `POLL`), whatever the
+/// frame rate.
+const THEME_EVERY_MS: f64 = 250.0;
+
+/// How often the Signal panel's taps are read: fifteen times a second.
+const LIVE_EVERY_FRAMES: u64 = 4;
+/// How often the window looks at the engine's presets: ten times a second.
+const PRESETS_EVERY_FRAMES: u64 = 6;
+
+/// How often the window looks at the session's media folder: half a second.
+const MEDIA_EVERY_FRAMES: u64 = 30;
+
+/// The look a window opens in: its workspace's theme, else (none named,
+/// or a pack that won't read, which the log says) the default.
+fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
+    let Some(choice) = platform.studio.borrow().workspace().theme.clone() else {
+        return theme::Look::fts();
+    };
+    theme::Look::find(platform.themes.as_deref(), &choice.pack, choice.theme.as_deref()).unwrap_or_else(|why| {
+        tracing::info!(pack = %choice.pack, refusal = %why, "a theme that can't be shown");
+        theme::Look::fts()
+    })
+}
+
+impl Screen {
+    fn new(platform: Platform) -> Screen {
+        let now = (platform.now_ms)();
+        let seen = Rc::new(RefCell::new(people::Seen::default()));
+        let (project, timeline, others, everyone, me) = {
+            let studio = platform.studio.borrow();
+            let (session, author) = (studio.session(), studio.who().author);
+            (studio.project(), studio.timeline().clone(), drawn(&studio.others()), people::others(&session, author, now, &mut seen.borrow_mut()), people::me(&session, author))
+        };
+        let version = platform.studio.borrow().version();
+        Screen {
+            freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
+            has_video: Rc::new(std::cell::Cell::new(project.items.all().iter().any(|item| item.kind == "video"))),
+            project_version: Rc::new(RefCell::new(Some(version))),
+            project_behind: Rc::new(Cell::new(false)),
+            people_looked: Rc::new(Cell::new(None)),
+            project: Signal::new(project),
+            timeline: Signal::new(timeline),
+            others: Signal::new(others),
+            people: Signal::new(everyone),
+            me: Signal::new(me),
+            seen,
+            pointer: Signal::new(None),
+            driver: timeline_view::Driver::new(),
+            bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
+            fakes: crate::fakes::Fakes::from_env().map(|fakes| Rc::new(RefCell::new(fakes))),
+            playhead: Signal::new(0.0),
+            link: Signal::new(transport_link::Following::default()),
+            hearing: Signal::new(setlist::Hearing::default()),
+            link_song: Signal::new(None),
+            link_menu: Signal::new(false),
+            link_offset: Signal::new(0.0),
+            lights_chip: Signal::new(None),
+            lights_menu: Signal::new(false),
+            transport: Signal::new(Shown {
+                playing: false,
+                looping: false,
+                recording: false,
+                armed: 0,
+            }),
+            perf: Signal::new(None),
+            arrangement: timeline_view::ArrangementMeter::new(),
+            mixer: mixer_canvas::Meter::new(),
+            midi: midi_editor_canvas::Meter::new(),
+            midi_geometry: Rc::default(),
+            levels: Signal::new(Vec::new()),
+            meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
+            refused: Signal::new(None),
+            renders: Rc::new(Renders::default()),
+            meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
+            frames: Rc::new(Cell::new(0)),
+            scroll: Signal::new((0.0, 0.0)),
+            geometry: Rc::default(),
+            mixer_geometry: Rc::default(),
+            keys: Rc::new(crate::keys::bindings()),
+            sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
+            key_context: Rc::new(RefCell::new(None)),
+            typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
+            zooms: Rc::default(),
+            song_views: Rc::default(),
+            key_line: Signal::new(None),
+            which_key: Signal::new(None),
+            dock: Rc::new(Cell::new(None)),
+            hidden: Rc::default(),
+            peaks: Signal::new(0),
+            peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
+            picture: Signal::new(None),
+            stage: Signal::new(None),
+            look: Signal::new(opening_look(&platform)),
+            deferred: Rc::default(),
+            media: Signal::new(Vec::new()),
+            live: Signal::new(None),
+            taps: Rc::default(),
+            presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
+            theme_files: Rc::default(),
+            theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
+            venue: Rc::default(),
+            stage_from: Rc::default(),
+            setlists: Signal::new(Vec::new()),
+            set: Signal::new(setlist_bar::model::Set::default()),
+            outlines: Signal::new(std::collections::BTreeMap::new()),
+            left_at: Signal::new(std::collections::BTreeMap::new()),
+            sets_seen: Rc::new(Cell::new(None)),
+            navigator: Signal::new(false),
+            in_title_bar: Rc::new(Cell::new(false)),
+            platform,
+        }
+    }
+
+    /// The engine's peak store and media store, when the engine is in
+    /// this process.
+    fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
+        self.platform.hub.as_ref().map(|hub| {
+            let hub = hub.borrow();
+            (hub.engine().peaks.clone(), hub.engine().media.clone())
+        })
+    }
+
+    /// The window's dock is built: panels stay where their screenset puts
+    /// them (no tab strip to grab them by, so no arranging), a recall from
+    /// the dock's own keys comes here as the named action, and the window
+    /// shows the screenset it opens on.
+    fn attach(&self, dock: Dock) {
+        self.dock.set(Some(dock));
+        dock.set_arrangeable(false);
+        let screen = self.clone();
+        dock.set_router(Rc::new(move |intent| screen.dock_asks(intent)));
+        let opens = workspace::ScreensetRef::parse(&self.platform.screenset);
+        self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: opens }.into());
+    }
+
+    /// What the dock asks for. A recall is the workspace's action, through
+    /// the one `execute`; a divider dragged changes the layout on show;
+    /// nothing else changes it here: a layout changes by screenset.
+    fn dock_asks(&self, intent: DockIntent) {
+        let Some(dock) = self.dock.get() else {
+            return;
+        };
+        match intent {
+            DockIntent::Recall { set } => {
+                let name = dock.sets.peek().get(set).map(|set| set.name.clone());
+                if let Some(name) = name {
+                    self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(name) }.into());
+                }
+            }
+            DockIntent::Share { .. } | DockIntent::EdgeSize { .. } => dock.apply(intent),
+            // Moving, opening, closing, tabs, floats, maximising, saving and
+            // arranging: none has a control in this window (no tab strips,
+            // arranging off), and a layout changes by screenset.
+            DockIntent::Move { .. }
+            | DockIntent::Attach { .. }
+            | DockIntent::Open { .. }
+            | DockIntent::Duplicate { .. }
+            | DockIntent::Close { .. }
+            | DockIntent::Show { .. }
+            | DockIntent::Maximize { .. }
+            | DockIntent::Chrome { .. }
+            | DockIntent::EdgeShown { .. }
+            | DockIntent::FloatBounds { .. }
+            | DockIntent::Save
+            | DockIntent::SaveAs { .. }
+            | DockIntent::Arrange => tracing::debug!(?intent, "a layout changes by screenset here"),
+        }
+    }
+
+    /// Show the workspace's screenset, when the dock shows another: what's
+    /// on show is kept in the set it belonged to first (a divider dragged
+    /// stays dragged when the set comes back, for as long as the window is
+    /// open), then the other is recalled.
+    fn follow_workspace(&self) {
+        let Some(dock) = self.dock.get() else {
+            return;
+        };
+        let wanted = self.platform.studio.borrow().workspace().active().map(|set| set.name.clone());
+        let mut sets = dock.sets;
+        let (shown, target) = {
+            let sets = sets.peek();
+            let shown = sets.active;
+            let target = wanted.and_then(|name| sets.sets.iter().find(|set| set.name == name).map(|set| set.id));
+            (shown, target)
+        };
+        let Some(target) = target else {
+            return;
+        };
+        if shown == Some(target) {
+            return;
+        }
+        let class = *dock.class.peek();
+        let mut sets = sets.write();
+        sets.save(class);
+        sets.recall(target);
+    }
+
+    /// Draw the window in the theme the workspace names, when it isn't
+    /// already. A pack that can't be read leaves the look as it was, and
+    /// the window's line says why.
+    fn follow_theme(&self) {
+        let wanted = self.platform.studio.borrow().workspace().theme.clone();
+        let mut look = self.look;
+        let (pack, name) = match &wanted {
+            Some(choice) => (choice.pack.as_str(), choice.theme.as_deref()),
+            None => ("fts", None),
+        };
+        {
+            let shown = look.peek();
+            if shown.pack == pack && name.is_none_or(|name| shown.name == name) {
+                return;
+            }
+        }
+        match theme::Look::find(self.platform.themes.as_deref(), pack, name) {
+            Ok(next) => {
+                tracing::info!(pack, theme = %next.name, "the window's theme");
+                look.set(next);
+            }
+            Err(why) => {
+                tracing::info!(pack, refusal = %why, "a theme that can't be shown");
+                let mut refused = self.refused;
+                refused.set(Some(format!("the theme: {why}")));
+            }
+        }
+    }
+
+    /// Live reload: when a file the look is drawn from changed (an edit
+    /// to a pack's `.frame` file, one added or taken away), the window is
+    /// drawn in the pack as it is now. A pack that no longer compiles
+    /// leaves the last good look on screen, and the window's line says why.
+    fn follow_theme_files(&self) {
+        let shown = self.look.peek().clone();
+        let Some((_, layers)) = &shown.source else { return };
+        let key = format!("{}/{}", shown.pack, shown.name);
+        let mut watched = self.theme_files.borrow_mut();
+        match watched.as_mut() {
+            Some((watching, watch)) if *watching == key => {
+                if !watch.changed() {
+                    return;
+                }
+            }
+            // A new look: watch its files from how they are now.
+            _ => {
+                *watched = Some((key, theme::Watch::new(layers.clone())));
+                return;
+            }
+        }
+        drop(watched);
+        match shown.reopen() {
+            Some(Ok(next)) => {
+                tracing::info!(pack = %next.pack, theme = %next.name, "the theme's files changed: redrawn in them");
+                let mut look = self.look;
+                look.set(std::sync::Arc::new(next));
+                let mut refused = self.refused;
+                refused.set(None);
+            }
+            Some(Err(why)) => {
+                tracing::info!(refusal = %why, "the theme's files changed and don't compile: the last good one stays");
+                let mut refused = self.refused;
+                refused.set(Some(format!("the theme: {why}")));
+            }
+            None => {}
+        }
+    }
+
+    /// The window's dock, once it's built.
+    pub fn dock(&self) -> Option<Dock> {
+        self.dock.get()
+    }
+
+    /// The screenset this window shows now, by name.
+    pub fn screenset(&self) -> Option<String> {
+        let dock = self.dock.get()?;
+        let sets = dock.sets.peek();
+        sets.active_set().map(|set| set.name.clone())
+    }
+
+    /// [`Screen::screenset`], read so that whoever reads it in a render is
+    /// drawn again when it changes (use it in a memo: the dock's sets
+    /// change for more than which is active).
+    pub fn screenset_read(&self) -> Option<String> {
+        let dock = self.dock.get()?;
+        let sets = dock.sets.read();
+        sets.active_set().map(|set| set.name.clone())
+    }
+
+    fn now(&self) -> f64 {
+        (self.platform.now_ms)()
+    }
+
+    pub fn studio(&self) -> &Rc<RefCell<Studio>> {
+        &self.platform.studio
+    }
+
+    /// After anything that may have changed the Studio: update what's
+    /// drawn from it, and only the parts that really changed.
+    pub fn redraw(&self) {
+        let now = (self.platform.now_ms)();
+        // Everyone's presence looked at again only when some arrived since,
+        // or a second on (someone going idle): copying the session and
+        // making everyone again was a frame's work at 240 frames a second.
+        let heard = self.platform.studio.borrow().heard();
+        let people_due = self.fakes.is_some() || self.people_looked.get().is_none_or(|(at, was)| was != heard || now - at >= PEOPLE_EVERY_MS);
+        if people_due {
+            self.people_looked.set(Some((now, heard)));
+        }
+        let (project, timeline, others, everyone, me) = {
+            let studio = self.platform.studio.borrow();
+            let session = people_due.then(|| studio.session());
+            let author = studio.who().author;
+            // The project taken again only when its version moved, or the
+            // last taken was a read behind it (made on the reader's thread:
+            // taken once it's made, never waited for).
+            let version = studio.version();
+            let changed = self.project_version.borrow().as_ref() != Some(&version) || self.project_behind.get();
+            let latest = changed.then(|| {
+                *self.project_version.borrow_mut() = Some(version);
+                let latest = studio.latest();
+                self.project_behind.set(!latest.current);
+                latest.project
+            });
+            (
+                latest,
+                studio.timeline().clone(),
+                session.as_ref().map(|_| drawn(&studio.others())),
+                session.as_ref().map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
+                session.as_ref().map(|session| people::me(session, author)),
+            )
+        };
+        if let (Some(mut everyone), Some(me)) = (everyone, me) {
+            // And the made-up people, as they last moved.
+            if let Some(fakes) = &self.fakes {
+                everyone.extend(fakes.borrow().people.iter().cloned());
+            }
+            let (mut people_signal, mut me_signal) = (self.people, self.me);
+            if *people_signal.peek() != everyone {
+                people_signal.set(everyone);
+            }
+            if *me_signal.peek() != me {
+                me_signal.set(me);
+            }
+        }
+        let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
+        // Taken again: set unless it's the same read (its items one list,
+        // so the comparison doesn't walk them).
+        if let Some(project) = project
+            && !project.same_as(&project_signal.peek())
+        {
+            if !project.items.shares(&project_signal.peek().items) {
+                self.has_video.set(project.items.all().iter().any(|item| item.kind == "video"));
+            }
+            project_signal.set(project);
+        }
+        if *timeline_signal.peek() != timeline {
+            timeline_signal.set(timeline);
+        }
+        if let Some(others) = others
+            && *others_signal.peek() != others
+        {
+            others_signal.set(others);
+        }
+    }
+
+    /// Run one named action, as this window's person: the one way any
+    /// panel changes anything. A refusal is shown on the window's line.
+    pub fn run_action(&self, action: Action) {
+        // What this window can't show is said in its own words, not as a
+        // call's bad arguments (that wording is for a caller outside).
+        if let Some(why) = self.not_shown_here(&action) {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+            return;
+        }
+        let said = self.refused.peek().clone();
+        let done = self.run_request(action);
+        let mut refused = self.refused;
+        match done {
+            Ok(_) => {
+                // Cleared, unless the action itself said something on the
+                // way (a theme that couldn't be found, drawn as it was).
+                if refused.peek().is_some() && *refused.peek() == said {
+                    refused.set(None);
+                }
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+            }
+        }
+    }
+
+    /// Run one named action as this window's person and say what it
+    /// answered: what a press does ([`Screen::run_action`]), and what a
+    /// request from outside the process runs (`crate::control`).
+    pub fn run_request(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        if let Some(why) = self.not_shown_here(&action) {
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+        }
+        // A setlist's: the hub's, which loads the song in the engine and
+        // has every window follow it.
+        if let Action::Perform(perform) = action {
+            return self.try_perform(perform).map(|()| None);
+        }
+        // The 3D stage's viewer started again: this process's, as Restart does.
+        if let Action::Workspace(workspace::WorkspaceAction::RestartStage3d) = &action {
+            return crate::stage_pane::restart().map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+            });
+        }
+        // A panel shown or hidden: this window's layout, not the workspace's.
+        if let Action::Dock(workspace::DockAction::TogglePanelKind { kind }) = &action {
+            return self.toggle_panel(kind).map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+            });
+        }
+        let workspace = matches!(action, Action::Workspace(_));
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
+        if workspace {
+            self.follow_workspace();
+            self.follow_theme();
+        }
+        self.redraw();
+        done
+    }
+
+    /// A panel of `kind` shown in this window, or hidden. Hidden, the
+    /// panels beside it take its room; shown again in the same screenset
+    /// (and form class), the layout it was hidden from comes back, the
+    /// panel where it was. Anywhere else it opens where its kind lives.
+    fn toggle_panel(&self, kind: &str) -> Result<(), String> {
+        let Some(dock) = self.dock.get() else {
+            return Err("the window's panels aren't built yet".to_owned());
+        };
+        let (set, class) = (dock.sets.peek().active, *dock.class.peek());
+        let mut hidden = self.hidden.borrow_mut();
+        if dock.shows(kind) {
+            let layout = dock.space();
+            dock.toggle_kind(kind);
+            hidden.retain(|each| each.kind != kind);
+            hidden.push(Hidden { kind: kind.to_owned(), set, class, layout });
+        } else if let Some(at) = hidden.iter().position(|each| each.kind == kind && each.set == set && each.class == class) {
+            let back = hidden.remove(at).layout;
+            dock.edit(|space| *space = back);
+        } else if !dock.toggle_kind(kind) {
+            return Err(format!("this window has no {kind} to show"));
+        }
+        drop(hidden);
+        self.redraw();
+        Ok(())
+    }
+
+    /// Why `action` can't be done in this window: a screenset it has no
+    /// layout for.
+    fn not_shown_here(&self, action: &Action) -> Option<String> {
+        let Action::Workspace(workspace::WorkspaceAction::RecallScreenset { screenset }) = action else {
+            return None;
+        };
+        let studio = self.platform.studio.borrow();
+        let set = studio.workspace().screenset(screenset)?;
+        if holds(&set.name).is_some() {
+            return None;
+        }
+        let what = NOT_HERE_YET.iter().find(|(name, _)| *name == set.name).map_or("its panels", |(_, what)| *what);
+        Some(format!("the {} screenset isn't in this window yet ({what})", set.name))
+    }
+
+    /// Several named actions as one step (Delete's items, all at once).
+    /// The record button: start recording the armed tracks, or stop (the
+    /// takes in), as `recorder.toggle_recording`.
+    pub fn toggle_recording(&self) {
+        self.run_action(recording::RecorderAction::ToggleRecording.into());
+        self.follow_transport();
+    }
+
+    /// The transport bar's Arm: the tracks this person has selected armed,
+    /// or disarmed if every one of them already is; one step.
+    pub fn toggle_arm_selected(&self) {
+        let (selected, project) = {
+            let studio = self.platform.studio.borrow();
+            (studio.timeline().presence.tracks.clone(), studio.project())
+        };
+        if selected.is_empty() {
+            return;
+        }
+        let armed = !selected.iter().all(|track| project.mixer.strip(*track).armed);
+        let actions = selected
+            .into_iter()
+            .map(|id| Action::from(mixer::MixerAction::SetRecordArm { id, armed }))
+            .collect();
+        self.run_actions(actions);
+    }
+
+    pub fn run_actions(&self, actions: Vec<Action>) {
+        if actions.len() == 1 {
+            return self.run_action(actions.into_iter().next().expect("one"));
+        }
+        // Only project actions are one step together. Anything else runs one
+        // a frame: a transport command is applied by the next audio block,
+        // and the one after it is checked against what blocks have applied
+        // (the loop range, then looping on over it).
+        if actions.iter().any(|action| action.project().is_none()) {
+            let mut actions = actions.into_iter();
+            if let Some(first) = actions.next() {
+                self.run_action(first);
+            }
+            self.deferred.borrow_mut().extend(actions);
+            return;
+        }
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
+        if let Err(why) = done {
+            let mut refused = self.refused;
+            refused.set(Some(why.to_string()));
+        }
+        self.redraw();
+    }
+
+    /// A key gone down in the window: its one owner of keys. Typing comes
+    /// first (a field with focus takes every key); then the focused
+    /// panel's tools (a key a panel used reaches here with `used`); then the
+    /// profile in use, in the context of the panel the key went down in
+    /// (the panel says so on the way, [`Screen::key_in`]; the window's own
+    /// otherwise), with any sequence begun. True when the key was the
+    /// profile's (the window shouldn't use it otherwise).
+    pub fn key(&self, chord: key_bindings::Chord, repeat: bool, used: bool) -> bool {
+        let _span = tracing::info_span!("ui.key", repeat).entered();
+        let context = self.key_context.borrow_mut().take().unwrap_or_default();
+        if keyboard_focus::typing() || used {
+            return false;
+        }
+        let pressed = self.sequence.borrow_mut().press(chord, repeat, &self.keys, &context);
+        let mut line = self.key_line;
+        let taken = match pressed {
+            key_sequence::Pressed::Run(binding) => {
+                let description = binding.description.clone().unwrap_or_else(|| binding.run.name.clone());
+                line.set(Some(format!("{} → {description}", binding.keys)));
+                self.run_binding(binding.run.clone(), &description);
+                true
+            }
+            key_sequence::Pressed::Ignored if repeat => {
+                // A held key repeating, which changed nothing: which-key is
+                // as it was (a held `z` repeats 30 times a second).
+                *self.typed_in.borrow_mut() = context;
+                return true;
+            }
+            key_sequence::Pressed::Pending | key_sequence::Pressed::Cancelled | key_sequence::Pressed::Ignored => true,
+            key_sequence::Pressed::Unhandled => false,
+        };
+        self.show_which_key(&context);
+        *self.typed_in.borrow_mut() = context;
+        taken
+    }
+
+    /// A panel saying a key going down is in it: the bindings of `context`
+    /// are looked in first (the arrangement's, the MIDI editor's).
+    pub fn key_in(&self, context: key_bindings::Context) {
+        *self.key_context.borrow_mut() = Some(context);
+    }
+
+    /// A key gone up: a held first key let go ends its sequence. `used`:
+    /// a panel used the key while it was down (`z` held and dragged as the
+    /// zoom tool), so it was no sequence's first key: the sequence goes.
+    pub fn key_up(&self, key: &str, used: bool) {
+        let mut sequence = self.sequence.borrow_mut();
+        sequence.release(key);
+        if used && sequence.pending().0.first().is_some_and(|first| first.key == key) {
+            sequence.cancel();
+        }
+        drop(sequence);
+        let context = self.typed_in.borrow().clone();
+        self.show_which_key(&context);
+    }
+
+    /// The song shown's view: fitted across the lanes the first time it's
+    /// shown in this run, as it was left after (`crate::song_views`).
+    fn follow_song_view(&self) {
+        let set = self.set.peek();
+        let key = set.current;
+        let part = key.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part);
+        drop(set);
+        let geometry = self.geometry.borrow().clone();
+        let to = {
+            let studio = self.platform.studio.borrow();
+            let timeline = studio.timeline();
+            let now = crate::keys::zoom::Framed::of(&timeline.view);
+            let lanes = geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
+            // The project as this window last took it (`redraw`): asking
+            // the copy again was a clone of the whole project every frame.
+            let span = crate::song_views::span_of(part, &self.project.peek());
+            self.song_views.borrow_mut().follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
+        };
+        if let Some(actions) = to.filter(|actions| !actions.is_empty()) {
+            self.run_actions(actions.into_iter().map(Action::from).collect());
+        }
+    }
+
+    /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
+    /// lanes as last drawn, run as the timeline's view actions.
+    fn frame(&self, zoom: key_bindings::Zoom) {
+        let geometry = self.geometry.borrow().clone();
+        let asked = {
+            let studio = self.platform.studio.borrow();
+            let timeline = studio.timeline();
+            match geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows)) {
+                Some(lanes) => crate::keys::zoom::frame(zoom, &studio.project(), &timeline, &lanes, &mut self.zooms.borrow_mut()),
+                None => Err("the arrangement isn't on screen to zoom".to_owned()),
+            }
+        };
+        match asked {
+            Ok(actions) if actions.is_empty() => {}
+            Ok(actions) => self.run_actions(actions.into_iter().map(Action::from).collect()),
+            Err(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why));
+            }
+        }
+    }
+
+    /// Which-key: what can follow the sequence pending, or nothing.
+    fn show_which_key(&self, context: &key_bindings::Context) {
+        let _span = tracing::info_span!("ui.which_key").entered();
+        let pending = self.sequence.borrow().pending();
+        let shown = which_key::WhichKey::of(&self.keys, context, &pending, crate::keys::served);
+        let mut which = self.which_key;
+        if *which.peek() != shown {
+            which.set(shown);
+        }
+    }
+
+    /// What a binding names: a named action as it is, or a Studio command
+    /// worked out from what the window shows now (`description`: what the
+    /// profile calls it, for the line when it isn't served).
+    fn run_binding(&self, run: action_call::Call, description: &str) {
+        // Quantise names no group: it's the selected track's (its folder's).
+        if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
+            let project = self.platform.studio.borrow().project();
+            let selected = self.platform.studio.borrow().timeline().presence.tracks.first().copied();
+            let folder = selected.map(|track| project.tracks.get(track).and_then(|t| t.parent).filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty()).unwrap_or(track));
+            match folder {
+                Some(folder) => self.run(timeline_view_model::editing_ui::quantise(&project, folder)),
+                None => {
+                    let mut refused = self.refused;
+                    refused.set(Some("select a drum track to quantise its kit".into()));
+                }
+            }
+            return;
+        }
+        if let Some(zoom) = key_bindings::Command::of_call(&run).and_then(|command| command.zoom()) {
+            return self.frame(zoom);
+        }
+        if let Some(kind) = key_bindings::Command::of_call(&run).and_then(|command| command.panel()) {
+            return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
+        }
+        if actions::is_action(&run.name) {
+            match Action::from_call(run) {
+                Ok(action) => self.run_action(action),
+                Err(why) => {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                }
+            }
+            return;
+        }
+        let actions = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            let timeline = studio.timeline();
+            let shown = *self.transport.peek();
+            let state = studio.transport().state();
+            let now = timeline_view_model::commands::Now {
+                project: &project,
+                timeline: &timeline,
+                playing: shown.playing,
+                looping: shown.looping,
+                metronome: state.metronome,
+                playhead: f64::from(*self.playhead.peek()),
+                loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+            };
+            crate::keys::command_actions(&run, &now)
+        };
+        match actions {
+            // Nothing to do it to (no track past the last, nothing selected).
+            Some(actions) if actions.is_empty() => {}
+            Some(actions) => self.run_actions(actions),
+            None => {
+                let mut refused = self.refused;
+                refused.set(Some(format!("{description} isn't served here yet")));
+            }
+        }
+    }
+
+    /// A panel's edit, as the named action it is.
+    pub fn run(&self, edit: Edit) {
+        let action = match edit {
+            Edit::Project(action) => match named(action) {
+                Some(action) => action,
+                None => {
+                    let mut refused = self.refused;
+                    refused.set(Some("a grouped mixer edit has no action of its own yet".into()));
+                    return;
+                }
+            },
+            Edit::Together(actions) => {
+                // One step: every action named, run together.
+                let named: Option<Vec<Action>> = actions.into_iter().map(named).collect();
+                match named {
+                    Some(actions) => self.run_actions(actions),
+                    None => {
+                        let mut refused = self.refused;
+                        refused.set(Some("a grouped mixer edit has no action of its own yet".into()));
+                    }
+                }
+                return;
+            }
+            Edit::Engine(asks) => return self.ask_engine(asks),
+            Edit::Timeline(action) => action.into(),
+            Edit::Transport(action) => action.into(),
+        };
+        self.run_action(action);
+    }
+
+    /// A cue editor's change, as the named actions it is (a lighting item's
+    /// edit, or the show's as one step); the refusal said on the window's
+    /// line and handed back.
+    pub fn run_lighting(&self, change: lighting_item_view::model::Change) -> Result<(), String> {
+        use lighting_item_view::model::Change;
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = match change {
+            Change::Item(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::LightingItem(action) }, now).map(drop),
+            Change::Show(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Show).collect(), now),
+            Change::Palette(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Palette).collect(), now),
+            Change::Hand(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::Hand(action) }, now).map(drop),
+        };
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(()) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
+    /// A read action's answer, as the engine has it (none when nothing
+    /// here serves it).
+    pub fn read_action(&self, action: Action) -> Option<serde_json::Value> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        self.platform.studio.borrow_mut().execute(Request { by, action }, now).ok().flatten()
+    }
+
+    /// What's live on the show's desk, as the engine has it
+    /// (`playback_read.desk_state`): nothing when no engine serves it here
+    /// (a window joined to another's).
+    pub fn desk_live(&self) -> playback::Live {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let read = self.platform.studio.borrow_mut().execute(Request { by, action: Action::PlaybackRead(playback::PlaybackRead::DeskState) }, now);
+        read.ok().flatten().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+    }
+
+    /// A press on the desk, as the named action it is (`playback.*`, the
+    /// engine's); the refusal said on the window's line and handed back.
+    pub fn run_playback(&self, action: playback::PlaybackAction) -> Result<(), String> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::Playback(action) }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
+    /// A chart edit, as the named action it is (`chart`); the refusal, if
+    /// any, said on the window's line and handed back to the chart.
+    pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::Chart(action) }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
+    /// A MIDI editor's action, as the named action it is; the refusal, if
+    /// any, said on the window's line and handed back to the editor.
+    pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::MidiItem(action) }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
+    /// The pointer over a MIDI editor on `item`, as the editor says it is
+    /// (a tick of the item), or none when it left: our presence, in the
+    /// project's seconds and the item's track, as the arrangement's is.
+    pub fn midi_pointer(&self, item: &item::Item, at: Option<midi_editor_view::Pointing>) {
+        let project = self.project.peek().clone();
+        let timebase = project.timebases.resolve(item.timebase, item.track);
+        let seconds = at.and_then(|at| midi_editor_view::model::measure::seconds_of(item, &project.tempo, timebase, at.ticks));
+        self.point(seconds.map(|seconds| Pointer {
+            seconds,
+            track: Some(item.track),
+            tool: Tool::Pointer,
+            down: 0.5,
+        }));
+    }
+
+    /// The session's `media/*.wav`, each with its length from the engine's
+    /// media store: what the media browser lists. Set only when it changed.
+    fn follow_media(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let (engine, folder) = {
+            let hub = hub.borrow();
+            (hub.engine().clone(), hub.session_folder())
+        };
+        let Some(folder) = folder else { return };
+        let Ok(entries) = std::fs::read_dir(folder.join("media")) else { return };
+        let mut files: Vec<(String, f64)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".wav"))
+            .filter_map(|name| {
+                let id = format!("media/{name}");
+                let info = media::MediaStore::load(&*engine.media, media::MediaId(id.clone())).ok()?;
+                Some((id, info.frames as f64 / f64::from(info.source_rate.max(1))))
+            })
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut media = self.media;
+        if *media.peek() != files {
+            media.set(files);
+        }
+    }
+
+    /// Asks of the engine, in order (each on its own copy, so the next sees
+    /// it): an answer proposing a best comp is applied here as one step.
+    fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
+        use timeline_view_model::editing_ui::EngineAsk;
+        for ask in asks {
+            let (action, folder) = match ask {
+                EngineAsk::Editing(action) => (Action::Editing(action), None),
+                EngineAsk::Edit(request) => (Action::Edit(request), None),
+                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
+            };
+            let answer = self.platform.studio.borrow().serve(action);
+            match answer {
+                Ok(Some(value)) => {
+                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
+                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
+                        let project = self.platform.studio.borrow().project();
+                        if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
+                            self.run(edit);
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                    return;
+                }
+            }
+        }
+        self.redraw();
+    }
+
+    /// The pointer over the arrangement, as the arrangement says it is
+    /// (time and track, scroll honoured), or none when it left. Changes our
+    /// presence and the pointer's own signal; nothing else.
+    pub fn pointer_at(&self, at: Option<timeline_view_model::gesture::PointerAt>) {
+        self.point(at.map(|at| Pointer {
+            seconds: at.seconds,
+            track: at.track,
+            tool: Tool::Pointer,
+            down: at.across,
+        }));
+    }
+
+    /// The tool our pointer would take up and what we're in the middle of
+    /// in the arrangement: our presence, nothing redrawn here.
+    pub fn hold(&self, tool: Tool, gesture: Option<timeline::Gesture>) {
+        self.platform.studio.borrow_mut().hold(tool, gesture);
+    }
+
+    /// Our pointer, or none when it has left the arrangement.
+    pub fn point(&self, pointer: Option<Pointer>) {
+        self.platform.studio.borrow_mut().point(pointer);
+        let mut signal = self.pointer;
+        if *signal.peek() != pointer {
+            signal.set(pointer);
+        }
+    }
+
+    /// One screen refresh: take in what arrived, send our presence at its
+    /// rate, say who we are now and then, move the playhead, measure.
+    /// Do a setlist's action (`perform.*`: a song or setlist switched to,
+    /// one opened or closed) through the hub; refused, the bottom line says why.
+    /// The engine's switch runs apart from the frames (a song not made
+    /// ready ahead opens its session, the load laid over the window).
+    pub fn perform(&self, action: setlist::PerformAction) {
+        let Some(hub) = &self.platform.hub else {
+            // Its refusal is shown on the window's line (try_perform's).
+            let _ = self.try_perform(action);
+            return;
+        };
+        let mut refused = self.refused;
+        let started = hub.borrow_mut().perform_apart(action, self.now());
+        match started {
+            Ok(()) if refused.peek().is_some() => refused.set(None),
+            Ok(()) => {}
+            Err(why) => refused.set(Some(why.to_string())),
+        }
+        self.follow_sets(self.now());
+        self.redraw();
+    }
+
+    /// [`Screen::perform`], answering what happened: a request from
+    /// outside the process gets the set's refusal, not only the window.
+    pub fn try_perform(&self, action: setlist::PerformAction) -> Result<(), actions::Refusal> {
+        let mut refused = self.refused;
+        let Some(hub) = &self.platform.hub else {
+            refused.set(Some("setlists are played by the studio hosting the session".into()));
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: Action::Perform(action).name().to_string() }));
+        };
+        let now = self.now();
+        let done = hub.borrow_mut().perform_typed(action, now);
+        match &done {
+            Ok(()) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+            }
+            Err(why) => refused.set(Some(why.to_string())),
+        }
+        self.follow_sets(now);
+        self.redraw();
+        done
+    }
+
+    /// The windows follow the engine's song, and the setlist bar what the
+    /// hub has open, when either changed.
+    fn follow_sets(&self, now: f64) {
+        let Some(hub) = &self.platform.hub else { return };
+        let followed = hub.borrow_mut().follow(now);
+        let revision = hub.borrow().sets_revision();
+        if !followed && self.sets_seen.get() == Some(revision) {
+            return;
+        }
+        self.sets_seen.set(Some(revision));
+        let (listed, bar, left_at) = {
+            let mut hub = hub.borrow_mut();
+            let left_at = hub.sets().shown().map(|open| open.left_at.clone()).unwrap_or_default();
+            (hub.listed(), hub.bar(), left_at)
+        };
+        let (set, outlines) = bar.unwrap_or_default();
+        // Each written only when it changed, and never while something up
+        // the stack is reading it (a press handler that asked for this
+        // switch): one that's busy is written on the next frame.
+        let all = put(self.setlists, listed) & put(self.set, set) & put(self.outlines, outlines) & put(self.left_at, left_at);
+        if !all {
+            self.sets_seen.set(None);
+        }
+        if followed {
+            self.redraw();
+        }
+    }
+
+    /// The window's screen for `platform`: the one made already (the
+    /// shell's title bar asks before the window's body does), else made now.
+    pub fn of(platform: &Platform) -> Screen {
+        if let Some(screen) = platform.screen.borrow().as_ref() {
+            return screen.clone();
+        }
+        let screen = Screen::new(platform.clone());
+        *platform.screen.borrow_mut() = Some(screen.clone());
+        screen
+    }
+
+    /// How tall the setlist's row in the window is: none when it's in the
+    /// title bar or no setlist is open.
+    pub fn setlist_bar_height(&self) -> f32 {
+        let shown = self.setlists.read().iter().any(|listed| listed.shown);
+        if shown && !self.in_title_bar.get() { setlist_bar::HEIGHT as f32 } else { 0.0 }
+    }
+
+    /// How wide the navigator is (0: shut).
+    pub fn navigator_width(&self) -> f32 {
+        let open = (self.navigator)() && !self.set.read().songs.is_empty();
+        if open { setlist_bar::NAVIGATOR_WIDTH as f32 } else { 0.0 }
+    }
+
+    pub fn tick(&self) {
+        let _span = tracing::info_span!("ui.tick").entered();
+        let frame = self.frames.get() + 1;
+        self.frames.set(frame);
+        let now = self.now();
+        // The song shown's view as it is, before a switch swaps its copy.
+        self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
+        // An open inside the windows, a step on (the windows follow below
+        // once the engine has it); why it failed said in the window.
+        let opened = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now));
+        if let Some(Err(why)) = opened {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+        }
+        // First: the engine moved to another song (or session), every
+        // window follows before any takes in what arrived.
+        self.follow_sets(now);
+        self.follow_song_view();
+        if let Some(hub) = &self.platform.hub {
+            let mut hub = hub.borrow_mut();
+            {
+                let _span = tracing::info_span!("engine.receive").entered();
+                hub.receive(now);
+            }
+            {
+                let _span = tracing::info_span!("engine.keep_time").entered();
+                hub.keep_time(now);
+            }
+            // New peaks, told at most every 150 ms (old Studio's re-cut): a
+            // session opening holds a file's peaks after another, and each
+            // told draws the arrangement again. The last of a burst is told
+            // on a later frame.
+            let version = {
+                let _span = tracing::info_span!("engine.peaks_version").entered();
+                media::PeakStore::version(&*hub.engine().peaks)
+            };
+            let mut peaks = self.peaks;
+            if *peaks.peek() != version && now - self.peaks_told.get() >= PEAKS_EVERY_MS {
+                self.peaks_told.set(now);
+                peaks.set(version);
+            }
+            // The picture heard now (video_outlet's rule); a different
+            // frame only redraws the panel.
+            let engine = hub.engine();
+            let frame = if self.has_video.get() { engine.picture_at(engine.heard_frame()) } else { None };
+            let mut picture = self.picture;
+            if picture.peek().as_ref().map(|shown| shown.frame) != frame {
+                picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
+            }
+            // The stage: the engine's lights as they leave it (the bytes DMX
+            // out sends), read through the patch; a changed one redraws it.
+            let lights = {
+                let _span = tracing::info_span!("engine.lights").entered();
+                engine.lights()
+            };
+            let project = self.project.peek();
+            // The paired venue's rig (features/lighting/WIRING.md), else
+            // the session's own.
+            let venue = self.venue.borrow_mut().of(show_import::pairing::link(&project), &project.show.profile, now, || show_import::pairing::venue(&project));
+            // Drawn again only when the lights, the venue or the project
+            // moved: reading every fixture a frame was 40% of an idle
+            // stage desk's thread.
+            let drawn_from = (lights, venue.as_ref().map(|venue| std::sync::Arc::as_ptr(venue) as usize), self.project_version.borrow().clone());
+            if !drawn_from_again(&self.stage_from, drawn_from) {
+                let (patch, fixtures) = venue.as_ref().map_or((&project.patch, &project.fixtures), |venue| (&venue.patch, &venue.fixtures));
+                let stage = stage_picture::picture(patch, fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)));
+                let mut shown = self.stage;
+                if shown.peek().as_ref() != Some(&stage) {
+                    shown.set(Some(stage));
+                }
+            }
+        }
+        if frame % MEDIA_EVERY_FRAMES == 1 {
+            self.follow_media();
+        }
+        if now - self.theme_looked.get() >= THEME_EVERY_MS {
+            self.theme_looked.set(now);
+            self.follow_theme_files();
+        }
+        // Requests from outside the process for this window (an agent's
+        // tools), taken in as presses are.
+        if let Some(slot) = &self.platform.control {
+            slot.serve(self, &self.platform);
+        }
+        // One deferred action a frame, after the engine has had this frame's block.
+        let next = self.deferred.borrow_mut().pop_front();
+        if let Some(action) = next {
+            self.run_action(action);
+        }
+        let arrived = {
+            let _span = tracing::info_span!("session.receive").entered();
+            self.platform.studio.borrow_mut().receive(now)
+        };
+        self.meter.borrow_mut().took_in(arrived.frames);
+        if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
+            self.platform.studio.borrow_mut().send_presence(now);
+        }
+        if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+            self.platform.studio.borrow_mut().heartbeat(now);
+            if let Some(hub) = &self.platform.hub {
+                hub.borrow_mut().heartbeat(now);
+            }
+        }
+        // The made-up people move (on the clock, not on frames shown: a
+        // window with nothing else moving shows them moving), and now and
+        // then make an edit.
+        if let Some(fakes) = &self.fakes {
+            let _span = tracing::info_span!("ui.fakes").entered();
+            let stepped = {
+                let project = self.project.peek();
+                let studio = self.platform.studio.borrow();
+                fakes.borrow_mut().step(now / 1_000.0, &project, &studio.timeline().view)
+            };
+            if let Some((_, Some(edit))) = stepped {
+                self.run(edit);
+            }
+        }
+        {
+            let _span = tracing::info_span!("ui.redraw").entered();
+            self.redraw();
+        }
+        {
+            let _span = tracing::info_span!("ui.follow_transport").entered();
+            self.follow_transport();
+            self.follow_link();
+        }
+        {
+            let _span = tracing::info_span!("ui.follow_levels").entered();
+            self.follow_levels();
+        }
+        if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
+            let _span = tracing::info_span!("ui.follow_live").entered();
+            self.follow_live();
+        }
+        if frame.is_multiple_of(PRESETS_EVERY_FRAMES) {
+            self.follow_presets();
+        }
+        let report = if self.platform.presents {
+            self.meter.borrow_mut().due(now * 1_000.0)
+        } else {
+            self.meter.borrow_mut().frame(now * 1_000.0)
+        };
+        self.show(report);
+    }
+
+    /// The window presented a frame (the host says so: a redraw), and what
+    /// the last one cost when the host's shell timed it.
+    pub fn presented(&self, cost: Option<crate::meter::Cost>) {
+        self.freezes.borrow_mut().presented((self.platform.now_ms)());
+        // A scripted run moves the view a step for each frame presented.
+        let play = self.bench.borrow_mut().as_mut().is_some_and(crate::benchrun::Run::starts_playing);
+        if play {
+            self.run_action(transport::TransportAction::Play.into());
+        }
+        if let Some(run) = self.bench.borrow_mut().as_mut() {
+            let folder = self.platform.hub.as_ref().and_then(|hub| hub.borrow().session_folder());
+            run.presented(&self.driver, cost.map(|cost| cost.encode), folder.as_deref());
+        }
+        let now = self.now();
+        if let Some(cost) = cost {
+            self.meter.borrow_mut().cost(cost);
+        }
+        let report = self.meter.borrow_mut().frame(now * 1_000.0);
+        self.show(report);
+    }
+
+    /// A report made: to the metrics and the bottom line, with what the
+    /// arrangement did meanwhile.
+    fn show(&self, report: Option<Perf>) {
+        if let Some(mut report) = report {
+            report.arrangement = Some(self.arrangement.report());
+            report.mixer = Some(self.mixer.report());
+            report.midi = Some(self.midi.report());
+            report.report();
+            let mut perf = self.perf;
+            perf.set(Some(report));
+        }
+    }
+
+    /// The Signal panel shows `shown`'s chain now (none: it's gone).
+    pub fn show_chain(&self, shown: Option<crate::live::Shown>) {
+        self.taps.borrow_mut().want(shown);
+    }
+
+    /// The Signal panel's taps opened, closed and read (with an engine here).
+    fn follow_live(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let read = {
+            let engine = hub.borrow().engine().clone();
+            self.taps.borrow_mut().follow(&engine, &self.project.peek())
+        };
+        let mut live = self.live;
+        if *live.peek() != read {
+            live.set(read);
+        }
+    }
+
+    /// The engine's presets, set when they changed (a save here or in
+    /// another window).
+    fn follow_presets(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let now = hub.borrow().engine().presets();
+        let mut presets = self.presets;
+        if *presets.peek() != now {
+            presets.set(now);
+        }
+    }
+
+    /// The mixer's meters, from the engine's: set only when a reading moved.
+    fn follow_levels(&self) {
+        let Some(meters) = &self.meters else { return };
+        let now = meters.levels();
+        let read: Vec<(mixer::StripId, mixer::Levels)> =
+            std::iter::once((mixer::StripId::MASTER, now.master)).chain(now.tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(id), levels))).collect();
+        let mut levels = self.levels;
+        if *levels.peek() != read {
+            levels.set(read);
+        }
+    }
+
+    /// The playhead and the transport bar, from the engine's transport.
+    /// The transport link as the engine reads it, what the setlist hears
+    /// and the song Ableton is in: the mode selector's, told when changed.
+    fn follow_link(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let (following, hearing, song, offset) = {
+            let hub = hub.borrow();
+            let engine = hub.engine();
+            let following = engine.following();
+            let offset = engine.follow_offset_ms();
+            let hearing = engine.hearing();
+            let song = match following.place {
+                Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
+                _ => None,
+            };
+            (following, hearing, song, offset)
+        };
+        let (mut link, mut heard, mut link_song, mut link_offset) = (self.link, self.hearing, self.link_song, self.link_offset);
+        if *link_offset.peek() != offset {
+            link_offset.set(offset);
+        }
+        if *link.peek() != following {
+            link.set(following);
+        }
+        if *heard.peek() != hearing {
+            heard.set(hearing);
+        }
+        if *link_song.peek() != song {
+            link_song.set(song);
+        }
+    }
+
+    /// A pick of the mode selector's: the link's actions on the engine,
+    /// then how songs are heard (reference mode).
+    pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
+        let Some(hub) = &self.platform.hub else { return };
+        let (changes, hearing) = crate::link_mode::actions(choice, *self.link_offset.peek());
+        let by = self.platform.studio.borrow().who().author;
+        let mut refused = self.refused;
+        for change in changes {
+            let done = hub.borrow().engine().run(Request { by, action: Action::TransportLink(change) });
+            if let Err(why) = done {
+                refused.set(Some(why.to_string()));
+                return;
+            }
+        }
+        // Reference mode: the engine's (the setlist's too, when one is open).
+        if let Some(by) = hearing {
+            let done = hub.borrow().engine().hear(by);
+            if let Err(why) = done {
+                refused.set(Some(why.to_string()));
+            }
+        }
+        self.follow_link();
+    }
+
+    fn follow_transport(&self) {
+        let (state, now) = {
+            let studio = self.platform.studio.borrow();
+            let transport = studio.transport();
+            (transport.state(), transport.now())
+        };
+        // What the speakers play is what the device was handed its output
+        // latency ago: the cursor is drawn there, where the sound is (as a
+        // video's picture is, `Engine::heard_frame`).
+        let late = self.platform.hub.as_ref().map_or(0, |hub| hub.borrow().engine().device_status().latency.output_frames);
+        let seconds = playhead_seconds(&state, heard(now, late));
+        let mut playhead = self.playhead;
+        if (*playhead.peek() - seconds).abs() > 0.000_5 {
+            playhead.set(seconds);
+        }
+        let recording = self.platform.studio.borrow().recording();
+        let armed = self.project.peek().mixer.strips().filter(|(_, strip)| strip.armed).count();
+        let shown = Shown {
+            playing: state.playing,
+            looping: state.looping,
+            recording,
+            armed,
+        };
+        let mut transport = self.transport;
+        if *transport.peek() != shown {
+            transport.set(shown);
+        }
+    }
+}
+
+/// What's drawn of everyone else: who, and what they're doing.
+fn drawn(others: &[Device]) -> Vec<(Author, Presence)> {
+    others.iter().map(|device| (device.author, device.presence.clone())).collect()
+}
+
+/// `signal` holding `value`: written when it differs. False, and left as
+/// it is, while it's borrowed (a reader up the stack): it's written on a
+/// later frame instead of panicking (`AlreadyBorrowed`).
+fn put<T: PartialEq + 'static>(mut signal: Signal<T>, value: T) -> bool {
+    match signal.try_peek() {
+        Ok(now) if *now == value => return true,
+        Ok(_) => {}
+        Err(_) => return false,
+    }
+    match signal.try_write() {
+        Ok(mut held) => {
+            *held = value;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Where the playhead is, in seconds, on frame `now` of the engine's clock.
+pub fn playhead_seconds(state: &TransportState, now: u64) -> f32 {
+    state.rate.seconds(state.position_at(now)).0 as f32
+}
+
+/// The engine clock's frame being heard at clock frame `now`, `late`
+/// frames of output latency after it was handed to the device.
+#[must_use]
+pub fn heard(now: u64, late: u32) -> u64 {
+    now.saturating_sub(u64::from(late))
+}
+
+// ── the window ──────────────────────────────────────────────────────────
+
+/// The window's root. Its body reads no signal, so nothing that changes
+/// re-renders it.
+#[component]
+pub fn App() -> Element {
+    let platform: Platform = use_context();
+    let screen = use_hook(|| Screen::of(&platform));
+    use_context_provider(|| screen.clone());
+    // Every view draws in the window's look.
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
+    // The progress bar counts its own parts into the window's counts.
+    use_context_provider(|| screen.renders.progress.clone());
+    use_context_provider(|| screen.renders.lanes.clone());
+    // A window on the display's clock makes the arrangement's items apart
+    // from its frames; one on its own clock (headless) in place.
+    use_context_provider(|| timeline_view::builder::Apart(platform.kind == "desktop"));
+    Renders::count(&screen.renders.root);
+    screen.meter.borrow_mut().rendered();
+
+    let next_frame = platform.next_frame;
+    let ticking = screen.clone();
+    use_future(move || {
+        let screen = ticking.clone();
+        async move {
+            loop {
+                next_frame().await;
+                screen.tick();
+            }
+        }
+    });
+
+    // Ignition's busk and the lights' link, for the window whatever it
+    // shows: a phone can drive the lights with no Ignition tab open.
+    crate::lights_busk::use_window_ignition(screen.clone());
+
+    let starting = screen.studio().borrow().workspace().clone();
+    let sets = use_signal(move || screensets(&starting));
+    let class = use_window_class();
+    let dock = use_dock_provider(sets, class, catalog());
+    use_hook({
+        let screen = screen.clone();
+        move || screen.attach(dock)
+    });
+
+    rsx! {
+        // The mixer's controls are written in Tailwind classes: its compiled sheet.
+        style { {mixer_view::TAILWIND_CSS} }
+        div {
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
+                    font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
+            tabindex: "0",
+            // The window takes keys from the start, before anything in it is
+            // clicked (a key otherwise goes nowhere until a click focuses it).
+            onmounted: move |evt: MountedEvent| async move {
+                // A host that can't focus leaves keys to the first click.
+                let _ = evt.set_focus(true).await;
+            },
+            // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…).
+            onkeydown: {
+                let screen = screen.clone();
+                move |e: KeyboardEvent| {
+                    let held = e.modifiers();
+                    // Ctrl (⌘) and N, in a window with Home: a new empty
+                    // project, from anywhere.
+                    if (held.ctrl() || held.meta())
+                        && !held.shift()
+                        && e.key().to_string().eq_ignore_ascii_case("n")
+                        && screen.platform.home.is_some()
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        crate::launcher::press_new(&screen);
+                        return;
+                    }
+                    // Ctrl (⌘) and a number: the screenset in that slot, as
+                    // the dock's keys have it, from anywhere in the window.
+                    if (held.ctrl() || held.meta())
+                        && let Some(slot) = screenset_key(&e.key().to_string())
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
+                        return;
+                    }
+                    // Home isn't a session: no transport, no which-key; its
+                    // own fields take the typing.
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                        return;
+                    }
+                    // Typing, then the focused panel's tools (a key one used
+                    // comes with its default prevented), then the bindings in
+                    // that panel's context: `Screen::key`.
+                    let used = !e.default_action_enabled();
+                    // With Option (Alt) held, macOS types a symbol (Option+V
+                    // is "√"): the key named by where it is on the keyboard.
+                    let typed = e.key().to_string();
+                    let key = if held.alt() { crate::keys::under_alt(&e.code().to_string()).unwrap_or(typed) } else { typed };
+                    let chord = crate::keys::chord(&key, held.ctrl(), held.alt(), held.shift(), held.meta());
+                    if let Some(chord) = chord
+                        && screen.key(chord, e.is_auto_repeating(), used)
+                    {
+                        e.prevent_default();
+                    }
+                }
+            },
+            // A held first key let go ends its sequence (which-key's hold).
+            onkeyup: {
+                let screen = screen.clone();
+                move |e: KeyboardEvent| {
+                    // A key a panel used while it was down (the zoom tool
+                    // dragged with `z`) comes with its default prevented.
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                        return;
+                    }
+                    if let Some(key) = crate::keys::released(&e.key().to_string()) {
+                        screen.key_up(&key, !e.default_action_enabled());
+                    }
+                }
+            },
+            SetlistBarHere {}
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
+                if screen.platform.home.is_some() {
+                    crate::launcher::PlaceRailHere {}
+                }
+                NavigatorHere {}
+                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+            }
+            RefusedLine {}
+            KeyLine {}
+            PerfLine {}
+            // An open inside the window, over everything while it runs.
+            crate::opening::OpeningOver {}
+            // The lights link's menu, as the mode selector's.
+            crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
+            // The mode selector's menu, over everything at the top right
+            // (the bar's slot would clip it).
+            crate::link_mode::Menu {
+                following: screen.link,
+                hearing: screen.hearing,
+                song: screen.link_song,
+                open: screen.link_menu,
+                offset: screen.link_offset,
+                on_choose: {
+                    let screen = screen.clone();
+                    move |choice| screen.choose_link_mode(choice)
+                },
+            }
+        }
+    }
+}
+
+/// The window's screen, handed to what the shell draws outside the
+/// window's body (its title bar): always equal, it's one window's.
+#[derive(Clone)]
+pub struct ScreenHandle(pub Screen);
+
+impl PartialEq for ScreenHandle {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// The setlist's part of the window's title bar (the shell's, to the right
+/// of the window's buttons: `native.rs` puts it there), in the window's
+/// look: old Studio's top bar. Nothing when no setlist is open.
+#[component]
+pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let width = match (viewport, given) {
+        (Some(Viewport(size)), _) => size().0,
+        (None, Some(WindowSize(w, _))) => f64::from(w),
+        (None, None) => f64::from(WindowSize::default().0),
+    };
+    let performing = screen.clone();
+    let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
+    rsx! {
+        div {
+            style: "width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
+            div {
+                style: "flex:1 1 0; min-width:0; height:100%; position:relative;",
+                setlist_bar::SetlistTitle {
+                    setlists: screen.setlists,
+                    set: screen.set,
+                    outlines: screen.outlines,
+                    project: screen.project,
+                    playhead: screen.playhead,
+                    left_at: screen.left_at,
+                    navigator: screen.navigator,
+                    width: width - crate::link_mode::FACE_WIDTH - if screen.lights_chip.read().is_some() { crate::lights_link::CHIP_WIDTH } else { 0.0 },
+                    on_perform,
+                }
+            }
+            // Whether phones can drive the lights (the pass, how many are
+            // on): on every screenset, Home and Venue too.
+            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+            // The mode selector, at the bar's right end (old Studio's
+            // Stems | Reference switch's place).
+            // Not on Home: the mode is a session's.
+            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) {
+                crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+            }
+        }
+    }
+}
+
+/// The setlist as a row across the window's top, where there's no title
+/// bar of the shell's to put it in (a headless window, the harness): the
+/// same as the title bar's, at old Studio's bar height.
+#[component]
+fn SetlistBarHere() -> Element {
+    let screen: Screen = use_context();
+    if screen.in_title_bar.get() || screen.setlist_bar_height() == 0.0 {
+        return rsx! {};
+    }
+    rsx! {
+        div { style: "flex:none; height:{setlist_bar::HEIGHT}px; display:flex;",
+            SetlistTitleHere { screen: ScreenHandle(screen.clone()) }
+        }
+    }
+}
+
+/// The setlist's navigator down the window's left, while its switch is on.
+#[component]
+fn NavigatorHere() -> Element {
+    let screen: Screen = use_context();
+    let performing = screen.clone();
+    let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
+    let seeking = screen.clone();
+    let on_seek = use_callback(move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()));
+    rsx! {
+        setlist_bar::Navigator {
+            set: screen.set,
+            outlines: screen.outlines,
+            project: screen.project,
+            playhead: screen.playhead,
+            left_at: screen.left_at,
+            navigator: screen.navigator,
+            on_perform,
+            on_seek,
+        }
+    }
+}
+
+/// The screenset slot a number key names.
+fn screenset_key(key: &str) -> Option<u8> {
+    key.parse::<u8>().ok().filter(|slot| (1..=9).contains(slot))
+}
+
+/// The panels this window offers, each its own component so its hooks
+/// and its re-renders are its own. Every one bare: the screenset puts each
+/// panel where it goes, and no tab strip sits over any of them (switching
+/// layout is switching screenset, not clicking a tab). The kit's `dock`
+/// draws a stack's tab strip only for `Chrome::Tabs`.
+fn catalog() -> Catalog {
+    let kind = |kind: &'static str, title: &'static str, short: &'static str, home: Place, chrome: Chrome, render: fn(InstanceId) -> Element| Kind {
+        kind,
+        title,
+        short,
+        home,
+        chrome,
+        attach: None,
+        render,
+    };
+    Catalog::new(vec![
+        kind("transport", "Transport", "▶", Place::Edge(Side::Top), Chrome::Bare, |_| rsx! { TransportPanel {} }),
+        kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
+        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
+        kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
+        kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
+        kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
+        kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
+        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
+        kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
+        kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
+        kind("fixture test", "Fixture test", "TEST", Place::Center, Chrome::Bare, |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} }),
+        kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
+        kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
+        kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
+        kind("surface", "Surface", "SURF", Place::Center, Chrome::Bare, |_| rsx! { crate::surface_pane::SurfacePanel {} }),
+        kind("launcher", "Launcher", "LNCH", Place::Center, Chrome::Bare, |_| rsx! { crate::launcher::LauncherPanel {} }),
+    ])
+}
+
+/// Signal Live: on the selected track when its Signal fx holds a profile
+/// (a session's rig, opened from the mixer or the arrangement), else
+/// Signal on this window's engine: a controller showing the profile
+/// unplugged until Load is pressed (`docs/devices-and-modes.md`, section
+/// 3), then the rig until Unload (`studio signal` presses Load at launch).
+/// Its whole screen, editing through this window; with no engine here (a
+/// window joined to another's), why not.
+#[component]
+fn SignalLivePanel() -> Element {
+    let screen: Screen = use_context();
+    let selected = screen.timeline.read().presence.tracks.first().copied();
+    let track = selected.filter(|track| studio_engine::rig::profile_on(&screen.project.read(), *track).is_some());
+    // Load and Unload count up: the screen made again from the hub.
+    let pressed = use_signal(|| 0_u32);
+    let key = format!("{track:?}-{}", pressed());
+    rsx! { SignalLiveOn { key: "{key}", track, pressed } }
+}
+
+/// What Signal Live shows in a window.
+pub(crate) enum SignalShown {
+    /// A session track's rig, or the rig Load started: played.
+    Rig { live: Rc<Live>, loaded_here: bool },
+    /// No rig on this engine: the profile unplugged, and why the last Load
+    /// failed, if it did.
+    Controller { live: Rc<Live>, failed: Option<String> },
+    Unavailable(String),
+}
+
+impl SignalShown {
+    /// The rig, played or unplugged, if there's one to show.
+    pub(crate) fn live(&self) -> Option<Rc<Live>> {
+        match self {
+            SignalShown::Rig { live, .. } | SignalShown::Controller { live, .. } => Some(live.clone()),
+            SignalShown::Unavailable(_) => None,
+        }
+    }
+
+    /// What the sidebar says of it under the profile, with Load or Unload:
+    /// none for a track's rig (it plays where it is).
+    pub(crate) fn state(&self) -> Option<signal_live_view::RigState> {
+        match self {
+            SignalShown::Rig { loaded_here: true, .. } => Some(signal_live_view::RigState::Loaded),
+            SignalShown::Controller { failed, .. } => Some(signal_live_view::RigState::Controller { failed: failed.clone() }),
+            SignalShown::Rig { loaded_here: false, .. } | SignalShown::Unavailable(_) => None,
+        }
+    }
+}
+
+type Live = signal_live_view::Live;
+
+/// What Signal Live shows on `track` (its rig), or with none: the rig Load
+/// started here, else the profile unplugged (a controller).
+pub(crate) fn signal_shown(screen: &Screen, track: Option<track::TrackId>) -> SignalShown {
+    let Some(hub) = &screen.platform.hub else {
+        return SignalShown::Unavailable("Signal Live plays on this computer's engine: this window has none".to_owned());
+    };
+    let live = |started: crate::signal_live::Started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms));
+    match track {
+        Some(track) => match hub.borrow_mut().signal_live_on(track) {
+            Some(started) => SignalShown::Rig { live: live(started), loaded_here: false },
+            None => SignalShown::Unavailable("that track's rig isn't playing".to_owned()),
+        },
+        None => {
+            let playing = hub.borrow().signal_live_playing();
+            match playing {
+                Some(started) => SignalShown::Rig { live: live(started), loaded_here: true },
+                None => {
+                    let (profile, failed) = hub.borrow().signal_live_unplugged();
+                    SignalShown::Controller { live: Rc::new(Live::unplugged(profile)), failed }
+                }
+            }
+        }
+    }
+}
+
+/// The rig loaded here (true) or unloaded, and `pressed` counted on, so
+/// what shows it is made again. A failed Load is kept by the rig and said
+/// on the screen made again; a failed Unload is refused.
+pub(crate) fn signal_load(screen: &Screen, load: bool, mut pressed: Signal<u32>) {
+    let Some(hub) = &screen.platform.hub else { return };
+    let done = if load { hub.borrow_mut().load_signal_live().map(drop) } else { hub.borrow_mut().unload_signal_live() };
+    if let (Err(why), false) = (done, load) {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+    pressed += 1;
+}
+
+#[component]
+fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element {
+    let screen: Screen = use_context();
+    let shown = use_hook(|| Rc::new(signal_shown(&screen, track)));
+    // Load and Unload are the sidebar's, under the profile.
+    if let Some(state) = shown.state() {
+        let screen = screen.clone();
+        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| signal_load(&screen, load, pressed)) });
+    }
+    match (&*shown, shown.live()) {
+        (SignalShown::Unavailable(why), _) => rsx! {
+            div { "data-signal-live": "unavailable", style: "flex:1; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center;",
+                "Signal Live didn't start: {why}"
+            }
+        },
+        (now, Some(live)) => rsx! {
+            div { "data-signal-live": if matches!(now, SignalShown::Controller { .. }) { "controller" } else { "rig" }, style: "flex:1; display:flex; min-width:0; min-height:0;",
+                signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) }
+            }
+        },
+        (SignalShown::Rig { .. } | SignalShown::Controller { .. }, None) => rsx! {},
+    }
+}
+
+/// What a screenset holds in this window. Old Studio's main window was
+/// the progress bar over the arrangement over the mixer, the arrangement
+/// taking 0.62 of the height (`apps/studio/src/stage.rs:126` at
+/// `6985ad98f`); its screensets brought up a view in it
+/// (`apps/studio/src/session.rs:102`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Holds {
+    /// The progress bar and the transport's buttons along the top.
+    pub transport: bool,
+    /// The panel filling the centre.
+    pub centre: &'static str,
+    /// A panel under it, and the centre's share of the height.
+    pub under: Option<(&'static str, f32)>,
+    /// The arrangement's track panel this wide (pixels), when not full.
+    pub track_panel: Option<f32>,
+    /// A panel beside the centre, on its right, and its share of the width.
+    pub beside: Option<(&'static str, f32)>,
+}
+
+/// The arrangement's share over the mixer: old Studio's.
+pub const OVER_THE_MIXER: f32 = 0.62;
+
+/// Every screenset this window shows, by the name the workspace gives it,
+/// and what it holds.
+pub const LAYOUTS: [(&str, Holds); 19] = [
+    // 1: Performance, old Studio's lighting screen: the lighting surface
+    // (`surface_pane`, a screen surface: the desk by hand, its masters, the
+    // rig live) under the progress bar.
+    (
+        "Performance",
+        Holds {
+            transport: true,
+            centre: "surface",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
+    (
+        "Session",
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // At the venue, one window full screen: the progress bar and the
+    // transport, the arrangement on the left, the 3D stage on the right.
+    (
+        crate::studio::VENUE,
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: None,
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: Some(("3d stage", 0.5)),
+        },
+    ),
+    // 4: the mixer, under the progress bar.
+    (
+        "Mix",
+        Holds {
+            transport: true,
+            centre: "mixer",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // 5: the arrangement over the mixer, nothing else (old Studio's Edit was
+    // the MIDI editor: here that's the MIDI screenset).
+    (
+        "Edit",
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the arrangement with a thin track panel (numbers and names),
+    // so more of the timeline shows, over the mixer: what two or more open on.
+    (
+        crate::studio::COLLABORATE,
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: None,
+        },
+    ),
+    // 7: the selected track's signal chain over the mixer (pick a track in
+    // the mixer), under the progress bar: old Studio's Signal screenset.
+    // Played through live: its meters between blocks and its output's
+    // spectrum from the engine's taps; the mixer's FX slots open the same
+    // faces.
+    (
+        "Signal",
+        Holds {
+            transport: true,
+            centre: "signal",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the arrangement over the MIDI editor, which edits the MIDI
+    // item selected in it.
+    (
+        crate::studio::MIDI,
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("midi editor", 0.4)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // 6: the chart over the arrangement, under the progress bar: old
+    // Studio's Charts screenset, the chart edited where the song is.
+    (
+        "Charts",
+        Holds {
+            transport: true,
+            centre: "chart",
+            under: Some(("arrangement", CHART_OVER_THE_ARRANGEMENT)),
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: None,
+        },
+    ),
+    // By name: the chart alone, for a performer's tablet or phone on a
+    // music stand: it follows the song as it plays.
+    (
+        crate::studio::MUSIC_STAND,
+        Holds {
+            transport: false,
+            centre: "chart",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: Ignition (the owner, 2026-12-07): the 3D stage, the viewer
+    // in a pane of its own process, filling the left and the middle, and
+    // the cue list on the right. No arrangement. (The 2D plot is still a
+    // panel kind, `stage`, the Stage screenset's.)
+    (
+        crate::studio::IGNITION,
+        Holds {
+            transport: false,
+            centre: "3d stage",
+            under: None,
+            track_panel: None,
+            beside: Some(("cue editor", CUE_EDITOR_WIDTH)),
+        },
+    ),
+    // By name: the fixture tester, the whole window: one fixture of the
+    // rig, close on the stage, channel by channel.
+    (
+        crate::studio::FIXTURE_TEST,
+        Holds {
+            transport: false,
+            centre: "fixture test",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: Signal Live, the bass rig on this engine, the whole window
+    // (`signal-live`'s screen as it was: the profile, the block view, the
+    // switches, the tuner, the macros, the browser).
+    (
+        crate::studio::SIGNAL_LIVE,
+        Holds {
+            transport: false,
+            centre: "signal live",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the mixer alone, a studio project's right-hand window on
+    // the stage desk (`crate::stage`).
+    (
+        crate::studio::MIXER_ALONE,
+        Holds {
+            transport: false,
+            centre: "mixer",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the stage alone, for a lighting operator's second screen.
+    (
+        crate::studio::STAGE,
+        Holds {
+            transport: false,
+            centre: "stage",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the arrangement alone under the progress bar, for reading a
+    // score (#1139): no mixer, so a whole orchestra's staves fit.
+    (
+        crate::studio::SCORE,
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the picture over the arrangement, under the progress bar:
+    // what's recorded or placed on video tracks, played in sync.
+    (
+        crate::studio::VIDEO,
+        Holds {
+            transport: true,
+            centre: "video",
+            under: Some(("arrangement", 0.5)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: Home (#985), the whole window: New project, the recent
+    // projects, the setlists.
+    (
+        crate::launcher::LAUNCHER,
+        Holds {
+            transport: false,
+            centre: "launcher",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: the chart over the lyrics, both following the song: the
+    // stage desk's portrait screen (old Studio's chart window,
+    // `apps/studio/src/stage.rs:200`).
+    (
+        crate::studio::CHART_AND_LYRICS,
+        Holds {
+            transport: false,
+            centre: dock::builtin::kind::CHART,
+            under: Some((dock::builtin::kind::LYRICS, CHART_OVER_THE_LYRICS)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+];
+
+/// The chart's share of the height over the lyrics: old Studio's chart
+/// window's (`apps/studio/src/stage.rs:200`).
+pub const CHART_OVER_THE_LYRICS: f32 = 0.67;
+
+/// The shipped screensets this window can't show yet, and what old Studio
+/// showed in each (`apps/studio/src/session.rs:102`).
+pub const NOT_HERE_YET: [(&str, &str); 1] = [("Overview", "the set at a glance")];
+
+/// The cue editor's share of the width beside the stage in Ignition.
+pub const CUE_EDITOR_WIDTH: f32 = 0.32;
+
+/// The chart's share of the height over the arrangement in Charts.
+pub const CHART_OVER_THE_ARRANGEMENT: f32 = 0.6;
+
+/// The window's size, pixels, when its host says (a headless window's; a
+/// desktop one's as it opened). What a panel with no measure of its own
+/// (the chart) sizes itself by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowSize(pub u32, pub u32);
+
+impl Default for WindowSize {
+    fn default() -> Self {
+        WindowSize(1280, 800)
+    }
+}
+
+/// What screenset `name` holds in this window, if it shows it.
+pub fn holds(name: &str) -> Option<Holds> {
+    LAYOUTS.iter().find(|(each, _)| each.eq_ignore_ascii_case(name.trim())).map(|(_, holds)| *holds)
+}
+
+/// The dock's screensets: each of the workspace's that this window shows,
+/// with its number key and its layout, the workspace's shown one recalled.
+fn screensets(workspace: &workspace::Workspace) -> Screensets {
+    let sets = workspace
+        .screensets()
+        .iter()
+        .filter_map(|set| {
+            let holds = holds(&set.name)?;
+            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds)).with(FormClass::Wide, wide_layout(holds));
+            Some(match set.slot {
+                Some(slot) => made.in_slot(slot),
+                None => made,
+            })
+        })
+        .collect();
+    let mut sets = Screensets::new(sets);
+    let shown = workspace.active().and_then(|active| sets.sets.iter().find(|set| set.name == active.name)).map(|set| set.id);
+    if let Some(id) = shown {
+        sets.recall(id);
+    }
+    sets
+}
+
+/// The window's size as it changes, logical px: the native window's, put
+/// in context by its host (`native.rs`, from app-shell's measure). A host
+/// without one (headless) gives a [`WindowSize`] instead, or nothing.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Viewport(pub Signal<(f64, f64)>);
+
+/// The dock's form class, followed as the window is resized: an ultrawide
+/// ([`FormClass::desk_window`]) shows each screenset's wide layout, any
+/// other desk window its desk one. Each class keeps its own working copy
+/// (a divider dragged), so turning wide and back loses nothing.
+fn use_window_class() -> Signal<FormClass> {
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let measured = move || match (viewport, given) {
+        (Some(Viewport(size)), _) => FormClass::desk_window(size().0, size().1),
+        (None, Some(WindowSize(w, h))) => FormClass::desk_window(f64::from(w), f64::from(h)),
+        (None, None) => FormClass::Desk,
+    };
+    let mut class = use_signal(measured);
+    use_effect(move || {
+        let now = measured();
+        if *class.peek() != now {
+            class.set(now);
+        }
+    });
+    class
+}
+
+/// The mixer's width beside the arrangement on an ultrawide, logical px:
+/// old Studio's (`apps/studio/src/stage.rs:46`, `MIXER_WIDTH`).
+pub const MIXER_BESIDE: f32 = 1070.0;
+
+/// The layout a screenset holding `holds` shows on an ultrawide: where the
+/// arrangement is over the mixer, the mixer beside it on its right,
+/// [`MIXER_BESIDE`] wide, and the arrangement the full height (old
+/// Studio's main window, `apps/studio/src/stage.rs:126-131`); any other
+/// screenset as on a desk.
+pub fn wide_layout(holds: Holds) -> Dockspace {
+    let Holds { centre: "arrangement", under: Some(("mixer", _)), .. } = holds else {
+        return layout(holds);
+    };
+    let mut space = layout(Holds { under: None, ..holds });
+    let arrangement = space.of_kind("arrangement").next().map(|panel| panel.id).expect("the arrangement is in the centre");
+    let (_, stack) = space.locate(arrangement).expect("just opened");
+    space.open("mixer", Place::Stack(stack, Zone::Split(Side::Right, Share::Second(MIXER_BESIDE)))).expect("a split beside the arrangement");
+    space
+}
+
+/// The top edge's height where a screenset holds the transport, pixels:
+/// the song's progress bar alone, thin (its tempo and meter cards, its
+/// section line and section bar, and the transport's buttons hidden for
+/// now: `TRANSPORT_BUTTONS`).
+const TRANSPORT_WITH_PROGRESS: f32 = 52.0;
+
+/// Whether the transport panel shows its row of big buttons under the
+/// progress bar. Off for now: the window's keys and the menus play, stop,
+/// loop and record.
+const TRANSPORT_BUTTONS: bool = false;
+
+/// The thin track panel's width, pixels: the track's number and name.
+const THIN_TRACK_PANEL: f32 = 150.0;
+
+/// An arrangement panel's own state, as the dock keeps it per panel: the
+/// track panel's width, when it isn't full.
+fn track_panel_state(width: f32) -> String {
+    format!("tcp={width}")
+}
+
+fn track_panel_width(state: &str) -> Option<f32> {
+    state.split(';').find_map(|part| part.strip_prefix("tcp=")).and_then(|width| width.parse().ok())
+}
+
+/// The layout a screenset holding `holds` shows: every panel bare.
+pub fn layout(holds: Holds) -> Dockspace {
+    let mut space = Dockspace::empty();
+    if holds.transport {
+        space.open("transport", Place::Edge(Side::Top)).expect("an empty dockspace takes the transport");
+        space.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
+    }
+    let centre = space.open(holds.centre, Place::Center).expect("an empty centre takes a panel");
+    if let (Some(width), "arrangement") = (holds.track_panel, holds.centre) {
+        space.panel_mut(centre).expect("just opened").state = track_panel_state(width);
+    }
+    if let Some((kind, share)) = holds.under {
+        let (_, stack) = space.locate(centre).expect("just opened");
+        space.open(kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(share)))).expect("a split under the centre");
+    }
+    if let Some((kind, share)) = holds.beside {
+        let (_, stack) = space.locate(centre).expect("just opened");
+        space.open(kind, Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(1.0 - share)))).expect("a split beside the centre");
+    }
+    // The model opens every stack bare; said here as well, since it's the point.
+    let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).map(|stack| stack.id).collect();
+    for stack in stacks {
+        space.set_chrome(stack, Chrome::Bare).expect("its own stack");
+    }
+    space
+}
+
+/// The song's progress bar as the transport panel draws it: the song on
+/// the bar (a part of a show its own stretch and sections, a song of its
+/// own its whole session, setlist_bar's model), the playhead, a tap seeks.
+/// Home's Chart and Lyrics draw the same one.
+#[component]
+pub fn SongProgress() -> Element {
+    let screen: Screen = use_context();
+    let seek = use_callback(move |seconds: f64| screen.run_action(TransportAction::Seek { seconds }.into()));
+    let screen: Screen = use_context();
+    let (project, set) = (screen.project, screen.set);
+    let bar = use_memo(move || {
+        let set = set.read();
+        let part = set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part.map(|part| (part, song.title.clone())));
+        setlist_bar::model::on_the_bar(&project.read(), part.as_ref().map(|(part, title)| (*part, title.as_str())))
+    });
+    rsx! {
+        ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
+    }
+}
+
+/// The transport panel: the song's progress bar over the transport's
+/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
+/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
+#[component]
+fn TransportPanel() -> Element {
+    rsx! {
+        div {
+            "data-transport-panel": "",
+            style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
+                    box-sizing:border-box; overflow:hidden;",
+            div { style: "flex:1 1 auto; min-height:0;", SongProgress {} }
+            if TRANSPORT_BUTTONS {
+                div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
+            }
+        }
+    }
+}
+
+/// The transport's buttons: what play, stop and loop re-render.
+#[component]
+fn TransportButtons() -> Element {
+    let screen: Screen = use_context();
+    Renders::count(&screen.renders.transport);
+    let Shown { playing, looping, recording, armed } = (screen.transport)();
+    // What a press does is `presses::press`'s to say, read when pressed.
+    let run = move |pressed: Press| {
+        let screen = screen.clone();
+        move |()| {
+            let project = screen.project.peek();
+            let song = presses::Song {
+                playing,
+                looping,
+                at: f64::from(*screen.playhead.peek()),
+                sections: project.marks.regions(),
+                end: project.end(),
+            };
+            match presses::press(pressed, &song) {
+                presses::Does::Transport(action) => screen.run_action(action.into()),
+                presses::Does::ToggleRecording => screen.toggle_recording(),
+                presses::Does::ToggleArm => screen.toggle_arm_selected(),
+            }
+        }
+    };
+    rsx! {
+        TransportControlBar {
+            is_playing: playing,
+            is_looping: looping,
+            is_recording: recording,
+            is_armed: armed > 0,
+            armed_track_count: armed,
+            on_play_pause: run(Press::PlayPause),
+            on_loop_toggle: run(Press::Loop),
+            on_record_toggle: run(Press::Record),
+            on_arm_toggle: run(Press::Arm),
+            on_back: run(Press::Back),
+            on_forward: run(Press::Forward),
+            show_recording: true,
+        }
+    }
+}
+
+/// What the chain editor and the mixer's strip faces draw from: every
+/// built-in processor and the faces each has.
+fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
+    (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
+}
+
+/// A chain editor's edit, as the named action it is.
+fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+    match edit {
+        signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
+        signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
+    }
+    Ok(())
+}
+
+/// The selected track's signal chain (the first track's when none is
+/// selected): its lanes, faces, browser and presets; with the engine here,
+/// what its taps hear between the blocks (`live`).
+#[component]
+pub(crate) fn SignalPanelHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let timeline = screen.timeline.read().clone();
+    let (registry, catalog) = use_hook(signal_parts);
+    let track = timeline.presence.tracks.first().copied().or_else(|| project.tracks.all().first().map(|track| track.id));
+    let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
+    let running = screen.clone();
+    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    // The chain shown, for the taps: a plain chain is tapped out of each
+    // block; one the engine runs as one node only before its effects.
+    let shown = track.map(|track| {
+        let chain = project.effects.chain(effect_chains::Owner::Track(track));
+        let plain = chain.is_some_and(|chain| chain.lanes.len() == 1 && chain.lanes[0].modules.is_empty());
+        let blocks = if plain { chain.map_or(0, |chain| chain.lanes[0].blocks.len() as u32) } else { 0 };
+        crate::live::Shown { track, blocks }
+    });
+    let wanting = screen.clone();
+    use_effect(use_reactive!(|shown| wanting.show_chain(shown)));
+    let leaving = screen.clone();
+    use_drop(move || leaving.show_chain(None));
+    let live = screen.live;
+    let tapped = use_memo(move || live.read().clone().unwrap_or_default());
+    let has_engine = screen.platform.hub.is_some();
+    if has_engine {
+        use_context_provider(|| signal_view::LiveTaps(tapped.into()));
+    }
+    let presets: Vec<signal_view::PresetEntry> = {
+        let kept = screen.presets.read();
+        let entry = |id: &signal::PresetId, name: &str, level| signal_view::PresetEntry { id: id.0.clone(), name: name.to_owned(), level };
+        kept.blocks
+            .iter()
+            .map(|preset| entry(&preset.id, &preset.name, "block"))
+            .chain(kept.modules.iter().map(|preset| entry(&preset.id, &preset.name, "module")))
+            .chain(kept.layers.iter().map(|preset| entry(&preset.id, &preset.name, "layer")))
+            .chain(kept.chains.iter().map(|preset| entry(&preset.id, &preset.name, "chain")))
+            .collect()
+    };
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; overflow:auto; padding:8px; background:#141417;",
+            signal_view::ChainEditor {
+                chains: project.effects.clone(),
+                whose,
+                registry,
+                catalog,
+                form: face_form::FormFactor::Pedal,
+                execute,
+                presets,
+            }
+        }
+    }
+}
+
+#[component]
+fn VideoPanelHere() -> Element {
+    let screen: Screen = use_context();
+    rsx! {
+        video_view::VideoPanel { picture: screen.picture }
+    }
+}
+
+/// The least time between two arrangement renders for new peaks, ms.
+const PEAKS_EVERY_MS: f64 = 150.0;
+
+#[component]
+fn ArrangementPanel() -> Element {
+    // This panel's own track panel width, from its state in the dock.
+    let (dock, me) = (use_dock(), use_panel());
+    let tcp = track_panel_width(&dock.state(me));
+    rsx! { ArrangementHere { tcp } }
+}
+
+/// The arrangement with no dock around it (Home's Session tab): `tcp`
+/// is the track panel's width, the look's own when `None`.
+#[component]
+pub fn ArrangementHere(tcp: Option<f32>) -> Element {
+    let screen: Screen = use_context();
+    Renders::count(&screen.renders.arrangement);
+    // Waveforms from the engine's peaks, when it's in this process.
+    let waves = use_hook(|| {
+        screen.peak_store().map(|(store, media)| timeline_view::Waves {
+            store,
+            version: screen.peaks.into(),
+            media: Some(media),
+        })
+    });
+    if let Some(waves) = waves {
+        use_context_provider(|| waves);
+    }
+    // Lighting items' colour strips, when the engine's in this process
+    // (their workers are threads of its own).
+    let pictures = use_hook(|| screen.peak_store().map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures())));
+    if let Some(pictures) = pictures {
+        use_context_provider(|| pictures);
+    }
+    let project = screen.project.read().clone();
+    let timeline = screen.timeline.read().clone();
+    // The Session and the Collaborate windows leave out the key and chord
+    // bands, for the lanes' room; the editing ones keep them.
+    let choosing = screen.clone();
+    let key_and_chords = use_memo(move || !matches!(choosing.screenset_read().as_deref(), Some("Session" | crate::studio::COLLABORATE)))();
+    let running = screen.clone();
+    let execute = use_callback(move |edit: Edit| {
+        running.run(edit);
+        Ok(())
+    });
+    let (pointing, scrolling) = (screen.clone(), screen.scroll);
+    // The full track panel's width: the pack's track panel row as it drew it.
+    let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
+    let keyed = screen.clone();
+    rsx! {
+        div {
+            style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the arrangement's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+            ArrangementView {
+                // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
+                view_settle_ms: 120,
+                driver: Some(screen.driver.clone()),
+                meter: Some(screen.arrangement.clone()),
+                project,
+                timeline,
+                play_position: screen.playhead,
+                execute,
+                track_panel_width: tcp,
+                people: Some(screen.people.into()),
+                key_and_chords,
+                me: screen.me.read().clone(),
+                media: screen.media.read().clone(),
+                on_pointer: move |at| pointing.pointer_at(at),
+                on_gesture: {
+                    let holding = screen.clone();
+                    move |(tool, gesture)| holding.hold(tool, gesture)
+                },
+                on_geometry: {
+                    let geometry = screen.geometry.clone();
+                    move |published| *geometry.borrow_mut() = Some(published)
+                },
+                on_scroll: move |at: (f64, f64)| {
+                    let mut scroll = scrolling;
+                    if *scroll.peek() != at {
+                        scroll.set(at);
+                    }
+                },
+            }
+            OwnPointer { row_w }
+        }
+    }
+}
+
+#[component]
+pub fn MixerPanelHere() -> Element {
+    let screen: Screen = use_context();
+    Renders::count(&screen.renders.mixer);
+    // What the mixer is drawn from and nothing else, each kept until it
+    // changes: the project's tracks, mixer, routing and effects (an item
+    // moved, a note written, draws no strip again), and the timeline's
+    // selected tracks and shut folders (an edit cursor moved neither).
+    let (project_now, timeline_now) = (screen.project, screen.timeline);
+    let project = use_memo(move || {
+        let project = project_now.read();
+        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), ..project::ProjectState::default() }
+    });
+    let timeline = use_memo(move || {
+        let timeline = timeline_now.read();
+        let mut kept = timeline::Timeline::default();
+        kept.presence.tracks.clone_from(&timeline.presence.tracks);
+        kept.view.folded.clone_from(&timeline.view.folded);
+        kept
+    });
+    let (project, timeline) = (project.read().clone(), timeline.read().clone());
+    let running = screen.clone();
+    let execute = use_callback(move |edit: mixer_view_model::Edit| {
+        running.run(edit.into());
+        Ok(())
+    });
+    let levels = screen.levels;
+    // Each FX slot's embedded face: its block in the strip form.
+    let chains = use_memo(move || screen.project.read().effects.clone());
+    let (registry, catalog) = use_hook(signal_parts);
+    let signal_running = screen.clone();
+    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&signal_running, edit));
+    use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
+    let mut guis = mixer_view::controls::use_embedded_fx_guis();
+    use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
+    let published = screen.mixer_geometry.clone();
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute, on_geometry: move |geometry| *published.borrow_mut() = Some(geometry), meter: Some(screen.mixer.clone()) } }
+}
+
+/// The MIDI editor on the first MIDI item this person has selected: its
+/// actions through the one `execute`, its pointer our presence, and the
+/// pointers of everyone else over the same track drawn in it.
+#[component]
+pub(crate) fn MidiEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    Renders::count(&screen.renders.midi_editor);
+    // Everyone else's pointer over this item's track, at its tick: a memo,
+    // so a pointer anywhere else draws nothing here.
+    let watching = screen.clone();
+    let others = use_memo(move || {
+        let project = watching.project.read();
+        let timeline = watching.timeline.read();
+        let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items) else {
+            return Vec::new();
+        };
+        let timebase = project.timebases.resolve(item.timebase, item.track);
+        let session = watching.studio().borrow().session().clone();
+        (watching.others)()
+            .iter()
+            .filter_map(|(author, presence)| {
+                let pointer = presence.pointer.filter(|pointer| pointer.track == Some(item.track))?;
+                let ticks = midi_editor_view::model::measure::ticks_at(item, &project.tempo, timebase, pointer.seconds)?;
+                let person = session.person(author.person);
+                let name = person.map_or_else(String::new, |person| person.name.clone());
+                Some(midi_editor_view::Other {
+                    initials: timeline_view_model::people::initials(&name),
+                    name,
+                    hue: session.hue_of(author.person),
+                    active: true,
+                    ticks,
+                    pitch: None,
+                })
+            })
+            .collect::<Vec<_>>()
+    })();
+    let running = screen.clone();
+    let execute = use_callback(move |action: midi_item::MidiItemAction| running.run_midi(action));
+    let project = screen.project.read().clone();
+    let timeline = screen.timeline.read().clone();
+    let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
+        let chrome = theme::current::use_look().chrome.clone();
+        return rsx! {
+            div {
+                "data-midi-editor": "none",
+                style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
+                "Select a MIDI item in the arrangement to edit it here."
+            }
+        };
+    };
+    // Each person's new notes count up in their own span of ids.
+    let me = screen.studio().borrow().who().author.person.0;
+    let ids = (me % (u64::MAX / midi_editor_view::model::gesture::ID_SPAN)) * midi_editor_view::model::gesture::ID_SPAN;
+    let (pointing, placed) = (screen.clone(), item.clone());
+    let keyed = screen.clone();
+    let published = screen.midi_geometry.clone();
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the MIDI editor's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Midi),
+            midi_editor_view::MidiEditor {
+                item,
+                tempo: project.tempo.clone(),
+                execute,
+                others,
+                ids,
+                on_pointer: move |at| pointing.midi_pointer(&placed, at),
+                on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
+                meter: Some(screen.midi.clone()),
+            }
+        }
+    }
+}
+
+/// Where a time is across the arrangement panel, in pixels: past the
+/// track panel, at the zoom, less the scroll. `None` when it's scrolled
+/// out of sight (under the track panel).
+fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, (scrolled_left, zoom): (f64, f64)) -> Option<f64> {
+    // The zoom the lanes are drawn at; before they've said, the document's.
+    let zoom = if zoom > 0.0 { zoom } else { timeline.view.zoom };
+    let x = f64::from(row_w) + seconds * zoom - scrolled_left;
+    (x >= f64::from(row_w)).then_some(x)
+}
+
+/// Our pointer's hairline: the one thing a moving pointer re-renders.
+#[component]
+fn OwnPointer(row_w: f32) -> Element {
+    let screen: Screen = use_context();
+    Renders::count(&screen.renders.pointer);
+    let drawn = (screen.scroll)();
+    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
+    // Every property in every state: Dioxus doesn't clear one that drops out.
+    let (display, left) = match shown {
+        Some(x) => ("block", x),
+        None => ("none", 0.0),
+    };
+    rsx! {
+        div {
+            style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:1px; z-index:30; \
+                    background:rgba(228,228,231,0.35); pointer-events:none;",
+        }
+    }
+}
+
+/// Everyone else's pointers, each in their colour, with their name.
+/// While a sequence waits for its next key, which-key: what can follow
+/// it, floating over the panels' bottom-right corner (it takes no layout
+/// space, so nothing moves). Always there, hidden when nothing waits:
+/// nodes that come and go are what Blitz walks a stale path through.
+#[component]
+fn WhichKeyPopup() -> Element {
+    let screen: Screen = use_context();
+    let look = theme::current::use_look();
+    let (chrome, space) = (&look.chrome, look.spacing);
+    let look = which_key::Look {
+        surface: chrome.surface_raised.css(),
+        border: chrome.border.css(),
+        text: chrome.text.css(),
+        faint: chrome.text_faint.css(),
+        accent: chrome.accent.css(),
+        font: look.type_.ui.clone(),
+        size: look.type_.body,
+        radius: look.radii.panel,
+        unit: space.unit,
+        gap: space.gap,
+        pad: space.pad,
+    };
+    rsx! { which_key::Panel { showing: (screen.which_key)(), look } }
+}
+
+/// The developer's lines at the window's foot (the last key, the frame
+/// rate): kept in the document, shown only with `STUDIO_DEV_LINES=1`.
+fn dev_display() -> &'static str {
+    // layout:allow(static) read once: whether this run shows the developer's lines
+    static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")) { "block" } else { "none" }
+}
+
+/// What the last key did: always one line high, so it showing (or not)
+/// never moves the panels.
+#[component]
+fn KeyLine() -> Element {
+    let screen: Screen = use_context();
+    let line = (screen.key_line)();
+    let text = line.as_deref().unwrap_or("\u{a0}");
+    rsx! {
+        div {
+            "data-testid": "key-line",
+            style: "display:{dev_display()}; flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31; white-space:nowrap; overflow:hidden;",
+            "{text}"
+        }
+    }
+}
+
+#[component]
+fn RefusedLine() -> Element {
+    let screen: Screen = use_context();
+    let refused = (screen.refused)();
+    let (display, text) = match &refused {
+        Some(why) => ("block", why.as_str()),
+        None => ("none", ""),
+    };
+    rsx! {
+        div {
+            style: "display:{display}; flex:0 0 auto; padding:2px 8px; background:#7f1d1d; color:#fecaca; font-size:12px;",
+            "Refused: {text}"
+        }
+    }
+}
+
+/// How the window has been performing over the last second: its own
+/// component, so a new report re-renders this line only. Amber after a
+/// second with a long frame.
+#[component]
+fn PerfLine() -> Element {
+    let screen: Screen = use_context();
+    let perf = (screen.perf)();
+    let (colour, text) = match &perf {
+        Some(perf) if perf.long_frames > 0 => ("#f59e0b", perf.line()),
+        Some(perf) => ("#80808a", perf.line()),
+        None => ("#80808a", "measuring…".to_owned()),
+    };
+    rsx! {
+        div {
+            style: "display:{dev_display()}; flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
+                    font-family:ui-monospace, monospace;",
+            "{text}"
+        }
+    }
+}
+
+/// The song's chart: the engraved master rhythm chart its chart item holds,
+/// following the playhead, edited here in the chart view's input modes
+/// (each edit the named `chart` action), a press on a bar going there. On
+/// a narrow window (a phone's Music Stand) the chart is laid out again at
+/// the window's width. Sized by the window and the screenset it's in.
+#[component]
+fn ChartPanel() -> Element {
+    let screen: Screen = use_context();
+    let (w, h) = use_body();
+    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "chart");
+    let share = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
+    let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 } + screen.setlist_bar_height();
+    let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - top) * share).max(120.0));
+    // On the stage desk's chart screen the page fills the pane's width (old
+    // Studio's), and the pane's height is its place in the dock's split.
+    let stage = screen.screenset().is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
+    let height = if stage { "100%".to_owned() } else { format!("{height}px") };
+    rsx! { ChartSheet { width, height: Some(height), stand: stage } }
+}
+
+/// The chart of the song open, as the project holds it, following the
+/// playhead, edited in place, a press on a bar going there: the session's
+/// chart pane and Home's Chart tab alike. `height`: the pane's (a CSS
+/// length), else as tall as the page.
+#[component]
+pub fn ChartSheet(
+    width: f32,
+    height: Option<String>,
+    stand: bool,
+    /// Home's chart: no status line, and the paper edge to edge.
+    #[props(default)]
+    bare: bool,
+) -> Element {
+    let screen: Screen = use_context();
+    let height = height.map(|height| format!(" height:{height};")).unwrap_or_default();
+    let reading = screen.clone();
+    let naming = screen.clone();
+    // The song by its title: the setlist's song open, as its bar names it.
+    let song = use_memo(move || song_title(&naming.set.read()));
+    // Read again only when the song changes, not each frame it plays.
+    let read = use_memo(move || {
+        let project = reading.project.read();
+        let song = song();
+        let named = if song.is_empty() { chart_editing::UNTITLED } else { song.as_str() };
+        (chart_editing::page(&project, named), chart_editing::chart_source(&project, named).map(|text| titled(&text, &song)).unwrap_or_default())
+    });
+    let playhead = f64::from((screen.playhead)());
+    let running = screen.clone();
+    let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
+    let seeking = screen.clone();
+    let (page, text) = read();
+    rsx! {
+        div { style: "width:{width}px;{height} display:flex;",
+            notation_view::EngravedPage {
+                stand,
+                quiet: bare,
+                bleed: bare,
+                song: song(),
+                text,
+                page,
+                execute,
+                width,
+                playhead,
+                onseek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+            }
+        }
+    }
+}
+
+/// The title of the setlist's song open, as the setlist bar names it; empty
+/// with no setlist open.
+pub fn song_title(set: &setlist_bar::model::Set) -> String {
+    let current = set.current.as_ref();
+    set.songs.iter().find(|song| Some(&song.entry) == current).map(|song| song.title.trim().to_owned()).unwrap_or_default()
+}
+
+/// A chart's text titled `song` where it names no song of its own: a chart
+/// read back from its MIDI without a title says "Chart", a generated one
+/// "Song". A chart its author titled keeps its title.
+pub fn titled(text: &str, song: &str) -> String {
+    if song.trim().is_empty() {
+        return text.to_owned();
+    }
+    let placeholder = |line: &str| matches!(line.trim(), "Chart" | "Song" | "\\title \"Chart\"" | "\\title \"Song\"");
+    let title = format!("\\title \"{}\"", song.trim().replace('"', "'").replace(';', ","));
+    let mut out = String::with_capacity(text.len() + title.len());
+    for (n, line) in text.lines().enumerate() {
+        // The plain title is the first line; `\title` is a header directive.
+        let named = (n == 0 || line.trim_start().starts_with("\\title")) && placeholder(line);
+        out.push_str(if named { &title } else { line });
+        out.push('\n');
+    }
+    out
+}
+
+/// The window's body as it is now, logical px: a native window's as it's
+/// resized or made fullscreen (less the shell's title bar, app-shell's
+/// `TOP_BAR_H`), else the size the host gave (headless), else the default.
+pub(crate) fn use_body() -> (f32, f32) {
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    match (viewport, given) {
+        (Some(Viewport(size)), _) => {
+            let (w, h) = size();
+            (w as f32, (h as f32 - SHELL_TOP_BAR).max(0.0))
+        }
+        (None, given) => {
+            let WindowSize(w, h) = given.unwrap_or_default();
+            (w as f32, h as f32)
+        }
+    }
+}
+
+/// The shell's title bar over a native window's body, px (app-shell's
+/// `TOP_BAR_H`).
+const SHELL_TOP_BAR: f32 = 44.0;
+
+/// The song's lyrics, as its chart has them (each bar's words, at each time
+/// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.
+/// A press on a line of the Performer's prompter plays from there.
+#[component]
+fn LyricsPanel() -> Element {
+    let screen: Screen = use_context();
+    let (w, h) = use_body();
+    let under = screen.screenset().and_then(|name| holds(&name)).and_then(|holds| holds.under).filter(|(kind, _)| *kind == dock::builtin::kind::LYRICS);
+    let share = under.map_or(1.0, |(_, share)| 1.0 - share);
+    let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - screen.setlist_bar_height()) * share).max(80.0));
+    rsx! { LyricsSheet { width, height } }
+}
+
+/// The lyrics of the song open, as its chart has them, lit at the
+/// playhead, a press on a line playing from there: under the session's
+/// chart and on Home's Lyrics tab alike.
+#[component]
+pub fn LyricsSheet(width: f32, height: f32) -> Element {
+    let screen: Screen = use_context();
+    let reading = screen.clone();
+    // Read again only when the song changes, not each frame it plays.
+    let words = use_memo(move || lyrics_of(&chart_editing::page(&reading.project.read(), chart_editing::UNTITLED)));
+    let at = f64::from((screen.playhead)());
+    let seeking = screen.clone();
+    rsx! {
+        div { "data-lyrics-panel": "", style: "position:relative; width:100%; height:100%;",
+            lyrics_view::view::LyricsView {
+                words: words(),
+                at,
+                start_size: Some((f64::from(width), f64::from(height))),
+                empty: "No lyrics in this song's chart.".to_owned(),
+                on_seek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+            }
+        }
+    }
+}
+
+/// The lyrics a chart's page holds: each bar's words a line, at each time
+/// the bar plays (a word broken over a bar line, `Si-` then `lent`, kept
+/// one line), against the page's sections as they play.
+pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
+    let mut stamps: Vec<(f64, String)> = page
+        .sections
+        .iter()
+        .flat_map(|section| section.bars.iter())
+        .filter_map(|bar| bar.lyric.as_ref().map(|words| (bar, words)))
+        .flat_map(|(bar, words)| bar.plays.iter().map(move |(start, _)| (*start, words.clone())))
+        .collect();
+    stamps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let lines = stamps.into_iter().fold(Vec::<(f64, String)>::new(), |mut lines, (at, words)| {
+        match lines.last_mut() {
+            Some((_, broken)) if broken.ends_with('-') => broken.push_str(&words),
+            _ => lines.push((at, words)),
+        }
+        lines
+    });
+    let sections = page
+        .sections
+        .iter()
+        .filter_map(|section| {
+            let plays = section.bars.iter().flat_map(|bar| bar.plays.iter());
+            let (start, end) = plays.fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), (s, e)| (start.min(*s), end.max(*e)));
+            (start < end).then(|| (section.name.clone(), start, end, None))
+        })
+        .collect();
+    lyrics_view::view::Words::from_page(lines, sections, page.title.clone(), None)
+}
+
+/// The stage: every fixture lit as the engine is sending it now. Sized by
+/// the window and the screenset it's in.
+#[component]
+pub(crate) fn StagePanel() -> Element {
+    let screen: Screen = use_context();
+    let WindowSize(w, h) = try_use_context().unwrap_or_default();
+    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage" || holds.centre == "3d stage");
+    let tall = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
+    let wide = holds.and_then(|holds| holds.beside).map_or(1.0, |(_, share)| 1.0 - share);
+    let (width, height) = (((w as f32 - screen.navigator_width()) * wide).max(120.0), ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0));
+    let look = ::theme::current::use_look();
+    let look = stage_view::StageLook {
+        ground: look.chrome.surface_deep.css(),
+        deck: look.chrome.surface_sunken.css(),
+        rule: look.chrome.border.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+    };
+    rsx! { stage_view::StageView { picture: (screen.stage)(), width, height, look } }
+}
+
+/// The cue editor on the lighting item selected (else the song's first),
+/// the playhead marking the clips playing; each change the named actions.
+#[component]
+fn CueEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let playhead = f64::from((screen.playhead)());
+    // Read in place: drawn again as the playhead moves, a copy of the
+    // whole project and timeline a frame was a third of a playing thread.
+    let editor = {
+        let (project, timeline) = (screen.project.read(), screen.timeline.read());
+        let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
+        let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+        item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead))
+    };
+    let hand = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().hand());
+    let editor = editor.map(|editor| lighting_item_view::model::Editor { hand, ..editor });
+    let look = ::theme::current::use_look();
+    let look = lighting_item_view::EditorLook {
+        ground: look.chrome.surface_sunken.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+    };
+    let running = screen.clone();
+    let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
+    rsx! { lighting_item_view::CueEditor { editor, look, execute } }
+}
+
+/// The show's desk, live (#1149): each column's entries, what's selected
+/// or held, whose it is and whether it's locked, as the engine has it
+/// (read again as the playhead moves, a hold ending at a clip, and after
+/// each press); each press the `playback.*` action a hand's is.
+#[component]
+fn DeskPanel() -> Element {
+    let screen: Screen = use_context();
+    let desk = screen.project.read().show.desk.clone();
+    let _moved = (screen.playhead)();
+    let board = desk_view::model::board(&desk, &screen.desk_live());
+    let look = ::theme::current::use_look();
+    let look = desk_view::DeskLook {
+        ground: look.chrome.surface_sunken.css(),
+        card: look.chrome.surface_raised.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+        on_accent: look.chrome.surface_deep.css(),
+    };
+    let running = screen.clone();
+    let press = use_callback(move |action: playback::PlaybackAction| running.run_playback(action));
+    rsx! { desk_view::DeskView { board, look, press } }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::titled;
+
+    #[test]
+    fn a_chart_without_a_title_of_its_own_is_titled_by_its_song() {
+        assert_eq!(titled("Chart\n120bpm 4/4\nVS 4\n", "Out Of The Black"), "\\title \"Out Of The Black\"\n120bpm 4/4\nVS 4\n");
+        assert_eq!(titled("\\title \"Song\"\n120bpm 4/4\n", "Fire"), "\\title \"Fire\"\n120bpm 4/4\n");
+        // Its author's title stays; no song, nothing changes.
+        assert_eq!(titled("Fire - JT\n120bpm 4/4\n", "Fire (Live)"), "Fire - JT\n120bpm 4/4\n");
+        assert_eq!(titled("Chart\n", ""), "Chart\n");
+    }
+}
+
+#[cfg(test)]
+mod lyrics_tests {
+    use chart::{ChartPage, PageBar, PageSection};
+
+    fn bar(number: u32, lyric: Option<&str>, at: f64) -> PageBar {
+        PageBar { number, meter: (4, 4), lyric: lyric.map(str::to_owned), plays: vec![(at, at + 2.0)], ..PageBar::default() }
+    }
+
+    /// Each bar's words a line, at the time it plays; a word broken over
+    /// the bar line one line; the sections as they play.
+    #[test]
+    fn the_lyrics_are_the_charts_words_at_the_times_their_bars_play() {
+        let page = ChartPage {
+            title: "Silent Night".into(),
+            sections: vec![
+                PageSection { name: "Verse 1".into(), bars: vec![bar(1, Some("Si-"), 0.0), bar(2, Some("lent night"), 2.0), bar(3, None, 4.0)] },
+                PageSection { name: "Verse 2".into(), bars: vec![bar(4, Some("Ho-ly night"), 6.0)] },
+            ],
+            ..ChartPage::default()
+        };
+        let words = super::lyrics_of(&page);
+        assert!(!words.is_empty());
+        assert_eq!(words.line_lit(3.0), Some(0), "Si-lent night: one line from bar 1");
+        assert_eq!(words.line_lit(6.5), Some(1), "Ho-ly night, the next");
+        assert_eq!((words.section_at(1.0), words.section_at(7.0)), (Some(0), Some(1)));
+        assert!(super::lyrics_of(&ChartPage::default()).is_empty(), "no chart, no words");
+    }
+}
+
+#[cfg(test)]
+mod playhead_tests {
+    use super::{heard, playhead_seconds};
+    use time::{SampleRate, Samples};
+    use transport::TransportState;
+
+    /// Playing from 28.2352 s since clock frame 1,000, a device 0.68 s deep:
+    /// what's heard at clock frame 1,000 + 1 s is the song at 28.2352 + 1 −
+    /// 0.68 s, and that's where the cursor is drawn.
+    #[test]
+    fn the_cursor_is_where_the_sound_is_not_where_the_device_was_handed_it() {
+        let rate = SampleRate::constant(48_000);
+        let state = TransportState { playing: true, anchor: Samples((28.2352f64 * 48_000.0).round() as i64), anchor_clock: 1_000, ..TransportState::new(rate, 85.001) };
+        let late = 32_640; // 0.68 s
+        let now = 1_000 + 48_000;
+        let drawn = f64::from(playhead_seconds(&state, heard(now, late)));
+        assert!((drawn - (28.2352 + 1.0 - 0.68)).abs() < 1e-3, "{drawn}");
+        assert_eq!(heard(now, 0), now, "no latency: the frame handed is the one heard");
+        assert_eq!(heard(10, 480), 0, "never before the clock's start");
+    }
+
+    /// The stage is drawn again only when what it's drawn from moved: the
+    /// same lights, venue and project a frame later draw nothing.
+    #[test]
+    fn the_stage_is_drawn_again_only_when_what_it_is_drawn_from_moves() {
+        let last = std::cell::RefCell::new(None);
+        let lit = |level: u8| (Some([level; 4]), Some(7_usize), Some(vec![1_u8]));
+        assert!(!super::drawn_from_again(&last, lit(0)), "the first frame draws");
+        assert!(super::drawn_from_again(&last, lit(0)), "the same again draws nothing");
+        assert!(!super::drawn_from_again(&last, lit(255)), "the lights moved");
+        assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![1_u8]))), "unpaired");
+        assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![2_u8]))), "the project moved");
+    }
+}

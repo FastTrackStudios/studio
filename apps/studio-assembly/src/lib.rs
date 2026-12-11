@@ -1,0 +1,305 @@
+//! Names what the app is made of: a person's copy of the project (the Loro
+//! document, `project-document`) and the carriers the copies talk over: the
+//! app's own between its processes, a Unix socket behind a per-session pass
+//! (`socket-carrier`: [`local_network`], and who hosts a session folder,
+//! [`claim_folder`]); and the loopback relay on 127.0.0.1 the in-process
+//! tests and the showcase use. Each carrier is wrapped in `Traced` once,
+//! here. The lights' link between machines (`lan-carrier`,
+//! [`lights_link`]): a relay on the local network a phone joins with the
+//! pass shown on this machine. And what draws lighting items' pictures in the arrangement
+//! ([`item_pictures`]).
+
+use std::{
+    io,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use architect::Traced;
+use carrier::{CarrierRef, PeerId};
+use project::ProjectRef;
+use project_document::ProjectDocument;
+use sync::SharedDocumentRef;
+
+/// One copy of the project, as the project and as a shared document: one object.
+pub struct ProjectCopy {
+    pub project: ProjectRef,
+    pub shared: SharedDocumentRef,
+}
+
+/// A new, empty copy of the project. `peer` is its author's
+/// ([`session::Author::peer`]): undo takes back that author's steps only.
+pub fn copy(peer: u64) -> ProjectCopy {
+    let document = Arc::new(Traced(ProjectDocument::new(peer)));
+    ProjectCopy {
+        project: document.clone(),
+        shared: document,
+    }
+}
+
+/// A window's copy: [`copy`], reading what arrives from elsewhere on a
+/// thread of its own, so the window's frames never wait for a read
+/// (`ProjectDocument::read_apart`; `Project::latest` answers at once).
+pub fn copy_reading_apart(peer: u64) -> ProjectCopy {
+    let document = ProjectDocument::new(peer);
+    document.read_apart(peer);
+    let document = Arc::new(Traced(document));
+    ProjectCopy {
+        project: document.clone(),
+        shared: document,
+    }
+}
+
+/// Where a session's copies meet: a relay on 127.0.0.1, at a free port.
+pub type Relay = loopback_carrier::Relay;
+
+/// What's in flight between a relay and its peers in one process (tests).
+pub type Traffic = loopback_carrier::Traffic;
+
+/// Host a session: a relay on a free port of 127.0.0.1.
+pub fn host() -> io::Result<Relay> {
+    Relay::start()
+}
+
+/// The same, counting what's in flight in `traffic`.
+pub fn host_counted(traffic: Traffic) -> io::Result<Relay> {
+    Relay::start_counted(traffic)
+}
+
+/// `peer`'s carrier to the session at `addr` (127.0.0.1 only). Dropping it is leaving.
+pub fn join(addr: SocketAddr, peer: u64) -> io::Result<CarrierRef> {
+    Ok(Arc::new(Traced(loopback_carrier::join(addr, PeerId(peer))?)))
+}
+
+/// The same, counting what's in flight in `traffic`.
+pub fn join_counted(addr: SocketAddr, peer: u64, traffic: Traffic) -> io::Result<CarrierRef> {
+    Ok(Arc::new(Traced(loopback_carrier::join_counted(addr, PeerId(peer), traffic)?)))
+}
+
+/// Sessions on this machine: sharing starts a relay on 127.0.0.1, connecting
+/// joins one at an invite's address (127.0.0.1 only). What a session host
+/// (the engine's, a window's) shares and connects over.
+pub fn network() -> Arc<dyn carrier::Network> {
+    Arc::new(loopback_carrier::LoopbackNetwork::new(|carrier| -> CarrierRef { Arc::new(Traced(carrier)) }))
+}
+
+// ── between the app's processes ─────────────────────────────────────────
+
+fn traced(carrier: socket_carrier::SocketCarrier) -> CarrierRef {
+    Arc::new(Traced(carrier))
+}
+
+/// Sessions between this user's processes on this machine: sharing starts
+/// a relay on a Unix socket in the user's private runtime folder, behind a
+/// pass minted for the session; connecting goes through that door with the
+/// pass (this process's own, else the host's ticket's). Binds no port.
+pub struct LocalNetwork(Arc<socket_carrier::SocketNetwork>);
+
+impl LocalNetwork {
+    /// The network, for a session host.
+    pub fn network(&self) -> Arc<dyn carrier::Network> {
+        self.0.clone()
+    }
+
+    /// A session this process joined being stopped by its host.
+    pub fn host_gone(&self) -> HostGone {
+        HostGone(self.0.host_gone())
+    }
+
+    /// Start the relay the next share uses, before anything is shared: its
+    /// socket answers from now on, so a session folder's lock can name it
+    /// before the folder is opened.
+    ///
+    /// # Errors
+    /// The relay couldn't start.
+    pub fn ready_to_share(&self) -> Result<PathBuf, carrier::CarrierError> {
+        self.0.ready_to_share()
+    }
+
+    /// The readied relay won't be shared: it stops.
+    pub fn not_sharing(&self) {
+        self.0.not_sharing();
+    }
+}
+
+/// The app's network, in the user's runtime folder.
+///
+/// # Errors
+/// The runtime folder can't be made, or isn't private to this user.
+pub fn local_network() -> Result<LocalNetwork, String> {
+    socket_carrier::SocketNetwork::new(traced)
+        .map(|network| LocalNetwork(Arc::new(network)))
+        .map_err(|why| format!("the session's door: {why}"))
+}
+
+/// The same, in `folder` (private already): a test's own runtime folder.
+pub fn local_network_in(folder: &Path) -> LocalNetwork {
+    LocalNetwork(Arc::new(socket_carrier::SocketNetwork::in_folder(
+        folder.to_path_buf(),
+        socket_carrier::Traffic::default(),
+        traced,
+    )))
+}
+
+/// What a window shares and connects over: [`local_network`]; or, when the
+/// runtime folder can't be had, the same network on that folder, whose
+/// sharing is refused with the reason. A window never falls back to a port.
+pub fn window_network() -> Arc<dyn carrier::Network> {
+    match local_network() {
+        Ok(network) => network.network(),
+        Err(_) => Arc::new(socket_carrier::SocketNetwork::in_folder(
+            socket_carrier::door::runtime_path(),
+            socket_carrier::Traffic::default(),
+            traced,
+        )),
+    }
+}
+
+/// Raised once, when a host stops a session under a joined window.
+#[derive(Clone)]
+pub struct HostGone(socket_carrier::HostGone);
+
+impl HostGone {
+    pub fn is_raised(&self) -> bool {
+        self.0.is_raised()
+    }
+
+    /// Wait for it, for at most `bound` (none: as long as it takes). False
+    /// when the bound passed first.
+    pub fn wait(&self, bound: Option<Duration>) -> bool {
+        self.0.wait(bound)
+    }
+}
+
+/// Whoever hosts a session folder: their process and their relay's socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderHost {
+    pub pid: u32,
+    pub socket: PathBuf,
+}
+
+impl From<socket_carrier::lock::Holder> for FolderHost {
+    fn from(holder: socket_carrier::lock::Holder) -> FolderHost {
+        FolderHost {
+            pid: holder.pid,
+            socket: holder.socket,
+        }
+    }
+}
+
+/// Who hosts `folder` now, if a live host does (its socket answers).
+pub fn folder_host(folder: &Path) -> Option<FolderHost> {
+    socket_carrier::lock::hosted(folder).map(FolderHost::from)
+}
+
+/// This process's hold on a session folder: dropping it lets the folder go.
+pub struct FolderLock {
+    _lock: socket_carrier::lock::HostLock,
+    /// Taken over from a host whose process had stopped.
+    pub took_over: Option<FolderHost>,
+}
+
+/// What starting to host a session folder came to.
+pub enum FolderClaim {
+    /// This process hosts it.
+    Host(FolderLock),
+    /// Another does: join them.
+    Join(FolderHost),
+}
+
+/// Host `folder` with the relay at `socket` (listening already), unless a
+/// live host has it. A lock left by a host that stopped is taken over.
+///
+/// # Errors
+/// The folder can't be written.
+pub fn claim_folder(folder: &Path, socket: &Path) -> io::Result<FolderClaim> {
+    Ok(match socket_carrier::lock::claim(folder, socket)? {
+        socket_carrier::lock::Claim::Host(lock) => {
+            let took_over = lock.took_over.clone().map(FolderHost::from);
+            FolderClaim::Host(FolderLock { _lock: lock, took_over })
+        }
+        socket_carrier::lock::Claim::Join(holder) => FolderClaim::Join(holder.into()),
+    })
+}
+
+/// Item `item`'s picture in the arrangement, from the show it's drawn from
+/// and (the show's key, the item's key); none for an item that has none.
+pub type PictureMaker = dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u64)) -> Option<Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+
+/// What draws lighting items in the arrangement as what they do (#1144):
+/// each one's colour strip, worked out by the engine's evaluator on
+/// `lighting-pictures`' workers (threads of their own) and handed to the
+/// canvas in tiles. One for a window.
+#[must_use]
+pub fn item_pictures() -> Arc<PictureMaker> {
+    let pictures = lighting_pictures::Pictures::new();
+    Arc::new(move |show, item, keys| pictures.picture(show, item, keys).map(|picture| Arc::new(Strip(picture)) as Arc<dyn arrangement_canvas::Tiles>))
+}
+
+/// A lighting item's colour strip, as the canvas asks for its tiles.
+struct Strip(lighting_pictures::Picture);
+
+impl arrangement_canvas::Tiles for Strip {
+    fn key(&self) -> u64 {
+        self.0.key() ^ self.0.version().rotate_left(17)
+    }
+
+    fn columns(&self) -> usize {
+        lighting_pictures::TILE
+    }
+
+    fn tile(&self, level: i32, n: usize) -> Option<(lighting_pictures::ImageData, bool)> {
+        self.0.tile(level, n)
+    }
+
+    fn moving_fps(&self) -> f64 {
+        lighting_pictures::MOVING_FPS
+    }
+
+    fn frame(&self, frame: u64) -> Option<(lighting_pictures::ImageData, bool)> {
+        self.0.frame(frame)
+    }
+}
+
+// ── between machines: the lights' link ──────────────────────────────────
+
+/// The port the lights' link listens on unless told another.
+pub const LIGHTS_PORT: u16 = lan_carrier::PORT;
+
+/// This machine's lights, open to a controller on the local network: the
+/// relay (dropping it closes the link), this machine's own carrier into it
+/// as `me`, and the pass a controller types, as a screen shows it.
+pub struct LightsLink {
+    pub relay: lan_carrier::Relay,
+    pub carrier: CarrierRef,
+    pub pass: String,
+    pub port: u16,
+}
+
+/// Open the lights' link on `port` of every address of this machine (the
+/// local network's only), behind the pass kept at `pass_file` (minted
+/// there, `0600`, the first time).
+///
+/// # Errors
+/// The pass can't be kept, the port can't be had, or this machine's own
+/// peer isn't let in.
+pub fn lights_link(pass_file: &Path, port: u16, me: PeerId) -> io::Result<LightsLink> {
+    let pass = lan_carrier::Pass::load_or_mint(pass_file)?;
+    let relay = lan_carrier::Relay::start(SocketAddr::from(([0, 0, 0, 0], port)), pass.clone())?;
+    let port = relay.addr().port();
+    let own = lan_carrier::join(SocketAddr::from(([127, 0, 0, 1], port)), me, &pass).map_err(|why| io::Error::other(why.to_string()))?;
+    Ok(LightsLink { relay, carrier: Arc::new(Traced(own)), pass: pass.reveal(), port })
+}
+
+/// A new pass kept at `pass_file`: every controller that had the old one
+/// is turned away from the next start on.
+///
+/// # Errors
+/// It can't be written.
+pub fn new_lights_pass(pass_file: &Path) -> io::Result<String> {
+    let pass = lan_carrier::Pass::mint()?;
+    pass.keep(pass_file)?;
+    Ok(pass.reveal())
+}

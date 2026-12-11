@@ -1,0 +1,39 @@
+[package]
+name = "mixer-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mixer: a REAPER-shaped channel strip for every track (FX, pan, input, meter, fader, mute, solo, arm, monitor, IO, phase, name), each gesture a contract action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+mixer-view-model.workspace = true
+# The mixer's state on screen (the track store, where edits go, meters, folds).
+mixer-store.workspace = true
+# A track's effects, listed above its strip.
+effect-chains.workspace = true
+project.workspace = true
+mixer.workspace = true
+track.workspace = true
+timeline.workspace = true
+strip-art.workspace = true
+# The window's look, every colour the mixer draws.
+theme.workspace = true
+audio-controls.workspace = true
+# The meters' scale (a strip's meter fields).
+level-scale.workspace = true
+# A strip painted by Frame into the window's scene, at its laid-out size.
+theme-widget.workspace = true
+# The strips as one painted widget, its camera and its meters.
+mixer-canvas.workspace = true
+# What the mixer publishes of what it draws, for tools, tests and scripts.
+tool.workspace = true
+kurbo.workspace = true
+dioxus.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

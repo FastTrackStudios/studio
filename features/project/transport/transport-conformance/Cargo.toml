@@ -1,0 +1,18 @@
+[package]
+name = "transport-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The transport contract's promises, as tests every Transport runs"
+
+# A library only tests use: each implementation of `Transport` takes it as a
+# dev-dependency and runs `suite!`.
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+transport.workspace = true
+time.workspace = true
+# Reading a subscription without waiting: `now_or_never`.
+futures-util.workspace = true

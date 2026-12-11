@@ -1,0 +1,48 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The engine process, serving its actions over HTTP and MCP, and the command line that talks to it"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+studio-engine.workspace = true
+# The contracts whose handles the engine is made of.
+transport.workspace = true
+project.workspace = true
+time.workspace = true
+# Every action by name, and refusals that name their contract.
+actions.workspace = true
+action-surface.workspace = true
+studio-mcp.workspace = true
+lighting-lens.workspace = true
+architect-surface.workspace = true
+session.workspace = true
+action-call.workspace = true
+tracing.workspace = true
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
+serde_json.workspace = true
+# The lights read back over MCP: the stage picture decoded (tests/engine.rs).
+base64.workspace = true
+png.workspace = true
+# The command line's client: already built for the OTLP exporter.
+reqwest = { workspace = true, features = ["blocking"] }
+
+[dev-dependencies]
+# A virtual MIDI port a clock is sent through (tests/follow.rs).
+midir = "0.11.1"
+# Builds the plug-in scan's helper as the recipes do (tests/helpers.rs).
+test-plugins.workspace = true
+hound.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+serde_json.workspace = true
+# The lights read back over MCP: the stage picture decoded (tests/engine.rs).
+base64.workspace = true
+png.workspace = true

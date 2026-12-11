@@ -1,0 +1,372 @@
+[package]
+name = "studio-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Builds the engine: names every implementation, wires each to what it needs, and wraps every service in Traced"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+effect-library.workspace = true
+effect-library-folder.workspace = true
+light-effect-library.workspace = true
+# The lighting stage's fixture types, kept to tell when the stage changed.
+fixture.workspace = true
+# A song prepared by the golden template (moved out of the engine).
+golden-prepare.workspace = true
+# The notes a song sounds, for the chart derived from its MIDI (moved out of the engine).
+chart-heard.workspace = true
+# Each track coloured by its name, by the template's rules (moved out of the engine).
+track-colours.workspace = true
+track-template.workspace = true
+curve.workspace = true
+guide-instrument.workspace = true
+# How prepare generates the guide (Engine::prepare_with).
+guide.workspace = true
+# Contracts: what the apps are handed.
+time.workspace = true
+processor.workspace = true
+audio.workspace = true
+transport.workspace = true
+audio-device.workspace = true
+track.workspace = true
+mixer.workspace = true
+# A track's colour by its name: the template's rules.
+# Each strip's meter, after its fader.
+strip-meter.workspace = true
+# A monitored track's input from the sound card, through its chain.
+device-input.workspace = true
+# A point of the mix copied out while the song plays (`listen.*_live_tap`).
+live-tap.workspace = true
+# Each strip's fader, playing its automation.
+strip-fader.workspace = true
+automation-writing.workspace = true
+automation-writer.workspace = true
+automation.workspace = true
+# Each send's level and pan.
+routing.workspace = true
+item.workspace = true
+audio-item.workspace = true
+# MIDI edits, turned into item actions.
+midi-item.workspace = true
+midi-selection.workspace = true
+# The media a player may produce, each with its outlet.
+midi.workspace = true
+dmx.workspace = true
+video.workspace = true
+video-item.workspace = true
+# The video kind: its document part, its player, the system's decoder.
+video-item-document.workspace = true
+video-item-player.workspace = true
+system-video-decoder.workspace = true
+video-outlet.workspace = true
+# The picture edit handed to an editor.
+video-edit-list.workspace = true
+# Video capture: the device contract, the recorder, the system's writer.
+video-device.workspace = true
+video-recorder.workspace = true
+system-video-writer.workspace = true
+video-decoder.workspace = true
+# Its actions, dispatched (the kinds registry is not touched here).
+lighting-item.workspace = true
+# What opening a session is doing, as every front end reads it (`load_feed`).
+loading.workspace = true
+# The project's effects read as signal chains.
+effect-chains.workspace = true
+# Whoever follows the document: the engine's change log, and batches.
+changes.workspace = true
+mix-snapshot.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tokio-stream.workspace = true
+session.workspace = true
+media.workspace = true
+project.workspace = true
+# A person's presence in the arrangement, asked of the engine by a front end with no window.
+timeline.workspace = true
+# Old Studio's golden template, and preparing a project with it.
+golden-template.workspace = true
+# Every action of every contract, by name, and refusals that name their contract.
+actions.workspace = true
+# Reading a REAPER project, and opening it as the project's actions.
+rpp.workspace = true
+rpp-to-project.workspace = true
+# The song written as a REAPER project (`project_export.export_project`).
+project-to-rpp.workspace = true
+project-export.workspace = true
+# Old Studio's saved songs, imported into a new session folder.
+old-session.workspace = true
+# Metric names.
+telemetry.workspace = true
+# Implementations: named here and nowhere else.
+system-clock.workspace = true
+graph-engine.workspace = true
+# The audio thread made real-time on Linux, the workers' workgroup on macOS.
+realtime-thread.workspace = true
+# Buffer Guard: the plan, the player and the thread rendering ahead.
+render-ahead-player.workspace = true
+# The graph a project plays through, and the graph contract it is in.
+graph.workspace = true
+project-graph.workspace = true
+transport-engine.workspace = true
+metronome.workspace = true
+offline-device.workspace = true
+sound-card.workspace = true
+null-device.workspace = true
+track-fader.workspace = true
+audio-item-document.workspace = true
+audio-item-player.workspace = true
+midi-item-document.workspace = true
+midi-item-player.workspace = true
+lighting-item-document.workspace = true
+lighting-item-player.workspace = true
+# `lighting_item_read.unreachable`: what an item plays that no press could.
+desk-items.workspace = true
+# What lighting items play against, made from the project; the DMX rate.
+show-cook.workspace = true
+# `patch_import.import_venue`: a venue folder read as a rig, its fixture types from the lighting data.
+lighting-data.workspace = true
+# The venue's palettes and library with its rig.
+show-import.workspace = true
+light-fixture.workspace = true
+patch.workspace = true
+# `lighting_item_read.drum_hits`: where the drums hit, from the markers.
+drum-hits.workspace = true
+# The FX palettes a converted show's entries name.
+palette.workspace = true
+show-player.workspace = true
+light-show.workspace = true
+# The lighting outlet and where its DMX goes: the output contract, and sACN
+# and Art-Net when the network is the output.
+dmx-outlet.workspace = true
+# The lights read back (`lights_read`, #1151): its contract, the stage read
+# from the bytes and drawn, the picture as text.
+lights.workspace = true
+# The desk's presses (`playback.*`, #1149 step 3).
+playback.workspace = true
+# A fixture under test as bytes (`playback.test_fixture`).
+fixture-test.workspace = true
+stage-picture.workspace = true
+base64.workspace = true
+dmx-out.workspace = true
+dmx-artnet.workspace = true
+click-instrument.workspace = true
+# Effects: each one in its node (bypass, wet, latency-aligned dry), the
+# chains it names, the built-in effects and instruments, and plug-in hosting.
+effect-slot.workspace = true
+parameters.workspace = true
+plugin-host.workspace = true
+# Recording: armed inputs to disk, takes on lanes.
+recorder.workspace = true
+recording.workspace = true
+comping.workspace = true
+# CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
+clap-host.workspace = true
+plugin-instance.workspace = true
+reverb-engine.workspace = true
+eq-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
+unison-engine.workspace = true
+reverb.workspace = true
+reverb-dsp.workspace = true
+delay-engine.workspace = true
+delay.workspace = true
+transient-engine.workspace = true
+transient.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+mic-modeling-engine.workspace = true
+drum-trigger-engine.workspace = true
+synth-engine.workspace = true
+synth-dsp.workspace = true
+sampler-engine.workspace = true
+sampler-bank.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+# The amp simulator's rig, read from its slot's state.
+amp-sim.workspace = true
+signal-engine.workspace = true
+signal.workspace = true
+# The live rig: its contract (the profile, its patches, the services a
+# screen reaches it through), the rig on the audio thread, and its files.
+signal-performance.workspace = true
+signal-performance-store.workspace = true
+# Patch change items: their contract, and the mapping to a track's own
+# Signal fx. They play through `automate` (the lanes envelopes use), not a
+# player, so the kind has no document part in the item registry either:
+# the mapping reads and checks their fields.
+patch-change.workspace = true
+patch-change-local.workspace = true
+signal-dsp.workspace = true
+media-store.workspace = true
+# Each media file's peaks, for the arrangement's waveforms.
+peak-store.workspace = true
+# Streaming on this device: its five actions.
+streaming-store.workspace = true
+media-streaming.workspace = true
+# Computed edits: the editing contract's service, and the engine that does it.
+editing.workspace = true
+editing-engine.workspace = true
+# Renders and listens: the render contract's service, and the engine that does it.
+render.workspace = true
+render-engine.workspace = true
+# The history's steps and the song's files, kept by the session.
+history.workspace = true
+project-file.workspace = true
+session-history.workspace = true
+# Setlists: the contract, the files they're kept in, and playing one.
+event-report.workspace = true
+setlist.workspace = true
+account.workspace = true
+# Who one is with no account server, and where the app says the songs are.
+account-local.workspace = true
+studio-config.workspace = true
+# The preset library in its folders (a load's changes found by session-text).
+preset-library.workspace = true
+device-settings.workspace = true
+device-settings-file.workspace = true
+jobs.workspace = true
+job-board.workspace = true
+performance-meter.workspace = true
+engine-readings.workspace = true
+chart-reader.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
+# The cue list by hand: its rule (which cue GO takes).
+show.workspace = true
+# The chart beside a song, laid over it when it is prepared.
+# Which MIDI items are music, for the chart derived from the song's notes.
+midi-conventions.workspace = true
+midi-ports.workspace = true
+midi-device.workspace = true
+surface-host.workspace = true
+control-surface.workspace = true
+transport-link.workspace = true
+midi-sync.workspace = true
+# Ableton Live's Studio Link on the network: connect by its address, find the Lives.
+ableton-remote.workspace = true
+# The engine's part in its session (and a window's): the one assembly that names it.
+session-host.workspace = true
+# The rooms, as plain files in the configured folder.
+room.workspace = true
+room-files.workspace = true
+carrier.workspace = true
+rtrb.workspace = true
+session-text.workspace = true
+setlist-files.workspace = true
+set-performance.workspace = true
+set-playback.workspace = true
+# The session's document, handed to the other copies of it.
+sync.workspace = true
+# `Traced`: a span round every service call, added once, here. `BlockStats`
+# as JSON for whoever reports the meters.
+architect = { workspace = true, features = ["tracing", "rt", "serde"] }
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+# The schema of every action, for the command line and MCP.
+schemars.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+hound.workspace = true
+tracing.workspace = true
+# The built-ins' contracts: their parameters by name (`effects::parameters_of`).
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+mic-modeling.workspace = true
+drum-trigger.workspace = true
+nam.workspace = true
+synth.workspace = true
+sampler.workspace = true
+
+[dev-dependencies]
+# Who a lane or a clip plays on (`palette::Target`).
+palette.workspace = true
+# Every action called as an MCP tool against the engine (tests/served.rs, #1017).
+action-surface.workspace = true
+studio-mcp.workspace = true
+# A fresh song lit end to end over MCP, the lighting lens joined as the
+# apps join it (tests/served.rs, #1149).
+lighting-lens.workspace = true
+architect-surface.workspace = true
+# The browser rig's changes, as messages (tests/web_fixtures.rs: this engine's
+# renders, which the browser's wasm build is held to).
+signal-rig-link.workspace = true
+# The live rig's promises, kept by the rig started on the engine (tests/signal_live.rs).
+signal-performance-conformance.workspace = true
+# The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.
+golden-session.workspace = true
+# A track kept live by the song (tests/old_ahead.rs).
+render-ahead.workspace = true
+# The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).
+view-fixtures.workspace = true
+# The chain editor's edits, run by name (tests/signal_view.rs).
+signal-view-model.workspace = true
+# Video items played with the fake decoder (tests/video_linked.rs).
+video-decoder-fake.workspace = true
+timebase.workspace = true
+# An in-process network for the session test.
+carrier-fake.workspace = true
+# Mackie Control's wire, for a simulated surface (tests/device_hosts.rs).
+mackie-control.workspace = true
+# A virtual keyboard: MIDI in from the computer's own port (tests/midi_in.rs).
+midir = "0.11.1"
+# The engine follows its own document as `changes` promises.
+changes-conformance.workspace = true
+# Lighting by name: the refusals its contracts give.
+show.workspace = true
+patch.workspace = true
+# Lighting items through the graph (tests/lighting.rs): fixture types, the
+# bytes a frame predicts.
+fixture.workspace = true
+dmx-encode.workspace = true
+dmx-out-fake.workspace = true
+# A request as a front end sends it.
+action-call.workspace = true
+comping.workspace = true
+# The EQ's parameter numbers (tests/effects.rs).
+# The dynamics' parameter numbers (tests/effects.rs).
+# Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
+plugin-host-fake.workspace = true
+# Real CLAP plug-ins built here, hosted (tests/plugins.rs).
+test-plugins.workspace = true
+# The saturator's parameter numbers (tests/effects.rs).
+# The drum trigger's parameter numbers (tests/effects.rs).
+# Every engine's parameters, swept (tests/no_allocation.rs).
+# The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
+tempfile = "3.8"
+key-bindings.workspace = true
+# The listening service's promises, and a marker past the items (tests/render.rs).
+render-conformance.workspace = true
+marker.workspace = true
+# The instruments' parameter numbers (tests/instruments.rs).
+time-conformance.workspace = true
+# The song's key, set in the derived chart's test.
+song-key.workspace = true
+tempo-map.workspace = true
+divan.workspace = true
+# The performance bench's songs and its result line (benches/mix.rs), and
+# the process's CPU and the machine's name.
+benchmark-scenarios.workspace = true
+libc.workspace = true
+# A setlist's songs named by id (tests/setlist.rs).
+song.workspace = true
+# The drums preset (tests/editing.rs).
+edit-classes-dsp.workspace = true
+
+[[bench]]
+name = "overhead"
+harness = false
+
+[[bench]]
+name = "mix"
+harness = false

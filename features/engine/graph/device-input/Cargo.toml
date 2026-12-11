@@ -1,0 +1,22 @@
+[package]
+name = "device-input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The sound card's input in the graph: a monitored track's input through its own chain and fader"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+# The timeline: auto monitoring hears the input while stopped.
+transport.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

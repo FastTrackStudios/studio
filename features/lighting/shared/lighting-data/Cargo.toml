@@ -1,0 +1,12 @@
+[package]
+name = "lighting-data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lighting data files the lighting crates' tests read: profile, fixtures, venues, songs and shows"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

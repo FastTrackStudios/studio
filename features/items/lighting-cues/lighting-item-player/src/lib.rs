@@ -1,0 +1,654 @@
+//! Plays one track's lighting items, to the DMX frame, **evaluated live**.
+//!
+//! Three parts, as the cue player's (`show_cook::tick`): the **controller**
+//! follows the project: given a track's lighting items and the song (its
+//! tempo map, as a value), it builds them on the control side
+//! ([`ItemLights`]: every clip's content taken and prepared, an arena for a
+//! frame's working memory). The **lighting tick** evaluates each DMX frame
+//! just before it's due by the audio clock: what each clip contributes at
+//! that time (`lighting_item::LightingItem::visit`, the walk the view's
+//! `contributions` is made of), through the show's cue engine, encoded,
+//! allocating nothing. It runs on a thread of its own, or inside the
+//! processor for an offline render ([`LightingSource::offline`]). The
+//! **processor** follows the transport's `timeline` and writes each frame's
+//! changes on the sample it starts on. It never reads the document and
+//! never allocates, frees, locks or waits.
+//!
+//! What items play against besides themselves (the patch, fixture types,
+//! groups, the profile's effects, the show's cue lists) isn't in
+//! `item::Song`, so the assembly hands it to every player through one
+//! [`LightingSource`] and sets it before players follow.
+//!
+//! A track's player sends every patched universe: at rest where none of its
+//! items play.
+
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, PoisonError, RwLock, Weak},
+};
+
+use dmx::Dmx;
+use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
+use processor::{Inputs, Outputs, Port, Processor};
+use show_cook::Stage;
+use show_cook::items::{Lists, lists};
+use show_cook::live_items::{ItemLights, Played, PlayingItems};
+use show_cook::tick::{self, Control, Running, Stamp, Tick};
+use std::sync::atomic::Ordering;
+use tempo_map::TempoMap;
+use time::{Block, SampleRate};
+use track::TrackId;
+use transport::Timeline;
+
+/// The lighting items of one track, played.
+pub struct LightingItemPlayer;
+
+/// The control side's handle: hands builds to the tick.
+pub struct LightingItemPlayerController {
+    control: Control<ItemLights>,
+    _running: Option<Running>,
+}
+
+/// The real-time side.
+pub struct LightingItemPlayerProcessor {
+    stamp: Stamp,
+    inline: Option<Tick<ItemLights>>,
+}
+
+const PORTS: &[Port] = &[Port::input::<Timeline>(show_player::TIMELINE), Port::output::<Dmx>(show_player::DMX)];
+
+/// The engine rate and DMX rate a player assumes until it's handed items.
+const START: (u32, u32) = (48_000, show_player::DEFAULT_RATE_HZ);
+
+impl LightingItemPlayer {
+    /// A player playing nothing until it's handed items, its lighting tick
+    /// on a thread of its own.
+    #[must_use]
+    pub fn new() -> (LightingItemPlayerController, LightingItemPlayerProcessor) {
+        let (control, tick, stamp) = tick::link(START.0, START.1);
+        let controller = LightingItemPlayerController {
+            control,
+            _running: Some(tick::spawn(tick)),
+        };
+        (controller, LightingItemPlayerProcessor { stamp, inline: None })
+    }
+
+    /// A player whose tick runs inside the processor before each block
+    /// reads: an offline render, the same frames every time.
+    #[must_use]
+    pub fn offline() -> (LightingItemPlayerController, LightingItemPlayerProcessor) {
+        let (control, tick, stamp) = tick::link(START.0, START.1);
+        let controller = LightingItemPlayerController { control, _running: None };
+        (controller, LightingItemPlayerProcessor { stamp, inline: Some(tick) })
+    }
+
+    /// A player whose tick the caller steps (a test).
+    #[must_use]
+    pub fn by_hand() -> (LightingItemPlayerController, LightingItemPlayerProcessor, Tick<ItemLights>) {
+        let (control, tick, stamp) = tick::link(START.0, START.1);
+        let controller = LightingItemPlayerController { control, _running: None };
+        (controller, LightingItemPlayerProcessor { stamp, inline: None }, tick)
+    }
+}
+
+impl LightingItemPlayerController {
+    /// Hand `lights` to the tick: in from the next frame it evaluates.
+    ///
+    /// # Errors
+    /// `lights` itself, when the tick hasn't taken the builds before it.
+    pub fn publish(&mut self, lights: ItemLights) -> Result<(), ItemLights> {
+        self.control.publish(lights)
+    }
+
+    /// The timeline frame last shown.
+    #[must_use]
+    pub fn frame(&self) -> u64 {
+        self.control.shown()
+    }
+
+    /// DMX events that found no room in a block, ever (sent a block late).
+    #[must_use]
+    pub fn late(&self) -> u64 {
+        self.control.shared().dropped.load(Ordering::Relaxed)
+    }
+
+    /// Frames not evaluated by the time they were due, ever.
+    #[must_use]
+    pub fn missed(&self) -> u64 {
+        self.control.shared().missed.load(Ordering::Relaxed)
+    }
+}
+
+impl Processor for LightingItemPlayerProcessor {
+    fn name(&self) -> &'static str {
+        "lighting items"
+    }
+
+    fn ports(&self) -> &[Port] {
+        PORTS
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Dmx>(0)) else {
+            return;
+        };
+        let inline = self.inline.as_mut().map(|tick| tick as &mut dyn tick::Step);
+        self.stamp.block(block, timeline, out, inline);
+    }
+}
+
+/// The desk's item and track: numbers no project's item or track takes.
+pub const DESK: (ItemId, TrackId) = (ItemId(u64::MAX), TrackId(u64::MAX));
+
+/// What lighting items play against: the stage and the show's cue lists.
+#[derive(Debug, Default)]
+pub struct Lighting {
+    pub stage: Arc<Stage>,
+    pub lists: Arc<Lists>,
+}
+
+/// Where every lighting player finds what items play against, and where
+/// the players of all tracks meet: the assembly sets it from the project.
+/// Cheap to clone.
+///
+/// **Several lighting tracks** play as one show: the player of the
+/// lowest-numbered track holding lighting items (the leader) plays every
+/// track's items together, so their clips stack by the item rule (by
+/// priority, then tracks top to bottom as lanes are: a later one on top, a
+/// dimmer the higher within one priority), and the other players send
+/// nothing (they don't bring down what the leader sends).
+#[derive(Clone, Default)]
+pub struct LightingSource {
+    lighting: Arc<RwLock<Arc<Lighting>>>,
+    shared: Arc<Mutex<Shared>>,
+    /// Players made from here evaluate inside their processor (an offline
+    /// render) instead of on a thread.
+    offline: bool,
+}
+
+/// What a cooked build was made from, besides the stage and the show (the
+/// song's, which the assembly offers it for).
+#[derive(Clone, PartialEq)]
+struct MadeFrom {
+    /// Every lighting track's items, in track order, before the desk.
+    timeline: Vec<Item>,
+    tempo: TempoMap,
+    hand: Option<(show::CueListId, show::CueId)>,
+    safety: light_safety::SafetyRules,
+    desk: playback::Desk,
+    palettes: palette::Palettes,
+    live: playback::Live,
+    rate: SampleRate,
+    hz: u32,
+}
+
+/// What a song's lights are built from ([`LightingSource::cook`]).
+pub struct Cook<'s> {
+    pub stage: Stage,
+    pub show: &'s [show::CueList],
+    /// Every lighting track's items, in track order.
+    pub timeline: Vec<Item>,
+    pub tempo: &'s TempoMap,
+    pub safety: &'s light_safety::SafetyRules,
+    pub desk: &'s playback::Desk,
+    pub palettes: &'s palette::Palettes,
+}
+
+/// A song's lights built ahead, on any thread ([`LightingSource::cook`]):
+/// what the next build makes, when it would make it from the same. A copy
+/// is offered each time the song comes in.
+#[derive(Clone)]
+pub struct Cooked {
+    made_from: MadeFrom,
+    lights: ItemLights,
+    /// What its cue stack played, for the first edit after it comes in.
+    played: Played,
+}
+
+#[derive(Default)]
+struct Shared {
+    /// Every track's lighting items, as each player last followed them.
+    items: BTreeMap<TrackId, Vec<Item>>,
+    /// The cue taken by hand, played over every item (by the leader).
+    hand: Option<(show::CueListId, show::CueId)>,
+    tempo: Option<TempoMap>,
+    players: Vec<Weak<Core>>,
+    /// Held ([`LightingSource::hold`]): changes wait for the hold to end,
+    /// and are built then, once.
+    held: usize,
+    /// A change came while held.
+    pending: bool,
+    /// What items play against was set since the last build.
+    stage_changed: bool,
+    /// The project's safety rules (the strobe ceiling, protected
+    /// fixtures, panic): the last stage before the wire.
+    safety: light_safety::SafetyRules,
+    /// The show's desk and palettes, and what's pressed on it: played as
+    /// one more item over the timeline's ([`desk_items`], #1149).
+    desk: playback::Desk,
+    palettes: palette::Palettes,
+    live: playback::Live,
+    /// A build made ahead, for the next build only ([`LightingSource::offer`]).
+    offered: Option<Cooked>,
+    /// Builds made ahead that were taken.
+    taken: u64,
+    /// The leader's builds made here (not taken from an offer), ever.
+    built: u64,
+    /// What the last build was made from (every lighting track's items):
+    /// an edit to items alone sizes the next build around what changed.
+    last_timeline: Option<Vec<Item>>,
+    /// Something besides the items changed since the last build (the
+    /// stage, the tempo, the hand, the desk, the safety rules): the next
+    /// build sizes over the whole show.
+    whole: bool,
+    /// What the last build's cue stack played (`ItemLights::played`): an
+    /// edit to items alone plays on from the last take it can't change.
+    played: Played,
+}
+
+/// While it lives, the players' builds wait: every track follows, then the
+/// show is built once (`LightingSource::hold`).
+pub struct Hold {
+    source: LightingSource,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut shared = self.source.lock();
+        shared.held = shared.held.saturating_sub(1);
+        let build = shared.held == 0 && std::mem::take(&mut shared.pending);
+        drop(shared);
+        if build {
+            self.source.rebuild();
+        }
+    }
+}
+
+impl LightingSource {
+    /// A source whose players evaluate inside their processors, before each
+    /// block reads: for an engine that renders offline.
+    #[must_use]
+    pub fn offline() -> LightingSource {
+        LightingSource {
+            offline: true,
+            ..LightingSource::default()
+        }
+    }
+
+    /// From now on items play against `stage` and `show`'s cue lists.
+    pub fn set(&self, stage: Stage, show: &[show::CueList]) {
+        let lighting = Arc::new(Lighting {
+            stage: Arc::new(stage),
+            lists: Arc::new(lists(show)),
+        });
+        *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
+        let mut shared = self.lock();
+        shared.stage_changed = true;
+        shared.whole = true;
+    }
+
+    /// From now on per-frame effects hear `music` (the song's hits,
+    /// sections and levels, worked out when it was loaded). Every player
+    /// builds again when it changed; the same again builds nothing.
+    pub fn set_music(&self, music: Option<Arc<show_cook::per_frame::Music>>) {
+        let mut lighting = self.lighting.write().unwrap_or_else(PoisonError::into_inner);
+        if lighting.stage.music.as_deref() == music.as_deref() {
+            return;
+        }
+        let stage = Stage {
+            music,
+            ..Stage::clone(&lighting.stage)
+        };
+        *lighting = Arc::new(Lighting {
+            stage: Arc::new(stage),
+            lists: lighting.lists.clone(),
+        });
+        drop(lighting);
+        let mut shared = self.lock();
+        shared.stage_changed = true;
+        shared.whole = true;
+    }
+
+    /// From now on the lights go out under `rules` (the project's safety
+    /// rules: its strobe ceiling, protected fixtures, panic). Every player
+    /// builds again when they changed.
+    pub fn set_safety(&self, rules: &light_safety::SafetyRules) {
+        let mut shared = self.lock();
+        if shared.safety != *rules {
+            shared.safety = rules.clone();
+            shared.stage_changed = true;
+            shared.whole = true;
+        }
+    }
+
+    /// The show's desk and palettes from now on (the assembly sets them
+    /// from the project, as the stage). Every player builds again when
+    /// they changed.
+    pub fn set_desk(&self, desk: &playback::Desk, palettes: &palette::Palettes) {
+        let mut shared = self.lock();
+        if shared.desk != *desk || shared.palettes != *palettes {
+            shared.desk = desk.clone();
+            shared.palettes = palettes.clone();
+            shared.stage_changed = true;
+            shared.whole = true;
+        }
+    }
+
+    /// What's pressed on the desk from the next frame (a press is applied
+    /// by the contract's rule, `playback::Live::apply`, and handed here):
+    /// every player builds again now (when the builds are held, once the
+    /// hold ends).
+    pub fn set_live(&self, live: playback::Live) {
+        let mut shared = self.lock();
+        if shared.live == live {
+            return;
+        }
+        shared.live = live;
+        shared.whole = true;
+        if shared.held > 0 {
+            shared.pending = true;
+            return;
+        }
+        drop(shared);
+        self.rebuild();
+    }
+
+    /// What's pressed on the desk now.
+    #[must_use]
+    pub fn live(&self) -> playback::Live {
+        self.lock().live.clone()
+    }
+
+    /// Take `hand` by hand over the items from the next frame (none: let
+    /// go of it, so the items show again). Every player builds again.
+    pub fn take_hand(&self, hand: Option<(show::CueListId, show::CueId)>) {
+        let mut shared = self.lock();
+        if shared.hand == hand {
+            return;
+        }
+        shared.hand = hand;
+        shared.whole = true;
+        drop(shared);
+        self.rebuild();
+    }
+
+    /// Hold the builds until the hold is dropped: the assembly holds while
+    /// every track's player follows the project, so a show of many lighting
+    /// tracks is built once, not once a track.
+    #[must_use]
+    pub fn hold(&self) -> Hold {
+        self.lock().held += 1;
+        Hold { source: self.clone() }
+    }
+
+    /// The cue taken by hand, if one is.
+    #[must_use]
+    pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
+        self.lock().hand
+    }
+
+    #[must_use]
+    pub fn get(&self) -> Arc<Lighting> {
+        self.lighting.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `core` follows `items` (its track's): the leader builds every
+    /// track's items; the rest are silent.
+    fn follow(&self, core: &Arc<Core>, items: &[&Item], tempo: &TempoMap) {
+        let mut shared = self.lock();
+        let mut own = core.track.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(track) = items.first().map(|item| item.track) {
+            *own = Some(track);
+        }
+        let mut changed = shared.tempo.as_ref() != Some(tempo);
+        shared.whole |= changed;
+        if let Some(track) = *own {
+            let was = shared.items.get(&track);
+            changed |= was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
+            if items.is_empty() {
+                shared.items.remove(&track);
+            } else if changed {
+                shared.items.insert(track, items.iter().map(|item| (*item).clone()).collect());
+            }
+        }
+        drop(own);
+        // A player new to the source has nothing to play until it's built.
+        changed |= !core.built.swap(true, std::sync::atomic::Ordering::Relaxed);
+        // What items play against changed (`set`).
+        changed |= std::mem::take(&mut shared.stage_changed);
+        if !changed {
+            return;
+        }
+        shared.tempo = Some(tempo.clone());
+        if shared.held > 0 {
+            shared.pending = true;
+            return;
+        }
+        drop(shared);
+        self.rebuild();
+    }
+
+    /// The leader's lights for a song: its `stage`, `show`, `timeline`
+    /// (every lighting track's items, in track order, as the players would
+    /// follow them), tempo, safety rules, desk and palettes, at `rate` and
+    /// `hz`, built now on the caller's thread, for the cue in hand and
+    /// what's pressed on the desk now: to be [`offer`](Self::offer)ed when
+    /// that song comes in.
+    #[must_use]
+    pub fn cook(&self, song: Cook<'_>, rate: SampleRate, hz: u32) -> Cooked {
+        let Cook { stage, show, timeline, tempo, safety, desk, palettes } = song;
+        let (hand, live) = {
+            let shared = self.lock();
+            (shared.hand, shared.live.clone())
+        };
+        let (desk, palettes) = (desk.clone(), palettes.clone());
+        let made_from = MadeFrom { timeline, tempo: tempo.clone(), hand, safety: safety.clone(), desk, palettes, live, rate, hz };
+        let lists = lists(show);
+        let all = desk_items::played(&made_from.timeline, &made_from.desk, &made_from.live, &made_from.palettes, tempo, DESK);
+        let lights = ItemLights::rebuild(&PlayingItems { stage: Arc::new(stage), lists: &lists, items: &all, tempo, rate, hz, hand }, 0).with_safety(safety);
+        let played = lights.played();
+        Cooked { made_from, lights, played }
+    }
+
+    /// The next build takes `cooked` (made for the song coming in) instead
+    /// of building, when it would build from the same; it's dropped either way.
+    pub fn offer(&self, cooked: Cooked) {
+        self.lock().offered = Some(cooked);
+    }
+
+    /// How many times the show was built here (not taken from an offer),
+    /// ever: what an edit cost.
+    #[must_use]
+    pub fn builds(&self) -> u64 {
+        self.lock().built
+    }
+
+    /// How many builds made ahead were taken, ever.
+    #[must_use]
+    pub fn offers_taken(&self) -> u64 {
+        self.lock().taken
+    }
+
+    /// Every player built again from what each last followed: the leader
+    /// every track's items (and the hand take over them), the rest silent.
+    fn rebuild(&self) {
+        let mut shared = self.lock();
+        shared.players.retain(|player| player.strong_count() > 0);
+        let Some(tempo) = shared.tempo.clone() else { return };
+        let hand = shared.hand;
+        let safety = shared.safety.clone();
+        let leader = shared.items.keys().next().copied();
+        // The timeline's presses as the desk plays them, under the override
+        // rule (#1149 steps 4 and 5), and the desk over them.
+        let timeline: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        let mut offered = shared.offered.take();
+        // An edit to items alone: the spans that changed (each item not as
+        // it was, where it was and where it is), to size the build around.
+        let spans: Option<Vec<(f64, f64)>> = match (std::mem::take(&mut shared.whole), &shared.last_timeline) {
+            (false, Some(before)) => Some(changed_spans(before, &timeline)),
+            _ => None,
+        };
+        shared.last_timeline = Some(timeline.clone());
+        let before = shared.played.clone();
+        let (desk, live, palettes) = (shared.desk.clone(), shared.live.clone(), shared.palettes.clone());
+        let now = |rate: SampleRate, hz: u32| MadeFrom {
+            timeline: timeline.clone(),
+            tempo: tempo.clone(),
+            hand,
+            safety: safety.clone(),
+            desk: shared.desk.clone(),
+            palettes: shared.palettes.clone(),
+            live: shared.live.clone(),
+            rate,
+            hz,
+        };
+        let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
+        let leader_made_from = players
+            .iter()
+            .find(|player| leader.is_some() && *player.track.lock().unwrap_or_else(PoisonError::into_inner) == leader)
+            .map(|player| now(player.rate, player.hz));
+        drop(shared);
+        // Made ahead from the same: taken as it is (and the desk's items,
+        // which only a build needs, not worked out).
+        if offered.as_ref().is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref()) {
+            offered = None;
+        }
+        let all = if offered.is_some() { Vec::new() } else { desk_items::played(&timeline, &desk, &live, &palettes, &tempo, DESK) };
+        let lighting = self.get();
+        for player in players {
+            let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
+            let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
+                let mut shared = self.lock();
+                shared.taken += 1;
+                shared.played = cooked.played;
+                cooked.lights
+            } else if track.is_some() && track == leader {
+                self.lock().built += 1;
+                // Sized from a few frames and what the build before needed:
+                // a rebuild on every edit stays quick.
+                let at_least = player.memory.load(std::sync::atomic::Ordering::Relaxed);
+                let playing = PlayingItems {
+                    stage: lighting.stage.clone(),
+                    lists: &lighting.lists,
+                    items: &all,
+                    tempo: &tempo,
+                    rate: player.rate,
+                    hz: player.hz,
+                    hand,
+                };
+                let (built, played) = match (&spans, at_least) {
+                    // Sized before, and only items changed: around them,
+                    // the cue stack played on from what the edit can't change.
+                    (Some(spans), at_least) if at_least > 0 => ItemLights::rebuild_around(&playing, at_least, spans, &before),
+                    _ => {
+                        let built = ItemLights::rebuild(&playing, at_least);
+                        let played = built.played();
+                        (built, played)
+                    }
+                };
+                self.lock().played = played;
+                player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
+                built
+                // The safety stage, last before the wire: the project's own
+                // rules (`set_safety`; the default until the assembly sets
+                // them), a venue's ceiling among them.
+                .with_safety(&safety)
+            } else {
+                ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
+            };
+            // Refused only when the tick took none of the builds before:
+            // then it isn't running, and there's nothing to play to.
+            let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish(lights);
+        }
+    }
+}
+
+/// The stretches (seconds) where `before` and `after` differ: each item
+/// not in the other as it is, where it was and where it is.
+fn changed_spans(before: &[Item], after: &[Item]) -> Vec<(f64, f64)> {
+    let span = |item: &Item| (item.position, item.end());
+    let mut spans: Vec<(f64, f64)> = before.iter().filter(|item| !after.contains(item)).map(span).collect();
+    spans.extend(after.iter().filter(|item| !before.contains(item)).map(span));
+    spans
+}
+
+/// One player's shared part.
+struct Core {
+    controller: Mutex<LightingItemPlayerController>,
+    rate: SampleRate,
+    hz: u32,
+    /// The track it plays, once it has followed an item.
+    track: Mutex<Option<TrackId>>,
+    /// The working memory its last build needed: the next one's least.
+    memory: std::sync::atomic::AtomicUsize,
+    /// It has been built for at least once.
+    built: std::sync::atomic::AtomicBool,
+}
+
+/// The lighting kind's player part, registered in the engine's
+/// [`item::ItemKinds`]: a player per track, its DMX to the lighting outlet.
+pub struct LightingItems {
+    pub rate: SampleRate,
+    /// DMX frames a second.
+    pub hz: u32,
+    pub source: LightingSource,
+}
+
+impl KindPlayer for LightingItems {
+    fn kind(&self) -> &'static str {
+        lighting_item::KIND
+    }
+
+    /// DMX, into the lighting outlet.
+    fn outputs(&self) -> &'static [Port] {
+        &PORTS[1..]
+    }
+
+    fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
+        let (controller, processor) = if self.source.offline { LightingItemPlayer::offline() } else { LightingItemPlayer::new() };
+        let follower = Follower::new(controller, self.rate, self.hz, self.source.clone());
+        (Box::new(processor), Box::new(follower))
+    }
+}
+
+/// Follows one track's lighting items: every change built on the control
+/// side and handed to the tick (by the leader of the tracks; see
+/// [`LightingSource`]).
+pub struct Follower {
+    core: Arc<Core>,
+    source: LightingSource,
+}
+
+impl Follower {
+    #[must_use]
+    pub fn new(controller: LightingItemPlayerController, rate: SampleRate, hz: u32, source: LightingSource) -> Follower {
+        let core = Arc::new(Core {
+            controller: Mutex::new(controller),
+            rate,
+            hz,
+            track: Mutex::new(None),
+            built: std::sync::atomic::AtomicBool::new(false),
+            memory: std::sync::atomic::AtomicUsize::new(0),
+        });
+        source.lock().players.push(Arc::downgrade(&core));
+        Follower { core, source }
+    }
+
+    /// The timeline frame last shown, and DMX events sent late, ever.
+    #[must_use]
+    pub fn measures(&self) -> (u64, u64) {
+        let controller = self.core.controller.lock().unwrap_or_else(PoisonError::into_inner);
+        (controller.frame(), controller.late())
+    }
+}
+
+impl ItemPlayer for Follower {
+    fn follow(&self, items: &[&Item], song: &Song<'_>) {
+        self.source.follow(&self.core, items, song.tempo);
+    }
+}

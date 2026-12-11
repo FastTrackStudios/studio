@@ -1,0 +1,177 @@
+//! Measuring what was rendered: loudness by EBU R128 / ITU-R BS.1770-4
+//! (`dsp-core`'s `LoudnessMeter`, the `ebur128` crate: gated integrated
+//! loudness, short-term loudness once a second, loudness range, 4×
+//! oversampled true peak), and the rest of [`Figures`]: sample peak, RMS,
+//! crest, the stereo picture and a band spectrum.
+
+use dsp_core::audio::loudness::LoudnessMeter;
+use render::{Bands, Figures, Loudness, SILENCE};
+
+/// Decibels of a power ratio, the floor for nothing.
+fn power_db(power: f64) -> f64 {
+    if power > 0.0 && power.is_finite() { (10.0 * power.log10()).max(SILENCE) } else { SILENCE }
+}
+
+/// Decibels of an amplitude, the floor for nothing.
+fn amplitude_db(level: f64) -> f64 {
+    power_db(level * level)
+}
+
+/// A reading, or the floor where there's nothing to read.
+fn floored(lufs: f64) -> f64 {
+    if lufs.is_finite() && lufs > SILENCE { lufs } else { SILENCE }
+}
+
+/// Left and right of interleaved stereo, as the meter reads them.
+fn planar(samples: &[f32]) -> (Vec<f64>, Vec<f64>) {
+    samples.chunks_exact(2).map(|frame| (f64::from(frame[0]), f64::from(frame[1]))).unzip()
+}
+
+/// The loudness of interleaved stereo at `rate`, and its short-term
+/// readings, one a second.
+fn loudness_and_short_term(samples: &[f32], rate: u32) -> (Loudness, Vec<f64>) {
+    let (left, right) = planar(samples);
+    let mut meter = LoudnessMeter::new();
+    meter.update(f64::from(rate));
+    let second = rate as usize;
+    let mut short_term = Vec::new();
+    for (l, r) in left.chunks(second).zip(right.chunks(second)) {
+        meter.process(l, r);
+        if l.len() == second {
+            short_term.push(floored(meter.short_term()));
+        }
+    }
+    let peak = samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+    let loudness = Loudness {
+        integrated_lufs: floored(meter.integrated()),
+        short_term_max_lufs: short_term.iter().copied().fold(SILENCE, f64::max),
+        range_lu: if meter.loudness_range().is_finite() { meter.loudness_range() } else { 0.0 },
+        true_peak_dbtp: floored(meter.true_peak_dbtp()),
+        peak_dbfs: amplitude_db(f64::from(peak)),
+    };
+    (loudness, short_term)
+}
+
+/// What a file measures: its loudness and peaks.
+#[must_use]
+pub fn loudness(samples: &[f32], rate: u32) -> Loudness {
+    loudness_and_short_term(samples, rate).0
+}
+
+/// A band-pass (RBJ, 0 dB at its centre) around `centre`, `q` wide: the
+/// power of `mono` through it.
+fn band_power(mono: &[f64], rate: u32, centre: f64, q: f64) -> f64 {
+    let nyquist = f64::from(rate) / 2.0;
+    if centre >= nyquist * 0.95 || mono.is_empty() {
+        return 0.0;
+    }
+    let w = std::f64::consts::TAU * centre / f64::from(rate);
+    let alpha = w.sin() / (2.0 * q);
+    let a0 = 1.0 + alpha;
+    let (b0, b2, a1, a2) = (alpha / a0, -alpha / a0, -2.0 * w.cos() / a0, (1.0 - alpha) / a0);
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+    let mut sum = 0.0;
+    for &x in mono {
+        let y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+        (x2, x1, y2, y1) = (x1, x, y1, y);
+        sum += y * y;
+    }
+    sum / mono.len() as f64
+}
+
+/// Everything [`Figures`] holds of interleaved stereo at `rate`.
+#[must_use]
+pub fn figures(samples: &[f32], rate: u32, bands: Bands) -> Figures {
+    let frames = samples.len() / 2;
+    if frames == 0 || samples.iter().all(|s| *s == 0.0) {
+        return Figures::silent(bands);
+    }
+    let (loudness, short_term_lufs) = loudness_and_short_term(samples, rate);
+    let (left, right) = planar(samples);
+    let (mut ll, mut rr, mut lr, mut mid, mut side) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (l, r) in left.iter().zip(&right) {
+        ll += l * l;
+        rr += r * r;
+        lr += l * r;
+        mid += ((l + r) / 2.0).powi(2);
+        side += ((l - r) / 2.0).powi(2);
+    }
+    let n = frames as f64;
+    let rms_dbfs = power_db((ll + rr) / (2.0 * n));
+    let mono: Vec<f64> = left.iter().zip(&right).map(|(l, r)| (l + r) / 2.0).collect();
+    let q = match bands {
+        Bands::Octave => std::f64::consts::SQRT_2,
+        Bands::Third => 4.318,
+    };
+    Figures {
+        crest_db: loudness.peak_dbfs - rms_dbfs,
+        loudness,
+        short_term_lufs,
+        rms_dbfs,
+        bands_db: bands.centres().into_iter().map(|centre| power_db(band_power(&mono, rate, centre, q))).collect(),
+        correlation: if ll > 0.0 && rr > 0.0 { lr / (ll * rr).sqrt() } else { 0.0 },
+        width: if mid > 0.0 { (side / mid).sqrt() } else { 0.0 },
+        balance_db: if ll > 0.0 && rr > 0.0 { 10.0 * (ll / rr).log10() } else { 0.0 },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+
+    /// A stereo sine of `hz` at `peak` on both sides, `seconds` long.
+    fn sine(hz: f64, peak: f64, seconds: f64) -> Vec<f32> {
+        (0..(seconds * f64::from(RATE)) as usize)
+            .flat_map(|n| {
+                let s = (peak * (std::f64::consts::TAU * hz * n as f64 / f64::from(RATE)).sin()) as f32;
+                [s, s]
+            })
+            .collect()
+    }
+
+    /// EBU Tech 3341's first case: a 1 kHz stereo sine at −23 dBFS reads
+    /// −23.0 LUFS (±0.1), momentary, short-term and integrated.
+    #[test]
+    fn a_minus_23_dbfs_1_khz_sine_is_minus_23_lufs() {
+        let figures = figures(&sine(1000.0, 10_f64.powf(-23.0 / 20.0), 20.0), RATE, Bands::Octave);
+        assert!((figures.loudness.integrated_lufs + 23.0).abs() <= 0.1, "{:?}", figures.loudness);
+        assert!((figures.loudness.short_term_max_lufs + 23.0).abs() <= 0.1);
+        assert!(figures.loudness.range_lu.abs() <= 0.1, "a steady tone has no range");
+        assert!((figures.rms_dbfs + 26.0103).abs() < 0.01, "RMS is the peak less 3 dB: {}", figures.rms_dbfs);
+        assert!((figures.correlation - 1.0).abs() < 1e-9 && figures.width < 1e-9 && figures.balance_db.abs() < 1e-9);
+        let loudest = figures.bands_db.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i).unwrap();
+        assert_eq!(Bands::Octave.centres()[loudest], 1000.0, "the 1 kHz octave holds it");
+    }
+
+    /// A full-scale square's samples are all ±1 (0 dBFS), but between them
+    /// the waveform overshoots: its true peak is above 0 dBTP.
+    #[test]
+    fn a_full_scale_square_peaks_at_0_dbfs_and_over_it_true() {
+        let square: Vec<f32> = (0..RATE as usize * 2)
+            .flat_map(|n| {
+                let s = if (n / 24) % 2 == 0 { 1.0 } else { -1.0 };
+                [s, s]
+            })
+            .collect();
+        let loudness = loudness(&square, RATE);
+        assert_eq!(loudness.peak_dbfs, 0.0);
+        assert!(loudness.true_peak_dbtp > 0.3, "{loudness:?}");
+    }
+
+    #[test]
+    fn the_same_samples_measure_the_same_and_silence_measures_the_floor() {
+        let noise: Vec<f32> = (0..RATE as u64 * 4)
+            .scan(0x2545_f491_u64, |s, _| {
+                *s ^= *s << 13;
+                *s ^= *s >> 7;
+                *s ^= *s << 17;
+                Some((*s >> 40) as f32 / (1u64 << 23) as f32 - 1.0)
+            })
+            .map(|s| s * 0.25)
+            .collect();
+        assert_eq!(figures(&noise, RATE, Bands::Third), figures(&noise, RATE, Bands::Third));
+        assert_eq!(figures(&vec![0.0; 9600], RATE, Bands::Third), Figures::silent(Bands::Third));
+    }
+}

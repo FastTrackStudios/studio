@@ -1,0 +1,653 @@
+//! What an agent runs from a shell to act on the Studio the owner is
+//! looking at, through its control socket (`agent-socket`, served by
+//! `crate::control`):
+//!
+//! ```text
+//! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
+//! studio mcp --offline [--session <folder>]   a headless engine of its own, no window
+//! studio do <action> [field=value…] [--json '{…}'] [--window <n>] [song=<title|entry|folder>]
+//! studio do read.describe_action name=<action>   an action's argument schema
+//! studio script <file.luau | -> [--args '{…}'] [--song <title|entry|folder>]   Luau, one undo step
+//! studio plan [<plan.json>] [--cues <cues.json>] [--song <title|entry|folder>]   a song's Ignition plan and cues into its session
+//! studio look [--out picture.png] [--window <n>] [--width 1440] [--height 900]
+//! ```
+//!
+//! `studio mcp` serves MCP on stdio (or streamable HTTP with `--http`)
+//! against the running Studio: every action, the window's own included, and
+//! `studio.windows`, `studio.use_window`, `studio.look` (a picture of the
+//! window and its anchors). `studio do` runs one action and prints its
+//! answer as JSON: exit 0 done, 2 refused (the refusal printed), 3 no Studio
+//! running. Nothing binds a port unless `--http` asks.
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use action_surface::ActionSurface;
+use agent_socket::{Client, Look, Which};
+use architect_surface::{Class, Effect, Fault, Joined, Op, Surface};
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+/// Exit codes the agent's commands answer with.
+pub mod exit {
+    pub const REFUSED: i32 = 2;
+    pub const NO_STUDIO: i32 = 3;
+}
+
+/// Where to find the Studio, from `--socket` / `--session`.
+pub fn which(args: &[String]) -> Which {
+    let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).cloned();
+    match (flag("--socket"), flag("--session")) {
+        (Some(socket), _) => Which::Socket(PathBuf::from(socket)),
+        (None, Some(session)) => Which::Session(PathBuf::from(session)),
+        (None, None) => Which::Newest,
+    }
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).cloned()
+}
+
+/// Connect to the running Studio `which` names.
+pub fn connect(which: &Which) -> Result<Arc<Client>, String> {
+    let card = agent_socket::find(&agent_socket::runtime_path(), which)?;
+    Client::connect(&card).map(Arc::new).map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))
+}
+
+/// The window's own ops beside the table: the windows, which one calls go
+/// to, and a look.
+pub struct Windows {
+    client: Arc<Client>,
+    ops: Vec<Op>,
+}
+
+impl Windows {
+    pub fn new(client: Arc<Client>) -> Windows {
+        let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
+        let ops = vec![
+            Op::new(
+                "studio.windows",
+                Effect::Reads,
+                "The windows open in this Studio: each one's number, person, screenset, selection and edit cursor.",
+                object(json!({})),
+            ),
+            Op::new(
+                "studio.use_window",
+                Effect::Changes,
+                "Send this connection's calls to a window from now on: by its number (0 is the main one), its id (`main`, `person-1`) or its title, as studio.windows lists them; none: the main one, or the engine for what no window runs.",
+                object(json!({ "window": { "type": ["integer", "string", "null"] } })),
+            ),
+            Op::new(
+                USE_SONG,
+                Effect::Changes,
+                "Run this connection's calls on another song from now on, open or not: a setlist entry's title (`She's American`) or id, or its session folder; none: the song open. A song that isn't open is its document alone (items, tracks, markers, tempo, lighting, its own undo and save): the open song, the transport and an outside player followed are left as they are; what needs its sound (a render, a listen, the transport) is refused. Gives back the song before.",
+                object(json!({ "song": { "type": ["string", "null"] } })),
+            ),
+            Op::new(
+                "studio.look",
+                Effect::Reads,
+                "A picture of a window as it is now, wherever it is on the desktop (covered, minimised, on another workspace or monitor, the screen locked): Studio's own drawing at the window's real size, never a screen capture. The main window on screen is its live document painted again (open menus included); a pop-out or a headless window is drawn again from its state. `anchor` crops to one element by a selector of its attributes (`[data-anchor=mixer]`, `[data-strip][data-track-name=Bass]`), `crop` to a region in points [x, y, w, h], `scale` shrinks it (0.25 is a quarter), `elements` adds the anchor tree. Not in it: what a panel draws only into a GPU texture of its own, a video frame, the stage viewer (a program of its own).",
+                object(json!({
+                    "window": { "type": ["integer", "string"] },
+                    "anchor": { "type": "string" },
+                    "crop": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+                    "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                    "elements": { "type": "boolean" },
+                    "picture": { "type": "boolean" },
+                    "width": { "type": "integer", "minimum": 320, "maximum": 7680 },
+                    "height": { "type": "integer", "minimum": 240, "maximum": 4320 },
+                })),
+            ),
+        ];
+        Windows { client, ops }
+    }
+}
+
+impl Windows {
+    /// A window named by its number, id or title (`studio.windows`'s).
+    fn window_of(&self, named: &Value) -> Result<Option<usize>, Fault> {
+        match named {
+            Value::Null => Ok(None),
+            Value::Number(number) => Ok(number.as_u64().map(|n| n as usize)),
+            Value::String(name) => {
+                let windows = self.client.windows().map_err(|why| Fault::new(Class::Failed, why.to_string()))?;
+                let wanted = name.trim().to_lowercase();
+                windows
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|window| [&window["id"], &window["title"], &window["name"]].iter().any(|said| said.as_str().is_some_and(|said| said.to_lowercase() == wanted)))
+                    .and_then(|window| window["window"].as_u64())
+                    .map(|n| Some(n as usize))
+                    .ok_or_else(|| Fault::new(Class::NotFound, format!("no window is called {name}")).with_see(["studio.windows"]))
+            }
+            other => Err(Fault::bad_arguments("window", format!("{other} isn't a window's number, id or title"))),
+        }
+    }
+}
+
+impl Surface for Windows {
+    fn ops(&self) -> &[Op] {
+        &self.ops
+    }
+
+    fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
+        let name = self.op(op)?.name.clone();
+        match name.as_str() {
+            "studio.windows" => self.client.windows().map_err(|why| Fault::new(Class::Failed, why.to_string())),
+            "studio.use_window" => {
+                let window = self.window_of(&args["window"])?;
+                self.client.use_window(window);
+                Ok(json!({ "window": window }))
+            }
+            USE_SONG => {
+                let song = match &args["song"] {
+                    Value::Null => None,
+                    Value::String(song) if song.trim().is_empty() => None,
+                    Value::String(song) => Some(song.clone()),
+                    other => return Err(Fault::bad_arguments(USE_SONG, format!("{other} isn't a song's title, entry id or folder"))),
+                };
+                let before = self.client.use_song(song.clone());
+                Ok(json!({ "song": song, "before": before }))
+            }
+            "studio.look" => {
+                let before = self.client.window();
+                if !args["window"].is_null() {
+                    self.client.use_window(self.window_of(&args["window"])?);
+                }
+                let look: Look = serde_json::from_value(args.clone()).map_err(|why| Fault::bad_arguments("studio.look", why))?;
+                let seen = self.client.look(look);
+                self.client.use_window(before);
+                let mut seen = seen.map_err(|why| Fault::new(Class::Failed, why))?;
+                if let Some(png) = seen.as_object_mut().and_then(|fields| fields.remove("png_base64")) {
+                    seen[architect_mcp_images()] = json!([{ "data": png, "mimeType": "image/png" }]);
+                }
+                Ok(seen)
+            }
+            other => unreachable!("{other} is in the list"),
+        }
+    }
+}
+
+/// The op that points a connection's calls at another song.
+pub const USE_SONG: &str = "studio.use_song";
+
+/// `architect_mcp::IMAGES`, by its value: a look's picture goes as an image.
+fn architect_mcp_images() -> &'static str {
+    "_images"
+}
+
+/// The surface an agent drives the running Studio through: every action,
+/// and the windows' own ops.
+pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
+    let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(client.clone(), session::Author::LOCAL));
+    let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting])))
+}
+
+/// What `studio mcp --help` prints.
+pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached to the running Studio (its session and windows)
+
+  studio mcp [--tools core,lighting] [--session <folder> | --socket <path>] [--start] [--http 127.0.0.1:<port>]
+  studio mcp --offline [--session <folder>]
+
+  --tools a,b      the tool sets offered from the start (default: core,window); every action is reachable
+                   through `run` whatever the sets. Sets: core, transport, mix, edit, midi, comp, chart,
+                   lighting, setlist, listen, session, window, devices, more, all, aliases
+  --session        attach to the Studio hosting that session folder (default: the newest running)
+  --socket         attach to the Studio serving that control socket
+  --start          start a headless Studio when none is running
+  --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
+  --offline        an engine of this process's own, no window (tests)
+
+An MCP client's config: {\"command\": \"studio\", \"args\": [\"mcp\", \"--tools\", \"core,lighting\"]}
+From a shell: studio do <action> field=value… | studio look --out window.png
+";
+
+/// `studio mcp …`.
+pub fn mcp(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{MCP_HELP}");
+        return Ok(());
+    }
+    let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or_else(|| studio_mcp::DEFAULT_SETS.iter().map(|set| (*set).to_owned()).chain(["window".to_owned()]).collect());
+    let surface: Arc<dyn Surface> = if args.iter().any(|arg| arg == "--offline") {
+        offline(flag(args, "--session").map(PathBuf::from))?
+    } else {
+        let which = which(args);
+        let client = match connect(&which) {
+            Ok(client) => client,
+            Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
+            Err(why) => return Err(why),
+        };
+        eprintln!("studio mcp: attached to Studio, process {} ({} windows)", client.hello()["pid"], client.hello()["windows"].as_array().map_or(0, Vec::len));
+        surface(client)
+    };
+    let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
+    let server = studio_mcp::server(surface, Some(runtime));
+    if let Some(address) = flag(args, "--http") {
+        return http(&server, &address);
+    }
+    let mut session = studio_mcp::Session::with_sets(sets);
+    server.serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session).map_err(|why| format!("stdio: {why}"))
+}
+
+/// A headless engine of this process's own, no window: what `--offline`
+/// serves (tests, a machine with no Studio open).
+fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
+    struct Engined(Arc<studio_engine::Engine>);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
+            self.0.run(request)
+        }
+    }
+    let engine = Arc::new(
+        studio_engine::start(studio_engine::Config {
+            output: studio_engine::Output::Offline,
+            ..studio_engine::Config::default()
+        })
+        .map_err(|why| why.to_string())?,
+    );
+    if let Some(folder) = session {
+        engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    }
+    let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting]))))
+}
+
+/// `--start`: a headless Studio of its own started (on `session`, if
+/// given), and attached to once its control socket answers.
+fn start(session: Option<PathBuf>) -> Result<Arc<Client>, String> {
+    // The program itself, not the `studio-mcp` link it may have been called by.
+    let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
+    let mut command = std::process::Command::new(me);
+    command.args(["--headless", "--keep", "--offline"]);
+    if let Some(session) = &session {
+        command.arg(session);
+    }
+    let child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|why| format!("starting a headless Studio: {why}"))?;
+    let socket = agent_socket::runtime_path().join(format!("control-{}.sock", child.id()));
+    let until = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < until {
+        if let Ok(client) = connect(&Which::Socket(socket.clone())) {
+            eprintln!("studio mcp: started a headless Studio, process {}", child.id());
+            return Ok(client);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(format!("the headless Studio (process {}) didn't open its control socket within a minute", child.id()))
+}
+
+/// Streamable HTTP on `address`: each request answered by the server (the
+/// same as stdio's). A small HTTP/1.1 reader: one request a connection.
+fn http(server: &studio_mcp::Server, address: &str) -> Result<(), String> {
+    let listener = std::net::TcpListener::bind(address).map_err(|why| format!("--http {address}: {why}"))?;
+    if !listener.local_addr().is_ok_and(|bound| bound.ip().is_loopback()) {
+        eprintln!("studio mcp: {address} isn't this machine's loopback: anyone who can reach it can act on Studio");
+    }
+    eprintln!("studio mcp: MCP over streamable HTTP at http://{}/mcp", listener.local_addr().map_err(|why| why.to_string())?);
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        if let Err(why) = http_one(server, stream) {
+            tracing::debug!(%why, "an HTTP request went wrong");
+        }
+    }
+    Ok(())
+}
+
+fn http_one(server: &studio_mcp::Server, mut stream: std::net::TcpStream) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let method = line.split_whitespace().next().unwrap_or_default().to_owned();
+    let mut headers = Vec::new();
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header)? == 0 || header.trim().is_empty() {
+            break;
+        }
+        if let Some((name, value)) = header.split_once(':') {
+            headers.push((name.trim().to_lowercase(), value.trim().to_owned()));
+        }
+    }
+    let length = headers.iter().find(|(name, _)| name == "content-length").and_then(|(_, value)| value.parse::<usize>().ok()).unwrap_or(0).min(16 * 1024 * 1024);
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body)?;
+    let reply = server.handle_http(studio_mcp::HttpRequest { method, headers, body });
+    write!(stream, "HTTP/1.1 {} OK\r\ncontent-length: {}\r\nconnection: close\r\n", reply.status, reply.body.len())?;
+    for (name, value) in &reply.headers {
+        write!(stream, "{name}: {value}\r\n")?;
+    }
+    write!(stream, "\r\n")?;
+    stream.write_all(&reply.body)?;
+    stream.flush()
+}
+
+/// `field=value` arguments as an object: each value JSON where it reads as
+/// JSON, else text.
+pub fn fields(args: &[String]) -> Value {
+    let mut fields = serde_json::Map::new();
+    for arg in args {
+        if let Some((name, value)) = arg.split_once('=') {
+            fields.insert(name.to_owned(), serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_owned())));
+        }
+    }
+    Value::Object(fields)
+}
+
+/// `studio do <action> [field=value…] [--json '{…}'] [--window n]`: the
+/// answer as JSON on stdout; the exit code says what happened.
+pub fn act(args: &[String]) -> i32 {
+    let Some(name) = args.first().filter(|name| !name.starts_with("--")) else {
+        eprintln!("studio do <action> [field=value…] [--json '{{…}}'] [--window <n>] [song=<title | entry | folder>]   e.g. studio do mixer.set_volume id=1 gain=0.5");
+        return exit::REFUSED;
+    };
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    if let Some(window) = flag(args, "--window").and_then(|window| window.parse().ok()) {
+        client.use_window(Some(window));
+    }
+    let surface = surface(client.clone());
+    // `song=<title | entry | folder>` names the song to run on, unless the
+    // action has a `song` of its own; `--song` always does.
+    let own_song = surface.op(name).is_ok_and(|op| op.input["properties"].get("song").is_some());
+    let mut song = flag(args, "--song");
+    let skip_flags: Vec<String> = {
+        let mut kept = Vec::new();
+        let mut rest = args[1..].iter();
+        while let Some(arg) = rest.next() {
+            if let Some(named) = arg.strip_prefix("song=").filter(|_| !own_song) {
+                song.get_or_insert_with(|| named.to_owned());
+            } else if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session" | "--song") {
+                rest.next();
+            } else {
+                kept.push(arg.clone());
+            }
+        }
+        kept
+    };
+    let arguments = match flag(args, "--json") {
+        Some(json) => match serde_json::from_str(&json) {
+            Ok(value) => value,
+            Err(why) => {
+                eprintln!("studio do: --json isn't JSON: {why}");
+                return exit::REFUSED;
+            }
+        },
+        None => fields(&skip_flags),
+    };
+    client.use_song(song);
+    match surface.call(name, arguments) {
+        Ok(answer) => {
+            println!("{}", answer_without_pictures(answer));
+            0
+        }
+        Err(fault) => {
+            println!("{}", serde_json::to_value(&fault).unwrap_or(Value::Null));
+            eprintln!("studio do: {fault}");
+            if fault.message.contains("didn't answer") { exit::NO_STUDIO } else { exit::REFUSED }
+        }
+    }
+}
+
+/// `studio script <file.luau | -> [--args '{…}'] [--song <title | entry | folder>]
+/// [--socket <path>]`: the script run against the running Studio as one
+/// undo step (`script.run`), on `--song` when it names one (open or not);
+/// its answer as JSON, exit codes as `studio do`'s.
+pub fn script(args: &[String]) -> i32 {
+    let Some(file) = args.first().filter(|name| !name.starts_with("--")) else {
+        eprintln!("studio script <file.luau | -> [--args '{{…}}'] [--song <title | entry | folder>] [--socket <path>]   (- reads stdin)");
+        return exit::REFUSED;
+    };
+    let source = if file == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map(|_| text)
+    } else {
+        std::fs::read_to_string(file)
+    };
+    let source = match source {
+        Ok(source) => source,
+        Err(why) => {
+            eprintln!("studio script: {file}: {why}");
+            return exit::REFUSED;
+        }
+    };
+    let given = match flag(args, "--args").map(|json| serde_json::from_str::<Value>(&json)) {
+        None => json!({}),
+        Some(Ok(value)) => value,
+        Some(Err(why)) => {
+            eprintln!("studio script: --args isn't JSON: {why}");
+            return exit::REFUSED;
+        }
+    };
+    let mut run = json!({ "source": source, "args": given, "name": file });
+    if let Some(song) = flag(args, "--song") {
+        run["song"] = json!(song);
+    }
+    let mut rest = vec!["script.run".to_owned(), "--json".to_owned(), run.to_string()];
+    for name in ["--socket", "--session", "--window"] {
+        if let Some(value) = flag(args, name) {
+            rest.extend([name.to_owned(), value]);
+        }
+    }
+    act(&rest)
+}
+
+/// `studio plan [<plan.json>] [--cues <cues.json>] [--song <title | entry
+/// | folder>] [--socket <path>]`: a song's Ignition plan and intent cues
+/// (docs/ignition/layers.md) written into its session's desk
+/// (`desk.set_ignition_plan`, `desk.set_ignition_cues`), each read as the library's format
+/// first (a file that doesn't read is refused, nothing written). With
+/// `--song` the song named, open or not: an open song elsewhere is left as
+/// it is. `-` for a file reads stdin; an empty file clears it.
+pub fn plan(args: &[String]) -> i32 {
+    let usage = "studio plan [<plan.json | ->] [--cues <cues.json | ->] [--song <title | entry | folder>] [--socket <path>]";
+    let read = |file: &str| -> Result<String, String> {
+        if file == "-" {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text).map(|_| text).map_err(|why| format!("stdin: {why}"))
+        } else {
+            std::fs::read_to_string(file).map_err(|why| format!("{file}: {why}"))
+        }
+    };
+    let plan_file = args.first().filter(|name| !name.starts_with("--")).cloned();
+    let cues_file = flag(args, "--cues");
+    if plan_file.is_none() && cues_file.is_none() {
+        eprintln!("{usage}");
+        return exit::REFUSED;
+    }
+    // Each file read as its format, and written compact (or cleared).
+    let mut writes: Vec<(&str, &str, String)> = Vec::new();
+    for (file, action, field) in [(plan_file, "desk.set_ignition_plan", "plan"), (cues_file, "desk.set_ignition_cues", "cues")] {
+        let Some(file) = file else { continue };
+        let text = match read(&file) {
+            Ok(text) => text,
+            Err(why) => {
+                eprintln!("studio plan: {why}");
+                return exit::REFUSED;
+            }
+        };
+        let compact = if text.trim().is_empty() {
+            Ok(String::new())
+        } else if field == "plan" {
+            serde_json::from_str::<ignition_library::Plan>(&text).map_err(|e| e.to_string()).and_then(|p| serde_json::to_string(&p).map_err(|e| e.to_string()))
+        } else {
+            serde_json::from_str::<ignition_library::Cues>(&text).map_err(|e| e.to_string()).and_then(|c| serde_json::to_string(&c).map_err(|e| e.to_string()))
+        };
+        match compact {
+            Ok(json) => writes.push((action, field, json)),
+            Err(why) => {
+                eprintln!("studio plan: {file} isn't a {field} file (docs/ignition/layers.md): {why}");
+                return exit::REFUSED;
+            }
+        }
+    }
+    for (action, field, json) in writes {
+        let mut rest = vec![action.to_owned(), "--json".to_owned(), json!({ field: json }).to_string()];
+        for name in ["--song", "--socket", "--session", "--window"] {
+            if let Some(value) = flag(args, name) {
+                rest.extend([name.to_owned(), value]);
+            }
+        }
+        let code = act(&rest);
+        if code != 0 {
+            return code;
+        }
+    }
+    0
+}
+
+fn answer_without_pictures(mut answer: Value) -> Value {
+    answer.as_object_mut().map(|fields| fields.remove(architect_mcp_images()));
+    answer
+}
+
+/// `studio look [--out picture.png] [--window <n|id|title>] [--anchor <selector>]
+/// [--crop x,y,w,h] [--scale 0.5] [--elements]`: what a window shows: the
+/// answer as JSON on stdout (the elements with `--elements`), its picture
+/// to `--out`.
+pub fn look(args: &[String]) -> i32 {
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    let windows = Windows::new(client);
+    let mut asked = serde_json::Map::new();
+    if let Some(window) = flag(args, "--window") {
+        asked.insert("window".into(), window.parse::<u64>().map_or_else(|_| json!(window), |n| json!(n)));
+    }
+    if let Some(anchor) = flag(args, "--anchor") {
+        asked.insert("anchor".into(), json!(anchor));
+    }
+    if let Some(crop) = flag(args, "--crop") {
+        let numbers: Vec<f64> = crop.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        asked.insert("crop".into(), json!(numbers));
+    }
+    if let Some(scale) = flag(args, "--scale").and_then(|s| s.parse::<f64>().ok()) {
+        asked.insert("scale".into(), json!(scale));
+    }
+    asked.insert("elements".into(), json!(args.iter().any(|arg| arg == "--elements")));
+    let out = flag(args, "--out");
+    asked.insert("picture".into(), json!(out.is_some()));
+    match windows.call("studio.look", Value::Object(asked)) {
+        Ok(mut seen) => {
+            let image = seen.as_object_mut().and_then(|fields| fields.remove(architect_mcp_images()));
+            if let (Some(out), Some(image)) = (&out, image) {
+                let bytes = base64::engine::general_purpose::STANDARD.decode(image[0]["data"].as_str().unwrap_or_default()).unwrap_or_default();
+                if let Err(why) = std::fs::write(out, bytes) {
+                    eprintln!("studio look: {out}: {why}");
+                    return exit::REFUSED;
+                }
+            }
+            println!("{seen}");
+            0
+        }
+        Err(fault) => {
+            eprintln!("studio look: {fault}");
+            exit::REFUSED
+        }
+    }
+}
+
+/// `studio light-set <setlist> [--start] [--session … | --socket …]`: each
+/// song of a setlist with what an agent needs to start lighting it, a JSON
+/// line each: its place in the set, the entry, its session folder and
+/// `.session` file, and the song's facts (`lighting_lens::facts`: sections
+/// and where they come from, whether it's lit, its length, the rig's size)
+/// read from that saved text, so no song is opened in Studio to list it. A
+/// song not here, or never saved, says so. The setlist is the running
+/// Studio's (`read.get_setlist`); `--start` starts a headless one.
+pub fn light_set(args: &[String]) -> i32 {
+    let Some(setlist) = args.first().filter(|name| !name.starts_with("--")) else {
+        eprintln!("studio light-set <setlist id> [--start]   (studio do read.get_setlists lists them)");
+        return exit::REFUSED;
+    };
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(_) if args.iter().any(|arg| arg == "--start") => match start(None) {
+            Ok(client) => client,
+            Err(why) => {
+                eprintln!("studio: {why}");
+                return exit::NO_STUDIO;
+            }
+        },
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    let resolved = match surface(client).call("read.get_setlist", json!({ "setlist": setlist })) {
+        Ok(resolved) => resolved,
+        Err(fault) => {
+            eprintln!("studio light-set: {fault}");
+            return exit::REFUSED;
+        }
+    };
+    let entries = resolved["setlist"]["entries"].as_array().cloned().unwrap_or_default();
+    let here = resolved["availability"].as_array().cloned().unwrap_or_default();
+    for (n, (entry, available)) in entries.iter().zip(&here).enumerate() {
+        let mut line = json!({ "n": n + 1, "entry": entry["piece"] });
+        match (available["state"] == "here").then_some(available) {
+            Some(found) => {
+                let folder = PathBuf::from(found["folder"].as_str().unwrap_or_default());
+                line["folder"] = json!(folder);
+                line["length_said"] = found["length"].clone();
+                match session_text_in(&folder) {
+                    Ok((file, project)) => {
+                        line["session"] = json!(file);
+                        line["facts"] = lighting_lens::facts(&project);
+                    }
+                    Err(why) => line["problem"] = json!(why),
+                }
+            }
+            None => line["problem"] = json!(format!("not here: {}", available)),
+        }
+        println!("{line}");
+    }
+    0
+}
+
+/// The `.session` text in `folder` (its own name's, else the only one),
+/// read as a project.
+fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::ProjectState), String> {
+    let named = folder.file_name().map(|name| folder.join(format!("{}.session", name.to_string_lossy())));
+    let file = match named.filter(|file| file.is_file()) {
+        Some(file) => file,
+        None => {
+            let texts: Vec<PathBuf> = std::fs::read_dir(folder)
+                .map_err(|why| format!("{}: {why}", folder.display()))?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|e| e == "session"))
+                .collect();
+            match texts.as_slice() {
+                [only] => only.clone(),
+                [] => return Err(format!("{} has no .session text (never saved: open it in Studio and save)", folder.display())),
+                _ => return Err(format!("{} has {} .session files; which is the song's isn't clear", folder.display(), texts.len())),
+            }
+        }
+    };
+    let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
+    let project = session_text::from_text(&text).map_err(|why| format!("{}: {why}", file.display()))?;
+    Ok((file, project))
+}

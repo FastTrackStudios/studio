@@ -1,0 +1,829 @@
+//! One person's Studio: what a window holds, outside any reactive state
+//! (daw-lite's `Session`, the guide's `collaboration/one-session-every-device.md`).
+//!
+//! - **Document**: this person's own copy of the project. An action runs on
+//!   it at once and its update goes to everyone else. Undo is this copy's,
+//!   so it takes back this person's steps and nobody else's.
+//! - **Presence**: this person's [`Timeline`] presence (selection, edit
+//!   cursor, time selection) and pointer, sent at a steady rate; everyone
+//!   else's in the [`Session`]. Never saved, never undone. Who is here, the
+//!   frames, the lock and the connection are this person's session host
+//!   (`session-host`, the same implementation the engine serves its
+//!   session through).
+//! - **View**: this window's zoom, scroll and folds (the timeline's `View`).
+//! - **Room**: the engine's transport, read through its contract.
+//!
+//! Every edit, from every screen, is one named action ([`actions::Request`])
+//! to [`Studio::execute`].
+
+use actions::{Action, ActionError, Refusal, Request, read::ReadAction};
+use carrier::{CarrierRef, Connection, Invite};
+use project::{Project, ProjectAction, ProjectRef, ProjectState};
+use serde_json::Value;
+use session::{Author, Device, DeviceKind, Pointer, Presence, Role, Session, SessionError, SessionHost};
+use studio_engine::{Me, SessionHost as Host};
+use session_link::link::Arrived;
+use sync::{SharedDocument as _, SharedDocumentRef};
+use timeline::Timeline;
+use transport::{Transport, TransportRef};
+
+/// One person in the session, on one device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Who {
+    pub author: Author,
+    pub name: String,
+    pub role: Role,
+    pub device: DeviceKind,
+}
+
+/// What a Studio is made of: its copy of the project (one object, seen as
+/// the project and as a shared document), the carrier into the session at
+/// `invite`, and the engine's transport.
+pub struct Parts {
+    pub project: ProjectRef,
+    pub shared: SharedDocumentRef,
+    pub carrier: CarrierRef,
+    pub invite: Invite,
+    pub transport: TransportRef,
+}
+
+/// A history step open longer than this sends what it holds anyway.
+const HOLD_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// One person's Studio.
+pub struct Studio {
+    who: Who,
+    project: ProjectRef,
+    /// The same document as the session sees it: its version says, in a
+    /// few bytes, whether the project changed (reading the project is a
+    /// copy of all of it).
+    shared: SharedDocumentRef,
+    /// This person's part in the session: frames, who is here, the lock,
+    /// the connection.
+    host: Host,
+    transport: TransportRef,
+    timeline: Timeline,
+    /// How the arrangement draws items and the page it frames: this
+    /// window's own, never sent.
+    arrangement: timeline::Arrangement,
+    pointer: Option<Pointer>,
+    /// The tool our pointer would take up, and what we're in the middle of
+    /// in the arrangement.
+    tool: timeline::Tool,
+    gesture: Option<timeline::Gesture>,
+    /// This window's workspace: its screensets and which is shown. View
+    /// state: never in the project, never sent to anyone, gone with the
+    /// window.
+    workspace: workspace::Workspace,
+    /// Our presence changed since it was last sent.
+    presence_changed: bool,
+    /// The folders the template shows shut on open that this window has
+    /// seen: each is shut the first time it's here, then left as you leave it.
+    shut_once: std::collections::HashSet<track::TrackId>,
+    /// The project's version when the folders to shut were last looked for.
+    shut_looked: Option<sync::Version>,
+    /// The project wasn't read yet when last pruned against: prune again.
+    prune_behind: bool,
+    /// While a history step is open on this copy (an agent's batch, a
+    /// script's run): the version it opened at, and when. Its steps are
+    /// sent to everyone once, when it closes, so the engine takes the
+    /// batch in (and rebuilds) once, not once a step.
+    grouped: Option<(sync::Version, std::time::Instant)>,
+    /// Frames taken in and joins seen, ever: whether anyone's presence may
+    /// have changed since last looked.
+    heard: u64,
+    /// The engine's recorder, where this window can record
+    /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
+    recorder: Option<std::sync::Arc<dyn Recording>>,
+}
+
+/// Recording, as a window drives it: the engine's recorder
+/// (`studio_engine::Engine::run_recorder`), in this process.
+pub trait Recording {
+    fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError>;
+    /// Whether a recording is under way.
+    fn recording(&self) -> bool;
+    /// How the next recording goes (normal, punch, loop): set on the
+    /// recorder's own copy of the project, so the recording that starts
+    /// next reads it.
+    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal>;
+    /// What only the engine serves (it listens to the audio: hits, comp
+    /// analysis, quantising), run on its own copy; its answer, if any.
+    fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
+}
+
+impl Recording for studio_engine::Engine {
+    fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError> {
+        self.run_recorder(action, by)
+    }
+
+    fn recording(&self) -> bool {
+        self.recorder_state().recording()
+    }
+
+    fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
+        self.run(request)
+    }
+
+    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
+        self.project.execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode { mode }))?;
+        Ok(())
+    }
+}
+
+/// The screenset the app adds to the shipped seven: the arrangement with a
+/// thin track panel over the mixer, for working with others. Named, with
+/// no number key of its own.
+pub const COLLABORATE: &str = "Collaborate";
+
+/// The window's own screenset for the picture: the video over the arrangement.
+pub const VIDEO: &str = "Video";
+
+/// The window's own screenset for a performer: the chart alone, following
+/// the song.
+pub const MUSIC_STAND: &str = "Music Stand";
+
+/// The window's own screenset for the lights alone: the stage, for a
+/// lighting operator's second screen.
+pub const STAGE: &str = "Stage";
+
+/// The window's own screenset for lighting: the stage and the cue editor
+/// over the lighting timeline.
+pub const IGNITION: &str = "Ignition";
+
+/// The window's own screenset for testing a fixture of the rig channel by
+/// channel against the stage (`fixture_test_pane`).
+pub const FIXTURE_TEST: &str = "Fixture Test";
+
+/// The window's own screenset for playing live: Signal Live, the bass rig
+/// on this engine (the profile, the block view, the switches, the tuner).
+pub const SIGNAL_LIVE: &str = "Signal Live";
+/// The window's own screenset for reading a score: the arrangement alone
+/// under the progress bar, every row's height for the staves (no mixer).
+pub const SCORE: &str = "Score";
+
+/// The window's own screenset for the mixer alone: a studio project's
+/// right-hand window on the stage desk (`crate::stage`).
+pub const MIXER_ALONE: &str = "Mixer";
+
+/// The window's own screenset for a performer's portrait screen: the chart
+/// (0.67 of the height) over the lyrics, both following the song: the stage
+/// desk's left-hand window (`crate::stage`).
+pub const CHART_AND_LYRICS: &str = "Chart and Lyrics";
+
+/// The window's own screenset for running a show at the venue, one window
+/// full screen: the progress bar and the transport along the top, the
+/// arrangement on the left and the 3D stage on the right.
+pub const VENUE: &str = "Venue";
+
+/// The screensets a window beside the arrangement shows: no song tabs there.
+pub const BESIDE_THE_ARRANGEMENT: [&str; 4] = [CHART_AND_LYRICS, IGNITION, MUSIC_STAND, MIXER_ALONE];
+
+/// The window's own screenset for MIDI: the arrangement over the MIDI
+/// editor, which edits the MIDI item selected in it.
+pub const MIDI: &str = "MIDI";
+
+/// The window's workspace as it starts: the contract's shipped screensets
+/// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`], [`MIDI`],
+/// [`MUSIC_STAND`], [`STAGE`], [`IGNITION`], [`SIGNAL_LIVE`], [`SCORE`],
+/// [`MIXER_ALONE`], [`CHART_AND_LYRICS`] and [`VENUE`].
+pub fn starting_workspace() -> workspace::Workspace {
+    use workspace::{ScreensetId, WorkspaceAction};
+    let shipped = workspace::Workspace::default();
+    let first = shipped.active().map(|set| set.id);
+    let with_ours = shipped
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 1),
+            name: Some(COLLABORATE.into()),
+        })
+        .expect("Collaborate is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 2),
+            name: Some(VIDEO.into()),
+        })
+        .expect("Video is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 3),
+            name: Some(MIDI.into()),
+        })
+        .expect("MIDI is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 4),
+            name: Some(MUSIC_STAND.into()),
+        })
+        .expect("Music Stand is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 5),
+            name: Some(STAGE.into()),
+        })
+        .expect("Stage is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 6),
+            name: Some(IGNITION.into()),
+        })
+        .expect("Ignition is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 7),
+            name: Some(SIGNAL_LIVE.into()),
+        })
+        .expect("Signal Live is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 8),
+            name: Some(SCORE.into()),
+        })
+        .expect("Score is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 9),
+            name: Some(MIXER_ALONE.into()),
+        })
+        .expect("Mixer is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 10),
+            name: Some(CHART_AND_LYRICS.into()),
+        })
+        .expect("Chart and Lyrics is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 11),
+            name: Some(crate::launcher::LAUNCHER.into()),
+        })
+        .expect("Home is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 12),
+            name: Some(FIXTURE_TEST.into()),
+        })
+        .expect("Fixture Test is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 13),
+            name: Some(VENUE.into()),
+        })
+        .expect("Venue is a new name and a new id");
+    match first {
+        // Saving it as a new set shows it: back to what was shown.
+        Some(id) => with_ours
+            .apply(&WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Id(id) })
+            .expect("a shipped set"),
+        None => with_ours,
+    }
+}
+
+impl Studio {
+    /// Join the session as `who`, at `now_ms` on this machine's clock.
+    pub fn new(who: Who, parts: Parts, now_ms: f64) -> Studio {
+        let me = Me {
+            author: who.author,
+            name: who.name.clone(),
+            role: who.role,
+            device: who.device,
+        };
+        let shared = parts.shared.clone();
+        let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::window_network());
+        host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
+        let mut studio = Studio {
+            project: parts.project,
+            shared,
+            host,
+            transport: parts.transport,
+            recorder: None,
+            timeline: Timeline::default(),
+            pointer: None,
+            tool: timeline::Tool::Pointer,
+            gesture: None,
+            workspace: starting_workspace(),
+            arrangement: timeline::Arrangement::default(),
+            presence_changed: false,
+            shut_once: std::collections::HashSet::new(),
+            shut_looked: None,
+            prune_behind: false,
+            grouped: None,
+            heard: 0,
+            who,
+        };
+        studio.prune();
+        studio.heartbeat(now_ms);
+        studio
+    }
+
+    /// Follow another session the engine opened (a song of the setlist
+    /// switched to, another folder opened): this window's copy of the old
+    /// one is dropped with its carrier, and it takes `parts` (an empty copy
+    /// and a carrier of its own into the same session), which the engine
+    /// fills on the next exchange. Its view (screenset, zoom, tool) stays.
+    /// Never merged into the old copy: two songs' documents would become one.
+    pub fn follow_session(&mut self, parts: Parts, now_ms: f64) {
+        let me = Me {
+            author: self.who.author,
+            name: self.who.name.clone(),
+            role: self.who.role,
+            device: self.who.device,
+        };
+        // The old host, its link and its carrier go here, before the new one connects.
+        self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
+        self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
+        self.project = parts.project;
+        self.shared = parts.shared;
+        self.transport = parts.transport;
+        self.gesture = None;
+        self.shut_once.clear();
+        self.shut_looked = None;
+        self.prune();
+        // Who we are, now; what we have (nothing) waits for the next
+        // heartbeat: the engine sends the song to everyone as it opens it,
+        // and a version said before our carrier's arrival reaches it would
+        // be answered to a peer it doesn't know yet.
+        self.host.set_presence(self.presence(), now_ms);
+    }
+
+    /// This window's copy is of `document` (the engine's song, as the hub
+    /// says): frames of another document are dropped, never merged.
+    pub fn set_document(&self, document: Option<u64>) {
+        self.host.set_document(document);
+    }
+
+    /// Frames of another document (another song) this window dropped.
+    pub fn foreign(&self) -> u64 {
+        self.host.foreign()
+    }
+
+    pub fn who(&self) -> &Who {
+        &self.who
+    }
+
+    /// The project as it is now, read now if it must be (a test's, a
+    /// harness's: never a window's frame).
+    pub fn state(&self) -> ProjectState {
+        self.project.state()
+    }
+
+    /// The project as last read: at once, a moment behind a change from
+    /// elsewhere while its read is made ([`Studio::latest`]).
+    pub fn project(&self) -> ProjectState {
+        self.project.latest().project
+    }
+
+    /// The project as last read, and whether it's the project as it is now
+    /// (when not, its read is under way: ask again next frame).
+    pub fn latest(&self) -> project::Latest {
+        self.project.latest()
+    }
+
+    /// The project's version: what it has seen, a few bytes. The same
+    /// version, the same project: no need to read it again.
+    pub fn version(&self) -> sync::Version {
+        self.shared.version()
+    }
+
+    /// This window's workspace: its screensets and which is shown.
+    pub fn workspace(&self) -> &workspace::Workspace {
+        &self.workspace
+    }
+
+    /// The arrangement's item style and page: this window's own.
+    pub fn arrangement(&self) -> &timeline::Arrangement {
+        &self.arrangement
+    }
+
+    pub fn timeline(&self) -> &Timeline {
+        &self.timeline
+    }
+
+    /// Who is here and what each is doing, now.
+    /// Frames taken in and joins seen so far (more since: someone's
+    /// presence may have changed).
+    pub fn heard(&self) -> u64 {
+        self.heard
+    }
+
+    pub fn session(&self) -> Session {
+        self.host.session()
+    }
+
+    /// This person's session host: the lock and the connection.
+    pub fn host(&self) -> &Host {
+        &self.host
+    }
+
+    pub fn transport(&self) -> &TransportRef {
+        &self.transport
+    }
+
+    /// Everyone else's devices, and what each is doing.
+    pub fn others(&self) -> Vec<Device> {
+        self.host.session().devices().iter().filter(|device| device.author != self.who.author).cloned().collect()
+    }
+
+    /// Record through `recorder` (the engine's) from now on.
+    pub fn set_recorder(&mut self, recorder: std::sync::Arc<dyn Recording>) {
+        self.recorder = Some(recorder);
+    }
+
+    /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
+    /// project edit it must have first) on the engine in this process, as
+    /// this person. Refused as not served without one.
+    pub fn serve(&self, action: Action) -> Result<Option<Value>, Refusal> {
+        match &self.recorder {
+            Some(engine) => engine.serve(Request { by: self.who.author, action }),
+            None => Err(ActionError::NotServed { name: action.name().to_string() }.into()),
+        }
+    }
+
+    /// Whether the engine's recorder is recording.
+    pub fn recording(&self) -> bool {
+        self.recorder.as_ref().is_some_and(|recorder| recorder.recording())
+    }
+
+    /// Frames this Studio has sent, ever.
+    pub fn sent(&self) -> u64 {
+        self.host.sent()
+    }
+
+    /// Our presence as it is now.
+    pub fn presence(&self) -> Presence {
+        Presence {
+            timeline: self.timeline.presence.clone(),
+            pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
+            playhead: None,
+            gesture: self.gesture.clone(),
+            // The MIDI editor's selection isn't published from here yet.
+            midi: Default::default(),
+        }
+    }
+
+    // ── the one way anything is done ─────────────────────────────────────
+
+    /// Run one named action, as this person: a project action on our copy
+    /// (its update to everyone), a timeline action on our presence and
+    /// view, a transport action on the engine, a session action on who is
+    /// here. A read answers with what it read. The session's rule decides
+    /// first whether this person may.
+    pub fn execute(&mut self, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
+        let Request { by, action } = request;
+        if by != self.who.author {
+            // A window acts as its own person only.
+            return Err(SessionError::NotHere { author: by }.into());
+        }
+        if let Some(needed) = action.needs() {
+            self.host.session().check(by, needed)?;
+        }
+        // What this copy has before a step of its own: the step alone is
+        // sent to everyone after it.
+        let before = self.shared.version();
+        if let Some(project) = action.project() {
+            self.project.execute(project)?;
+            self.stepped(before);
+            return Ok(None);
+        }
+        let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
+        match action {
+            // A MIDI edit comes to edits of its item (the engine's rule,
+            // `studio_engine`'s `EngineAction::MidiItem`), run as one step.
+            Action::MidiItem(action) => {
+                let state = self.project.state();
+                let edits = action.to_item_actions(&state.items, &state.tempo)?;
+                self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.stepped(before);
+                Ok(None)
+            }
+            // The cue list by hand and the desk's presses: the engine's,
+            // where the lights are played (and what's live there, read).
+            // Presets: the engine keeps the library; a load is a project
+            // step it makes, which reaches this copy as any other does.
+            Action::Hand(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::Presets(_) => self.serve(action),
+            // A lighting item's edit comes to edits of its item (its
+            // contract's rule), run as one step, as a MIDI edit does.
+            Action::LightingItem(action) => {
+                let state = self.project.state();
+                let edits = action.to_item_actions(&state.items)?;
+                self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.stepped(before);
+                Ok(None)
+            }
+            // A chart edit is its chart item's MIDI written again (the song
+            // laid out by it), as the engine does it: one step.
+            Action::Chart(action) => {
+                let edits = chart_editing::edit_song(&self.project.state(), &action)?;
+                self.project.execute_all(edits)?;
+                self.stepped(before);
+                Ok(None)
+            }
+            Action::Timeline(action) => {
+                self.timeline = self.timeline.apply(&action)?;
+                self.presence_changed = true;
+                Ok(None)
+            }
+            // Stopping while recording ends the recording, its takes in (the
+            // engine's rule for its own stop, kept for the window's).
+            Action::Transport(transport::TransportAction::Stop) if self.recording() => self.record(recording::RecorderAction::StopRecording, by),
+            Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
+            Action::Recorder(step) => self.record(step, by),
+            // The window's own: not the project's, not sent to anyone.
+            // A history step is this person's undo, so it's kept on this
+            // window's own copy: what it groups (an agent's batch, a
+            // script's run) its undo takes back as one. Its name, marks and
+            // restores are the session's (the engine's).
+            Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. }) => {
+                self.project.begin_group();
+                self.grouped.get_or_insert_with(|| (before, std::time::Instant::now()));
+                Ok(None)
+            }
+            Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. }) => {
+                self.project.end_group();
+                if let Some((opened, _)) = self.grouped.take() {
+                    self.host.announce_since(opened);
+                    self.prune();
+                }
+                Ok(None)
+            }
+            Action::Workspace(action) => {
+                self.workspace = self.workspace.apply(&action)?;
+                Ok(None)
+            }
+            Action::Arrangement(action) => {
+                self.arrangement = self.arrangement.apply(&action)?;
+                Ok(None)
+            }
+            Action::Session(action) => {
+                let _ = now_ms;
+                Ok(self.host.act(by, action).map(|()| None)?)
+            }
+            Action::Sync(action) => Ok(self.host.sync(action).map(|()| None)?),
+            Action::Connection(action) => {
+                self.host.connect(action)?;
+                answer(serde_json::to_value(self.host.status()))
+            }
+            Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(self.project.state())),
+            Action::Read(ReadAction::GetTransport) => answer(serde_json::to_value(self.transport.state())),
+            Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(self.host.session())),
+            Action::Read(ReadAction::ListActions) => answer(Ok(studio_engine::catalog())),
+            other => Err(ActionError::NotServed {
+                name: other.name().to_string(),
+            }
+            .into()),
+        }
+    }
+
+    fn record(&self, step: recording::RecorderAction, by: Author) -> Result<Option<Value>, Refusal> {
+        match &self.recorder {
+            Some(recorder) => {
+                // Starting with the transport repeating over a time selection
+                // records round it, a take a pass (REAPER's loop recording);
+                // otherwise from where it starts.
+                let starts = matches!(step, recording::RecorderAction::StartRecording)
+                    || (matches!(step, recording::RecorderAction::ToggleRecording) && !recorder.recording());
+                if starts {
+                    let mode = match (self.transport.state().looping, self.timeline.presence.time_selection) {
+                        (true, Some(range)) => recording::RecordMode::Loop { start: range.start, end: range.end },
+                        _ => recording::RecordMode::Normal,
+                    };
+                    recorder.set_mode(mode)?;
+                }
+                recorder.run(step, by).map_err(Refusal::Recording)
+            }
+            None => Err(ActionError::NotServed {
+                name: Action::Recorder(step).name().to_string(),
+            }
+            .into()),
+        }
+    }
+
+    /// Run several named project actions as this person, as one step (one
+    /// update, one undo). One action is [`Studio::execute`]; any action
+    /// that isn't the project's is refused as not served together.
+    pub fn execute_all(&mut self, by: Author, actions: Vec<Action>, now_ms: f64) -> Result<(), Refusal> {
+        if actions.len() == 1 {
+            let action = actions.into_iter().next().expect("one");
+            return self.execute(Request { by, action }, now_ms).map(drop);
+        }
+        if by != self.who.author {
+            return Err(SessionError::NotHere { author: by }.into());
+        }
+        let mut project = Vec::with_capacity(actions.len());
+        let session = self.host.session();
+        for action in actions {
+            if let Some(needed) = action.needs() {
+                session.check(by, needed)?;
+            }
+            let name = action.name().to_string();
+            project.push(action.project().ok_or(ActionError::NotServed { name })?);
+        }
+        if project.is_empty() {
+            return Ok(());
+        }
+        let before = self.shared.version();
+        self.project.execute_all(project)?;
+        self.stepped(before);
+        Ok(())
+    }
+
+    /// Where our pointer is, or none when it's left the arrangement. Not
+    /// an action: it changes many times a frame and is sent at a steady
+    /// rate ([`Studio::send_presence`]).
+    pub fn point(&mut self, pointer: Option<Pointer>) {
+        if self.pointer != pointer {
+            self.pointer = pointer;
+            self.presence_changed = true;
+        }
+    }
+
+    /// The tool our pointer would take up and what we're in the middle of
+    /// in the arrangement: sent with the pointer, at its rate.
+    pub fn hold(&mut self, tool: timeline::Tool, gesture: Option<timeline::Gesture>) {
+        if (self.tool, &self.gesture) != (tool, &gesture) {
+            self.tool = tool;
+            self.gesture = gesture;
+            self.presence_changed = true;
+        }
+    }
+
+    /// Shut every top-level folder (old Studio's window: a session opens as
+    /// its families, one row each, `daw-view/src/folds.rs` `tops: true` at
+    /// 6985ad98f), the folders the golden template shows shut on open at
+    /// any depth (each drum's mics, the bass, the keys…), and a chart's
+    /// folder (its row the whole chart, its tracks its parts: #1139), each
+    /// the first time this window sees it: opened by hand, it stays open.
+    fn shut_on_open(&mut self, project: &ProjectState) {
+        let version = self.shared.version();
+        if self.shut_looked.as_ref() == Some(&version) {
+            return;
+        }
+        self.shut_looked = Some(version);
+        let shut = shut_on_open(project, &SHUT_ON_OPEN, &mut self.shut_once);
+        if !shut.is_empty() {
+            let mut view = self.timeline.clone();
+            for track in shut {
+                if let Ok(next) = view.apply(&timeline::TimelineAction::FoldTrack { track, folded: true }) {
+                    view = next;
+                }
+            }
+            self.timeline = view;
+            self.presence_changed = true;
+        }
+    }
+
+    /// A step of our own made since `before`: sent to everyone and the
+    /// timeline pruned to it; while a history step is open, held, and sent
+    /// with the rest when it closes (or once it's been open
+    /// [`HOLD_AT_MOST`], so one never closed doesn't keep it from them).
+    fn stepped(&mut self, before: sync::Version) {
+        match self.grouped.clone() {
+            Some((_, since)) if since.elapsed() < HOLD_AT_MOST => return,
+            Some((opened, _)) => {
+                self.host.announce_since(opened);
+                self.grouped = Some((self.shared.version(), std::time::Instant::now()));
+            }
+            None => self.host.announce_since(before),
+        }
+        self.prune();
+    }
+
+    /// Drop from our selection and view what's no longer in the project.
+    fn prune(&mut self) {
+        let project::Latest { project, current } = self.project.latest();
+        self.prune_behind = !current;
+        if current {
+            self.shut_on_open(&project);
+        }
+        let pruned = self.timeline.prune(
+            |track| project.tracks.get(track).is_some(),
+            |item| project.items.get(item).is_some(),
+            |mark| project.marks.markers().iter().any(|m| m.id == mark) || project.marks.regions().iter().any(|r| r.id == mark),
+        );
+        if pruned != self.timeline {
+            self.timeline = pruned;
+            self.presence_changed = true;
+        }
+    }
+
+    // ── frames ───────────────────────────────────────────────────────────
+
+    /// Take in what arrived: changes to the project, versions to answer,
+    /// others' presence. Someone new is told who we are.
+    pub fn receive(&mut self, now_ms: f64) -> Arrived {
+        let arrived = self.host.receive(now_ms);
+        self.heard += (arrived.frames + arrived.joined.len()) as u64;
+        if arrived.changed || self.prune_behind {
+            self.prune();
+        }
+        arrived
+    }
+
+    /// Send our presence if it changed. Called at a steady rate (30 times a
+    /// second), however often the pointer moves.
+    pub fn send_presence(&mut self, now_ms: f64) {
+        if !self.presence_changed {
+            return;
+        }
+        self.presence_changed = false;
+        self.host.set_presence(self.presence(), now_ms);
+    }
+
+    /// Now and then (every two seconds): say who we are and what we have,
+    /// so newcomers see us and anything lost is sent again, and forget
+    /// whoever has gone quiet.
+    pub fn heartbeat(&mut self, now_ms: f64) {
+        self.host.set_presence(self.presence(), now_ms);
+        self.host.heartbeat(now_ms);
+    }
+}
+
+/// A project action as the named action it is, for [`Studio::execute`].
+/// `None` for a grouped mixer edit, which has no name of its own yet (the
+/// action table has no line for it), and for an old slot action (`fx`):
+/// the table names effects as `effects.*` now, and no screen sends one.
+pub fn named(action: ProjectAction) -> Option<Action> {
+    Some(match action {
+        ProjectAction::Track(action) => action.into(),
+        ProjectAction::Item(action) => action.into(),
+        ProjectAction::Tempo(action) => action.into(),
+        ProjectAction::Marker(action) => action.into(),
+        ProjectAction::Routing(action) => action.into(),
+        ProjectAction::Mixer(action) => action.into(),
+        ProjectAction::Group(action) => action.into(),
+        ProjectAction::Snapshot(action) => action.into(),
+        ProjectAction::Fx(_) => return None,
+        ProjectAction::Effects(action) => action.into(),
+        ProjectAction::EffectsMove(action) => action.into(),
+        ProjectAction::Automation(action) => action.into(),
+        ProjectAction::Lanes(action) => action.into(),
+        ProjectAction::Takes(action) => action.into(),
+        ProjectAction::Recording(action) => action.into(),
+        ProjectAction::Timebase(action) => action.into(),
+        ProjectAction::History(action) => action.into(),
+        ProjectAction::Editing(action) => action.into(),
+        ProjectAction::Fixture(action) => action.into(),
+        ProjectAction::Patch(action) => action.into(),
+        ProjectAction::Show(action) => action.into(),
+        ProjectAction::TrackMarks(action) => action.into(),
+        ProjectAction::PointsOfInterest(action) => action.into(),
+        ProjectAction::MixVariants(action) => action.into(),
+        ProjectAction::CompHolds(action) => action.into(),
+        ProjectAction::SongKey(action) => action.into(),
+        ProjectAction::SongChart(action) => action.into(),
+        ProjectAction::Safety(action) => action.into(),
+        ProjectAction::Declared(action) => action.into(),
+        ProjectAction::Palette(action) => action.into(),
+        ProjectAction::Desk(action) => action.into(),
+        ProjectAction::Levelers(action) => action.into(),
+        ProjectAction::AutomationItems(action) => action.into(),
+        ProjectAction::LiveTracks(action) => action.into(),
+        ProjectAction::Grouped { .. } => return None,
+    })
+}
+
+/// The top-level folders the golden template shows shut on open, by name.
+static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| golden_template::golden().mix.order.shut);
+
+/// The folders of `project` at the top level, named in `names` (any case,
+/// at any depth), or holding the whole of a chart (an item of their own
+/// with its text), that `seen` hasn't had yet, now in it.
+fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collections::HashSet<track::TrackId>) -> Vec<track::TrackId> {
+    let tracks = project.tracks.all();
+    let holds_chart = |track: track::TrackId| project.items.on(track).any(|item| item.data.contains_key(midi_conventions::chart::SOURCE));
+    tracks
+        .iter()
+        .filter(|track| tracks.iter().any(|inside| inside.parent == Some(track.id)))
+        .filter(|track| track.parent.is_none() || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id))
+        .filter(|track| seen.insert(track.id))
+        .map(|track| track.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod shut_tests {
+    use super::*;
+
+    #[test]
+    fn the_templates_shut_folders_shut_once_each() {
+        let mut project = ProjectState::default();
+        let (mix, inst, refs, drums, kick, sum) = (track::TrackId(1), track::TrackId(2), track::TrackId(3), track::TrackId(4), track::TrackId(5), track::TrackId(6));
+        project.tracks = track::Tracks::from_tracks(vec![
+            track::Track::new(mix, "MIX BUS"),
+            track::Track { parent: Some(mix), ..track::Track::new(inst, "INST BUS") },
+            track::Track::new(refs, "References"),
+            track::Track::new(drums, "Drums"),
+            track::Track { parent: Some(drums), ..track::Track::new(kick, "Kick") },
+            track::Track { parent: Some(kick), ..track::Track::new(sum, "Sum") },
+        ]);
+        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned(), "Kick".to_owned()];
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(shut_on_open(&project, &names, &mut seen), [mix, drums, kick], "every top-level folder (old Studio's families), and named ones at any depth; an empty track of the name isn't a folder");
+        assert!(shut_on_open(&project, &names, &mut seen).is_empty(), "once: opened again, it stays open");
+        for name in ["MIX BUS", "Kick", "Lead Harm", "Keys"] {
+            assert!(SHUT_ON_OPEN.iter().any(|shut| shut == name), "the template's list has {name}: {:?}", *SHUT_ON_OPEN);
+        }
+    }
+
+    #[test]
+    fn a_folder_holding_a_whole_chart_shuts_once() {
+        let mut next = 100;
+        let mut fresh = || {
+            next += 1;
+            next
+        };
+        let applied = chart_apply::apply("Shut Test - Nobody\n#C 120bpm 4/4\n\nVS 2\n>C_4 r2.\nG\n", "Shut Test", &ProjectState::default(), &mut fresh).expect("lays out");
+        let project = ProjectState::default().apply_all(&applied.actions).expect("takes it");
+        let folder = project.tracks.all().iter().find(|track| track.name == chart_apply::midi::FOLDER).expect("the chart's folder").id;
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(shut_on_open(&project, &[], &mut seen), [folder], "shut: its row the whole chart");
+        assert!(shut_on_open(&project, &[], &mut seen).is_empty(), "once");
+    }
+}

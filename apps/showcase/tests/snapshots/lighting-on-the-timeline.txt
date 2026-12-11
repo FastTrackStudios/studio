@@ -1,0 +1,5 @@
+                      anchor [data-anchor=lane data-anchor-id=lane:1201 data-track=1201 data-name=Lights] @343,1052 8937x70
+                        anchor [data-anchor=item data-anchor-id=item:1202 data-selected=false data-name=Blue wash +5 data-kind=lighting data-start=0 data-length=16 data-track-name=Lights] @343,1053 1600x67
+                          anchor [data-anchor=item@fade-out data-anchor-id=item:1202@fade-out data-area=fade-out] @1935,1053 8x6
+                          anchor [data-anchor=item@fade-in data-anchor-id=item:1202@fade-in data-area=fade-in] @343,1053 8x6
+                          anchor [data-anchor=item@end data-anchor-id=item:1202@end data-area=end] @1937,1053 12x67

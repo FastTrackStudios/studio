@@ -1,0 +1,198 @@
+//! Peaks of a known signal: computed from the file as the contract's own
+//! `MediaPeaks::of` would (within the cache's 16 bits), cached beside it and
+//! read back by the next store without reading the file, made again once
+//! the file changes, and REAPER's cache taken as it is. The job a file's
+//! peaks make, watched.
+
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
+use jobs::{Job, JobError, JobId, Jobs};
+use media::{Built, Decoded, FakeMediaStore, MediaPeaks, MediaStoreRef, PeakStore, Planar};
+use peak_store::PeakFiles;
+
+const RATE: u32 = 48_000;
+const FRAMES: usize = 3 * RATE as usize;
+
+/// Left: a 440 Hz sine growing from silence to full; right: a quarter, flat.
+fn signal() -> Vec<Vec<f32>> {
+    let left = (0..FRAMES)
+        .map(|n| (n as f32 / FRAMES as f32) * (2.0 * std::f32::consts::PI * 440.0 * n as f32 / RATE as f32).sin())
+        .collect();
+    vec![left, vec![0.25; FRAMES]]
+}
+
+/// A media store whose file reads as [`signal`], counting the reads.
+fn media(reads: Arc<AtomicU32>) -> MediaStoreRef {
+    let fake = FakeMediaStore::new();
+    fake.on_read(move |_| {
+        reads.fetch_add(1, Ordering::Relaxed);
+        Ok(Box::new(Planar { rate: RATE, channels: signal() }))
+    });
+    Arc::new(fake)
+}
+
+/// The file itself: what the cache is stamped from (its size and time).
+fn file(folder: &Path) {
+    std::fs::create_dir_all(folder.join("Media")).unwrap();
+    std::fs::write(folder.join("Media/Tone.wav"), vec![0u8; 1_000]).unwrap();
+}
+
+fn store(folder: &Path, reads: &Arc<AtomicU32>) -> PeakFiles {
+    let store = PeakFiles::new(media(reads.clone()));
+    store.set_folder(folder.display().to_string());
+    store
+}
+
+fn close_to(built: &MediaPeaks, expected: &MediaPeaks) {
+    assert_eq!(built.rate, expected.rate);
+    assert_eq!(built.levels.len(), expected.levels.len());
+    for (level, want) in built.levels.iter().zip(&expected.levels) {
+        assert_eq!((level.samples_per_peak, level.channels, level.count()), (want.samples_per_peak, want.channels, want.count()));
+        for (k, (got, want)) in level.pairs.iter().zip(&want.pairs).enumerate() {
+            let off = (got.0 - want.0).abs().max((got.1 - want.1).abs());
+            assert!(off <= 1.0 / 32_767.0 + 1e-6, "level {}, pair {k}: {got:?} against {want:?}", level.samples_per_peak);
+        }
+    }
+}
+
+#[test]
+fn a_files_peaks_are_its_min_and_max_on_reapers_ladder_and_are_cached_beside_it() {
+    let folder = tempfile::tempdir().unwrap();
+    file(folder.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    let store = store(folder.path(), &reads);
+    assert!(store.peaks("Media/Tone.wav".into()).is_none());
+    let built = store.build("Media/Tone.wav".into()).unwrap();
+    let cache = folder.path().join("Media/Peaks/Tone.wav.sessionpeaks");
+    assert_eq!(built, Built::File { path: Some(cache.display().to_string()) });
+    assert!(cache.is_file());
+    let expected = MediaPeaks::of(&Decoded::new(RATE, RATE, signal()));
+    close_to(&store.peaks("Media/Tone.wav".into()).unwrap(), &expected);
+    assert_eq!((store.version(), reads.load(Ordering::Relaxed)), (1, 1));
+    assert_eq!(store.build("Media/Tone.wav".into()).unwrap(), Built::Held);
+    assert_eq!(reads.load(Ordering::Relaxed), 1, "held: not read again");
+
+    // The next store (a session opened again) reads the cache, not the file.
+    let again = store_again(folder.path());
+    assert_eq!(again.build("Media/Tone.wav".into()).unwrap(), Built::Cache { path: cache.display().to_string() });
+    close_to(&again.peaks("Media/Tone.wav".into()).unwrap(), &expected);
+}
+
+/// A store whose media must not be read.
+fn store_again(folder: &Path) -> PeakFiles {
+    let fake = FakeMediaStore::new();
+    fake.on_read(|_| panic!("the file was read"));
+    let store = PeakFiles::new(Arc::new(fake));
+    store.set_folder(folder.display().to_string());
+    store
+}
+
+#[test]
+fn a_file_that_changed_is_read_again_and_reapers_cache_is_taken() {
+    let folder = tempfile::tempdir().unwrap();
+    file(folder.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    store(folder.path(), &reads).build("Media/Tone.wav".into()).unwrap();
+    // A longer file now: the cache's stamp no longer matches.
+    std::fs::write(folder.path().join("Media/Tone.wav"), vec![0u8; 2_000]).unwrap();
+    let built = store(folder.path(), &reads).build("Media/Tone.wav".into()).unwrap();
+    assert!(matches!(built, Built::File { .. }), "{built:?}");
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
+
+    // REAPER's cache, in its peaks folder, current: taken as it is.
+    let ours = folder.path().join("Media/Peaks/Tone.wav.sessionpeaks");
+    let reapers = folder.path().join("Media/peaks/Tone.wav.reapeaks");
+    std::fs::create_dir_all(reapers.parent().unwrap()).unwrap();
+    std::fs::rename(&ours, &reapers).unwrap();
+    assert_eq!(store_again(folder.path()).build("Media/Tone.wav".into()).unwrap(), Built::Cache { path: reapers.display().to_string() });
+}
+
+#[test]
+fn a_missing_file_has_no_peaks() {
+    let folder = tempfile::tempdir().unwrap();
+    let reads = Arc::new(AtomicU32::new(0));
+    let refused = store(folder.path(), &reads).build("Media/Gone.wav".into());
+    assert!(matches!(refused, Err(media::MediaError::NotFound { .. })), "{refused:?}");
+}
+
+/// Jobs that remember what they were told.
+#[derive(Default)]
+struct Watched(Mutex<Vec<String>>);
+
+impl Jobs for Watched {
+    fn start(&self, label: String, total: u64, cancellable: bool) -> JobId {
+        self.0.lock().unwrap().push(format!("start {label} {total} {cancellable}"));
+        JobId(1)
+    }
+    fn progress(&self, _: JobId, done: u64, total: u64) -> Result<(), JobError> {
+        self.0.lock().unwrap().push(format!("{done}/{total}"));
+        Ok(())
+    }
+    fn finish(&self, _: JobId) {
+        self.0.lock().unwrap().push("finish".into());
+    }
+    fn is_cancelled(&self, _: JobId) -> bool {
+        false
+    }
+    fn list(&self) -> Vec<Job> {
+        Vec::new()
+    }
+    fn cancel(&self, _: JobId) -> Result<(), JobError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn building_from_the_file_is_a_job_with_its_progress() {
+    let folder = tempfile::tempdir().unwrap();
+    file(folder.path());
+    let jobs = Arc::new(Watched::default());
+    let store = PeakFiles::new(media(Arc::new(AtomicU32::new(0)))).with_jobs(jobs.clone());
+    store.set_folder(folder.path().display().to_string());
+    store.build("Media/Tone.wav".into()).unwrap();
+    let seen = jobs.0.lock().unwrap().clone();
+    assert_eq!(seen.first().map(String::as_str), Some("start Peaks for Tone.wav 144000 true"));
+    assert_eq!(seen.last().map(String::as_str), Some("finish"));
+    assert!(seen.contains(&"65536/144000".to_string()) && seen.contains(&"144000/144000".to_string()), "{seen:?}");
+}
+
+#[test]
+fn a_missing_file_draws_from_the_peaks_its_session_carries() {
+    let session = tempfile::tempdir().unwrap();
+    // Peaks made for the file once, then carried in the session's own `Peaks/`.
+    let made = tempfile::tempdir().unwrap();
+    file(made.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    store(made.path(), &reads).build("Media/Tone.wav".into()).unwrap();
+    let carried = session.path().join("Peaks/set in stone/Media/Tone.wav.reapeaks");
+    std::fs::create_dir_all(carried.parent().unwrap()).unwrap();
+    std::fs::copy(made.path().join("Media/Peaks/Tone.wav.sessionpeaks"), &carried).unwrap();
+    assert_eq!(peak_store::carried_path(session.path(), "../set in stone/Media/Tone.wav"), carried);
+
+    let again = store_again(session.path());
+    assert_eq!(again.build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
+    let expected = MediaPeaks::of(&Decoded::new(RATE, RATE, signal()));
+    close_to(&again.peaks("../set in stone/Media/Tone.wav".into()).unwrap(), &expected);
+}
+
+#[test]
+fn media_outside_the_session_is_never_written_beside() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, sibling) = (root.path().join("song"), root.path().join("set in stone"));
+    std::fs::create_dir_all(&session).unwrap();
+    file(&sibling);
+    let reads = Arc::new(AtomicU32::new(0));
+    let built = store(&session, &reads).build("../set in stone/Media/Tone.wav".into()).unwrap();
+    let carried = session.join("Peaks/set in stone/Media/Tone.wav.reapeaks");
+    assert_eq!(built, Built::File { path: Some(carried.display().to_string()) });
+    assert!(!sibling.join("Media/Peaks").exists(), "nothing written beside the media");
+    assert_eq!(std::fs::read_dir(sibling.join("Media")).unwrap().count(), 1, "the media folder holds the file alone");
+    // The next store takes the session's copy while it's current.
+    assert_eq!(store_again(&session).build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
+}

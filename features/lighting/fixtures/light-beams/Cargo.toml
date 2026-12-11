@@ -1,0 +1,13 @@
+[package]
+name = "light-beams"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Beam maths without a renderer: cones, rays, sphere shadows, beam and field profiles, Henyey-Greenstein phase, single scattering, candela"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+glam = "0.34"

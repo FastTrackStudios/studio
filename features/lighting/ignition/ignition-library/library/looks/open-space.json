@@ -1,0 +1,253 @@
+{
+  "name": "Open Space",
+  "kind": "look",
+  "intent": "The room opens up: wide slow beams over the audience, the back low with a slow diagonal or eclipse, the front down.",
+  "when": "Bridges, breakdowns that breathe (about ten recital bridges).",
+  "avoid": "Driving sections: nothing here follows the beat.",
+  "roles": {
+    "key": "down, ambient at most",
+    "wash": "low",
+    "back": "low, slow diagonal or eclipse",
+    "towers": "slow diagonal",
+    "bars": "dim",
+    "floor": "off",
+    "beams": "wide, slow, over the room",
+    "movers": "searchlights over the audience",
+    "audience": "low",
+    "blinders": "never",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Hush",
+      "at": 0.2,
+      "picture": "almost nothing, beams barely moving",
+      "levels": {
+        "back": 0.2,
+        "beams": 0.3
+      }
+    },
+    {
+      "name": "Search",
+      "at": 0.6,
+      "picture": "beams searching the room",
+      "levels": {
+        "back": 0.35,
+        "beams": 0.6,
+        "audience": 0.2
+      }
+    },
+    {
+      "name": "Open",
+      "at": 1,
+      "picture": "wide beams, the room lit",
+      "levels": {
+        "back": 0.5,
+        "beams": 0.9,
+        "audience": 0.4,
+        "wash": 0.3
+      }
+    }
+  ],
+  "focus": {
+    "default": "ambient",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "cool",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "beams",
+        "searchlight"
+      ],
+      "roles": [
+        "beams",
+        "movers"
+      ],
+      "from": "Hush"
+    },
+    {
+      "tags": [
+        "negative",
+        "diagonal"
+      ],
+      "roles": [
+        "back",
+        "towers"
+      ],
+      "from": "Search"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.76
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "medium",
+        "any": [
+          "mover-pop",
+          "soft-bump"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.2
+    ],
+    [
+      1,
+      0.55
+    ]
+  ],
+  "include": [
+    "searchlight"
+  ],
+  "exclude": [
+    "strobe",
+    "chaos"
+  ],
+  "used_by": [
+    "bridges in about ten recital songs"
+  ]
+}

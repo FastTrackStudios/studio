@@ -1,0 +1,13 @@
+[package]
+name = "stretch-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Time-stretch and pitch-shift: a stereo phase-locked phase vocoder, and rendering a stretch map with anchors"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+realfft = "3"

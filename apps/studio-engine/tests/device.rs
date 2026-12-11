@@ -1,0 +1,182 @@
+//! This device's settings, served: every `key_bindings.*`,
+//! `transport_preferences.*`, `render_ahead.*` and `audio_output.*` name
+//! runs; a change is kept in the config folder's file and read again by the
+//! next engine; Stop returns where play started unless told to stay.
+
+use std::path::Path;
+
+use actions::{Action, ActionError, CATALOG, Refusal, Request};
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, Output};
+use transport::{StopBehaviour, Transport as _};
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    let body: action_call::Value = serde_json::from_value(value.clone()).expect("an object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// An engine whose config folder is `dir`.
+fn engine(dir: &Path) -> Engine {
+    let engine = offline();
+    engine.open_library(&studio_config::Config {
+        songs: dir.join("Songs"),
+        setlists: dir.join("Setlists"),
+        presets: dir.join("Presets"),
+        rooms: dir.join("Rooms"),
+        lighting_effects: dir.join("lighting/effects"),
+        themes: dir.join("Themes"),
+        factory_presets: None,
+        device_settings: Some(dir.join("config/device.styx")),
+        person: None,
+        plugin_folders: Vec::new(),
+        file: None,
+        reference: false,
+    });
+    engine
+}
+
+fn sample(name: &str) -> Option<Value> {
+    let keys = json!([{"key": "s", "ctrl": true}]);
+    Some(match name {
+        "key_bindings.add_profile" | "key_bindings.remove_profile" => json!({"name": "Mine"}),
+        "key_bindings.use_profile" => json!({"name": "Mine"}),
+        "key_bindings.bind_keys" => json!({"profile": "Mine", "binding": {"keys": keys, "run": {"action": "transport.play"}}}),
+        "key_bindings.unbind_keys" => json!({"profile": "Mine", "keys": keys}),
+        "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
+        "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
+        "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_device_setting_name_is_served() {
+    let names: Vec<String> = CATALOG
+        .iter()
+        .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
+        .map(|e| e.name.to_string())
+        .collect();
+    assert_eq!(names.len(), 8, "{names:?}");
+    let mut problems = Vec::new();
+    for name in &names {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = engine(dir.path());
+        if name != "key_bindings.add_profile" {
+            run(&engine, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
+        }
+        if name == "key_bindings.unbind_keys" {
+            run(&engine, "key_bindings.bind_keys", sample("key_bindings.bind_keys").unwrap()).unwrap();
+        }
+        let Some(value) = sample(name) else {
+            problems.push(format!("{name}: no sample: serve it and give it one"));
+            continue;
+        };
+        match run(&engine, name, value) {
+            Ok(Some(_)) => {}
+            Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
+            other => problems.push(format!("{name}: {other:?}")),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400})).unwrap().unwrap();
+    assert_eq!(answered, json!({"on": false, "depth_ms": 400, "block_frames": 1024}), "the group after the change");
+    run(&first, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
+    let refused = run(&first, "key_bindings.bind_keys", json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}));
+    assert!(matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))), "{refused:?}");
+    assert!(dir.path().join("config/device.styx").is_file());
+    let next = engine(dir.path());
+    assert_eq!(next.device_settings(), first.device_settings());
+    assert_eq!(next.device_settings().render_ahead.depth_ms, 400);
+    assert_eq!(next.device_settings().key_bindings.profiles().len(), 1);
+}
+
+/// Seconds where the playhead is, once what was sent is applied.
+fn here(engine: &Engine) -> f64 {
+    let state = engine.transport.sent();
+    state.rate.seconds(state.position_at(engine.transport.now())).0
+}
+
+/// Play from 2 s for a second of audio, then stop: where the playhead ends.
+fn play_a_second_and_stop(engine: &Engine) -> f64 {
+    run(engine, "transport.seek", json!({"seconds": 2.0})).unwrap();
+    run(engine, "transport.play", json!({})).unwrap();
+    let mut samples = Vec::new();
+    engine.render_into(48_000, &mut samples).unwrap();
+    run(engine, "transport.stop", json!({})).unwrap();
+    here(engine)
+}
+
+#[test]
+fn stop_returns_where_play_started_unless_this_device_says_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    assert_eq!(engine.device_settings().transport.stop, StopBehaviour::Return);
+    assert_eq!(play_a_second_and_stop(&engine), 2.0, "back where play started");
+    run(&engine, "transport_preferences.set_stop_behaviour", json!({"behaviour": "stay"})).unwrap();
+    let stayed = play_a_second_and_stop(&engine);
+    assert!((stayed - 3.0).abs() < 0.05, "where it stopped: {stayed}");
+}
+
+/// The gate's "null device 2 s, no xruns", through the whole engine: two
+/// seconds played in real time to the null device, the graph's every block
+/// on time, the playhead where the clock says. The test waits the two
+/// seconds it measures.
+#[test]
+fn the_engine_plays_two_seconds_to_the_null_device_with_no_dropout() {
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        ..Config::default()
+    })
+    .expect("the null device opens");
+    let heard = engine.device_heard().expect("the null device");
+    run(&engine, "transport.play", json!({})).unwrap();
+    let from = heard.frames();
+    let two_seconds = from + 96_000;
+    while heard.frames() < two_seconds {
+        let due = std::time::Duration::from_secs_f64((two_seconds - heard.frames()) as f64 / 48_000.0);
+        std::thread::sleep(due.max(std::time::Duration::from_millis(1)));
+    }
+    let played = here(&engine);
+    let status = engine.device_status();
+    assert_eq!(status.xruns, 0, "no block came more than a block late");
+    assert!(played >= 1.9, "the playhead kept time with the device: {played} s");
+    run(&engine, "transport.stop", json!({})).unwrap();
+}
+
+/// `choose_output` is taken up while the engine runs (a sound card opened
+/// again, `SoundCard::reopen`) and kept for the next engine. A buffer is
+/// kept; a rate other than the engine's, which only a restart can take, is
+/// refused, saying why, and nothing is kept.
+#[test]
+fn an_output_choice_is_kept_and_a_rate_the_engine_cannot_take_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    let answered = run(&first, "audio_output.choose_output", json!({"buffer_size": 512})).unwrap().unwrap();
+    assert_eq!(answered["buffer_size"], 512);
+    let refused = run(&first, "audio_output.choose_output", json!({"sample_rate": 44_100})).unwrap_err();
+    assert!(refused.to_string().contains("48000 Hz"), "{refused}");
+    assert_eq!(first.device_settings().output.sample_rate, 0, "a refused choice isn't kept");
+    drop(first);
+    let next = engine(dir.path());
+    assert_eq!(next.device_settings().output.buffer_size, 512, "the next engine opens what was chosen");
+}

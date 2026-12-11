@@ -1,0 +1,32 @@
+[package]
+name = "score-items"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A MIDI item engraved as a staff along the arrangement's time: its notes written for its instrument, its bars at the widths the tempo map gives them"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# What an item holds: its notes, their spelling and notation, its keys.
+midi-item.workspace = true
+# Where its bars are: the tempo map's meters and tempos.
+tempo-map.workspace = true
+time.workspace = true
+# A chord chart's Keyflow text, read to be engraved as a Master Rhythm row.
+keyflow-lang.workspace = true
+# How a written note is spelt, and a transposing instrument's interval.
+spelling.workspace = true
+# The one engraver: the score model and its system layout (ties, slurs,
+# articulations, dynamics, hairpins, tuplets, a grand staff), without PDF.
+finale-import = { workspace = true, default-features = false }
+engraver = { workspace = true, default-features = false, features = ["paint"] }
+# The laid-out score recorded, to paint onto any Frame canvas.
+engraving-canvas.workspace = true
+frame.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+

@@ -1,0 +1,21 @@
+[package]
+name = "socket-carrier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A carrier between processes on one machine: a relay on a Unix socket in the user's private runtime folder, its door a per-session pass handed over in an owner-only file"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+carrier.workspace = true
+# The pass, from the system's randomness.
+getrandom.workspace = true
+# Who a socket's peer runs as (SO_PEERCRED, getpeereid) and who this is.
+libc.workspace = true
+
+[dev-dependencies]
+carrier-conformance.workspace = true
+tempfile = "3"

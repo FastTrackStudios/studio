@@ -1,0 +1,375 @@
+//! Studio's action table as an architect [`Surface`]: what MCP and Luau are
+//! made from (studio#1147). One adapter over [`actions::CATALOG`], generic
+//! over every entry, with nothing written per action:
+//!
+//! - each entry is an [`Op`] named as the table names it
+//!   (`mixer.set_volume`), its effect the entry's, its input the variant of
+//!   its contract's schema whose `action` is its name, with `action` taken
+//!   out (what the engine's `/mcp` used to work out, kept);
+//! - a call is an [`actions::Request`] by the surface's author, run by a
+//!   [`Runner`]: the engine, or a window (which runs its own actions too);
+//! - a refusal is a [`Fault`] whose `detail` is the [`actions::Refusal`]
+//!   as the engine writes it (`{"contract": "mixer", "error": …}`), with
+//!   a class and what to read ([`fault_of`]);
+//! - a group is a history step (`project_history.begin_history_step`): one
+//!   script run or one batch is one undo step, and a group discarded is
+//!   undone whole;
+//! - `watch.changes` is a subscription to the document's changes.
+//!
+//! A window's own actions ([`WINDOWS_OWN`]) are listed always, and are
+//! unavailable when the runner has no window, with the reason.
+
+use std::{
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use actions::{ActionError, CATALOG, Entry, Refusal, Request};
+use architect_surface::{Class, Effect, Fault, Next, Op, Retry, Subscription, Surface, Value};
+use serde_json::json;
+use session::Author;
+
+/// What runs a request: the engine (`Engine::run`) or a window's run,
+/// which also runs the window's own actions.
+pub trait Runner: Send + Sync {
+    fn run(&self, request: Request) -> Result<Option<serde_json::Value>, Refusal>;
+
+    /// Whether a window is attached: its own actions run.
+    fn has_window(&self) -> bool {
+        false
+    }
+}
+
+impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
+    fn run(&self, request: Request) -> Result<Option<serde_json::Value>, Refusal> {
+        (**self).run(request)
+    }
+    fn has_window(&self) -> bool {
+        (**self).has_window()
+    }
+}
+
+/// A window's own actions: a contract, or one action by its full name. Run
+/// only where a window is; the engine refuses them as `windows_own` (the
+/// sweep checks this list against it).
+pub const WINDOWS_OWN: &[&str] = &[
+    "workspace",
+    "dock",
+    "windows",
+    "arrangement",
+    "read.resolve_span",
+    "timeline.set_zoom",
+    "timeline.zoom_around",
+    "timeline.scroll_to",
+    "timeline.scroll_tracks",
+    "timeline.set_rows",
+    "timeline.fold_track",
+    "timeline.set_track_height",
+    "timeline.show_lanes",
+    "timeline.set_snap",
+    "timeline.set_follow",
+    "timeline.set_concert_pitch",
+];
+
+/// Whether `entry` is a window's own.
+pub fn is_windows_own(entry: &Entry) -> bool {
+    let full = entry.name.to_string();
+    WINDOWS_OWN.iter().any(|own| *own == full || *own == entry.name.contract)
+}
+
+/// Why a window's own action can't run here.
+pub const NO_WINDOW: &str = "a window's own: no window is attached. Run Studio with a window and connect to it (`studio mcp` attaches to the running Studio)";
+
+/// The subscription to the document's changes: each applied step.
+pub const CHANGES: &str = "watch.changes";
+
+/// The table as a surface. See the crate's docs.
+pub struct ActionSurface<R> {
+    runner: std::sync::Arc<R>,
+    by: Author,
+    ops: Vec<Op>,
+    /// The open group: its label, and the revision the document was at.
+    group: Mutex<Option<(String, Value)>>,
+}
+
+impl<R: Runner + 'static> ActionSurface<R> {
+    /// Every action of the table, run by `runner` as `by`.
+    pub fn new(runner: R, by: Author) -> ActionSurface<R> {
+        let window = runner.has_window();
+        let ops = ops(window);
+        ActionSurface {
+            runner: std::sync::Arc::new(runner),
+            by,
+            ops,
+            group: Mutex::new(None),
+        }
+    }
+
+    pub fn runner(&self) -> &R {
+        &self.runner
+    }
+
+}
+
+/// Every op of the table, a window's own unavailable unless `window`.
+pub fn ops(window: bool) -> Vec<Op> {
+    let mut schemas: Vec<(&str, serde_json::Value)> = Vec::new();
+    CATALOG
+        .iter()
+        .map(|entry| {
+            let contract = entry.name.contract;
+            let schema = match schemas.iter().find(|(name, _)| *name == contract) {
+                Some((_, schema)) => schema.clone(),
+                None => {
+                    let schema = serde_json::to_value((entry.schema)()).unwrap_or_default();
+                    schemas.push((contract, schema.clone()));
+                    schema
+                }
+            };
+            let (input, description) = input_of(&schema, entry.name.action);
+            let effect = match entry.effect {
+                actions::Effect::Reads => Effect::Reads,
+                actions::Effect::Changes => Effect::Changes,
+                actions::Effect::Destroys => Effect::Destroys,
+            };
+            let description = if description.is_empty() { entry.name.to_string() } else { description };
+            let mut op = Op::new(entry.name.to_string(), effect, description, input);
+            if !window && is_windows_own(entry) {
+                op.unavailable = Some(NO_WINDOW.to_owned());
+            }
+            op
+        })
+        .collect()
+}
+
+/// The input schema of `action` in its contract's `schema` (the variant
+/// whose `action` is it, `action` taken out, the shared definitions beside
+/// it), and its description.
+pub fn input_of(schema: &serde_json::Value, action: &str) -> (serde_json::Value, String) {
+    let mut variants = Vec::new();
+    collect_variants(schema, &mut variants);
+    let Some(mut input) = variants.into_iter().find(|variant| variant["properties"]["action"]["const"] == action) else {
+        // A contract whose actions aren't tagged objects: take anything.
+        return (json!({ "type": "object" }), String::new());
+    };
+    // Fields beside the choice (a contract whose actions are flattened into
+    // a struct with fields of its own: comping's `owner`): the root's.
+    if schema["properties"]["action"].is_null() {
+        if let (Some(root), Some(own)) = (schema.get("properties").and_then(serde_json::Value::as_object), input.get_mut("properties").and_then(serde_json::Value::as_object_mut)) {
+            for (name, field) in root {
+                own.entry(name.clone()).or_insert_with(|| field.clone());
+            }
+        }
+        if let Some(root) = schema.get("required").and_then(serde_json::Value::as_array).cloned() {
+            let required = input["required"].as_array_mut();
+            match required {
+                Some(required) => required.extend(root.into_iter().filter(|name| name != "action")),
+                None => input["required"] = serde_json::Value::Array(root),
+            }
+        }
+    }
+    if let Some(properties) = input["properties"].as_object_mut() {
+        properties.remove("action");
+    }
+    if let Some(required) = input["required"].as_array_mut() {
+        required.retain(|field| field != "action");
+    }
+    let description = input
+        .as_object_mut()
+        .and_then(|fields| fields.remove("description"))
+        .and_then(|text| text.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    if let Some(defs) = schema.get("$defs").and_then(serde_json::Value::as_object) {
+        // Only the definitions it points into, directly or through each other.
+        let mut kept = serde_json::Map::new();
+        let mut waiting = references(&input);
+        while let Some(name) = waiting.pop() {
+            if kept.contains_key(&name) {
+                continue;
+            }
+            if let Some(def) = defs.get(&name) {
+                waiting.extend(references(def));
+                kept.insert(name, def.clone());
+            }
+        }
+        if !kept.is_empty() {
+            input["$defs"] = serde_json::Value::Object(kept);
+        }
+    }
+    input["type"] = json!("object");
+    (input, description)
+}
+
+/// The definitions `schema` points into (`"$ref": "#/$defs/<name>"`).
+fn references(schema: &serde_json::Value) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut stack = vec![schema];
+    while let Some(value) = stack.pop() {
+        match value {
+            serde_json::Value::Object(fields) => {
+                if let Some(name) = fields.get("$ref").and_then(serde_json::Value::as_str).and_then(|r| r.strip_prefix("#/$defs/")) {
+                    found.push(name.to_owned());
+                }
+                stack.extend(fields.values());
+            }
+            serde_json::Value::Array(values) => stack.extend(values),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Every object in `schema` with a constant `action` property.
+fn collect_variants(schema: &serde_json::Value, into: &mut Vec<serde_json::Value>) {
+    match schema {
+        serde_json::Value::Object(fields) if fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).is_some() => {
+            into.push(schema.clone());
+        }
+        serde_json::Value::Object(fields) => fields.values().for_each(|value| collect_variants(value, into)),
+        serde_json::Value::Array(values) => values.iter().for_each(|value| collect_variants(value, into)),
+        _ => {}
+    }
+}
+
+/// The first of `args` that `input` doesn't name, when its fields are all
+/// named (no `oneOf`/`anyOf`/`allOf`/`$ref` at its root): a contract's serde
+/// lets an unknown field through, so a mistyped name would be ignored.
+fn unknown_field(input: &serde_json::Value, args: &serde_json::Map<String, Value>) -> Option<String> {
+    let known = input.get("properties")?.as_object()?;
+    if ["oneOf", "anyOf", "allOf", "$ref"].iter().any(|key| input.get(*key).is_some()) || input.get("additionalProperties").is_some_and(|more| more != &json!(false)) {
+        return None;
+    }
+    args.keys().find(|key| !known.contains_key(*key)).cloned()
+}
+
+/// A refusal as a fault: its class, what to read, whether trying again can
+/// work, and the refusal itself (`{"contract": …, "error": …}`) as detail.
+pub fn fault_of(refusal: &Refusal) -> Fault {
+    let detail = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
+    let message = refusal.to_string();
+    let (class, see): (Class, &[&str]) = match refusal {
+        Refusal::Action(ActionError::UnknownAction { .. }) => (Class::NotFound, &[]),
+        Refusal::Action(ActionError::Ambiguous { .. } | ActionError::BadArguments { .. } | ActionError::NotAnObject | ActionError::NoName) => (Class::BadCall, &[]),
+        Refusal::Action(ActionError::NotServed { .. }) => (Class::NotServed, &[]),
+        Refusal::Action(ActionError::WindowsOwn { .. }) => (Class::Unavailable, &[]),
+        Refusal::Session(_) => (Class::NotAllowed, &["read.get_session"]),
+        Refusal::Transport(_) | Refusal::TransportLink(_) => (Class::Refused, &["read.get_transport"]),
+        Refusal::ProjectHistory(_) => (Class::Conflict, &["project_history_read.list_history"]),
+        Refusal::Jobs(_) => (Class::Refused, &["jobs.list_jobs"]),
+        _ => (Class::Refused, &["read.get_project"]),
+    };
+    let message = match refusal {
+        Refusal::Action(ActionError::WindowsOwn { name }) => format!("{name} is {NO_WINDOW}"),
+        _ => message,
+    };
+    let retry = match class {
+        Class::NotServed | Class::Unavailable => Retry::Never,
+        _ => Retry::AfterReading,
+    };
+    let mut fault = Fault::new(class, message).with_detail(detail).with_retry(retry);
+    fault.see = see.iter().map(|name| (*name).to_owned()).filter(|name| actions::is_action(name)).collect();
+    fault
+}
+
+impl<R: Runner + 'static> Surface for ActionSurface<R> {
+    fn ops(&self) -> &[Op] {
+        &self.ops
+    }
+
+    fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
+        let found = self.op(op)?;
+        let name = found.name.clone();
+        let mut call = match args {
+            Value::Null => serde_json::Map::new(),
+            Value::Object(fields) => fields,
+            _ => return Err(Fault::bad_arguments(&name, "arguments are an object")),
+        };
+        if let Some(unknown) = unknown_field(&found.input, &call) {
+            return Err(Fault::bad_arguments(&name, format!("there's no argument `{unknown}`")));
+        }
+        call.insert("action".into(), json!(name));
+        let value: action_call::Value = serde_json::from_value(Value::Object(call)).map_err(|why| Fault::bad_arguments(&name, why))?;
+        // The action alone, its author beside it: an action may have a field
+        // called `by` of its own (`item.slip_item`), which a request read
+        // whole would take for its author.
+        let action = actions::Action::from_value(value).map_err(|why| fault_of(&Refusal::Action(why)))?;
+        let request = Request { by: self.by, action };
+        match self.runner.run(request) {
+            Ok(answer) => Ok(answer.unwrap_or(Value::Null)),
+            Err(refusal) => Err(fault_of(&refusal)),
+        }
+    }
+
+    fn begin_group(&self, label: &str) -> Result<(), Fault> {
+        let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((open, _)) = &*group {
+            return Err(Fault::new(Class::Conflict, format!("the step {open} is open: end it first")));
+        }
+        // The project as the runner holds it (a window's own copy, or the
+        // engine's): what a discarded group is compared with.
+        let before = self.call("read.get_project", json!({}))?;
+        self.call("project_history.begin_history_step", json!({ "name": label }))?;
+        *group = Some((label.to_owned(), before));
+        Ok(())
+    }
+
+    fn end_group(&self, label: &str, keep: bool) -> Result<(), Fault> {
+        let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((open, before)) = group.take() else {
+            return Err(Fault::new(Class::Conflict, format!("no step {label} is open")));
+        };
+        self.call("project_history.end_history_step", json!({ "name": open }))?;
+        if !keep {
+            // Taken back only if the group changed the project: undoing a
+            // group that did nothing would undo the step before it.
+            if self.call("read.get_project", json!({}))? != before {
+                self.call("history.undo", json!({}))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `watch.changes`: each step applied to the document from now on, as
+    /// `watch.changes_since` writes it, read by asking every few
+    /// milliseconds on the subscriber's thread (no thread of its own).
+    fn subscribe(&self, op: &str, _args: Value) -> Result<Subscription, Fault> {
+        if op != CHANGES && op != "changes" {
+            return Err(Fault::new(Class::NotServed, format!("{op} isn't a subscription; there is one: {CHANGES}")).with_see([CHANGES]));
+        }
+        let (runner, by) = (self.runner.clone(), self.by);
+        let since = move |since: Option<u64>| -> Result<Value, Fault> {
+            let request = Request {
+                by,
+                action: actions::Action::Watch(changes::WatchQuery::ChangesSince { since }),
+            };
+            runner.run(request).map(|answer| answer.unwrap_or(Value::Null)).map_err(|refusal| fault_of(&refusal))
+        };
+        let mut next = since(None)?["next"].as_u64().unwrap_or(0);
+        let mut waiting: std::collections::VecDeque<Value> = std::collections::VecDeque::new();
+        Ok(Subscription::new(move |within| {
+            let until = Instant::now() + within;
+            loop {
+                if let Some(step) = waiting.pop_front() {
+                    return Next::Event(step);
+                }
+                match since(Some(next)) {
+                    Ok(happened) => {
+                        next = happened["next"].as_u64().unwrap_or(next);
+                        waiting.extend(happened["actions"].as_array().cloned().unwrap_or_default());
+                    }
+                    Err(_) => return Next::Ended,
+                }
+                if waiting.is_empty() {
+                    let now = Instant::now();
+                    if now >= until {
+                        return Next::Quiet;
+                    }
+                    std::thread::sleep((until - now).min(Duration::from_millis(5)));
+                }
+            }
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests;

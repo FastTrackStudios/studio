@@ -1,0 +1,206 @@
+//! Detected events: what a detector (or a hand) found in an edit group's
+//! recordings. An event is one musical event heard on one or more of the
+//! group's tracks (a stroke heard by its close mic, its key track and the
+//! room; a bass note on its DI and its amp), so it has **one id across
+//! them**: the old `HitMark` on every recording of a piece, one id each
+//! (`daw-proto` `TakeMarker::hit` at `6985ad98f`).
+//!
+//! An event's **class** is a label from whatever found it (a detector's
+//! output, a preset's class): `Kick` and `Snare` are the drums preset's
+//! data, never this contract's vocabulary.
+//!
+//! Times are where the event was **recorded**, project seconds as the
+//! recording lies on the source lane. Where it plays now, after an edit, is
+//! derived from the edit lane's items and never stored.
+
+use alloc::{collections::BTreeSet, string::String};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub use crate::plan::Heard;
+
+/// An event's id: chosen by the detector, stable across the group's
+/// tracks. The old ids (`e5.kick.0001@-1500~420134`) end in their take's
+/// key after `~`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct EventId(pub String);
+
+impl EventId {
+    pub fn new(id: impl Into<String>) -> EventId {
+        EventId(id.into())
+    }
+
+    /// The take key the id carries after its last `~`, if any.
+    #[must_use]
+    pub fn take(&self) -> Option<&str> {
+        self.0.rsplit_once('~').map(|(_, take)| take)
+    }
+}
+
+/// A class of event, as data: `Kick` in the drums preset, `Note` for a
+/// bass, `Hit` from a plain onset detector.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct ClassLabel(pub String);
+
+impl ClassLabel {
+    pub fn new(label: impl Into<String>) -> ClassLabel {
+        ClassLabel(label.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Which take an event was played in: its pass, as comping names takes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct TakeKey(pub String);
+
+/// What is known about an event, besides where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Flag {
+    /// Much quieter than its class's strokes around it (a ghost note).
+    Ghost,
+    /// One of two strokes so close they are one gesture (a flam, a bounce).
+    #[serde(alias = "flam")]
+    Pair,
+    /// Heard on this class's source, but played by another class.
+    Bleed,
+    /// The detector wasn't sure: one to look at.
+    Unsure,
+    /// A second detection of one stroke (a key track firing twice).
+    FalseDouble,
+}
+
+/// Who put an event there, or what was decided about it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// Found, not yet looked at: a new detection replaces it.
+    #[default]
+    Auto,
+    /// Placed by hand: never replaced by a detection.
+    Manual,
+    /// Found and checked: kept by every detection.
+    Approved,
+}
+
+impl Origin {
+    /// Whether a detection run may replace it.
+    #[must_use]
+    pub fn replaceable(self) -> bool {
+        matches!(self, Origin::Auto)
+    }
+}
+
+/// How an event moves with another instead of being cut on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RideKind {
+    /// A grace note of the leader: rides its slice, no cut of its own
+    /// (old `grace_of`).
+    Grace,
+    /// One of a pair with the leader: the quieter rides the louder (old
+    /// `flam_with`).
+    Pair,
+}
+
+/// An event riding another.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Ride {
+    pub leader: EventId,
+    pub kind: RideKind,
+}
+
+/// One detected (or placed) event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Event {
+    pub id: EventId,
+    pub class: ClassLabel,
+    /// Where it was recorded: project seconds as the source lane plays it.
+    pub at: f64,
+    #[serde(default)]
+    pub take: TakeKey,
+    /// Its peak, dBFS.
+    #[serde(default)]
+    pub peak_db: f64,
+    /// 0..1: how sure the detector was.
+    #[serde(default = "sure")]
+    pub confidence: f64,
+    #[serde(default)]
+    pub heard: Heard,
+    #[serde(default)]
+    pub flags: BTreeSet<Flag>,
+    #[serde(default)]
+    pub origin: Origin,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub ride: Option<Ride>,
+    /// Where a hand placed it to play (a placement's memory: put back after
+    /// a requantize that keeps hand placements), project seconds.
+    #[serde(default)]
+    pub placed: Option<f64>,
+    /// A velocity set by hand, winning over the one its peak gives when it
+    /// is written as a note.
+    #[serde(default)]
+    pub velocity: Option<u8>,
+}
+
+fn sure() -> f64 {
+    1.0
+}
+
+impl Event {
+    /// An event of `class` recorded at `at`, found by a detector, nothing
+    /// else known.
+    pub fn new(id: EventId, class: ClassLabel, at: f64) -> Event {
+        Event {
+            id,
+            class,
+            at,
+            take: TakeKey::default(),
+            peak_db: 0.0,
+            confidence: 1.0,
+            heard: Heard::Unknown,
+            flags: BTreeSet::new(),
+            origin: Origin::Auto,
+            note: String::new(),
+            ride: None,
+            placed: None,
+            velocity: None,
+        }
+    }
+
+    #[must_use]
+    pub fn has(&self, flag: Flag) -> bool {
+        self.flags.contains(&flag)
+    }
+}
+
+/// What a [`MarkEvents`](crate::EditingAction::MarkEvents) sets: each given
+/// replaces what was there (the old `HITS_MARK` arguments).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EventMark {
+    /// True: checked, kept by every run; false: back to found.
+    #[serde(default)]
+    pub approve: Option<bool>,
+    #[serde(default)]
+    pub ghost: Option<bool>,
+    #[serde(default)]
+    pub bleed: Option<bool>,
+    #[serde(default)]
+    pub note: Option<String>,
+    /// They ride this event: as grace notes or as one of a pair.
+    #[serde(default)]
+    pub ride: Option<Ride>,
+    /// Clear any ride.
+    #[serde(default)]
+    pub no_ride: bool,
+}

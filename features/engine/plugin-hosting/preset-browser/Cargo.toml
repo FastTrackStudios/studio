@@ -1,0 +1,28 @@
+[package]
+name = "preset-browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Presets: storage, browsing, and its panel"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:studio-utils"]
+
+[dependencies]
+# The Signal home: rig files by their place in it (`studio_utils::home`).
+studio-utils = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# Its own tests and examples, with the features they need (see their
+# required-features): a plain `cargo test` of the workspace builds them all.
+preset-browser = { path = ".", features = ["ui"] }
+dioxus.workspace = true
+tokio = { version = "1", features = ["full", "macros", "rt"] }

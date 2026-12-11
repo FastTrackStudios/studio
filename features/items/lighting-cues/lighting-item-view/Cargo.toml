@@ -1,0 +1,27 @@
+[package]
+name = "lighting-item-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The cue editor: a lighting item's clips and the show's cues, each button a contract action (a clip's level, fades and speed, a cue's colour, a cue placed on the timeline)"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What it edits: a lighting item, the show's cues, the project they're in.
+lighting-item.workspace = true
+show.workspace = true
+# The show's typed palettes: a colour drawn and recoloured.
+palette.workspace = true
+fixture.workspace = true
+item.workspace = true
+project.workspace = true
+time.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+track.workspace = true
+dioxus-ssr.workspace = true

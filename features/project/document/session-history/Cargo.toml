@@ -1,0 +1,49 @@
+[package]
+name = "session-history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The session folder: the project's history in Turso (.session-history), the source of truth, and <name>.session written from it on save and imported back"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+# The document (shared with project-document) and the text.
+loro-project.workspace = true
+session-text.workspace = true
+# Kept identical with every other copy: what it has, what another lacks.
+sync.workspace = true
+# The history file: Turso, embedded and local only (no `sync` feature, so
+# no network code at all). Old Studio's `session-format` pin, so kache's
+# keys match.
+turso = { version = "=0.8.3", default-features = false }
+pollster.workspace = true
+# A save point's text hash (old Studio's `session-format` version).
+sha2 = "0.10"
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+# The history's steps and marks, and the song's versions and backups, kept
+# beside the document.
+history.workspace = true
+project-file.workspace = true
+item.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+sync-conformance.workspace = true
+# The contracts' promises (tests/conformance.rs).
+project-conformance.workspace = true
+automation-conformance.workspace = true
+track-conformance.workspace = true
+mixer.workspace = true
+item.workspace = true
+tempfile = "3"
+# The two stores' promises (tests/kept.rs).
+history-conformance.workspace = true
+project-file-conformance.workspace = true

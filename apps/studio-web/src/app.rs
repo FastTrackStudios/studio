@@ -1,0 +1,493 @@
+//! The page: the Launcher (`launcher_view::LauncherPage`) at the browser's
+//! width, read from Drive (or the made-up library), a song's chart and
+//! lyrics under it following where the set is playing. studio-ios's
+//! `app`, with the library opened over the network instead of a disk.
+
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
+use launcher_model::navigation::{Opened, Tab, Where};
+use launcher_model::device_mode::DeviceMode;
+use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
+use show_position::{ShowAction, ShowPlayer, SongOf};
+use studio_web_assembly::AnyDrive;
+
+use crate::library::{self, Library, SongRead};
+use crate::opening::Opening;
+use crate::{browser, fixture, show};
+
+/// What the page opened: its library, where it starts, what plays.
+#[derive(Clone)]
+pub struct Ready {
+    pub library: Library,
+    pub start: Where,
+    /// What plays the set, as the Session page's mode switch says.
+    pub players: Rc<crate::players::Players>,
+    /// How it was opened, said under the page (the made-up library, a link).
+    pub note: Option<String>,
+    /// Whether edits are saved to Drive (signed in; a link writes nothing yet).
+    pub writes: bool,
+}
+
+impl PartialEq for Ready {
+    fn eq(&self, other: &Ready) -> bool {
+        self.library == other.library && self.start == other.start && Rc::ptr_eq(&self.players, &other.players)
+    }
+}
+
+/// What a browser lays out unlike Blitz: Chart's engraved page scrolls
+/// itself (`flex: 1 1 0`, `height: 100%`), which Chrome sizes to nothing
+/// in an auto-height column; the song body's height is handed down to it.
+const WEB_CSS: &str = "
+[data-studio-web] .ln-songbody:has([data-home-chart]) { display: flex; flex-direction: column; }
+[data-studio-web] .ln-songbody > .ln-page:has([data-home-chart]) { flex: 1 1 0; min-height: 0; }
+[data-studio-web] .content .ln-chart[data-home-sheet-page]:has([data-home-chart]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+[data-studio-web] [data-home-chart] { flex: 1 1 0; min-height: 0; }
+";
+
+/// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
+fn reads_song(tab: Tab) -> bool {
+    matches!(tab, Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)
+}
+
+/// Why the page didn't open.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refused {
+    /// Nobody is signed in: sign in with this issuer, back to `callback`.
+    SignIn { issuer: SignIn, callback: String },
+    /// Anything else, in words.
+    Said(String),
+}
+
+impl From<String> for Refused {
+    fn from(words: String) -> Refused {
+        Refused::Said(words)
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(words: &str) -> Refused {
+        Refused::Said(words.to_owned())
+    }
+}
+
+impl From<drive_access::DriveError> for Refused {
+    fn from(why: drive_access::DriveError) -> Refused {
+        Refused::Said(why.to_string())
+    }
+}
+
+/// The library `opening` asks for, opened.
+///
+/// # Errors
+///
+/// Nobody signed in, Drive refused or couldn't be reached, or the link
+/// opens nothing.
+pub async fn open(opening: Opening) -> Result<Ready, Refused> {
+    let config = match opening.fixture {
+        true => None,
+        false => browser::config().await,
+    };
+    let link = opening.share.clone().map(|(org, token)| ShareLink { org: OrgId(org), token });
+    let (drive, mut note) = match &config {
+        Some(config) => {
+            // The issuer coming back: the code traded, the page goes back where it began.
+            if studio_web_assembly::sign_in::is_callback(&config.callback) {
+                studio_web_assembly::sign_in::finish(&config.callback).await?;
+                return Err("Signed in: going back…".into());
+            }
+            (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, link.clone())), None)
+        }
+        None => (AnyDrive::Fake(fixture::drive(browser::today_days())?), Some("The made-up library: no Drive is configured here.".to_owned())),
+    };
+    let (org, shared) = match &link {
+        Some(link) => {
+            let shared = drive.open_share(link).await?;
+            (shared.org.clone(), Some(shared))
+        }
+        None => {
+            let session = drive.session().await?;
+            if !session.signed_in {
+                return Err(match (session.sign_in, &config) {
+                    (Some(issuer), Some(config)) => Refused::SignIn { issuer, callback: config.callback.clone() },
+                    _ => "Drive here has no sign-in: open a share link".into(),
+                });
+            }
+            let org = match &opening.org {
+                Some(wanted) => session.orgs.iter().find(|org| org.0 == *wanted).cloned(),
+                None => session.default.clone().or_else(|| session.orgs.first().cloned()),
+            };
+            (org.ok_or("no organization to open")?, None)
+        }
+    };
+    let library = library::open(drive, org).await?;
+    let setlist = match (&shared, &opening.setlist) {
+        (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
+        (None, Some(name)) => library::setlist_named(&library.store, name),
+        (None, None) => None,
+    };
+    if let Some(shared) = &shared {
+        let level = match shared.level {
+            Level::View => "view only",
+            Level::Comment => "can comment",
+            Level::Edit => "can edit",
+        };
+        note = Some(format!("{} · shared with you · {level}", shared.project.name));
+    }
+    // Sound only in the modes that need it: the engine, following a show
+    // link itself when asked; else the clock, or another device's player.
+    let media = match &config {
+        Some(config) => crate::engine::Media::Drive { api: config.drive.clone(), org: library.org.0.clone() },
+        None => crate::engine::Media::Plain(format!("{}media/", crate::engine::ENGINE_BASE)),
+    };
+    let follow = opening.follow.clone();
+    let made_from = library.clone();
+    let make = move |mode: DeviceMode| -> crate::players::Made {
+        match (mode.opens_audio(), follow.as_deref()) {
+            (true, follow) => {
+                let engine = crate::engine::EnginePlayer::new(made_from.clone(), media.clone(), follow.map(str::to_owned));
+                (Rc::new(engine.clone()), Some(engine))
+            }
+            #[cfg(target_arch = "wasm32")]
+            (false, Some(url)) => match show::RemotePlayer::connect(url) {
+                Ok(remote) => (Rc::new(remote), None),
+                Err(_) => (Rc::new(show::ClockPlayer::default()), None),
+            },
+            _ => (Rc::new(show::ClockPlayer::default()), None),
+        }
+    };
+    let players = crate::players::Players::new(DeviceMode { mode: opening.mode, ..DeviceMode::default() }, make);
+    // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
+    let writes = shared.is_none();
+    Ok(Ready { start: opening.at(setlist), library, players, note, writes })
+}
+
+/// The page, once its library is open.
+#[component]
+pub fn Studio(ready: Ready) -> Element {
+    let Ready { library, start, players, note, writes } = ready;
+    let player: Rc<dyn ShowPlayer> = players.clone();
+    let forward = Some(players.forward());
+    let mut mode = use_signal(|| players.mode());
+    let width = browser::use_width();
+    let today = launcher_model::date_of(browser::today_days());
+    let store = library.store.clone();
+    let mut listed = use_signal({
+        let store = store.clone();
+        move || library::home(&store, today)
+    });
+    let mut at = use_signal(Where::default);
+    let mut order = use_signal(|| None::<RunningOrder>);
+    let session = use_signal(|| None::<SessionFacts>);
+    let mut song = use_signal(|| None::<SongSheet>);
+    let mut chart = use_signal(|| None::<Rc<SongRead>>);
+    let mut said = use_signal(|| None::<String>);
+    let mut position = use_signal(|| player.position());
+    // Where the song shown is, seconds; negative when it isn't the one playing.
+    let mut seconds = use_signal(|| -1.0_f64);
+    let read_shown = {
+        let store = store.clone();
+        move |next: &Where| {
+            let read = order.peek().as_ref().and_then(|order| library::read_song(&store, order, next.song));
+            song.set(read.as_ref().map(|read| read.sheet.clone()));
+            chart.set(read.map(Rc::new));
+        }
+    };
+    let go = {
+        let (store, library) = (store.clone(), library.clone());
+        let read_shown = read_shown.clone();
+        move |next: Where| {
+            let was = at.peek().clone();
+            match library::setlist_of(&next.stack) {
+                Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {
+                    let opened = library::running_order(&store, &id);
+                    // Its songs' sessions fetched, then the order and the song shown read again.
+                    if let Some(opened) = opened.clone() {
+                        let (store, library, mut read_shown) = (store.clone(), library.clone(), read_shown.clone());
+                        spawn(async move {
+                            library::fetch_sessions(&library, &opened).await;
+                            if order.peek().as_ref().map(|order| &order.id) == Some(&opened.id) {
+                                order.set(library::running_order(&store, &opened.id));
+                                read_shown(&at.peek().clone());
+                            }
+                        });
+                    }
+                    order.set(opened);
+                }
+                Some(_) => {}
+                None => order.set(None),
+            }
+            if next.tab().is_some_and(reads_song) && (chart.peek().is_none() || was.song != next.song || was.top() != next.top()) {
+                read_shown.clone()(&next);
+            }
+            if next.top().is_none() {
+                listed.set(library::home(&store, today));
+            }
+            said.set(None);
+            at.set(next);
+        }
+    };
+    // Where the page was asked to open, once.
+    use_hook({
+        let mut go = go.clone();
+        move || go(start.clone())
+    });
+    // What another device changes on Drive, read again and shown.
+    // Drive's changes and saves land in drive-client's callbacks, outside
+    // Dioxus: each enters the page's runtime before it touches a signal.
+    let runtime = dioxus::core::Runtime::current();
+    let refresh = {
+        let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
+        move || {
+            let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+            let (mut listed, mut order) = (listed, order);
+            listed.set(library::home(&store, today));
+            let id = order.peek().as_ref().map(|order| order.id.clone());
+            if let Some(id) = id {
+                order.set(library::running_order(&store, &id));
+            }
+            if at.peek().tab().is_some_and(reads_song) {
+                read_shown.clone()(&at.peek().clone());
+            }
+        }
+    };
+    let _watching = use_hook({
+        let (library, refresh) = (library.clone(), refresh.clone());
+        move || Rc::new(library::watch(&library, refresh))
+    });
+    // An edit saved to Drive: written over the version read, or (changed
+    // elsewhere first) read again and said.
+    let keep_session = {
+        let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
+        move |file: std::path::PathBuf| -> crate::session_view::Keep {
+            let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
+            Rc::new(move |project: &project::ProjectState| {
+                library.store.files().fill(&file, session_text::to_text(project));
+                let (refresh, runtime) = (refresh.clone(), runtime.clone());
+                library::save_soon(&library, move |saved| match (saved, said, dioxus::core::RuntimeGuard::new(runtime.clone())) {
+                    (Ok(saved), mut said, _inside) if !saved.conflicts.is_empty() => {
+                        said.set(Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()));
+                        refresh();
+                    }
+                    (Ok(_), _, _inside) => {}
+                    (Err(why), mut said, _inside) => said.set(Some(format!("Not saved to Drive: {why}"))),
+                });
+            })
+        }
+    };
+    // Each frame: where the player is, and where the song shown is.
+    use_future({
+        let player = player.clone();
+        move || {
+            let player = player.clone();
+            async move {
+                loop {
+                    browser::next_frame().await;
+                    let now = show::now_ms();
+                    let mut here = player.position();
+                    // A song played to its end rolls on to the next (the last stops).
+                    if here.playing
+                        && let Some(playing) = &here.song
+                        && let Some((length, songs)) = order.peek().as_ref().filter(|order| order.id.0 == playing.setlist).and_then(|order| {
+                            let songs = order.songs();
+                            let length = songs.get(playing.song).and_then(|row| match &row.what {
+                                RowKind::Song { length, .. } => *length,
+                                _ => None,
+                            })?;
+                            Some((length, songs.len()))
+                        })
+                        && here.at(now) >= length
+                    {
+                        let _ = player.act(&ShowAction::Ended { length, songs });
+                        here = player.position();
+                    }
+                    if *position.peek() != here {
+                        position.set(here.clone());
+                    }
+                    let shown = library::setlist_of(&at.peek().stack).map(|id| SongOf { setlist: id.0, song: at.peek().song });
+                    let now_at = if shown.is_some() && here.song == shown { here.at(now) } else { -1.0 };
+                    if (*seconds.peek() - now_at).abs() > 1e-4 {
+                        seconds.set(now_at);
+                    }
+                }
+            }
+        }
+    });
+    // The set playing on to its next song: Chart and Lyrics follow it.
+    {
+        let go = go.clone();
+        use_effect(move || {
+            let Some(playing) = position.read().song.clone() else { return };
+            let here = at.peek().clone();
+            let shows = library::setlist_of(&here.stack).is_some_and(|id| id.0 == playing.setlist);
+            if shows && matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != playing.song {
+                go.clone()(Where { song: playing.song, ..here });
+            }
+        });
+    }
+    let act = {
+        let player = player.clone();
+        move |action: ShowAction| {
+            if let Err(why) = player.act(&action) {
+                said.set(Some(why.to_string()));
+            }
+            position.set(player.position());
+        }
+    };
+    // Song `n` of `setlist`: paused or on again when it's the one playing,
+    // else played from its start.
+    let listen = {
+        let (player, act) = (player.clone(), act.clone());
+        move |setlist: &setlist::SetlistId, n: usize| {
+            let here = player.position();
+            let wanted = SongOf { setlist: setlist.0.clone(), song: n };
+            act.clone()(match here.song == Some(wanted.clone()) {
+                true if here.playing => ShowAction::Pause,
+                true => ShowAction::Play,
+                false => ShowAction::PlayFrom { song: wanted, seconds: 0.0 },
+            });
+        }
+    };
+    // Song shown to `seconds`: sought when it's the one playing, else cued there.
+    let seek = {
+        let (player, act) = (player.clone(), act.clone());
+        Callback::new(move |to: f64| {
+            let Some(id) = library::setlist_of(&at.peek().stack) else { return };
+            let shown = SongOf { setlist: id.0, song: at.peek().song };
+            act.clone()(match player.position().song == Some(shown.clone()) {
+                true => ShowAction::Seek { seconds: to.max(0.0) },
+                false => ShowAction::Cue { song: shown, seconds: to.max(0.0) },
+            });
+        })
+    };
+    let on_does = {
+        let (mut go, act, listen) = (go.clone(), act.clone(), listen.clone());
+        move |does: Does| {
+            let index = |from: Option<setlist::EntryId>| from.and_then(|from| order.peek().as_ref()?.songs().iter().position(|row| row.entry == from));
+            match does {
+                Does::Go(next) => go(next),
+                Does::Listen { setlist, from, then } => {
+                    let n = index(from).unwrap_or(then.song);
+                    go(then);
+                    listen.clone()(&setlist, n);
+                }
+                Does::PlaySetlist { setlist, from, .. } => listen.clone()(&setlist, index(from).unwrap_or(0)),
+                Does::Guide => {
+                    // Read before acting: acting writes the position.
+                    let on = !position.peek().guide;
+                    act.clone()(ShowAction::Guide { on });
+                }
+                Does::Section(by) => {
+                    let to = chart.peek().as_ref().and_then(|read| library::section_step(&library::section_starts(&read.page), seconds.peek().max(0.0), by));
+                    if let Some(to) = to {
+                        seek.call(to);
+                    }
+                }
+                Does::NewProject | Does::Open(_) | Does::Project | Does::LightingSettings | Does::AddPeople => {
+                    said.set(Some("Making and editing projects is a desktop Studio's for now: this page reads the set.".to_owned()));
+                }
+                Does::Nothing => {}
+            }
+        }
+    };
+    let shows_playing = library::setlist_of(&at.read().stack).is_some_and(|id| position.read().song.as_ref().is_some_and(|song| song.setlist == id.0));
+    let playing = shows_playing && position.read().playing;
+    let guide = position.read().guide;
+    let tab = at.read().tab();
+    let page = match tab {
+        Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
+            (Some(read), Some(id)) => {
+                let n = at.read().song;
+                let file = order.read().as_ref().and_then(|order| match &order.songs().get(n)?.what {
+                    RowKind::Song { folder: Some(folder), .. } => library::session_file(std::path::Path::new(folder)),
+                    _ => None,
+                });
+                let keep = file.filter(|_| writes).map(keep_session.clone());
+                let song = SongOf { setlist: id.0, song: n };
+                let played = crate::session_view::Played { player: player.clone(), forward: forward.clone(), keep };
+                let props = crate::session_view::SessionViewsProps { tab, project: read.project.clone(), song, played };
+                let players = players.clone();
+                rsx! {
+                    div { style: "position:absolute; inset:0;",
+                        crate::split::Split { chunk: crate::split::Chunk::Session(props) }
+                        launcher_view::ModeSwitch {
+                            mode: mode(),
+                            on_mode: move |picked: DeviceMode| {
+                                players.set_mode(picked);
+                                mode.set(picked);
+                            },
+                        }
+                    }
+                }
+            }
+            _ => rsx! {},
+        },
+        Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => {
+            let props = crate::signal::SignalTabProps { tab, library: library.clone(), door: crate::players::Door(players.clone()) };
+            rsx! { crate::split::Split { chunk: crate::split::Chunk::Signal(props) } }
+        }
+        Some(tab) if tab.is_lights() => {
+            let song = (shows_playing && seconds() >= 0.0).then(|| seconds());
+            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width(), library: library.clone(), seconds: song };
+            rsx! { crate::split::Split { chunk: crate::split::Chunk::Ignition(props) } }
+        }
+        Some(Tab::Chart | Tab::Lyrics) => match chart() {
+            Some(read) => rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } },
+            None => rsx! {},
+        },
+        _ => rsx! {},
+    };
+    let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
+    let playhead = use_memo(move || seconds().max(0.0) as f32);
+    let progress = Some(rsx! {
+        progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true }
+    });
+    rsx! {
+        div {
+            "data-studio-web": "",
+            "data-mode": mode().mode.name().to_lowercase(),
+            style: "position:fixed; inset:0; background:#000; display:flex; flex-direction:column;",
+            style { {WEB_CSS} }
+            div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
+                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
+            }
+            if let Some(words) = said() {
+                div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:#24262c; color:#dfe2e8; font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
+            }
+            if let Some(note) = note {
+                div { "data-note": "", style: "position:absolute; right:12px; top:8px; padding:4px 10px; border-radius:10px; background:#1b1d22cc; color:#9aa0aa; font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
+            }
+        }
+    }
+}
+
+/// Opening: the library being read, or why it can't be.
+#[component]
+pub fn App() -> Element {
+    let opening = use_hook(Opening::from_page);
+    let ready = use_resource(move || open(opening.clone()));
+    match &*ready.read() {
+        None => rsx! {
+            div { "data-opening": "", style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif;", "Opening Studio…" }
+        },
+        Some(Err(Refused::SignIn { issuer, callback })) => {
+            let (issuer, callback) = (issuer.clone(), callback.clone());
+            rsx! {
+                div { "data-sign-in": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                    div { style: "font-size:22px; font-weight:700;", "Studio" }
+                    div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
+                    button {
+                        style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
+                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback),
+                        "Sign in"
+                    }
+                }
+            }
+        }
+        Some(Err(Refused::Said(why))) => rsx! {
+            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "Studio couldn't open: {why}" }
+        },
+        Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
+    }
+}

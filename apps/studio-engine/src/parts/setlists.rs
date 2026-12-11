@@ -1,0 +1,703 @@
+//! Songs and setlists, the set player, the library, accounts and rooms.
+//!
+//! Part of [`Engine`]: moved out of `lib.rs` as it was (see the crate's
+//! README for what goes where).
+
+#[allow(unused_imports)]
+use crate::*;
+#[allow(unused_imports)]
+use room::RoomStore as _;
+#[allow(unused_imports)]
+use session::SessionHost as _;
+#[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
+use set_playback::SetPlayback as _;
+
+impl Engine {
+    /// [`run`](Self::run)'s setlists actions (its arms, as they were).
+    pub(crate) fn run_setlists(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use actions::{Action, Refusal, ActionError, read::ReadAction};
+        let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        let not_served = || {
+            Refusal::Action(ActionError::NotServed {
+                name: action.name().to_string(),
+            })
+        };
+        match action {
+            // Songs, setlists and playing one: once the app said where they are.
+            Action::Setlist(change) => self.setlist_store().ok_or_else(not_served).and_then(|store| store.execute(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
+            // A set lit as one: the open song's lighting into the others'.
+            Action::SetlistLighting(setlist::SetlistLighting::CopyToSet { setlist }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let resolved = store.resolve(setlist.clone()).map_err(Refusal::Setlist)?;
+                let open = self.session.folder().ok_or(Refusal::Setlist(setlist::SetlistError::NoSongOpen))?;
+                Ok(answer(Ok(copy_lighting(&self.project.state(), &open, &resolved))))
+            }
+            Action::Library(change) => {
+                self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
+            }
+            // Set playback: the performer's, which loads and plays the set's songs.
+            Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
+            // Reference mode, with a setlist open or not.
+            Action::Perform(setlist::PerformAction::Hear { by }) => self.hear(*by).map(|()| None).map_err(Refusal::Perform),
+            // Studio a remote: the outside player moves, the setlist as it's heard to.
+            Action::Perform(act) if let Some(sent) = self.remote_perform(act) => sent.map(|()| None),
+            Action::Perform(act) => match self.performer() {
+                Some(_) => self.perform(act.clone()).map(|()| None).map_err(Refusal::Perform),
+                None => Err(not_served()),
+            },
+            Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
+            // An event's show order, tech sheet, teams or one person's
+            // schedule: the data a screen draws, and the text `studio do` prints.
+            Action::Read(ReadAction::GetEventReport { event, report }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let made = event_report::report(&store.setlists(), event, report).map_err(Refusal::Setlist)?;
+                let text = made.text();
+                Ok(answer(serde_json::to_value(&made).map(|report| serde_json::json!({ "report": report, "text": text }))))
+            }
+            // What a band is told when a setlist is published again.
+            Action::Read(ReadAction::GetSetlistChanges { setlist, from, to }) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let made = event_report::changes(&store.setlists(), setlist, *from, *to).map_err(Refusal::Setlist)?;
+                let text = made.text();
+                Ok(answer(serde_json::to_value(&made).map(|changes| serde_json::json!({ "changes": changes, "text": text }))))
+            }
+            Action::Read(ReadAction::GetSetlist { setlist }) => self
+                .setlist_store()
+                .ok_or_else(not_served)
+                .and_then(|store| store.resolve(setlist.clone()).map_err(Refusal::Setlist))
+                .map(|resolved| answer(serde_json::to_value(resolved))),
+            Action::Read(ReadAction::GetLibrary { query }) => self.setlist_store().ok_or_else(not_served).map(|store| {
+                let library = store.library();
+                match query {
+                    Some(query) => answer(serde_json::to_value(library.search(query).collect::<Vec<_>>())),
+                    None => answer(serde_json::to_value(&library)),
+                }
+            }),
+            Action::Read(ReadAction::GetSetlistProblems) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.problems()))),
+            Action::Read(ReadAction::GetSetPerformance) => self.performer().ok_or_else(not_served).map(|performer| answer(serde_json::to_value(performer.performance()))),
+            Action::Read(ReadAction::GetFollowedSong) => self.performer().ok_or_else(not_served).map(|performer| answer(serde_json::to_value(performer.followed()))),
+            // Who one is: the app's accounts, handed over.
+            Action::Account(act) => self.accounts().ok_or_else(not_served).and_then(|accounts| accounts.execute(act.clone()).map(|()| None).map_err(Refusal::Account)),
+            Action::Read(ReadAction::GetAccount) => self.accounts().ok_or_else(not_served).map(|accounts| answer(serde_json::to_value(accounts.state()))),
+            // The rooms: plain files in the configured folder, once the app
+            // said where (`open_library`).
+            Action::Room(act) => self.rooms().ok_or_else(not_served).and_then(|rooms| rooms.execute(act.clone()).map(|()| None).map_err(Refusal::Room)),
+            Action::Read(ReadAction::GetRooms) => self.rooms().ok_or_else(not_served).map(|rooms| answer(serde_json::to_value(rooms.rooms()))),
+            _ => unreachable!("routed here by `run`"),
+        }
+    }
+
+    /// Keep songs and setlists in `folders` (the app's configuration,
+    /// handed down) and play setlists from them. Replaces any before.
+    pub fn open_setlists(&self, folders: Folders) {
+        let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
+        let ready = Arc::new(Ready::default());
+        let (lighting, lighting_plays) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let plays = mix.kinds.players().find(|part| part.kind() == lighting_item::KIND).map(|part| project_graph::Plays { kind: part.kind(), outputs: part.outputs() });
+            (mix.lighting.clone(), plays)
+        };
+        let cooking = Cooking { source: lighting, plays: lighting_plays, rate: self.config.rate, cooked: Arc::default(), mix: Arc::downgrade(&self.mix) };
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).cooked_ahead = Some(cooking.clone());
+        let stage = SetStage {
+            lighting: cooking.clone(),
+            mix: self.mix.clone(),
+            switch_to: self.switch_to.clone(),
+            land_on: self.land_on.clone(),
+            lead: if matches!(self.config.output, Output::Offline) { 0 } else { 2 * u64::from(self.config.block_frames) },
+            session: self.session.clone(),
+            project: self.project.clone(),
+            transport: self.transport.clone(),
+            media: self.media.clone(),
+            streamed: self.streamed.clone(),
+            ready: ready.clone(),
+            rate: self.config.rate.hz(),
+            loading: self.loading.clone(),
+            prepare_set: self.config.prepare_set,
+        };
+        let performer = Arc::new(Performer::new(stage, store.clone()));
+        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
+    }
+
+    pub(crate) fn set(&self) -> Option<Setlists> {
+        self.setlists.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The app's configuration handed over: songs and setlists kept in its
+    /// folders, who one is from its local person (`account-local`: no
+    /// account server, no network). The accounts, for the app. To sign in
+    /// at the auth server, `account_auth::AuthAccounts` goes here instead
+    /// (features/setlists/WIRING.md, section 3).
+    pub fn open_library(&self, config: &studio_config::Config) -> account::AccountsRef {
+        self.open_setlists(Folders {
+            songs: config.songs.clone(),
+            setlists: config.setlists.clone(),
+        });
+        *self.presets.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(Traced(preset_library::PresetFiles::open(
+            Some(&config.presets),
+            config.factory_presets.as_deref(),
+        )));
+        if let Some(path) = &config.device_settings {
+            *self.settings.lock().unwrap_or_else(PoisonError::into_inner) =
+                Arc::new(Traced(device_settings_file::SettingsFile::open(Some(path), actions::is_action)));
+            // Buffer Guard as this device's settings say (off unless they
+            // say on); its block and window are the engine's from its start.
+            self.set_buffer_guard(self.device_settings().render_ahead.on);
+            // The output this device chose last time, opened again.
+            if let Err(why) = self.take_up_output(&self.device_settings().output) {
+                tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on");
+            }
+        }
+        let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
+        self.open_accounts(accounts.clone());
+        self.open_rooms(&config.rooms);
+        self.open_effect_library(&config.lighting_effects);
+        self.host_plugins(config.plugin_folders.clone());
+        accounts
+    }
+
+    /// Keep the rooms as files in `folder` (`room-files`). Replaces any before.
+    pub fn open_rooms(&self, folder: &std::path::Path) {
+        *self.rooms.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Traced(room_files::RoomFiles::new(folder))));
+    }
+
+    pub(crate) fn rooms(&self) -> Option<room::RoomStoreRef> {
+        self.rooms.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Answer account actions and `get_account` from `accounts`: who one
+    /// is, the app's (a local person, or an account server's). Replaces
+    /// any before.
+    pub fn open_accounts(&self, accounts: account::AccountsRef) {
+        *self.accounts.lock().unwrap_or_else(PoisonError::into_inner) = Some(accounts);
+    }
+
+    pub(crate) fn accounts(&self) -> Option<account::AccountsRef> {
+        self.accounts.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The songs and setlists, once [`open_setlists`](Self::open_setlists) said where.
+    pub fn setlist_store(&self) -> Option<SetlistStoreRef> {
+        self.set().map(|set| set.store)
+    }
+
+    /// The setlist being played, and playing one. A setlist opened is
+    /// made ready, every song of it, on a thread of its own
+    /// ([`setlist_ready`](Self::setlist_ready)).
+    pub fn performer(&self) -> Option<SetPerformerRef> {
+        self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
+    /// Play the setlist: `action` performed, and the song it switched to
+    /// (if it did) opened as every open makes it
+    /// ([`song_opened_if_new`](Self::song_opened_if_new)). The way a window
+    /// performs: [`performer`](Self::performer)'s own `perform` switches
+    /// songs without their on-open steps, until the engine next runs.
+    pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        use setlist::SetPerformer as _;
+        let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
+        let done = performer.perform(action);
+        self.song_opened_if_new();
+        // The song Studio shows is the one its positions are in: a click
+        // sent to an outside player is placed in it before that player has
+        // said where it is.
+        if let Some(performance) = performer.performance() {
+            self.link.lock().unwrap_or_else(PoisonError::into_inner).entry = Some(performance.current.0);
+        }
+        done
+    }
+
+    /// Hear every song `by` from now: reference mode (each song's
+    /// references alone, nothing else loaded, the click silent) or as each
+    /// session says. With a setlist open it's the setlist's (`perform.hear`:
+    /// its songs made ready again, saved with it); without one, the
+    /// engine's, kept for the setlist opened next. Changes no session.
+    pub fn hear(&self, by: setlist::Hearing) -> Result<(), setlist::PerformError> {
+        if self.performer().and_then(|performer| performer.performance()).is_some() {
+            return self.perform(setlist::PerformAction::Hear { by });
+        }
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hear(by, &self.project.state());
+        Ok(())
+    }
+
+    /// How songs are heard now ([`hear`](Self::hear)).
+    pub fn hearing(&self) -> setlist::Hearing {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hearing
+    }
+
+    /// The song in `folder` as it is in the engine: the one open (as it
+    /// is now), or one of the setlist made ready (as it was made ready, or
+    /// left). For a window to build its view of each song ahead. `None` for
+    /// a song not open and not made ready.
+    pub fn prepared_song(&self, folder: &std::path::Path) -> Option<ProjectState> {
+        let same = |a: &std::path::Path, b: &std::path::Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b) || a == b;
+        if self.session.folder().is_some_and(|open| same(&open, folder)) {
+            return Some(self.project.state());
+        }
+        self.session.prepared_state(folder)
+    }
+
+    /// How far the setlist open is made ready: songs and files.
+    pub fn setlist_ready(&self) -> Option<Readiness> {
+        self.set().map(|set| *set.ready.state.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Set playback, the setlist's songs one after another: the same
+    /// performer, once [`open_setlists`](Self::open_setlists) said where.
+    pub fn set_playback(&self) -> Option<set_playback::SetPlaybackRef> {
+        self.set().map(|set| -> set_playback::SetPlaybackRef { Arc::new(Traced(set.performer)) })
+    }
+}
+
+/// The setlist store and the performer, as made by [`Engine::open_setlists`].
+#[derive(Clone)]
+pub(crate) struct Setlists {
+    pub(crate) store: SetlistStoreRef,
+    pub(crate) performer: Arc<Performer<SetStage>>,
+    pub(crate) ready: Arc<Ready>,
+}
+
+/// How far the setlist open is made ready (every song's media that's
+/// loaded whole loaded, so going to a song reads nothing from disk but
+/// where it's streamed from).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Readiness {
+    /// The setlist's songs that are here, and those made ready so far.
+    pub songs: usize,
+    pub ready: usize,
+    /// Files loaded whole, and files left to stream while they play.
+    pub loaded: usize,
+    pub streamed: usize,
+    /// Every song is ready.
+    pub done: bool,
+}
+
+/// The readiness, and which opening it's for (a later one stops it).
+#[derive(Default)]
+pub(crate) struct Ready {
+    pub(crate) state: Mutex<Readiness>,
+    pub(crate) opening: std::sync::atomic::AtomicU64,
+}
+
+/// Every song in `folders` made ready, on a thread of its own: its session
+/// opened ahead (`SessionHistory::prepare`: going to it swaps it in), and
+/// each audio item's media loaded whole when playing would load it
+/// (streamed media is left to stream). A setlist opened after stops it and
+/// drops what the one before made ready.
+fn prepare(session: &SessionHistory, media: &Arc<Traced<media_store::FileStore>>, lighting: &Cooking, mix: &Arc<Mutex<Mix>>, ready: &Arc<Ready>, folders: &[std::path::PathBuf]) {
+    use std::sync::atomic::Ordering;
+    let folders = folders.to_vec();
+    let opening = ready.opening.fetch_add(1, Ordering::AcqRel) + 1;
+    *ready.state.lock().unwrap_or_else(PoisonError::into_inner) = Readiness { songs: folders.len(), ..Readiness::default() };
+    session.forget_prepared();
+    media.0.forget_prepared();
+    lighting.forget();
+    mix.lock().unwrap_or_else(PoisonError::into_inner).forget_players();
+    let (session, media, lighting, mix, ready) = (session.clone(), media.clone(), lighting.clone(), mix.clone(), ready.clone());
+    let spawned = std::thread::Builder::new().name("setlist ready".into()).spawn(move || {
+        for folder in folders {
+            if ready.opening.load(Ordering::Acquire) != opening {
+                return;
+            }
+            if let Err(why) = session.prepare(&folder) {
+                tracing::warn!(folder = %folder.display(), %why, "a song couldn't be made ready: it opens when it's gone to");
+            }
+            if let Some(project) = session.prepared_state(&folder) {
+                lighting.cook(&folder, &project);
+                let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
+                mix.check_items(&project);
+                mix.prepare_players(Cooking::key(&folder), &project);
+            }
+            let reference = mix.lock().unwrap_or_else(PoisonError::into_inner).hearing;
+            let (loaded, streamed) = prepare_song(&media.0, &folder, reference);
+            let mut state = ready.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.ready += 1;
+            state.loaded += loaded;
+            state.streamed += streamed;
+        }
+        ready.state.lock().unwrap_or_else(PoisonError::into_inner).done = true;
+    });
+    if let Err(why) = spawned {
+        tracing::warn!(%why, "no thread to make the setlist ready: each song loads when it's gone to");
+    }
+}
+
+/// Lit songs' lights built ahead, by folder, offered to the lighting
+/// source as each comes in (`LightingSource::cook`, `offer`).
+#[derive(Clone)]
+pub(crate) struct Cooking {
+    pub(crate) source: LightingSource,
+    /// The lighting kind's player part, as the graph describes it.
+    pub(crate) plays: Option<project_graph::Plays>,
+    pub(crate) rate: time::SampleRate,
+    /// Each song's lights, and a copy ready to offer (taken whole, so a
+    /// switch copies nothing; another copy made after, off the switch).
+    pub(crate) cooked: Arc<Mutex<Kept>>,
+    /// The engine's mix, for the effect library its stage lays in (weak:
+    /// the mix keeps this, to build songs again when the library changes).
+    pub(crate) mix: std::sync::Weak<Mutex<Mix>>,
+}
+
+/// Each song's lights by folder, its copy ready to offer, and what they
+/// were built from.
+type Kept = std::collections::HashMap<std::path::PathBuf, Song>;
+
+/// A song's lights built ahead.
+pub(crate) struct Song {
+    cooked: lighting_item_player::Cooked,
+    spare: Option<lighting_item_player::Cooked>,
+    /// Its project, to build it again from.
+    project: Arc<ProjectState>,
+    /// The library's files it plays, as they were ([`library_stamp`]).
+    stamp: u64,
+}
+
+impl Cooking {
+    fn key(folder: &Path) -> std::path::PathBuf {
+        folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf())
+    }
+
+    /// `project`'s lights (the song in `folder`) built now, kept for when
+    /// it comes in. Nothing for a song with no lighting items.
+    fn cook(&self, folder: &Path, project: &ProjectState) {
+        self.cook_shared(Self::key(folder), Arc::new(project.clone()));
+    }
+
+    fn cook_shared(&self, key: std::path::PathBuf, project: Arc<ProjectState>) {
+        let Some(plays) = &self.plays else { return };
+        let timeline = lighting_timeline(&project, plays);
+        if timeline.is_empty() {
+            return;
+        }
+        let rig = show_import::pairing::rig(&project);
+        let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
+        let stamp = match self.library() {
+            Some(folder) => folder.0.with(|library| {
+                super::mix::lay_library(&mut stage, library, folder.0.last_good());
+                library_stamp(library, &timeline, &project)
+            }),
+            None => 0,
+        };
+        // What its per-frame effects hear, worked out now (as the song open's is).
+        if stage.per_frame.is_some() {
+            let analysed = crate::song_analysis::kept_analysis(&key, &project, &mut Default::default());
+            stage.music = Some(Arc::new(crate::song_analysis::music(&project, analysed.as_deref())));
+        }
+        let song = lighting_item_player::Cook {
+            stage,
+            show: &project.show.lists,
+            timeline,
+            tempo: &project.tempo,
+            safety: &rig.safety,
+            desk: &project.show.desk,
+            palettes: &project.show.palettes,
+        };
+        let cooked = self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ);
+        let spare = Some(cooked.clone());
+        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Song { cooked, spare, project, stamp });
+    }
+
+    fn library(&self) -> Option<Arc<Traced<effect_library_folder::FolderLibrary>>> {
+        self.mix.upgrade()?.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone()
+    }
+
+    /// Every song built ahead whose library files changed since (an
+    /// effect, a MAtricks preset or a module it plays) built again, now.
+    pub(crate) fn cook_again(&self) {
+        let Some(plays) = &self.plays else { return };
+        let Some(library) = self.library() else { return };
+        let songs: Vec<(std::path::PathBuf, Arc<ProjectState>, u64)> =
+            self.cooked.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(key, song)| (key.clone(), song.project.clone(), song.stamp)).collect();
+        for (key, project, stamp) in songs {
+            let now = library.0.with(|library| library_stamp(library, &lighting_timeline(&project, plays), &project));
+            if now != stamp {
+                self.cook_shared(key, project);
+            }
+        }
+    }
+
+    /// The song's lights built ahead, a copy, taken whole: the one kept
+    /// stays for its next coming in, and its next copy is made on a thread
+    /// of its own (off the switch). With no copy ready, one is made now.
+    fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
+        let key = Self::key(folder);
+        let mut cooked = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
+        let Song { cooked: kept, spare, .. } = cooked.get_mut(&key)?;
+        let taken = spare.take().unwrap_or_else(|| kept.clone());
+        drop(cooked);
+        let again = self.cooked.clone();
+        let spawned = std::thread::Builder::new().name("setlist lights copy".into()).spawn(move || {
+            let mut cooked = again.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(Song { cooked: kept, spare: spare @ None, .. }) = cooked.get_mut(&key) {
+                *spare = Some(kept.clone());
+            }
+        });
+        if let Err(why) = spawned {
+            tracing::warn!(%why, "no thread to copy the song's lights: the next switch copies them");
+        }
+        Some(taken)
+    }
+
+    fn forget(&self) {
+        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}
+
+/// A stamp of the library's files `timeline` and `project`'s show name (as
+/// a quoted string anywhere in them): each one's source, and the modules
+/// when it names any. The same stamp, the same lights.
+fn library_stamp(library: &light_effect_library::Library, timeline: &[item::Item], project: &ProjectState) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let text = serde_json::to_string(&(timeline, &project.show)).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut named = false;
+    for entry in library.entries() {
+        let quoted = serde_json::to_string(&entry.name).unwrap_or_default();
+        if text.contains(&quoted) {
+            named = true;
+            entry.name.hash(&mut hasher);
+            library.source(&entry.name).hash(&mut hasher);
+        }
+    }
+    if named {
+        for module in library.modules() {
+            module.hash(&mut hasher);
+            library.module(module).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// Every lighting track's items, in track order, as the players follow
+/// them (a track muted with its fader plays nothing).
+fn lighting_timeline(project: &ProjectState, plays: &project_graph::Plays) -> Vec<item::Item> {
+    let mut tracks: Vec<TrackId> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).map(|item| item.track).collect();
+    tracks.sort();
+    tracks.dedup();
+    tracks
+        .into_iter()
+        .filter(|id| !project_graph::muted_with_its_fader(project, *id, plays))
+        .flat_map(|id| project.items.on(id).filter(|item| item.kind == lighting_item::KIND).cloned().collect::<Vec<_>>())
+        .collect()
+}
+
+/// The song in `folder` made ready: each audio item's media (a relative
+/// name found from the folder) prepared as playing it would. Files loaded
+/// whole, files left to stream. In reference mode, its references' files
+/// alone: nothing else is ever read.
+fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: setlist::Hearing) -> (usize, usize) {
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
+    let Some(song) = session_text::light_show::read_whole(&file).ok().and_then(|text| session_text::from_text(&text).ok()) else {
+        return (0, 0);
+    };
+    let song = match reference.is_reference().then(|| set_performance::heard_by_reference(&song, |kind| kind == audio_item::KIND, reference.guide())).flatten() {
+        Some(heard) => heard,
+        None => song,
+    };
+    let mut sources: Vec<String> = song
+        .items
+        .all()
+        .iter()
+        .filter_map(|item| audio_item::AudioItem::from_data(&item.data))
+        .map(|audio| {
+            let path = Path::new(&audio.source.0);
+            if path.is_absolute() { audio.source.0.clone() } else { folder.join(path).to_string_lossy().into_owned() }
+        })
+        .collect();
+    sources.sort();
+    sources.dedup();
+    let (mut loaded, mut streamed) = (0, 0);
+    for source in sources {
+        match media.prepare(media::MediaId(source)) {
+            Ok(true) => loaded += 1,
+            Ok(false) => streamed += 1,
+            // Not here or unreadable: its item is silent when it plays, as now.
+            Err(_) => {}
+        }
+    }
+    (loaded, streamed)
+}
+
+/// `source`'s lighting (the song open in `open`) written into the session
+/// text of every other song of `set` that's here; what happened to each.
+/// A song folder whose text isn't there (never saved) is left, and said.
+fn copy_lighting(source: &ProjectState, open: &Path, set: &setlist::Resolved) -> serde_json::Value {
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    let songs: Vec<serde_json::Value> = set
+        .availability
+        .iter()
+        .filter_map(|found| match found {
+            setlist::Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+            _ => None,
+        })
+        .filter(|folder| !same(folder, open))
+        .map(|folder| {
+            let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
+            let done = (|| -> Result<&'static str, String> {
+                let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why} (open the song once and save it)", file.display()))?;
+                if let (Some(show), _) = session_text::light_show::chosen(&text) {
+                    return Err(format!("it plays the light show \"{show}\" from its own file: choose a show for it instead"));
+                }
+                let song = session_text::from_text(&text).map_err(|why| why.to_string())?;
+                let actions = song.lighting_actions_from(source);
+                if actions.is_empty() {
+                    return Ok("same");
+                }
+                let lit = song.apply_all(&actions).map_err(|why| why.to_string())?;
+                std::fs::write(&file, session_text::to_text(&lit)).map_err(|why| format!("{}: {why}", file.display()))?;
+                Ok("changed")
+            })();
+            match done {
+                Ok(what) => serde_json::json!({ "song": name, "folder": folder, "lighting": what }),
+                Err(why) => serde_json::json!({ "song": name, "folder": folder, "refused": why }),
+            }
+        })
+        .collect();
+    serde_json::json!({ "from": open, "songs": songs })
+}
+
+/// The engine as playing a setlist needs it: handles on its own parts.
+pub(crate) struct SetStage {
+    pub(crate) session: SessionHistory,
+    pub(crate) project: ProjectRef,
+    pub(crate) transport: TransportRef,
+    pub(crate) media: MediaStoreRef,
+    /// The media store itself, to make songs ready in.
+    pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
+    /// Each lit song's lights, built ahead.
+    pub(crate) lighting: Cooking,
+    /// The mix, to check each song's items in ahead.
+    pub(crate) mix: Arc<Mutex<Mix>>,
+    /// Where to land a song gone to by an outside player (the place it
+    /// says), in place of the song's start.
+    pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
+    /// The frame a song rolled into on a real-time output starts on (the
+    /// one after the last of the song before), in place of a couple of
+    /// blocks on.
+    pub(crate) land_on: Arc<Mutex<Option<u64>>>,
+    /// How far ahead of the clock a song's landing is put, frames: two
+    /// blocks on a real-time output (the audio thread may start a block
+    /// while the landing is being sent), none offline (nothing renders
+    /// meanwhile, and a set's hand-over lands on its exact frame).
+    pub(crate) lead: u64,
+    pub(crate) ready: Arc<Ready>,
+    pub(crate) rate: u32,
+    /// The load a song's opening reports into (`read.get_load`).
+    pub(crate) loading: crate::load_feed::Feed,
+    /// Whether every song is made ready ahead ([`crate::Config::prepare_set`]).
+    pub(crate) prepare_set: bool,
+}
+
+impl set_performance::Engine for SetStage {
+    fn load(&self, folder: &Path) -> Result<(), String> {
+        self.media.set_folder(folder.to_string_lossy().into_owned());
+        // Its lights built ahead, offered to the build its coming in makes.
+        if let Some(cooked) = self.lighting.take(folder) {
+            self.lighting.source.offer(cooked);
+        }
+        let outgoing = self.session.folder();
+        // Its players made ready swapped in by the follow its opening makes.
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
+        self.loading.session(folder, loading::Opening::SetlistSong, || self.session.open(folder)).map_err(|why| why.to_string())?;
+        if !self.prepare_set {
+            // Only the songs in play kept: the files of those left behind
+            // (the one before, once its players are gone) let go, and the
+            // song left isn't built again to keep.
+            self.streamed.0.forget_unplayed();
+            return Ok(());
+        }
+        // The song left: its lights built again from it as it was left (an
+        // edit while it played), replacing the copy kept.
+        if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.as_path() != folder) {
+            let (session, lighting) = (self.session.clone(), self.lighting.clone());
+            let spawned = std::thread::Builder::new().name("setlist lights".into()).spawn(move || {
+                if let Some(project) = session.prepared_state(&outgoing) {
+                    lighting.cook(&outgoing, &project);
+                }
+            });
+            if let Err(why) = spawned {
+                tracing::warn!(%why, "no thread to build the song's lights again: they're built when it comes back");
+            }
+        }
+        Ok(())
+    }
+
+    fn project(&self) -> ProjectState {
+        self.project.state()
+    }
+
+    fn change(&self, actions: Vec<ProjectAction>) -> Result<(), String> {
+        self.project.execute_all(actions).map_err(|why| why.to_string())
+    }
+
+    fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
+        use transport::Transport as _;
+        // Where an outside player says, when it's what went to the song.
+        let outside = self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let land_on = self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        // Rolled into while playing: the song starts on the frame after the
+        // last of the one before (or as soon after as it can).
+        if let (Some(frame), true) = (land_on, self.transport.sent().playing) {
+            let from = frame.max(self.transport.now() + self.lead);
+            self.transport.execute(TransportAction::LocateOnBlock { seconds, from }).map_err(|why| why.to_string())?;
+            let at = if mix.graph.is_holding() { from } else { 0 };
+            mix.graph.release_at(at);
+            return Ok(());
+        }
+        // A song came in while playing: the playhead lands on the block its
+        // graph is taken on, a couple of blocks on, both at once, no fade.
+        if mix.graph.is_holding() && self.transport.sent().playing {
+            let now = self.transport.now();
+            let from = now + self.lead;
+            // An outside player's place is where it is now: landed where it
+            // will be by then.
+            let seconds = outside.map_or(seconds, |at| at + (from - now) as f64 / f64::from(self.rate));
+            self.transport.execute(TransportAction::LocateOnBlock { seconds, from }).map_err(|why| why.to_string())?;
+            mix.graph.release_at(from);
+            return Ok(());
+        }
+        // Stopped (or nothing held): there now, the graph from the next block.
+        let seconds = outside.unwrap_or(seconds);
+        mix.graph.release_at(0);
+        drop(mix);
+        // A hand-over starts the next song on its sample: no declick (its
+        // old place is the song before).
+        self.transport.execute(TransportAction::SeekNow { seconds }).map_err(|why| why.to_string())?;
+        match play {
+            // Already playing is playing: the state read back can lag on the offline output.
+            true => match self.transport.execute(TransportAction::Play) {
+                Ok(()) | Err(TransportError::AlreadyPlaying) => Ok(()),
+                Err(why) => Err(why.to_string()),
+            },
+            false => Ok(()),
+        }
+    }
+
+    fn stop(&self) {
+        // Not playing is stopped.
+        let _ = self.transport.execute(TransportAction::Stop);
+    }
+
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn prepare(&self, folders: &[std::path::PathBuf]) {
+        // Not ahead: what the set before made ready dropped all the same.
+        let folders = if self.prepare_set { folders } else { &[] };
+        prepare(&self.session, &self.streamed, &self.lighting, &self.mix, &self.ready, folders);
+    }
+
+    fn hear(&self, by: setlist::Hearing) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hear(by, &self.project.state());
+    }
+
+    fn hearing(&self) -> setlist::Hearing {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).hearing
+    }
+}

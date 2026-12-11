@@ -1,0 +1,73 @@
+//! Preparing songs to share, on disk: each media file's Ogg Vorbis proxy
+//! made beside it and its peaks built, both kept once current; a folder of
+//! songs prepared song by song; a reference mix said to need the engine.
+
+use std::{
+    collections::HashSet,
+    path::Path,
+    sync::{Arc, Mutex},
+};
+
+use media::{Built, FakeMediaStore, FakePeakStore, Planar};
+use media_streaming::{Prepare, Streaming};
+use streaming_store::StreamingStore;
+
+/// A song folder: its `.session` and two media files (their bytes don't
+/// matter: the fake media store reads them as a second of a tone).
+fn song(folder: &Path, name: &str) {
+    let song = folder.join(name);
+    std::fs::create_dir_all(song.join("Media/Drums")).unwrap();
+    std::fs::write(song.join(format!("{name}.session")), b"{}").unwrap();
+    std::fs::write(song.join("Media/Bass.wav"), b"wav").unwrap();
+    std::fs::write(song.join("Media/Drums/Kick.flac"), b"flac").unwrap();
+}
+
+fn store(base: &Path) -> StreamingStore {
+    let media = FakeMediaStore::new();
+    media.on_read(|_| {
+        let tone: Vec<f32> = (0..48_000).map(|n| (n as f32 * 0.0576).sin() * 0.5).collect();
+        Ok(Box::new(Planar { rate: 48_000, channels: vec![tone.clone(), tone] }))
+    });
+    let peaks = FakePeakStore::new();
+    let built = Mutex::new(HashSet::new());
+    peaks.on_build(move |id| Ok(if built.lock().unwrap().insert(id) { Built::File { path: None } } else { Built::Held }));
+    StreamingStore::new(base, Arc::new(media), Arc::new(peaks))
+}
+
+fn prepare(path: &str, reference: bool) -> Prepare {
+    Prepare { path: path.into(), reference }
+}
+
+#[test]
+fn a_songs_media_gets_its_proxies_and_peaks_then_keeps_them() {
+    let base = tempfile::tempdir().unwrap();
+    song(base.path(), "Same God");
+    let store = store(base.path());
+    let prepared = store.prepare(prepare("Same God", false)).unwrap();
+    let [one] = &prepared[..] else { panic!("{prepared:?}") };
+    assert_eq!((one.title.as_str(), one.folder.as_str()), ("Same God", "Same God"));
+    assert_eq!((one.proxies_made, one.proxies_current, one.peaks_made, one.peaks_current), (2, 0, 2, 0), "{:?}", one.failed);
+    for proxy in ["Same God/Media/Proxies/Bass.ogg", "Same God/Media/Drums/Proxies/Kick.ogg"] {
+        let bytes = std::fs::read(base.path().join(proxy)).unwrap_or_else(|why| panic!("{proxy}: {why}"));
+        assert!(bytes.starts_with(b"OggS") && bytes.windows(6).any(|six| six == b"vorbis"), "{proxy} is Ogg Vorbis");
+        assert!(bytes.len() < 48_000 * 2 * 2 / 4, "{proxy}: {} bytes, a fraction of the audio", bytes.len());
+    }
+    assert!(!base.path().join("Same God/Media/Proxies/Bass.ogg.partial").exists());
+    let again = store.prepare(prepare("Same God", false)).unwrap();
+    assert_eq!((again[0].proxies_made, again[0].proxies_current, again[0].peaks_made, again[0].peaks_current), (0, 2, 0, 2));
+}
+
+#[test]
+fn a_folder_of_songs_is_prepared_song_by_song_and_a_reference_needs_the_engine() {
+    let base = tempfile::tempdir().unwrap();
+    song(&base.path().join("Set"), "Holy Forever");
+    song(&base.path().join("Set"), "Same God");
+    std::fs::create_dir_all(base.path().join("Set/Not a song")).unwrap();
+    let prepared = store(base.path()).prepare(prepare("Set", true)).unwrap();
+    let titles: Vec<&str> = prepared.iter().map(|song| song.title.as_str()).collect();
+    assert_eq!(titles, ["Holy Forever", "Same God"]);
+    assert!(prepared.iter().all(|song| song.proxies_made == 2 && song.failed.iter().any(|why| why.contains("reference mix"))));
+    // A song's own file names its folder.
+    let by_file = store(base.path()).prepare(prepare("Set/Same God/Same God.session", false)).unwrap();
+    assert_eq!((by_file.len(), by_file[0].proxies_current), (1, 2));
+}

@@ -1,0 +1,37 @@
+[package]
+name = "stage-viz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The 3D stage viewer, a program: a window on a venue lit by the DMX frames it is given, a still, or Studio's pane (the stage itself is stage-3d)"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "stage-viz"
+path = "src/main.rs"
+test = false
+
+# The real viewer started as Studio's pane starts it.
+[[test]]
+name = "process_view"
+path = "tests/process_view.rs"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# The stage: the venue, the DMX in, the renderer, the pane.
+stage-3d.workspace = true
+# The default venue and the shipped GDTF profiles.
+lighting-data.workspace = true
+# The camera's eye and target (`--eye`, `--look`).
+bevy.workspace = true
+tracing.workspace = true
+serde_json.workspace = true
+anyhow = "1"
+
+[dev-dependencies]
+architect-process-view = { workspace = true, features = ["host", "guest-frames"] }
+lighting-data.workspace = true

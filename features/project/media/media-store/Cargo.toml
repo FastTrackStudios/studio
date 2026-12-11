@@ -1,0 +1,27 @@
+[package]
+name = "media-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Media from files: WAV decoded with hound, FLAC, Ogg Vorbis, MP3, AAC/M4A and AIFF with symphonia , resampled to the engine's rate with rubato, held once"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+media.workspace = true
+# Where a media file's proxy is (`proxy_path`): played when the file isn't here.
+media-streaming.workspace = true
+time.workspace = true
+hound.workspace = true
+rubato.workspace = true
+# Everything that isn't a WAV hound reads: symphonia 0.5 (MPL-2.0, pure
+# Rust; old Studio's decoder, through symphonium), at the file's own rate
+# (resampled here, as a WAV is), with its gapless trimming on.
+symphonia = { version = "0.5.5", default-features = false, features = ["flac", "ogg", "vorbis", "mp3", "aac", "isomp4", "aiff", "wav", "pcm"] }
+
+[dev-dependencies]
+# The media store's promises (tests/conformance.rs).
+media-conformance.workspace = true
+tempfile = "3.8"

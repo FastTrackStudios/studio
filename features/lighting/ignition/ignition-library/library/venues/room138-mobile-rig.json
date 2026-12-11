@@ -1,0 +1,45 @@
+{
+  "name": "room138 mobile rig",
+  "about": "four towers of six lamps upstage with a mover on each, two wall bars, four floor strips, two trees of pars at front of house",
+  "strobe_ceiling_hz": 10,
+  "roles": {
+    "key": [
+      "Tree Faces"
+    ],
+    "wash": [
+      "Tree Colour"
+    ],
+    "back": [
+      "Tower Lamps",
+      "Wall Bars"
+    ],
+    "towers": [
+      "Tower Lamps"
+    ],
+    "bars": [
+      "Wall Bars"
+    ],
+    "floor": [
+      "RockStrips"
+    ],
+    "movers": [
+      "Movers"
+    ]
+  },
+  "missing": [
+    "beams",
+    "audience",
+    "blinders",
+    "strobe",
+    "house"
+  ],
+  "sides": "from fixture positions: x < 0 is stage left",
+  "points": [
+    "Vocal",
+    "Guitar",
+    "Bass",
+    "Drums",
+    "Keys",
+    "Audience"
+  ]
+}

@@ -1,0 +1,99 @@
+// One short clip per pointer gesture in the arrangement: real pointer and
+// modifier events through the view (never the resulting action), the
+// pointer drawn, the held keys shown as a key badge. Each runs on the
+// `song` fixture (Bass Intro is 1 s to 3 s on Bass) in every theme, and its
+// state after is a committed snapshot. `binding` is what the page shows.
+// The full list (this file, `timeline_view_model::GESTURES` and the mouse
+// map's contexts) is on the generated page; `expect` names what must be
+// on screen after ("2 of the item X" counts): a gesture with no clip here is
+// listed there as a gap.
+interactions (
+    {name "marquee selection", binding "drag from empty lane space", seconds 2.5, expect ("the selected item Kick Intro" "the selected item Snare Intro"), steps (
+        {at 0.3, does drag, on "the lane of track Guitars at bar 2", to "the lane of track Kick at bar 1", lasts 1.2, says "drag a rectangle from empty space over items"}
+    )}
+    {name "time selection", binding "drag in the ruler", seconds 2.5, expect ("the time selection"), steps (
+        {at 0.3, does drag, on "the ruler at bar 2", to "the ruler at bar 4", lasts 1.2, says "drag in the ruler"}
+    )}
+    {name "time selection in the lanes", binding "alt+drag on empty lane space", seconds 2.5, expect ("the time selection"), steps (
+        {at 0.3, does drag, on "the lane of track Guitars at bar 2", to "the lane of track Guitars at bar 4", hold alt, lasts 1.2, says "alt+drag on empty lane space"}
+    )}
+    {name "razor area", binding "ctrl+drag", seconds 2.5, expect ("the razor area on track Snare" "the razor area on track Bass"), steps (
+        {at 0.3, does drag, on "the lane of track Snare at bar 1", to "the lane of track Bass at bar 3", hold ctrl, lasts 1.2, says "ctrl+drag a razor area"}
+    )}
+    {name "razor areas added", binding "ctrl+drag, then shift+ctrl+drag", seconds 3.5, expect ("the razor area on track Kick" "the razor area on track Bass"), steps (
+        {at 0.3, does drag, on "the lane of track Kick at bar 1", to "the lane of track Kick at bar 2", hold ctrl, lasts 0.8, says "a razor area"}
+        {at 1.6, does drag, on "the lane of track Bass at bar 3", to "the lane of track Bass at bar 4", hold "ctrl+shift", lasts 0.8, says "another, added"}
+    )}
+    {name "razor move", binding "drag a razor area", seconds 3.5, expect ("the razor area on track Bass"), steps (
+        {at 0.3, does drag, on "the lane of track Bass at bar 1", to "the lane of track Bass at bar 3", hold ctrl, lasts 0.8, says "a razor area"}
+        {at 1.6, does drag, on "the razor area on track Bass", by "120 0", lasts 1.0, says "drag it: its contents move"}
+    )}
+    {name "razor copy", binding "drag a razor area, alt pressed while dragging", seconds 3.5, expect ("2 of the item Bass Intro"), steps (
+        {at 0.3, does drag, on "the lane of track Bass at bar 1", to "the lane of track Bass at bar 3", hold ctrl, lasts 0.8, says "a razor area"}
+        {at 1.6, does drag, on "the razor area on track Bass", by "120 0", then_hold alt, lasts 1.2, says "drag it, alt pressed halfway: a copy"}
+    )}
+    {name "item move", binding "drag an item's body", seconds 2.5, steps (
+        {at 0.3, does drag, on "the item Bass Intro", by "80 0", lasts 1.0, says "drag the item"}
+    )}
+    {name "item move to another track", binding "drag an item onto another track", seconds 2.5, steps (
+        {at 0.3, does drag, on "the item Bass Intro", to "the lane of track Keys at bar 2", lasts 1.0, says "drag it to Keys"}
+    )}
+    {name "item copy-drag", binding "alt+drag an item", seconds 2.5, expect ("2 of the item Bass Intro"), steps (
+        {at 0.3, does drag, on "the item Bass Intro", by "120 0", hold alt, lasts 1.0, says "alt+drag: a copy"}
+    )}
+    {name "item trim start", binding "drag an item's left edge", seconds 2.5, steps (
+        {at 0.3, does drag, on "the left edge of the item Bass Intro", by "40 0", lasts 1.0, says "trim the start"}
+    )}
+    {name "item trim end", binding "drag an item's right edge", seconds 2.5, steps (
+        {at 0.3, does drag, on "the right edge of the item Bass Intro", by "-40 0", lasts 1.0, says "trim the end"}
+    )}
+    {name "fade in", binding "drag an item's top-left corner", seconds 2.5, steps (
+        {at 0.3, does drag, on "the fade-in handle of the item Bass Intro", by "40 0", lasts 1.0, says "drag the fade-in handle"}
+    )}
+    {name "fade out", binding "drag an item's top-right corner", seconds 2.5, steps (
+        {at 0.3, does drag, on "the fade-out handle of the item Bass Intro", by "-60 0", lasts 1.0, says "drag the fade-out handle"}
+    )}
+    {name "crossfade", binding "drag an item over its neighbour", seconds 2.5, steps (
+        {at 0.3, does drag, on "the item Bass Intro", by "100 0", lasts 1.0, says "drag it over the next: a crossfade"}
+    )}
+    {name "item select", binding "click an item", seconds 2, expect ("the selected item Kick Intro"), steps (
+        {at 0.3, does click, on "the item Kick Intro", says "click the item"}
+    )}
+    {name "item add to selection", binding "ctrl+click an item", seconds 2.5, expect ("the selected item Kick Intro" "the selected item Snare Intro"), steps (
+        {at 0.3, does click, on "the item Kick Intro", says "click one"}
+        {at 1.0, does click, on "the item Snare Intro", hold ctrl, says "ctrl+click another"}
+    )}
+    {name "split at the edit cursor", binding "s", seconds 2.5, expect ("2 of the item Kick Intro"), steps (
+        {at 0.3, does click, on "the item Kick Intro", says "select"}
+        {at 0.8, does click, on "the ruler at bar 2", says "the edit cursor"}
+        {at 1.4, does key, key s, says "split"}
+    )}
+    {name "snap off while dragging", binding "shift held while dragging", seconds 2.5, steps (
+        {at 0.3, does drag, on "the item Bass Intro", by "37 0", then_hold shift, lasts 1.2, says "drag, shift halfway: free of the grid"}
+    )}
+    {name "seek", binding "click the ruler", seconds 2, steps (
+        {at 0.3, does click, on "the ruler at bar 3", says "click the ruler"}
+    )}
+    {name "zoom about the pointer", binding "ctrl+wheel", seconds 2, steps (
+        {at 0.3, does wheel, on "the lane of track Bass at bar 2", by "-3", hold ctrl, says "ctrl+wheel"}
+    )}
+    {name "scroll", binding "wheel", seconds 2, steps (
+        {at 0.3, does wheel, on "the arrangement", by "4", says "wheel"}
+    )}
+    {name "track reorder", binding "drag a track by its number", seconds 2.5, steps (
+        {at 0.3, does drag, on "the number of track Bass", to "the track panel of track Kick", lasts 1.0, says "drag Bass above Kick"}
+    )}
+    {name "envelope point add", binding "shift+click an envelope lane", seconds 2, fixture automation, expect ("point 5 of the volume lane of track Bass"), steps (
+        {at 0.3, does click, on "the volume lane of track Bass at bar 4", hold shift, says "shift+click the lane: a point"}
+    )}
+    {name "envelope point drag", binding "drag an envelope point", seconds 2.5, fixture automation, steps (
+        {at 0.3, does drag, on "point 3 of the volume lane of track Bass", by "0 -20", lasts 1.0, says "drag the dip up"}
+    )}
+    {name "envelope lane resize", binding "drag an envelope lane's foot", seconds 2.5, fixture automation, steps (
+        {at 0.3, does drag, on "the foot of the volume lane of track Bass", by "0 30", lasts 1.0, says "drag the lane's foot down"}
+    )}
+    {name "comp swipe", binding "drag on a take lane", seconds 3, expect ("the comp area on lane 2 of track Vocal"), steps (
+        {at 0.2, does wheel, on "the arrangement", by "8", says "down to the vocal's takes"}
+        {at 0.8, does drag, on "lane 2 of track Vocal at bar 2", to "lane 2 of track Vocal at bar 3", lasts 1.0, says "swipe take 2"}
+    )}
+)

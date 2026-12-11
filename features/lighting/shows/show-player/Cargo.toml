@@ -1,0 +1,24 @@
+[package]
+name = "show-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The cue player as a processor, its contract: ports (timeline and sound in, DMX out), commands, the state it reports, how it follows the transport, where DMX frames fall in a block"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+show.workspace = true
+processor.workspace = true
+audio.workspace = true
+dmx.workspace = true
+transport.workspace = true
+time.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

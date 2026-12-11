@@ -1,0 +1,33 @@
+{
+  "name": "Generic Stop",
+  "action": "stop",
+  "about": "A hit-stop on the cue: everything cut dead, each group's top row held as the accent, then the stage settles at a quarter until the band comes back (the recital's stops sat at about 30% of the song's level between full flashes on the stabs; most came back on a flash: press Hit).",
+  "palettes": [
+    {
+      "energy": [
+        0,
+        1
+      ],
+      "weight": "heavy",
+      "any": [
+        "hit-stop",
+        "cut"
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "energy": [
+        0,
+        1
+      ],
+      "weight": "heavy",
+      "names": [
+        "hit stop"
+      ]
+    }
+  ],
+  "timing": {
+    "settle": 0.25
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Hey!",
+  "kind": "song",
+  "about": "greens and yellows, a sunny kalimba pop song",
+  "slots": {
+    "back": "Green",
+    "accent": "Gold",
+    "front": "Warm White",
+    "hit": "Open White"
+  },
+  "song": "Hey!",
+  "extra": [
+    "Straw"
+  ]
+}

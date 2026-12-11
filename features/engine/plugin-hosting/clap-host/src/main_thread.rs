@@ -1,0 +1,715 @@
+//! The host's main thread: one thread it owns, where every instance lives
+//! and every CLAP main-thread call is made (create, init, activate,
+//! deactivate, parameters' info and text, `flush` while inactive, state,
+//! latency, the editor, timers, `on_main_thread`, destroy). Callers on any
+//! other thread hand it a job and wait for the answer ([`MainThread::call`]).
+//! Between jobs, and at least every [`TICK`], it answers what plug-ins
+//! asked for (a callback, a flush, a new latency, a timer).
+//!
+//! A library is never unloaded once loaded (plug-ins leave thread-local
+//! destructors and handlers behind; old Studio saw `dlclose` crash at
+//! thread exit), so each bundle's entry is kept for the process.
+
+use std::{
+    collections::BTreeMap,
+    ffi::CString,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::Ordering,
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
+    time::{Duration, Instant},
+};
+
+use clack_extensions::{
+    gui::{GuiApiType, GuiConfiguration, PluginGui},
+    latency::PluginLatency,
+    note_ports::{NoteDialect, NotePortInfoBuffer, PluginNotePorts},
+    params::{ParamInfoBuffer, PluginParams},
+    state::PluginState,
+    tail::PluginTail,
+    timer::PluginTimer,
+};
+use clack_host::{
+    events::event_types::ParamValueEvent,
+    prelude::*,
+    utils::Cookie,
+};
+use parameters::Parameter;
+use plugin_host::{EditorToken, Health, InstanceId, Lifecycle, PluginError, PluginId, Ports};
+
+use crate::{
+    handlers::{Audio, Host, Main, Notices, Shared},
+    link::{self, Link, ParameterIn, ParameterOut},
+};
+
+/// How often the main thread looks at what plug-ins asked for when no job
+/// comes: about a screen's frame.
+pub(crate) const TICK: Duration = Duration::from_millis(16);
+
+pub(crate) type Job = Box<dyn FnOnce(&mut State) + Send>;
+
+/// How many rebuilt instances can wait to be swapped in, and old ones to
+/// come back, between two blocks.
+const SWAPS: usize = 4;
+
+/// Why a swap wasn't sent: the last one hasn't reached the audio thread.
+const SWAP_WAITING: &str = "a swap is already waiting for the audio thread";
+
+/// The host's main thread, to hand jobs to.
+pub(crate) struct MainThread {
+    jobs: Sender<Job>,
+}
+
+impl MainThread {
+    pub fn start(editors: bool) -> MainThread {
+        let (jobs, came): (Sender<Job>, Receiver<Job>) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("clap-main".into())
+            .spawn(move || run(&came, &mut State::new(editors)))
+            .expect("a thread for the plug-in host");
+        MainThread { jobs }
+    }
+
+    /// Do `work` on the main thread and give back what it gave.
+    pub fn call<R: Send + 'static>(&self, work: impl FnOnce(&mut State) -> R + Send + 'static) -> R {
+        let (answer, answered) = mpsc::sync_channel(1);
+        let job: Job = Box::new(move |state| {
+            let _ = answer.send(work(state));
+        });
+        self.jobs.send(job).expect("the host's main thread runs while the host does");
+        answered.recv().expect("every job answers")
+    }
+
+    pub fn sender(&self) -> Sender<Job> {
+        self.jobs.clone()
+    }
+}
+
+fn run(jobs: &Receiver<Job>, state: &mut State) {
+    loop {
+        match jobs.recv_timeout(TICK) {
+            Ok(job) => job(state),
+            Err(RecvTimeoutError::Timeout) => {}
+            // The host and every processor are gone.
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        state.answer_requests();
+    }
+}
+
+/// One instance, on the main thread.
+pub(crate) struct Hosted {
+    pub plugin: PluginId,
+    pub bundle: PathBuf,
+    pub instance: PluginInstance<Host>,
+    pub notices: Arc<Notices>,
+    pub link: Arc<Link>,
+    pub ports: Ports,
+    pub lifecycle: Lifecycle,
+    /// Its audio half while active and not given to a processor.
+    pub audio: Option<PluginAudioProcessor<Host>>,
+    /// A processor holds its audio half.
+    pub out: bool,
+    /// Released while a processor held it: destroyed when that comes back.
+    pub released: bool,
+    /// Values sent while active and before a processor exists.
+    pub waiting: Vec<ParameterIn>,
+    pub editor: Option<EditorToken>,
+    pub clap_notes: bool,
+    pub max_frames: u32,
+    /// Old builds swapped out under a running processor, waiting for their
+    /// audio halves to come back to be deactivated.
+    pub retiring: Vec<PluginInstance<Host>>,
+    /// Where the processor sends those audio halves back.
+    pub swapped_back: Option<rtrb::Consumer<PluginAudioProcessor<Host>>>,
+}
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// An audio half that came back: its own instance's, or a retiring one's,
+/// deactivated (and that instance destroyed).
+fn take_back(hosted: &mut Hosted, mut audio: PluginAudioProcessor<Host>) -> Option<PluginAudioProcessor<Host>> {
+    if audio.matches(&hosted.instance) {
+        return Some(audio);
+    }
+    let at = hosted.retiring.iter().position(|old| audio.matches(old))?;
+    let mut old = hosted.retiring.remove(at);
+    audio.ensure_processing_stopped();
+    if let PluginAudioProcessor::Stopped(stopped) = audio {
+        old.deactivate(stopped);
+    }
+    None
+}
+
+/// Everything the main thread owns.
+pub(crate) struct State {
+    pub instances: BTreeMap<InstanceId, Hosted>,
+    entries: BTreeMap<PathBuf, PluginEntry>,
+    pub health: BTreeMap<PluginId, Health>,
+    info: HostInfo,
+    /// Whether editors may open (a plug-in's own window).
+    pub editors: bool,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        for (_, mut hosted) in std::mem::take(&mut self.instances) {
+            if hosted.editor.take().is_some() {
+                close_editor(&mut hosted);
+            }
+            deactivate_now(&mut hosted);
+        }
+        // Never unloaded: see the module's notes.
+        std::mem::forget(std::mem::take(&mut self.entries));
+    }
+}
+
+impl State {
+    fn new(editors: bool) -> State {
+        State {
+            instances: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            health: BTreeMap::new(),
+            info: HostInfo::new("Studio", "FastTrackStudio", "https://fasttrackstudio.com", env!("CARGO_PKG_VERSION"))
+                .expect("the host's own name has no NUL"),
+            editors,
+        }
+    }
+
+    pub fn hosted(&mut self, instance: InstanceId) -> Result<&mut Hosted, PluginError> {
+        self.instances
+            .get_mut(&instance)
+            .filter(|hosted| !hosted.released)
+            .ok_or(PluginError::NoSuchInstance { id: instance })
+    }
+
+    fn entry(&mut self, bundle: &Path) -> Result<PluginEntry, String> {
+        if let Some(entry) = self.entries.get(bundle) {
+            return Ok(entry.clone());
+        }
+        // SAFETY: loading a plug-in runs its code in this process: what
+        // in-process hosting is (the crate's notes say what that risks).
+        let entry = unsafe { PluginEntry::load(bundle) }.map_err(|why| format!("it doesn't load: {why}"))?;
+        self.entries.insert(bundle.to_path_buf(), entry.clone());
+        Ok(entry)
+    }
+
+    /// Make an instance of `plugin` from `bundle`, inactive.
+    pub fn make(&mut self, id: InstanceId, plugin: PluginId, bundle: &Path) -> Result<Arc<Link>, PluginError> {
+        let (mut instance, notices) = self.create(&plugin, bundle)?;
+        let ports = crate::scan::helper::ports(&mut instance);
+        let clap_notes = clap_notes(&mut instance);
+        let link = Arc::new(Link::new(parameters(&mut instance)));
+        self.instances.insert(
+            id,
+            Hosted {
+                plugin,
+                bundle: bundle.to_path_buf(),
+                instance,
+                notices,
+                link: Arc::clone(&link),
+                ports,
+                lifecycle: Lifecycle::Inactive,
+                audio: None,
+                out: false,
+                released: false,
+                waiting: Vec::new(),
+                editor: None,
+                clap_notes,
+                max_frames: 0,
+                retiring: Vec::new(),
+                swapped_back: None,
+            },
+        );
+        Ok(link)
+    }
+
+    /// A new instance of `plugin` from `bundle` (CLAP's `create_plugin` and
+    /// `init`), and what it will ask of the host.
+    fn create(&mut self, plugin: &PluginId, bundle: &Path) -> Result<(PluginInstance<Host>, Arc<Notices>), PluginError> {
+        let failed = |why: String| PluginError::LoadFailed {
+            id: plugin.to_string(),
+            why,
+        };
+        let entry = self.entry(bundle).map_err(failed)?;
+        let c_id = CString::new(plugin.id.as_str()).map_err(|why| failed(why.to_string()))?;
+        let notices = Arc::new(Notices::default());
+        let (shared, main) = (Arc::clone(&notices), Arc::clone(&notices));
+        let thread = std::thread::current().id();
+        let instance = PluginInstance::<Host>::new(
+            move |_| Shared {
+                notices: shared,
+                main: thread,
+            },
+            move |_| Main::new(main),
+            &entry,
+            &c_id,
+            &self.info,
+        )
+        .map_err(|why| failed(format!("it didn't start: {why}")))?;
+        Ok((instance, notices))
+    }
+
+    /// A rebuilt bundle's instance swapped in under `instance`'s running
+    /// processor: made from `copy`, given the old one's state, activated as
+    /// it was, and handed to the audio thread, which stops the old one and
+    /// sends it back to be deactivated here ([`State::answer_requests`]).
+    pub fn swap_in(&mut self, instance: InstanceId, copy: &Path, state: &[u8]) -> Result<(), String> {
+        let plugin = self.hosted(instance).map_err(|why| why.to_string())?.plugin.clone();
+        let (mut new, notices) = self.create(&plugin, copy).map_err(|why| why.to_string())?;
+        let hosted = self.hosted(instance).map_err(|why| why.to_string())?;
+        let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else {
+            return Err("it isn't active".into());
+        };
+        if crate::scan::helper::ports(&mut new) != hosted.ports {
+            return Err("the new build has other ports: its node must be made again".into());
+        }
+        if !state.is_empty() {
+            let mut handle = new.plugin_handle();
+            let saved = handle.get_extension::<PluginState>().ok_or("the new build keeps no state")?;
+            saved.load(&mut handle, &mut std::io::Cursor::new(state)).map_err(|why| format!("the new build refused the state: {why}"))?;
+        }
+        let audio_notices = Arc::clone(&notices);
+        let configuration = PluginAudioConfiguration {
+            sample_rate: f64::from(rate),
+            min_frames_count: 1,
+            max_frames_count: max_frames,
+        };
+        let stopped = new
+            .activate(move |_, _| Audio { notices: audio_notices }, configuration)
+            .map_err(|why| format!("the new build didn't activate: {why}"))?;
+        let tail = new.plugin_handle().get_extension::<PluginTail>();
+        let swapped = crate::link::Swap {
+            audio: PluginAudioProcessor::Stopped(stopped),
+            tail,
+            latency: latency_of(&mut new),
+        };
+        let sent = lock(&hosted.link.swap).as_mut().map(|swap| swap.push(swapped));
+        match sent {
+            Some(Ok(())) => {}
+            Some(Err(rtrb::PushError::Full(swapped))) => {
+                drop(swapped);
+                return Err(SWAP_WAITING.into());
+            }
+            None => return Err("it has no processor to swap under".into()),
+        }
+        let old = std::mem::replace(&mut hosted.instance, new);
+        hosted.retiring.push(old);
+        hosted.notices = notices;
+        hosted.clap_notes = clap_notes(&mut hosted.instance);
+        hosted.link.set_parameters(parameters(&mut hosted.instance));
+        hosted.link.forget_sent();
+        refresh_latency(hosted);
+        Ok(())
+    }
+
+    /// Activate at `rate` in blocks of at most `max_frames` (CLAP's
+    /// `activate`, main thread), and ask its latency.
+    pub fn activate(&mut self, instance: InstanceId, rate: u32, max_frames: u32) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        if hosted.out {
+            return Err(PluginError::StillProcessing);
+        }
+        let notices = Arc::clone(&hosted.notices);
+        let configuration = PluginAudioConfiguration {
+            sample_rate: f64::from(rate),
+            min_frames_count: 1,
+            max_frames_count: max_frames,
+        };
+        let stopped = hosted
+            .instance
+            .activate(move |_, _| Audio { notices }, configuration)
+            .map_err(|why| PluginError::LoadFailed {
+                id: hosted.plugin.to_string(),
+                why: format!("it didn't activate: {why}"),
+            })?;
+        hosted.audio = Some(PluginAudioProcessor::Stopped(stopped));
+        hosted.max_frames = max_frames;
+        hosted.link.active.store(true, Ordering::Release);
+        refresh_latency(hosted);
+        Ok(())
+    }
+
+    /// Deactivate: now, if no processor holds its audio half; else when
+    /// that comes back.
+    pub fn deactivate(&mut self, instance: InstanceId) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        hosted.link.run.store(false, Ordering::Release);
+        hosted.link.active.store(false, Ordering::Release);
+        if !hosted.out {
+            deactivate_now(hosted);
+        }
+        Ok(())
+    }
+
+    /// The audio half came back from a dropped processor.
+    pub fn returned(&mut self, instance: InstanceId, audio: PluginAudioProcessor<Host>) {
+        let Some(hosted) = self.instances.get_mut(&instance) else { return };
+        let Some(audio) = take_back(hosted, audio) else { return };
+        hosted.out = false;
+        hosted.swapped_back = None;
+        *lock(&hosted.link.swap) = None;
+        hosted.audio = Some(audio);
+        *hosted.link.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        if hosted.released {
+            deactivate_now(hosted);
+            self.instances.remove(&instance);
+        } else if !hosted.link.active.load(Ordering::Acquire) {
+            deactivate_now(hosted);
+        }
+    }
+
+    /// Release: destroyed now, or once its processor comes back.
+    pub fn release(&mut self, instance: InstanceId) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        hosted.link.run.store(false, Ordering::Release);
+        hosted.link.active.store(false, Ordering::Release);
+        if hosted.editor.take().is_some() {
+            close_editor(hosted);
+        }
+        if hosted.out {
+            hosted.released = true;
+        } else {
+            deactivate_now(hosted);
+            self.instances.remove(&instance);
+        }
+        Ok(())
+    }
+
+    /// A value, now: through `flush` while inactive (CLAP: main thread);
+    /// held for the first processor while active and none runs yet.
+    pub fn set_inactive_or_hold(&mut self, instance: InstanceId, value: ParameterIn) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        if hosted.link.active.load(Ordering::Acquire) {
+            if !hosted.link.send(value) {
+                hosted.waiting.push(value);
+            }
+            hosted.link.remember(value.id, value.value);
+            return Ok(());
+        }
+        flush(hosted, Some(value));
+        Ok(())
+    }
+
+    pub fn value(&mut self, instance: InstanceId, id: u32) -> Result<Option<f64>, PluginError> {
+        let hosted = self.hosted(instance)?;
+        if hosted.link.active.load(Ordering::Acquire)
+            && let Some(sent) = hosted.link.sent(id)
+        {
+            return Ok(Some(sent));
+        }
+        let mut handle = hosted.instance.plugin_handle();
+        Ok(handle.get_extension::<PluginParams>().and_then(|params| params.get_value(&mut handle, ClapId::new(id))))
+    }
+
+    pub fn value_text(&mut self, instance: InstanceId, id: u32, plain: f64) -> Result<Option<String>, PluginError> {
+        let hosted = self.hosted(instance)?;
+        let mut handle = hosted.instance.plugin_handle();
+        let Some(params) = handle.get_extension::<PluginParams>() else { return Ok(None) };
+        let mut buffer = [0u8; 256];
+        Ok(params
+            .value_to_text(&mut handle, ClapId::new(id), plain, &mut buffer)
+            .ok()
+            .map(|text| String::from_utf8_lossy(text).into_owned()))
+    }
+
+    pub fn text_value(&mut self, instance: InstanceId, id: u32, text: &str) -> Result<Option<f64>, PluginError> {
+        let hosted = self.hosted(instance)?;
+        let mut handle = hosted.instance.plugin_handle();
+        let Some(params) = handle.get_extension::<PluginParams>() else { return Ok(None) };
+        let Ok(text) = CString::new(text) else { return Ok(None) };
+        Ok(params.text_to_value(&mut handle, ClapId::new(id), &text))
+    }
+
+    pub fn save_state(&mut self, instance: InstanceId) -> Result<Vec<u8>, PluginError> {
+        let hosted = self.hosted(instance)?;
+        let mut handle = hosted.instance.plugin_handle();
+        let state = handle.get_extension::<PluginState>().ok_or(PluginError::BadState {
+            why: "it keeps no state".into(),
+        })?;
+        let mut bytes = Vec::new();
+        state
+            .save(&mut handle, &mut bytes)
+            .map_err(|why| PluginError::BadState { why: why.to_string() })?;
+        Ok(bytes)
+    }
+
+    pub fn load_state(&mut self, instance: InstanceId, bytes: &[u8]) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        let mut handle = hosted.instance.plugin_handle();
+        let state = handle.get_extension::<PluginState>().ok_or(PluginError::BadState {
+            why: "it keeps no state".into(),
+        })?;
+        state
+            .load(&mut handle, &mut std::io::Cursor::new(bytes))
+            .map_err(|why| PluginError::BadState { why: why.to_string() })?;
+        // What it holds is the state's now, and a state can change its latency.
+        hosted.link.forget_sent();
+        if hosted.link.active.load(Ordering::Acquire) {
+            refresh_latency(hosted);
+        }
+        Ok(())
+    }
+
+    pub fn open_editor(&mut self, instance: InstanceId) -> Result<EditorToken, PluginError> {
+        let editors = self.editors;
+        let hosted = self.hosted(instance)?;
+        if let Some(token) = hosted.editor {
+            return Ok(token);
+        }
+        let mut handle = hosted.instance.plugin_handle();
+        let gui = handle.get_extension::<PluginGui>().ok_or(PluginError::NoEditor)?;
+        let api = GuiApiType::default_for_current_platform().ok_or(PluginError::NoEditor)?;
+        let floating = GuiConfiguration { api_type: api, is_floating: true };
+        if !editors || !gui.is_api_supported(&mut handle, floating) {
+            return Err(PluginError::NoEditor);
+        }
+        gui.create(&mut handle, floating).map_err(|_| PluginError::NoEditor)?;
+        if gui.show(&mut handle).is_err() {
+            gui.destroy(&mut handle);
+            return Err(PluginError::NoEditor);
+        }
+        let token = EditorToken(instance.0);
+        hosted.editor = Some(token);
+        Ok(token)
+    }
+
+    pub fn close_editor(&mut self, instance: InstanceId) -> Result<(), PluginError> {
+        let hosted = self.hosted(instance)?;
+        hosted.editor.take().ok_or(PluginError::EditorClosed)?;
+        close_editor(hosted);
+        Ok(())
+    }
+
+    /// What plug-ins asked for: run their callbacks, flush the inactive
+    /// ones that asked, ask a new latency, fire timers, note a closed editor.
+    pub fn answer_requests(&mut self) {
+        let now = Instant::now();
+        let mut held_restarts = Vec::new();
+        for (id, hosted) in self.instances.iter_mut().filter(|(_, hosted)| !hosted.released) {
+            let back: Vec<_> = hosted
+                .swapped_back
+                .as_mut()
+                .map(|back| std::iter::from_fn(|| back.pop().ok()).collect())
+                .unwrap_or_default();
+            for audio in back {
+                // Its own instance's never comes this way.
+                let _ = take_back(hosted, audio);
+            }
+            let notices = Arc::clone(&hosted.notices);
+            if Notices::take(&notices.callback) {
+                hosted.instance.call_on_main_thread_callback();
+            }
+            if notices.flush.load(Ordering::Acquire) && !hosted.link.active.load(Ordering::Acquire) {
+                Notices::take(&notices.flush);
+                flush(hosted, None);
+            }
+            if Notices::take(&notices.latency) && hosted.link.active.load(Ordering::Acquire) {
+                refresh_latency(hosted);
+            }
+            if Notices::take(&notices.restart) {
+                if hosted.out {
+                    held_restarts.push(*id);
+                } else {
+                    restart(hosted);
+                }
+            }
+            if Notices::take(&notices.rescan) {
+                hosted.link.set_parameters(parameters(&mut hosted.instance));
+            }
+            if Notices::take(&notices.editor_closed) && hosted.editor.take().is_some() {
+                close_editor(hosted);
+            }
+            let due = hosted.instance.access_handler_mut(|main| main.due(now));
+            if !due.is_empty() {
+                let mut handle = hosted.instance.plugin_handle();
+                if let Some(timer) = handle.get_extension::<PluginTimer>() {
+                    for id in due {
+                        timer.on_timer(&mut handle, id);
+                    }
+                }
+            }
+        }
+        for instance in held_restarts {
+            self.restart_held(instance);
+        }
+    }
+
+    /// A restart asked for by an instance a processor holds (a new latency,
+    /// most often): a new instance of the same bundle, given this one's
+    /// state and activated as it was, swapped in under the processor
+    /// ([`Self::swap_in`]). The processor plays it from the block the graph
+    /// compensates its latency (`Processor::compensate`); the old one runs
+    /// until then. One that can't be made keeps the old one running, its
+    /// latency asked again; with a swap already waiting, it's tried again
+    /// at the next answer.
+    fn restart_held(&mut self, instance: InstanceId) {
+        let Ok(hosted) = self.hosted(instance) else { return };
+        let bundle = hosted.bundle.clone();
+        let state = self.save_state(instance).unwrap_or_default();
+        if let Err(why) = self.swap_in(instance, &bundle, &state) {
+            let Ok(hosted) = self.hosted(instance) else { return };
+            if why == SWAP_WAITING {
+                hosted.notices.restart.store(true, Ordering::Release);
+            } else {
+                refresh_latency(hosted);
+            }
+        }
+    }
+
+    /// The audio half for a processor, with the queues it needs; `None`
+    /// fields are what the caller makes. Refused unless active and free.
+    pub fn give_audio(&mut self, instance: InstanceId) -> Result<Given, PluginError> {
+        let hosted = self.hosted(instance)?;
+        if let Lifecycle::Crashed { why } = &hosted.lifecycle {
+            return Err(PluginError::Crashed { why: why.clone() });
+        }
+        if hosted.out {
+            return Err(PluginError::AlreadyProcessing);
+        }
+        let audio = hosted.audio.take().ok_or(PluginError::NotActive)?;
+        hosted.out = true;
+        let tail = hosted.instance.plugin_handle().get_extension::<PluginTail>();
+        let (swap, swap_in) = rtrb::RingBuffer::new(SWAPS);
+        let (swap_out, swapped_back) = rtrb::RingBuffer::new(SWAPS);
+        *lock(&hosted.link.swap) = Some(swap);
+        hosted.swapped_back = Some(swapped_back);
+        Ok(Given {
+            swap_in,
+            swap_out,
+            audio,
+            link: Arc::clone(&hosted.link),
+            ports: hosted.ports.clone(),
+            max_frames: hosted.max_frames,
+            waiting: std::mem::take(&mut hosted.waiting),
+            tail,
+            clap_notes: hosted.clap_notes,
+        })
+    }
+
+    /// Mark a block failure as a crash, once, counted against the plug-in.
+    pub fn note_failure(&mut self, instance: InstanceId) {
+        let Some(hosted) = self.instances.get_mut(&instance) else { return };
+        if !hosted.link.failed.load(Ordering::Acquire) || matches!(hosted.lifecycle, Lifecycle::Crashed { .. }) {
+            return;
+        }
+        let why = "a block failed (it returned CLAP_PROCESS_ERROR)".to_string();
+        hosted.lifecycle = Lifecycle::Crashed { why: why.clone() };
+        let health = self.health.get(&hosted.plugin).cloned().unwrap_or_default().after_crash(&why);
+        self.health.insert(hosted.plugin.clone(), health);
+    }
+}
+
+/// What [`State::give_audio`] hands a processor.
+pub(crate) struct Given {
+    pub audio: PluginAudioProcessor<Host>,
+    /// Rebuilt instances' audio halves in, and the old ones back.
+    pub swap_in: rtrb::Consumer<crate::link::Swap>,
+    pub swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
+    pub link: Arc<Link>,
+    pub ports: Ports,
+    pub max_frames: u32,
+    pub waiting: Vec<ParameterIn>,
+    pub tail: Option<PluginTail>,
+    pub clap_notes: bool,
+}
+
+/// CLAP's `deactivate`, its audio half back in hand (stopped first).
+fn deactivate_now(hosted: &mut Hosted) {
+    if let Some(mut audio) = hosted.audio.take() {
+        audio.ensure_processing_stopped();
+        match audio {
+            PluginAudioProcessor::Stopped(stopped) => hosted.instance.deactivate(stopped),
+            PluginAudioProcessor::Started(_) => {}
+        }
+    }
+    hosted.link.forget_sent();
+}
+
+/// An instance's latency now (`latency.get`, main thread, while active).
+fn latency_of(instance: &mut PluginInstance<Host>) -> u32 {
+    let mut handle = instance.plugin_handle();
+    handle
+        .get_extension::<PluginLatency>()
+        .map_or(0, |latency| latency.get(&mut handle))
+}
+
+/// Its latency now, for whoever reads the link.
+fn refresh_latency(hosted: &mut Hosted) {
+    let latency = latency_of(&mut hosted.instance);
+    hosted.link.latency.store(latency, Ordering::Release);
+}
+
+/// A restart it asked for, when no processor holds it: deactivated and
+/// activated again at the same settings. (One a processor holds is made
+/// again and swapped in under it: [`State::answer_requests`].)
+fn restart(hosted: &mut Hosted) {
+    let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else { return };
+    deactivate_now(hosted);
+    let notices = Arc::clone(&hosted.notices);
+    let configuration = PluginAudioConfiguration {
+        sample_rate: f64::from(rate),
+        min_frames_count: 1,
+        max_frames_count: max_frames,
+    };
+    match hosted.instance.activate(move |_, _| Audio { notices }, configuration) {
+        Ok(stopped) => {
+            hosted.audio = Some(PluginAudioProcessor::Stopped(stopped));
+            refresh_latency(hosted);
+        }
+        Err(why) => {
+            hosted.link.active.store(false, Ordering::Release);
+            hosted.lifecycle = Lifecycle::Crashed {
+                why: format!("it didn't activate again after asking to restart: {why}"),
+            };
+        }
+    }
+}
+
+fn close_editor(hosted: &mut Hosted) {
+    let mut handle = hosted.instance.plugin_handle();
+    if let Some(gui) = handle.get_extension::<PluginGui>() {
+        let _ = gui.hide(&mut handle);
+        gui.destroy(&mut handle);
+    }
+}
+
+/// CLAP's `params.flush` on the main thread (inactive): `value` in, and
+/// whatever it sends out noted as its own changes.
+fn flush(hosted: &mut Hosted, value: Option<ParameterIn>) {
+    let Some(params) = hosted.instance.plugin_handle().get_extension::<PluginParams>() else { return };
+    let Some(mut inactive) = hosted.instance.inactive_plugin_handle() else { return };
+    let mut input = EventBuffer::with_capacity(1);
+    if let Some(value) = value {
+        input.push(&ParamValueEvent::new(0, ClapId::new(value.id), Pckn::match_all(), value.value, Cookie::empty()));
+    }
+    let mut output = EventBuffer::with_capacity(16);
+    params.flush(&mut inactive, &input.as_input(), &mut output.as_output());
+    for change in output.iter().filter_map(ParameterOut::of) {
+        hosted.link.note(change);
+    }
+}
+
+/// Its parameters, in its own order, as CLAP ids and descriptions.
+fn parameters(instance: &mut PluginInstance<Host>) -> Vec<(u32, Parameter)> {
+    let mut handle = instance.plugin_handle();
+    let Some(params) = handle.get_extension::<PluginParams>() else { return Vec::new() };
+    let mut buffer = ParamInfoBuffer::new();
+    (0..params.count(&mut handle))
+        .filter_map(|index| params.get_info(&mut handle, index, &mut buffer).map(|info| (info.id.get(), link::describe(&info))))
+        .collect()
+}
+
+/// Whether its first note port takes CLAP's own note events.
+fn clap_notes(instance: &mut PluginInstance<Host>) -> bool {
+    let mut handle = instance.plugin_handle();
+    let Some(notes) = handle.get_extension::<PluginNotePorts>() else { return true };
+    let mut buffer = NotePortInfoBuffer::new();
+    notes
+        .get(&mut handle, 0, true, &mut buffer)
+        .is_none_or(|info| info.supported_dialects.supports(NoteDialect::Clap))
+}

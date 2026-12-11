@@ -1,0 +1,270 @@
+//! The editing engine, served: every `edit.*` and `edit_read.*` name in
+//! the action catalog runs, or is one the editing engine lists as waiting
+//! (and is refused as not served); and a drum edit through `Engine::run`
+//! on WAV files this test writes: detect, lanes, quantize, the quantize
+//! one undo step that undoing puts back exactly.
+
+use std::path::Path;
+
+use actions::{Action, ActionError, CATALOG, Refusal, Request};
+use audio_item::AudioItem;
+use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, GroupTrack, Song};
+use item::ItemAction;
+use project::{HistoryAction, Project as _, ProjectAction};
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, EngineAction, Output};
+use track::{Track, TrackAction, TrackId};
+
+const RATE: u32 = 48_000;
+const GROUP: EditGroupId = EditGroupId(1);
+/// Each stroke's error from its line, ms.
+const ERRORS_MS: [f64; 14] = [4.0, -7.0, 9.0, -3.0, 11.0, -10.0, 6.0, -5.0, 2.5, -8.5, 7.5, -11.5, 3.5, -6.5];
+/// The overhead's distance from the close mics, samples.
+const OVERHEAD: usize = 37;
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+/// A struck sound at `at` s: a 1 ms noise click into a decaying sine.
+fn strike(into: &mut [f32], at: f64, hz: f64, peak: f32, decay: f64, seed: u64) {
+    let mut state = seed.max(1);
+    let start = (at * f64::from(RATE)).round() as usize;
+    for n in 0..(decay * f64::from(RATE)) as usize {
+        let Some(out) = into.get_mut(start + n) else { break };
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let noise = (state >> 40) as f32 / (1u64 << 23) as f32 - 1.0;
+        let t = n as f64 / f64::from(RATE);
+        let click = if n < 48 { noise * (1.0 - n as f32 / 48.0) } else { 0.0 };
+        *out += peak * (-6.9 * t / decay).exp() as f32 * ((std::f64::consts::TAU * hz * t).sin() as f32 * 0.8 + click * 0.6);
+    }
+}
+
+fn write(path: &Path, samples: &[f32]) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).expect("create the wav");
+    for s in samples {
+        writer.write_sample(*s).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+}
+
+/// An engine holding a kit (kick, snare, overhead; a kick-notes track
+/// and the drum MIDI outside the group) of strokes a few ms off their sixteenths, in WAV
+/// files in `dir`, as edit group 1 with the drums preset. Gives the
+/// strokes' lines, kick first.
+fn kit(dir: &Path) -> (Engine, Vec<f64>) {
+    let lines: Vec<f64> = (0..14).map(|n| 1.0 + n as f64 * 0.5).collect();
+    let struck: Vec<f64> = lines.iter().zip(ERRORS_MS).map(|(l, e)| l + e / 1000.0).collect();
+    let silence = || vec![1e-5_f32; 9 * RATE as usize];
+    let (mut kick, mut snare, mut overhead) = (silence(), silence(), silence());
+    let late = OVERHEAD as f64 / f64::from(RATE);
+    for (n, at) in struck.iter().enumerate() {
+        let (hz, decay, own, other) = if n % 2 == 0 { (60.0, 0.30, &mut kick, &mut snare) } else { (200.0, 0.20, &mut snare, &mut kick) };
+        strike(own, *at, hz, 0.75, decay, 10 + n as u64);
+        strike(other, *at, hz, 0.06, decay, 10 + n as u64);
+        strike(&mut overhead, at + late, hz, 0.3, decay, 10 + n as u64);
+    }
+    let engine = offline();
+    let tracks = [(1, "Kick In", "kick.wav", kick), (2, "Snare Top", "snare.wav", snare), (3, "Overheads", "overheads.wav", overhead)];
+    for (id, name, file, samples) in &tracks {
+        let path = dir.join(file);
+        write(&path, samples);
+        engine
+            .execute(EngineAction::Project(ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(*id), *name),
+            })))
+            .unwrap();
+        let item = AudioItem::new(path.display().to_string()).item(item::ItemId(*id), TrackId(*id), 0.0, 9.0);
+        engine.execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item }))).unwrap();
+    }
+    engine
+        .execute(EngineAction::Project(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(4), "Kick Notes"),
+        })))
+        .unwrap();
+    // The part as written: each stroke on its line, the kick on 36 and the
+    // snare on 38, on the track the editing engine finds by its name.
+    engine
+        .execute(EngineAction::Project(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(5), "Drum MIDI"),
+        })))
+        .unwrap();
+    let mut written = midi_item::MidiItem::new();
+    for (n, line) in lines.iter().enumerate() {
+        // 120 a minute: two quarter notes a second.
+        let start = (line * 2.0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+        let pitch = if n % 2 == 0 { 36 } else { 38 };
+        written.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, pitch, 100));
+    }
+    let item = written.item(item::ItemId(5), TrackId(5), 0.0, 9.0);
+    engine.execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item }))).unwrap();
+    let mut drums = EditGroup::new(GROUP, "Drums", edit_classes_dsp::presets::drums());
+    drums.tracks = vec![
+        GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),
+        GroupTrack::new(TrackId(2), [ClassLabel::new("Snare")]),
+        GroupTrack::new(TrackId(3), []),
+    ];
+    engine
+        .execute(EngineAction::Project(ProjectAction::Editing(EditingAction::AddEditGroup { group: drums })))
+        .unwrap();
+    (engine, lines)
+}
+
+/// Run an action given as JSON, by its full name.
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    if name.starts_with("edit") && value.get("group").is_none() && name != "edit_read.scope" {
+        value["group"] = json!(GROUP.0);
+    }
+    let body: action_call::Value = serde_json::from_value(value.clone()).expect("a JSON object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name} doesn't read: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// The kit detected and its lanes set up.
+fn prepared(dir: &Path) -> (Engine, Vec<f64>) {
+    let (engine, lines) = kit(dir);
+    let started = std::time::Instant::now();
+    run(&engine, "edit.detect", json!({})).expect("detect");
+    eprintln!("detect through Engine::run (3 tracks, 9 s): {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+    run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
+    (engine, lines)
+}
+
+/// The song as the project holds it, for reading where events play.
+fn song(engine: &Engine) -> Song {
+    let state = engine.project.state();
+    Song {
+        lanes: state
+            .compings
+            .all()
+            .iter()
+            .filter_map(|o| match o.owner {
+                project::lanes::Owner::Track(t) => Some((t, o.comping.clone())),
+                project::lanes::Owner::Item(_) => None,
+            })
+            .collect(),
+        editing: state.editing,
+        tracks: state.tracks,
+        items: state.items,
+        tempo: state.tempo,
+        sections: Vec::new(),
+    }
+}
+
+fn first_kick(engine: &Engine) -> String {
+    let song = song(engine);
+    song.editing.group(GROUP).unwrap().events.iter().find(|e| e.class.0 == "Kick").expect("a kick found").id.0.clone()
+}
+
+/// Arguments for every editing name: a name added to the catalog without
+/// a line here fails the test until it's served (and given one) or listed
+/// as waiting in `editing_engine::WAITING`.
+fn sample(name: &str, kick: &str) -> Option<Value> {
+    Some(match name {
+        "edit.set_up_lanes" => json!({"reset": true}),
+        "edit.mark_kinds" | "edit.detect" | "edit.requantize" | "edit.level" | "edit.key_from_events" | "edit.renew_ids" => json!({}),
+        // Where nothing was struck (on a found attack it would be that event again, refused).
+        "edit.add_snapped_event" => json!({"class": "Kick", "at": 8.5}),
+        "edit.apply" => json!({"decisions": {"targets": {kick: 1.0}}}),
+        "edit.fix" => json!({"fixes": [{"fix": "move", "at": "1.3", "to": {"ms": 3.0}, "class": "Kick"}]}),
+        "edit.plan" | "edit.find_zones" | "edit.grid_from_notes" => json!({}),
+        "edit.quantize_events" => json!({"settings": {"grid": 16, "target": "Grid"}}),
+        "edit.revert" => json!({"where": {"spans": [{"from": 2.5, "to": 3.5}]}}),
+        "edit.place" => json!({"ids": [kick], "to": {"by": {"ms": 2.0}}}),
+        "edit.stretch" => json!({"id": kick, "to": {"by": {"ms": 2.0}}}),
+        "edit.delete" => json!({"ids": [kick]}),
+        "edit.remove_span" => json!({"span": {"from": 2.0, "to": 2.4}}),
+        "edit.events_to_notes" => json!({"track": 4}),
+        "edit.bench" => json!({"from": "events"}),
+        "edit_read.events" | "edit_read.audit" | "edit_read.slices" | "edit_read.review" | "edit_read.groove" => json!({}),
+        "edit_read.notes_in_step" => json!({"track": 4}),
+        "edit_read.note_map" | "edit_read.settings" | "edit_read.detect_settings" | "edit_read.zones" | "edit_read.change_list" => json!({}),
+        "edit_read.explain" => json!({"id": kick}),
+        "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),
+        "edit_read.compare" => json!({"class": "Kick"}),
+        "edit_read.fundamental" => json!({"class": "Kick", "key": 1, "sources": [1]}),
+        "edit_read.scope" => json!({"scope": {"tracks": [1]}}),
+        "edit_read.written_notes" => json!({"written": {"class": "Kick"}}),
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_editing_name_is_served_or_waits_with_its_reason() {
+    let names: Vec<String> = CATALOG
+        .iter()
+        .filter(|e| matches!(e.name.contract, "edit" | "edit_read"))
+        .map(|e| e.name.to_string())
+        .collect();
+    assert!(names.len() >= 38, "{names:?}");
+    let mut problems = Vec::new();
+    let (mut served, mut waiting) = (0, 0);
+    for name in &names {
+        let dir = tempfile::tempdir().expect("a folder");
+        let (engine, _) = prepared(dir.path());
+        let kick = first_kick(&engine);
+        let Some(value) = sample(name, &kick) else {
+            problems.push(format!("{name}: no sample here: serve it and give it one, or list it in editing_engine::WAITING"));
+            continue;
+        };
+        let ran = run(&engine, name, value);
+        match (editing_engine::waiting(name), ran) {
+            (Some(why), Err(Refusal::Action(ActionError::NotServed { .. }))) => {
+                assert!(!why.is_empty());
+                waiting += 1;
+            }
+            (Some(_), other) => problems.push(format!("{name}: listed as waiting, yet answered {other:?}")),
+            (None, Ok(_)) => served += 1,
+            (None, Err(why)) => problems.push(format!("{name}: served, yet refused: {why}")),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert_eq!((served, waiting), (names.len() - editing_engine::WAITING.len(), editing_engine::WAITING.len()));
+}
+
+#[test]
+fn a_drum_edit_is_one_step_and_undoing_it_restores_the_project_exactly() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, lines) = prepared(dir.path());
+    let before = engine.project.state();
+    let started = std::time::Instant::now();
+    let answer = run(&engine, "edit.quantize_events", json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}))
+        .expect("quantize")
+        .expect("an answer");
+    eprintln!("quantize through Engine::run, applied as one step: {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+    assert_eq!(answer["report"]["moved"], json!(14), "{answer}");
+    let edited = song(&engine);
+    let group = edited.editing.group(GROUP).unwrap().clone();
+    // Each kick and snare plays on its line, its detection's error aside.
+    for (event, line) in group.events.iter().zip(&lines) {
+        let plays = edited.plays(&group, event).expect("plays");
+        assert!((plays - line).abs() <= 0.0015, "{} plays at {plays}, its line is {line}", event.id.0);
+    }
+    // Every track cut by the same pieces.
+    let cuts = |t: &GroupTrack| -> Vec<(f64, f64, f64)> { edited.edit_items(t).iter().map(|i| (i.position, i.length, i.offset)).collect() };
+    let first = cuts(&group.tracks[0]);
+    assert!(group.tracks.iter().all(|t| cuts(t) == first), "phase-locked");
+    // One step: undone, the project is what it was; redone, it's the edit again.
+    let after = engine.project.state();
+    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).expect("undo");
+    assert!(engine.project.state() == before, "undoing the quantize restores the project exactly");
+    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Redo))).expect("redo");
+    assert!(engine.project.state() == after, "and redoing it is the edit again");
+}

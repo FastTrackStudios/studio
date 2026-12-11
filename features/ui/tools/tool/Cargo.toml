@@ -1,0 +1,14 @@
+[package]
+name = "tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An editing tool and the geometry it works over: the one interface built-in tools, theme profiles, scripts and extensions use"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true

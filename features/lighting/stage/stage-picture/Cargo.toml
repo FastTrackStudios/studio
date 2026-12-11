@@ -1,0 +1,23 @@
+[package]
+name = "stage-picture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The stage as the lights leave the engine: each patched fixture where it hangs, its level, colour and pan and tilt read back from the DMX bytes the engine sends"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+fixture.workspace = true
+patch.workspace = true
+# A fixture's colour read back through the encoder's emitter model, a
+# lamp's record through its own channels.
+dmx-encode.workspace = true
+light-colour.workspace = true
+# The stage from above as a PNG file (`lights_read.picture`, #1151).
+png.workspace = true
+
+[dev-dependencies]
+dmx-encode.workspace = true

@@ -1,0 +1,1286 @@
+{
+ "song": "fire",
+ "bpm": 120.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Intro",
+   "bars": [
+    3,
+    7
+   ],
+   "start_sec": 4.0,
+   "end_sec": 12.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.85,
+   "focus": "ambient",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.35,
+     "movers": 0.7,
+     "towers": 1.0,
+     "wash": 0.3
+    },
+    "fx": {
+     "fire flames": 1.0,
+     "fire embers": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1",
+   "bars": [
+    7,
+    15
+   ],
+   "start_sec": 12.0,
+   "end_sec": 28.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.7,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "10.4",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "11.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick",
+      "snare"
+     ],
+     "ring": true
+    },
+    {
+     "at": "11.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "12.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "13.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "14.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "14.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.75,
+     "floor": 0.75,
+     "key": 0.64,
+     "movers": 0.6,
+     "towers": 0.75,
+     "wash": 0.38
+    },
+    "fx": {
+     "fire flames": 0.5,
+     "fire embers": 0.5,
+     "fire kick floor": 0.5
+    },
+    "hits_per_bar": 0.75,
+    "black": 0.03
+   }
+  },
+  {
+   "section": "PreChorus",
+   "bars": [
+    15,
+    23
+   ],
+   "start_sec": 28.0,
+   "end_sec": 44.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.9,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "21.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "fire flames"
+    },
+    {
+     "at": "21.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "fire rise"
+    },
+    {
+     "at": "22.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ],
+     "ring": true
+    },
+    {
+     "at": "22.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [],
+     "ring": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.85,
+     "movers": 0.8,
+     "towers": 1.0,
+     "wash": 0.5
+    },
+    "fx": {
+     "fire flames": 0.75,
+     "fire embers": 0.75,
+     "fire kick floor": 0.75,
+     "fire rise": 0.25
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    23,
+    31
+   ],
+   "start_sec": 44.0,
+   "end_sec": 60.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.55,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "30.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [],
+     "ring": true
+    },
+    {
+     "at": "30.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [],
+     "ring": true
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.0,
+     "key": 0.0,
+     "movers": 0.6,
+     "towers": 0.55,
+     "wash": 0.0
+    },
+    "fx": {},
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Instrumental",
+   "bars": [
+    31,
+    35
+   ],
+   "start_sec": 60.0,
+   "end_sec": 68.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "34.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 1.0,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ],
+     "ring": true
+    },
+    {
+     "at": "34.2.5",
+     "action": "stop",
+     "length_beats": 2.5,
+     "settle": 0,
+     "release_hit": false
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.7
+    },
+    "fx": {
+     "fire flames": 1.0,
+     "fire kick floor": 1.0
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.16
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    35,
+    43
+   ],
+   "start_sec": 68.0,
+   "end_sec": 84.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.7,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "38.4",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": false
+    },
+    {
+     "at": "42.1",
+     "action": "stop",
+     "length_beats": 4.0,
+     "settle": 0,
+     "release_hit": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.75,
+     "floor": 0.75,
+     "key": 0.64,
+     "movers": 0.45,
+     "towers": 0.75,
+     "wash": 0.34
+    },
+    "fx": {
+     "fire flames": 0.5,
+     "fire embers": 0.5,
+     "fire kick floor": 0.5
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.16
+   }
+  },
+  {
+   "section": "PreChorus",
+   "bars": [
+    43,
+    51
+   ],
+   "start_sec": 84.0,
+   "end_sec": 100.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "43.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ],
+     "ring": true
+    },
+    {
+     "at": "49.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "49.3.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "49.4.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "50.1",
+     "action": "stop",
+     "length_beats": 4.0,
+     "settle": 0,
+     "release_hit": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.7
+    },
+    "fx": {
+     "fire flames": 0.75,
+     "fire kick floor": 0.75,
+     "fire rise": 0.12
+    },
+    "hits_per_bar": 0.5,
+    "black": 0.12
+   }
+  },
+  {
+   "section": "Chorus 2",
+   "bars": [
+    51,
+    59
+   ],
+   "start_sec": 100.0,
+   "end_sec": 116.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "51.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ],
+     "ring": true
+    },
+    {
+     "at": "51.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    },
+    {
+     "at": "51.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "52.1.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "53.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "53.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "54.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "54.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "54.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "55.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "56.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "57.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "58.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "fire flames": 1.0,
+     "ootb fan": 0.25,
+     "fire kick floor": 1.0
+    },
+    "hits_per_bar": 1.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Guitar Solo",
+   "bars": [
+    59,
+    67
+   ],
+   "start_sec": 116.0,
+   "end_sec": 132.0,
+   "look": "cinematic-hang",
+   "look_today": "cinematic-hang",
+   "energy": 0.5,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "61.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "61.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "63.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "63.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "64.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.38,
+     "floor": 0.38,
+     "key": 0.26,
+     "movers": 0.38,
+     "towers": 0.38,
+     "wash": 0.26
+    },
+    "fx": {
+     "fire flames": 0.25,
+     "fire kick floor": 0.25,
+     "fire wobble": 0.25
+    },
+    "hits_per_bar": 0.62,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bridge 1",
+   "bars": [
+    67,
+    75
+   ],
+   "start_sec": 132.0,
+   "end_sec": 148.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.75,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.75,
+     "movers": 0.19,
+     "towers": 1.0,
+     "wash": 0.3
+    },
+    "fx": {
+     "fire flames": 0.75,
+     "fire embers": 0.75
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bridge 2",
+   "bars": [
+    75,
+    83
+   ],
+   "start_sec": 148.0,
+   "end_sec": 164.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 0.75,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "75.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ],
+     "ring": true
+    },
+    {
+     "at": "75.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "76.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "77.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "78.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "78.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "82.1",
+     "action": "stop",
+     "length_beats": 4.0,
+     "settle": 0,
+     "release_hit": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.6,
+     "floor": 0.75,
+     "key": 0.64,
+     "movers": 0.75,
+     "towers": 0.75,
+     "wash": 0.52
+    },
+    "fx": {
+     "fire flames": 0.5,
+     "fire kick floor": 0.5,
+     "fire rise": 0.12
+    },
+    "hits_per_bar": 0.75,
+    "black": 0.12
+   }
+  },
+  {
+   "section": "Chorus 3",
+   "bars": [
+    83,
+    91
+   ],
+   "start_sec": 164.0,
+   "end_sec": 180.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "83.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "83.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    },
+    {
+     "at": "83.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "83.3",
+     "action": "stop",
+     "length_beats": 6.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "85.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "85.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "85.3",
+     "action": "stop",
+     "length_beats": 1.5,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "85.4.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "87.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "87.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "89.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "89.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "fire kick floor"
+    },
+    {
+     "at": "89.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "fire rise"
+    },
+    {
+     "at": "89.3.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "89.4.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.9
+    },
+    "fx": {
+     "fire flames": 0.75,
+     "ootb fan": 0.25,
+     "fire kick floor": 0.75,
+     "fire rise": 0.25
+    },
+    "hits_per_bar": 1.25,
+    "black": 0.23
+   }
+  },
+  {
+   "section": "Chorus 4",
+   "bars": [
+    91,
+    99
+   ],
+   "start_sec": 180.0,
+   "end_sec": 196.0,
+   "look": "firelight",
+   "look_today": "peak-chaos",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "91.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick",
+      "snare"
+     ],
+     "ring": true
+    },
+    {
+     "at": "91.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "91.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "92.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "92.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "93.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "93.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "93.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "94.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "94.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "94.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "95.1.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "95.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "95.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "96.2.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "97.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick",
+      "snare",
+      "crash"
+     ]
+    },
+    {
+     "at": "97.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "fire flames"
+    },
+    {
+     "at": "98.3",
+     "action": "stop",
+     "length_beats": 2.25,
+     "settle": 0,
+     "release_hit": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look firelight"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 1.0
+    },
+    "fx": {
+     "fire flames": 0.75,
+     "fire dragons": 0.75,
+     "fire kick floor": 0.75,
+     "fire embers": 0.25
+    },
+    "hits_per_bar": 2.0,
+    "black": 0.06
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    99,
+    104
+   ],
+   "start_sec": 196.0,
+   "end_sec": 206.0,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "99.1",
+     "action": "ending",
+     "fx": "fire dying",
+     "ring_beats": 17.0
+    },
+    {
+     "at": "99.1.25",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    },
+    {
+     "at": "99.1.75",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "kick",
+      "snare"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 1.0
+    },
+    "fx": {
+     "fire dying": 1.0
+    },
+    "hits_per_bar": 0.4,
+    "black": 0.01
+   }
+  }
+ ],
+ "coverage": {
+  "gap-fix": 0.792,
+  "covered": 0.208,
+  "seconds": 202.0
+ }
+}

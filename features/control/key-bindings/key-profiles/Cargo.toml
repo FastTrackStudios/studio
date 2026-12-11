@@ -1,0 +1,18 @@
+[package]
+name = "key-profiles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio's key-binding files: the styx keybind format and the 5 embedded key profiles (64 files from reaper-input/config), read into the key-bindings contract"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The contract the profiles are read into, and what a binding runs.
+key-bindings.workspace = true
+action-call.workspace = true
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+facet-styx = "5.0.0-rc.7"
+thiserror = { workspace = true, features = ["std"] }

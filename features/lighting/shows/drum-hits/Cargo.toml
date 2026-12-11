@@ -1,0 +1,23 @@
+[package]
+name = "drum-hits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Where a song's drums hit, from the markers its session already holds: each onset per section, in seconds, bars and beats, for placing a light show's hits"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Hit items: a MIDI item a drum's hits are notes of (role `drum-hits`).
+item.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+track.workspace = true

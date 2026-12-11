@@ -1,0 +1,11 @@
+{
+  "name": "Sea",
+  "kind": "generic",
+  "about": "turquoise and green: water, calm or rough",
+  "slots": {
+    "back": "Turquoise",
+    "accent": "Green",
+    "front": "Cool White",
+    "hit": "Open White"
+  }
+}

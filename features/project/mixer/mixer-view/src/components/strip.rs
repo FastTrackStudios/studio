@@ -1,0 +1,368 @@
+//! One mixer channel strip, drawn by the look's pack (`mcp.strip`).
+//!
+//! The view says what the strip shows (its track, its height, its meter's
+//! levels) and does what its hit areas are pressed for; the pack decides
+//! how the strip looks and where every control sits. A hit area the page
+//! places (`@mute`) is a box with that name (`data-control="mute"`) that
+//! takes the press: what scripts point at. (Old Studio drew this strip
+//! from a pack the same way: `skin::fields`, `6985ad98f`
+//! `kit/daw-view-kit/src/skin/mod.rs`.)
+
+use ::theme::current::use_look;
+use ::theme::look::{Color, Look};
+use ::theme::pages::Values;
+use mixer::Levels;
+use mixer_view_model::Strip as Track;
+use mixer_view_model::gesture::{self, Feel};
+use mixer_view_model::hit::{self, Control, Drag, Press};
+use mixer_view_model::input::record_input_name;
+
+use crate::controls::{Held, commit, run, use_execute, use_live_track, use_track_store};
+use crate::core::sensitivity::DragSensitivity;
+use crate::prelude::*;
+
+/// A fader held, until it's let go: the strip it's on, where it was grabbed
+/// and the gain it had. The mixer panel provides it and follows the
+/// pointer; a strip with no panel above it follows the pointer itself.
+#[derive(Clone, Copy)]
+pub struct FaderHeld(pub Signal<Option<(String, Drag, f32, f64)>>);
+
+/// The page a strip is drawn by.
+const STRIP: &str = "mcp.strip";
+
+/// The strip's fields no mixer value fills yet: handed missing, so a page
+/// hides what binds them. Each goes when the child of #839 that serves it
+/// lands (the loudness meters #854, automation #907,
+/// groups and VCAs #906, who holds a control #930).
+#[cfg(test)]
+pub(crate) const ABSENT: &[&str] = &[
+    "track.automation", "track.group", "track.vca",
+    "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
+];
+
+/// `track` as its held controls show it: each draft over its value.
+pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
+    for (held, value) in [(Held::Volume, &mut track.volume), (Held::Pan, &mut track.pan), (Held::Width, &mut track.width), (Held::Trim, &mut track.trim)] {
+        if let Some(draft) = drafts.get(&track.guid, held) {
+            *value = draft;
+        }
+    }
+}
+
+/// The text a strip's output shows: where its parent send goes, or none.
+fn output_label(track: &Track) -> &'static str {
+    match (track.parent_send, track.parent_guid.is_some(), track.is_track()) {
+        (_, _, false) => "Out",
+        (false, ..) => "None",
+        (true, true, true) => "Parent",
+        (true, false, true) => "Master",
+    }
+}
+
+/// A strip's width: the pack's `mcp.strip` as it drew it.
+#[must_use]
+pub fn strip_width(look: &Look) -> f32 {
+    look.pages.theme_of(STRIP).and_then(|t| t.authored_size(STRIP)).map_or(86.0, |(w, _)| w as f32)
+}
+
+/// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
+/// scale (`level-scale`).
+pub(crate) fn travel(level: f32) -> f64 {
+    let db = 20.0 * f64::from(level.max(1e-6)).log10();
+    level_scale::meter_norm(db).clamp(0.0, 1.0)
+}
+
+/// `track`'s fields for `mcp.strip`: what the spec lists for it.
+pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Levels, hover: Option<&'static str>) -> Values {
+    let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
+    let colour = look.track(own);
+    let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
+    let db = if track.volume > 0.0 { 20.0 * track.volume.log10() } else { f64::NEG_INFINITY };
+    let label = if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() };
+    let peak = levels.hold_left.max(levels.hold_right);
+    let values = Values::new()
+        .text("track.name", &track.name)
+        .text("track.label", &track.name)
+        .num("track.label_size", 11.0)
+        .num("track.number", f64::from(track.index + 1))
+        .color("track.color", colour)
+        .flag("track.has_color", own.is_some())
+        .flag("track.selected", track.selected)
+        .flag("track.folder", track.is_folder)
+        .flag("track.collapsed", false)
+        .num("track.depth", f64::from(track.depth))
+        .text("track.input", &record_input_name(track.record_input))
+        .color("track.ground", look.mixer.strip)
+        .flag("track.has_edge", track.selected)
+        .color("track.edge", look.tcp.selected)
+        .color("track.tint", tint)
+        .color("track.band", own.map_or(look.tcp.rail, |_| colour))
+        .flag("track.parent_send", track.parent_send)
+        .flag("ui.rack", false)
+        .num("mixer.h", f64::from(height))
+        // The rewrite's mixer has no modes (old Studio's Mix and Record): the
+        // whole strip, its input included.
+        .flag("ui.mixing", false)
+        .flag("ui.recording", true)
+        .flag("track.mute", track.muted)
+        .flag("track.solo", track.soloed)
+        .flag("track.armed", track.armed)
+        .num(
+            "track.monitor",
+            match track.input_monitor {
+                mixer::Monitoring::Off => 0.0,
+                mixer::Monitoring::On => 1.0,
+                _ => 2.0,
+            },
+        )
+        .flag("track.phase", track.phase_inverted)
+        .num("track.fader", mixer_view_model::fader::fader_position(track.volume))
+        .num("track.volume", track.volume)
+        .num("track.pan", track.pan.clamp(-1.0, 1.0))
+        .num("track.fx", f64::from(track.fx_count))
+        .num("track.sends", f64::from(track.send_count))
+        .num("track.receives", f64::from(track.receive_count))
+        .text("track.volume_label", &label)
+        .num("track.volume_label_w", label.chars().count() as f64 * 5.5 + 6.0)
+        .num("meter.left", travel(levels.peak_left))
+        .num("meter.right", travel(levels.peak_right))
+        .num("meter.hold_left", travel(levels.hold_left))
+        .num("meter.hold_right", travel(levels.hold_right))
+        .num("meter.peak", travel(peak))
+        .flag("meter.clip", levels.clips > 0)
+        .num("meter.rms_left", travel(levels.rms_left))
+        .num("meter.rms_right", travel(levels.rms_right))
+        .num("track.width", track.width)
+        .num("track.pan_mode", f64::from(track.pan_mode.map_or(-1, mixer::PanMode::to_reaper)))
+        .num("track.pan_left", track.dual.left)
+        .num("track.pan_right", track.dual.right)
+        .flag("track.solo_safe", track.solo_safe)
+        .num("track.trim", track.trim)
+        .text("track.trim_label", &format!("{:+.1}", track.trim))
+        .text("track.output", output_label(track))
+        .flag("track.has_notes", track.notes.is_some())
+        .text("ui.hover", hover.unwrap_or(""))
+        .text("ui.pressed", "");
+    let values = match &track.icon {
+        Some(icon) => values.text("track.icon", icon),
+        None => values,
+    };
+    match &track.notes {
+        Some(notes) => values.text("track.notes", notes),
+        None => values,
+    }
+}
+
+/// One channel strip, drawn by the pack's `mcp.strip`: painted by Frame into
+/// the window's scene (`theme-widget`) at the height layout gives it (the
+/// panel's), `height` only the guess before its first paint.
+#[component]
+pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Option<EventHandler<()>>) -> Element {
+    // The store first (a dragged value shows as it moves), the prop as the seed.
+    let live = use_live_track(&track);
+    let live = live.read();
+    let mut track = live.as_ref().unwrap_or(&track).clone();
+    let store = use_track_store();
+    let execute = use_execute();
+    let mut drafts = store.drafts();
+    held_drafts(&mut track, drafts);
+    let look = use_look();
+    let meters = mixer_store::use_meters();
+    let guid = track.guid.clone();
+    let signal = use_memo(use_reactive!(|guid| meters.signal(&guid)));
+    let levels = signal()();
+    let mut hover = use_signal(|| None::<&'static str>);
+    // The fader held: the panel's, or this strip's own when it has none.
+    let own = use_signal(|| None::<(String, Drag, f32, f64)>);
+    let mut held = try_use_context::<FaderHeld>().map_or(own, |panel| panel.0);
+    let width = strip_width(&look);
+    // The size the strip was painted at (layout's), once it has been.
+    let mut painted = use_signal(|| (f64::from(width), f64::from(height)));
+    let size = *painted.read();
+    let values = strip_values(&look, &track, size.1 as f32, levels, hover());
+    // Where its hit areas are at that size: the boxes scripts point at.
+    let places = look.pages.places(STRIP, size, &values);
+    let ink = ::theme::pages::paint_of(look.chrome.text);
+    let feel = DragSensitivity::DEFAULT;
+    let feel = Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
+    let panel = try_use_context::<FaderHeld>().map(|_| ());
+    let release = move || {
+        if let Some((guid, drag, ..)) = held.take() {
+            commit(execute, drafts, &guid, Held::of(drag));
+        }
+    };
+    let mut release_up = release.clone();
+    let mut release_leave = release;
+
+    rsx! {
+        div {
+            "data-strip": "{track.guid}",
+            "data-track-name": "{track.name}",
+            style: "position:relative; flex:1 1 0; min-height:0; width:{width}px; user-select:none;",
+            // A strip with no panel above it follows the pointer itself.
+            onmousemove: move |evt: MouseEvent| {
+                if let (Some((guid, drag, grab_y, grab)), true) = (held.peek().clone(), panel.is_none()) {
+                    let y = evt.client_coordinates().y as f32;
+                    drafts.set(&guid, Held::of(drag), gesture::dragged(drag, grab, grab_y, y, evt.modifiers().shift(), feel));
+                }
+            },
+            onmouseup: move |_| {
+                if panel.is_none() {
+                    release_up();
+                }
+            },
+            onmouseleave: move |_| {
+                if panel.is_none() {
+                    release_leave();
+                }
+            },
+            theme_widget::Page {
+                pages: look.pages.clone(),
+                role: STRIP.to_owned(),
+                values,
+                ink,
+                style: "position:absolute; left:0; top:0; width:100%; height:100%;",
+                onsize: move |at: (f64, f64)| painted.set(at),
+            }
+            for control in Control::ALL.iter().copied().filter(|control| places.target(control.name()).is_some()) {
+                {
+                    let name = control.name();
+                    let at = places.target(name).unwrap_or_default();
+                    let track = track.clone();
+                    rsx! {
+                        div {
+                            key: "{name}",
+                            "data-control": "{name}",
+                            style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; cursor:{control.cursor().css()};",
+                            onmouseenter: move |_| hover.set(Some(name)),
+                            onmouseleave: move |_| hover.set(None),
+                            onmousedown: move |evt: MouseEvent| match hit::press(control, &track) {
+                                Press::Edit(edit) => run(execute, name, edit),
+                                Press::Hold(drag) => held.set(Some((track.guid.clone(), drag, evt.client_coordinates().y as f32, gesture::grabbed(drag, &track)))),
+                                Press::Fold => {
+                                    if let Some(toggle) = onfoldertoggle {
+                                        toggle.call(());
+                                    }
+                                }
+                                // The lists and typed entry: their hosts land
+                                // with #856 and #904.
+                                Press::Open(_) | Press::Type(_) | Press::Nothing => {}
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_control_and_field_is_one_the_spec_lists_for_the_strip() {
+        let part = ::theme::spec::part(STRIP).expect("the spec's strip");
+        for control in Control::ALL {
+            assert!(part.targets.contains(&control.name()), "@{} is not in the spec's mcp.strip", control.name());
+        }
+        for target in part.targets {
+            assert!(Control::named(target).is_some(), "the spec's @{target} is no control of the mixer's");
+        }
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
+            assert!(part.fields.contains(&name), "the strip hands {name}, which the spec doesn't list for mcp.strip");
+        }
+    }
+
+    /// Every field the spec lists for the strip is handed, or is one the
+    /// mixer doesn't serve yet (and the page hides).
+    #[test]
+    fn every_strip_field_is_bound() {
+        let part = ::theme::spec::part(STRIP).expect("the spec's strip");
+        let look = ::theme::Look::fts();
+        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let values = strip_values(&look, &track, 371.0, Levels::default(), None);
+        let bound = values.named();
+        for field in part.fields {
+            assert!(bound.contains(field) != ABSENT.contains(field), "{field}: bound and absent both, or neither");
+        }
+    }
+
+    #[test]
+    fn uses_check_passes_and_names_every_field_the_strip_hands() {
+        assert_eq!(crate::USES.check(), Vec::new(), "the mixer draws with names the spec has");
+        let look = ::theme::Look::fts();
+        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
+            assert!(crate::USES.fields.contains(&name), "the strip hands {name}, which USES doesn't declare");
+        }
+    }
+
+    /// A pack whose strip has no section for a control places no hit area
+    /// for it, and the host adds none: no gap, no dead box.
+    #[test]
+    fn a_theme_without_a_section_draws_no_gap() {
+        let pack = r##"<Document><Page name="mcp.strip"><Frame name="Strip" w=60 h=300 bind:h="h"><Rectangle name="Ground" w=60 h=300 bind:h="h" fill="#202020" /><Frame name="@mute" x=0 y=0 w=60 h=20 /><Frame name="@fader" x=0 y=20 w=60 h=200 /></Frame></Page></Document>"##;
+        let pages = ::theme::pages::Pages::compile(&[("mine.frame", pack)], None).expect("compiles over FTS");
+        let look = ::theme::Look::fts();
+        let values = strip_values(&look, &Track::new(track::TrackId(1), 0, "Kick"), 300.0, Levels::default(), None);
+        let places = pages.places(STRIP, (60.0, 300.0), &values);
+        let placed: Vec<&str> = Control::ALL.iter().map(|c| c.name()).filter(|name| places.target(name).is_some()).collect();
+        assert_eq!(placed, ["fader", "mute"], "only what the page places");
+        let fader = places.target("fader").expect("its fader");
+        assert_eq!((fader.y0, fader.height()), (20.0, 200.0), "straight under the mute: no room kept for the pan or the sends");
+    }
+
+    /// FTS's tall strip opens its channel section: every control the
+    /// mixer has a hit area for is placed.
+    #[test]
+    fn a_tall_fts_strip_places_every_control() {
+        let look = ::theme::Look::fts();
+        let mut track = Track { is_folder: true, ..Track::new(track::TrackId(1), 0, "Kick") };
+        track.armed = true;
+        track.record_input = Some(mixer::Input::Audio { channel: 0 });
+        let values = strip_values(&look, &track, 900.0, Levels::default(), None);
+        let places = look.pages.places(STRIP, (86.0, 900.0), &values);
+        let missing: Vec<&str> = Control::ALL.iter().map(|c| c.name()).filter(|name| places.target(name).is_none()).collect();
+        assert_eq!(missing, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn the_readout_is_the_gain_in_decibels() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        let readout = |track: &Track| strip_values(&look, track, 371.0, Levels::default(), None).key();
+        assert!(readout(&track).contains("\"0.0\""), "unity reads 0.0");
+        track.volume = 0.5;
+        assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
+    }
+
+    /// The input is named on a tall strip and dropped on a short one (FTS's
+    /// strip, REAPER's shape): the page laid out at the height it's given.
+    #[test]
+    fn a_tall_strip_names_its_input_and_a_short_one_drops_it() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Bass");
+        track.record_input = Some(mixer::Input::Audio { channel: 2 });
+        let drawn = |height: f64| {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            look.pages.draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {}).expect("drawn").svg
+        };
+        assert!(drawn(800.0).contains("Input 3"), "tall: its input named");
+        assert!(!drawn(300.0).contains("Input 3"), "short: no room for the input field");
+    }
+
+    #[test]
+    fn fts_places_the_controls_a_script_points_at() {
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        let values = strip_values(&look, &track, 371.0, Levels::default(), None);
+        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| {}).expect("FTS draws the strip");
+        for name in ["fader", "mute", "solo"] {
+            assert!(drawn.target(name).is_some(), "FTS's strip places @{name}");
+        }
+        assert!(drawn.svg.contains("Kick"), "its name");
+    }
+}

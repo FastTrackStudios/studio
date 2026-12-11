@@ -1,0 +1,60 @@
+[package]
+name = "plugin-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every FTS plugin is built on: nice-plug's prelude, the FX plugins' parameter trees, and (feature gui) the editor state and the shared plugin UI"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+default = []
+editor = ["gui", "dep:theme", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug-dioxus"]
+gui = ["dep:nice-plug-dioxus", "dep:parking_lot"]
+meters = ["dsp-core/meter", "dep:nice-plug-dioxus", "dep:parking_lot"]
+# The FX plugins: old Studio's `dsp` facade's modules are each their own
+# `<feature>-dsp` library now (to redirect to the `<feature>` contracts).
+fx-stack = ["dep:effect-stack", "dep:parking_lot"]
+fx-comp = ["fx-stack", "dep:comp", "dsp-core/audio"]
+fx-delay = ["fx-stack", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
+fx-eq = ["fx-stack", "dep:eq-dsp", "dep:eq", "dsp-core/audio"]
+fx-limiter = []
+fx-modulation = ["dep:modulation", "dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
+fx-mic = ["dep:mic-modeling"]
+fx-reverb = ["fx-stack", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio", "dep:crossbeam-channel"]
+fx-saturate = ["fx-stack", "dep:saturation", "dep:saturation-dsp"]
+
+[dependencies]
+# The theme provider the editor chrome wraps itself in (architect-ui's in
+# old Studio; the kit's own now).
+theme = { workspace = true, optional = true }
+atomic_float.workspace = true
+crossbeam-channel = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
+dsp-core.workspace = true
+# The compressor's profile names and side-chain band count (its contract).
+comp = { workspace = true, optional = true }
+delay = { workspace = true, optional = true }
+delay-dsp = { workspace = true, optional = true }
+eq-dsp = { workspace = true, optional = true }
+# The EQ's models (`model_id`, `model_name`).
+eq = { workspace = true, optional = true }
+# The modulation parameters and profiles (fx/modulation.rs).
+modulation = { workspace = true, optional = true }
+mic-modeling = { workspace = true, optional = true }
+modulation-dsp = { workspace = true, optional = true }
+reverb = { workspace = true, optional = true }
+reverb-dsp = { workspace = true, optional = true }
+saturation = { workspace = true, optional = true }
+saturation-dsp = { workspace = true, optional = true }
+effect-stack = { workspace = true, optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+nice-plug.workspace = true
+nice-plug-dioxus = { workspace = true, optional = true }
+parking_lot = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true

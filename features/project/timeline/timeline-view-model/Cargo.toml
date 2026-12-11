@@ -1,0 +1,77 @@
+[package]
+name = "timeline-view-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the arrangement draws, as rows built from the project and the timeline (old Studio's item, marker, region and envelope fields, by name), and every arrangement gesture as the action it asks for"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Maps of 25,000 items by id, hashed fast.
+rustc-hash.workspace = true
+# The tool interface its gestures are written against (#1138).
+tool.workspace = true
+# A lighting item's clips drawn in its box, named by the show's cues and
+# scenes, in their colours (the show library's colour pool, read as JSON:
+# no dependency on the colour engine, so editing it rebuilds no view).
+lighting-item.workspace = true
+# Patch change items, named and coloured by their rig's patch (a track's Signal profile).
+patch-change.workspace = true
+signal-performance.workspace = true
+signal.workspace = true
+show.workspace = true
+# The show's typed palettes, for the faces' colours.
+palette.workspace = true
+# The chord band: the chart's page (the chart view's), and its edits.
+# The editing tools asked of the engine.
+editing.workspace = true
+edit-classes-dsp.workspace = true
+serde_json.workspace = true
+# The template browser: the golden template's groups, inserted.
+golden-template.workspace = true
+track-template.workspace = true
+# A MIDI item's notes, drawn in its box.
+midi-item.workspace = true
+# Which item is the song's chord chart (its role), read once an item.
+midi-conventions.workspace = true
+# A MIDI item's staff, what its notation is engraved from (#1139).
+score-items.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
+# The chord chart's bars as played, for its Master Rhythm row (#1139).
+chart-apply.workspace = true
+# Why a chart's row couldn't be made, said once.
+tracing.workspace = true
+# An envelope point (the curve contract).
+curve.workspace = true
+parameters.workspace = true
+mixer-view-model.workspace = true
+project.workspace = true
+track.workspace = true
+item.workspace = true
+# Lanes and comps: what a swipe on a lane adds to.
+comping.workspace = true
+audio-item.workspace = true
+# An audio item's media and its peaks: what its waveform is drawn from.
+media.workspace = true
+marker.workspace = true
+mixer.workspace = true
+effect-chains.workspace = true
+automation.workspace = true
+tempo-map.workspace = true
+# Times on the tempo map.
+time.workspace = true
+# The key lane.
+song-key.workspace = true
+timeline.workspace = true
+transport.workspace = true
+thiserror.workspace = true
+# Studio's key commands, and what they ask of the recorder.
+key-bindings.workspace = true
+recording.workspace = true
+
+[dev-dependencies]
+tool-conformance.workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "light-effect-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lighting effect library as files: Luau effects loaded from a folder, evaluated per frame within a time budget, hot reloaded with the last good version kept"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+fixture.workspace = true
+light-show.workspace = true
+light-patch.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+# Luau, built from source; the same features architect-luau builds it with.
+mlua = { version = "0.12", features = ["luau", "serde", "send"] }
+
+# In a browser: Luau's C++ runtime (luau-web) and a clock (std's Instant
+# panics on wasm32-unknown-unknown).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+luau-web.workspace = true
+web-time.workspace = true
+
+[dev-dependencies]
+light-colour.workspace = true
+lighting-data.workspace = true
+light-fixture.workspace = true
+show-cook.workspace = true

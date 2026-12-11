@@ -1,0 +1,12 @@
+[package]
+name = "cradle-mix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "GGD Cradle preset snapshots (the Lua-table format MM2 saves its mixer in): strips, routing, sends and FX, read"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

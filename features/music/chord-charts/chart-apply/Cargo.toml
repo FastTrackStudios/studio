@@ -1,0 +1,41 @@
+[package]
+name = "chart-apply"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's chart laid over it: the tempo map, sections, key and song markers its Keyflow text says, as the project's own actions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The chart read, and its bars as played.
+keyflow-lang.workspace = true
+chord-chart.workspace = true
+# What the chart is laid over, and the actions that lay it.
+project.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+song-key.workspace = true
+song-chart.workspace = true
+thiserror.workspace = true
+# The chart reflected as MIDI: a chart item on the Keyflow folder's CHORD track.
+item.workspace = true
+track.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+# The chart as spelt MIDI with notation.
+chart-midi.workspace = true
+time.workspace = true
+# Section colours.
+color-palette.workspace = true
+# The synced lyrics that come with a chart.
+lyrics.workspace = true
+
+[dev-dependencies]
+# The chart a song shows once it's laid: its bars must meet the sections.
+chart-reader.workspace = true
+# `just charts`: the owner's charts through the MIDI and back, engraved.
+spelling.workspace = true
+engraver = { workspace = true, default-features = false, features = ["svg"] }

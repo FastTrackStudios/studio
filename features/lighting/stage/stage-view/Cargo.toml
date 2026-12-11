@@ -1,0 +1,18 @@
+[package]
+name = "stage-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The stage from above: every fixture lit in the colour and level the engine is sending it now, a moving head's beam where it points"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What it draws: the stage as the engine's bytes say.
+stage-picture.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

@@ -1,0 +1,319 @@
+//! The sampler on the engine: a [`processor::Processor`] that owns a
+//! [`SamplerBank`] and plays the MIDI it's handed, to the sample.
+//!
+//! A controller/processor pair. The **controller** takes a bank configured
+//! on the control side (loaded, routed, its articulations set; for example
+//! with `SamplerRig` and [`SamplerRig::take_bank`]) and hands it over whole.
+//! The **processor** swaps it in at the start of the next block and sends
+//! the bank it replaces back, to be freed on the control side. Then it plays
+//! the block: it renders the bank up to each MIDI message's frame, gives the
+//! bank the message, and carries on, so a note starts on the frame it was
+//! sent for. It never loads, allocates, frees, locks or waits: not when a
+//! note starts (the voice engine's sustain note-on borrows its ids and
+//! keeps its envelopes inline), nor when a voice ends (the bank keeps
+//! finished voices and the processor sends them back, to be freed by
+//! [`SamplerController::collect`], which the control side calls on a timer
+//! as well as when it changes something), nor when a parameter is set or a
+//! bank swapped in. `tests/real_time.rs` and `tests/no_alloc.rs` prove it.
+//!
+//! This is the job today's `SamplerRig` did on the old engine through a
+//! `BankInstrument` that locked the bank on the audio thread and applied a
+//! block's MIDI at its start.
+//!
+//! Its parameters are the `sampler` contract's (`sampler::parameters()`:
+//! gain, pan, tuning, envelope; a parameter's place there is its number on
+//! an effect slot). They're set through the **controller**, which keeps
+//! them as plain values ([`Values`]) and publishes them; the **processor**
+//! takes the newest at the start of a block and hands the bank its
+//! [`Playback`] ([`playback`]), as it does a bank swapped in.
+//!
+//! Ports: `midi` in ([`Midi`]), `out` ([`Audio`], the bank's stereo mix: the
+//! left channel on channel 0, the right on channel 1). Latency: none (the
+//! bank plays live; document mode's look-ahead is its offline render).
+
+use architect::rt::{self, Busy, Collector, GiveBack};
+use audio::{Audio, AudioBuffer};
+use midi::Midi;
+use parameters::{Normalized, Parameter, ParameterId};
+use processor::{Inputs, Outputs, Port, Processor};
+use sampler::{PARAMETER_COUNT, number};
+use sampler_bank::{Playback, SamplerBank};
+use sampler_dsp::engine::voice::Voice;
+#[cfg(doc)]
+use sampler_bank::SamplerRig;
+use time::Block;
+
+/// MIDI channels a bank routes.
+const CHANNELS: usize = 16;
+
+/// How many banks may be on their way at once (sent, or back and not yet
+/// freed).
+const IN_FLIGHT: usize = 4;
+
+/// How many finished voices each instrument keeps between blocks: as many
+/// as its voice pool holds, so all of them may end in one block. A voice is
+/// about 10 KB.
+const KEPT: usize = 160;
+
+/// How many finished voices may be on their way back to be freed. Past it
+/// (the control side not collecting), a voice is freed where it ends, on
+/// the audio thread, as it was before.
+const FINISHED: usize = 256;
+
+/// Every parameter's plain value, in the contract's order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Values(pub [f64; PARAMETER_COUNT]);
+
+impl Default for Values {
+    /// Every parameter at its default: the library as it ships.
+    fn default() -> Values {
+        let mut values = [0.0; PARAMETER_COUNT];
+        for (value, parameter) in values.iter_mut().zip(sampler::parameters()) {
+            *value = parameter.default;
+        }
+        Values(values)
+    }
+}
+
+impl Values {
+    /// Parameter `id`'s value.
+    ///
+    /// # Panics
+    ///
+    /// For an id the contract doesn't have: a bug here, not an input.
+    #[must_use]
+    pub fn get(&self, id: &str) -> f64 {
+        self.0[sampler::position(id).expect("a sampler parameter")]
+    }
+}
+
+/// What `values` have the bank play: the parameters, as `sampler-bank` takes them.
+#[must_use]
+pub fn playback(values: &Values) -> Playback {
+    let at = |number: u32| values.0[number as usize];
+    let set = at(number::ENVELOPE).round() >= 1.0;
+    Playback {
+        gain_db: at(number::GAIN) as f32,
+        pan: at(number::PAN) as f32,
+        tune_semitones: at(number::TUNE) as f32,
+        tune_cents: (at(number::FINE_TUNE) * 100.0) as f32,
+        envelope: set.then(|| (at(number::ATTACK).round() as u32, at(number::RELEASE).round() as u32)),
+    }
+}
+
+/// Why a parameter wasn't set.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SamplerError {
+    #[error("the sampler has no parameter {id:?}")]
+    NoSuchParameter { id: ParameterId },
+}
+
+/// A bank and, per MIDI channel, the instrument it plays: resolved on the
+/// control side, so the real-time side never clones an id.
+pub struct Loaded {
+    bank: SamplerBank,
+    routes: [Option<String>; CHANNELS],
+}
+
+impl Loaded {
+    fn new(mut bank: SamplerBank) -> Loaded {
+        bank.keep_finished_voices(KEPT);
+        let routes = core::array::from_fn(|channel| bank.channel_instrument(channel as u8).map(str::to_owned));
+        Loaded { bank, routes }
+    }
+
+    /// Render frames `from..to` of the block into `out`, through `scratch`
+    /// (interleaved stereo, as the bank renders).
+    fn render(&mut self, scratch: &mut [f32], out: &mut AudioBuffer, from: usize, to: usize) {
+        let Some(scratch) = scratch.get_mut(..(to - from) * 2) else { return };
+        scratch.fill(0.0);
+        self.bank.render(scratch);
+        for side in 0..out.channels().min(2) {
+            let Some(channel) = out.channel_mut(side).get_mut(from..to) else { continue };
+            for (sample, frame) in channel.iter_mut().zip(scratch.chunks_exact(2)) {
+                *sample += frame[side];
+            }
+        }
+    }
+
+    /// One MIDI message, to the instrument its channel routes to.
+    fn message(&mut self, [status, data1, data2]: [u8; 3]) {
+        let Some(id) = self.routes[usize::from(status & 0x0f)].as_deref() else { return };
+        self.bank.midi_message_for(id, status, data1, data2);
+    }
+}
+
+/// The sampler: one bank, played from MIDI.
+#[architect::processor(name = "sampler")]
+pub struct Sampler {
+    /// Its parameters: set on the control side, taken at a block's start.
+    #[value]
+    #[init(Values::default())]
+    values: Values,
+    /// What the control side has set, and the contract's parameters.
+    #[control]
+    held: (Values, Vec<Parameter>),
+    /// Banks to play from the next block on, in order.
+    #[command(capacity = 4)]
+    banks: Box<Loaded>,
+    /// The bank being played.
+    #[init(None)]
+    playing: Option<Box<Loaded>>,
+    /// Replaced banks, back to the control side to be freed.
+    returns: GiveBack<Option<Box<Loaded>>>,
+    /// The control side's end of `returns`.
+    #[control]
+    collector: Collector<Option<Box<Loaded>>>,
+    /// Voices that ended, back to the control side to be freed.
+    voices_back: GiveBack<Voice>,
+    /// The control side's end of `voices_back`.
+    #[control]
+    voice_collector: Collector<Voice>,
+    /// Interleaved stereo for the longest block, made on the control side.
+    scratch: Vec<f32>,
+    /// How many banks have been swapped in.
+    #[measure]
+    pub swaps: u64,
+}
+
+const PORTS: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+
+impl Sampler {
+    /// A sampler for blocks of up to `max_frames`, playing nothing until it
+    /// is handed a bank.
+    #[must_use]
+    pub fn new(max_frames: u32) -> (SamplerController, SamplerProcessor) {
+        let (collector, returns) = rt::give_back(IN_FLIGHT);
+        let (voice_collector, voices_back) = rt::give_back(FINISHED);
+        Sampler::pair(
+            (Values::default(), sampler::parameters()),
+            returns,
+            collector,
+            voices_back,
+            voice_collector,
+            vec![0.0; max_frames as usize * 2],
+        )
+    }
+}
+
+impl Processor for SamplerProcessor {
+    fn name(&self) -> &'static str {
+        "sampler"
+    }
+
+    fn ports(&self) -> &[Port] {
+        PORTS
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let mut swaps = 0;
+        while let Some(bank) = self.banks.pop() {
+            let replaced = self.playing.replace(bank);
+            self.returns.give(replaced);
+            swaps += 1;
+        }
+        if swaps > 0 {
+            self.swaps.set(self.swaps.get() + swaps);
+        }
+        if (self.values.updated() || swaps > 0)
+            && let Some(loaded) = self.playing.as_deref_mut()
+        {
+            loaded.bank.set_playback(&playback(self.values.read()));
+        }
+        let (Some(midi), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        let Some(loaded) = self.playing.as_deref_mut() else { return };
+        let frames = (block.frames as usize).min(self.scratch.len() / 2);
+        let mut at = 0;
+        for event in midi.iter() {
+            let offset = (event.offset as usize).min(frames);
+            if offset > at {
+                loaded.render(&mut self.scratch, out, at, offset);
+                at = offset;
+            }
+            loaded.message(event.bytes);
+        }
+        if at < frames {
+            loaded.render(&mut self.scratch, out, at, frames);
+        }
+        let voices_back = &mut self.voices_back;
+        loaded.bank.take_finished_voices(|voice| voices_back.give(voice));
+    }
+}
+
+impl SamplerController {
+    /// Set parameter `id` to `value` (normalized), heard from the next block.
+    ///
+    /// # Errors
+    ///
+    /// [`SamplerError::NoSuchParameter`] for an id the contract doesn't have.
+    pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), SamplerError> {
+        let mut held = self.held.lock();
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| SamplerError::NoSuchParameter { id: id.clone() })?;
+        held.0.0[at] = held.1[at].plain(value);
+        self.set_values(held.0);
+        Ok(())
+    }
+
+    /// Set parameter number `index` (its place in the contract's list: an
+    /// effect slot's numbering).
+    ///
+    /// # Errors
+    ///
+    /// As [`set`](Self::set).
+    pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), SamplerError> {
+        let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
+        self.set(&id.ok_or(SamplerError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+    }
+
+    /// Set exactly `values` (number, normalized), every other parameter at
+    /// its default: what a slot's list of values means, so a value taken
+    /// off the slot goes back to the contract's default. Numbers it doesn't
+    /// have are ignored, as a plug-in ignores a parameter it doesn't have.
+    pub fn set_all(&self, values: impl IntoIterator<Item = (u32, Normalized)>) {
+        let mut held = self.held.lock();
+        let mut all = Values::default();
+        for (index, value) in values {
+            if let Some(parameter) = held.1.get(index as usize) {
+                all.0[index as usize] = parameter.plain(value);
+            }
+        }
+        held.0 = all;
+        self.set_values(all);
+    }
+
+    /// The parameters as last set.
+    #[must_use]
+    pub fn values(&self) -> Values {
+        self.held.lock().0
+    }
+
+    /// Play `bank` from the next block on. The bank it replaces comes back
+    /// here and is freed by a later call (or [`collect`](Self::collect)).
+    ///
+    /// # Errors
+    ///
+    /// [`Busy`] when [`IN_FLIGHT`] banks haven't come back yet: the
+    /// real-time side hasn't run since; try again after its next block.
+    pub fn play(&self, bank: SamplerBank) -> Result<(), Busy> {
+        let loaded = Box::new(Loaded::new(bank));
+        let mut collector = self.collector.lock();
+        collector.reserve()?;
+        // `reserve` keeps the banks in flight within the queue's capacity,
+        // so the send has room.
+        let _ = self.send_banks(loaded);
+        Ok(())
+    }
+
+    /// Free the banks and the voices that have come back. Returns how many.
+    /// Call it on a timer too: a voice that ended is freed here.
+    pub fn collect(&self) -> usize {
+        self.collector.lock().collect() + self.voice_collector.lock().collect()
+    }
+}

@@ -1,0 +1,5 @@
+presence: Presence { edit_cursor: 0.0, time_selection: None, loop_range: None, tracks: [], items: [], marks: [], razor: [] }
+playhead: 0.000
+chain Track(TrackId(1)) lane Board pedal: [1 fts:saturation ]
+chain Track(TrackId(1)) lane Amp amp_head: [2 fts:amp-sim ] [3 fts:cab ]
+chain Track(TrackId(1)) lane Rack rack_2u: [4 fts:reverb ]

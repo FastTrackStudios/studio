@@ -1,0 +1,443 @@
+//! Writes the project as a REAPER project's text: [`write`] gives the
+//! `.RPP` text and a list of what the project holds that it can't write
+//! yet ([`NotWritten`]), the way the REAPER import (`rpp-to-project`) lists
+//! what it can't read. Nothing is dropped without an entry.
+//!
+//! What's written, each as the import reads it back (so a project read from
+//! a REAPER file, written, and read again is the same project):
+//!
+//! - the tempo and meter (`TEMPO`), when they don't change;
+//! - markers and regions (`MARKER`), their numbers, names, colours and lanes;
+//! - every track in order, in its folder (`ISBUS`), its name, its strip
+//!   (`VOLPAN`, `MUTESOLO`, `IPHASE`) and whether it sends to its parent
+//!   (`MAINSEND`);
+//! - every audio item on it: position, length, its source's file and
+//!   offset, gain, fades, mute, snap offset, loop and colour.
+//!
+//! The rest is listed: effects, envelopes, sends, MIDI and video items,
+//! takes, lanes and comps, groups, and the other things in [`What`].
+
+use std::fmt::Write as _;
+
+use audio_item::{AudioItem, ChannelMode};
+use item::{Fade, FadeShape, Item};
+use marker::{Marker, Region};
+use mixer::Strip;
+use project::ProjectState;
+use serde::Serialize;
+use track::{Track, TrackId};
+
+/// A project, written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Written {
+    /// The `.RPP` text.
+    pub text: String,
+    /// What the project holds that the text doesn't, in project order.
+    pub not_written: Vec<NotWritten>,
+}
+
+/// One thing in the project that the text doesn't hold: where, and what.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NotWritten {
+    pub place: Place,
+    pub what: What,
+}
+
+/// Where in the project something is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "place", rename_all = "snake_case")]
+pub enum Place {
+    Project,
+    Master,
+    /// A track: its number from the top (the first is 1) and its name.
+    Track {
+        track: usize,
+        name: String,
+    },
+    /// An item: its track's number, and where it starts in seconds.
+    Item {
+        track: usize,
+        at: f64,
+    },
+}
+
+/// What isn't written yet.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "what", rename_all = "snake_case")]
+pub enum What {
+    /// Tempo or meter changes (`TEMPOENVEX`): the first tempo is written.
+    TempoChanges { count: usize },
+    /// Effects (`FXCHAIN`), on a track, its input, an item or the master.
+    Effects { count: usize },
+    /// Envelopes (automation).
+    Envelopes { count: usize },
+    /// Sends and hardware outputs (`AUXRECV`, `HWOUT`).
+    Sends { count: usize },
+    /// The master's strip and its outputs (`MASTER_VOLUME`, `MASTERHWOUT`).
+    MasterStrip,
+    /// The mixer's pan mode and law (`PANMODE`, `PANLAW`).
+    MixerSettings,
+    /// A track's record arm, input, monitoring, MIDI output, width, pan
+    /// mode or law, parent channel offset, timebase or colour.
+    TrackSettings,
+    /// A track's fixed lanes and comps.
+    Lanes,
+    /// Groups and VCAs (`GROUP_FLAGS`).
+    Groups { count: usize },
+    /// An item of a kind other than audio (MIDI, video, a cue…).
+    Kind { kind: String },
+    /// An item's takes beyond the one playing.
+    Takes { count: usize },
+    /// An item's rate, pitch, reversal, channel mode, timebase, group,
+    /// lane, stretch markers or fade curve.
+    ItemSettings,
+    /// A track's order isn't one REAPER can hold: a folder's tracks must
+    /// come right after it.
+    FolderOrder,
+}
+
+#[derive(Default)]
+struct Notes {
+    list: Vec<NotWritten>,
+}
+
+impl Notes {
+    fn add(&mut self, place: &Place, what: What) {
+        self.list.push(NotWritten {
+            place: place.clone(),
+            what,
+        });
+    }
+}
+
+/// The project as a REAPER project's text, and what it can't hold.
+pub fn write(project: &ProjectState) -> Written {
+    let mut notes = Notes::default();
+    let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
+    tempo(project, &mut text, &mut notes);
+    marks(project, &mut text);
+    project_notes(project, &mut notes);
+    let tracks = project.tracks.all();
+    let depths = depths(tracks);
+    for (n, track) in tracks.iter().enumerate() {
+        let place = Place::Track {
+            track: n + 1,
+            name: track.name.clone(),
+        };
+        let next = tracks.get(n + 1);
+        // REAPER's folders are nested by order: the next track is in this
+        // one, or in one of the folders this one is in, or at the top.
+        let parent_of = |id: TrackId| tracks.iter().find(|track| track.id == id).and_then(|track| track.parent);
+        let mut open = vec![track.id];
+        while let Some(parent) = open.last().copied().and_then(parent_of) {
+            open.push(parent);
+        }
+        if next.is_some_and(|next| next.parent.is_some_and(|parent| !open.contains(&parent))) {
+            notes.add(&place, What::FolderOrder);
+        }
+        write_track(project, n, track, next, &depths, &mut text, &place, &mut notes);
+    }
+    text.push_str(">\n");
+    Written {
+        text,
+        not_written: notes.list,
+    }
+}
+
+/// How deep each track is: 0 at the top, 1 in a folder…
+fn depths(tracks: &[Track]) -> std::collections::BTreeMap<TrackId, usize> {
+    let mut depths = std::collections::BTreeMap::new();
+    for track in tracks {
+        let depth = track
+            .parent
+            .and_then(|parent| depths.get(&parent).map(|depth| depth + 1))
+            .unwrap_or(0);
+        depths.insert(track.id, depth);
+    }
+    depths
+}
+
+/// `text` in REAPER's quotes: double, else single, else backticks.
+fn quoted(text: &str) -> String {
+    if !text.contains('"') {
+        format!("\"{text}\"")
+    } else if !text.contains('\'') {
+        format!("'{text}'")
+    } else {
+        format!("`{}`", text.replace('`', "'"))
+    }
+}
+
+/// A colour as REAPER writes one: `0x01BBGGRR`.
+fn native(color: u32) -> i64 {
+    let (red, green, blue) = ((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+    i64::from(0x0100_0000 | blue << 16 | green << 8 | red)
+}
+
+fn tempo(project: &ProjectState, text: &mut String, notes: &mut Notes) {
+    let map = &project.tempo;
+    let at_start = time::Seconds(0.0);
+    let (bpm, signature) = (map.tempo_at(at_start), map.signature_at(at_start));
+    let _ = writeln!(text, "  TEMPO {bpm} {} {} 0", signature.numerator, signature.denominator);
+    let changes = map.points().iter().filter(|point| point.at > 0.0).count();
+    if changes > 0 {
+        notes.add(&Place::Project, What::TempoChanges { count: changes });
+    }
+}
+
+fn marks(project: &ProjectState, text: &mut String) {
+    let mut number = 0;
+    let mut next = |given: Option<u32>| {
+        number += 1;
+        given.unwrap_or(number)
+    };
+    let tail = |color: Option<u32>, lane: Option<u32>| {
+        format!(
+            "{} 1 B {{00000000-0000-0000-0000-000000000000}} {}",
+            color.map_or(0, native),
+            lane.unwrap_or(0)
+        )
+    };
+    for Marker {
+        at,
+        name,
+        color,
+        lane,
+        number: given,
+        ..
+    } in project.marks.markers()
+    {
+        let _ = writeln!(text, "  MARKER {} {at} {} 0 {}", next(*given), quoted(name), tail(*color, *lane));
+    }
+    for Region {
+        start,
+        end,
+        name,
+        color,
+        lane,
+        number: given,
+        ..
+    } in project.marks.regions()
+    {
+        let number = next(*given);
+        let _ = writeln!(text, "  MARKER {number} {start} {} 1 {}", quoted(name), tail(*color, *lane));
+        let _ = writeln!(text, "  MARKER {number} {end} \"\" 1");
+    }
+}
+
+/// What the project as a whole holds that isn't written.
+fn project_notes(project: &ProjectState, notes: &mut Notes) {
+    let place = Place::Project;
+    let effects: usize = project
+        .effects
+        .chains()
+        .iter()
+        .map(|owned| effect_chains::slots::slots_of(&owned.chain).map_or(1, |slots| slots.len()))
+        .sum();
+    if effects > 0 {
+        notes.add(&place, What::Effects { count: effects });
+    }
+    if !project.automation.envelopes().is_empty() {
+        notes.add(
+            &place,
+            What::Envelopes {
+                count: project.automation.envelopes().len(),
+            },
+        );
+    }
+    if !project.routing.sends().is_empty() {
+        notes.add(
+            &place,
+            What::Sends {
+                count: project.routing.sends().len(),
+            },
+        );
+    }
+    if project.mixer.master != Strip::default() {
+        notes.add(&Place::Master, What::MasterStrip);
+    }
+    if !project
+        .compings
+        .all()
+        .iter()
+        .all(|owned| matches!(owned.owner, project::lanes::Owner::Item(_)))
+    {
+        notes.add(&place, What::Lanes);
+    }
+    let groups = project.groups.all().count();
+    if groups > 0 {
+        notes.add(&place, What::Groups { count: groups });
+    }
+    let default = project::ProjectState::default();
+    if project.mixer.pan_mode != default.mixer.pan_mode {
+        notes.add(&place, What::MixerSettings);
+    }
+}
+
+#[allow(clippy::too_many_arguments, reason = "a track's place among the others, and where it's written")]
+fn write_track(
+    project: &ProjectState,
+    n: usize,
+    track: &Track,
+    next: Option<&Track>,
+    depths: &std::collections::BTreeMap<TrackId, usize>,
+    text: &mut String,
+    place: &Place,
+    notes: &mut Notes,
+) {
+    let depth = depths.get(&track.id).copied().unwrap_or(0);
+    let next_depth = next.and_then(|next| depths.get(&next.id).copied()).unwrap_or(0);
+    // A folder opens when the next track is in this one; folders close
+    // when the next is shallower (or there's none).
+    let folder = if next.is_some_and(|next| next.parent == Some(track.id)) {
+        "1 1".to_owned()
+    } else if next_depth < depth {
+        format!("2 -{}", depth - next_depth)
+    } else {
+        "0 0".to_owned()
+    };
+    let strip = project.mixer.strip(track.id);
+    let _ = writeln!(text, "  <TRACK\n    NAME {}", quoted(&track.name));
+    let _ = writeln!(
+        text,
+        "    VOLPAN {} {} {} -1 1",
+        strip.gain,
+        strip.pan,
+        strip.pan_law.unwrap_or(-1.0)
+    );
+    let _ = writeln!(
+        text,
+        "    MUTESOLO {} {} {}",
+        u8::from(strip.muted),
+        if strip.soloed { 2 } else { 0 },
+        u8::from(strip.solo_safe)
+    );
+    if strip.inverted {
+        text.push_str("    IPHASE 1\n");
+    }
+    let _ = writeln!(text, "    ISBUS {folder}");
+    let parent_send = !project.routing.parent_send_off().contains(&track.id);
+    let _ = writeln!(text, "    MAINSEND {} {}", u8::from(parent_send), strip.parent_offset);
+    let plain = Strip {
+        gain: strip.gain,
+        pan: strip.pan,
+        muted: strip.muted,
+        soloed: strip.soloed,
+        inverted: strip.inverted,
+        solo_safe: strip.solo_safe,
+        pan_law: strip.pan_law,
+        parent_offset: strip.parent_offset,
+        ..Strip::default()
+    };
+    if strip != plain || project.timebases.track(track.id).is_some() || project.mixer.look(track.id).color.is_some() {
+        notes.add(place, What::TrackSettings);
+    }
+    for item in project.items.all().iter().filter(|item| item.track == track.id) {
+        write_item(item, project, n, text, notes);
+    }
+    text.push_str("  >\n");
+}
+
+fn fade(fade: &Fade) -> String {
+    format!("{} {} 0", fade.shape.to_reaper(), fade.seconds)
+}
+
+fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, notes: &mut Notes) {
+    let place = Place::Item {
+        track: n + 1,
+        at: item.position,
+    };
+    let Some(audio) = AudioItem::from_data(&item.data) else {
+        notes.add(&place, What::Kind { kind: item.kind.clone() });
+        return;
+    };
+    let source = &audio.source.0;
+    let name = source.rsplit('/').next().unwrap_or(source);
+    let _ = writeln!(text, "    <ITEM\n      POSITION {}\n      LENGTH {}", item.position, item.length);
+    if item.snap_offset != 0.0 {
+        let _ = writeln!(text, "      SNAPOFFS {}", item.snap_offset);
+    }
+    if item.loop_source {
+        text.push_str("      LOOP 1\n");
+    }
+    if let Some(color) = item.color {
+        let _ = writeln!(text, "      COLOR {} R", native(color));
+    }
+    if item.fade_in.seconds > 0.0 || item.fade_in.shape != FadeShape::Linear {
+        let _ = writeln!(text, "      FADEIN {}", fade(&item.fade_in));
+    }
+    if item.fade_out.seconds > 0.0 || item.fade_out.shape != FadeShape::Linear {
+        let _ = writeln!(text, "      FADEOUT {}", fade(&item.fade_out));
+    }
+    if item.muted {
+        text.push_str("      MUTE 1 0\n");
+    }
+    if audio.gain != 1.0 {
+        let _ = writeln!(text, "      VOLPAN {} 0 1 -1", audio.gain);
+    }
+    let _ = writeln!(text, "      NAME {}", quoted(name));
+    if item.offset != 0.0 {
+        let _ = writeln!(text, "      SOFFS {}", item.offset);
+    }
+    let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >\n    >", quoted(source));
+    let comping = project.compings.get(project::lanes::Owner::Item(item.id));
+    if !item.takes.is_empty() || comping.is_some() {
+        notes.add(&place, What::Takes { count: item.takes.len() });
+    }
+    let unusual = item.rate != 1.0
+        || item.pitch != 0.0
+        || item.reversed
+        || audio.channels != ChannelMode::Normal
+        || item.timebase.is_some()
+        || item.group.is_some()
+        || item.lane.is_some()
+        || !item.stretch_markers.is_empty()
+        || item.fade_in.curve != 0.0
+        || item.fade_out.curve != 0.0;
+    if unusual {
+        notes.add(&place, What::ItemSettings);
+    }
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Place::Project => write!(f, "the project"),
+            Place::Master => write!(f, "the master"),
+            Place::Track { track, name } => write!(f, "track {track} ({name})"),
+            Place::Item { track, at } => write!(f, "the item on track {track} at {at:.3} s"),
+        }
+    }
+}
+
+impl std::fmt::Display for What {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            What::TempoChanges { count } => write!(f, "{count} tempo or meter changes: only the first tempo is written"),
+            What::Effects { count } => write!(f, "{count} effects"),
+            What::Envelopes { count } => write!(f, "{count} envelopes"),
+            What::Sends { count } => write!(f, "{count} sends and hardware outputs"),
+            What::MasterStrip => write!(f, "the master's level, pan and outputs"),
+            What::MixerSettings => write!(f, "the pan mode and law"),
+            What::TrackSettings => write!(
+                f,
+                "its arm, input, monitoring, MIDI output, width, pan mode or law, timebase or colour"
+            ),
+            What::Lanes => write!(f, "fixed lanes and comps"),
+            What::Groups { count } => write!(f, "{count} groups"),
+            What::Kind { kind } => write!(f, "a {kind} item: only audio items are written"),
+            What::Takes { count } => write!(f, "its takes ({count} besides the one playing)"),
+            What::ItemSettings => write!(
+                f,
+                "its rate, pitch, reversal, channel mode, timebase, group, lane, stretch markers or fade curve"
+            ),
+            What::FolderOrder => write!(f, "a folder whose tracks don't follow it"),
+        }
+    }
+}
+
+impl std::fmt::Display for NotWritten {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.place, self.what)
+    }
+}

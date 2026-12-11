@@ -1,0 +1,23 @@
+[package]
+name = "mixer-view-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the mixer draws, as rows built from the project and the timeline (old Studio's track fields, by name), and every strip gesture as the action it asks for"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+mixer.workspace = true
+routing.workspace = true
+effect-chains.workspace = true
+timeline.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+signal.workspace = true
+plugin-host.workspace = true

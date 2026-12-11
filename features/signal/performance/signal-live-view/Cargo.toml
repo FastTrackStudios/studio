@@ -1,0 +1,53 @@
+[package]
+name = "signal-live-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal Live's screen: the profile's stacks, the playing patch's blocks and faces, the footswitches, tuner, macros and browser"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The rig's contract: the profile and the services the screen reaches the rig through.
+signal-performance.workspace = true
+signal.workspace = true
+parameters.workspace = true
+# The tuner's pitch reading.
+tuner-dsp.workspace = true
+tracing.workspace = true
+futures-timer.workspace = true
+# `Instant` in a browser too (std's panics on wasm32).
+web-time.workspace = true
+dioxus.workspace = true
+serde_json.workspace = true
+# The macro bar's drags (old Signal's): the root forwards each move.
+signal-widgets.workspace = true
+
+# The routing grid's canvas, natively; a browser draws it in the DOM.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Old Signal's `routing_canvas.rs`: a Blitz
+# custom widget painting one vector scene, its block faces frame's.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+blitz-traits.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+vello.workspace = true
+# Its glyph coordinates go to the GPU as bytes (the window shell turns this on too).
+parley = { version = "0.12", default-features = false, features = ["std", "bytemuck"] }
+frame = { workspace = true, features = ["live"] }
+bytemuck.workspace = true
+
+# A browser's timers.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-timer = { workspace = true, features = ["wasm-bindgen"] }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
+
+[dev-dependencies]
+# The rig's services in memory: the screen's edits checked against them.
+signal-performance-fake.workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "light-safety"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Lighting safety: the strobe ceiling and \"no strobes\", protected fixtures, panic, what happens on stop, and the venue's cap; the rule for each and its refusals"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+patch.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+serde_json.workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "session-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "One device's part in a session: its copy of the project on a carrier, who is here, its sync lock and its connection (share, connect by invite on 127.0.0.1, leave); a window's and the engine's"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+session.workspace = true
+sync.workspace = true
+carrier.workspace = true
+# The frames a session's copies send each other, and the version exchange.
+session-link.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+timeline.workspace = true
+session-conformance.workspace = true
+sync-fake.workspace = true
+carrier-fake.workspace = true

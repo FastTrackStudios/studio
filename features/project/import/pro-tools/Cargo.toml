@@ -1,0 +1,13 @@
+[package]
+name = "pro-tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Pro Tools sessions (.ptx, .ptf, .pts, v5 to 12): read, and patch in place (names, colours, mix state, output, sample rate, MIDI)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+thiserror = { workspace = true, features = ["std"] }

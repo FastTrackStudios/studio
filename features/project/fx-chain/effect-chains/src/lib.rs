@@ -1,0 +1,446 @@
+//! The project's effects as signal chains: each owner (a track, a track's
+//! input, an item, the master, the monitoring chain) has
+//! one [`signal::Chain`], and the project keeps the rule a chain can't
+//! see: **every block's id is a decimal number, unique across every chain
+//! in the project** (what an old slot's id was, so automation, snapshots and
+//! surfaces still name an effect's parameter `Holder::Slot(id)`).
+//!
+//! - [`EffectChains`]: the chains by owner, in order; [`EffectChains::from_parts`]
+//!   keeps what the actions would.
+//! - [`EffectsAction`]: a [`signal::ChainAction`] on one owner's chain;
+//!   [`EffectChains::apply`] and [`EffectsError`].
+//!
+//! A flat chain (one plain layer) is exactly a slot list of old (the
+//! [`old`] forms), both ways ([`slots::chain_of`] and [`slots::slots_of`]);
+//! a chain can also hold layers, modules, macros and the rest, which slots
+//! can't. Old slot data and slot actions are only read, and mapped.
+//! Moving a block into another owner's chain is a remove and an add.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use signal::{Block, Chain, ChainAction, SignalError};
+
+/// Who a chain belongs to. As JSON `{"track": 1}`, `{"input": 1}`,
+/// `{"item": 10}`, `"master"`, `"monitoring"` (what an old slot list's `Chain`
+/// wrote, so every saved owner reads); in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// A track's effects, after its items and input.
+    Track(track::TrackId),
+    /// What a track records through (its input effects).
+    Input(track::TrackId),
+    /// An item's own effects.
+    Item(item::ItemId),
+    /// The master's.
+    Master,
+    /// The monitoring chain: heard, never rendered.
+    Monitoring,
+}
+
+/// A block's project-wide number (its id, `"7"`, as a number): what
+/// automation, snapshots and surfaces name an effect by
+/// (`Holder::Slot(7)`), and what an old slot's id was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct BlockId(pub u64);
+
+impl BlockId {
+    /// The block id this number is (`"7"`).
+    #[must_use]
+    pub fn text(self) -> String {
+        format!("{}", self.0)
+    }
+}
+
+/// A numbered parameter's value: the effect's own index and a normalized
+/// value, 0 to 1 (a block's `"3": 0.4`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ParamValue {
+    pub index: u32,
+    pub value: f64,
+}
+
+/// One owner's chain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OwnedChain {
+    pub owner: Owner,
+    pub chain: Chain,
+}
+
+/// Every owner's chain, in owner order (tracks, inputs, items, master,
+/// monitoring).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectChains {
+    chains: Vec<OwnedChain>,
+}
+
+/// A change to one owner's chain: the chain action's own fields and its
+/// owner. As JSON `{"action": "bypass_block", "owner": {"track": 1},
+/// "layer": "Main", "block": "7", "bypass": true}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectsAction {
+    pub owner: Owner,
+    #[serde(flatten)]
+    pub action: ChainAction,
+}
+
+/// A block moved out of its chain into another owner's: the one change
+/// that spans two chains (old `FxAction::MoveEffect` with a `chain`). As
+/// JSON `{"action": "move_block_to_chain", "block": "7", "owner": "master", "at": 0}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum EffectsMove {
+    MoveBlockToChain {
+        block: String,
+        /// Whose chain it goes into.
+        owner: Owner,
+        /// Which layer of it; `Main` when not given.
+        #[serde(default)]
+        layer: Option<String>,
+        /// Its place there (0 is first); the end when not given.
+        #[serde(default)]
+        at: Option<u32>,
+    },
+}
+
+/// Why an effects action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum EffectsError {
+    #[error("{owner:?} isn't there to hold effects")]
+    NoSuchOwner { owner: Owner },
+    #[error("block {block:?}'s id isn't a decimal number")]
+    NotABlockNumber { block: String },
+    #[error("there's already a block {block} in the project")]
+    BlockExists { block: String },
+    #[error("{text:?} isn't an effect id (`format:id`)")]
+    NotAnEffectId { text: String },
+    #[error("{owner:?} has no effects")]
+    NoSuchChain { owner: Owner },
+    #[error("there's no block {block} in the project")]
+    NoSuchBlock { block: String },
+    #[error("block {block} isn't an offline block: nothing to analyse")]
+    NotOffline { block: String },
+    #[error("{from} to {to} isn't a stretch of time")]
+    BadRange { from: f64, to: f64 },
+    #[error(transparent)]
+    Signal(SignalError),
+}
+
+/// Reads of the project's chains. As JSON `{"action": "get_chain", "owner": {"track": 1}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum EffectsQuery {
+    /// An owner's chain (old `SIGNAL_CHAIN`).
+    GetChain { owner: Owner },
+    /// One block (old `signal_block`).
+    GetBlock { owner: Owner, layer: String, block: String },
+    /// An offline block's analysis, if it has one (old `SIGNAL_ANALYSIS`).
+    GetBlockAnalysis { owner: Owner, layer: String, block: String },
+    /// Every owner's chain: what an editor showing the whole kit reads
+    /// (old `SIGNAL_SESSION`).
+    ListChains,
+}
+
+/// What a read of the chains answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum EffectsAnswer {
+    Chain { chain: Chain },
+    Block { block: Block },
+    Analysis { analysis: Option<signal::offline::Analysis> },
+    Chains { chains: Vec<OwnedChain> },
+}
+
+impl EffectsQuery {
+    /// The answer from `chains`, or why there is none.
+    pub fn answer(&self, chains: &EffectChains) -> Result<EffectsAnswer, EffectsError> {
+        let block = |owner: Owner, layer: &str, block: &str| -> Result<Block, EffectsError> {
+            let chain = chains.chain(owner).ok_or(EffectsError::NoSuchChain { owner })?;
+            let found = chain.layer(layer).ok_or_else(|| SignalError::NoSuchLayer { layer: layer.into() })?;
+            found.block(block).cloned().ok_or_else(|| {
+                SignalError::NoSuchBlock {
+                    layer: layer.into(),
+                    block: block.into(),
+                }
+                .into()
+            })
+        };
+        Ok(match self {
+            EffectsQuery::GetChain { owner } => EffectsAnswer::Chain {
+                chain: chains.chain(*owner).cloned().ok_or(EffectsError::NoSuchChain { owner: *owner })?,
+            },
+            EffectsQuery::GetBlock { owner, layer, block: id } => EffectsAnswer::Block {
+                block: block(*owner, layer, id)?,
+            },
+            EffectsQuery::GetBlockAnalysis { owner, layer, block: id } => EffectsAnswer::Analysis {
+                analysis: block(*owner, layer, id)?.analysis,
+            },
+            EffectsQuery::ListChains => EffectsAnswer::Chains {
+                chains: chains.chains().to_vec(),
+            },
+        })
+    }
+}
+
+/// Analysing an offline block over the audio arriving at it (old
+/// `SIGNAL_ANALYZE`): asked of whatever renders offline; its result lands
+/// in the chain as [`AnalysisRequest::result`], the chain's own
+/// `set_block_analysis`. As JSON `{"action": "analyze_block", "owner":
+/// {"track": 1}, "layer": "Main", "block": "7", "range": {"from": 0, "to": 30}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AnalysisRequest {
+    AnalyzeBlock {
+        owner: Owner,
+        layer: String,
+        block: String,
+        /// The stretch to analyse (re-analysing part keeps the rest);
+        /// the whole of what arrives when not given.
+        #[serde(default)]
+        range: Option<signal::offline::Range>,
+        /// The block's analysis settings by name (`consistency`,
+        /// `range_db`, `target_db`, `window_s` …).
+        #[serde(default)]
+        settings: alloc::collections::BTreeMap<String, f64>,
+    },
+}
+
+impl AnalysisRequest {
+    /// What the chains alone refuse: the block must be there and be one
+    /// of Signal's offline blocks, the stretch a stretch of time.
+    pub fn check(&self, chains: &EffectChains) -> Result<(), EffectsError> {
+        let AnalysisRequest::AnalyzeBlock { owner, layer, block, range, settings } = self;
+        let found = EffectsQuery::GetBlock {
+            owner: *owner,
+            layer: layer.clone(),
+            block: block.clone(),
+        }
+        .answer(chains)?;
+        let EffectsAnswer::Block { block: found } = found else { unreachable!("a block's read answers a block") };
+        let offline = matches!(&found.kind, signal::BlockKind::Signal(name) if signal::offline::mode_of(name) == signal::offline::Mode::Offline);
+        if !offline {
+            return Err(EffectsError::NotOffline { block: block.clone() });
+        }
+        if let Some(range) = range
+            && !(range.from.is_finite() && range.to.is_finite() && range.from >= 0.0 && range.to > range.from)
+        {
+            return Err(EffectsError::BadRange { from: range.from, to: range.to });
+        }
+        if let Some(value) = settings.values().find(|v| !v.is_finite()) {
+            return Err(SignalError::NotFinite { value: *value }.into());
+        }
+        Ok(())
+    }
+
+    /// Where the analysis lands: the block's own `set_block_analysis`.
+    #[must_use]
+    pub fn result(&self, analysis: signal::offline::Analysis) -> EffectsAction {
+        let AnalysisRequest::AnalyzeBlock { owner, layer, block, .. } = self;
+        EffectsAction {
+            owner: *owner,
+            action: ChainAction::SetBlockAnalysis {
+                layer: layer.clone(),
+                block: block.clone(),
+                analysis: Some(analysis),
+            },
+        }
+    }
+}
+
+impl From<SignalError> for EffectsError {
+    fn from(why: SignalError) -> EffectsError {
+        EffectsError::Signal(why)
+    }
+}
+
+/// The chain an owner has before anything is put in it: one empty plain
+/// layer, named for its owner.
+#[must_use]
+pub fn new_chain(owner: Owner) -> Chain {
+    Chain::serial(owner_name(owner), Vec::new())
+}
+
+/// An owner's chain's name: `track 1`, `input 1`, `item 10`, `master`, `monitoring`.
+#[must_use]
+pub fn owner_name(owner: Owner) -> String {
+    match owner {
+        Owner::Track(track) => format!("track {}", track.0),
+        Owner::Input(track) => format!("input {}", track.0),
+        Owner::Item(item) => format!("item {}", item.0),
+        Owner::Master => "master".into(),
+        Owner::Monitoring => "monitoring".into(),
+    }
+}
+
+/// Every block of a chain, in every layer.
+fn blocks(chain: &Chain) -> impl Iterator<Item = &Block> {
+    chain.lanes.iter().flat_map(|layer| layer.blocks.iter())
+}
+
+/// Whether `id` is a block number as the project writes one.
+fn is_number(id: &str) -> bool {
+    id.parse::<u64>().is_ok_and(|n| alloc::string::ToString::to_string(&n) == id)
+}
+
+impl EffectChains {
+    /// The chains from whatever a merged document or an importer holds,
+    /// kept as the actions would: an owner that's `there`, once (the first);
+    /// a chain that passes [`Chain::check`] and whose block ids are numbers
+    /// no earlier chain has; an owner left with its empty chain has none.
+    pub fn from_parts(chains: impl IntoIterator<Item = OwnedChain>, there: impl Fn(Owner) -> bool) -> EffectChains {
+        let mut out = EffectChains::default();
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for owned in chains {
+            if !there(owned.owner) || out.chain(owned.owner).is_some() || owned.chain.check().is_err() {
+                continue;
+            }
+            let ids: Vec<&str> = blocks(&owned.chain).map(|b| b.id.as_str()).collect();
+            let unique: BTreeSet<&str> = ids.iter().copied().collect();
+            if unique.len() != ids.len() || ids.iter().any(|id| !is_number(id) || taken.contains(*id)) {
+                continue;
+            }
+            taken.extend(ids.iter().map(|id| String::from(*id)));
+            if owned.chain != new_chain(owned.owner) {
+                out.chains.push(owned);
+            }
+        }
+        out.chains.sort_by_key(|owned| owned.owner);
+        out
+    }
+
+    /// Every owner's chain, in owner order.
+    #[must_use]
+    pub fn chains(&self) -> &[OwnedChain] {
+        &self.chains
+    }
+
+    /// The chain `owner` has, if it has one.
+    #[must_use]
+    pub fn chain(&self, owner: Owner) -> Option<&Chain> {
+        self.chains.iter().find(|owned| owned.owner == owner).map(|owned| &owned.chain)
+    }
+
+    /// The block numbered `id`, with its owner and layer: what an old slot
+    /// list's `slot(id)` was.
+    #[must_use]
+    pub fn block(&self, id: u64) -> Option<(Owner, &str, &Block)> {
+        let id = alloc::string::ToString::to_string(&id);
+        self.chains.iter().find_map(|owned| {
+            owned
+                .chain
+                .lanes
+                .iter()
+                .find_map(|layer| layer.blocks.iter().find(|b| b.id == id).map(|b| (owned.owner, layer.name.as_str(), b)))
+        })
+    }
+
+    /// Without the chains of owners that aren't `there` any more.
+    #[must_use]
+    pub fn with_owners(&self, there: impl Fn(Owner) -> bool) -> EffectChains {
+        EffectChains {
+            chains: self.chains.iter().filter(|owned| there(owned.owner)).cloned().collect(),
+        }
+    }
+
+    /// The chains after a block moved into another owner's chain: taken
+    /// out of its own (as `remove_block` does) and put in the other (as
+    /// `add_block` does), or neither and why.
+    pub fn move_block(&self, action: &EffectsMove, there: impl Fn(Owner) -> bool) -> Result<EffectChains, EffectsError> {
+        let EffectsMove::MoveBlockToChain { block, owner, layer, at } = action;
+        let (from, from_layer, moved) = self
+            .chains
+            .iter()
+            .find_map(|owned| {
+                owned
+                    .chain
+                    .lanes
+                    .iter()
+                    .find_map(|l| l.blocks.iter().find(|b| b.id == *block).map(|b| (owned.owner, l.name.clone(), b.clone())))
+            })
+            .ok_or_else(|| SignalError::NoSuchBlock {
+                layer: String::from(signal::MAIN),
+                block: block.clone(),
+            })?;
+        let taken = self.apply(
+            &EffectsAction {
+                owner: from,
+                action: ChainAction::RemoveBlock {
+                    layer: from_layer,
+                    block: block.clone(),
+                },
+            },
+            &there,
+        )?;
+        taken.apply(
+            &EffectsAction {
+                owner: *owner,
+                action: ChainAction::AddBlock {
+                    layer: layer.clone().unwrap_or_else(|| String::from(signal::MAIN)),
+                    block: moved,
+                    at: *at,
+                },
+            },
+            &there,
+        )
+    }
+
+    /// The chains after `action`, or why it's refused: the owner must be
+    /// `there`; the chain's own rule ([`Chain::apply`]); then every block's
+    /// id a decimal number no other block in the project has.
+    pub fn apply(&self, action: &EffectsAction, there: impl Fn(Owner) -> bool) -> Result<EffectChains, EffectsError> {
+        let owner = action.owner;
+        if !there(owner) {
+            return Err(EffectsError::NoSuchOwner { owner });
+        }
+        let now = self.chain(owner).cloned().unwrap_or_else(|| new_chain(owner));
+        let chain = now.apply(&action.action)?;
+        let others: BTreeSet<&str> = self
+            .chains
+            .iter()
+            .filter(|owned| owned.owner != owner)
+            .flat_map(|owned| blocks(&owned.chain).map(|b| b.id.as_str()))
+            .collect();
+        for block in blocks(&chain) {
+            if !is_number(&block.id) {
+                return Err(EffectsError::NotABlockNumber { block: block.id.clone() });
+            }
+            if others.contains(block.id.as_str()) {
+                return Err(EffectsError::BlockExists { block: block.id.clone() });
+            }
+        }
+        let mut next = self.clone();
+        match next.chains.iter().position(|owned| owned.owner == owner) {
+            Some(at) if chain == new_chain(owner) => {
+                next.chains.remove(at);
+            }
+            Some(at) => next.chains[at].chain = chain,
+            None if chain == new_chain(owner) => {}
+            None => {
+                let at = next.chains.partition_point(|other| other.owner < owner);
+                next.chains.insert(at, OwnedChain { owner, chain });
+            }
+        }
+        Ok(next)
+    }
+}
+
+/// The JSON Schema of [`EffectsAction`].
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(EffectsAction)
+}
+
+pub mod old;
+pub mod slots;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod slots_tests;

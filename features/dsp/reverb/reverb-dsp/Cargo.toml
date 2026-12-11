@@ -1,0 +1,22 @@
+[package]
+name = "reverb-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Reverb: sixteen algorithms, convolution with impulse responses, the reverb chain and its calibration"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+reverb.workspace = true
+crossbeam-channel = "0.5"
+dsp-core = { workspace = true, features = ["audio", "modulation"] }
+pitch-dsp.workspace = true
+realfft = "3.0"
+symphonium = { version = "0.6", default-features = false, features = ["wav", "pcm", "fft-resampler"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden", "modulation"] }

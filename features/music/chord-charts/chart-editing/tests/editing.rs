@@ -1,0 +1,296 @@
+//! Every chart edit on a made-up song (written for these tests), each
+//! checked on the page the edited chart draws.
+
+use chart::{ChartAction, ChartPage, ChartRefusal, SlotKind};
+use chart_editing::{edit, edit_text, page, page_of};
+use project::{ProjectAction, ProjectState};
+use tempo_map::{TempoMap, TimeSignature};
+
+const SONG: &str = "Morning Lantern - Studio\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7\n\nVS 4\nG // D/F# // | Em7 | C // 'D // | G\n[lyrics lrc]\n@1 Light the lan- @2 tern @3 in the morn- @4 ing\n\nCH 4 #A\nA | E | F#m | D_2 r2\n";
+
+fn tempo() -> TempoMap {
+    TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 })
+}
+
+/// The song's text in the one form edits work on.
+fn text() -> String {
+    let project = song();
+    chart_editing::chart_text(&project, "Morning Lantern").expect("the song has a chart")
+}
+
+fn page_after(action: &ChartAction) -> ChartPage {
+    let edited = edit_text(&text(), action).unwrap_or_else(|why| panic!("{action:?}: {why}"));
+    page_of(&edited, &tempo(), "Morning Lantern").unwrap_or_else(|why| panic!("{action:?} made a chart that doesn't read: {why}\n{edited}"))
+}
+
+/// Each bar's chord line, as `C@1 D'@3 r@3`: symbol, push mark, beat.
+fn line(page: &ChartPage, bar: u32) -> String {
+    let bar = page.bar(bar).expect("the bar");
+    let beat = bar.beat_ticks() as f64;
+    bar.slots
+        .iter()
+        .filter_map(|slot| {
+            let at = slot.at as f64 / beat + 1.0;
+            match &slot.kind {
+                SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", if *pushed { "'" } else { "" })),
+                SlotKind::Rest => Some(format!("r@{at}")),
+                SlotKind::Hold => None,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The song laid out by its chart (`chart_apply`), as a session has it.
+fn song() -> ProjectState {
+    let mut next = 1000;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
+    let applied = chart_apply::apply(SONG, "Morning Lantern", &ProjectState::default(), &mut fresh).expect("the song lays out");
+    ProjectState::default().apply_all(&applied.actions).expect("the project takes it")
+}
+
+#[test]
+fn the_page_has_its_sections_bars_rhythm_keys_and_words() {
+    let page = page_of(&text(), &tempo(), "x").unwrap();
+    assert_eq!(page.title, "Morning Lantern");
+    assert_eq!(page.count_in, 1);
+    assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Intro", "Verse", "Chorus"]);
+    assert_eq!(line(&page, 5), "G@1 D/F#@3");
+    assert_eq!(line(&page, 7), "C@1 D'@3", "a push marked where it's written");
+    assert_eq!(line(&page, 12), "D@1 r@3", "a rest");
+    assert_eq!(page.bar(9).and_then(|bar| bar.key.clone()).as_deref(), Some("A"), "the chorus is in A");
+    assert_eq!(page.bar(1).and_then(|bar| bar.key.clone()), None, "the opening key isn't a change");
+    assert_eq!(page.bar(5).and_then(|bar| bar.lyric.clone()).as_deref(), Some("Light the lan-"));
+    assert_eq!(page.bar(7).and_then(|bar| bar.lyric.clone()).as_deref(), Some("in the morn-"));
+    // Bar 1 plays after the bar counted in: 2 to 4 s at 120.
+    assert_eq!(page.bar(1).map(|bar| bar.plays.clone()), Some(vec![(2.0, 4.0)]));
+    assert_eq!(page.playing(9.0).map(|bar| bar.number), Some(4));
+}
+
+#[test]
+fn a_chord_typed_on_a_beat_takes_it_to_the_next_chord() {
+    let page = page_after(&ChartAction::SetChord { bar: 6, beat: 3, chord: "Am7".into() });
+    assert_eq!(line(&page, 6), "Em7@1 Am7@3");
+    let page = page_after(&ChartAction::SetChord { bar: 5, beat: 1, chord: "Gsus4".into() });
+    assert_eq!(line(&page, 5), "Gsus4@1 D/F#@3", "the chord after stays");
+    // Spelt as typed: D# stays D#, not Eb.
+    let page = page_after(&ChartAction::SetChord { bar: 2, beat: 1, chord: "D#m".into() });
+    assert_eq!(line(&page, 2), "D#m@1");
+}
+
+#[test]
+fn a_rest_and_a_push_go_on_beats() {
+    let page = page_after(&ChartAction::SetRest { bar: 6, beat: 3 });
+    assert_eq!(line(&page, 6), "Em7@1 r@3");
+    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: false });
+    assert_eq!(line(&page, 7), "C@1 D@3", "on its beat");
+    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true });
+    assert_eq!(line(&page, 5), "G@1 D/F#'@3");
+    assert_eq!(edit_text(&text(), &ChartAction::SetPush { bar: 5, beat: 2, pushed: true }), Err(ChartRefusal::NoChordThere { bar: 5, beat: 2 }));
+}
+
+#[test]
+fn a_bar_added_or_removed_moves_the_bars_and_words_after_it() {
+    let page = page_after(&ChartAction::AddBar { after: 5 });
+    assert_eq!(page.sections[1].bars.len(), 5, "the verse has a bar more");
+    assert_eq!(line(&page, 6), "r@1", "empty until a chord is typed");
+    assert_eq!(line(&page, 7), "Em7@1");
+    assert_eq!(page.bar(7).and_then(|bar| bar.lyric.clone()).as_deref(), Some("tern"), "its words moved with it");
+    let page = page_after(&ChartAction::RemoveBar { bar: 6 });
+    assert_eq!(page.sections[1].bars.len(), 3);
+    assert_eq!(line(&page, 6), "C@1 D'@3");
+    assert_eq!(page.bar(6).and_then(|bar| bar.lyric.clone()).as_deref(), Some("in the morn-"));
+    let page = page_after(&ChartAction::AddBar { after: 0 });
+    assert_eq!(line(&page, 1), "r@1", "a bar before the first");
+}
+
+#[test]
+fn sections_are_named_and_moved() {
+    let page = page_after(&ChartAction::NameSection { section: 3, name: "Tag".into() });
+    assert_eq!(page.sections[2].name, "Tag");
+    assert_eq!(page.bar(9).and_then(|bar| bar.key.clone()).as_deref(), Some("A"), "its key kept");
+    let page = page_after(&ChartAction::NameSection { section: 1, name: "Verse".into() });
+    // Two verses back to back: the chart calls them a and b.
+    assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Verse a", "Verse b", "Chorus"], "a verse is named as one");
+    let page = page_after(&ChartAction::MoveSection { section: 3, to: 1 });
+    assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Chorus", "Intro", "Verse"]);
+    assert_eq!(line(&page, 1), "A@1");
+    let page = page_after(&ChartAction::MoveSection { section: 1, to: 3 });
+    assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Verse", "Chorus", "Intro"]);
+}
+
+#[test]
+fn a_key_change_and_a_lyric_line_go_on_bars() {
+    let page = page_after(&ChartAction::SetKey { bar: 11, key: "Bb".into() });
+    assert_eq!(page.bar(11).and_then(|bar| bar.key.clone()).as_deref(), Some("Bb"));
+    let page = page_after(&ChartAction::SetKey { bar: 5, key: "Em".into() });
+    assert_eq!(page.bar(5).and_then(|bar| bar.key.clone()).as_deref(), Some("Em"), "a section's first bar: on its header");
+    let page = page_after(&ChartAction::SetLyric { bar: 10, words: "Raise it high".into() });
+    assert_eq!(page.bar(10).and_then(|bar| bar.lyric.clone()).as_deref(), Some("Raise it high"), "a lane made for the chorus");
+    let page = page_after(&ChartAction::SetLyric { bar: 6, words: "tern a-".into() });
+    assert_eq!(page.bar(6).and_then(|bar| bar.lyric.clone()).as_deref(), Some("tern a-"));
+    assert_eq!(page.bar(5).and_then(|bar| bar.lyric.clone()).as_deref(), Some("Light the lan-"), "the others kept");
+    let page = page_after(&ChartAction::SetLyric { bar: 6, words: String::new() });
+    assert_eq!(page.bar(6).and_then(|bar| bar.lyric.clone()), None);
+}
+
+#[test]
+fn an_edit_is_the_chart_items_midi_written_in_place_one_step() {
+    let project = song();
+    assert!(project.chart.text.is_some(), "laid out from a written chart");
+    let item = chart_editing::chart_item(&project).expect("a chart item").id;
+    let mut fresh = || 5000;
+    let actions = edit(&project, "Morning Lantern", &ChartAction::SetChord { bar: 6, beat: 1, chord: "Bm7".into() }, &mut fresh).expect("done");
+    assert!(actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::SetItemData { id, .. }) if *id == item)), "{actions:?}");
+    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::AddItem { .. } | item::ItemAction::RemoveItem { .. }))), "in place");
+    let after = project.apply_all(&actions).expect("the project takes it");
+    assert_eq!(after.chart.text, None, "from now on the MIDI is the chart");
+    assert_eq!(line(&page(&after, "Morning Lantern"), 6), "Bm7@1");
+    // And the chord band reads the same chart.
+    let bar6 = page(&after, "Morning Lantern").bar(6).map(|bar| bar.plays[0].0).unwrap();
+    let chords = chart_reader::chords_written(&after.chart, chart_editing::chart_item(&after).and_then(midi_item::MidiItem::of).as_ref(), Some(&after.tempo));
+    assert!(chords.iter().any(|c| c.name == "Bm7" && (c.start - bar6).abs() < 1e-6), "{chords:?}");
+    // A bar added lays the song out again: the chorus region moves on a bar.
+    let added = edit(&after, "Morning Lantern", &ChartAction::AddBar { after: 8 }, &mut fresh).expect("done");
+    assert!(added.iter().any(|a| matches!(a, ProjectAction::Marker(_))), "the sections follow: {added:?}");
+    assert_eq!(edit(&ProjectState::default(), "x", &ChartAction::AddBar { after: 0 }, &mut fresh), Err(ChartRefusal::NoChart));
+}
+
+#[test]
+fn a_chord_edit_leaves_the_songs_own_tempo_map_and_a_first_chart_is_its_item() {
+    // A song with its own tempo point and no chart.
+    let song = ProjectState::default()
+        .apply_all(&[ProjectAction::Tempo(tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(4.0, 132.0) })])
+        .unwrap();
+    let mut next = 10;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
+    let text = "Song - Studio\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n";
+    let begun = chart_editing::begin(&song, "Song", text, &mut fresh).expect("a chart");
+    assert!(!begun.iter().any(|a| matches!(a, ProjectAction::Tempo(_) | ProjectAction::SongChart(_) | ProjectAction::Marker(_))), "only its item: {begun:?}");
+    let charted = song.apply_all(&begun).unwrap();
+    assert!(chart_editing::chart_item(&charted).is_some());
+    assert_eq!(charted.chart.text, None);
+    let edited = edit(&charted, "Song", &ChartAction::SetChord { bar: 2, beat: 1, chord: "Cm7".into() }, &mut fresh).expect("done");
+    let after = charted.apply_all(&edited).unwrap();
+    assert_eq!(after.tempo, song.tempo, "the song's tempo point kept");
+    assert_eq!(line(&page(&after, "Song"), 2), "Cm7@1");
+}
+
+/// A chart edit needs no stored state of its own: it comes to the
+/// project's own actions (the chart item's data, its sections, its key), so
+/// the `.session` text and the stored document already carry it.
+#[test]
+fn an_edited_chart_survives_the_session_text_and_the_stored_document() {
+    let mut fresh = || 7000;
+    let before = song();
+    let actions = edit(&before, "Morning Lantern", &ChartAction::SetChord { bar: 6, beat: 3, chord: "Am7".into() }, &mut fresh).expect("done");
+    let after = before.apply_all(&actions).unwrap();
+    let edited = page(&after, "Morning Lantern");
+    assert_eq!(line(&edited, 6), "Em7@1 Am7@3");
+    // Written as a .session and read back.
+    let text = session_text::to_text(&after);
+    let read = session_text::from_text(&text).expect("the session reads");
+    assert_eq!(page(&read, "Morning Lantern"), edited, "the .session text carries it");
+    // Stored as the document (Loro), the song first, then the edit.
+    let mut stored = loro_project::LoroProject::new(1);
+    let laid = ProjectState::default();
+    let mut next = 1000;
+    let mut fresh_song = || {
+        next += 1;
+        next
+    };
+    let applied = chart_apply::apply(SONG, "Morning Lantern", &laid, &mut fresh_song).unwrap();
+    stored.execute_all(&applied.actions).expect("the song stored");
+    stored.execute_all(&actions).expect("the edit stored");
+    assert_eq!(page(&stored.state(), "Morning Lantern"), edited, "the stored document carries it");
+}
+
+#[test]
+fn a_whole_text_is_the_chart_items_midi_written_in_place_one_step() {
+    let project = song();
+    let item = chart_editing::chart_item(&project).expect("a chart item").id;
+    let typed = text().replace("Em7_1\n", "Bm7_1\n");
+    let mut fresh = || 5000;
+    let actions = edit(&project, "Morning Lantern", &ChartAction::SetChartText { text: typed }, &mut fresh).expect("it reads");
+    assert!(actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::SetItemData { id, .. }) if *id == item)), "{actions:?}");
+    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::AddItem { .. } | item::ItemAction::RemoveItem { .. }))), "in place");
+    let after = project.apply_all(&actions).expect("the project takes it");
+    assert_eq!(after.chart.text, None, "the MIDI is the chart");
+    assert_eq!(line(&page(&after, "Morning Lantern"), 6), "Bm7@1", "what was typed is what the page shows");
+    assert_eq!(line(&page(&after, "Morning Lantern"), 3), "Bm7@1");
+}
+
+#[test]
+fn a_song_with_no_chart_gets_one_from_a_whole_text() {
+    let mut fresh = {
+        let mut next = 0;
+        move || {
+            next += 1;
+            next
+        }
+    };
+    let typed = "Fresh Start\n100bpm 3/4 #D\n\nVS 2\nD // G /\nA\n".to_owned();
+    let actions = edit(&ProjectState::default(), "x", &ChartAction::SetChartText { text: typed }, &mut fresh).expect("it reads");
+    let after = ProjectState::default().apply_all(&actions).expect("the project takes it");
+    assert!(chart_editing::chart_item(&after).is_some(), "a chart item");
+    let page = page(&after, "x");
+    assert_eq!(page.meter, (3, 4));
+    assert_eq!(line(&page, 1), "D@1 G@3");
+    assert_eq!(line(&page, 2), "A@1");
+}
+
+#[test]
+fn a_whole_text_that_does_not_read_is_refused_where_it_stops_reading() {
+    let mut fresh = || 5000;
+    let project = song();
+    let typed = "Broken\n120bpm 4/4\n\nVS 1\nG\nC\n".to_owned();
+    let refused = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect_err("one bar said, two written");
+    let ChartRefusal::DoesNotRead { line, why, .. } = &refused else { panic!("{refused:?}") };
+    assert_eq!(*line, 4, "at the verse, where it stops reading: {refused}");
+    assert!(!why.is_empty());
+    assert_eq!(edit_text(&text(), &ChartAction::SetChartText { text: typed }), Err(refused), "the same refusal from the text alone");
+    assert_eq!(chart_editing::reads(&text()), Ok(()));
+}
+
+#[test]
+fn the_text_mode_gets_back_what_was_typed_until_the_chart_is_changed_another_way() {
+    let mut fresh = || 5000;
+    let project = song();
+    let typed = "Morning Lantern - Studio\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7 ; four bars a line\n\nVS 4\nG // D/F# // | Bm7 | C // 'D // | G\n\nCH 4 #A\nA | E | F#m | D_2 r2\n".to_owned();
+    let actions = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect("it reads");
+    let after = project.apply_all(&actions).expect("taken");
+    assert_eq!(chart_editing::chart_source(&after, "x").as_deref(), Some(typed.as_str()), "its lines and comment kept");
+    let chord = edit(&after, "x", &ChartAction::SetChord { bar: 6, beat: 1, chord: "Am7".into() }, &mut fresh).expect("done");
+    let edited = after.apply_all(&chord).expect("taken");
+    let source = chart_editing::chart_source(&edited, "x").expect("a chart");
+    assert!(source.contains("Am7"), "the edit is in the text:\n{source}");
+    assert_eq!(source, chart_editing::chart_text(&edited, "x").expect("a chart"), "the MIDI's text, until #946 patches the source in place");
+}
+
+/// A song with no chart item and no written chart, only its regions and
+/// markers (a recital song played to a click), still has its chart: the
+/// structure chart of its sections, under its own title, its cues in it,
+/// and the page reads it (the chart view's stage desk draws it).
+#[test]
+fn a_song_with_only_regions_and_markers_has_a_structure_chart() {
+    use marker::{MarkId, Marker, MarkerAction, Region};
+    let regions = [(1, 0.0, 8.0, "Intro"), (2, 8.0, 24.0, "Verse 1"), (3, 24.0, 32.0, "Breakdown - Dropped")];
+    let mut actions: Vec<ProjectAction> =
+        regions.iter().map(|(id, start, end, name)| ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(*id), *start, *end, *name) })).collect();
+    actions.push(ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker::new(MarkId(10), 9.0, "stop") }));
+    actions.push(ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker::new(MarkId(11), 9.0, "kick") }));
+    let project = ProjectState::default().apply_all(&actions).expect("a song of regions");
+    let text = chart_editing::chart_text(&project, "Out Of The Black").expect("a chart from its regions");
+    assert!(text.contains("Out Of The Black"), "its title: {text}");
+    assert!(text.contains("\"Stop 3\""), "its stop: {text}");
+    assert!(!text.contains("kick"), "a drum hit found is no cue: {text}");
+    let page = page(&project, "Out Of The Black");
+    assert_eq!(page.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Intro", "Verse", "Breakdown - Dropped"]);
+    assert_eq!(page.bars().count(), 16, "4 + 8 + 4 bars");
+}

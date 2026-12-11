@@ -1,0 +1,692 @@
+//! The graph a project plays through, as a [`graph::Description`]: a pure
+//! function of the project, so the engine's assembly only makes what it
+//! names and applies the [`graph::Changes`] from one to the next.
+//!
+//! ```text
+//! transport ──timeline──▶ metronome ─────────────────────────────────────────▶ outlet
+//!           ──timeline──▶ player (per track, per kind it holds), and its MIDI or audio input (when monitored)
+//!                           ├─audio──▶ effects ──▶ fader ──▶ its folder's entry, or the master
+//!                           ├─midi───▶ the track's MIDI outlet (──▶ its MIDI output, when it has one)
+//!                           │          and its first instrument, else its click (when it holds the click),
+//!                           │          and through its MIDI sends to theirs
+//!                           ├─dmx────▶ the lighting outlet (one, every track merged)
+//!                           └─video──▶ the track's video outlet
+//! master's effects ──▶ master ──▶ outlet, and its meter
+//! every fader ──▶ its track's meter
+//! a track's tap (pre-FX, pre-fader, post-fader) ──▶ send ──▶ a track's entry, an effect's key, or the outlet
+//! ```
+//!
+//! - **A track** has a [`Role::Player`] for each kind of item it holds that
+//!   the engine plays, into its effect chain ([`Role::Effect`], in chain
+//!   order: every loaded one the engine puts in the graph, bypassed ones
+//!   included), into its [`Role::Fader`]. A track holding nothing of a kind
+//!   has no player for it.
+//! - **An effect takes sound, MIDI or both** ([`Takes`]). One that takes
+//!   sound hears what came before it in the chain. An instrument (MIDI, no
+//!   sound in) heads what follows it: the effects after it take its sound
+//!   and what came before it, summed. A track's MIDI goes into the first
+//!   effect that takes MIDI.
+//! - **A track's MIDI input** ([`Role::MidiInput`]), while the track's
+//!   input is MIDI and it's monitored: the transport's timeline in, its
+//!   MIDI out routed as a player's MIDI is. What it hears (which device,
+//!   which channel, armed or not) is the engine's to decide.
+//! - **A track's audio input** ([`Role::Input`]), while the track is
+//!   armed, its input is audio and it's monitored: the transport's
+//!   timeline in, its sound into the track's chain as a player's is, so
+//!   it's heard through the track's effects and fader. When it's heard
+//!   (on, or on auto while recording or stopped) is the engine's to decide.
+//! - **A track's MIDI output** ([`Role::MidiOutput`]), when its strip
+//!   names one (`mixer::Strip::midi_output`) and it has MIDI: its MIDI
+//!   outlet into it. Which port that is, the engine decides.
+//! - **The clock out** ([`Role::ClockOut`]) leads MIDI clock and timecode
+//!   from the transport's timeline. Whether there is one is the computer's
+//!   setting, not the project's, so the engine adds it to what this
+//!   describes.
+//! - **A player's outputs are routed by their media** ([`Destination`]):
+//!   a kind declares its outputs (`item::KindPlayer::outputs`), and this
+//!   is the one place that says where each media goes. A port the graph
+//!   can't carry there is refused when the graph is built, as a value
+//!   (`graph::Description::check`, [`processor::ConnectError`]).
+//! - **Where a fader goes** is `mixer`'s rule and the old engine's `share`:
+//!   while its parent send is on, into its folder's **entry** (the first of
+//!   the folder's effects, else its fader) or, at the top, the master's
+//!   entry; nowhere while it's off. While something is soloed, a track that
+//!   only feeds a soloed bus (`Pass::Feed`) goes nowhere and a soloed
+//!   track with no way out (`Pass::Monitor`) goes straight to the master.
+//! - **A track's MIDI** is what its players make and what its effects put
+//!   out on their `midi` output (a drum trigger's notes, [`Makes::midi_out`]).
+//!   It goes to the track's MIDI outlet, and **through each MIDI send**
+//!   (`routing::Send::midi`, not muted, to a track) to the receiving
+//!   track's first instrument (else its click) and its MIDI outlet. A
+//!   send carries every channel as it is (its channel mapping isn't played
+//!   yet).
+//! - **A send's sound** ([`Role::Send`], a fader at the send's level and
+//!   pan) taps its track where the send says (pre-FX, pre-fader or
+//!   post-fader, as the old engine did) and goes into the destination
+//!   track's entry, summed with whatever else arrives there (a bus is a
+//!   track that sums its sends); into channels 3 and up, to the first of
+//!   the destination's effects with a `key` input (a gate's sidechain); a
+//!   hardware send, to the outlet. The graph's latency compensation lines
+//!   a sent copy up with the direct path wherever they meet. A send's
+//!   mono switch isn't played, as the old engine didn't; nor a send from a
+//!   plugin's own outputs (its channels 3 and up).
+//! - **Not yet** (each is a missing processor, not a missing rule): a
+//!   send's MIDI channel mapping, an item's own effects, a track's audio input and the monitoring
+//!   chain (heard while recording or monitoring, never rendered), a track's
+//!   MIDI muted with its fader, an effect's MIDI into the instruments after
+//!   it on its own track.
+//!
+//! Moved from `apps/studio-engine` (`Mix::follow`, `route` and `strip`),
+//! where it was spread over the code that made the processors.
+
+use audio::Audio;
+use dmx::Dmx;
+pub mod effects;
+
+use effect_chains::Owner as Chain;
+use signal::Block;
+
+pub use effects::Effect;
+use graph::Description;
+use midi::Midi;
+use mixer::Pass;
+use processor::{Kind, Port};
+use project::ProjectState;
+use routing::{Send, SendId, Tap};
+use track::TrackId;
+use video::Video;
+
+/// What a node is for: the assembly makes each one's processor from this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    /// The transport: its `timeline` drives every player and the metronome.
+    Transport,
+    Metronome,
+    /// The master's fader, into the outlet.
+    Master,
+    /// What the device plays: the graph's audio outlet.
+    Outlet,
+    /// A track's fader (volume, pan, mute).
+    Fader(TrackId),
+    /// A track's pre-FX volume and pan, before its effects: there only
+    /// while a pre-FX envelope plays (`ProjectState::pre_fx_automated`).
+    PreFx(TrackId),
+    /// A track's input trim: what the track plays and hears, before its
+    /// chain. There only while its trim isn't 0 dB, so a track at unity
+    /// costs nothing.
+    Trim(TrackId),
+    /// The player for one kind of item on one track.
+    Player { track: TrackId, kind: &'static str },
+    /// A track's MIDI input, while it's monitored: MIDI from a device,
+    /// placed on the timeline; routed as a player's MIDI is.
+    MidiInput(TrackId),
+    /// A track's audio input from the sound card, while it's armed and
+    /// monitored: into its chain as a player's sound is.
+    Input(TrackId),
+    /// A track's MIDI to the port its strip names: fed by its MIDI outlet.
+    MidiOutput(TrackId),
+    /// What leads MIDI clock and timecode to the MIDI outputs, from the
+    /// transport's timeline. Never described here: the engine adds it.
+    ClockOut,
+    /// An effect: a block of a plain chain, or a whole chain ([`effects`]).
+    Effect(Effect),
+    /// A track's MIDI as it leaves the track: what its players make,
+    /// merged. What a MIDI output (or a test) reads.
+    MidiOutlet(TrackId),
+    /// The click's sound, on a track that holds the click as MIDI
+    /// (`midi_conventions::Role::Click`) and no instrument that takes it:
+    /// the one instrument the engine has built in until a track can hold
+    /// one. Its sound goes where the track's players' does.
+    Click(TrackId),
+    /// Every track's DMX, merged: what a lighting output reads.
+    LightingOutlet,
+    /// A track's picture. A picture input takes one source, so it's one
+    /// per track.
+    VideoOutlet(TrackId),
+    /// A send's sound: its level and pan applied to what it taps, into
+    /// where it goes (a fader, as the old engine's send was: `mixer::Mix::of`).
+    Send(SendId),
+    /// A track's meter: what its fader puts out (`strip-meter`).
+    Meter(TrackId),
+    /// The master's meter: what the master's fader puts out.
+    MasterMeter,
+    /// A live tap: one point of a strip copied out while the song plays.
+    /// Never described by [`describe`]: the engine opens and closes them
+    /// and has [`place_taps`] put them in.
+    LiveTap(TapPlace),
+}
+
+/// The strip a live tap is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TapStrip {
+    Track(TrackId),
+    Master,
+}
+
+/// Where in a strip a live tap hears (the `render` contract's `Tap`, the
+/// ones the graph has: not inside a Signal instance).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TapAt {
+    /// The track's own media alone: its players, its click, its input.
+    Input,
+    /// Everything into its effects: its media, its children's sum and
+    /// what's sent to it.
+    PreFx,
+    /// Into the effect at `place` (from 1).
+    FxIn(u32),
+    /// Out of the effect at `place` (from 1).
+    FxOut(u32),
+    /// After its effects, before its fader.
+    PostFx,
+    /// What its fader puts out.
+    PostFader,
+}
+
+/// One live tap's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TapPlace {
+    pub strip: TapStrip,
+    pub at: TapAt,
+}
+
+/// Where a player output of each media goes. The one table of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// Into the track's effects, else its fader, as sound.
+    Fader,
+    /// To the track's MIDI outlet, and its first instrument (else its click).
+    Midi,
+    /// To the one lighting outlet.
+    Lighting,
+    /// To the track's video outlet.
+    Video,
+}
+
+impl Destination {
+    /// Where an output of media `kind` goes; `None` for media this engine
+    /// has nowhere for (such an output is left unconnected, and the
+    /// assembly's test refuses a kind that declares one).
+    pub fn of(kind: Kind) -> Option<Destination> {
+        if kind.is::<Audio>() {
+            Some(Destination::Fader)
+        } else if kind.is::<Midi>() {
+            Some(Destination::Midi)
+        } else if kind.is::<Dmx>() {
+            Some(Destination::Lighting)
+        } else if kind.is::<Video>() {
+            Some(Destination::Video)
+        } else {
+            None
+        }
+    }
+}
+
+/// A kind of item the engine can play, and what its player produces.
+#[derive(Debug, Clone, Copy)]
+pub struct Plays {
+    pub kind: &'static str,
+    pub outputs: &'static [Port],
+}
+
+/// What an effect takes in, which says where it sits in a chain. Its
+/// output is always sound, on `out`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// Sound on `in`: an effect.
+    Audio,
+    /// MIDI on `midi`, no sound in: an instrument (`synth-engine`,
+    /// `sampler-engine`). It heads what follows it in its chain.
+    Midi,
+    /// Sound on `in` and MIDI on `midi`: a signal chain (`signal-engine`).
+    AudioAndMidi,
+}
+
+impl Takes {
+    pub const fn audio(self) -> bool {
+        matches!(self, Takes::Audio | Takes::AudioAndMidi)
+    }
+
+    pub const fn midi(self) -> bool {
+        matches!(self, Takes::Midi | Takes::AudioAndMidi)
+    }
+}
+
+/// What the engine can make, beside the roles it always has.
+pub struct Makes<'a> {
+    /// The kinds of item that have a player, in the order they're made.
+    pub players: &'a [Plays],
+    /// What an effect node's block takes in ([`effects::Run::block`]), or
+    /// `None` to leave it out of the graph (it's passed by). An engine that
+    /// can't find an effect still puts a node there (one that passes its
+    /// sound through, shown as unavailable), so it says [`Takes::Audio`]
+    /// rather than `None`.
+    pub effect: &'a dyn Fn(&Block) -> Option<Takes>,
+    /// Whether an effect puts out MIDI on a `midi` output (a drum
+    /// trigger): it's part of its track's MIDI.
+    pub midi_out: &'a dyn Fn(&Block) -> bool,
+    /// Whether an effect has a `key` input (a gate's sidechain): a send
+    /// into its track's channels 3 and up goes there.
+    pub key_in: &'a dyn Fn(&Block) -> bool,
+}
+
+impl<'a> Makes<'a> {
+    /// No effects: every one passed by.
+    pub const fn players(players: &'a [Plays]) -> Makes<'a> {
+        Makes {
+            players,
+            effect: &|_| None,
+            midi_out: &|_| false,
+            key_in: &|_| false,
+        }
+    }
+}
+
+/// An effect node in the graph: which, what it runs, and what it takes in.
+struct Placed<'s> {
+    id: Effect,
+    block: std::borrow::Cow<'s, Block>,
+    takes: Takes,
+}
+
+/// A chain's effects as the graph holds them ([`effects::of`]): the nodes
+/// the engine puts in the graph, in chain order, with what each takes in.
+/// A bypassed effect stays in the graph (its node fades to its dry sound,
+/// so bypassing never clicks and never changes the chain's latency); an
+/// unloaded one is left out.
+fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
+    let Some(of) = project.effects.chain(chain) else { return Vec::new() };
+    effects::of(of, chain)
+        .into_iter()
+        .filter_map(|(id, run)| (makes.effect)(&run.block).map(|takes| Placed { id, block: run.block, takes }))
+        .collect()
+}
+
+/// Where sound coming into a chain goes: its first effect that takes
+/// sound, else `then`. An instrument before it adds its sound there too.
+/// Put each of `taps` in `description` (made by [`describe`] for
+/// `project` on an engine that `makes` these): a [`Role::LiveTap`] node
+/// hearing its place, by edges off the strip's nodes that are there. A
+/// tap at an effect the chain hasn't is put in hearing nothing. Adding or
+/// removing one changes no other node or connection.
+pub fn place_taps(
+    description: &mut Description<Role>,
+    project: &ProjectState,
+    makes: &Makes<'_>,
+    taps: impl IntoIterator<Item = TapPlace>,
+) {
+    for place in taps {
+        let node = Role::LiveTap(place);
+        description.node_ordered(node);
+        let (fader, chain) = match place.strip {
+            TapStrip::Track(track) => (Role::Fader(track), Chain::Track(track)),
+            TapStrip::Master => (Role::Master, Chain::Master),
+        };
+        let effects = in_graph(project, makes, chain);
+        let effect = |place: u32| {
+            place
+                .checked_sub(1)
+                .and_then(|n| effects.get(n as usize))
+                .map(|placed| Role::Effect(placed.id))
+        };
+        // What goes into `to`'s sound, as described.
+        let into = |description: &Description<Role>, to: Role| -> Vec<(Role, &'static str)> {
+            description
+                .connections()
+                .iter()
+                .filter(|c| c.to == to && c.input == "in")
+                .map(|c| (c.from, c.output))
+                .collect()
+        };
+        // Where the strip's own sound goes in: its trim, else its pre-FX
+        // node, else its chain.
+        let head = match place.strip {
+            TapStrip::Track(track) => trimmed(project, track)
+                .or_else(|| project.pre_fx_automated(track).then_some(Role::PreFx(track)))
+                .unwrap_or_else(|| entry(&effects, fader)),
+            TapStrip::Master => entry(&effects, fader),
+        };
+        let own = |from: &Role| match (place.strip, from) {
+            (TapStrip::Track(track), Role::Player { track: of, .. } | Role::Click(of) | Role::Input(of)) => *of == track,
+            _ => false,
+        };
+        let heard: Vec<(Role, &'static str)> = match place.at {
+            TapAt::PostFader => vec![(fader, "out")],
+            TapAt::PostFx => into(description, fader),
+            TapAt::FxOut(at) => effect(at).map(|effect| (effect, "out")).into_iter().collect(),
+            TapAt::FxIn(at) => effect(at).map(|effect| into(description, effect)).unwrap_or_default(),
+            TapAt::PreFx => into(description, entry(&effects, fader)),
+            TapAt::Input => into(description, head)
+                .into_iter()
+                .filter(|(from, _)| own(from))
+                .collect(),
+        };
+        for (from, output) in heard {
+            description.connect_ordered(from, output, node, "in");
+        }
+    }
+}
+
+/// A track's trim, when it has one (its trim isn't 0 dB).
+fn trimmed(project: &ProjectState, track: TrackId) -> Option<Role> {
+    (project.mixer.strip(track).trim != 0.0).then_some(Role::Trim(track))
+}
+
+fn entry(effects: &[Placed<'_>], then: Role) -> Role {
+    effects
+        .iter()
+        .find(|placed| placed.takes.audio())
+        .map_or(then, |placed| Role::Effect(placed.id))
+}
+
+/// Whether a track's player of a kind that `plays` is told to play nothing,
+/// because the track's fader is shut: the track is muted, or isn't part of
+/// what's soloed ([`Pass::Off`]). Only for a kind that makes no sound of
+/// its own (MIDI, DMX, video): its output doesn't go through the fader, so
+/// its notes and cues stop here, as the old engine muted a track's MIDI with
+/// it. A kind that makes sound is left playing: the fader silences it
+/// without a click. A track at volume 0 isn't muted.
+pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Plays) -> bool {
+    let makes_sound = plays.outputs.iter().any(|port| Destination::of(port.kind) == Some(Destination::Fader));
+    !makes_sound
+        && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
+}
+
+/// The nodes and connections every engine has, whatever the project: the
+/// transport into the metronome, the metronome and the master into the
+/// outlet.
+pub fn fixed() -> Description<Role> {
+    let mut description = Description::new();
+    description
+        .node_ordered(Role::Transport)
+        .node_ordered(Role::Metronome)
+        .node_ordered(Role::Master)
+        .node_ordered(Role::Outlet)
+        .connect_ordered(Role::Transport, "timeline", Role::Metronome, "timeline")
+        .connect_ordered(Role::Metronome, "out", Role::Outlet, "in")
+        .connect_ordered(Role::Master, "out", Role::Outlet, "in")
+        .connect_ordered(Role::Master, "out", Role::MasterMeter, "in")
+        // The master's fader plays its automation at the transport's place,
+        // and fades out and in round a locate while playing (the declick).
+        .connect_ordered(Role::Transport, "timeline", Role::Master, "timeline")
+        .connect_ordered(Role::Transport, "declick", Role::Master, "declick");
+    description
+}
+
+/// Whether `track` holds the click as MIDI: a MIDI item whose role is the click.
+fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
+    project
+        .items
+        .on(track)
+        .any(|item| item.kind == midi_item::KIND && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Click))
+}
+
+/// Whether `track` has a MIDI input in the graph: armed (monitoring is an
+/// armed track's only), its input MIDI, and monitored (on or automatic).
+pub fn hears_midi_live(project: &ProjectState, track: TrackId) -> bool {
+    let strip = project.mixer.strip(track);
+    strip.armed && matches!(strip.input, Some(mixer::Input::Midi { .. })) && strip.monitoring != mixer::Monitoring::Off
+}
+
+/// Whether `track` has an audio input node: armed, its input audio, and
+/// monitored (on, or auto).
+pub fn hears_audio_live(project: &ProjectState, track: TrackId) -> bool {
+    let strip = project.mixer.strip(track);
+    strip.armed && matches!(strip.input, Some(mixer::Input::Audio { .. })) && strip.monitoring != mixer::Monitoring::Off
+}
+
+/// The graph `project` plays through, on an engine that `makes` these.
+/// Nodes are in the order they're best made (each track's fader, then its
+/// players, then its effects), connections in the order they merge.
+pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
+    let mut description = fixed();
+    // Each track's MIDI (where it comes out: a node and its port), and where
+    // MIDI sent to it goes.
+    let mut midi: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
+    let mut receivers: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
+    let master_effects = in_graph(project, makes, Chain::Master);
+    chain(&mut description, &master_effects, Role::Master);
+    let master_entry = entry(&master_effects, Role::Master);
+
+    for track in project.tracks.all() {
+        let fader = Role::Fader(track.id);
+        description.node_ordered(fader);
+        // Its meter reads what its fader puts out (the old engine metered
+        // post-fader); its fader plays its automation at the transport's place.
+        description
+            .connect_ordered(fader, "out", Role::Meter(track.id), "in")
+            .connect_ordered(Role::Transport, "timeline", fader, "timeline");
+        let plays: Vec<&Plays> = makes
+            .players
+            .iter()
+            .filter(|plays| project.items.on(track.id).any(|item| item.kind == plays.kind))
+            .collect();
+        for plays in &plays {
+            description.node_ordered(Role::Player { track: track.id, kind: plays.kind });
+        }
+        let effects = in_graph(project, makes, Chain::Track(track.id));
+        // The track's own sound goes in through its trim, when it has one,
+        // then its pre-FX node when a pre-FX envelope plays, then its
+        // effects (else its fader).
+        let chain_entry = entry(&effects, fader);
+        let after_trim = if project.pre_fx_automated(track.id) {
+            let pre = Role::PreFx(track.id);
+            description
+                .node_ordered(pre)
+                .connect_ordered(Role::Transport, "timeline", pre, "timeline")
+                .connect_ordered(pre, "out", chain_entry, "in");
+            pre
+        } else {
+            chain_entry
+        };
+        let into = match trimmed(project, track.id) {
+            Some(trim) => {
+                description.node_ordered(trim).connect_ordered(trim, "out", after_trim, "in");
+                trim
+            }
+            None => after_trim,
+        };
+        let instrument = effects
+            .iter()
+            .find(|placed| placed.takes.midi())
+            .map(|placed| Role::Effect(placed.id));
+        let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
+        let mut sources = Vec::new();
+        // A track's MIDI from wherever it comes: its outlet, its first
+        // instrument, else its click; and through its MIDI sends.
+        let mut route_midi = |description: &mut Description<Role>, from: Role, output: &'static str| {
+            sources.push((from, output));
+            description.connect_ordered(from, output, Role::MidiOutlet(track.id), "in");
+            if let Some(instrument) = instrument {
+                description.connect_ordered(from, output, instrument, "midi");
+            }
+            if let Some(click) = click {
+                description.connect_ordered(from, output, click, "midi").connect_ordered(click, "out", into, "in");
+            }
+        };
+        for plays in &plays {
+            let player = Role::Player { track: track.id, kind: plays.kind };
+            description.connect_ordered(Role::Transport, "timeline", player, "timeline");
+            for port in plays.outputs {
+                match Destination::of(port.kind) {
+                    Some(Destination::Fader) => {
+                        description.connect_ordered(player, port.name, into, "in");
+                    }
+                    Some(Destination::Midi) => route_midi(&mut description, player, port.name),
+                    Some(Destination::Lighting) => {
+                        description.connect_ordered(player, port.name, Role::LightingOutlet, "in");
+                    }
+                    Some(Destination::Video) => {
+                        description.connect_ordered(player, port.name, Role::VideoOutlet(track.id), "in");
+                    }
+                    None => {}
+                }
+            }
+        }
+        if hears_midi_live(project, track.id) {
+            let live = Role::MidiInput(track.id);
+            description.node_ordered(live).connect_ordered(Role::Transport, "timeline", live, "timeline");
+            route_midi(&mut description, live, "out");
+        }
+        if hears_audio_live(project, track.id) {
+            let input = Role::Input(track.id);
+            description
+                .node_ordered(input)
+                .connect_ordered(Role::Transport, "timeline", input, "timeline")
+                .connect_ordered(input, "out", into, "in");
+        }
+        chain(&mut description, &effects, fader);
+        for placed in effects.iter().filter(|placed| (makes.midi_out)(&placed.block)) {
+            let effect = Role::Effect(placed.id);
+            sources.push((effect, "midi"));
+            description.connect_ordered(effect, "midi", Role::MidiOutlet(track.id), "in");
+        }
+        midi.push((track.id, sources));
+        // MIDI sent here plays what this track's own MIDI would: its first
+        // instrument (else the click, when it holds the click), and its outlet.
+        let mut received = vec![(Role::MidiOutlet(track.id), "in")];
+        received.extend(instrument.map(|instrument| (instrument, "midi")));
+        received.extend(click.map(|click| (click, "midi")));
+        receivers.push((track.id, received));
+    }
+
+    // The lighting outlet follows the transport too: what the rig does when
+    // it stops (the safety rules' on-stop) starts on the block it stops.
+    if description.has_node(&Role::LightingOutlet) {
+        description.connect_ordered(Role::Transport, "timeline", Role::LightingOutlet, "timeline");
+    }
+
+    for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {
+        let Some(to) = send.to_track_id() else { continue };
+        let of = |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
+        let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else { continue };
+        for &(from, output) in &sources {
+            for &(node, input) in &into {
+                description.connect_ordered(from, output, node, input);
+            }
+        }
+    }
+
+    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    for (n, track) in project.tracks.all().iter().enumerate() {
+        let pass = passes.as_ref().map_or(Pass::On, |passes| passes[n]);
+        let parent = track
+            .parent
+            .filter(|parent| project.tracks.get(*parent).is_some())
+            .map(|parent| entry(&in_graph(project, makes, Chain::Track(parent)), Role::Fader(parent)));
+        let share = match pass {
+            Pass::Monitor => Some(master_entry),
+            Pass::Feed => None,
+            Pass::On | Pass::Off if project.routing.parent_send(track.id) => Some(parent.unwrap_or(master_entry)),
+            Pass::On | Pass::Off => None,
+        };
+        if let Some(share) = share {
+            description.connect_ordered(Role::Fader(track.id), "out", share, "in");
+        }
+    }
+    sends(&mut description, project, makes);
+    for track in project.tracks.all() {
+        let outlet = Role::MidiOutlet(track.id);
+        if project.mixer.strip(track.id).midi_output.is_some() && description.has_node(&outlet) {
+            description.connect_ordered(outlet, "out", Role::MidiOutput(track.id), "in");
+        }
+    }
+    description
+}
+
+/// Where a send's sound goes: its destination track's entry (its first
+/// effect that takes sound, else its fader), or, into the destination's
+/// channels 3 and up, the first of its effects with a `key` input (the old
+/// engine's `to_sidechain`: a send into a sidechain, nowhere when nothing
+/// there takes one); a hardware send, the outlet.
+fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option<(Role, &'static str)> {
+    match send.to {
+        routing::Destination::Track { track, channels } => {
+            let effects = in_graph(project, makes, Chain::Track(track));
+            if channels.start >= 2 {
+                effects.iter().find(|placed| (makes.key_in)(&placed.block)).map(|placed| (Role::Effect(placed.id), "key"))
+            } else {
+                Some((entry(&effects, Role::Fader(track)), "in"))
+            }
+        }
+        routing::Destination::Hardware { .. } => Some((Role::Outlet, "in")),
+    }
+}
+
+/// Every send that carries sound (its first pair: a plugin's own outputs
+/// aren't played) as a [`Role::Send`]: what it taps into it, it into its
+/// destination. Its tap, as the old engine's (`render/node.rs`): pre-FX,
+/// what goes into the track's chain (its media, its children, what it
+/// receives); pre-fader, what comes out of the chain into its fader;
+/// post-fader, the fader's output. The destinations are wired first, so a
+/// pre-FX tap takes what the track receives through sends too. A muted
+/// send is in the graph, silent (its level is the assembly's), so muting
+/// one never changes the graph.
+fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Makes<'_>) {
+    let sounding: Vec<(&Send, (Role, &'static str))> = project
+        .routing
+        .sends()
+        .iter()
+        .filter(|send| send.audio.is_some_and(|channels| channels.start == 0))
+        .filter(|send| project.tracks.get(send.from).is_some())
+        .filter_map(|send| destination(project, makes, send).map(|to| (send, to)))
+        .collect();
+    for (send, (to, input)) in &sounding {
+        description
+            .connect_ordered(Role::Send(send.id), "out", *to, input)
+            .connect_ordered(Role::Transport, "timeline", Role::Send(send.id), "timeline");
+    }
+    let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = sounding
+        .iter()
+        .map(|(send, _)| {
+            let track = send.from;
+            let fader = Role::Fader(track);
+            let effects = in_graph(project, makes, Chain::Track(track));
+            let into = |node: Role| -> Vec<(Role, &'static str)> {
+                let chain: Vec<Role> = effects.iter().map(|placed| Role::Effect(placed.id)).collect();
+                description
+                    .connections()
+                    .iter()
+                    .filter(|c| c.to == node && c.input == "in" && !(node != fader && chain.contains(&c.from)))
+                    .map(|c| (c.from, c.output))
+                    .collect()
+            };
+            let from = match send.tap {
+                Tap::PreFx => into(entry(&effects, fader)),
+                Tap::PreFader => into(fader),
+                Tap::PostFader => vec![(fader, "out")],
+            };
+            (send.id, from)
+        })
+        .collect();
+    for (id, from) in taps {
+        for (node, output) in from {
+            description.connect_ordered(node, output, Role::Send(id), "in");
+        }
+    }
+}
+
+/// `effects` in order, the last into `then`. Each effect that takes sound
+/// hears what came before it (the previous effect, and any instrument since);
+/// an instrument takes no sound, so it adds its own to what goes on. One
+/// hears the transport's timeline: its automation plays at the
+/// transport's place, and an effect that follows the tempo reads it.
+fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role) {
+    let mut pending: Vec<Role> = Vec::new();
+    for Placed { id, takes, .. } in effects {
+        let node = Role::Effect(*id);
+        description.node_ordered(node);
+        description.connect_ordered(Role::Transport, "timeline", node, "timeline");
+        if takes.audio() {
+            for from in pending.drain(..) {
+                description.connect_ordered(from, "out", node, "in");
+            }
+        }
+        pending.push(node);
+    }
+    for from in pending {
+        description.connect_ordered(from, "out", then, "in");
+    }
+}
+
+#[cfg(test)]
+mod tests;

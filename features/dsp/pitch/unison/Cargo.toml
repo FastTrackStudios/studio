@@ -1,0 +1,15 @@
+[package]
+name = "unison"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The unison's parameters: old Studio's FTS Unison plug-in's, two to eight detuned, spread, delayed voices"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true
+# The pitch shifter's engines, which the voices shift with.
+pitch.workspace = true

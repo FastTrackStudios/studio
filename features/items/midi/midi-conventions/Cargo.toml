@@ -1,0 +1,14 @@
+[package]
+name = "midi-conventions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "How a click, a count-in, spoken guide cues and a chart are written as MIDI items: the note numbers, velocities, text events and item data keys old Studio's generators use"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+item.workspace = true
+midi-item.workspace = true

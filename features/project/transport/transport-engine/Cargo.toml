@@ -1,0 +1,23 @@
+[package]
+name = "transport-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The transport as a controller/processor pair: actions applied on a block boundary, the playhead moved sample by sample, the timeline handed on"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+transport.workspace = true
+processor.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["sync"] }
+tokio-stream.workspace = true
+
+[dev-dependencies]
+processor-conformance.workspace = true
+# The contract's promises, run against the pair (tests/conformance.rs).
+transport-conformance.workspace = true

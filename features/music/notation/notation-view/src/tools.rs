@@ -1,0 +1,265 @@
+//! The chart's editing as a tool of the shared tool interface (#1138):
+//! `keyflow.chart`, Normal mode and the note input modes in one tool, as
+//! MuseScore's modes are states of one editor. What it does is the pure
+//! gestures ([`crate::gesture`]) and steps ([`crate::modes`]); this is how
+//! they meet the host: presses and keys in as `tool::Input`, edits out as
+//! `Out::Commit` of chart actions, the selection, caret and what is typed
+//! drawn as its marks (the look's `notation.*` pages).
+//!
+//! The chart view arms this tool (`Host::arm`): it has the keys whenever no
+//! gesture holds the input, stays armed across its commits, and Escape is
+//! its own (out of what is typed, out of note input, then the selection);
+//! it never says it's done. A step that only moves the selection or the
+//! mode answers `Out::Nothing`, the view reading the new state from the
+//! shared context.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use chart::{ChartAction, ChartPage};
+use tool::{Geometry, Input, Mark, Out, Rect, Tool, Value};
+
+use crate::gesture::{self, Editing, Selected};
+use crate::keys::Held;
+use crate::modes::{self, Input as NoteInput, Model};
+
+/// The tool's id.
+pub const ID: &str = "keyflow.chart";
+
+/// The kinds of anchor a press lands on.
+pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics", "measure-number"];
+
+/// What the tool works over and where it is, shared with the view: the
+/// view keeps `page` and `model` current; the tool keeps the rest.
+#[derive(Default)]
+pub struct Context {
+    /// The chart as its page reads it (beats, what's pushed, names).
+    pub page: ChartPage,
+    /// The chart as note input reads it, when its text reads.
+    pub model: Option<Rc<Model>>,
+    /// Normal mode's selection and what's typed.
+    pub editing: Editing,
+    /// The note input modes' state.
+    pub input: NoteInput,
+    /// What the last input couldn't do, or should be told.
+    pub said: Option<String>,
+}
+
+/// The context's handle.
+pub type Shared = Rc<RefCell<Context>>;
+
+/// The chart's tool.
+pub struct ChartTool {
+    context: Shared,
+    /// A section's label pressed, until the release.
+    label: Option<String>,
+}
+
+impl ChartTool {
+    pub fn new(context: Shared) -> ChartTool {
+        ChartTool { context, label: None }
+    }
+
+    /// The status line: the mode, the selection, what is typed.
+    pub fn status(context: &Context) -> String {
+        match (&context.said, &context.model) {
+            (Some(said), _) => said.clone(),
+            (None, Some(model)) if context.input.mode().is_input() => modes::status(model, &context.input),
+            _ => format!("Normal mode · {}", gesture::status(&context.editing)),
+        }
+    }
+
+    /// The result of one step: its edit committed (the tool stays armed),
+    /// else nothing to write.
+    fn after(&self, action: Option<ChartAction>) -> Out<ChartAction> {
+        match action {
+            Some(action) => Out::Commit(vec![action]),
+            None => Out::Nothing,
+        }
+    }
+
+    /// A key (`name`, `held`): the note input modes first, unless Normal
+    /// mode is typing something, then Normal mode's gestures.
+    pub fn key(&mut self, name: &str, held: Held) -> Out<ChartAction> {
+        let mut context = self.context.borrow_mut();
+        let typing = context.editing.typing.is_some();
+        // Into an input mode from a selection: the input starts there.
+        let mut entering = context.input.clone();
+        if !entering.mode().is_input()
+            && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
+        {
+            // The input's cursor, and what it acts on (a chord's quality
+            // stepped, say), is the selection's.
+            let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+            entering.state.cursor = at;
+            entering.state.selected = Some(at);
+        }
+        let model = context.model.clone();
+        if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::key(model, &entering, name, held)) {
+            context.input = step.input;
+            context.said = step.said;
+            drop(context);
+            return self.after(step.action);
+        }
+        let out = gesture::key(&context.page, &context.editing, name, held);
+        context.editing = out.editing;
+        context.said = None;
+        drop(context);
+        self.after(out.action)
+    }
+}
+
+impl Tool for ChartTool {
+    type Action = ChartAction;
+
+    fn id(&self) -> &str {
+        ID
+    }
+
+    fn marks(&self, geometry: &Geometry) -> Vec<Mark> {
+        let context = self.context.borrow();
+        let mut marks = Vec::new();
+        if !context.input.mode().is_input() {
+            for bar in context.editing.selected.bars() {
+                if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
+                    marks.push(mark(&format!("selected-{bar}"), "notation.selection", anchor.rect, vec![("person.is_me".into(), Value::Flag(true))]));
+                }
+            }
+        }
+        if let Some(caret) = caret_of(geometry, &context.editing, &context.input) {
+            let typing = context.editing.typing.is_some() || context.input.mode().is_input();
+            marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
+            if let Some(typed) = typed_of(&context.editing, &context.input) {
+                let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
+                marks.push(mark("typing", "notation.typing", Rect { x: caret.x, y: caret.y - 30.0, w: width, h: 26.0 }, vec![("typed".into(), Value::Text(typed.into()))]));
+            }
+        }
+        marks
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
+        match input {
+            Input::Press { anchors, held, clicks, .. } => {
+                let held = held_of(*held);
+                let under: Vec<&str> = anchors.iter().map(String::as_str).filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))).collect();
+                let mut context = self.context.borrow_mut();
+                if context.input.mode().is_input() {
+                    // In note input a press moves the cursor to the place pressed.
+                    let place = under.iter().find_map(|id| geometry.get(id)).filter(|a| a.num("bar") > 0.0 || a.kind == "bar");
+                    let model = context.model.clone();
+                    if let (Some(model), Some(anchor)) = (model, place) {
+                        let bar = if anchor.kind == "bar" { anchor.num("number") } else { anchor.num("bar") } as u32;
+                        if let Some(step) = modes::press(&model, &context.input, modes::pos(bar, anchor.num("tick") as i32)) {
+                            context.input = step.input;
+                            context.said = step.said;
+                            drop(context);
+                            return self.after(step.action);
+                        }
+                    }
+                    drop(context);
+                    return Out::Nothing;
+                }
+                context.editing = gesture::press(geometry, &context.editing, &under, held);
+                // A second click on a selected section's label has already
+                // begun its rename (typed fresh, replacing the name); the
+                // double-click edit is for what the press only selected.
+                if *clicks >= 2 && context.editing.typing.is_none() {
+                    context.editing = gesture::double(&context.page, &context.editing);
+                }
+                context.said = None;
+                self.label = under.iter().find(|id| id.starts_with("section:")).map(|id| (*id).to_owned());
+                Out::Nothing
+            }
+            Input::Release { at, .. } => {
+                let Some(from) = self.label.take() else { return Out::Nothing };
+                let under: Vec<String> = geometry.at(*at).into_iter().map(|a| a.id.to_string()).collect();
+                let ids: Vec<&str> = under.iter().map(String::as_str).collect();
+                match gesture::drop(geometry, &from, &ids) {
+                    Some(action) => {
+                        self.context.borrow_mut().editing = Editing::default();
+                        Out::Commit(vec![action])
+                    }
+                    None => Out::Nothing,
+                }
+            }
+            Input::Key { name, held } => self.key(name, held_of(*held)),
+            Input::Cancel => {
+                // Escape: out of what is typed, the input mode, the selection.
+                let mut context = self.context.borrow_mut();
+                context.editing = Editing::default();
+                if let Some(model) = context.model.clone() {
+                    let input = context.input.clone();
+                    context.input = modes::key(&model, &input, "Escape", Held::default()).map_or(input, |step| step.input);
+                }
+                self.label = None;
+                Out::Cancel
+            }
+            Input::Hover { anchors, .. } => {
+                if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) {
+                    Out::Cursor("pointer".into())
+                } else {
+                    Out::Nothing
+                }
+            }
+            Input::Move { .. } | Input::Wheel { .. } => Out::Nothing,
+        }
+    }
+}
+
+fn mark(name: &str, page: &str, rect: Rect, fields: Vec<(String, Value)>) -> Mark {
+    Mark { name: name.into(), page: page.into(), rect, fields, hit: None }
+}
+
+/// The interface's keys held, as the input modes read them (⌘ is Ctrl).
+pub fn held_of(held: tool::Held) -> Held {
+    Held { shift: held.shift, ctrl: held.ctrl || held.meta, alt: held.alt }
+}
+
+/// Where an input mode entered from `selected` starts: its bar (from 1)
+/// and the tick of its beat (keyflow's 384 a whole).
+fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
+    let (bar, beat) = match selected {
+        Selected::Nothing | Selected::Section(_) => return None,
+        Selected::Beat { bar, beat } => (bar, beat),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => (bar, 1),
+    };
+    let per_beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
+    Some((bar, (beat - 1) * per_beat))
+}
+
+/// Where the caret is: the input's cursor in an input mode, else the
+/// selected beat, or where something is typed (a bar, a section's label).
+fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput) -> Option<Rect> {
+    if input.mode().is_input() {
+        let (bar, tick) = modes::place(input.state.cursor);
+        return slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6);
+    }
+    match (editing.selected, editing.typing.is_some()) {
+        (Selected::Beat { bar, beat }, _) => slot_at(geometry, bar, |slot| slot.num("beat") >= f64::from(beat) - 1e-6),
+        (Selected::Bar(bar), true) => slot_at(geometry, bar, |_| true),
+        (Selected::Section(n), true) => geometry.get(&format!("section:{n}")).map(|a| a.rect),
+        _ => None,
+    }
+}
+
+/// What is being typed: a chord, a key, words or a name in Normal mode,
+/// the syntax in the syntax mode.
+fn typed_of(editing: &Editing, input: &NoteInput) -> Option<String> {
+    match input.mode() {
+        keyflow_lang::edit::Mode::Syntax => Some(input.typed.clone()),
+        mode if mode.is_input() => None,
+        _ => editing.typing.as_ref().map(|typed| typed.text.clone()),
+    }
+}
+
+/// The first beat slot of bar `bar` that `from` keeps, else its last, else
+/// the bar.
+fn slot_at(geometry: &Geometry, bar: u32, from: impl Fn(&tool::Anchor) -> bool) -> Option<Rect> {
+    let parent = format!("bar:{bar}");
+    let mut slots: Vec<&tool::Anchor> = geometry.of_kind("beat").filter(|a| a.parent.as_deref() == Some(parent.as_str())).collect();
+    slots.sort_by(|a, b| a.num("tick").total_cmp(&b.num("tick")));
+    slots.iter().find(|a| from(a)).or(slots.last()).map(|a| a.rect).or_else(|| geometry.get(&parent).map(|a| a.rect))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,57 @@
+[package]
+name = "mic-modeling-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mic modeller's face: its plug-in editor"
+
+[package.metadata.style]
+kind = "ui"
+
+# Old Studio's plugin-ui feature names, kept so the code's cfgs are as they
+# were. `mic-ui` builds dioxus-native, whose network stack needs
+# OpenSSL, which the dev shell does not carry yet.
+[features]
+default = []
+# Its faces in the `face` kit's registry: the hand-made Frame faces of
+# `plugin-faces`, through its adapter (`registered::FACES`).
+faces = ["dep:face", "dep:face-form", "dep:plugin-faces"]
+mic-ui = ["dep:plugin-core", "plugin-core/fx-mic", "plugin-core/editor", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus"]
+
+[dependencies]
+face = { workspace = true, optional = true }
+face-form = { workspace = true, optional = true }
+plugin-faces = { workspace = true, optional = true }
+# The mic modeller's tables and parameters: the contract, not the DSP.
+mic-modeling.workspace = true
+# Neither the DSP nor `dsp-core`: the face reads its parameter tree from the
+# plug-in (`plugin-core`, under the native feature).
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+dioxus = { workspace = true, optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+plugin-core = { workspace = true, optional = true }
+nice-plug = { workspace = true, optional = true }
+nice-plug-dioxus = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
+
+[dev-dependencies]
+parameters.workspace = true
+nice-plug.workspace = true
+serde_json.workspace = true
+
+[[test]]
+name = "param_round_trip"
+path = "tests/param_round_trip.rs"
+required-features = ["mic-ui"]
+
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["mic-ui"]

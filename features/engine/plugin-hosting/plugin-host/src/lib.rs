@@ -1,0 +1,551 @@
+//! Plug-in hosting, as a contract: finding plug-ins, what each is, an
+//! instance's life, its parameters, state, latency and tail, its editor,
+//! and which plug-ins have crashed or are kept out.
+//!
+//! - [`PluginId`]: which plug-in, as an effect chain names it: its
+//!   [`Format`] and the format's own identifier, written `format:id`
+//!   (`clap:com.fasttrackstudio.eq`, `vst3:<class id>`, `vst:ReaEQ`,
+//!   `js:utility/volume`, `fts:eq`). That text **is** an
+//!   `fx_chain::EffectId`: a slot's effect resolves through
+//!   [`PluginHost::describe`] and [`PluginHost::instantiate`].
+//! - **Built-in and hosted look the same.** The `fts:` format is Studio's
+//!   own processors (the `-dsp` effects, the sampler, the synth); every
+//!   other format is a plug-in loaded from disk. A caller never tells them
+//!   apart: both have a [`Descriptor`], instances, [`parameters::Parameter`]s,
+//!   state as bytes, latency and tail. Only the assembly does, to send
+//!   each id to the host that serves its format ([`Format::is_built_in`]).
+//! - [`Descriptor`]: a plug-in's identity (id, name, vendor, version), its
+//!   ports and whether it's an instrument. [`ScanReport`]: what a scan
+//!   found, what failed to load, and what was skipped because it's
+//!   blocked. [`search_folders`]: where each format is looked for.
+//! - [`Lifecycle`] and [`InstanceAction`]: an instance is made inactive,
+//!   activated at a rate and block size, started and stopped processing,
+//!   deactivated, and may crash; [`Lifecycle::apply`] says when each step
+//!   is refused (CLAP's rules, `clap/plugin.h`, which VST3 and AU follow
+//!   in substance).
+//! - [`ParameterChange`]: what a plug-in changed itself (its editor, a
+//!   gesture), read with [`PluginHost::changes`].
+//! - [`State`]: what an instance saves, as opaque bytes, kept byte for
+//!   byte. [`Latency`] and [`Tail`]: what it reports. [`EditorToken`]: an
+//!   open editor window, opaque.
+//! - [`Health`]: whether a plug-in has crashed and how often, and whether
+//!   it's kept out. [`Health::after_crash`]: blocked after
+//!   [`CRASHES_TO_BLOCK`] crashes.
+//! - [`PluginHost`]: the service.
+//! - [`EffectListing`], [`ParameterListing`] and [`PluginQuery`]: a track's
+//!   effects and an effect's parameters as listed (`FX_LIST`, `FX_PARAMS`),
+//!   and [`Reloading`]: a rebuilt bundle swapped in under its instances
+//!   (`FX_RELOAD`).
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
+use core::fmt;
+
+use parameters::{Normalized, Parameter, ParameterId};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A plug-in format. As old Studio's `FxType` (`daw-proto fx/types.rs` at
+/// `6985ad98f`: VST2, VST3, AU, JS, CLAP), with LV2, and Studio's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Clap,
+    Vst3,
+    /// VST 2.
+    Vst,
+    /// Audio Units (macOS).
+    Au,
+    Lv2,
+    /// REAPER's JSFX.
+    Js,
+    /// Studio's own processors, compiled in.
+    BuiltIn,
+}
+
+impl Format {
+    pub const ALL: [Format; 7] = [
+        Format::Clap,
+        Format::Vst3,
+        Format::Vst,
+        Format::Au,
+        Format::Lv2,
+        Format::Js,
+        Format::BuiltIn,
+    ];
+
+    /// How an effect id starts for this format.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Format::Clap => "clap",
+            Format::Vst3 => "vst3",
+            Format::Vst => "vst",
+            Format::Au => "au",
+            Format::Lv2 => "lv2",
+            Format::Js => "js",
+            Format::BuiltIn => "fts",
+        }
+    }
+
+    /// Compiled in, not loaded from disk.
+    pub const fn is_built_in(self) -> bool {
+        matches!(self, Format::BuiltIn)
+    }
+}
+
+/// Which plug-in: its format and that format's own identifier (a CLAP id,
+/// a VST3 class id, a VST2 or JS name, an AU's type/subtype/manufacturer,
+/// an LV2 URI, a built-in's name). Written, and parsed, as `format:id`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String", into = "String")]
+pub struct PluginId {
+    pub format: Format,
+    pub id: String,
+}
+
+impl PluginId {
+    pub fn new(format: Format, id: impl Into<String>) -> PluginId {
+        PluginId { format, id: id.into() }
+    }
+
+    /// The id in an effect id's text (`fx_chain::EffectId`'s), or why not:
+    /// a known format, a colon, and something after it.
+    pub fn parse(text: &str) -> Result<PluginId, PluginError> {
+        let refused = || PluginError::NotAPluginId { text: text.into() };
+        let (prefix, id) = text.split_once(':').ok_or_else(refused)?;
+        let format = Format::ALL
+            .into_iter()
+            .find(|format| format.prefix().eq_ignore_ascii_case(prefix.trim()))
+            .ok_or_else(refused)?;
+        let id = id.trim();
+        if id.is_empty() {
+            return Err(refused());
+        }
+        Ok(PluginId::new(format, id))
+    }
+}
+
+impl fmt::Display for PluginId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.format.prefix(), self.id)
+    }
+}
+
+impl TryFrom<String> for PluginId {
+    type Error = PluginError;
+    fn try_from(text: String) -> Result<PluginId, PluginError> {
+        PluginId::parse(&text)
+    }
+}
+
+impl From<PluginId> for String {
+    fn from(id: PluginId) -> String {
+        id.to_string()
+    }
+}
+
+/// One group of audio channels in or out (CLAP's audio port, VST3's bus).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AudioPort {
+    pub name: String,
+    pub channels: u16,
+    /// The main port: the one a chain passes through. Others are
+    /// sidechains and extra outputs.
+    #[serde(default)]
+    pub main: bool,
+}
+
+/// What a plug-in takes in and gives out.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Ports {
+    #[serde(default)]
+    pub audio_in: Vec<AudioPort>,
+    #[serde(default)]
+    pub audio_out: Vec<AudioPort>,
+    #[serde(default)]
+    pub midi_in: bool,
+    #[serde(default)]
+    pub midi_out: bool,
+}
+
+/// A plug-in, as a scan finds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Descriptor {
+    pub id: PluginId,
+    pub name: String,
+    #[serde(default)]
+    pub vendor: String,
+    #[serde(default)]
+    pub version: String,
+    /// Makes sound from MIDI (a synth, a sampler), rather than changing
+    /// what comes in.
+    #[serde(default)]
+    pub instrument: bool,
+    #[serde(default)]
+    pub ports: Ports,
+    /// The file or bundle it's loaded from; none for a built-in.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// A plug-in that couldn't be read during a scan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ScanFailure {
+    pub path: String,
+    pub why: String,
+}
+
+/// What a scan found.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ScanReport {
+    pub found: Vec<Descriptor>,
+    /// Files that looked like plug-ins and didn't load.
+    pub failed: Vec<ScanFailure>,
+    /// Plug-ins not opened because they're blocked.
+    pub blocked: Vec<PluginId>,
+}
+
+/// An operating system, for where plug-ins are looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Os {
+    Linux,
+    MacOs,
+    Windows,
+}
+
+/// The environment variable a format's extra folders are read from, as
+/// the format's own spec names it.
+pub const fn path_variable(format: Format) -> Option<&'static str> {
+    match format {
+        Format::Clap => Some("CLAP_PATH"),
+        Format::Vst3 => Some("VST3_PATH"),
+        Format::Vst => Some("VST_PATH"),
+        Format::Lv2 => Some("LV2_PATH"),
+        Format::Au | Format::Js | Format::BuiltIn => None,
+    }
+}
+
+/// Where `format` is looked for on `os`, before the folders in
+/// [`path_variable`]. `~` is the user's home. From each format's spec and
+/// old Studio's scan (`~/.clap`, `/usr/lib/clap`…, `6985ad98f`).
+pub const fn search_folders(format: Format, os: Os) -> &'static [&'static str] {
+    match (format, os) {
+        (Format::Clap, Os::Linux) => &["~/.clap", "/usr/lib/clap", "/usr/local/lib/clap"],
+        (Format::Clap, Os::MacOs) => &["~/Library/Audio/Plug-Ins/CLAP", "/Library/Audio/Plug-Ins/CLAP"],
+        (Format::Clap, Os::Windows) => &["%LOCALAPPDATA%\\Programs\\Common\\CLAP", "%COMMONPROGRAMFILES%\\CLAP"],
+        (Format::Vst3, Os::Linux) => &["~/.vst3", "/usr/lib/vst3", "/usr/local/lib/vst3"],
+        (Format::Vst3, Os::MacOs) => &["~/Library/Audio/Plug-Ins/VST3", "/Library/Audio/Plug-Ins/VST3"],
+        (Format::Vst3, Os::Windows) => &["%LOCALAPPDATA%\\Programs\\Common\\VST3", "%COMMONPROGRAMFILES%\\VST3"],
+        (Format::Vst, Os::Linux) => &["~/.vst", "/usr/lib/vst", "/usr/local/lib/vst"],
+        (Format::Vst, Os::MacOs) => &["~/Library/Audio/Plug-Ins/VST", "/Library/Audio/Plug-Ins/VST"],
+        (Format::Vst, Os::Windows) => &["%PROGRAMFILES%\\VSTPlugins", "%PROGRAMFILES%\\Steinberg\\VSTPlugins"],
+        (Format::Au, Os::MacOs) => &["~/Library/Audio/Plug-Ins/Components", "/Library/Audio/Plug-Ins/Components"],
+        (Format::Lv2, Os::Linux) => &["~/.lv2", "/usr/lib/lv2", "/usr/local/lib/lv2"],
+        (Format::Lv2, Os::MacOs) => &["~/Library/Audio/Plug-Ins/LV2", "/Library/Audio/Plug-Ins/LV2"],
+        (Format::Lv2, Os::Windows) => &["%APPDATA%\\LV2", "%COMMONPROGRAMFILES%\\LV2"],
+        (Format::Js, Os::Linux | Os::MacOs | Os::Windows) => &["~/.config/fts/effects"],
+        (Format::Au, Os::Linux | Os::Windows) | (Format::BuiltIn, _) => &[],
+    }
+}
+
+/// One running copy of a plug-in. Chosen by the host; never reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct InstanceId(pub u64);
+
+/// What an instance is doing: CLAP's lifecycle.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Lifecycle {
+    /// Made, not activated: parameters, state and the editor work; no audio.
+    #[default]
+    Inactive,
+    /// Activated for this rate and longest block, not yet processing.
+    Active { rate: u32, max_frames: u32 },
+    /// Processing on the audio thread.
+    Processing { rate: u32, max_frames: u32 },
+    /// It crashed. It never runs again; a new instance may.
+    Crashed { why: String },
+}
+
+/// What can be done to an instance's lifecycle. Each names the instance
+/// it acts on, so a request from anywhere (the command line, MCP) says
+/// which (`{"action": "activate", "instance": 3, "rate": 48000,
+/// "max_frames": 512}`); [`Lifecycle::apply`] decides the step alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum InstanceAction {
+    /// Make it ready to process at `rate`, in blocks of at most `max_frames`.
+    Activate { instance: InstanceId, rate: u32, max_frames: u32 },
+    Deactivate { instance: InstanceId },
+    StartProcessing { instance: InstanceId },
+    StopProcessing { instance: InstanceId },
+}
+
+impl InstanceAction {
+    /// The instance it acts on.
+    pub const fn instance(&self) -> InstanceId {
+        match self {
+            InstanceAction::Activate { instance, .. }
+            | InstanceAction::Deactivate { instance }
+            | InstanceAction::StartProcessing { instance }
+            | InstanceAction::StopProcessing { instance } => *instance,
+        }
+    }
+}
+
+impl Lifecycle {
+    /// The lifecycle after `action`, or why it's refused: activate only
+    /// when inactive and with a rate and a block, start only when active,
+    /// stop only when processing, deactivate only when active (stop
+    /// first); nothing once crashed.
+    pub fn apply(&self, action: &InstanceAction) -> Result<Lifecycle, PluginError> {
+        use InstanceAction as A;
+        use Lifecycle as L;
+        match (self, action) {
+            (L::Crashed { why }, _) => Err(PluginError::Crashed { why: why.clone() }),
+            (L::Inactive, A::Activate { rate: 0, .. } | A::Activate { max_frames: 0, .. }) => Err(PluginError::BadActivation),
+            (L::Inactive, A::Activate { rate, max_frames, .. }) => Ok(L::Active {
+                rate: *rate,
+                max_frames: *max_frames,
+            }),
+            (L::Active { .. } | L::Processing { .. }, A::Activate { .. }) => Err(PluginError::AlreadyActive),
+            (L::Active { rate, max_frames }, A::StartProcessing { .. }) => Ok(L::Processing {
+                rate: *rate,
+                max_frames: *max_frames,
+            }),
+            (L::Processing { .. }, A::StartProcessing { .. }) => Err(PluginError::AlreadyProcessing),
+            (L::Processing { rate, max_frames }, A::StopProcessing { .. }) => Ok(L::Active {
+                rate: *rate,
+                max_frames: *max_frames,
+            }),
+            (L::Active { .. }, A::Deactivate { .. }) => Ok(L::Inactive),
+            (L::Processing { .. }, A::Deactivate { .. }) => Err(PluginError::StillProcessing),
+            (L::Inactive, A::StartProcessing { .. } | A::StopProcessing { .. } | A::Deactivate { .. })
+            | (L::Active { .. }, A::StopProcessing { .. }) => Err(PluginError::NotActive),
+        }
+    }
+
+    /// Whether it may be handed audio.
+    pub fn is_processing(&self) -> bool {
+        matches!(self, Lifecycle::Processing { .. })
+    }
+}
+
+/// What an instance saves: opaque, kept byte for byte (a CLAP stream, a
+/// VST3 component and controller state, a REAPER chunk's bytes).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct State(pub Vec<u8>);
+
+/// How far behind its input an instance's output is, in frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct Latency(pub u32);
+
+/// How long an instance keeps sounding after its input goes silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Tail {
+    /// Silent in, silent out at once: it may be put to sleep.
+    #[default]
+    None,
+    Frames(u32),
+    /// Never stops (a generator, a drone): never put to sleep.
+    Infinite,
+}
+
+/// An open editor window. Opaque: only the host that gave it knows what it
+/// is (a window handle, a floating window it made).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct EditorToken(pub u64);
+
+/// Everything about one instance at a moment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Instance {
+    pub id: InstanceId,
+    pub plugin: PluginId,
+    pub lifecycle: Lifecycle,
+    pub latency: Latency,
+    pub tail: Tail,
+    /// Its editor, while open.
+    #[serde(default)]
+    pub editor: Option<EditorToken>,
+}
+
+/// How many crashes keep a plug-in out.
+pub const CRASHES_TO_BLOCK: u32 = 3;
+
+/// Whether a plug-in can be used.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "health", rename_all = "snake_case")]
+pub enum Health {
+    #[default]
+    Fine,
+    /// It has crashed (while scanned, made or run) this many times since it
+    /// was last fine.
+    Crashing { crashes: u32, why: String },
+    /// Kept out: not scanned, not made. Unblocking makes it fine again.
+    Blocked { why: String },
+}
+
+impl Health {
+    /// After one more crash: blocked at [`CRASHES_TO_BLOCK`]. A blocked
+    /// plug-in stays blocked.
+    pub fn after_crash(&self, why: &str) -> Health {
+        match self {
+            Health::Blocked { .. } => self.clone(),
+            Health::Fine => Health::Crashing {
+                crashes: 1,
+                why: why.into(),
+            }
+            .checked(),
+            Health::Crashing { crashes, .. } => Health::Crashing {
+                crashes: crashes + 1,
+                why: why.into(),
+            }
+            .checked(),
+        }
+    }
+
+    fn checked(self) -> Health {
+        match self {
+            Health::Crashing { crashes, why } if crashes >= CRASHES_TO_BLOCK => Health::Blocked {
+                why: format!("crashed {crashes} times, last: {why}"),
+            },
+            other => other,
+        }
+    }
+
+    pub fn is_blocked(&self) -> bool {
+        matches!(self, Health::Blocked { .. })
+    }
+}
+
+/// A change a plug-in made to one of its own parameters: a person at its
+/// editor, or its own automation. A gesture brackets a drag, so an
+/// automation write knows where one starts and ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum ParameterChange {
+    Begin { parameter: ParameterId },
+    Value { parameter: ParameterId, value: Normalized },
+    End { parameter: ParameterId },
+}
+
+/// Why a plug-in or an instance couldn't do what was asked.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum PluginError {
+    #[error("\"{text}\" isn't a plug-in id: a format (clap, vst3, vst, au, lv2, js, fts), a colon, an id")]
+    NotAPluginId { text: String },
+    #[error("there's no plug-in {id}")]
+    NoSuchPlugin { id: String },
+    #[error("{id} is blocked: {why}")]
+    Blocked { id: String, why: String },
+    #[error("{id} didn't load: {why}")]
+    LoadFailed { id: String, why: String },
+    #[error("there's no instance {}", id.0)]
+    NoSuchInstance { id: InstanceId },
+    #[error("it crashed: {why}")]
+    Crashed { why: String },
+    #[error("activating needs a sample rate and a block size")]
+    BadActivation,
+    #[error("it's already active")]
+    AlreadyActive,
+    #[error("it isn't active")]
+    NotActive,
+    #[error("it's already processing")]
+    AlreadyProcessing,
+    #[error("stop it processing first")]
+    StillProcessing,
+    #[error("it has no parameter {id:?}")]
+    NoSuchParameter { id: ParameterId },
+    #[error("\"{text}\" isn't a value of that parameter")]
+    UnreadableValue { text: String },
+    #[error("it refused that state: {why}")]
+    BadState { why: String },
+    #[error("it has no editor")]
+    NoEditor,
+    #[error("its editor isn't open")]
+    EditorClosed,
+}
+
+/// Finding plug-ins and running them, built-in or hosted alike. The
+/// engine's control side holds it; an effect chain's slot resolves its
+/// effect id through [`describe`](PluginHost::describe) and
+/// [`instantiate`](PluginHost::instantiate). The audio itself is the
+/// assembly's: it asks the implementation (not this service) for the
+/// instance's processor and puts it in the graph.
+#[architect::service(fake)]
+pub trait PluginHost {
+    /// Look for plug-ins of these formats, skipping blocked ones. A plug-in
+    /// that crashes the scan is blocked at once, with why (it would crash
+    /// every scan), and the scan carries on.
+    fn scan(&self, formats: Vec<Format>) -> ScanReport;
+
+    /// Every plug-in found so far.
+    fn plugins(&self) -> Vec<Descriptor>;
+
+    /// What `id` is.
+    fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError>;
+
+    /// Make an instance of `id`, inactive. Refused if it's blocked.
+    fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError>;
+
+    /// Unload an instance (deactivating it first).
+    fn release(&self, instance: InstanceId) -> Result<(), PluginError>;
+
+    fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError>;
+
+    /// Move the lifecycle of the instance `action` names, by
+    /// [`Lifecycle::apply`]'s rule.
+    fn execute(&self, action: InstanceAction) -> Result<(), PluginError>;
+
+    /// Its parameters, in its own order.
+    fn parameters(&self, instance: InstanceId) -> Result<Vec<Parameter>, PluginError>;
+
+    fn value(&self, instance: InstanceId, parameter: ParameterId) -> Result<Normalized, PluginError>;
+
+    fn set_value(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<(), PluginError>;
+
+    /// `value` as the instance prints it (`-12.0 dB`).
+    fn value_text(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<String, PluginError>;
+
+    /// The value the instance reads `text` as.
+    fn text_value(&self, instance: InstanceId, parameter: ParameterId, text: String) -> Result<Normalized, PluginError>;
+
+    /// What the plug-in changed itself since this was last asked (its
+    /// editor, its own gestures), in order. Asking takes them.
+    fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError>;
+
+    fn save_state(&self, instance: InstanceId) -> Result<State, PluginError>;
+
+    /// Load what [`save_state`](PluginHost::save_state) gave, from this
+    /// plug-in. Every value it held comes back.
+    fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError>;
+
+    fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError>;
+
+    fn close_editor(&self, instance: InstanceId) -> Result<(), PluginError>;
+
+    fn health(&self, id: PluginId) -> Health;
+
+    /// Keep `id` out, or (`blocked: false`) let it back in, fine.
+    fn set_blocked(&self, id: PluginId, blocked: bool);
+}
+
+mod listing;
+pub use self::listing::*;
+
+#[cfg(test)]
+mod tests;

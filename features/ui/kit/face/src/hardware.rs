@@ -1,0 +1,382 @@
+//! A processor's own face, drawn as hardware in each form factor from a
+//! [`Design`] its `-view` crate declares: what is printed on it, its finish,
+//! which of its parameters are knobs and which switches (by the ids of its
+//! own contract), and a picture of its own drawn from its parameters
+//! ([`Display`]: the compressor's curve, the delay's repeats). The kit draws
+//! the enclosure the form factor asks for (a stomp box with its footswitch,
+//! an amp head's panel, a rack unit with its ears, a strip in a lane) and
+//! the controls, so a face is usable in any chain and in a mixer's insert.
+//!
+//! A knob turns by dragging up or down ([`turned`]: [`DRAG`] pixels from
+//! end to end); a switch steps through its choices; the footswitch (or a
+//! lamp, where there is no footswitch) bypasses it. Every move goes out
+//! through the face's `on_change` as the parameter's plain value.
+//!
+//! The colours are the kit's ([`INK`], [`FAINT`], [`TRACK`]) and the
+//! design's own finish and accent: no theme of its own.
+
+use dioxus::prelude::*;
+use face_form::FormFactor;
+use parameters::{Normalized, Parameter, ParameterId, Unit};
+
+use crate::registry::FaceProps;
+
+/// Text on a dark finish.
+pub const INK: &str = "#ece9e2";
+/// Labels, values.
+pub const FAINT: &str = "#9a9ca3";
+/// A knob's unlit arc.
+pub const TRACK: &str = "#3a3d45";
+/// Pixels a knob is dragged to turn it from one end to the other.
+pub const DRAG: f64 = 160.0;
+
+/// A picture a processor draws of itself from its parameters, in a box
+/// of the given width and height (pixels).
+pub type Display = fn(&FaceProps, f64, f64) -> Element;
+
+/// How a processor's face looks: everything here is the processor's own;
+/// the enclosure and the controls are the kit's.
+pub struct Design {
+    /// What's printed on it.
+    pub label: &'static str,
+    /// Its body.
+    pub finish: &'static str,
+    /// What's printed on it, in this colour.
+    pub ink: &'static str,
+    /// Its knobs' lit arc and its lamp.
+    pub accent: &'static str,
+    /// The parameters drawn as knobs, most important first (a small form
+    /// shows the first few: `FormFactor::exposes`).
+    pub knobs: &'static [&'static str],
+    /// The parameters drawn as switches (a toggle, a choice).
+    pub switches: &'static [&'static str],
+    /// Its own picture, where the form has room for one.
+    pub display: Option<Display>,
+}
+
+/// A design, compared by where it is (each processor's is one static).
+#[derive(Clone, Copy)]
+pub struct DesignRef(pub &'static Design);
+
+impl PartialEq for DesignRef {
+    fn eq(&self, other: &DesignRef) -> bool {
+        core::ptr::eq(self.0, other.0)
+    }
+}
+
+/// `props` drawn as `design`, in `props.form`.
+pub fn draw(props: FaceProps, design: &'static Design) -> Element {
+    rsx! { HardwareFace { face: props, design: DesignRef(design) } }
+}
+
+/// A parameter of the face's, by its contract's id, with its plain value.
+pub fn value_of(face: &FaceProps, id: &str) -> Option<(Parameter, f64)> {
+    let at = face.parameters.iter().position(|parameter| parameter.id == ParameterId::name(id))?;
+    let parameter = face.parameters[at].clone();
+    let plain = face.values.get(at).copied().unwrap_or(parameter.default);
+    Some((parameter, plain))
+}
+
+/// A parameter's plain value, or `fallback` when the face hasn't it.
+pub fn plain_of(face: &FaceProps, id: &str, fallback: f64) -> f64 {
+    value_of(face, id).map_or(fallback, |(_, plain)| plain)
+}
+
+/// The plain value of `parameter` dragged `up` pixels (down is negative)
+/// from `from`, its position before the drag: along its taper, kept in
+/// range.
+pub fn turned(parameter: &Parameter, from: Normalized, up: f64) -> f64 {
+    parameter.plain(Normalized::new((from.get() + up / DRAG).clamp(0.0, 1.0)))
+}
+
+/// What one form factor draws: its size (width `None`: the host's), its
+/// knob size, how many knobs and whether there's room for switches and the
+/// picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Room {
+    pub width: Option<f64>,
+    pub height: f64,
+    pub knob: f64,
+    pub knobs: usize,
+    pub switches: bool,
+    pub display: bool,
+}
+
+/// What `form` has room for (the most knobs is the form's own rule).
+pub fn room(form: FormFactor) -> Room {
+    let most = form.exposes().controls.unwrap_or(usize::MAX);
+    let room = |width: Option<f64>, height: f64, knob: f64, knobs: usize, switches: bool, display: bool| Room {
+        width,
+        height,
+        knob,
+        knobs: knobs.min(most),
+        switches,
+        display,
+    };
+    match form {
+        FormFactor::Pedal => room(Some(160.0), 330.0, 34.0, 6, true, false),
+        FormFactor::AmpHead => room(Some(380.0), 150.0, 38.0, 8, true, true),
+        FormFactor::Rack { units } => {
+            let units = f64::from(units.clamp(1, 3));
+            room(Some(780.0), 44.0 * units, if units < 2.0 { 22.0 } else { 30.0 }, 8, units >= 2.0, units >= 2.0)
+        }
+        FormFactor::Lane => room(None, 84.0, 30.0, 8, true, true),
+        FormFactor::LaneTall => room(None, 164.0, 42.0, 8, true, true),
+        FormFactor::Block => room(Some(96.0), 96.0, 30.0, 2, false, false),
+        FormFactor::Series500 { slots } => room(Some(140.0 * f64::from(slots.clamp(1, 2))), 320.0, 36.0, 6, true, true),
+        FormFactor::Panel => room(Some(520.0), 300.0, 44.0, 16, true, true),
+        FormFactor::Mini => room(None, 64.0, 28.0, usize::MAX, false, false),
+    }
+}
+
+/// A knob being dragged: which, where the pointer was, and its position then.
+#[derive(Debug, Clone, PartialEq)]
+struct Grab {
+    id: ParameterId,
+    y: f64,
+    from: Normalized,
+}
+
+#[component]
+fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
+    crate::generic::count(|renders| &renders.faces);
+    let design = design.0;
+    let room = room(face.form);
+    let mut grab = use_signal(|| None::<Grab>);
+    let knobs: Vec<(Parameter, f64)> = design.knobs.iter().filter_map(|id| value_of(&face, id)).take(room.knobs).collect();
+    let switches: Vec<(Parameter, f64)> = if room.switches { design.switches.iter().filter_map(|id| value_of(&face, id)).collect() } else { Vec::new() };
+    let on_change = face.on_change;
+    let parameters = face.parameters.clone();
+    let lit = !face.bypassed;
+    let width = room.width.map_or_else(|| "100%".to_owned(), |width| format!("{width}px"));
+    let knob_row = rsx! {
+        for (parameter, plain) in knobs.clone() {
+            Knob { key: "{parameter.name}", parameter, plain, size: room.knob, accent: design.accent, ink: design.ink, grab, on_change }
+        }
+    };
+    let switch_row = rsx! {
+        for (parameter, plain) in switches.clone() {
+            Switch { key: "{parameter.name}", parameter, plain, ink: design.ink, on_change }
+        }
+    };
+    let bypass = face.on_bypass;
+    let bypassed = face.bypassed;
+    let (lamp_colour, glow) = if lit { (design.accent, 8) } else { ("#2a2a2e", 0) };
+    let lamp = rsx! {
+        div {
+            "data-face-bypass": if bypassed { "off" } else { "on" },
+            title: if bypassed { "Off: press to switch it on" } else { "On: press to bypass it" },
+            style: "width:12px; height:12px; border-radius:50%; flex:0 0 auto; cursor:pointer; background:{lamp_colour}; box-shadow:0 0 {glow}px {design.accent}; border:1px solid #000;",
+            onclick: move |_| if let Some(handler) = bypass { handler.call(!bypassed) },
+        }
+    };
+    let label = rsx! {
+        div { style: "display:flex; flex-direction:column; min-width:0;",
+            span { style: "font-weight:700; letter-spacing:2px; text-transform:uppercase; font-size:12px; color:{design.ink}; white-space:nowrap;", "{design.label}" }
+            if face.form.exposes().name && !face.name.is_empty() && face.name != design.label {
+                span { "data-face-name": "", style: "font-size:10px; color:{design.ink}; opacity:0.7; white-space:nowrap; overflow:hidden;", "{face.name}" }
+            }
+        }
+    };
+    let picture = |width: f64, height: f64| -> Element {
+        match design.display.filter(|_| room.display) {
+            Some(display) => rsx! {
+                div { "data-face-display": "", style: "width:{width}px; height:{height}px; flex:0 0 auto; background:#0e0f12; border:1px solid #000; border-radius:3px; overflow:hidden;",
+                    {display(&face, width, height)}
+                }
+            },
+            None => rsx! {},
+        }
+    };
+    // A rack unit is one row; the panel has room to wrap.
+    let rack_wrap = if matches!(face.form, FormFactor::Panel) { "wrap" } else { "nowrap" };
+    let release = move |_| grab.set(None);
+    let drag = move |event: MouseEvent| {
+        let Some(held) = grab.peek().clone() else { return };
+        let Some(parameter) = parameters.iter().find(|parameter| parameter.id == held.id) else { return };
+        let up = held.y - event.client_coordinates().y;
+        on_change.call((held.id.clone(), turned(parameter, held.from, up)));
+    };
+    let body = match face.form {
+        FormFactor::Pedal | FormFactor::Series500 { .. } => rsx! {
+            div { style: "display:flex; justify-content:space-between; align-items:center; width:100%;", {label} {lamp} }
+            div { style: "display:flex; flex-wrap:wrap; justify-content:center; gap:6px 10px;", {knob_row} }
+            div { style: "display:flex; flex-wrap:wrap; justify-content:center; gap:4px;", {switch_row} }
+            {picture(room.width.unwrap_or(160.0) - 24.0, 44.0)}
+            div { style: "flex:1 1 auto;" }
+            div {
+                "data-footswitch": if bypassed { "off" } else { "on" },
+                title: "The footswitch: on or bypassed",
+                style: "width:44px; height:44px; border-radius:50%; cursor:pointer; background:radial-gradient(circle at 40% 35%, #e4e4e4, #8a8a8a 55%, #3c3c3c); border:2px solid #222; box-shadow:0 2px 3px #0008;",
+                onclick: move |_| if let Some(handler) = bypass { handler.call(!bypassed) },
+            }
+        },
+        FormFactor::AmpHead => rsx! {
+            div { style: "display:flex; align-items:center; gap:10px; width:100%; padding:6px 10px; box-sizing:border-box; background:#121214; border-radius:4px 4px 0 0; border-bottom:2px solid {design.accent};",
+                {label}
+                div { style: "flex:1 1 auto;" }
+                {picture(160.0, 30.0)}
+                {lamp}
+            }
+            div { style: "display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px 12px; padding:8px 10px; box-sizing:border-box; width:100%;",
+                {knob_row}
+                {switch_row}
+            }
+        },
+        FormFactor::Rack { .. } | FormFactor::Panel => rsx! {
+            div { style: "width:10px; align-self:stretch; background:#2b2d33; border-right:1px solid #000;" }
+            div { style: "display:flex; flex-direction:column; gap:4px; padding:4px 8px; width:96px; flex:0 0 auto;", {label} {lamp} }
+            {picture(130.0, (room.height - 12.0).max(20.0))}
+            div { style: "display:flex; flex-wrap:{rack_wrap}; align-items:center; gap:4px 6px; padding:0 8px; flex:1 1 auto; min-width:0; overflow:hidden;", {knob_row} {switch_row} }
+            div { style: "width:10px; align-self:stretch; background:#2b2d33; border-left:1px solid #000;" }
+        },
+        FormFactor::Lane | FormFactor::LaneTall | FormFactor::Mini => rsx! {
+            div { style: "display:flex; flex-direction:column; gap:4px; padding:4px 8px; width:96px; flex:0 0 auto;", {label} {lamp} }
+            div { style: "display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; flex:1 1 auto; min-width:0;", {knob_row} {switch_row} }
+            {picture(140.0, room.height - 12.0)}
+        },
+        FormFactor::Block => rsx! {
+            div { style: "display:flex; justify-content:space-between; align-items:center; width:100%;", {label} {lamp} }
+            div { style: "display:flex; gap:4px; justify-content:center;", {knob_row} }
+        },
+    };
+    let column = matches!(face.form, FormFactor::Pedal | FormFactor::Series500 { .. } | FormFactor::AmpHead | FormFactor::Block);
+    let direction = if column { "column" } else { "row" };
+    let height = if matches!(face.form, FormFactor::Mini) { "auto".to_owned() } else { format!("{}px", room.height) };
+    let corner = if matches!(face.form, FormFactor::Pedal) { 10 } else { 4 };
+    let padding = if column { 8 } else { 0 };
+    rsx! {
+        div {
+            class: "face face-hardware",
+            "data-form": face.form.id(),
+            "data-design": design.label,
+            style: "display:flex; flex-direction:{direction}; align-items:center; gap:6px; width:{width}; height:{height}; box-sizing:border-box; padding:{padding}px; background:{design.finish}; color:{design.ink}; border:1px solid #000; border-radius:{corner}px; box-shadow:inset 0 1px 0 #ffffff22; font-family:Fira Sans, DejaVu Sans, sans-serif; user-select:none; overflow:hidden;",
+            onmousemove: drag,
+            onmouseup: release,
+            onmouseleave: release,
+            {body}
+        }
+    }
+}
+
+/// A point on a knob's arc: `degrees` clockwise from straight up, at
+/// `radius` from the centre of a 100 × 100 box.
+fn at(degrees: f64, radius: f64) -> (f64, f64) {
+    let radians = degrees.to_radians();
+    (50.0 + radius * radians.sin(), 50.0 - radius * radians.cos())
+}
+
+/// An arc from `from` to `to` degrees (clockwise from up), as SVG path data.
+fn arc(from: f64, to: f64, radius: f64) -> String {
+    let (x0, y0) = at(from, radius);
+    let (x1, y1) = at(to.max(from + 0.01), radius);
+    let large = u8::from(to - from > 180.0);
+    format!("M {x0:.2} {y0:.2} A {radius} {radius} 0 {large} 1 {x1:.2} {y1:.2}")
+}
+
+/// Where a knob's travel starts and ends, degrees from up.
+const SWEEP: (f64, f64) = (-135.0, 135.0);
+
+fn id_text(id: &ParameterId) -> String {
+    match id {
+        ParameterId::Name(name) => name.clone(),
+        ParameterId::Number(number) => number.to_string(),
+    }
+}
+
+#[component]
+fn Knob(parameter: Parameter, plain: f64, size: f64, accent: &'static str, ink: &'static str, grab: Signal<Option<Grab>>, on_change: EventHandler<(ParameterId, f64)>) -> Element {
+    crate::generic::count(|renders| &renders.controls);
+    let position = parameter.normalize(plain);
+    let angle = SWEEP.0 + position.get() * (SWEEP.1 - SWEEP.0);
+    let (x, y) = at(angle, 30.0);
+    let track = arc(SWEEP.0, SWEEP.1, 42.0);
+    let value = arc(SWEEP.0, angle, 42.0);
+    let text = parameter.text(plain);
+    let key = id_text(&parameter.id);
+    let id = parameter.id.clone();
+    let small = size < 30.0;
+    rsx! {
+        div {
+            "data-knob": "{key}",
+            "data-value": "{text}",
+            title: "{parameter.name}: {text}",
+            style: "display:flex; flex-direction:column; align-items:center; width:{size + 16.0}px; cursor:ns-resize;",
+            onmousedown: move |event: MouseEvent| grab.set(Some(Grab { id: id.clone(), y: event.client_coordinates().y, from: position })),
+            if !small {
+                span { style: "font-size:9px; color:{ink}; opacity:0.8; white-space:nowrap; overflow:hidden; max-width:{size + 16.0}px;", "{parameter.name}" }
+            }
+            svg { width: "{size}", height: "{size}", view_box: "0 0 100 100",
+                path { d: "{track}", stroke: TRACK, stroke_width: "8", fill: "none", stroke_linecap: "round" }
+                path { d: "{value}", stroke: accent, stroke_width: "8", fill: "none", stroke_linecap: "round" }
+                circle { cx: "50", cy: "50", r: "34", fill: "#18191d", stroke: "#000", stroke_width: "2" }
+                line { x1: "50", y1: "50", x2: "{x:.2}", y2: "{y:.2}", stroke: INK, stroke_width: "7", stroke_linecap: "round" }
+            }
+            if !small {
+                span { style: "font-size:9px; color:{ink}; opacity:0.65; white-space:nowrap;", "{text}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn Switch(parameter: Parameter, plain: f64, ink: &'static str, on_change: EventHandler<(ParameterId, f64)>) -> Element {
+    let key = id_text(&parameter.id);
+    let id = parameter.id.clone();
+    let (shown, next) = match &parameter.unit {
+        Unit::Choice(names) => {
+            let count = names.len().max(1);
+            let chosen = (plain.round().max(0.0) as usize).min(count - 1);
+            (names.get(chosen).cloned().unwrap_or_default(), ((chosen + 1) % count) as f64)
+        }
+        Unit::Toggle => (if plain >= 0.5 { "On".to_owned() } else { "Off".to_owned() }, if plain >= 0.5 { 0.0 } else { 1.0 }),
+        _ => (parameter.text(plain), parameter.default),
+    };
+    rsx! {
+        div {
+            "data-switch": "{key}",
+            title: "{parameter.name}",
+            style: "display:flex; flex-direction:column; align-items:center; cursor:pointer;",
+            onclick: move |_| on_change.call((id.clone(), next)),
+            span { style: "font-size:9px; color:{ink}; opacity:0.8;", "{parameter.name}" }
+            span { style: "font-size:10px; padding:1px 6px; border:1px solid #000; border-radius:3px; background:#1a1b1f; color:{INK}; white-space:nowrap;", "{shown}" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gain() -> Parameter {
+        Parameter::new("gain", "Gain", Unit::Decibels, -12.0, 12.0, 0.0)
+    }
+
+    #[test]
+    fn a_knob_dragged_up_turns_up_along_its_taper_and_stops_at_its_ends() {
+        let gain = gain();
+        let middle = gain.normalize(0.0);
+        assert_eq!(turned(&gain, middle, DRAG / 4.0), 6.0);
+        assert_eq!(turned(&gain, middle, -DRAG / 4.0), -6.0);
+        assert_eq!(turned(&gain, middle, DRAG * 3.0), 12.0, "kept in range");
+        assert_eq!(turned(&gain, middle, 0.0), 0.0);
+    }
+
+    #[test]
+    fn every_form_has_room_for_at_most_what_it_exposes() {
+        for form in FormFactor::ALL.into_iter().chain([FormFactor::Panel]) {
+            let most = form.exposes().controls.unwrap_or(usize::MAX);
+            assert!(room(form).knobs <= most, "{form:?}");
+            assert!(room(form).height > 0.0, "{form:?}");
+        }
+        assert_eq!(room(FormFactor::Block).knobs, 2);
+        assert_eq!(room(FormFactor::Pedal).knobs, 6);
+    }
+
+    #[test]
+    fn an_arc_is_drawn_clockwise_from_its_start() {
+        assert_eq!(at(0.0, 10.0), (50.0, 40.0));
+        assert_eq!(arc(-135.0, 135.0, 42.0).split(' ').nth(7), Some("1"), "the long way round");
+        assert_eq!(arc(-135.0, -90.0, 42.0).split(' ').nth(7), Some("0"));
+    }
+}

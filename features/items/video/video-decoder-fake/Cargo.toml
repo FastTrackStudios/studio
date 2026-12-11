@@ -1,0 +1,23 @@
+[package]
+name = "video-decoder-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A video decoder for tests: the media it is told about, each frame a solid colour numbered by its index, optionally slow"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+video-decoder.workspace = true
+video.workspace = true
+video-item.workspace = true
+media.workspace = true
+
+[dev-dependencies]
+# The decoder's promises (tests/conformance.rs).
+video-decoder-conformance.workspace = true
+video-item.workspace = true
+video.workspace = true
+media.workspace = true

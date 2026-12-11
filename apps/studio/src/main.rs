@@ -1,476 +1,1047 @@
-//! Studio: one Dioxus app for the phone, the desktop and the web. What it
-//! shows is real: the setlist files and records in Studio's home and
-//! Drive (`drive_sets`, `records`), the org's sets, library and songs as
-//! Drive documents, each song a session (`songs`, on `session_sync`);
-//! each org has its own library, team and settings, and shares songs with
-//! others (`orgs`, `team`); its sets are Drive documents too (`setlist`
-//! the model, `sets` live). Where there is nothing yet, a page says how
-//! to add the real thing.
+//! Studio: a window with the transport, the arrangement and the mixer.
+//!
+//! ```text
+//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null] [--headless | --drive]
+//! studio <a song old Studio saved> --import-to <new session folder> [...]
+//! studio --join unix:<socket> [--people 2] [--headless | --drive]
+//! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
+//! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
+//! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
+//! studio look [--out picture.png] [--window <n>]
+//! studio light-set <setlist> [--start]        each song: its session, sections, lighting, length
+//! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
+//!                         5 Edit, or Collaborate (the thin track panel;
+//!                         what two or more people open on)
+//! ```
+//!
+//! **One session, one host.** A studio started on a session folder hosts
+//! it: its engine opens the folder and plays, and shares the session on a
+//! Unix socket in the user's private runtime folder, behind a pass minted
+//! for it (`socket-carrier`; no port is bound). `.session-host` in the
+//! folder names the host. A studio started on a folder that's hosted on
+//! this machine already doesn't open it twice: it joins the host as a
+//! second window process, its engine silent (the host plays), the pass
+//! picked up from the host's ticket (never on a command line). A lock left
+//! by a host that died is taken over.
+//!
+//! **When the host closes**, the session closes with it: every joined
+//! window is told the host stopped and its process exits cleanly. The
+//! folder is the host's alone to write (its history and its text), so
+//! hosting isn't handed on; start Studio on the folder again to host it.
+//!
+//! **Agents.** Every Studio serves a control socket, this user's alone,
+//! behind a pass on a card beside it (`agent-socket`; `STUDIO_AGENTS=0`
+//! turns it off): `studio mcp`, `studio do` and `studio look` act through
+//! it on this session and its windows, as a press would (`agent.rs`,
+//! `control.rs`). `--headless --keep` keeps a headless Studio running for
+//! them.
+//!
+//! `--drive` (for the gate's two-process test) runs headless and answers
+//! commands on stdin, a JSON line each, on stdout (`drive.rs`).
+//!
+//! A folder that isn't there is made a new session; a `.rpp` is imported
+//! into a new, unsaved one. A song old Studio saved opens only by
+//! importing it, a choice: `--import-to` names the new session folder it
+//! is made into (the old song is left as it is); without it, Studio says
+//! so and opens nothing. `--people 2` opens a second window, a second
+//! person on the same project (their own undo, their pointer in the other
+//! window). `--offline` renders nowhere instead of the sound card;
+//! `--null` plays in real time to the null device (no sound card).
+//! `--dmx-to <ip>[:<port>]` sends the lighting's universe 1 as sACN to that
+//! address (a 3D viewer on this machine: `--dmx-to 127.0.0.1`; one beside
+//! another, `stage-viz --sacn-port 15568`: `--dmx-to 127.0.0.1:15568`), on
+//! sACN's port 5568 unless a port is given; `--dmx-usb <port>`
+//! sends it out of a USB DMX converter ("Open DMX": a path such as
+//! `/dev/ttyUSB0` or `/dev/cu.usbserial-A10KXYZ1`, or `serial:<number>`).
+//! Either, or both at once, starts the engine's outputs' sender
+//! (`DmxOutput::Sender`).
+//! `--headless` (and any build without the `window` feature) draws the
+//! window off screen for two seconds and prints what it showed.
+//!
+//! **`studio signal`** is Signal Live (what `signal-live` was): the engine
+//! opens on the rig's interface (the machine's setup in Signal's home, as
+//! `signal-live` chose it; `--device`, `--input` and `--block` over it),
+//! the rig starts at once on a track of its own playing the profile
+//! (`--profile`, else "Worship Bass", from where `signal-live` kept it),
+//! the foot controller is listened for, and the window opens on the
+//! "Signal Live" screenset. With a session folder, beside that session.
+//! Any Studio shows Signal Live from that screenset too, starting the rig
+//! on the engine's device as it is.
 
-mod actions;
-mod day;
-mod door;
-#[cfg(feature = "drive")]
-mod drive_sets;
-#[cfg(feature = "native")]
-mod engine;
-// Every page's data from an empty home, and from one laid out as storage.md says.
-#[cfg(test)]
-mod empty_home;
-// The session's views: the real extensions, hosted (natively).
-mod files;
-mod files_live;
-// From signing in to an open setlist on a fresh install (studio#699).
-mod first_run;
-#[cfg(feature = "native")]
-mod hosted;
-mod icons;
-mod instance;
-mod keys;
-// What a signed-out visitor to fasttrackstudio.app sees (the web build's).
-mod landing;
-mod live_sync;
-mod look;
-mod new_session;
-#[cfg(any(feature = "drive", test))]
-mod org_create;
-#[cfg(any(feature = "drive", test))]
-mod org_members;
-mod orgs;
-mod pages;
-mod pieces;
-// Records: the studio-kind files, each an album and its tracks.
-#[cfg(feature = "native")]
-mod playback;
-#[cfg(feature = "web")]
-mod player;
-#[cfg_attr(not(feature = "drive"), allow(dead_code))]
-mod records;
-// The engine in the page: a session's multitracks and click (web).
-#[cfg(feature = "web")]
-mod engine_web;
-#[cfg(feature = "drive")]
-mod offline;
-// Desktop Studio updating itself: macOS and Linux (iOS: TestFlight).
-#[cfg(all(feature = "native", not(target_os = "ios")))]
-mod self_update;
-mod storage;
-// The views' theme packs, switched while the app runs (`THEME_*`).
-#[cfg(feature = "native")]
-mod themes;
-#[cfg(feature = "drive")]
-mod trace;
-// The browser build engraves charts and reads setlist files from Drive.
-#[cfg_attr(not(feature = "drive"), allow(dead_code))]
-mod chart_sync;
-// The chart a song with no chart shows, generated from its session (web).
-#[cfg_attr(not(feature = "web"), allow(dead_code))]
-mod chart_generated;
-#[cfg_attr(not(feature = "web"), allow(dead_code))]
-mod reference;
-#[cfg(feature = "native")]
-mod room_link;
-// Where what a room loaded is, read by path (a browser's member).
-#[cfg_attr(not(feature = "web"), allow(dead_code))]
-mod room_paths;
-// A browser in a room: the page joins it and follows its leader (web).
-#[cfg(feature = "web")]
-mod room_web;
-mod session;
-mod session_file;
-// The session's Stage: its three windows' layout (natively).
-#[cfg(feature = "drive")]
-mod set_files;
-mod set_sheets;
-#[cfg_attr(not(feature = "drive"), allow(dead_code))]
-mod setfile;
-mod setlist;
-mod sets;
-mod sheets;
-mod shell;
-mod song;
-mod song_ids;
-mod songs;
-#[cfg(feature = "native")]
-mod stage;
-mod state;
-mod team;
-#[cfg(feature = "native")]
-mod telemetry;
+mod drive;
+#[cfg(feature = "window")]
+mod native;
+mod splash;
 
-use dioxus::prelude::*;
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    rc::Rc,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
 
-use door::LandingPage;
-use pages::drive_set::{DriveSet, NowChart};
-use pages::home::Home;
-use pages::join::JoinRoom;
-use pages::library::{Library, LibraryHome};
-use pages::live::{Chart, Lyrics};
-use pages::orgs::{AllOrgs, OrgSettings, People};
-use pages::print::PrintSet;
-use pages::records::{Album, Records};
-use pages::set::{OrgSet, SetPage};
-use pages::setlists::{Every, Series, Setlists};
-use pages::signal::Signal;
-use pages::song::{SharedSong, SongPage};
-use session::{SessionPage, SessionShell};
-use shell::{Root, Shell};
+use account::Accounts as _;
+use actions::Request;
+use carrier::{ConnectionAction, Invite, PeerId};
+use session::{Author, DeviceId, DeviceKind, Role};
+use studio::{
+    hub::Hub,
+    screen::Platform,
+    studio::{Parts, Studio, Who},
+};
+use studio_engine::{Config, Engine, Open, Output};
 
-pub(crate) const STYLE: Asset = asset!("/assets/style.css");
-pub(crate) const APP_STYLE: Asset = asset!("/assets/app.css");
-const FONT: &str = "https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap";
+/// The names the windows open as, in order.
+const PEOPLE: [&str; 4] = ["You", "Guest", "Third", "Fourth"];
 
-/// Every page, as its place in the app, in its two modes: the launcher
-/// (`Shell`: the four tabs are its roots, the rest pushed over them) and
-/// the session (`SessionShell`: a set open for playing, the whole window).
-/// Both under `Root`, which keeps playback and the Action List across them.
-///
-/// Each tab has its own path (`/home`, `/records`, `/setlists`,
-/// `/signal`); `/` is replaced by `/home` (the router puts the canonical
-/// path in the address bar in place, so Back does not loop). `/landing`
-/// is the web build's landing page, signed in (`door::LandingPage`); the
-/// desktop and iOS builds go home from it.
-#[derive(Clone, Debug, PartialEq, Routable)]
-#[rustfmt::skip]
-pub enum Route {
-    #[redirect("/", || Route::Home {})]
-    #[route("/landing")]
-    LandingPage {},
-    #[layout(Root)]
-    #[layout(Shell)]
-        #[route("/home")]
-        Home {},
-        #[route("/records")]
-        Records {},
-        #[route("/records/:id")]
-        Album { id: String },
-        #[route("/setlists")]
-        Setlists {},
-        #[route("/setlists/every")]
-        Every {},
-        #[route("/series/:id")]
-        Series { id: String },
-        #[route("/set/:id")]
-        SetPage { id: String },
-        #[route("/set/:id/chart")]
-        Chart { id: String },
-        #[route("/set/:id/lyrics")]
-        Lyrics { id: String },
-        #[route("/drive/:space/:location/:..path")]
-        DriveSet { space: String, location: String, path: Vec<String> },
-        #[route("/now/chart")]
-        NowChart {},
+// layout:allow(static) the app's clock starts once, when the program does
+static STARTED: OnceLock<Instant> = OnceLock::new();
 
-        #[route("/at/:owner/:id")]
-        OrgSet { owner: String, id: String },
-        #[route("/print/:owner/:id")]
-        PrintSet { owner: String, id: String },
-        #[route("/library")]
-        LibraryHome {},
-        #[route("/library/:tag")]
-        Library { tag: String },
-        #[route("/song/:id")]
-        SongPage { id: String },
-        #[route("/shared/:owner/:id")]
-        SharedSong { owner: String, id: String },
-        #[route("/signal")]
-        Signal {},
-        #[route("/orgs")]
-        AllOrgs {},
-        #[route("/people")]
-        People {},
-        #[route("/org")]
-        OrgSettings {},
-        // A room's lasting link (`fasttrackstudio.app/join/<room>`).
-        #[route("/join/:room")]
-        JoinRoom { room: String },
-    #[end_layout]
-    #[layout(SessionShell)]
-        #[route("/session/:view")]
-        SessionPage { view: String },
+struct Options {
+    path: Option<PathBuf>,
+    /// Join the session at this invite instead of hosting one.
+    join: Option<Invite>,
+    people: usize,
+    screenset: Option<String>,
+    output: Output,
+    headless: bool,
+    /// Headless, answering commands on stdin (`drive.rs`).
+    drive: bool,
+    /// Headless, kept running (ticking) until stopped: for agents.
+    keep: bool,
+    /// The first window maximized as it opens (`--maximized`; the Venue screenset always is).
+    maximized: bool,
+    /// Where a song old Studio saved is imported to, if it's one.
+    import_to: Option<PathBuf>,
+    /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
+    dmx_to: Option<std::net::SocketAddrV4>,
+    /// The USB DMX port universe 1 goes out of, if any (`--dmx-usb <port>`).
+    dmx_usb: Option<dmx_out::UsbDevice>,
+    /// The setlists opened at the start (`--setlist <id>`, as many as
+    /// given): the last one shown, its first song's session loaded; the
+    /// others open in the setlist bar's switcher.
+    setlists: Vec<String>,
+    /// The stage desk (`--stage-desk`): three windows of one person on the
+    /// one engine (`studio::stage`), each full-screen on its monitor.
+    stage_desk: bool,
+    /// Stage-desk windows left out, by name (`--stage-without Chart`).
+    stage_without: Vec<String>,
+    /// Reference mode from the start (`--reference`): each song's
+    /// reference alone, nothing else loaded.
+    reference: bool,
 }
 
-/// The four tabs at the foot.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tab {
-    Home,
-    Records,
-    Setlists,
-    Signal,
-}
-
-impl Route {
-    /// The tab a page belongs to.
-    pub fn tab(&self) -> Tab {
-        match self {
-            Route::Home {} => Tab::Home,
-            Route::Records {} | Route::Album { .. } => Tab::Records,
-            Route::Signal {} => Tab::Signal,
-            Route::LandingPage {}
-            | Route::AllOrgs {}
-            | Route::People {}
-            | Route::OrgSettings {}
-            | Route::JoinRoom { .. } => Tab::Home,
-            _ => Tab::Setlists,
+impl Options {
+    fn parse(args: &[String]) -> Result<Options, String> {
+        let mut options = Options {
+            path: None,
+            join: None,
+            people: 1,
+            screenset: None,
+            output: Output::SoundCard,
+            headless: !cfg!(feature = "window"),
+            drive: false,
+            keep: false,
+            maximized: false,
+            import_to: None,
+            dmx_to: None,
+            dmx_usb: None,
+            setlists: Vec::new(),
+            stage_desk: false,
+            stage_without: Vec::new(),
+            reference: false,
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--people" => {
+                    let people = args.next().and_then(|n| n.parse().ok()).filter(|n| (1..=PEOPLE.len()).contains(n));
+                    options.people = people.ok_or(format!("--people takes 1 to {}", PEOPLE.len()))?;
+                }
+                "--offline" => options.output = Output::Offline,
+                "--null" => options.output = Output::Null,
+                "--drive" => {
+                    options.drive = true;
+                    options.headless = true;
+                }
+                "--screenset" => {
+                    options.screenset = Some(args.next().cloned().ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?);
+                }
+                "--join" => {
+                    let invite = args.next().map(|invite| Invite(invite.clone()));
+                    options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
+                }
+                "--headless" => options.headless = true,
+                "--stage-desk" => options.stage_desk = true,
+                "--stage-without" => {
+                    options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
+                }
+                "--keep" => options.keep = true,
+                "--maximized" => options.maximized = true,
+                "--reference" => options.reference = true,
+                "--setlist" => {
+                    options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
+                }
+                "--dmx-to" => {
+                    let to = args.next().and_then(|to| dmx_destination(to));
+                    options.dmx_to = Some(to.ok_or("--dmx-to takes an IPv4 address, and a port if not sACN's 5568 (127.0.0.1 for a viewer on this machine, 127.0.0.1:15568 for one on another port)")?);
+                }
+                "--dmx-usb" => {
+                    let port = args.next().and_then(|port| dmx_out::UsbDevice::named(port));
+                    options.dmx_usb = Some(port.ok_or("--dmx-usb takes the converter's port: a path (/dev/ttyUSB0, /dev/cu.usbserial-…) or serial:<number>")?);
+                }
+                "--import-to" => {
+                    let to = args.next().map(PathBuf::from);
+                    options.import_to = Some(to.ok_or("--import-to takes the new session folder an old Studio song is imported into")?);
+                }
+                flag if flag.starts_with("--") => {
+                    return Err(format!(
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--headless | --drive]"
+                    ));
+                }
+                "" => {}
+                path => options.path = Some(PathBuf::from(path)),
+            }
         }
-    }
-
-    /// The set a page shows, if it is one of a set's views.
-    pub fn set_id(&self) -> Option<&str> {
-        match self {
-            Route::SetPage { id }
-            | Route::Chart { id }
-            | Route::Lyrics { id }
-            | Route::OrgSet { id, .. } => Some(id),
-            _ => None,
-        }
-    }
-
-    /// Where to open a set or a show, by its id.
-    pub fn set(id: &str) -> Route {
-        Route::SetPage { id: id.to_string() }
+        Ok(options)
     }
 }
 
-fn main() {
-    // `--version`: the release's version and nothing else, before any
-    // window, engine, audio or log starts. The release's smoke test reads
-    // it headless (scripts/desktop/linux-smoke.sh expects `studio X.Y.Z`),
-    // and it is how a user tells which Studio they have.
-    // In a browser, a panic before the app renders (its crash span's hook)
-    // is said on the console, not lost to `unreachable`.
-    #[cfg(feature = "web")]
-    console_error_panic_hook::set_once();
-    if std::env::args().nth(1).as_deref() == Some("--version") {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stdout(),
-            "studio {}",
-            fts_version::release_version()
-        );
-        return;
+fn main() -> ExitCode {
+    STARTED.get_or_init(Instant::now);
+    // First, so everything after it is traced.
+    let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
+        Ok(telemetry) => telemetry,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Called as `studio-mcp` (a link to this program, beside it in the
+    // installed app, where old Studio's own `studio-mcp` was): `studio mcp`.
+    if std::env::args_os().next().is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp")) {
+        args.insert(0, "mcp".to_owned());
     }
-    // One MCP server: Studio's own, which also carries the engine's
-    // actions (`hosted::forward_engine_actions`). The engine Studio starts
-    // keeps its list as Studio's private line and publishes no discovery
-    // file of its own (`studio_engine::mcp::PRIVATE`). Set before any
-    // thread starts, so every process Studio starts inherits it.
-    #[cfg(feature = "native")]
-    // SAFETY: the first statement of `main`, before any thread exists.
-    unsafe {
-        std::env::set_var("FTS_MCP_PRIVATE", "1");
-        // The release's version, for the engine Studio starts to report
-        // (daw-extension reads it; it cannot depend on fts-version).
-        std::env::set_var("STUDIO_APP_VERSION", fts_version::release_version());
-        // One engine: the daw extension's launcher looks where Studio
-        // starts its engine (`engine::engine_dir`).
-        if std::env::var_os("FTS_DAW_ENGINE_DIR").is_none()
-            && let Some(dir) = engine::engine_dir()
-        {
-            std::env::set_var("FTS_DAW_ENGINE_DIR", dir);
-        }
-        // A fresh install names no Drive node: FastTrack's, which signs in
-        // through the account server (`first_run`). Anything that names
-        // one (DRIVE_NODE, the Drive agent, a node on this computer) wins.
-        if let Some(node) = first_run::node_to_name() {
-            std::env::set_var("DRIVE_NODE", node);
-        }
-        // Its private line on a port of its own, whichever side starts it:
-        // another engine on the default port must not leave it unreachable.
-        if std::env::var_os("FTS_MCP_PORT").is_none()
-            && let Some(port) = engine::free_port()
-        {
-            std::env::set_var("FTS_MCP_PORT", port.to_string());
-        }
-        // On iPhone and iPad the engine is this process: it keeps and
-        // finds rooms in the app's own Studio folder, beside the setlists
-        // a room loads, not in a Drive mount a phone does not have.
-        #[cfg(target_os = "ios")]
-        if std::env::var_os(room::record::ROOMS_DIR_ENV).is_none()
-            && let Some(dir) = room_link::rooms_dir(storage::home().as_deref())
-        {
-            std::env::set_var(room::record::ROOMS_DIR_ENV, dir);
+    match run(&args, &|name| std::env::var(name).ok()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("studio: {why}");
+            ExitCode::FAILURE
         }
     }
-    // The Editor: what the arrangement picks opens there, and a key
-    // sequence it has half typed keeps its keys from the panes.
-    #[cfg(feature = "native")]
-    midi_editor::install();
-    // The views' keys: Studio's input profile.
-    #[cfg(feature = "native")]
-    studio_panels::hooks::install();
-    // The release's version, for whatever reports it (the app's spans and
-    // crash reports, the update check, the MCP server).
-    utils::version::set(fts_version::release_version());
-    storage::init();
-    // Natively: stderr and, when a collector is named or a release baked
-    // one in, the app's spans and crash reports to it.
-    #[cfg(feature = "native")]
-    {
-        telemetry::init();
-        if std::env::args().nth(1).as_deref() == Some("--crash-test") {
-            telemetry::crash_test();
+}
+
+fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    // An agent's commands, against the running Studio.
+    match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        Some(("mcp", rest)) => return studio::agent::mcp(rest),
+        Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
+        // `studio connect-ableton <host> [port] [--socket …]`: Studio Ableton
+        // Live's remote, by Live's address (transport_link.connect_ableton).
+        Some(("connect-ableton", rest)) => {
+            let Some((host, rest)) = rest.split_first().filter(|(host, _)| !host.starts_with("--")) else {
+                return Err("studio connect-ableton <Live's address or name> [port] [--socket <path>]".into());
+            };
+            let mut call = vec!["transport_link.connect_ableton".to_string(), format!("host={host}")];
+            let rest = match rest.split_first() {
+                Some((port, rest)) if !port.starts_with("--") => {
+                    call.push(format!("port={port}"));
+                    rest
+                }
+                _ => rest,
+            };
+            call.extend(rest.iter().cloned());
+            std::process::exit(studio::agent::act(&call))
         }
-        // `--join <link>`: into that room as soon as the engine is up.
-        if let Some(link) = room_link::link_in(&std::env::args().collect::<Vec<_>>()) {
-            room_link::join(link, room_link::member_name());
+        // `studio find-ableton`: the Lives with Studio Link on this network.
+        Some(("find-ableton", rest)) => {
+            let call: Vec<String> = std::iter::once("transport_link.find_ableton".to_string()).chain(rest.iter().cloned()).collect();
+            std::process::exit(studio::agent::act(&call))
         }
+        Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
+        Some(("gallery", rest)) => std::process::exit(studio::gallery::gallery(rest)),
+        Some(("script", rest)) => std::process::exit(studio::agent::script(rest)),
+        Some(("plan", rest)) => std::process::exit(studio::agent::plan(rest)),
+        Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
+        // The splash another Studio started while it opens a session (`splash.rs`).
+        #[cfg(feature = "window")]
+        Some(("splash", rest)) => return splash::run(rest.first().map_or("", String::as_str)),
+        _ => {}
     }
-    // Warnings and up: Loro's encoder logs every block at info.
-    #[cfg(not(feature = "native"))]
-    dioxus::logger::init(dioxus::logger::tracing::Level::WARN).ok();
-    // The node is reached under the path it serves Studio at
-    // (`/studio/api/…`): the page's own path when served under one
-    // (`--base-path studio`), and `/studio` from the root of
-    // fasttrackstudio.app, whose front hands `/studio/api` to the node
-    // (door.rs).
-    // The page's address as it loaded: the router replaces it with the
-    // route it shows, and `?session=` goes with it.
-    #[cfg(feature = "web")]
-    engine_web::remember_address();
-    // The page keeps its own files for opening with no network
-    // (`public/sw.js`), under the path it is served at.
-    #[cfg(feature = "web")]
-    engine_web::register_service_worker(&dioxus::cli_config::web_base_path().unwrap_or_default());
-    // The session's arrangement and mixer in the page: installed for the
-    // panels that show them (`studio_panels::web_host::HostedView`),
-    // before the first one draws.
-    #[cfg(feature = "web")]
-    {
-        arrangement_view::arrangement_host::install();
-        mixer_view::mixer_host::install();
+    // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
+    if let Some(("sync-check", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        const USAGE: &str = "studio sync-check <song.rpp> <session folder> [--playing] [--rate <hz>]";
+        let mut words = rest.iter();
+        let (mut paths, mut playing_on, mut rate) = (Vec::new(), false, 48_000u32);
+        while let Some(word) = words.next() {
+            match word.as_str() {
+                "--playing" => playing_on = true,
+                "--rate" => rate = words.next().and_then(|hz| hz.parse().ok()).ok_or(USAGE)?,
+                path => paths.push(path),
+            }
+        }
+        let [rpp, folder] = paths.as_slice() else { return Err(USAGE.into()) };
+        let rate = time::SampleRate::constant(rate);
+        let engine = studio_engine::start(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
+        print!("{}", studio::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
+        return Ok(());
     }
-    #[cfg(feature = "web")]
-    drive_dioxus::mount::set(door::node_mount(
-        &dioxus::cli_config::web_base_path().unwrap_or_default(),
-    ));
-    // iOS 27 stops an app that does not adopt scenes at launch, and winit
-    // does not adopt them: the app's own delegate, named in Info.plist,
-    // registered before UIKit looks it up (the window is handed to it in
-    // `App`).
-    #[cfg(all(feature = "native", target_os = "ios"))]
-    {
-        // A room's link the app is opened with (`fasttrackstudio://join/…`,
-        // the URL type ios/build.sh declares) joins that room: before the
-        // delegate is registered, so the link it was launched by is seen.
-        studio_shell::ios_scene::on_link(room_link::link_opened);
-        studio_shell::ios_scene::register(studio_shell::ios_scene::Opening::AsHeld);
+    // `studio rehearse <table.json> …`: what the outside player sends,
+    // generated from the follow table, out of a virtual MIDI port.
+    if let Some(("rehearse", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::rehearse::Options::parse(rest)?;
+        print!("{}", studio::rehearse::run(&options)?);
+        return Ok(());
     }
-    // Drawn by Blitz on a desktop: the window has no system frame, the
-    // shell's title bar is its frame (app-shell-native).
-    #[cfg(feature = "native")]
-    app_shell_native::launch(
-        App,
-        popout,
-        app_shell_native::Config {
-            title: instance::title(),
-            // What the window manager's rules match (Loft's: `^Studio$`):
-            // "Studio" for every instance.
-            app_id: Some(instance::app_id()),
-            size: (1440.0, 900.0),
-            system_decorations: false,
-            // `shot <path.png>` on $XDG_RUNTIME_DIR/app-shell/studio.sock:
-            // the app paints its window to a file (development, agents).
-            control: Some(instance::name().to_owned()),
+    // `studio follow-table <set.als> <setlist id>`: the table following an
+    // outside player reads, from its own set, kept beside the setlist.
+    if let Some(("follow-table", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::follow_table::Options::parse(rest)?;
+        let engine = start(Output::Offline, false, None)?;
+        let (config, _) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        print!("{}", studio::follow_table::run(&engine, &config, &options)?);
+        return Ok(());
+    }
+    // `studio import-setlist …`: a setlist kept in a vault made Studio's own.
+    if let Some(("import-setlist", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        let options = studio::setlist_import::Options::parse(rest)?;
+        let engine = start(Output::Offline, false, None)?;
+        let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        print!("{}", studio::setlist_import::run(&engine, &config, &options)?);
+        return Ok(());
+    }
+    // `studio new [name]`: a new empty project in the songs' folder, opened.
+    let args = new_project_args(args, env)?;
+    // `studio signal …`: Signal Live's own flags, then Studio's.
+    let (signal, args) = match args.split_first() {
+        Some((first, rest)) if first == "signal" => {
+            let (signal, rest) = studio::signal_live::Options::parse(rest)?;
+            (Some(signal), rest)
+        }
+        _ => (None, args.to_vec()),
+    };
+    let options = Options::parse(&args)?;
+    // Signal Live plays through the rig's interface, as the setup says.
+    let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
+    // Sessions between this user's processes: a Unix socket behind a pass.
+    let network = studio_assembly::local_network()?;
+    // The launcher: a session folder hosted on this machine already is
+    // joined, not opened twice.
+    let folder = options.path.as_deref().and_then(session_folder);
+    // `--join <session folder>` is the launcher's join, asked for.
+    let folder = folder.or_else(|| options.join.as_ref().map(|invite| PathBuf::from(&invite.0)).filter(|path| path.is_dir()));
+    // Host or join, decided by the folder's lock before anything opens it:
+    // of two Studios started on one folder at once, the one that doesn't
+    // get the lock never opened the folder, and joins the one that did.
+    let (joining, lock) = match (&options.join, &folder) {
+        (_, Some(folder)) => match claim(&network, folder, options.join.is_some())? {
+            Claimed::Host(lock) => (None, Some(lock)),
+            Claimed::Join(invite) => (Some(invite), None),
         },
-    );
-    // The window closed: the engine Studio started goes with it, unless
-    // Studio keeps it (a development build, or STUDIO_KEEP_ENGINE=1).
-    #[cfg(feature = "native")]
-    engine::stop_started_engine();
-    // What the exporter still holds, sent before the process ends.
-    #[cfg(feature = "native")]
-    studio_otel::flush();
-    #[cfg(not(feature = "native"))]
-    dioxus::launch(App);
-}
-
-/// The session's other windows (the Stage's lighting and chart): windows
-/// of the session's layout, drawing their extension views as the main
-/// window does.
-#[cfg(feature = "native")]
-fn popout(id: app_shell::WindowId) -> Element {
-    // The launcher, in a window of its own while a session plays.
-    if id.0 == stage::LAUNCHER_WINDOW {
-        return rsx! { LauncherApp {} };
+        (Some(invite), None) => {
+            eprintln!("studio: joining by invite: its media is looked for here, not in the host's folder; join by the session folder to see it");
+            (Some(invite.clone()), None)
+        }
+        (None, None) => (None, None),
+    };
+    // A session to load: the splash started now (it shows only if the load
+    // takes a while), and the windows wait for the project (`splash.rs`).
+    let loading = splash::wanted(options.path.as_deref(), &options.setlists, options.headless, joining.is_some(), env);
+    let splash = loading.as_deref().and_then(splash::Splash::spawn);
+    // A joined window's engine stays silent: the host plays. It finds the
+    // session's media where the host does, in the host's folder.
+    let engine = Arc::new(start(
+        if joining.is_some() { Output::Offline } else { options.output },
+        // Always the sender (a joined window too): the 3D stage's viewer
+        // hears the lights from this process's engine (`stage_pane`); it
+        // binds nothing until an output is added.
+        true,
+        interface.as_ref().filter(|_| joining.is_none()),
+    )?);
+    if let Some(name) = &loading {
+        splash::begin(&engine, name, options.path.as_deref());
     }
-    // A document of its own, without the app's sheets: sized inline.
-    rsx! {
-        div { style: "position:absolute; top:0; left:0; width:100vw; height:100vh; display:flex; flex-direction:column;",
-            app_shell_extensions::ExtensionPopout {
-                window: id,
-                theme: crate::shell::theme(),
-                tabs: app_shell::ui::Tabs::On,
+    let splash = splash.map(|splash| splash.follow(engine.loading.clone(), *STARTED.get_or_init(Instant::now)));
+    if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
+        send_dmx(&engine, output)?;
+    }
+    if let (Some(_), Some(folder)) = (&joining, &folder) {
+        engine.use_media_of(folder);
+    }
+    // The configuration, read once: where the songs and setlists are, who one is.
+    let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
+        .map_err(|why| format!("the configuration: {why}"))?;
+    eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
+    // Home's places: where new projects go, the recent projects' file.
+    let places = Rc::new(studio::launcher::Places::of(&config, studio::library::platform().data_dir.as_deref(), env));
+    if joining.is_none()
+        && let Some(folder) = &folder
+    {
+        places.note(folder, studio::launcher::unix_ms());
+    }
+    // Reference mode, asked for (`--reference`, or `reference true` in the
+    // config file): before any song or setlist opens, so none
+    // brings its plug-ins in, and each setlist opens in it.
+    if (options.reference || config.reference) && joining.is_none() {
+        engine.hear(setlist::Hearing::Reference).map_err(|why| format!("reference mode: {why}"))?;
+        eprintln!("studio: reference mode: each song's reference alone (`studio do perform.hear by=stems` to hear the stems)");
+    }
+    // The MIDI ports open, and the surfaces and the transport link ticked,
+    // for as long as the app runs.
+    let _devices = studio::devices::start(&engine);
+    // This process's own numbers: nobody else's person, device or engine
+    // is the same, in this session or one it joins.
+    let seed = process_seed();
+    // The engine shares its session, or joins the one asked for: its own
+    // `connection.*` actions, as any client's.
+    engine.set_session_network(network.network());
+    let connect = match &joining {
+        Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
+        None => {
+            if let Some(path) = &options.path {
+                open(&engine, path, options.import_to.as_deref())?;
+            }
+            ConnectionAction::Share
+        }
+    };
+    let status = engine
+        .run(Request {
+            by: Author::LOCAL,
+            action: connect.into(),
+        })
+        .map_err(|why| format!("the session: {why}"))?;
+    let invite = match &joining {
+        Some(invite) => invite.clone(),
+        None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
+    };
+    // A folder Home opens is locked naming the relay this session is shared on.
+    if joining.is_none()
+        && let Some(socket) = invite.0.strip_prefix("unix:")
+    {
+        places.locks.share_on(PathBuf::from(socket));
+    }
+    if joining.is_none() {
+        // A session with a folder is joined by the folder; one without (a
+        // REAPER project imported, unsaved) by the invite it's shared on.
+        eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| format!("--join {}", invite.0), |folder| folder.display().to_string()));
+    }
+    let network_ref = network.network();
+    let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
+    let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
+    // The setlists asked for, through the hub (what the setlist bar shows):
+    // the last one shown, its first song loaded.
+    if joining.is_none() {
+        for setlist in &options.setlists {
+            open_setlist(&mut hub.borrow_mut(), setlist)?;
+            // Its outside player's table, when one was written beside it.
+            if studio::follow_table::load(&engine, &config, setlist)? {
+                eprintln!("studio: setlist {setlist}: following an outside player reads {}", studio::follow_table::table_file(&config, setlist).display());
             }
         }
     }
-}
-
-/// The launcher's own window during a session (its context): it browses
-/// and plays nothing itself; the session and the engine are the main
-/// window's.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LauncherWindow;
-
-/// Whether this document is the launcher's own window.
-pub(crate) fn in_launcher_window() -> bool {
-    try_use_context::<LauncherWindow>().is_some()
-}
-
-/// The launcher's window: the app, as a window titled "Launcher".
-#[cfg(feature = "native")]
-#[component]
-fn LauncherApp() -> Element {
-    use_context_provider(|| LauncherWindow);
-    rsx! { App {} }
-}
-
-#[component]
-fn App() -> Element {
-    use_context_provider(state::AppState::new);
-    // The Action List's doors from the start, Drive's sign-in screen
-    // included: an agent can ask who this is and sign in (STUDIO_ACCOUNT,
-    // STUDIO_SIGN_IN) before the app's pages exist.
-    #[cfg(feature = "native")]
-    use_hook(actions::open_doors_once);
-    // iOS: winit's window, handed to the app's scene (studio-shell's
-    // `ios_scene`); a second window's handover is a no-op.
-    #[cfg(all(feature = "native", target_os = "ios"))]
+    // Signal Live, asked for: the rig started now, before the window, so it
+    // plays from the moment the engine does. On its interface the
+    // instrument is the engine's first input.
+    if let (Some(signal), None) = (&signal, &joining) {
+        if options.path.is_none()
+            && let Err(why) = transport::Transport::execute(&*engine.transport, transport::TransportAction::SetMetronome { on: false })
+        {
+            tracing::warn!(?why, "the metronome stayed on");
+        }
+        hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+            profile: signal.profile.clone().unwrap_or_else(|| studio::signal_live::PROFILE.into()),
+            channel: Some(0),
+            // No session: his profile file kept current, as signal-live kept it.
+            autosaves: options.path.is_none(),
+            ..studio::signal_live::Plan::default()
+        });
+        hub.borrow_mut().load_signal_live()?;
+    }
+    // On a real clock, the engine takes in what the windows send on a
+    // thread of its own: the frames don't wait while it reads a change.
+    if !options.headless {
+        hub.borrow_mut().receive_apart(now_ms);
+    }
+    let me = accounts.state();
+    // The stage desk: three windows, all me, for the setlist shown; else a window a person.
+    let stage = options.stage_desk.then(|| {
+        let (set, kind) = shown_setlist(&engine, options.setlists.last()).unwrap_or_else(|| (folder.as_deref().and_then(Path::file_name).map_or_else(|| "Stage".to_owned(), |name| name.to_string_lossy().into_owned()), setlist::Kind::Show));
+        let left_out = |window: &studio::stage::StageWindow| options.stage_without.iter().any(|name| window.title.split(" — ").next() == Some(name.as_str()));
+        studio::stage::desk(&set, kind).into_iter().filter(|window| !left_out(window)).collect::<Vec<_>>()
+    });
+    let windows = stage.as_ref().map_or(options.people, |desk| desk.len());
+    // Requests from outside (an agent's tools) wait here for the windows.
+    let control = (env("STUDIO_AGENTS").as_deref() != Some("0")).then(studio::control::Inbox::default);
+    let platforms = (0..windows)
+        .map(|n| {
+            // The first window is me, as the account says; the others stand in.
+            let (person, name) = studio::library::window(&me, if stage.is_some() { 0 } else { n }, seed, PEOPLE[if stage.is_some() { 0 } else { n }]);
+            let author = Author {
+                person,
+                device: DeviceId(seed.wrapping_add(100 + n as u64)),
+            };
+            // A window on the display's clock reads changes from elsewhere
+            // apart; headless, in place (what a step drew is what it made).
+            let copy = if options.headless { studio_assembly::copy(author.peer()) } else { studio_assembly::copy_reading_apart(author.peer()) };
+            let parts = Parts {
+                project: copy.project,
+                shared: copy.shared,
+                carrier: carrier(author.peer())?,
+                invite: invite.clone(),
+                transport: engine.played.clone(),
+            };
+            let who = Who {
+                author,
+                name: if joining.is_some() { format!("{name} (joined)") } else { name },
+                role: Role::Member,
+                device: DeviceKind::Desktop,
+            };
+            Ok(Platform {
+                kind: if options.headless { "headless" } else { "desktop" },
+                studio: {
+                    let mut studio = Studio::new(who, parts, now_ms());
+                    // The record button records through this process's engine.
+                    studio.set_recorder(engine.clone());
+                    Rc::new(RefCell::new(studio))
+                },
+                // Each window's frame loop takes in what arrived for the engine too.
+                hub: Some(hub.clone()),
+                now_ms,
+                // Headless, the frames are ticked by hand (`headless`), not by a timer.
+                next_frame: if options.headless { never } else { next_frame },
+                screen: Rc::new(RefCell::new(None)),
+                // The main window's host counts what it presents (`native.rs`).
+                presents: false,
+                themes: Some(config.themes.clone()),
+                // Several people: the set with the thin track panel, more timeline.
+                screenset: stage.as_ref().map(|desk| desk[n].screenset.to_owned()).or_else(|| options.screenset.clone()).unwrap_or_else(|| {
+                    (if signal.is_some() {
+                        studio::studio::SIGNAL_LIVE
+                    } else if options.people > 1 || joining.is_some() {
+                        studio::studio::COLLABORATE
+                    } else if studio::launcher::starts_on_launcher(options.path.as_deref(), &options.setlists, stage.is_some()) {
+                        studio::launcher::LAUNCHER
+                    } else {
+                        "Session"
+                    })
+                    .to_owned()
+                }),
+                control: control.clone().map(|inbox| studio::control::Slot { inbox, window: n }),
+                // Home and the places rail: the first window of a studio
+                // that hosts, not a stage desk's.
+                home: (n == 0 && joining.is_none() && stage.is_none()).then(|| places.clone()),
+            })
+        })
+        .collect::<Result<Vec<Platform>, String>>()?;
+    // Every window follows the engine to the next song it opens: a copy of
+    // its own (as its first was made) and a carrier back into the session.
     {
-        let handle = dioxus::native::use_raw_window_handle();
-        use_hook(move || {
-            if let raw_window_handle::RawWindowHandle::UiKit(view) = handle {
-                studio_shell::ios_scene::window_created(view.ui_view);
+        let mut hub = hub.borrow_mut();
+        for platform in &platforms {
+            hub.add_window(platform.studio.clone(), if options.headless { studio_assembly::copy } else { studio_assembly::copy_reading_apart });
+        }
+        let (network, invite) = (network.network(), invite.clone());
+        hub.rejoin_with(Box::new(move |peer| {
+            network.connect(&invite, PeerId(peer)).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the session: {why}"))
+        }));
+    }
+    // Opening a session: every window has the project before any is shown.
+    if loading.is_some() {
+        splash::catch_up(&platforms, &hub, &engine, now_ms, Duration::from_secs(120));
+        engine.loading.finish();
+    }
+    // A crowd of made-up collaborators, when asked for (`STUDIO_CROWD=3`):
+    // real copies of the session on a thread of their own, for as long as
+    // the app runs.
+    let _crowd = if options.headless { None } else { studio::crowd::Crowd::from_env(network_ref.clone(), invite.clone(), engine.transport.clone(), seed, now_ms) };
+    // The control socket, served once the windows are there to take its
+    // requests in; gone (socket and card) when the app ends.
+    let _control = match control {
+        Some(inbox) => {
+            // A window on screen answers shots of itself (app-shell's).
+            #[cfg(feature = "window")]
+            let shots = (!options.headless).then(native::shot_socket);
+            #[cfg(not(feature = "window"))]
+            let shots = None;
+            let host = Arc::new(studio::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots });
+            match agent_socket::serve(host, "Studio", &agent_socket::runtime_path(), folder.as_deref()) {
+                Ok(serving) => {
+                    eprintln!("studio: agents reach this Studio with `studio mcp` (control socket {})", serving.socket().display());
+                    Some(serving)
+                }
+                Err(why) => {
+                    eprintln!("studio: no control socket for agents: {why}");
+                    None
+                }
             }
-            // The engine is the app's on a phone, started with it: the
-            // extensions set up now (the linked daw extension starts the
-            // engine), not when a session first opens as on a desktop.
-            hosted::extensions();
+        }
+        None => None,
+    };
+    let host_gone = network.host_gone();
+    let ran = if options.drive {
+        drive::run(&platforms, &engine, joining.is_some().then_some(&host_gone))
+    } else if options.headless {
+        headless(&platforms, &engine, options.keep)
+    } else {
+        // A joined window closes when its host does: the host's folder is
+        // the host's to write, so nothing here is left to save.
+        if joining.is_some() {
+            std::thread::Builder::new()
+                .name("host watch".into())
+                .spawn(move || {
+                    host_gone.wait(None);
+                    eprintln!("studio: the host closed the session; closing");
+                    std::process::exit(0);
+                })
+                .map_err(|why| format!("watching the host: {why}"))?;
+        }
+        // Each window's title: the stage desk's own (what the desktop places
+        // by), else whose window it is.
+        let titles: Vec<String> =
+            platforms.iter().enumerate().map(|(n, platform)| stage.as_ref().map_or_else(|| format!("Studio — {}", platform.studio.borrow().who().name), |desk| desk[n].title.clone())).collect();
+        // On KDE the stage desk places itself, for as long as it runs.
+        let _placed = stage.as_ref().filter(|_| studio::stage::on_kde(env("XDG_CURRENT_DESKTOP").as_deref())).and_then(|desk| {
+            let dir = env("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+            studio::stage::Placement::load(&studio::stage::kwin_script(desk, std::process::id()), &dir)
+                .inspect_err(|why| eprintln!("studio: the stage desk isn't placed: {why}"))
+                .ok()
+        });
+        // The splash goes when the main window draws its first frame.
+        let first_frame = Box::new(move || {
+            if let Some(splash) = splash {
+                splash.close();
+            }
+        });
+        // This Studio runs the lights: the phone's link opened now, at
+        // launch (macOS asks about incoming connections while the splash is
+        // up, not mid-show), and hosted whatever the window shows. A joined
+        // window drives another Studio's lights; it hosts nothing.
+        if joining.is_none()
+            && let Some(settings) = studio::lights_link::LinkSettings::of_this_machine(studio::library::platform().data_dir, env)
+        {
+            studio::lights_link::configure(settings);
+        }
+        #[cfg(feature = "window")]
+        {
+            let maximized = options.maximized || options.screenset.as_deref().is_some_and(|set| set.trim().eq_ignore_ascii_case(studio::studio::VENUE));
+            native::run(platforms, titles, maximized, first_frame);
+        }
+        // Quit: the phones' link stopped with the windows.
+        studio::lights_link::unconfigure();
+        #[cfg(not(feature = "window"))]
+        let _ = (titles, first_frame);
+        Ok(())
+    };
+    // The host closing closes the session: sharing stops (the relay closes
+    // every joined window and its socket and ticket go), then the lock goes.
+    if joining.is_none() {
+        let _ = engine.run(Request {
+            by: Author::LOCAL,
+            action: ConnectionAction::Disconnect.into(),
         });
     }
-    let title = if in_launcher_window() {
-        "Launcher"
-    } else {
-        "Studio"
+    // The 3D stage's viewers end with Studio (their sockets would close
+    // anyway when this process does).
+    for key in architect_process_view::host::keys() {
+        architect_process_view::host::end(&key);
+    }
+    drop(lock);
+    ran
+}
+
+/// The session folder `path` opens, if it's one: a folder (made if it
+/// isn't there), or the `.session` in one. A `.rpp` opens into no folder.
+///
+/// Decided from one look at the path: asked as two (is it a folder? is it
+/// there at all?), a folder another Studio made between the two answers
+/// read as neither, and this one opened it without the lock (two Studios
+/// started on one new folder at once both hosted it).
+fn session_folder(path: &Path) -> Option<PathBuf> {
+    let folder = match std::fs::metadata(path) {
+        Ok(found) => found.is_dir(),
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound && !is_project_file(path),
     };
-    // From navigation until the app has first drawn.
-    #[cfg(feature = "drive")]
-    use_effect(trace::boot);
-    // In a browser, a panic is sent as a crash span (after the renderer's
-    // own panic hook is in, so both run).
-    #[cfg(all(feature = "drive", target_arch = "wasm32"))]
-    use_hook(trace::install_crash_hook);
-    rsx! {
-        document::Meta {
-            name: "viewport",
-            content: "width=device-width, initial-scale=1, viewport-fit=cover",
+    if folder {
+        return Some(path.to_path_buf());
+    }
+    path.extension()
+        .is_some_and(|extension| extension == "session")
+        .then(|| path.parent().map(Path::to_path_buf))
+        .flatten()
+}
+
+/// The kinds of file Studio opens or imports (a path that isn't there and
+/// isn't one of these is a session folder to make: `Song.v2` is a folder).
+const PROJECT_FILES: [&str; 8] = ["rpp", "session", "als", "json", "ptx", "logicx", "dawproject", "studio"];
+
+/// Whether `path` names a file Studio opens or imports, by its extension.
+fn is_project_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
+/// `studio new [name] [flags…]` as `studio <songs>/<name> [flags…]`: the
+/// songs' folder's first free "Untitled", "Untitled 2"… (or `name`, or
+/// "<name> 2"…), which opening makes. Any other command line as it is.
+fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
+    let Some(("new", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) else {
+        return Ok(args.to_vec());
+    };
+    let (wanted, rest) = match rest.split_first() {
+        Some((name, rest)) if !name.starts_with("--") => (Some(name.as_str()), rest),
+        _ => (None, rest),
+    };
+    let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+    std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+    let folder = studio::launcher::new_project_folder(&config.songs, wanted);
+    Ok(std::iter::once(folder.display().to_string()).chain(rest.iter().cloned()).collect())
+}
+
+/// Whether this process hosts a session folder or joins its host.
+enum Claimed {
+    Host(studio_assembly::FolderLock),
+    Join(Invite),
+}
+
+/// Host `folder`, or join whoever hosts it on this machine. The relay is
+/// readied first (its socket answers), the lock taken naming it, and only
+/// then is the folder opened, by the winner alone; a loser's relay stops
+/// unshared. `only_join`: hosting isn't asked for (`--join <folder>`).
+fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool) -> Result<Claimed, String> {
+    let join = |holder: studio_assembly::FolderHost| {
+        eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
+        Claimed::Join(Invite::socket(&holder.socket.to_string_lossy()))
+    };
+    if let Some(holder) = studio_assembly::folder_host(folder) {
+        return Ok(join(holder));
+    }
+    if only_join {
+        return Err(format!("nobody hosts {} on this machine", folder.display()));
+    }
+    std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    let socket = network.ready_to_share().map_err(|why| format!("the session's relay: {why}"))?;
+    match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
+        studio_assembly::FolderClaim::Host(lock) => {
+            if let Some(dead) = &lock.took_over {
+                eprintln!("studio: took {} over from process {}, which had stopped", folder.display(), dead.pid);
+            }
+            Ok(Claimed::Host(lock))
         }
-        document::Meta { name: "theme-color", content: "#000000" }
-        document::Title { "{title}" }
-        document::Link { rel: "preconnect", href: "https://fonts.googleapis.com" }
-        document::Stylesheet { href: FONT }
-        document::Stylesheet { href: STYLE }
-        document::Stylesheet { href: APP_STYLE }
-        live_sync::Provider { Router::<Route> {} }
+        studio_assembly::FolderClaim::Join(holder) => {
+            network.not_sharing();
+            Ok(join(holder))
+        }
+    }
+}
+
+/// The engine, on the sound card or offline (on the rig's `interface`,
+/// when Signal Live asked for one). Without a sound card it runs offline,
+/// and says so.
+fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::setup::RigSetup>) -> Result<Engine, String> {
+    let config = Config {
+        output,
+        dmx: if send_dmx { studio_engine::DmxOutput::Sender } else { studio_engine::DmxOutput::Off },
+        // Buffer Guard there to be turned on (`render_ahead.set_render_ahead`,
+        // or this device's settings when they open): off by default; its
+        // block and window the setting's defaults (a changed block or window
+        // takes effect at the next start). The graph grows to fit any
+        // session, so the default room is enough to start with.
+        buffer_guard: Some(studio_engine::BufferGuard::default()),
+        ..Config::default()
+    };
+    let config = match interface {
+        Some(rig) if output == Output::SoundCard => {
+            tracing::info!(rig = %rig.name, device = %rig.device, input = rig.input_channel + 1, "signal live: the rig's interface");
+            studio_engine::rig::on_interface(config, rig)
+        }
+        _ => config,
+    };
+    let started = studio_engine::start(config);
+    match (started, output) {
+        (Ok(engine), _) => Ok(engine),
+        (Err(why), Output::SoundCard) => {
+            eprintln!("studio: no sound card ({why}); rendering offline instead");
+            start(Output::Offline, send_dmx, None)
+        }
+        (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
+    }
+}
+
+/// The setlist `id` opened through the hub: shown in the setlist bar,
+/// its first song that's here loaded as the session (or, open already,
+/// switched to).
+/// The name and kind of setlist `id`, as the engine's setlists have it.
+fn shown_setlist(engine: &Engine, id: Option<&String>) -> Option<(String, setlist::Kind)> {
+    use setlist::SetlistStore as _;
+    let store = engine.setlist_store()?;
+    let id = id?;
+    store.setlists().setlists().find(|setlist| &setlist.id.0 == id).map(|setlist| (setlist.name.clone(), setlist.details.kind))
+}
+
+fn open_setlist(hub: &mut Hub, id: &str) -> Result<(), String> {
+    use setlist::SetPerformer as _;
+    let started = Instant::now();
+    hub.perform(setlist::PerformAction::OpenSetlist { setlist: setlist::SetlistId(id.to_owned()), from: None }, now_ms())
+        .map_err(|why| format!("setlist {id}: {why}"))?;
+    let followed = hub.engine().performer().and_then(|performer| performer.followed());
+    eprintln!(
+        "studio: setlist {id}: playing {} ({}) in {:.0?}",
+        followed.as_ref().map_or("nothing", |f| f.title.as_str()),
+        followed.as_ref().map_or("", |f| f.folder.as_str()),
+        started.elapsed()
+    );
+    Ok(())
+}
+
+/// Universe 1 as the launch's flags ask: sACN to `to` (unicast, priority
+/// 100), out of the USB port `usb` (its default rate and timing), or both;
+/// a changed frame at most 40 times a second, a keepalive a second.
+/// Where `--dmx-to` sends: `<ip>`, on sACN's port, or `<ip>:<port>`.
+fn dmx_destination(to: &str) -> Option<std::net::SocketAddrV4> {
+    to.parse().ok().or_else(|| to.parse().ok().map(|ip| std::net::SocketAddrV4::new(ip, 5568)))
+}
+
+fn universe_one(to: Option<std::net::SocketAddrV4>, usb: Option<dmx_out::UsbDevice>) -> Option<dmx_out::Output> {
+    let sacn = to.map(|to| {
+        dmx_out::OutputKind::Sacn(dmx_out::Sacn {
+            multicast: false,
+            unicast: vec![dmx_out::Destination { ip: to.ip().octets(), port: to.port() }],
+            ..dmx_out::Sacn::default()
+        })
+    });
+    let usb = usb.map(|device| dmx_out::OutputKind::Usb(dmx_out::Usb::new(device)));
+    let kinds: Vec<dmx_out::OutputKind> = sacn.into_iter().chain(usb).collect();
+    (!kinds.is_empty()).then_some(dmx_out::Output {
+        universe: 1,
+        enabled: true,
+        kinds,
+        max_hz: 40.0,
+        keepalive_hz: 1.0,
+    })
+}
+
+/// `output` patched through the engine's own action (`dmx_output.add_output`).
+fn send_dmx(engine: &Engine, output: dmx_out::Output) -> Result<(), String> {
+    let call = serde_json::from_value(serde_json::json!({"action": "dmx_output.add_output", "output": output})).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    let request = Request::from_value(call).map_err(|why| format!("--dmx-to/--dmx-usb: {why}"))?;
+    engine.run(request).map(|_| ()).map_err(|why| format!("--dmx-to/--dmx-usb: {why:?}"))
+}
+
+/// Open `path`: a session folder (made if it isn't there), or a file the
+/// engine imports; a song old Studio saved, imported into `import_to` when
+/// it's given, and refused (the import offered) when it isn't.
+fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), String> {
+    if let Some(to) = import_to {
+        let report = engine.import_old_session(path, to).map_err(|why| why.to_string())?;
+        eprintln!(
+            "studio: imported {} ({}) into {}: {} actions; {} things it holds aren't carried yet",
+            path.display(),
+            report.format,
+            report.folder,
+            report.actions,
+            report.not_carried.len()
+        );
+        for note in &report.not_carried {
+            eprintln!("studio:   {}: {}", note.place, note.said);
+        }
+        return Ok(());
+    }
+    if !path.exists() && !is_project_file(path) {
+        engine.new_session(path).map_err(|why| why.to_string())?;
+        eprintln!("studio: a new session in {}", path.display());
+        return Ok(());
+    }
+    match engine.open(path) {
+        Ok(Open::Session(how, actions)) => eprintln!("studio: opened {} ({how:?}, {actions} actions from its text)", path.display()),
+        Ok(Open::Imported(not_carried)) => {
+            eprintln!("studio: imported {} ({} things it holds aren't carried yet)", path.display(), not_carried.len());
+        }
+        Err(why @ studio_engine::OpenError::OldSession { .. }) => {
+            return Err(format!("{why}; or run Studio again with `--import-to <new session folder>`"));
+        }
+        Err(why) => return Err(why.to_string()),
+    }
+    Ok(())
+}
+
+/// Draw each window off screen for two seconds of real frames, and print
+/// what it showed and how it performed.
+fn headless(platforms: &[Platform], engine: &Engine, keep: bool) -> Result<(), String> {
+    use dioxus::prelude::*;
+    if keep {
+        return headless_kept(platforms);
+    }
+    for platform in platforms {
+        let mut dom = VirtualDom::new(studio::screen::App).with_root_context(platform.clone());
+        dom.rebuild_in_place();
+        let screen = platform.screen.borrow().clone().ok_or("the window didn't build")?;
+        let mut perf = None;
+        for _ in 0..125 {
+            std::thread::sleep(Duration::from_micros(16_667));
+            dom.in_runtime(|| screen.tick());
+            dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+            perf = dom.in_runtime(|| screen.perf.peek().clone()).or(perf);
+        }
+        let studio = platform.studio.borrow();
+        let project = studio.project();
+        println!(
+            "{}: {} tracks, {} items, {} regions; {} others here; {}",
+            studio.who().name,
+            project.tracks.len(),
+            project.items.all().len(),
+            project.marks.regions().len(),
+            studio.others().len(),
+            perf.map_or_else(|| "no report".to_owned(), |perf| perf.line())
+        );
+    }
+    println!("engine: {}, {:?}", engine.device_name(), engine.device_status());
+    Ok(())
+}
+
+// layout:allow(static) set by a signal handler, which can reach nothing else
+static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// SIGTERM and SIGINT end a kept headless Studio's loop, so it returns and
+/// takes its sockets and lock away (a killed one leaves them for the next
+/// start to clear).
+fn stop_on_signal() {
+    extern "C" fn stop(_: libc::c_int) {
+        STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        // SAFETY: the handler only stores to an atomic, which is signal-safe.
+        unsafe { libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+}
+
+/// Every window drawn off screen and ticked at 60 Hz until the process is
+/// stopped: a Studio for agents to act on (`--headless --keep`).
+fn headless_kept(platforms: &[Platform]) -> Result<(), String> {
+    use dioxus::prelude::*;
+    let mut windows = Vec::new();
+    for platform in platforms {
+        let mut dom = VirtualDom::new(studio::screen::App).with_root_context(platform.clone());
+        dom.rebuild_in_place();
+        let screen = platform.screen.borrow().clone().ok_or("the window didn't build")?;
+        windows.push((dom, screen));
+    }
+    eprintln!("studio: headless, kept running: stop it to end");
+    stop_on_signal();
+    while !STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_micros(16_667));
+        for (dom, screen) in &mut windows {
+            dom.in_runtime(|| screen.tick());
+            dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+        }
+    }
+    eprintln!("studio: stopped");
+    Ok(())
+}
+
+/// A number no other studio on this machine has now: the process id and
+/// the clock, through the standard library's random hash keys.
+fn process_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u32(std::process::id());
+    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos()));
+    // Room for a few people above it.
+    hasher.finish() >> 8
+}
+
+fn now_ms() -> f64 {
+    STARTED.get_or_init(Instant::now).elapsed().as_secs_f64() * 1_000.0
+}
+
+fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(std::future::pending())
+}
+
+/// Blitz doesn't say when it refreshes, so the window ticks at 60 Hz.
+fn next_frame() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(futures_timer::Delay::new(Duration::from_micros(16_667)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_there_or_not_yet_made_is_a_session_folder_and_a_project_file_is_not() {
+        let root = tempfile::tempdir().expect("a folder");
+        let made = root.path().join("Song");
+        std::fs::create_dir(&made).expect("made");
+        assert_eq!(session_folder(&made), Some(made.clone()), "there");
+        let new = root.path().join("New Song");
+        assert_eq!(session_folder(&new), Some(new.clone()), "not made yet: it will be");
+        let rpp = root.path().join("Song.rpp");
+        std::fs::write(&rpp, "<REAPER_PROJECT\n>").expect("a project file");
+        assert_eq!(session_folder(&rpp), None, "a project file opens into no folder");
+        assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
+    }
+
+    #[test]
+    fn a_name_with_a_dot_that_isnt_a_project_file_is_a_folder_to_make() {
+        let root = tempfile::tempdir().expect("a folder");
+        let dotted = root.path().join("Song.v2");
+        assert_eq!(session_folder(&dotted), Some(dotted.clone()), "not a kind of file Studio opens");
+        assert_eq!(session_folder(&root.path().join("Live Set.als")), None, "an Ableton set is a file");
+        assert_eq!(session_folder(&root.path().join("Song.RPP")), None, "whatever its case");
+    }
+
+    #[test]
+    fn studio_new_opens_the_next_free_untitled_in_the_songs_folder_and_keeps_its_flags() {
+        let root = tempfile::tempdir().expect("a folder");
+        let songs = root.path().join("Songs");
+        std::fs::create_dir_all(songs.join("Untitled")).expect("one there already");
+        let env = |name: &str| (name == studio_config::ENV_SONGS).then(|| songs.display().to_string());
+        let args = |line: &[&str]| new_project_args(&line.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &env).expect("a command line");
+        assert_eq!(args(&["new", "--null"]), [songs.join("Untitled 2").display().to_string(), "--null".to_owned()]);
+        assert_eq!(args(&["new", "Sleigh Ride"]), [songs.join("Sleigh Ride").display().to_string()]);
+        assert_eq!(args(&["Song", "--null"]), ["Song", "--null"], "anything else as it is");
+    }
+
+    fn parsed(args: &[&str]) -> Result<Options, String> {
+        Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_show_goes_out_of_a_usb_port_from_the_launch() {
+        assert!(parsed(&["--reference"]).unwrap().reference && !parsed(&[]).unwrap().reference);
+        let options = parsed(&["--setlist", "recital", "--dmx-usb", "serial:A10K"]).unwrap();
+        assert_eq!(options.dmx_usb, Some(dmx_out::UsbDevice::Serial("A10K".into())));
+        let output = universe_one(options.dmx_to, options.dmx_usb).expect("universe 1 goes out");
+        assert_eq!(output.universe, 1);
+        assert_eq!(output.kinds, vec![dmx_out::OutputKind::Usb(dmx_out::Usb::new(dmx_out::UsbDevice::Serial("A10K".into())))]);
+        assert!(output.check().is_ok(), "the engine's rule takes it");
+
+        let both = parsed(&["--dmx-to", "127.0.0.1", "--dmx-usb", "/dev/ttyUSB0"]).unwrap();
+        let output = universe_one(both.dmx_to, both.dmx_usb).unwrap();
+        let protocols: Vec<dmx_out::Protocol> = output.kinds.iter().map(dmx_out::OutputKind::protocol).collect();
+        assert_eq!(protocols, [dmx_out::Protocol::Sacn, dmx_out::Protocol::Usb], "one universe, both ways");
+        assert!(output.check().is_ok());
+
+        assert!(universe_one(None, None).is_none(), "no flag, no output");
+        assert!(parsed(&["--dmx-usb"]).is_err());
+        assert!(parsed(&["--dmx-usb", "serial:"]).is_err());
+    }
+
+    /// `--dmx-to <ip>` is sACN's port; `<ip>:<port>` reaches a viewer
+    /// beside another (`stage-viz --sacn-port 15568`).
+    #[test]
+    fn dmx_goes_to_an_address_on_sacns_port_or_the_port_given() {
+        let sacn_to = |args: &[&str]| -> Vec<dmx_out::Destination> {
+            let options = parsed(args).unwrap();
+            match &universe_one(options.dmx_to, None).expect("universe 1 goes out").kinds[0] {
+                dmx_out::OutputKind::Sacn(sacn) => sacn.unicast.clone(),
+                other => panic!("sACN, not {other:?}"),
+            }
+        };
+        assert_eq!(sacn_to(&["--dmx-to", "127.0.0.1"]), [dmx_out::Destination { ip: [127, 0, 0, 1], port: 5568 }]);
+        assert_eq!(sacn_to(&["--dmx-to", "127.0.0.1:15568"]), [dmx_out::Destination { ip: [127, 0, 0, 1], port: 15568 }]);
+        assert!(parsed(&["--dmx-to", "the viewer"]).is_err());
+        assert!(parsed(&["--dmx-to", "127.0.0.1:"]).is_err());
     }
 }

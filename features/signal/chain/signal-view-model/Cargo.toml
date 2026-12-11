@@ -1,0 +1,21 @@
+[package]
+name = "signal-view-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the chain editor draws (layers as lanes in their form factor, modules, blocks with their faces, sends, macros), worked out from a signal chain, and every gesture as the effects or presets action it sends"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+signal.workspace = true
+effect-chains.workspace = true
+face-form.workspace = true
+parameters.workspace = true
+# A processor's id, as a block is made from it.
+plugin-host.workspace = true
+
+[dev-dependencies]
+track.workspace = true

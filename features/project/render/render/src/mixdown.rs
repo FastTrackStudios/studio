@@ -1,0 +1,147 @@
+//! **What a render or a listen plays the song through**: a mix of its own
+//! ([`Mixdown::start`]), made fresh for each file or point from the song as
+//! it is, apart from playback, so a render never changes what is heard.
+//! The engine provides it (its graph, built for a copy of the song); a test
+//! provides one of its own.
+
+use alloc::{boxed::Box, string::String, vec::Vec};
+
+use marker::Marks;
+use track::Tracks;
+
+use crate::{Hears, Song};
+
+/// The song a render is planned against, owned: what [`Song`] borrows,
+/// where the files go, and a key that changes whenever anything heard
+/// could change (what a listen kept is keyed on it).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SongNow {
+    pub title: String,
+    /// The folder the song's files are in; renders go beside them.
+    pub folder: String,
+    pub tracks: Tracks,
+    pub marks: Marks,
+    pub items_end: f64,
+    pub selection: Option<(f64, f64)>,
+    /// Changes with anything in the song.
+    pub key: u64,
+}
+
+impl SongNow {
+    /// As [`plan`](crate::plan) reads it.
+    pub fn song(&self) -> Song<'_> {
+        Song {
+            title: &self.title,
+            tracks: &self.tracks,
+            marks: &self.marks,
+            items_end: self.items_end,
+            selection: self.selection,
+        }
+    }
+}
+
+/// One mix rendering, from where it started, block after block.
+pub trait Mixing {
+    /// The next `frames` frames, interleaved stereo, appended to `out`.
+    ///
+    /// # Errors
+    ///
+    /// The graph couldn't render (a plug-in, the device).
+    fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String>;
+}
+
+/// What renders and listens play the song through.
+pub trait Mixdown: Send + Sync {
+    /// Frames a second it renders at: the engine's rate.
+    fn rate(&self) -> u32;
+
+    /// The song as it is now.
+    fn song(&self) -> SongNow;
+
+    /// A fresh mix of the song as it is now, hearing `hears` (the master,
+    /// some tracks soloed as the solo buttons would, or one point of the
+    /// mix), playing from `from` seconds.
+    ///
+    /// # Errors
+    ///
+    /// What it hears can't be heard (a point it can't tap), or the mix
+    /// couldn't be made.
+    fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String>;
+
+    /// Each track's audio read straight from its items' files, mono at
+    /// `rate`, from 0 s: where each item plays, its offset, rate, stretch
+    /// markers, fades and gain; before effects and faders. And the beat grid.
+    ///
+    /// # Errors
+    ///
+    /// This mix doesn't read files (unless it says otherwise), or one
+    /// couldn't be read.
+    /// What [`stems`](Mixdown::stems) reads changes with this: the items,
+    /// the tempo, the tracks (an analysis kept is keyed on it).
+    fn content_key(&self) -> u64 {
+        self.song().key
+    }
+
+    /// Whether an analysis is kept beside the song: it has a folder of its
+    /// own (a session), not a working folder.
+    fn keeps_analysis(&self) -> bool {
+        false
+    }
+
+    fn stems(&self, rate: u32) -> Result<Stems, String> {
+        let _ = rate;
+        Err("this mix doesn't read its items' files".into())
+    }
+}
+
+/// Every track's audio as [`Mixdown::stems`] reads it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stems {
+    pub rate: u32,
+    /// Where each beat starts, seconds (beat 0 at 0 s), to the song's end.
+    pub beats: Vec<f64>,
+    pub tracks: Vec<Stem>,
+}
+
+/// One track's audio, mono.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stem {
+    pub track: track::TrackId,
+    pub name: String,
+    pub samples: Vec<f32>,
+}
+
+/// What a live tap heard, as the engine playing the song keeps it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TapHeard {
+    /// Audio heard since it opened (not silence), seconds.
+    pub heard_s: f64,
+    /// Heard in the last half second: the song plays through the point.
+    pub receiving: bool,
+    /// Blocks that went over frames no one read.
+    pub dropped_blocks: u64,
+    /// Its last frames, interleaved stereo at `rate`, oldest first.
+    pub samples: Vec<f32>,
+    pub rate: u32,
+}
+
+/// **Where live taps are fed from**: the engine that plays the song, which
+/// copies a point of its mix out of the audio thread while it plays. The
+/// listening service keeps the rule for opening and closing them
+/// ([`crate::LiveTaps`]) and measures what they heard; a test provides one
+/// of its own.
+pub trait LiveTapping: Send + Sync {
+    /// Start copying `point` out, keeping its last `keep_s` seconds.
+    ///
+    /// # Errors
+    ///
+    /// The point can't be tapped (a track the song hasn't).
+    fn open(&self, point: &crate::Point, keep_s: f64) -> Result<(), String>;
+
+    /// Stop; one that isn't open changes nothing.
+    fn close(&self, point: &crate::Point);
+
+    /// What `point`'s tap heard, its last `seconds` at most; `None` when it
+    /// isn't open.
+    fn heard(&self, point: &crate::Point, seconds: f64) -> Option<TapHeard>;
+}

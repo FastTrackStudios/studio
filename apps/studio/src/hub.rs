@@ -1,0 +1,726 @@
+//! The engine in the session: its own document (the session folder's
+//! history) is a copy on the carrier like any window's, through the
+//! engine's own session host (`session-host`, the one its dispatch serves
+//! `session.*`, `sync.*` and `connection.*` through). What arrives is taken
+//! into it, so the engine plays it and the history keeps it; what the
+//! engine is told directly (the command line, HTTP, MCP) goes out to every
+//! window on the next frame.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use setlist::{EntryId, PerformAction, SetlistId};
+
+use project::Project as _;
+
+use carrier::{CarrierRef, Connection, Invite};
+use studio_engine::SessionHost as Host;
+use session_link::link::Arrived;
+use studio_engine::{Engine, Output};
+
+/// The most an offline engine renders at once to catch up: a second.
+const MOST_SECONDS: f64 = 1.0;
+
+/// How often the engine's own thread takes in what arrived (when the hub
+/// receives apart): well under a frame at 240 Hz.
+const APART_EVERY: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// How often the engine's own thread says what the engine has (a window's
+/// frames do it every 120, half a second at 240 Hz).
+const HEARTBEAT_EVERY_MS: f64 = 500.0;
+
+/// The engine, on the carrier.
+pub struct Hub {
+    engine: Arc<Engine>,
+    host: Host,
+    /// The thread taking in what arrives for the engine, when it's apart
+    /// from the window's frames ([`Hub::receive_apart`]).
+    apart: Option<Apart>,
+    /// Offline, when time was last kept, and the frames owed below one.
+    kept: Option<f64>,
+    owed: f64,
+    rendered: Vec<f32>,
+    /// How many seconds the offline engine renders for each second of the
+    /// clock: 1, or more where a showcase speeds a recording up.
+    speed: f64,
+    /// Every track's name when last looked: a rename since recolours it.
+    names: Vec<(track::TrackId, String)>,
+    /// Signal Live on this engine: started at launch (`studio signal`) or
+    /// when its screenset is first shown, the same for every window.
+    signal_live: crate::signal_live::Rig,
+    /// The windows that follow the engine's session to another song.
+    following: Following,
+    /// The setlists open here, and the one shown.
+    sets: crate::sets::Sets,
+    /// Each song's outline, by its session folder, read apart.
+    outlines: Outlines,
+    /// The 3D stage's panes (`stage_pane`), each its viewer's loopback
+    /// port and the universes it shows; and what's routed to them now.
+    stages: BTreeMap<String, (u16, Vec<u16>)>,
+    routed: Vec<(u16, u16)>,
+    /// A session or song opening inside the running windows, apart from
+    /// their frames ([`Hub::open_apart`]).
+    opening: Option<crate::opening::InWindow>,
+}
+
+/// How a window gets back into the session: a carrier of its own as
+/// `peer`, and the invite it joined by.
+pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
+
+/// A window following the engine's session, and how its copy is made.
+type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
+
+/// The windows following the engine's session, how each gets a new copy
+/// and carrier, and the session (folder and song) they follow now.
+#[derive(Default)]
+struct Following {
+    windows: Vec<FollowingWindow>,
+    rejoin: Option<Rejoin>,
+    session: Option<(Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>)>,
+    /// Counted up whenever what the setlist bar shows changes.
+    revision: u64,
+    /// How many times the windows have rejoined: each rejoin's carrier is
+    /// a peer the session hasn't seen (a carrier's id reused, the old
+    /// one's leaving, arriving after, would take the new one off the
+    /// engine's list of peers, and it would never be answered).
+    rejoins: u64,
+}
+
+impl Hub {
+    /// Every strip's levels: the engine's meters, read at the window's pace.
+    pub fn levels(&self) -> studio_engine::Meters {
+        self.engine.levels()
+    }
+
+    /// Put `engine`'s document in the session at `invite`, over `carrier`
+    /// (one the app made).
+    pub fn new(engine: Arc<Engine>, carrier: CarrierRef, invite: Invite) -> Hub {
+        let host = engine.session_host();
+        host.attach(carrier, Connection::Joined { invite });
+        Hub::on(engine, host)
+    }
+
+    /// The engine on its own host as it is: alone, or sharing or joined by
+    /// its own `connection.*` actions.
+    pub fn alone(engine: Arc<Engine>) -> Hub {
+        let host = engine.session_host();
+        Hub::on(engine, host)
+    }
+
+    fn on(engine: Arc<Engine>, host: Host) -> Hub {
+        let names = studio_engine::colours::names(&engine.project.state());
+        Hub {
+            speed: 1.0,
+            names,
+            engine,
+            host,
+            kept: None,
+            owed: 0.0,
+            rendered: Vec::new(),
+            apart: None,
+            signal_live: crate::signal_live::Rig::default(),
+            following: Following::default(),
+            sets: crate::sets::Sets::default(),
+            outlines: Outlines::default(),
+            stages: BTreeMap::new(),
+            routed: Vec::new(),
+            opening: None,
+        }
+    }
+
+    /// Open something as a load of `name` without holding the windows:
+    /// `work` on the engine on a thread of its own, then `then` on the
+    /// window's thread, then the windows caught up, stepped each frame
+    /// ([`Hub::step_opening`]), the load laid over them as it goes.
+    ///
+    /// # Errors
+    ///
+    /// Something is opening already, or there's no thread to open on.
+    pub fn open_apart(
+        &mut self,
+        name: &str,
+        opening: loading::Opening,
+        work: impl FnOnce(&Engine) -> Result<(), String> + Send + 'static,
+        then: crate::opening::Then,
+    ) -> Result<(), String> {
+        if let Some(going) = &self.opening {
+            return Err(format!("{} is still opening", going.name()));
+        }
+        self.opening = Some(crate::opening::InWindow::start(&self.engine, name, opening, work, then)?);
+        Ok(())
+    }
+
+    /// The open going on, one step on (called first in each frame): `Some`
+    /// once it's over, with why it failed if it did.
+    pub fn step_opening(&mut self, now_ms: f64) -> Option<Result<(), String>> {
+        match self.opening.take()?.step(self, now_ms) {
+            crate::opening::Step::Going(going) => {
+                self.opening = Some(going);
+                None
+            }
+            crate::opening::Step::Done(done) => Some(done),
+        }
+    }
+
+    /// Whether something is opening inside the windows now.
+    pub fn opening_in_window(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// The windows following the engine's session.
+    pub fn following_studios(&self) -> Vec<Rc<RefCell<crate::studio::Studio>>> {
+        self.following.windows.iter().map(|(studio, _)| studio.clone()).collect()
+    }
+
+    /// The 3D stage pane `pane` shows `universes` heard on `port` (or no
+    /// more, `None`): each of every pane's universes routed from the
+    /// engine's DMX output to its viewer's port, and nothing else of the
+    /// viewers' left there (`stage_link::route`).
+    pub fn route_stage(&mut self, pane: &str, shows: Option<(u16, Vec<u16>)>) {
+        // Reconciled with the outputs as they are every time, not only when
+        // what's asked changed: opening another song may set the outputs
+        // afresh, and a route taken away there must come back.
+        match shows {
+            Some(shows) => {
+                self.stages.insert(pane.to_owned(), shows);
+            }
+            None => {
+                self.stages.remove(pane);
+            }
+        }
+        let Some(out) = self.engine.dmx_out() else { return };
+        use dmx_out::DmxOut as _;
+        let mut wanted: Vec<(u16, u16)> = self.stages.values().flat_map(|(port, universes)| universes.iter().map(move |universe| (*port, *universe))).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        for (port, universe) in self.routed.iter().filter(|routed| !wanted.contains(routed)) {
+            if let Some(action) = stage_link::route::unroute(&out.outputs(), *universe, stage_link::route::loopback(*port))
+                && let Err(why) = out.execute(action)
+            {
+                tracing::warn!(universe, %why, "the 3D stage: a universe stayed routed");
+            }
+        }
+        self.routed.clear();
+        for (port, universe) in wanted {
+            match stage_link::route::route(&out.outputs(), universe, stage_link::route::loopback(port)) {
+                Some(action) => match out.execute(action) {
+                    Ok(()) => self.routed.push((port, universe)),
+                    Err(why) => tracing::warn!(universe, %why, "the 3D stage: a universe isn't routed"),
+                },
+                None => self.routed.push((port, universe)),
+            }
+        }
+    }
+
+    /// The universes routed to the 3D stage's viewers, by port.
+    #[must_use]
+    pub fn stage_routes(&self) -> &[(u16, u16)] {
+        &self.routed
+    }
+
+    // ── the setlists, and the windows following the engine's song ───────
+
+    /// Windows rejoin the session through `rejoin` when the engine opens
+    /// another song (the app's carrier into its own session).
+    pub fn rejoin_with(&mut self, rejoin: Rejoin) {
+        self.following.rejoin = Some(rejoin);
+    }
+
+    /// `studio` follows the engine to every song it opens, its copy made
+    /// by `copy` (reading apart or in place, as the window's first was).
+    pub fn add_window(&mut self, studio: Rc<RefCell<crate::studio::Studio>>, copy: fn(u64) -> studio_assembly::ProjectCopy) {
+        // Of the engine's song (unknown when the engine joined by invite: learned).
+        studio.borrow().set_document(self.host.document());
+        self.following.windows.push((studio, copy));
+    }
+
+    /// Whether the windows have followed the engine to another session
+    /// since they joined.
+    pub fn rejoined(&self) -> bool {
+        self.following.rejoins > 0
+    }
+
+    /// The setlists open, and the one shown.
+    pub fn sets(&self) -> &crate::sets::Sets {
+        &self.sets
+    }
+
+    /// Counted up whenever what the setlist bar shows changes (a song or
+    /// setlist switched to, one opened or closed, a song's outline read).
+    /// Both counts only grow, so their sum changes whenever either does.
+    pub fn sets_revision(&self) -> u64 {
+        self.following.revision + self.outlines.arrived()
+    }
+
+    /// Where the engine's playhead is, seconds.
+    fn position(&self) -> f64 {
+        use transport::Transport as _;
+        f64::from(crate::screen::playhead_seconds(&self.engine.transport.state(), self.engine.transport.now()))
+    }
+
+    /// Do a setlist's `action` (`perform.*`) on the engine, as the bar, a
+    /// key or the menu asks: opening one open already switches to it,
+    /// loading its song from where it was left; closing the one shown
+    /// shows the last other one open. The windows follow at once.
+    ///
+    /// # Errors
+    ///
+    /// No setlists' folder, or the performer's refusal (the words).
+    pub fn perform(&mut self, action: PerformAction, now_ms: f64) -> Result<(), String> {
+        self.perform_typed(action, now_ms).map_err(|why| why.to_string())
+    }
+
+    /// [`Hub::perform`], its refusal typed: the set's own, or not served
+    /// when there are no setlists to play.
+    pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
+        use setlist::SetPerformer as _;
+        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        // Studio a remote: the outside player moves, the setlist as it's heard to.
+        if let Some(sent) = self.engine.remote_perform(&action) {
+            return sent;
+        }
+        let performer = self.engine.performer().ok_or_else(not_here)?;
+        let started = std::time::Instant::now();
+        self.sets.leave(self.position());
+        let seek = match self.sets.before(action.clone()) {
+            crate::sets::Before::Perform(action) => {
+                self.engine.perform(action.clone()).map_err(actions::Refusal::Perform)?;
+                self.sets.after(&action, performer.performance().as_ref())
+            }
+            crate::sets::Before::CloseThenOpen(open) => {
+                self.engine.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
+                self.sets.after(&PerformAction::CloseSetlist, None);
+                self.engine.perform(open.clone()).map_err(actions::Refusal::Perform)?;
+                self.sets.after(&open, performer.performance().as_ref())
+            }
+        };
+        if let Some(seconds) = seek {
+            use transport::Transport as _;
+            if let Err(why) = self.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
+                tracing::warn!(error = %why, "the song wasn't put back where it was left");
+            }
+        }
+        self.following.revision += 1;
+        self.follow(now_ms);
+        tracing::info!(action = ?action, ms = started.elapsed().as_secs_f64() * 1e3, "setlist: performed and followed");
+        Ok(())
+    }
+
+    /// [`Hub::perform_typed`] apart from the window's frames: the engine's
+    /// switch (a song not made ready ahead opens its session) on a thread
+    /// of its own, the load laid over the windows past the splash's
+    /// threshold, the sets and the windows following once it's done
+    /// ([`Hub::step_opening`], which says a refusal then).
+    ///
+    /// # Errors
+    ///
+    /// Not served here (no setlists), or something is opening already.
+    pub fn perform_apart(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
+        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        if let Some(sent) = self.engine.remote_perform(&action) {
+            return sent;
+        }
+        self.engine.performer().ok_or_else(not_here)?;
+        if self.opening.is_some() {
+            return self.perform_typed(action, now_ms);
+        }
+        self.sets.leave(self.position());
+        let steps = match self.sets.before(action.clone()) {
+            crate::sets::Before::Perform(action) => vec![action],
+            crate::sets::Before::CloseThenOpen(open) => vec![PerformAction::CloseSetlist, open],
+        };
+        let work = {
+            let steps = steps.clone();
+            move |engine: &Engine| steps.into_iter().try_for_each(|step| engine.perform(step).map_err(|why| why.to_string()))
+        };
+        let then: crate::opening::Then = Box::new(move |hub: &mut Hub, now_ms: f64| {
+            use setlist::SetPerformer as _;
+            let performance = hub.engine.performer().and_then(|performer| performer.performance());
+            let last = steps.len().saturating_sub(1);
+            let mut seek = None;
+            for (n, step) in steps.iter().enumerate() {
+                seek = hub.sets.after(step, if n == last { performance.as_ref() } else { None });
+            }
+            if let Some(seconds) = seek {
+                use transport::Transport as _;
+                if let Err(why) = hub.engine.transport.execute(transport::TransportAction::Seek { seconds }) {
+                    tracing::warn!(error = %why, "the song wasn't put back where it was left");
+                }
+            }
+            hub.following.revision += 1;
+            hub.follow(now_ms);
+            tracing::info!(action = ?action, "setlist: performed apart and followed");
+            Ok(())
+        });
+        // The song's name is the engine's to say once it reaches its folder.
+        self.open_apart("the next song", loading::Opening::SetlistSong, work, then).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: "perform".into(), why }))
+    }
+
+    /// When the engine has opened another session (a song switched to,
+    /// by the bar, a key, MCP or a hand-over; another folder opened), every
+    /// window drops its copy of the old one and takes an empty copy and a
+    /// carrier of its own into the session, which the engine fills: two
+    /// songs' documents are never merged. Called first in each frame,
+    /// before any window takes in what arrived. Whether they followed.
+    pub fn follow(&mut self, now_ms: f64) -> bool {
+        use setlist::SetPerformer as _;
+        // Not into a session the engine is still opening.
+        if self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working) {
+            return false;
+        }
+        let performance = self.engine.performer().and_then(|performer| performer.performance());
+        let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
+        let now = (self.engine.session_folder(), song);
+        let Some(was) = self.following.session.replace(now.clone()) else { return false };
+        if was == now {
+            return false;
+        }
+        // Another song of the same session (a part of the show): a seek, no
+        // document replaced, nothing for the windows to follow.
+        let replaced = was.0 != now.0;
+        // Switched to by someone else (MCP, a hand-over): the sets follow too.
+        if let Some(performance) = &performance
+            && (self.sets.shown.as_ref() != Some(&performance.setlist) || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
+        {
+            self.sets.after(&PerformAction::GoToSong { entry: performance.current }, Some(performance));
+            self.following.revision += 1;
+        }
+        if !replaced {
+            return false;
+        }
+        let Some(rejoin) = &self.following.rejoin else { return false };
+        self.following.rejoins += 1;
+        let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
+        let mut followed = true;
+        for (studio, copy) in &self.following.windows {
+            let Ok(mut studio) = studio.try_borrow_mut() else {
+                followed = false;
+                continue;
+            };
+            let peer = studio.who().author.peer();
+            let fresh = copy(peer);
+            tracing::debug!(carrier = fresh_carrier(peer), "a window rejoins the session");
+            let document = self.host.document();
+            match rejoin(fresh_carrier(peer)) {
+                Ok((carrier, invite)) => {
+                    studio.follow_session(
+                        crate::studio::Parts {
+                            project: fresh.project,
+                            shared: fresh.shared,
+                            carrier,
+                            invite,
+                            transport: self.engine.played.clone(),
+                        },
+                        now_ms,
+                    );
+                    // The new song's: a copy still on the last one is never taken in.
+                    studio.set_document(document);
+                }
+                Err(why) => {
+                    tracing::warn!(error = %why, "a window couldn't rejoin the session");
+                    followed = false;
+                }
+            }
+        }
+        if !followed {
+            // Tried again next frame.
+            self.following.session = Some(was);
+        }
+        // Whatever the engine had announced was for the old copies.
+        self.host.announce();
+        followed
+    }
+
+    /// What the setlist bar shows: the setlist shown, its songs, and each
+    /// song's outline (its session's regions, read once a folder).
+    pub fn bar(&mut self) -> Option<(setlist_bar::model::Set, BTreeMap<EntryId, setlist_bar::model::Outline>)> {
+        use setlist::{SetPerformer as _, SetlistStore as _};
+        let shown = self.sets.shown.clone()?;
+        let store = self.engine.setlist_store()?;
+        let resolved = store.resolve(shown).ok()?;
+        let performance = self.engine.performer().and_then(|performer| performer.performance());
+        let set = setlist_bar::model::Set::of(&resolved, &store.library(), performance.as_ref());
+        let mut outlines = BTreeMap::new();
+        let mut unread = Vec::new();
+        for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
+            let setlist::Availability::Here { folder, .. } = available else { continue };
+            // A part of a show is cut to its part by the bar (`Song::part`).
+            match self.outlines.get(folder) {
+                Some(Some(outline)) => {
+                    outlines.insert(entry.id, outline);
+                }
+                Some(None) => {}
+                None => unread.push(folder.clone()),
+            }
+        }
+        self.outlines.read_apart(unread);
+        Some((set, outlines))
+    }
+
+    /// Every setlist in the library, for the switcher: its id, name, and
+    /// whether it's open here and shown.
+    pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
+        use setlist::SetlistStore as _;
+        let Some(store) = self.engine.setlist_store() else { return Vec::new() };
+        let mut listed: Vec<setlist_bar::model::Listed> = store
+            .setlists()
+            .setlists()
+            .map(|setlist| setlist_bar::model::Listed {
+                id: setlist.id.clone(),
+                name: setlist.name.clone(),
+                open: self.sets.open.iter().any(|open| open.id == setlist.id),
+                shown: self.sets.shown.as_ref() == Some(&setlist.id),
+            })
+            .collect();
+        listed.sort_by(|a, b| (!a.open, a.name.to_lowercase()).cmp(&(!b.open, b.name.to_lowercase())));
+        listed
+    }
+
+    /// Start Signal Live as `plan` says when it's first asked for (instead
+    /// of the defaults: the starter profile's name, the setup's input).
+    pub fn plan_signal_live(&mut self, plan: crate::signal_live::Plan) {
+        self.signal_live = crate::signal_live::Rig::planned(plan);
+    }
+
+    /// Signal Live when it's playing already: asking never starts it (Home's
+    /// switches show the rig that plays, else the profile unplugged).
+    pub fn signal_live_playing(&self) -> Option<crate::signal_live::Started> {
+        self.signal_live.playing()
+    }
+
+    /// Signal's Load: the rig on this engine, started now if it isn't
+    /// playing. Nothing else starts it.
+    ///
+    /// # Errors
+    ///
+    /// Why it didn't start (tried again on the next press).
+    pub fn load_signal_live(&mut self) -> Result<crate::signal_live::Started, String> {
+        self.signal_live.load(&self.engine)
+    }
+
+    /// Signal's Unload: the rig off this engine, back to a controller.
+    ///
+    /// # Errors
+    ///
+    /// The project refused the rig track's removal.
+    pub fn unload_signal_live(&mut self) -> Result<(), String> {
+        self.signal_live.unload(&self.engine)
+    }
+
+    /// The rig's planned profile and why its last Load failed, for
+    /// Signal shown as a controller; never starts it.
+    pub fn signal_live_unplugged(&self) -> (signal_performance::Profile, Option<String>) {
+        (self.signal_live.unplugged_profile(), self.signal_live.failed())
+    }
+
+    /// Signal Live on `track`, whose Signal fx holds a profile already;
+    /// none when it holds no rig the engine has made.
+    pub fn signal_live_on(&mut self, track: track::TrackId) -> Option<crate::signal_live::Started> {
+        self.signal_live.on_track(&self.engine, track)
+    }
+
+    /// Take in what arrives for the engine on a thread of its own from now
+    /// on, at `now_ms`'s time, not in the window's frames: a change taken
+    /// in makes the engine read the whole project and describe its graph
+    /// again (hundreds of milliseconds on a big session), which a frame
+    /// can't wait for. [`Hub::receive`] then only looks. For a window on a
+    /// real clock; a scripted one (a bench, a showcase) keeps receiving in
+    /// its frames, on its own time.
+    pub fn receive_apart(&mut self, now_ms: fn() -> f64) {
+        if self.apart.is_some() {
+            return;
+        }
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let folder = Arc::new(std::sync::Mutex::new(self.engine.session_folder()));
+        let (engine, host, names, stopping, folder_now) = (self.engine.clone(), self.host.clone(), self.names.clone(), stop.clone(), folder.clone());
+        let thread = std::thread::Builder::new()
+            .name("engine-receive".into())
+            .spawn(move || {
+                let (mut names, mut beat) = (names, f64::NEG_INFINITY);
+                while !stopping.load(std::sync::atomic::Ordering::Acquire) {
+                    let now = now_ms();
+                    host.announce();
+                    if host.receive(now).changed {
+                        recolour(&engine, &host, &mut names);
+                    }
+                    if now - beat >= HEARTBEAT_EVERY_MS {
+                        beat = now;
+                        host.heartbeat(now);
+                    }
+                    // The folder, looked up here: the session's lock is held
+                    // while a change is read, and a frame mustn't wait for it.
+                    *folder_now.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = engine.session_folder();
+                    std::thread::park_timeout(APART_EVERY);
+                }
+            })
+            .ok();
+        self.apart = thread.map(|thread| Apart { stop, folder, thread: Some(thread) });
+    }
+
+    pub fn engine(&self) -> &Arc<Engine> {
+        &self.engine
+    }
+
+    /// Send what the engine was told since the last look, then take in what
+    /// arrived and answer what's asked.
+    /// Nothing while the engine receives apart: its thread does it.
+    pub fn receive(&mut self, now_ms: f64) -> Arrived {
+        if self.apart.is_some() {
+            return Arrived::default();
+        }
+        self.host.announce();
+        let arrived = self.host.receive(now_ms);
+        if arrived.changed {
+            recolour(&self.engine, &self.host, &mut self.names);
+        }
+        arrived
+    }
+
+    /// Everyone gets what the engine's document gained that they weren't
+    /// sent: an edit through the command line, HTTP or MCP, a folder opened.
+    pub fn announce(&mut self) {
+        self.host.announce();
+    }
+
+    /// Now and then: say what the engine has, so anyone missing something
+    /// gets it, and forget whoever has gone quiet. Its own thread does it
+    /// while it receives apart.
+    pub fn heartbeat(&mut self, now_ms: f64) {
+        if self.apart.is_none() {
+            self.host.heartbeat(now_ms);
+        }
+    }
+
+    /// The engine's session folder, if one is open: as its thread last saw
+    /// it while it receives apart (never waiting on the session's lock).
+    pub fn session_folder(&self) -> Option<std::path::PathBuf> {
+        match &self.apart {
+            Some(apart) => apart.folder.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+            None => self.engine.session_folder(),
+        }
+    }
+
+    /// Render `speed` seconds for each second of the clock from now on
+    /// (offline only): a showcase records four passes in a second's clip.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed.max(0.0);
+    }
+
+    /// Frames the hub has sent, ever.
+    pub fn sent(&self) -> u64 {
+        self.host.sent()
+    }
+
+    /// An engine with no sound card renders only when asked. So that time
+    /// passes for it as for a sound card (the playhead moves, the meters
+    /// read), render what the clock says is due, at `now_ms`. Nothing for
+    /// an engine on a sound card, or the first time.
+    pub fn keep_time(&mut self, now_ms: f64) {
+        if self.engine.config.output != Output::Offline {
+            return;
+        }
+        let Some(last) = self.kept.replace(now_ms) else { return };
+        let seconds = ((now_ms - last) / 1_000.0 * self.speed).clamp(0.0, MOST_SECONDS * self.speed.max(1.0));
+        self.owed += seconds * f64::from(self.engine.config.rate.hz());
+        let frames = self.owed.floor();
+        self.owed -= frames;
+        if frames >= 1.0
+            && let Err(why) = self.engine.render_into(frames as u64, &mut self.rendered)
+        {
+            tracing::warn!(error = %why, "the offline engine didn't render");
+        }
+    }
+}
+
+/// A song's outline from the session text in `folder` (the first
+/// `.session` there), read as the session would open it; None when there's
+/// none, it doesn't read, or it has no regions.
+/// Each song's outline, by its session folder, read on a thread of its
+/// own: a song's outline is its whole session imported, and a recital's 18
+/// sessions (35 MB of text) read in the bar's first frame held the
+/// window's thread for 11 s at launch (Voyager, 2026-12-07). The bar shows
+/// each song's outline when it arrives ([`Hub::sets_revision`]).
+#[derive(Default)]
+struct Outlines {
+    read: Arc<std::sync::Mutex<BTreeMap<String, Option<setlist_bar::model::Outline>>>>,
+    /// Folders given to a reading thread, read or not yet.
+    asked: std::collections::BTreeSet<String>,
+    /// How many have been read.
+    arrived: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Outlines {
+    /// `folder`'s outline: read (none: it has none), or not read yet.
+    fn get(&self, folder: &str) -> Option<Option<setlist_bar::model::Outline>> {
+        self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(folder).cloned()
+    }
+
+    fn arrived(&self) -> u64 {
+        self.arrived.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Read those of `folders` not asked for yet, in order, on a thread.
+    fn read_apart(&mut self, folders: Vec<String>) {
+        let folders: Vec<String> = folders.into_iter().filter(|folder| self.asked.insert(folder.clone())).collect();
+        if folders.is_empty() {
+            return;
+        }
+        let (read, arrived) = (self.read.clone(), self.arrived.clone());
+        let spawned = std::thread::Builder::new().name("setlist-outlines".into()).spawn(move || {
+            for folder in folders {
+                let outline = outline_of(std::path::Path::new(&folder));
+                read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(folder, outline);
+                arrived.fetch_add(1, std::sync::atomic::Ordering::Release);
+            }
+        });
+        if let Err(why) = spawned {
+            tracing::warn!(error = %why, "the setlist's outlines weren't read");
+        }
+    }
+}
+
+fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
+    let file = std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|e| e == "session"))?;
+    let text = session_text::light_show::read_whole(&file).ok()?;
+    let actions = session_text::import(&text, &project::ProjectState::default()).ok()?;
+    let project = project::ProjectState::default().apply_all(&actions).ok()?;
+    setlist_bar::model::outline(&project)
+}
+
+/// Tracks renamed since `names` was taken get their name's colour (the
+/// engine's rule), sent at once with what made it.
+fn recolour(engine: &Engine, host: &Host, names: &mut Vec<(track::TrackId, String)>) {
+    let now = studio_engine::colours::names(&engine.project.state());
+    if now == *names {
+        return;
+    }
+    if let Err(why) = engine.recolour_renamed(names) {
+        tracing::warn!(error = %why, "renamed tracks weren't recoloured");
+    }
+    *names = studio_engine::colours::names(&engine.project.state());
+    host.announce();
+}
+
+/// The engine's receiving thread, stopped when the hub goes.
+struct Apart {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    /// The session folder, as the thread last saw it.
+    folder: Arc<std::sync::Mutex<Option<std::path::PathBuf>>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Apart {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}

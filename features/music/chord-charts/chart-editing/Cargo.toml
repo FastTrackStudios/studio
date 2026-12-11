@@ -1,0 +1,35 @@
+[package]
+name = "chart-editing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song's chart read as a page and edited, the chart item's notated MIDI the one truth: each chart action as the project's actions, one step"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The chart's text read, its bars, and their chord lines edited.
+keyflow-lang.workspace = true
+chord-chart.workspace = true
+# The chart as notated MIDI, and back: the one truth.
+chart-midi.workspace = true
+chart-apply.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+# The song the chart is on.
+item.workspace = true
+project.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+song-chart.workspace = true
+chart-reader.workspace = true
+# What is edited and shown, as values.
+chart.workspace = true
+
+[dev-dependencies]
+marker.workspace = true
+# An edited chart through the .session text and the stored document.
+session-text.workspace = true
+loro-project.workspace = true

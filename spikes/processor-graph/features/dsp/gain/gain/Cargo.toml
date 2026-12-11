@@ -1,0 +1,18 @@
+[package]
+name = "gain"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "A gain over audio, its level set from any thread as a #[value]"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+audio.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

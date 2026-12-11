@@ -1,0 +1,11 @@
+{
+  "name": "Night",
+  "kind": "generic",
+  "about": "cool back, warm accent: the city at night; Cinematic Hang's default",
+  "slots": {
+    "back": "Deep Blue",
+    "accent": "Amber",
+    "front": "Warm White",
+    "hit": "Open White"
+  }
+}

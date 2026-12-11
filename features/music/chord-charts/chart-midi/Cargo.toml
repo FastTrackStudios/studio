@@ -1,0 +1,25 @@
+[package]
+name = "chart-midi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A chart as MIDI and back: its chords as spelt notes, everything else as notation events, and the chart's text read back from them"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The chart read and the shape a round trip keeps.
+keyflow-lang.workspace = true
+chord-chart.workspace = true
+# The MIDI it is written as, and the conventions of a chart's MIDI.
+midi-item.workspace = true
+midi-conventions.workspace = true
+# The one spelling rule.
+spelling.workspace = true
+thiserror.workspace = true
+
+
+[dev-dependencies]
+item.workspace = true

@@ -1,0 +1,232 @@
+{
+  "name": "Intimate Verse",
+  "kind": "look",
+  "intent": "Close and warm: the singer lit, the back low with slow movement, the room drawn in.",
+  "when": "Verses in most songs, quiet bridges with a singer.",
+  "avoid": "Big hits; if the verse has a groove, use Groove Drive at its lowest step instead.",
+  "roles": {
+    "key": "warm on the lead (Front slot), the rest low",
+    "wash": "low, Back slot",
+    "back": "low, slow drift",
+    "towers": "low, slow",
+    "bars": "dim",
+    "floor": "off or dim",
+    "beams": "low and slow, or off",
+    "movers": "slow drift",
+    "audience": "off",
+    "blinders": "never",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Bare",
+      "at": 0.2,
+      "picture": "the lead and a dim back",
+      "levels": {
+        "key": 0.6,
+        "back": 0.2
+      }
+    },
+    {
+      "name": "Close",
+      "at": 0.6,
+      "picture": "the lead, a warm back drifting",
+      "levels": {
+        "key": 0.8,
+        "back": 0.35,
+        "wash": 0.25,
+        "bars": 0.2
+      }
+    },
+    {
+      "name": "Lifted",
+      "at": 1,
+      "picture": "the band in, the back lifted",
+      "levels": {
+        "key": 1,
+        "back": 0.55,
+        "wash": 0.4,
+        "bars": 0.35,
+        "beams": 0.25
+      }
+    }
+  ],
+  "focus": {
+    "default": "lead",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "cool",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "breathe"
+      ],
+      "roles": [
+        "back"
+      ],
+      "from": "Bare"
+    },
+    {
+      "tags": [
+        "beams",
+        "circle"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Lifted"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.68
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.64,
+          1
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "fill",
+          "ripple"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.15
+    ],
+    [
+      1,
+      0.45
+    ]
+  ],
+  "include": [],
+  "exclude": [
+    "strobe",
+    "blast",
+    "chaos",
+    "blinder"
+  ],
+  "used_by": [
+    "verses in about ten of the recital's songs"
+  ]
+}

@@ -1,0 +1,40 @@
+[package]
+name = "project-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every holder of the project promises: the tests each implementation of project::Project runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+curve.workspace = true
+project.workspace = true
+track.workspace = true
+item.workspace = true
+comping.workspace = true
+editing.workspace = true
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
+mix-variants.workspace = true
+song-key.workspace = true
+song-chart.workspace = true
+light-safety.workspace = true
+palette.workspace = true
+playback.workspace = true
+vocal-leveling.workspace = true
+render-ahead.workspace = true
+lighting-item.workspace = true
+tempo-map.workspace = true
+timebase.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+automation.workspace = true
+group.workspace = true
+mix-snapshot.workspace = true

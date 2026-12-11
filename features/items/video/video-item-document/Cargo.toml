@@ -1,0 +1,17 @@
+[package]
+name = "video-item-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The video kind's document part: which items in the project document are video items the engine can show"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+item.workspace = true
+video-item.workspace = true
+
+[dev-dependencies]
+track.workspace = true

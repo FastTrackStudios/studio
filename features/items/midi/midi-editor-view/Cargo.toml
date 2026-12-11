@@ -1,0 +1,49 @@
+[package]
+name = "midi-editor-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The MIDI editor: one MIDI item's piano roll (keys, a bar and beat ruler, notes named by the spelling rule), its velocity lane and controller lanes; every gesture one midi-item action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What it edits, and the one rule each edit is judged by.
+midi-item.workspace = true
+# Every way of selecting, one rule a script and a gesture share; the
+# selection published as this person's presence.
+midi-selection.workspace = true
+item.workspace = true
+# Bars and beats over the item's ticks, and the seconds a pointer carries.
+tempo-map.workspace = true
+timebase.workspace = true
+time.workspace = true
+# How each note and key is written.
+spelling.workspace = true
+# The look: every page the editor is drawn by (`editor.*`), and where a
+# note's start and end are taken hold of (`editor.note`'s `@start`, `@end`).
+theme.workspace = true
+# The editor as one painted widget: its camera, its sheet, its meter.
+midi-editor-canvas.workspace = true
+# What the editor publishes of what it draws, for scripts and tests.
+tool.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+track.workspace = true
+# The gesture tests: the editor mounted headless on the `midi` fixture (tests/it/gestures.rs).
+view-test.workspace = true
+view-fixtures.workspace = true
+view-shell.workspace = true
+timeline-view-model.workspace = true
+project.workspace = true
+# The interaction clips (tests/it/interactions.rs): apps/showcase/midi-editor.styx
+# run through the showcase kit's runner, as the showcase runs the arrangement's.
+showcase-kit.workspace = true
+headless-window.workspace = true
+midi-item.workspace = true
+facet.workspace = true
+facet-styx.workspace = true

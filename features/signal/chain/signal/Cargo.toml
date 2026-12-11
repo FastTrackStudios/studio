@@ -1,0 +1,28 @@
+[package]
+name = "signal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal's chain: blocks, modules, layers and the whole chain, presets at each level, macros, what an instance saves, and every action on them"
+
+[package.metadata.style]
+kind = "contract"
+
+[features]
+# `FakePresetLibrary`, for other crates' tests.
+fake = ["architect/fake"]
+
+[dependencies]
+# The preset library's service.
+architect.workspace = true
+parameters.workspace = true
+plugin-host.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
+serde_json.workspace = true
+proptest = "1"

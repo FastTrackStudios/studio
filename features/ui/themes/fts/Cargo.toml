@@ -1,0 +1,12 @@
+[package]
+name = "fts-theme"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "FastTrackStudio's theme pack (console), the app's default look: its Frame documents, built in"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

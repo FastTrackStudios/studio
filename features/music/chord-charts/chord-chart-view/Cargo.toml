@@ -1,0 +1,57 @@
+[package]
+name = "chord-chart-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keyflow in the editor: .kf fences to inline SVG (engraver's CPU-only svg tier), and highlighting and live diagnostics as editor decorations"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+default = ["render"]
+preview = ["render"]
+render = ["dep:engraver"]
+subset = ["render", "dep:allsorts", "dep:ttf-parser"]
+# The editor pane: the editor repository's editor-view and editor-vim.
+view = ["preview", "dep:dioxus", "dep:editor-view", "dep:editor-vim", "dep:futures-channel", "dep:futures-util", "dep:tokio", "dep:gloo-timers"]
+native = ["view", "editor-view/native", "dep:fontique"]
+web = ["view", "editor-view/web"]
+
+[dependencies]
+# The fence-renderer trait this crate implements (the editor's, not ours):
+# editor-state must not know about keyflow, so the dependency points this way.
+editor-state = { git = "https://github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528", default-features = false }
+engraver = { workspace = true, default-features = false, features = ["svg"], optional = true }
+keyflow-lang = { workspace = true, features = ["highlighting"] }
+# The highlighter (keyflow-lang's `text::highlighting` in old Studio).
+chord-chart = { workspace = true, features = ["highlighting"] }
+thiserror.workspace = true
+tracing.workspace = true
+allsorts = { version = "0.16", optional = true }
+ttf-parser = { version = "0.25", optional = true }
+dioxus = { workspace = true, optional = true }
+editor-view = { git = "https://github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528", default-features = false, optional = true }
+editor-vim = { git = "https://github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528", optional = true }
+futures-channel = { version = "0.3", optional = true }
+futures-util = { version = "0.3", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1.49", features = ["time", "rt"], optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+
+[dev-dependencies]
+png.workspace = true
+dioxus-test = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+dioxus-ssr.workspace = true
+tokio = { version = "1.49", features = ["macros", "rt", "time"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+fontique.workspace = true

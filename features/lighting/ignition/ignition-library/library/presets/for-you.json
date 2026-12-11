@@ -1,0 +1,20 @@
+{
+  "name": "For You",
+  "kind": "song",
+  "about": "a sunset: amber, gold and a romantic pink",
+  "slots": {
+    "back": "Amber",
+    "accent": "Pink",
+    "front": "Warm White",
+    "hit": "Gold"
+  },
+  "song": "For You",
+  "extra": [
+    "Gold"
+  ],
+  "variants": {
+    "Living Room": {
+      "front": "Open White"
+    }
+  }
+}

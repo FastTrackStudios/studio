@@ -1,0 +1,18 @@
+[package]
+name = "light-fixture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Fixture types as data: modes, channels, ranges, wheels and optics read from JSON and expanded into channel maps"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+fixture.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+lighting-data.workspace = true

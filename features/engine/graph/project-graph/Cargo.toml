@@ -1,0 +1,39 @@
+[package]
+name = "project-graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The graph a project plays through: its tracks' players, effects and faders, folders summed, as a graph description"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+graph.workspace = true
+project.workspace = true
+track.workspace = true
+mixer.workspace = true
+# A project's effects: a signal chain per owner, read as nodes (src/effects.rs).
+effect-chains.workspace = true
+signal.workspace = true
+serde_json.workspace = true
+# Routing a player's outputs by their media.
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+dmx.workspace = true
+video.workspace = true
+# Which track holds the click as MIDI: a MIDI item whose role is the click.
+midi-item.workspace = true
+midi-conventions.workspace = true
+# Sends: what each taps and where it goes.
+routing.workspace = true
+
+[dev-dependencies]
+item.workspace = true
+# The timeline port, for checking a described graph's ports.
+transport.workspace = true
+# An envelope for the pre-FX node test.
+automation.workspace = true
+curve.workspace = true

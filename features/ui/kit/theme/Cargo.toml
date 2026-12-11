@@ -1,0 +1,47 @@
+[package]
+name = "theme"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The theme spec of a DAW's views: tokens, parts and fields; a pack's loader, installs from a link, validation, fallbacks and live reload"
+
+[package.metadata.style]
+kind = "ui"
+
+# The command keeps old Studio's name.
+[[bin]]
+name = "daw-theme"
+path = "src/main.rs"
+
+[features]
+# The theme provider for Dioxus screens. On by default so the crate's own
+# build covers it.
+default = ["dioxus"]
+dioxus = ["dep:dioxus", "dep:tw_merge", "dep:clsx"]
+
+[dependencies]
+dioxus = { workspace = true, optional = true }
+# The class merger (`cn`), at architect 7e36656's pins.
+tw_merge = { version = "0.1.21", optional = true }
+clsx = { version = "0.1.1", optional = true }
+# The documents a pack is made of, compiled against the spec's fields.
+frame = { workspace = true, features = ["theme"] }
+# What a page paints, written as SVG (`pages`).
+kurbo.workspace = true
+peniko.workspace = true
+# A pack's manifest (pack.styx) and the host's library (JSON).
+facet.workspace = true
+facet-styx.workspace = true
+facet-json.workspace = true
+thiserror.workspace = true
+# The default look: FastTrackStudio's pack, built in.
+fts-theme.workspace = true
+
+# In a browser, frame's effect passes check WGSL with `wgpu::naga`, which
+# wgpu only re-exports there with its `naga-ir` (natively wgpu-core does).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { workspace = true, features = ["naga-ir"] }
+naga = { workspace = true, features = ["wgsl-in"] }
+# facet's ids (uuid v4) take their randomness from the browser's crypto.
+uuid = { workspace = true, features = ["js"] }

@@ -1,0 +1,21 @@
+[package]
+name = "quantize-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Timing and dynamics of a group of tracks cut as one: the line each event goes to, what moves together, fills, grooves, the written part, takes ranked, seams, leveling a stretch"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+editing.workspace = true
+# The leveler's events and envelope points (old `dsp::level`).
+vocal-leveling-dsp.workspace = true
+num-traits = "0.2.19"
+serde = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The drums preset, for the ported drum fixtures.
+edit-classes-dsp.workspace = true

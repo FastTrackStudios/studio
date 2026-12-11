@@ -1,0 +1,351 @@
+//! A slot by hand: `process` called block by block, frames compared with
+//! what the test works out. And no allocation while another thread bypasses
+//! and changes the wet as fast as it can.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
+
+use audio::Audio;
+use effect_slot::{EffectSlot, Unavailable};
+use midi::Midi;
+use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
+use time::{Block, SampleRate};
+
+architect::rt::count_allocations!();
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const FORMAT: Format = Format {
+    max_frames: 256,
+    channels: 2,
+    events: 16,
+};
+/// 10 ms at 48 kHz.
+const FADE: usize = 480;
+
+/// An effect with 64 frames of latency: its sound in, 64 frames later,
+/// upside down.
+struct Inverting {
+    line: Vec<[f32; 2]>,
+    at: usize,
+}
+
+impl Inverting {
+    fn new() -> Inverting {
+        Inverting { line: vec![[0.0; 2]; 64], at: 0 }
+    }
+}
+
+const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+
+impl Processor for Inverting {
+    fn name(&self) -> &'static str {
+        "inverting"
+    }
+    fn ports(&self) -> &[Port] {
+        THROUGH
+    }
+    fn latency(&self) -> u32 {
+        64
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        for k in 0..block.frames as usize {
+            for c in 0..2 {
+                let old = self.line[self.at][c];
+                self.line[self.at][c] = input.channel(c)[k];
+                out.channel_mut(c)[k] = -old;
+            }
+            self.at = (self.at + 1) % 64;
+        }
+    }
+}
+
+/// An instrument: a constant 0.5 on both channels, whatever its MIDI.
+struct Drone;
+const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+impl Processor for Drone {
+    fn name(&self) -> &'static str {
+        "drone"
+    }
+    fn ports(&self) -> &[Port] {
+        INSTRUMENT
+    }
+    fn process(&mut self, _: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        if let Some(out) = outputs.get_mut::<Audio>(0) {
+            for channel in out.channels_mut() {
+                channel.fill(0.5);
+            }
+        }
+    }
+}
+
+/// Input frame `n`: a ramp that says where it's from, different per side.
+fn input(n: usize, channel: usize) -> f32 {
+    ((n * 7 + channel * 3) % 101) as f32 / 101.0 + 0.1
+}
+
+/// Run `blocks` blocks through `slot`; the left channel. `between` is called
+/// before each block with its number.
+fn run(slot: &mut EffectSlot, blocks: usize, mut between: impl FnMut(usize)) -> Vec<f32> {
+    let mut rig = Rig::new(slot, &FORMAT);
+    let mut block = Block::new(0, 256, RATE);
+    let mut left = Vec::new();
+    for n in 0..blocks {
+        between(n);
+        rig.clear_inputs(256);
+        if let Some(sound) = rig.input::<Audio>(0) {
+            for c in 0..2 {
+                for (k, sample) in sound.channel_mut(c).iter_mut().enumerate() {
+                    *sample = input(n * 256 + k, c);
+                }
+            }
+        }
+        rig.run(slot, &block);
+        left.extend_from_slice(rig.output::<Audio>(0).expect("a sound out").channel(0));
+        block = block.next();
+    }
+    left
+}
+
+#[test]
+fn a_slot_is_its_effect_by_name_ports_and_latency_and_at_full_share_exactly_it() {
+    let (_, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
+    assert_eq!((slot.name(), slot.latency()), ("inverting", 64));
+    // Its effect's ports, then the `timeline` its automation plays by.
+    assert_eq!(&slot.ports()[..THROUGH.len()], THROUGH);
+    assert_eq!(slot.ports()[THROUGH.len()], processor::Port::input::<transport::Timeline>("timeline"));
+    let left = run(&mut slot, 4, |_| {});
+    for (n, sample) in left.iter().enumerate() {
+        let expected = if n < 64 { 0.0 } else { -input(n - 64, 0) };
+        assert_eq!(*sample, expected, "frame {n}");
+    }
+}
+
+#[test]
+fn the_dry_sound_is_delayed_by_the_effects_latency_so_half_wet_lines_up() {
+    // Half of the effect (the input 64 frames late, upside down) and half of
+    // the dry sound delayed 64 frames: they cancel exactly.
+    let (_, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 0.5);
+    let left = run(&mut slot, 8, |_| {});
+    assert!(left.iter().all(|sample| *sample == 0.0), "{:?}", left.iter().find(|s| **s != 0.0));
+}
+
+#[test]
+fn bypassing_fades_to_the_delayed_dry_sound_over_ten_milliseconds_with_no_step() {
+    let (controller, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
+    let left = run(&mut slot, 12, |n| {
+        if n == 4 {
+            controller.follow(false, 1.0);
+        }
+    });
+    let from = 4 * 256;
+    for (k, sample) in left.iter().enumerate().skip(64) {
+        let (wet, dry) = (-input(k - 64, 0), input(k - 64, 0));
+        // The share on frame `k`: 1 until the bypass, then down a step a frame.
+        let share = if k < from { 1.0 } else { (1.0 - (k - from + 1) as f32 / FADE as f32).max(0.0) };
+        let expected = if share == 1.0 { wet } else if share == 0.0 { dry } else { wet * share + dry * (1.0 - share) };
+        assert!((sample - expected).abs() < 1e-4, "frame {k}: {sample} against {expected}");
+    }
+    assert_eq!(left[from + FADE..], (from + FADE..12 * 256).map(|k| input(k - 64, 0)).collect::<Vec<_>>()[..], "then exactly dry");
+    // No click: every frame above is the mix at a share that moved 1/480
+    // from the frame before, never a jump from effect to dry.
+}
+
+#[test]
+fn a_bypassed_instrument_fades_out_and_back_in() {
+    let (controller, mut slot) = EffectSlot::new(Box::new(Drone), RATE, 2, true, 1.0);
+    let mut rig = Rig::new(&slot, &FORMAT);
+    let mut block = Block::new(0, 256, RATE);
+    let mut left = Vec::new();
+    for n in 0..8 {
+        if n == 2 {
+            controller.follow(false, 1.0);
+        }
+        if n == 5 {
+            controller.follow(true, 1.0);
+        }
+        rig.clear_inputs(256);
+        rig.run(&mut slot, &block);
+        left.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        block = block.next();
+    }
+    assert_eq!(left[511], 0.5);
+    assert_eq!(left[512], 0.5 * (1.0 - 1.0 / FADE as f32));
+    assert_eq!(left[512 + FADE], 0.0, "silent once faded");
+    assert_eq!(left[5 * 256 + FADE + 10], 0.5, "back on");
+}
+
+#[test]
+fn an_unavailable_effect_passes_its_sound_through_exactly() {
+    // Not put in a slot (the assembly doesn't: it's dry already, and a mix
+    // of a sound with itself isn't the sound to the bit).
+    let mut node = Unavailable::default();
+    let mut rig = Rig::new(&node, &FORMAT);
+    rig.clear_inputs(256);
+    let sound = rig.input::<Audio>(0).unwrap();
+    for (k, sample) in sound.channel_mut(0).iter_mut().enumerate() {
+        *sample = input(k, 0);
+    }
+    rig.run(&mut node, &Block::new(0, 256, RATE));
+    assert_eq!(node.name(), "unavailable");
+    assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), (0..256).map(|n| input(n, 0)).collect::<Vec<_>>());
+}
+
+#[test]
+fn processing_allocates_nothing_while_another_thread_bypasses_and_sets_the_wet() {
+    let (controller, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
+    let done = Arc::new(AtomicBool::new(false));
+    let toggler = {
+        let done = done.clone();
+        thread::spawn(move || {
+            let mut n = 0_u32;
+            while !done.load(Ordering::Relaxed) {
+                controller.follow(n % 3 != 0, f64::from(n % 10) / 10.0);
+                n += 1;
+            }
+            n
+        })
+    };
+    let mut rig = Rig::new(&slot, &FORMAT);
+    architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, 256, RATE);
+        for _ in 0..20_000 {
+            rig.clear_inputs(256);
+            rig.run(&mut slot, &block);
+            block = block.next();
+        }
+    });
+    done.store(true, Ordering::Relaxed);
+    assert!(toggler.join().unwrap() > 0);
+}
+
+/// A slot says what its effect says about being rendered ahead
+/// (`Processor::never_ahead`): the graph sees the slot, not the effect.
+#[test]
+fn a_slot_never_goes_ahead_when_its_effect_never_may() {
+    struct Outside(bool);
+    impl Processor for Outside {
+        fn name(&self) -> &'static str {
+            "outside"
+        }
+        fn ports(&self) -> &[Port] {
+            const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+            PORTS
+        }
+        fn never_ahead(&self) -> bool {
+            self.0
+        }
+        fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
+    }
+    for never in [true, false] {
+        let (_, slot) = EffectSlot::new(Box::new(Outside(never)), SampleRate::constant(48_000), 2, true, 1.0);
+        assert_eq!(slot.never_ahead(), never);
+    }
+}
+
+// ── automation: told on the frame, or in steps (automation 05, #1098) ────
+
+mod automation {
+    use std::sync::{Arc, Mutex};
+
+    use curve::{Point, Shape};
+    use effect_slot::{EffectSlot, HOSTED_STEP, Lanes};
+    use processor::{Inputs, Outputs, Port, Processor, Rig};
+    use time::{Block, Samples};
+    use transport::{Timeline, TimelineEvent};
+
+    use super::{FORMAT, RATE, THROUGH};
+
+    /// Every value it's told: (frame, parameter, value).
+    type Told = Arc<Mutex<Vec<(u64, u32, f64)>>>;
+
+    /// An effect that passes nothing and keeps what it's told.
+    struct Listening(Told);
+
+    impl Processor for Listening {
+        fn name(&self) -> &'static str {
+            "listening"
+        }
+        fn ports(&self) -> &[Port] {
+            THROUGH
+        }
+        fn automate(&mut self, at: u64, index: u32, value: f64) {
+            self.0.lock().unwrap().push((at, index, value));
+        }
+        fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
+    }
+
+    /// `blocks` blocks played from 0 with `lanes`: what the effect was told.
+    fn told(lanes: Lanes, blocks: usize) -> Vec<(u64, u32, f64)> {
+        let heard: Told = Arc::default();
+        let (controller, mut slot) = EffectSlot::new(Box::new(Listening(heard.clone())), RATE, 2, true, 1.0);
+        controller.play(lanes).expect("room");
+        let mut rig = Rig::new(&slot, &FORMAT);
+        let timeline = slot
+            .ports()
+            .iter()
+            .filter(|port| port.direction == processor::Direction::Input)
+            .position(|port| port.name == "timeline")
+            .expect("a timeline");
+        let mut block = Block::new(0, FORMAT.max_frames, RATE);
+        for _ in 0..blocks {
+            rig.clear_inputs(block.frames);
+            rig.input::<Timeline>(timeline).unwrap().push(TimelineEvent {
+                offset: 0,
+                position: Samples(block.start as i64),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
+            });
+            rig.run(&mut slot, &block);
+            block = block.next();
+        }
+        let told = heard.lock().unwrap().clone();
+        told
+    }
+
+    /// A ramp from 0 to 1 over 0.1 s (4,800 frames), flat after.
+    fn ramp() -> Vec<Point> {
+        vec![Point::new(0.0, 0.0), Point::new(0.1, 1.0)]
+    }
+
+    #[test]
+    fn per_frame_a_ramp_is_told_on_every_frame_it_moves_and_a_flat_stretch_never() {
+        let told = told(Lanes::new([(3, ramp())]), 40);
+        assert_eq!(told.len(), 4_801, "every frame of the ramp, its end included, then nothing");
+        for (frame, index, value) in &told {
+            assert_eq!(*index, 3);
+            assert_eq!(*value, curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap(), "frame {frame}");
+        }
+    }
+
+    #[test]
+    fn a_ramp_sends_at_most_one_event_per_step_and_none_when_flat() {
+        let told = told(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 40);
+        // 4,800 frames of ramp in steps of 32: 150 events, and its end.
+        assert!(told.len() <= 4_800 / HOSTED_STEP as usize + 2, "{} events", told.len());
+        assert!(told.windows(2).all(|pair| pair[1].0 >= pair[0].0 + u64::from(HOSTED_STEP) || pair[1].0 >= 4_800), "a step apart");
+        assert!(told.iter().all(|(frame, _, _)| *frame <= 4_800), "nothing on the flat stretch");
+        // Each told value is the step's middle: within half a step's travel of the curve on its frame.
+        let travel = f64::from(HOSTED_STEP) / 4_800.0;
+        for (frame, _, value) in &told {
+            let exact = curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap();
+            assert!((value - exact).abs() <= travel / 2.0 + 1e-12, "frame {frame}: {value} against {exact}");
+        }
+        assert_eq!(told.last().map(|(_, _, value)| *value), Some(1.0), "it ends on the last point's value");
+    }
+
+    #[test]
+    fn a_jump_lands_on_its_frame_when_stepped() {
+        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(0.01, 0.9)];
+        let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
+        assert_eq!(told, [(0, 1, 0.2), (480, 1, 0.9)], "the first value, then the jump on frame 480");
+    }
+}

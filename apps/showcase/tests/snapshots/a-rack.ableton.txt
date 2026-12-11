@@ -1,0 +1,72 @@
+                  div [data-layer=Vocal data-form=rack_2u] @8,36 1352x203
+                      span [] @15,43 27x16 "Vocal"
+                      button [data-lane-form=Vocal] @48,43 39x16 "rack_2u"
+                      button [data-lane-mute=Vocal] @93,43 25x16 "Mute"
+                      span [data-send=Verb] @124,43 72x16 "→ Verb -12 dB"
+                      div [data-meter=Vocal] @202,48 60x6
+                      button [data-save-layer=Vocal] @268,43 51x16 "Save layer"
+                      button [data-remove-layer=Vocal] @325,43 7x16 "×"
+                        div [data-block=5 data-block-named=EQ data-processor=fts:eq data-face=own] @15,65 790x119
+                            span [data-block-name=5] @20,70 16x17 "EQ"
+                            button [data-block-bypass=5] @40,70 15x17 "On"
+                            button [data-group=5] @59,70 30x17 "Group"
+                            button [data-save-block=5] @93,70 25x17 "Save"
+                            button [data-remove-block=5] @122,70 7x17 "×"
+                          div [data-form=rack_2u data-design=EQ] @20,91 780x88
+                                span [] @45,118 80x18 "EQ"
+                              div [data-face-bypass=on] @45,140 12x12
+                            div [data-face-display=] @139,97 130x76
+                              div [data-knob=gain_1 data-value=0.0 dB] @283,106 46x57
+                                span [] @290,106 32x14 "B1 Gain"
+                                span [] @293,150 26x13 "0.0 dB"
+                              div [data-knob=freq_1 data-value=400.0 Hz] @335,106 45x57
+                                span [] @342,106 32x14 "B1 Freq"
+                                span [] @340,150 36x13 "400.0 Hz"
+                              div [data-knob=gain_3 data-value=0.0 dB] @386,106 46x57
+                                span [] @393,106 32x14 "B3 Gain"
+                                span [] @396,150 26x13 "0.0 dB"
+                              div [data-knob=freq_3 data-value=1.00 kHz] @438,106 46x57
+                                span [] @445,106 32x14 "B3 Freq"
+                                span [] @443,150 36x13 "1.00 kHz"
+                              div [data-knob=q_3 data-value=1.00] @490,106 46x57
+                                span [] @502,106 21x14 "B3 Q"
+                                span [] @504,150 18x13 "1.00"
+                              div [data-knob=gain_2 data-value=0.0 dB] @542,106 46x57
+                                span [] @549,106 32x14 "B2 Gain"
+                                span [] @552,150 26x13 "0.0 dB"
+                              div [data-knob=freq_2 data-value=2.50 kHz] @594,106 45x57
+                                span [] @600,106 32x14 "B2 Freq"
+                                span [] @598,150 36x13 "2.50 kHz"
+                              div [data-knob=output_gain data-value=0.0 dB] @645,106 46x57
+                                span [] @655,106 27x14 "Output"
+                                span [] @655,150 26x13 "0.0 dB"
+                              div [data-switch=on_3] @697,118 27x33
+                                span [] @698,118 26x14 "B3 On"
+                                span [] @697,132 27x19 "Off"
+                              div [data-switch=model] @730,118 45x33
+                                span [] @740,118 25x14 "Model"
+                                span [] @730,132 45x19 "Default"
+                            span [data-block-name=6] @818,70 29x17 "Comp"
+                            button [data-block-bypass=6] @851,70 15x17 "On"
+                            button [data-group=6] @870,70 30x17 "Group"
+                            button [data-save-block=6] @904,70 25x17 "Save"
+                            button [data-remove-block=6] @933,70 7x17 "×"
+                                span [] @843,118 80x18 "Comp"
+                              div [data-face-bypass=on] @843,140 12x12
+                            div [data-face-display=] @937,97 130x76
+                              div [data-knob=threshold data-value=-20.0 dB] @1081,106 46x57
+                                span [] @1084,106 40x14 "Threshold"
+                                span [] @1087,150 34x13 "-20.0 dB"
+                              div [data-knob=ratio data-value=4.0:1] @1133,106 46x57
+                                span [] @1146,106 21x14 "Ratio"
+                                span [] @1146,150 20x13 "4.0:1"
+                              div [data-knob=attack data-value=3.0 ms] @1185,106 46x57
+                                span [] @1195,106 26x14 "Attack"
+                                span [] @1195,150 27x13 "3.0 ms"
+                              div [data-knob=release data-value=100.0 ms] @1237,106 46x57
+                                span [] @1244,106 33x14 "Release"
+                                span [] @1242,150 37x13 "100.0 ms"
+                              div [data-knob=knee data-value=6.0 dB] @1289,106 46x57
+                                span [] @1302,106 21x14 "Knee"
+                                span [] @1299,150 26x13 "6.0 dB"
+                      div [data-lane-end=Vocal] @15,192 40x40

@@ -1,0 +1,29 @@
+[package]
+name = "video-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The video panel: the picture showing now, drawn from a frame of the pool as a PNG in an SVG image, black around it"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+video.workspace = true
+dioxus.workspace = true
+# A picture's pixels, as the PNG the panel draws.
+png = "0.17"
+
+[dev-dependencies]
+# The panel mounted headless in the view bench (tests/panel.rs).
+view-test.workspace = true
+# The headless window's snapshot asserts.
+headless-window.workspace = true
+view-shell.workspace = true
+view-fixtures.workspace = true
+timeline-view-model.workspace = true
+transport.workspace = true
+video-decoder.workspace = true
+video-decoder-fake.workspace = true
+video-item.workspace = true

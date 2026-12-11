@@ -1,0 +1,52 @@
+[package]
+name = "signal-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The rig's model: blocks, modules, layers, engines, rigs, profiles, songs, setlists, chains, templates and overrides"
+
+[package.metadata.style]
+kind = "library"
+
+# Moved from today's `signal-proto`, features as they were.
+[features]
+default = []
+# The Loro document form of a rig.
+doc = ["dep:loro", "dep:serde_json"]
+
+[dependencies]
+base64 = "0.22.1"
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+loro = { version = "1.12", default-features = false, optional = true }
+macro-modulation = { workspace = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", optional = true }
+signal = { workspace = true }
+sound-tags = { workspace = true }
+studio-utils = { workspace = true }
+thiserror = "2.0"
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { version = "1", features = ["js"] }
+getrandom = { version = "0.2", features = ["js"] }
+
+[dev-dependencies]
+facet-styx = "5.0.0-rc.7"
+proptest = "1"
+signal-model = { path = ".", features = ["doc"] }
+serde_json = "1.0"
+macro-modulation = { workspace = true }
+serde = { version = "1.0", features = ["derive"] }
+
+# The restored Loro document tests (b79cf3475^), as they were.
+[[test]]
+name = "doc_roundtrip"
+path = "tests/doc_roundtrip.rs"
+required-features = ["doc"]
+
+[[test]]
+name = "doc_granularity"
+path = "tests/doc_granularity.rs"
+required-features = ["doc"]

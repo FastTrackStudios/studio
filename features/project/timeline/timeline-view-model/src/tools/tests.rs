@@ -1,0 +1,490 @@
+use item::{Item, ItemAction, ItemId};
+use project::ProjectAction;
+use tool::{Anchor, Axis, Rect, Value};
+use track::{Track, TrackAction};
+
+use super::*;
+
+const GUITAR: TrackId = TrackId(1);
+const BASS: TrackId = TrackId(2);
+const RIFF: ItemId = ItemId(10);
+/// 100 pixels a second; rows 70 tall.
+const PPS: f64 = 100.0;
+
+fn scene() -> SceneRef {
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: Track::new(GUITAR, "Guitar") }.into(),
+        TrackAction::AddTrack { track: Track::new(BASS, "Bass") }.into(),
+        ItemAction::AddItem { item: Item::new(RIFF, GUITAR, "audio", 2.0, 4.0) }.into(),
+    ];
+    let project = ProjectState::default().apply_all(&actions).expect("builds");
+    Rc::new(RefCell::new(Scene { project, pixels_per_second: PPS, ..Scene::default() }))
+}
+
+/// The geometry the view publishes for that scene: two lanes, the riff
+/// with its edges (6 px inside), time across.
+fn geometry() -> Geometry {
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    Geometry {
+        view: "arrangement".into(),
+        anchors: vec![
+            Anchor::new("lane:1", "lane", r(0.0, 0.0, 2000.0, 70.0)).with("track", Value::Num(1.0)),
+            Anchor::new("lane:2", "lane", r(0.0, 70.0, 2000.0, 70.0)).with("track", Value::Num(2.0)),
+            Anchor::new("item:10", "item", r(200.0, 1.0, 400.0, 67.0)).inside("lane:1"),
+            Anchor::new("item:10@start", "item@start", r(200.0, 1.0, 6.0, 67.0)).inside("item:10"),
+            Anchor::new("item:10@end", "item@end", r(594.0, 1.0, 6.0, 67.0)).inside("item:10"),
+            Anchor::new("ruler", "ruler", r(0.0, -126.0, 2000.0, 26.0)),
+        ],
+        axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (PPS, 1.0)] }],
+        ..Geometry::default()
+    }
+}
+
+fn commit(edits: Vec<Edit>) -> Out<Act> {
+    Out::Commit(acts(edits))
+}
+
+fn press(at: Point, keys: tool::Held) -> Input {
+    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: tool::Button::Left, clicks: 1 }
+}
+
+#[test]
+fn the_pointer_is_read_from_the_geometry() {
+    let (at, take) = pointer_at(&geometry(), Point { x: 350.0, y: 105.0 });
+    assert_eq!((at.seconds, at.track, at.across, take), (3.5, Some(BASS), 0.5, None));
+}
+
+#[test]
+fn the_default_profile_is_the_bindings_in_their_priority() {
+    let profile = profile(&Bindings::default());
+    let first: Vec<&str> = profile.picks.iter().map(|pick| pick.over.as_str()).take(4).collect();
+    assert_eq!(first, ["razor", "razor", "razor", "item@fade-in"], "razor areas first, then fade handles");
+    let at = |x, y| Point { x, y };
+    assert_eq!(profile.pick(&geometry(), at(400.0, 30.0), tool::Held::default()), Some(DRAG), "an item's body");
+    assert_eq!(profile.pick(&geometry(), at(1000.0, 30.0), tool::Held::default()), Some(DRAG), "empty lane");
+    assert_eq!(profile.pick(&geometry(), at(1000.0, 30.0), tool::Held { meta: true, ..tool::Held::default() }), None, "nothing bound to the Super key alone");
+}
+
+#[test]
+fn a_drag_through_the_tool_commits_what_letting_go_asks_for_and_previews_on_the_way() {
+    let scene = scene();
+    let mut tool = Drag::new(scene.clone());
+    let geometry = geometry();
+    let none = tool::Held::default();
+    assert_eq!(tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Nothing);
+    let moving = tool.input(&geometry, &Input::Move { at: Point { x: 550.0, y: 105.0 }, held: none });
+    let wanted = vec![Edit::Project(ItemAction::MoveItem { id: RIFF, track: BASS, position: 4.5 }.into())];
+    assert_eq!(moving, Out::Preview { actions: acts(wanted.clone()), readout: None }, "what letting go here would do");
+    assert!(matches!(scene.borrow().gesture, Some(Gesture::Item { track: BASS, .. })), "presence: the item on its way");
+    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 550.0, y: 105.0 }, held: none }), commit(wanted));
+    assert_eq!(scene.borrow().gesture, None, "let go: nothing on its way");
+}
+
+#[test]
+fn a_press_let_go_on_the_spot_is_a_click_selecting_what_is_under_it() {
+    let mut tool = Drag::new(scene());
+    let geometry = geometry();
+    let click = |tool: &mut Drag, at: Point, keys: tool::Held| {
+        tool.input(&geometry, &press(at, keys));
+        tool.input(&geometry, &Input::Release { at, held: keys })
+    };
+    let none = tool::Held::default();
+    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, none), commit(vec![crate::gesture::select_item(Some(RIFF), false)]), "the riff, alone");
+    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, tool::Held { ctrl: true, ..none }), commit(vec![crate::gesture::select_item(Some(RIFF), true)]), "ctrl adds it");
+    assert_eq!(click(&mut tool, Point { x: 1000.0, y: 30.0 }, none), commit(vec![crate::gesture::select_item(None, false)]), "empty lane: nothing");
+}
+
+/// The drag, checked against the tool contract's promises.
+struct DragRig(Drag);
+
+impl tool_conformance::Rig for DragRig {
+    type Tool = Drag;
+    fn tool(&mut self) -> &mut Drag {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![press(Point { x: 300.0, y: 30.0 }, tool::Held::default()), Input::Move { at: Point { x: 550.0, y: 105.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 550.0, y: 105.0 }, held: tool::Held::default() }
+    }
+}
+
+fn drag_rig() -> DragRig {
+    DragRig(Drag::new(scene()))
+}
+
+tool_conformance::suite!(drag_rig);
+
+#[test]
+fn the_ruler_seeks_on_a_click_and_selects_time_on_a_drag() {
+    let scene = scene();
+    let mut ruler = Ruler::new(scene);
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let on_ruler = |x: f64| Point { x, y: -110.0 };
+    ruler.input(&geometry, &press(on_ruler(300.0), none));
+    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(300.0), held: none }), commit(vec![crate::gesture::seek(300.0, PPS as f32)]), "a click seeks");
+    ruler.input(&geometry, &press(on_ruler(200.0), none));
+    let range = crate::gesture::ruler_drag(200.0, 600.0, PPS as f32).expect("a stretch");
+    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(600.0), held: none }), commit(vec![range]), "a drag selects that time, and doesn't seek");
+    assert_eq!(profile(&Bindings::default()).pick(&geometry, on_ruler(300.0), tool::Held { shift: true, ..none }), Some(RULER), "whatever keys are held");
+}
+
+#[test]
+fn a_lanes_drag_let_go_over_the_ruler_is_dropped() {
+    let mut tool = Drag::new(scene());
+    let geometry = geometry();
+    let none = tool::Held::default();
+    tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none));
+    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 550.0, y: -110.0 }, held: none }), Out::Nothing, "no move, no click");
+}
+
+struct RulerRig(Ruler);
+
+impl tool_conformance::Rig for RulerRig {
+    type Tool = Ruler;
+    fn tool(&mut self) -> &mut Ruler {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![press(Point { x: 200.0, y: -110.0 }, tool::Held::default()), Input::Move { at: Point { x: 600.0, y: -110.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 600.0, y: -110.0 }, held: tool::Held::default() }
+    }
+}
+
+mod ruler_conformance {
+    use super::*;
+
+    fn ruler_rig() -> RulerRig {
+        RulerRig(Ruler::new(scene()))
+    }
+
+    tool_conformance::suite!(ruler_rig);
+}
+
+#[test]
+fn the_arrangements_own_tool_splits_on_s_zooms_and_scrolls_on_the_wheel_and_passes_presses() {
+    let scene = scene();
+    scene.borrow_mut().page_px = 600.0;
+    scene.borrow_mut().timeline.view.zoom = PPS;
+    let mut arrange = Arrange::new(scene.clone());
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let key = |name: &str, keys: tool::Held| Input::Key { name: name.into(), held: keys };
+    assert_eq!(arrange.input(&geometry, &key("s", none)), commit(drag::split_selected(&scene.borrow().project, &scene.borrow().timeline)));
+    assert_eq!(arrange.input(&geometry, &key("s", tool::Held { ctrl: true, ..none })), Out::Pass, "ctrl+s isn't the split");
+    assert_eq!(arrange.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none)), Out::Pass, "a press is the profile's");
+    let wheel = |lines: f64, keys: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, across: 0.0, held: keys };
+    let view = scene.borrow().timeline.view.clone();
+    assert_eq!(arrange.input(&geometry, &wheel(2.0, none)), commit(vec![crate::gesture::wheel(&view, crate::gesture::WheelBy::Notches(2.0), 600.0, false)]), "the tracks scroll");
+    assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { ctrl: true, ..none })), commit(vec![drag::zoom_around(&view, 1.25, 3.0)]), "ctrl: zoom about the time under the pointer");
+    assert_eq!(arrange.input(&geometry, &wheel(-1.0, tool::Held { alt: true, ..none })), Out::Commit(vec![Act::Rows(1.1)]), "alt: the rows' height");
+}
+
+fn middle(at: Point) -> Input {
+    Input::Press { at, mark: None, anchors: Vec::new(), held: tool::Held::default(), button: tool::Button::Middle, clicks: 1 }
+}
+
+#[test]
+fn the_middle_button_pans_the_lanes_after_the_pointer() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        (held.across, held.down) = (300.0, 70.0);
+    }
+    let geometry = geometry();
+    let none = tool::Held::default();
+    assert_eq!(profile(&Bindings::default()).pick_on(&geometry, Point { x: 1000.0, y: 100.0 }, none, &tool::Trigger::press(tool::Button::Middle, 1)), Some(PAN));
+    let mut pan = Pan::new(scene.clone());
+    pan.input(&geometry, &middle(Point { x: 1000.0, y: 100.0 }));
+    // Dragged 100 px left and 30 up: the lanes follow, scrolled on as far.
+    let moved = pan.input(&geometry, &Input::Move { at: Point { x: 900.0, y: 70.0 }, held: none });
+    let view = |left: f64, top: f64| vec![Act::View(timeline::TimelineAction::ScrollTo { at: left / PPS }.into()), Act::View(timeline::TimelineAction::ScrollTracks { top }.into())];
+    assert_eq!(moved, Out::Preview { actions: view(400.0, 100.0), readout: None });
+    // The view scrolled as asked: the same screen point is further on in the lanes.
+    (scene.borrow_mut().across, scene.borrow_mut().down) = (400.0, 100.0);
+    assert_eq!(pan.input(&geometry, &Input::Move { at: Point { x: 1000.0, y: 100.0 }, held: none }), Out::Preview { actions: view(400.0, 100.0), readout: None }, "the pointer still: the lanes stay");
+    assert_eq!(pan.input(&geometry, &Input::Release { at: Point { x: 1000.0, y: 100.0 }, held: none }), Out::Commit(view(400.0, 100.0)), "let go: the view where it was let go");
+}
+
+#[test]
+fn the_zoom_drag_zooms_time_right_and_rows_down_about_the_press() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        held.rows = 1.0;
+    }
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let mut zoom = Zoom::new(scene.clone());
+    assert_eq!(zoom.input(&geometry, &middle(Point { x: 300.0, y: 30.0 })), Out::Pass, "the middle button still pans");
+    zoom.input(&geometry, &press(Point { x: 300.0, y: 35.0 }, none));
+    let Out::Preview { actions, .. } = zoom.input(&geometry, &Input::Move { at: Point { x: 300.0 + ZOOM_GAIN, y: 35.0 }, held: none }) else { panic!("a preview") };
+    let e = std::f64::consts::E;
+    assert_eq!(actions[0], Act::View(timeline::TimelineAction::SetZoom { zoom: PPS * e }.into()), "a gain's width right: e times in");
+    // 3 s was under the press, 300 px from the lanes' left: still is.
+    let Act::View(Edit::Timeline(timeline::TimelineAction::ScrollTo { at })) = actions[1] else { panic!("a scroll") };
+    assert!((at - (3.0 - 300.0 / (PPS * e))).abs() < 1e-9);
+    assert_eq!(actions[2], Act::RowsTo(1.0), "no move down: the rows as they were");
+    let Out::Preview { actions, .. } = zoom.input(&geometry, &Input::Move { at: Point { x: 300.0, y: 35.0 + ZOOM_GAIN * 0.5 }, held: none }) else { panic!("a preview") };
+    assert_eq!(actions[2], Act::RowsTo(e.sqrt() as f32), "half a gain down: the rows e^0.5 taller");
+    assert!(matches!(zoom.input(&geometry, &Input::Release { at: Point { x: 300.0, y: 135.0 }, held: none }), Out::Commit(acts) if acts.len() == 4), "let go: the view where it was let go");
+}
+
+#[test]
+fn an_alt_zoom_sweep_frames_the_box_and_a_click_frames_nothing() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        (held.rows, held.lanes_px, held.page_px) = (1.0, 1000.0, 280.0);
+    }
+    let geometry = geometry();
+    let alt = tool::Held { alt: true, ..tool::Held::default() };
+    let mut zoom = Zoom::new(scene);
+    zoom.input(&geometry, &press(Point { x: 200.0, y: 0.0 }, alt));
+    let framed = zoom.input(&geometry, &Input::Release { at: Point { x: 700.0, y: 140.0 }, held: alt });
+    assert_eq!(
+        framed,
+        Out::Commit(vec![
+            Act::View(timeline::TimelineAction::SetZoom { zoom: PPS * 2.0 }.into()),
+            Act::View(timeline::TimelineAction::ScrollTo { at: 2.0 }.into()),
+            Act::RowsTo(2.0),
+            Act::View(timeline::TimelineAction::ScrollTracks { top: 0.0 }.into()),
+        ]),
+        "5 s across 1000 px, two rows down 280"
+    );
+    zoom.input(&geometry, &press(Point { x: 200.0, y: 10.0 }, alt));
+    assert_eq!(zoom.input(&geometry, &Input::Release { at: Point { x: 202.0, y: 11.0 }, held: alt }), Out::Nothing, "a click");
+}
+
+#[test]
+fn the_zoom_wheel_zooms_time_and_with_shift_the_rows() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        held.rows = 1.0;
+    }
+    let geometry = geometry();
+    let mut zoom = Zoom::new(scene.clone());
+    let wheel = |lines: f64, held: tool::Held| Input::Wheel { at: Point { x: 300.0, y: 30.0 }, lines, across: 0.0, held };
+    let view = scene.borrow().timeline.view.clone();
+    assert_eq!(zoom.input(&geometry, &wheel(-1.0, tool::Held::default())), Out::Commit(vec![Act::View(drag::zoom_around(&view, 1.25, 3.0))]));
+    assert_eq!(zoom.input(&geometry, &wheel(-1.0, tool::Held { shift: true, ..tool::Held::default() })), Out::Commit(vec![Act::RowsTo(1.25)]));
+}
+
+struct PanRig(Pan);
+
+impl tool_conformance::Rig for PanRig {
+    type Tool = Pan;
+    fn tool(&mut self) -> &mut Pan {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![middle(Point { x: 1000.0, y: 100.0 }), Input::Move { at: Point { x: 900.0, y: 70.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 900.0, y: 70.0 }, held: tool::Held::default() }
+    }
+}
+
+mod pan_conformance {
+    use super::*;
+
+    fn pan_rig() -> PanRig {
+        let scene = scene();
+        scene.borrow_mut().timeline.view.zoom = PPS;
+        PanRig(Pan::new(scene))
+    }
+
+    tool_conformance::suite!(pan_rig);
+}
+
+struct ZoomRig(Zoom);
+
+impl tool_conformance::Rig for ZoomRig {
+    type Tool = Zoom;
+    fn tool(&mut self) -> &mut Zoom {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![press(Point { x: 300.0, y: 35.0 }, tool::Held::default()), Input::Move { at: Point { x: 400.0, y: 60.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 400.0, y: 60.0 }, held: tool::Held::default() }
+    }
+}
+
+mod zoom_conformance {
+    use super::*;
+
+    fn zoom_rig() -> ZoomRig {
+        let scene = scene();
+        scene.borrow_mut().timeline.view.zoom = PPS;
+        ZoomRig(Zoom::new(scene))
+    }
+
+    tool_conformance::suite!(zoom_rig);
+}
+
+/// The track panel left of the lanes (x negative), as the view publishes
+/// it: the guitar's row with its name, volume, mute and folder hit areas,
+/// the bass's row, and the empty panel under them.
+fn panel_geometry() -> Geometry {
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let mut geometry = geometry();
+    geometry.anchors.extend([
+        Anchor::new("tcp:1", "tcp-row", r(-280.0, 0.0, 280.0, 70.0)).with("track", Value::Num(1.0)),
+        Anchor::new("tcp:1@name", "tcp-row@name", r(-240.0, 4.0, 100.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@volume", "tcp-row@volume", r(-120.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@mute", "tcp-row@mute", r(-60.0, 4.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:1@envelopes", "tcp-row@envelopes", r(-260.0, 40.0, 20.0, 20.0)).inside("tcp:1"),
+        Anchor::new("tcp:2", "tcp-row", r(-280.0, 70.0, 280.0, 70.0)).with("track", Value::Num(2.0)),
+        Anchor::new("tcp-empty", "tcp-empty", r(-280.0, 140.0, 280.0, 400.0)),
+    ]);
+    geometry
+}
+
+fn press_n(at: Point, keys: tool::Held, clicks: u8) -> Input {
+    Input::Press { at, mark: None, anchors: Vec::new(), held: keys, button: tool::Button::Left, clicks }
+}
+
+#[test]
+fn a_press_on_a_panel_toggle_or_button_is_its_edit_at_once() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    let mute = panel.input(&panel_geometry(), &press(Point { x: -50.0, y: 14.0 }, none));
+    let Out::Commit(acts) = mute else { panic!("committed: {mute:?}") };
+    let muted = scene.borrow().project.apply_all(&acts.iter().filter_map(|act| match act { Act::Edit(Edit::Project(action)) => Some(action.clone()), _ => None }).collect::<Vec<_>>());
+    assert!(muted.expect("applies").mixer.strip(GUITAR).muted, "the guitar muted: {acts:?}");
+    let shown = panel.input(&panel_geometry(), &press(Point { x: -250.0, y: 50.0 }, none));
+    assert_eq!(shown, Out::Commit(vec![Act::Edit(crate::envelope::show_envelopes(&scene.borrow().project, GUITAR).expect("shown"))]));
+}
+
+#[test]
+fn a_knob_dragged_is_one_edit_when_let_go() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -110.0, y: 14.0 }, none)), Out::Nothing, "nothing while it's held");
+    let gain = scene.borrow().project.mixer.strip(GUITAR).gain;
+    let wanted = crate::gesture::knob_release(crate::gesture::Knob::Volume, mixer::StripId::Track(GUITAR), gain, 14.0, -16.0, false);
+    assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Commit(vec![Act::Edit(wanted)]));
+    assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Nothing, "let go once");
+}
+
+#[test]
+fn a_click_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() {
+    let mut panel = Panel::new(scene());
+    let (none, ctrl) = (tool::Held::default(), tool::Held { ctrl: true, ..tool::Held::default() });
+    // Selected when it's let go without a drag (a press may be a drag's).
+    let click = |panel: &mut Panel, at: Point, held: tool::Held| {
+        assert_eq!(panel.input(&panel_geometry(), &press(at, held)), Out::Nothing, "held: it may be a drag");
+        panel.input(&panel_geometry(), &Input::Release { at, held })
+    };
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 100.0 }, none), Out::Commit(vec![Act::Edit(crate::gesture::select_track(BASS, false))]));
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 30.0 }, ctrl), Out::Commit(vec![Act::Edit(crate::gesture::select_track(GUITAR, true))]), "Ctrl adds it");
+    assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -200.0, y: 14.0 }, none, 2)), Out::Commit(vec![Act::Rename(GUITAR)]));
+}
+
+#[test]
+fn a_double_click_under_the_last_track_adds_one_and_a_single_press_there_does_nothing() {
+    let scene = scene();
+    let mut panel = Panel::new(scene.clone());
+    let none = tool::Held::default();
+    assert_eq!(panel.input(&panel_geometry(), &press(Point { x: -100.0, y: 300.0 }, none)), Out::Nothing);
+    assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -100.0, y: 300.0 }, none, 2)), Out::Commit(vec![Act::Edit(crate::gesture::add_track(&scene.borrow().project))]));
+}
+
+#[test]
+fn the_profile_hands_the_panel_to_the_panel_tool_and_its_number_to_the_reorder_tool() {
+    let profile = profile(&Bindings::default());
+    let geometry = panel_geometry();
+    let none = tool::Held::default();
+    let on = |x, y, clicks| profile.pick_on(&geometry, Point { x, y }, none, &tool::Trigger::press(tool::Button::Left, clicks));
+    assert_eq!(on(-50.0, 14.0, 1), Some(PANEL), "a toggle");
+    assert_eq!(on(-200.0, 100.0, 1), Some(PANEL), "a row");
+    assert_eq!(on(-200.0, 14.0, 2), Some(PANEL), "a name, twice");
+    assert_eq!(on(-100.0, 300.0, 2), Some(PANEL), "the empty panel, twice");
+    assert_eq!(on(-100.0, 300.0, 1), None, "the empty panel, once: nothing");
+}
+
+/// The bands under the ruler, as the view publishes them: markers, tempo
+/// (the song's own mark at 0: its tempo chip, then its meter's), key.
+fn bands_geometry() -> Geometry {
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let mut geometry = geometry();
+    geometry.anchors.extend([
+        Anchor::new("band:markers", "band", r(0.0, -80.0, 2000.0, 20.0)).with("band", Value::Text("markers".into())),
+        Anchor::new("band:tempo", "band", r(0.0, -60.0, 2000.0, 20.0)).with("band", Value::Text("tempo".into())),
+        Anchor::new("band:tempo@tempo:0", "band@tempo", r(0.0, -60.0, 28.0, 20.0)).inside("band:tempo").with("index", Value::Num(-1.0)),
+        Anchor::new("band:tempo@signature:0", "band@signature", r(30.0, -60.0, 28.0, 20.0)).inside("band:tempo").with("index", Value::Num(-1.0)),
+        Anchor::new("band:key", "band", r(0.0, -40.0, 2000.0, 20.0)).with("band", Value::Text("key".into())),
+    ]);
+    geometry
+}
+
+#[test]
+fn a_click_on_the_markers_band_seeks_and_double_clicks_on_the_song_bands_type_or_add() {
+    let scene = scene();
+    let mut bands = Bands::new(scene.clone());
+    let none = tool::Held::default();
+    let geometry = bands_geometry();
+    assert_eq!(bands.input(&geometry, &press(Point { x: 350.0, y: -70.0 }, none)), Out::Commit(vec![Act::Edit(crate::gesture::seek(350.0, PPS as f32))]));
+    let typing = |out: Out<Act>| match out {
+        Out::Commit(acts) => match acts.as_slice() {
+            [Act::Retype(typing)] => Some(typing.what.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    assert_eq!(typing(bands.input(&geometry, &press_n(Point { x: 40.0, y: -50.0 }, none, 2))), Some(crate::song_lanes::Retype::Signature { index: None }), "the song's meter");
+    let project = scene.borrow().project.clone();
+    let bar = crate::gesture::bar_seconds(crate::ruler(&project).bpm, crate::ruler(&project).beats_per_bar);
+    assert_eq!(
+        bands.input(&geometry, &press_n(Point { x: 900.0, y: -50.0 }, none, 2)),
+        Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(&project, crate::song_lanes::on_bar(9.0, bar)))]),
+        "a tempo point on the bar"
+    );
+    assert_eq!(typing(bands.input(&geometry, &press_n(Point { x: 900.0, y: -30.0 }, none, 2))), Some(crate::song_lanes::Retype::Key { at: crate::song_lanes::on_bar(9.0, bar) }));
+    assert_eq!(bands.input(&geometry, &press(Point { x: 900.0, y: -30.0 }, none)), Out::Nothing, "a single click on the key band does nothing");
+}
+
+#[test]
+fn a_pan_dragged_over_the_ruler_or_the_track_panel_follows_the_pointer_without_a_jump() {
+    let scene = scene();
+    {
+        let mut held = scene.borrow_mut();
+        held.timeline.view.zoom = PPS;
+        (held.across, held.down) = (300.0, 70.0);
+    }
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let view = |left: f64, top: f64| vec![Act::View(timeline::TimelineAction::ScrollTo { at: left / PPS }.into()), Act::View(timeline::TimelineAction::ScrollTracks { top }.into())];
+    let mut pan = Pan::new(scene.clone());
+    // Pressed 30 px below the first lane's top on screen (70 scrolled), 700 px in.
+    pan.input(&geometry, &middle(Point { x: 1000.0, y: 100.0 }));
+    // Up 50 px, into the ruler (unscrolled: 20 px above the lanes): the lanes follow 50 px.
+    assert_eq!(pan.input(&geometry, &Input::Move { at: Point { x: 1000.0, y: -20.0 }, held: none }), Out::Preview { actions: view(300.0, 120.0), readout: None });
+    // Left 750 px, into the track panel (unscrolled: 50 px left of the lanes): 750 px along.
+    assert_eq!(pan.input(&geometry, &Input::Move { at: Point { x: -50.0, y: 100.0 }, held: none }), Out::Preview { actions: view(1050.0, 70.0), readout: None });
+}

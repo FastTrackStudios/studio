@@ -1,0 +1,592 @@
+# Devices and modes
+
+How Studio runs a show over one or several machines: what opening a setlist
+loads, how much engine a device runs (its **mode**), which machine does which
+job (its **roles**), how one controller, such as a phone, drives all of them
+at once, and what happens when a machine drops. Every product needs this
+(Session, Signal and Ignition, plus anything added later), so it is a Studio
+doc, not a proposal for one product.
+
+**Status: mostly designed, little built.** Each section says what exists
+today, with file paths; **(built)** marks what this design has landed.
+Anything marked **(guess)** is a proposal that still needs the owner's
+decision. The owner's decisions themselves are not marked: those are the
+flow, the four modes, load on demand, several machines per show, the Devices
+view, one phone controlling every machine, and the decisions in section 10.
+
+---
+
+## 1. Words
+
+| Word | Meaning |
+|---|---|
+| **Device** | One running Studio: a desktop app, a phone, a browser tab, or a headless engine. It has a name the user can read ("voyager", "Cody's phone") and a key that stays the same between runs. |
+| **Show** | The devices working one event or setlist together. A show can be a single device on its own. |
+| **Role** | A job in a show: **Tracks** (plays the set's audio and video), **Signal** (runs the guitar or bass rig), **Lights** (sends DMX) and **Control** (drives the others and makes no sound). One device can hold several roles. Each of Tracks, Signal and Lights has at most one holder. Any number of devices can hold Control. |
+| **Mode** | How much engine *this* device runs: **Control · Synced · Follow · Full**. Each device has its own mode, chosen on the Session page. |
+| **Loaded set** | The setlist this device has open to play. It is separate from what the user is browsing. |
+| **Holder** | The device that holds a role right now. |
+
+Code names **(guess)**: `ShowRole` for the role type, because `session::Role`
+(Leader · Member · Guest, `features/session/session/session/src/lib.rs:101`)
+and `transport_link::Role` already exist and mean other things. A session's
+Leader/Member/Guest still decides what a *person* may do. A ShowRole decides
+what a *device* does.
+
+---
+
+## 2. What exists and what's missing
+
+| Piece | Exists today | Missing |
+|---|---|---|
+| Carrier contract | `features/session/carriers/carrier/src/lib.rs`: `Carrier` (send to a peer or to everyone, receive events), `Network` (share/connect), `Invite` (pass hidden in `Debug`), `Connection` (Alone · Sharing · Joined: **one** connection), `ConnectionStatus` | Per-peer health and latency. More than one connection at a time. Invites that reach beyond this machine (`CarrierError::NotLoopback`). |
+| Local carriers | `loopback-carrier` (127.0.0.1 relay), `socket-carrier` (Unix socket, `0600` folder, same-user check, 32-byte pass handed over by a ticket file: `door.rs`, `relay.rs`, `network.rs`), `carrier-fake` | A carrier between machines. |
+| LAN carrier **(built)** | `features/session/carriers/lan-carrier`: a TCP relay one machine hosts (port 47710) and peers that join it with a **pass** (12 Crockford characters, `XXXX-XXXX-XXXX`, kept `0600`). The door is a challenge both ways (keyed BLAKE3 from the pass; a relay that doesn't know the pass is caught too), and every frame carries a seal over its direction and sequence. `Reach::Lan` (default) answers only private, loopback, link-local and Tailscale addresses. Pings every second; 3 s of silence drops a peer. `Link` rejoins with backoff (0.5/1/2/5 s) and stops on a wrong pass. Tests: conformance, wrong pass, impostor relay, LAN-only, rejoin after a cut and after a relay restart. | Encryption (frames are sealed, not hidden). More than one show on a relay. |
+| Conformance | `carrier-conformance` (`suite!`): delivery to the right peer, join/leave heard, too-large refused | Tests for the new things: reconnect, a peer silently lost, latency reported. |
+| Session host | `features/session/session/session-host/src/lib.rs`: one device's copy of the document on **one** `Link`, presence heartbeat, `PRESENCE_TIMEOUT_MS` = 6 s (`session/src/lib.rs:57`), `DeviceKind` Desktop · Browser · Phone · Engine | Show roles. Routing commands to another device. |
+| Old cross-machine carrier (read-only) | Old Studio `features/engine/engine/src/collab.rs` (iroh, ticket `fts-session:<endpoint>/<set>`, ephemeral key per share, `architect::iroh_link::bind_endpoint`), `features/engine/host/src/remote.rs` (`EngineAddr`: `ws://…/vox` or `fts-engine:<id>`, 20 s dial timeout). daw-lite `examples/daw-lite/crates/gossip-link/src/lib.rs` (iroh-gossip, `Reach::Internet` / `Reach::Local` with relays off) in rust-best-practices. | Nothing ported: `Cargo.lock` here has no iroh. The pinned architect (`lean-0.1.1+`) may not ship `iroh_link` **(guess, check)**. |
+| Transport modes | `apps/studio/src/link_mode.rs`: Local · Follow Ableton · Remote Ableton · Detached, plus a Reference toggle (`setlist::Hearing`). `transport-link` (`Source::Studio`, `Lock`, `Following`), `transport-sync` (clock estimate, drift correction, `Follower`), `ableton-remote`. **(built)** The four modes as a value, `launcher_model::device_mode::DeviceMode`, read from today's selector by `link_mode::device_mode` | The Control and Synced modes running, and the switch on screen. Following another Studio over the network: `Source::Studio` exists as a value, but no carrier carries it yet **(guess, check)**. |
+| Reference audio | Engine reference mode: `Hearing::Reference` loads only each song's reference tracks (`apps/studio-engine/tests/reference_mode.rs`). The choice is saved with the setlist. | Being used as the Synced mode's sound. |
+| Opening a setlist | `apps/studio/src/launcher.rs` `play_setlist` → `PerformAction::OpenSetlist` (loads the song **into the engine**). **(built)** Loaded vs Browsing: `launcher_model::loaded` (`Loaded`, `browse`, `play`), used by `launcher::browse_song` and `launcher::play_from`. Looking at another set's chart, lyrics or pages reads it from its files; the song playing isn't moved; only a play press replaces the loaded set; a recent project pressed while a set is loaded is shown, and its page's Play opens it. `leave_setlist` now runs only on an explicit project open. | A light open that loads no engine: with nothing loaded, the first set looked at still opens in the engine. |
+| Signal | `apps/studio/src/signal_live.rs`: the rig is a track on Studio's own engine. **(built)** Signal starts as a controller: the Signal Live screenset shows the planned profile unplugged with **Load rig**; `Rig::load` puts the rig on the engine, `Rig::unload` takes the track Load added out again (`apps/studio/src/screen.rs`, `SignalLiveOn`). `studio signal` presses Load at launch. Sidebar: `features/signal/performance/signal-live-view/src/tablet/sidebar.rs`. | Load and the profile choice in the Signal tab's sidebar (today the bar over the screen). Signal as a controller of a rig on another machine. |
+| Ignition / DMX | `features/lighting/dmx-out/*`: outputs (sACN, Art-Net, USB), a rate limiter, and the `dmx-outlet` processor, which holds the last frame on stop (`OnStop::Hold`). `stage-link/src/route.rs` routes universes to the 3D viewer. | Sending DMX only from the Lights device. Running the visualizer everywhere else. |
+| Events and venues | `features/setlists/setlists/setlist/src/event.rs:111` `Event` with `venue: VenueRef` ("the venue owns its rig and rooms"). | A place to keep the show's device map. |
+| Devices UI | `apps/studio/src/devices.rs` is the MIDI and control-surface tick (it has nothing to do with this doc's devices). | A Devices view, health chips, and the mode switch. |
+
+---
+
+## 3. State model
+
+Each device keeps four separate pieces of state. Each piece is a plain value
+with its own actions and rule, written the way `Connection::apply` is
+**(guess at the shapes)**.
+
+```text
+Device ─┬─ Loaded       what this device has open to play
+        ├─ Browsing     what it is looking at (never unloads Loaded)
+        ├─ Mode         Control | Synced | Follow | Full      (this device only)
+        ├─ Products     which heavy parts are loaded here
+        └─ Show         the devices, their roles, and one link per device
+```
+
+**Loaded.** `None`, or `{ setlist, entry, song }`. Opening a setlist sets
+it, and opening a *different* setlist replaces it. Nothing else changes it:
+browsing other songs, other setlists, Home or a project's page leaves it
+alone. (Pressing Play on a project opens that project in the engine, which
+today holds one thing, so it closes the set; a recent project pressed while
+a set is loaded only shows the project's page.) **(Built on one device:**
+`launcher_model::loaded`, `Loaded` = Nothing · Project · Set, with `browse`
+and `play`.**)** Because Loaded is part of the show, opening a setlist on one device
+moves the whole show to it. The person needs Leader or Member to do that
+(`Session::allows`).
+
+**Browsing.** Where the screen is: the launcher's `Where`/`Tab`
+(`features/places/launcher/launcher-model/src/navigation.rs`). It reads light
+data (charts, lyrics, notes, comments) from the files or the document. It
+never loads into the engine.
+
+**Mode.** Each device has its own mode. Changing it never changes Loaded, the
+roles, or Signal and Ignition. The table shows what each mode loads:
+
+| Mode | Audio engine | Sound | Transport |
+|---|---|---|---|
+| **Control** | none: no audio device opened | none | drives the Tracks holder's transport |
+| **Synced** | small engine: references only (`Hearing::Reference`) | the set's references | follows the show's clock (see below) |
+| **Follow** | as Full, or as Synced if references are chosen | as chosen | follows Ableton (today's Follow Ableton) |
+| **Full** | whole audio and video engine | the stems | its own transport, or leads the show |
+
+**Synced** (decided by default; the owner hasn't objected) plays the
+references, kept in time with the show's clock. That clock is the Tracks
+holder's transport when the show has one (via `transport-sync`'s `Follower`
+with `Source::Studio`), and the device's own clock when it doesn't. A
+listener at home and a singer's in-ear monitor at the gig use the same mode.
+
+**Remote Ableton and Detached are settings inside the other modes, not modes
+of their own** (owner). Today's link modes map onto the new ones like this
+**(built** as `DeviceMode::from_link` and `DeviceMode::link`**)**:
+
+- Local → Full.
+- Follow Ableton → Follow.
+- Remote Ableton → Follow, with "control Ableton" on (`control_ableton`).
+- Detached → Full, with "keep the Ableton link" on (`keep_ableton_link`).
+- The Reference toggle stays in the Follow and Full menus (`reference`).
+
+**Products.** `signal: Off | Controller | Rig(profile)` and `ignition: bool`.
+
+- **(built on one machine)** Signal becomes `Controller` when its tab is first opened. That loads only
+  the sidebar and view state, which mirror the Signal holder. It becomes
+  `Rig(profile)` only when the user picks a rig and presses Load in the Signal
+  tab. A device with a loaded rig takes the Signal role, or offers to if
+  another device holds it.
+- Ignition becomes `true` the first time its tab opens. It always loads
+  everything (desk, stage, library, visualizer). Only the Lights holder's
+  `dmx-out` outputs are enabled. On every other device, the universes go only
+  to the visualizer (`stage-link` route).
+- Nothing in Products is saved per setlist. A device starts with
+  `Off`/`false`.
+
+**Show.** This is the device map, kept the same way on every member:
+
+```text
+Show {
+  id,
+  devices: [ { key, name, kind, roles: {Tracks?, Signal?, Lights?, Control?},
+               last_address, last_seen } ],
+  holders: { Tracks: key?, Signal: key?, Lights: key? }   // plus a term number each
+}
+Links (this device only, never saved):
+  { key → Link { state: Connecting | Up | Late | Lost, rtt_ms, clock_offset_us, since } }
+```
+
+`Links` holds **one entry per device**, all at the same time. A phone running
+the show has three links up (to the tracks, Signal and lights machines), each
+with its own health. Nothing is ever "the" connection.
+
+---
+
+## 4. User flows
+
+**Web listener.** Opens a shared link in a browser and lands on the setlist's
+Overview. Charts, lyrics and notes arrive as light data. Play streams the
+reference or mix audio. The browser runs no engine; if one is needed for
+timing, it is the Synced mode's smallest form, an HTML audio element in time
+with the song's markers **(guess)**. The Signal and Ignition tabs are never
+opened, so neither loads. The listener is a Guest: no roles, no link to the
+gig's machines. The audio comes from the files' server, not from a live
+device **(guess)**.
+
+**Reviewer.** The same as the listener, plus comments on a mix. A comment is
+document data (session-host). The reviewer can open Session's Mixer to look,
+which needs no engine. Hearing the actual mix needs Full mode on a desktop.
+
+**Phone controlling a show.** The phone opens the event's setlist and is in.
+It finds the show's devices (from the device map or the invite) and opens a
+link to each one. It sets Session → Control.
+
+- The Session set's pages (arrangement, mixer, FX) act on the **Tracks**
+  holder.
+- Signal · Switches · Macros act on the **Signal** holder. Its Signal tab is a
+  controller.
+- Ignition · Macros · Looks run the visualizer **on the phone**, and every
+  press goes to the **Lights** holder.
+- Overview, Teams, Chart and Lyrics stay on the phone.
+
+The person never picks a machine, because each set's pages already know their
+role. Each set's first tab shows its holder:
+"Tracks · ops-mac ● 4 ms", "Signal · pedalboard ● 9 ms",
+"Lights · voyager ● 12 ms".
+
+**Three-machine gig.**
+
+1. At soundcheck someone opens the Devices view on any device and gives out
+   roles: ops-mac Tracks (Full), the pedalboard PC Signal (Rig: "Worship Bass"
+   loaded from its Signal tab), voyager Lights.
+2. The device map is saved with the event.
+3. At the gig each machine opens the event's setlist. They find each other,
+   recognise each other's keys, and take back their roles without anyone
+   asking.
+4. Tracks' transport is the show's clock. Lights runs timeline cues against
+   it, and Signal changes patches per song from it.
+
+**A machine drops mid-song.** Section 7 covers each case. In short:
+
+- The music keeps going wherever it is still produced.
+- The lights hold.
+- The rig keeps sounding.
+- Every device shows the dropped role red: "Lights · voyager ● lost 4 s".
+- Another device can take the role from the Devices view, or from the red
+  chip itself. Taking it asks once. **A dropped role is taken over only by a
+  press, never automatically** (owner).
+
+---
+
+## 5. UI in words (dark Console style)
+
+**Mode switch.** In the Session page's top-right toolbar. On desktop it is a
+four-part segmented control: Control · Synced · Follow · Full. On the phone it
+is one toolbar button showing the mode's name with a dot. Tapping it opens a
+sheet with four rows: name, one line on what it runs ("No sound — drives the
+others"), and a check on the current row. Follow's and Full's rows open the
+settings that today's `link_mode.rs` menu holds: the Ableton link, the
+Reference toggle, and the health numbers. Switching to Full while the set
+plays asks first, because loading stems can glitch. Ignition and Signal pages
+never show the switch.
+
+**Health chip.** A small pill in each set's first tab heading, or in the
+toolbar on the phone: role name, device name, dot (green, amber, red, grey,
+as in `link_mode::dot`) and round-trip time. A device that holds the role
+itself shows "Lights · this device". Tapping the chip opens the Devices view,
+scrolled to that device.
+
+**Devices view.** Opened from More, from any chip, or from Home's settings.
+One row per device:
+
+- name and kind icon
+- role chips
+- mode
+- dot and ms
+- "last seen 12 s ago" when lost
+
+Tapping a row shows its actions:
+
+- **Reconnect**
+- **Give role…**: pick a role, pick a device
+- **Take over** a role on this device: only roles this device can do, so
+  Lights needs a DMX output and Signal needs a rig
+- **Rename**
+- **Forget**
+
+"+ Invite device" sits in the app shell's top-right toolbar, never in the
+round button. It shows the show's invite as text and a QR code. The list
+shows the show's remembered devices, including those not here today.
+
+---
+
+## 6. Network
+
+**(built, for the lights) `lan-carrier` stands in for iroh.** The phone's
+Ignition drives the lights machine over it: there is no iroh in `Cargo.lock`,
+cross-compiling it for iOS was a risk, and the Senior Recital (2026-12-12)
+needed a link within three days. It is a small TCP relay behind the `Carrier`
+trait, LAN-only by default, with a pass instead of device keys. Over it,
+`features/lighting/ignition/ignition-link` carries Ignition: presses
+(`BuskPress`) and light asks go up, and the busk and the phone's desk come back
+(on change, at most every 50 ms, and every second regardless). Pings measure
+the round trip and the clock offset.
+
+- **Lights machine.** A desktop Studio with its own engine (not a joined
+  window, not headless) hosts it from launch to quit, whatever its window
+  shows: Home, the Venue screenset the recital launcher opens, a session,
+  with or without an Ignition tab, and across song changes
+  (`apps/studio/src/lights_link.rs`, served from the window's root by
+  `lights_busk::use_window_ignition`). One host per Studio: the first
+  window serves it, another takes over if that one closes. The busk a phone
+  presses is the window's one busk, the one the Console presses, so a
+  change on either shows on both. Port `STUDIO_LIGHTS_PORT` (default
+  47710). The pass is kept in `<data dir>/studio/lights-link.pass`.
+- **Its chip and setting.** The window bar shows a "Lights link" chip
+  beside the mode selector on every screenset ("Phone pass …", then
+  "… · 1 phone"; "Phone link off"; red "Phone link down" when the port is
+  taken). The Console's chip says the same. Pressing the bar's chip opens
+  its menu: pass, port, phones, and "Turn the phone link off/on". The
+  setting is on unless turned off; off is kept as
+  `<data dir>/studio/lights-link.off` (delete it to turn it back on), and
+  `STUDIO_LIGHTS_LINK=0` turns it off for one launch.
+- **macOS: allow incoming connections once, at launch.** Studio opens the
+  link before its window appears, so with the macOS firewall on, "Do you
+  want the application “Studio” to accept incoming network connections?"
+  shows while the splash is up, never mid-show. Press **Allow**. macOS keys
+  the answer to the app's signature. Builds from `just bundle-macos` are
+  Developer ID signed, so the answer carries over to later builds. An
+  ad-hoc or unsigned build gets a new signature each time and asks again
+  after each install, so answer it at the first launch after installing,
+  before the show. To allow a build without the prompt, run:
+  `sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add /Applications/Studio.app && sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp /Applications/Studio.app`.
+  A link turned on mid-show from the chip's menu can ask then, if the build
+  was never allowed. Pressing Deny means no phone can reach it: allow Studio
+  in System Settings → Network → Firewall → Options. The app isn't
+  sandboxed, so listening needs no entitlement. The local-network usage
+  string (`apps/studio/bundle/Info.plist.in`) names the phone link.
+- **Phone.** The Ignition tab is the Console, sending through the link
+  (`apps/studio-ios/src/link.rs`). Its chip reads "Lights · voyager ● 12 ms"
+  (amber when late, red when lost or the pass is wrong); tapping it opens the
+  connect sheet: the machine's name and the pass, remembered in
+  `<Documents>/.lights-link`.
+- **The show on the phone.** `just bundle-ios device` (scripts/bundle/ios.sh) takes
+  `LIBRARY=<folder>` (a copy of a Studio data folder's `Songs/` and
+  `Setlists/`, e.g. `rsync -a voyager:/Volumes/dev-drive/studio-data/recital/
+  /tmp/recital/`, read only) and bundles each song's `.song`, `.session` and
+  analysis, light shows and reference proxies: the factory library. Each
+  launch whose bundle differs from the one the phone's record (`.bundled`)
+  says (a new install, another build, an update cut short) makes every
+  factory file the bundle's, copying only what changed; a factory file the
+  phone edited is replaced, its copy kept beside it as
+  `<name>.user-<stamp>`; factory files the bundle dropped are removed. What
+  isn't factory (the person's songs, setlists, effects) is never touched
+  (`library::refresh_bundled`). `VENUE=<folder>` replaces the
+  stage's venue (default `room138-cbu`). Later changes go over Finder's file
+  sharing (drag `Songs`/`Setlists` into the app's Documents).
+- **The phone plays and edits the set itself.** iOS runs no second process,
+  so the phone runs Studio's engine (`studio-engine`, the desktop's) in the
+  app (`apps/studio-ios/src/engine.rs`), loaded on demand: nothing starts
+  until a press plays the set, a Session tab opens or Signal's Load is
+  pressed. It plays locally by default, the set heard by its references
+  with its own transport (Listen, Play the set, the guide, a section's
+  skip, the song bar on Chart and Lyrics). The Session tabs open the song in
+  it and edit as on desktop (the desktop's arrangement, mixer, effect chain
+  and MIDI editor, through `view-shell`; saved to the song's `.session`).
+  The Signal tabs show the profile unplugged until Load, which starts the
+  engine again with an input (the microphone or an interface; the audio
+  session switched to play and record) and plays the rig on a track of its
+  own. The audio session is Playback, with background audio. Which page
+  each tab shows is one table, `launcher_model::phone_page::PhonePage`, that
+  desktop Home and the phone both route by (an app that doesn't draw a new
+  tab doesn't compile). With LIBRARY, the bundle also encodes each song's
+  reference audio as an AAC proxy (`Proxies/<n>.m4a` in its folder; the
+  copied session points at it, `library-proxies`; `MEDIA_MAP=<from>=<to>`
+  when the audio is elsewhere on the Mac). Other tracks' audio stays off the
+  phone: in Stems a song sounds only what's there. Drive's synced proxies
+  (docs/web.md) replace the bundled ones later, under the same names.
+- **Song cues.** The Console's masters page sets how the programmed show and
+  the busk share the lights: **All** (the song's next press takes back a
+  column the busk holds), **Hits** (only hit cues take it back), **Off** (the
+  busk keeps what it holds until released). **Back to song** lets go of
+  everything at once: talking off, look and holds cleared, auto off, cues back
+  to All. (`launcher_model::busk::SongCues`, `playback::Live::locks_for`.)
+  In the engine, Song cues work as column locks (`playback.lock_column`).
+  The window sends them after each of the busk's drives, phone or Console,
+  and they reach the engine's desk (tests/lights_link.rs reads them back).
+  A locked column's hold never ends, so the song's **presses** on that
+  column are cut (`desk_items::played`). Song clips that aren't presses (cue
+  clips, lanes aimed at groups rather than desk columns) are not governed by
+  Song cues: they keep playing under the busk's item. Colour and position
+  come from the busk, but a song cue's dimmer can still show through. A show
+  meant to be busked over is written as presses (`desk_items::unreachable`
+  lists what isn't).
+- **STOP and Play.** Play lets go of a freeze in the engine
+  (`let_freeze_go_on_play`). The window's busk clock sees the transport
+  start and lets go of STOP and STOP GROOVE too (`Busk::transport_started`).
+  The Console and the phone then show them released, and STOP GROOVE's ring
+  or a queued STOP settle can't freeze the stage again after Play.
+- **The lights never wait on the phone.** A dropped phone changes nothing on
+  the lights machine: the busk keeps its state, and the phone rejoins on its
+  own.
+
+The iroh plan below still stands for show links between Studios.
+
+**Port the iroh carrier as a new `iroh-carrier` crate** in
+`features/session/carriers/`, next to `socket-carrier`. It implements
+`Carrier` and `Network`, and runs `carrier-conformance`. Take from old
+Studio's `collab.rs` the endpoint binding and ticket parsing, and from
+daw-lite's `gossip-link` the `Reach` choice. Do not port gossip itself
+**(guess)**: a show has 2 to 8 devices, and commands need per-device delivery
+and a latency per device, which gossip doesn't give. Each device instead keeps
+**one direct QUIC connection to each other device** (iroh dials, hole-punches,
+and uses a relay when it must).
+
+The carrier contract gains **(guess)**:
+
+- `fn health(&self) -> Vec<(PeerId, PeerHealth)>`, with round-trip time,
+  last-heard time, and Up/Late/Lost.
+- A reconnect that keeps the same `PeerId` for the same key.
+
+Today's `Connection` (one of Alone · Sharing · Joined) stays as a session's
+document link. A show's links are a map.
+
+**Security.**
+
+- **Each device keeps one key for good** (iroh secret key in Studio's data
+  folder, `0600`), unlike old Studio's key per share. Its public key is its
+  identity in the device map.
+- **Invite = pass.** `fts-show:<endpoint id>/<show id>/<pass>`. The pass is 32
+  random bytes, kept as `socket-carrier`'s door keeps it: never logged, hidden
+  in `Debug`. It works **once per device**: it admits a device to the show,
+  and from then on the device's key is what lets it back in. **It lasts
+  until revoked** (decided by default; the owner hasn't objected).
+- **Who may do what.** Device keys admit machines. The session's
+  Leader/Member/Guest admits people. A Guest's device can listen and read but
+  holds no role and sends no commands. Taking over a role needs Member or
+  Leader.
+- **Forget** removes a key from the map and drops its links. That device
+  needs a new invite.
+
+**LAN vs relay.**
+
+- **Gigs are LAN-only by default, with a relay as an option** (decided by
+  default; the owner hasn't objected).
+- At a gig the default is `Reach::Local`: direct addresses only, found by mDNS
+  on the LAN (iroh's local discovery, feature name to check) and by the
+  addresses saved in the device map. No outside server is contacted.
+- `Reach::Internet` uses the relay. It is for a remote reviewer, a controller
+  off-site, or a network that blocks direct connections. Each show has a
+  switch in Devices for it, plus an optional self-hosted relay URL.
+- The OTLP tunnel and the rehearsal setup stay as they are.
+
+**Browsers.** Old Studio reached the engine from a browser over a WebSocket
+(`ws://…/vox`). In the rewrite a browser device would be a WebSocket carrier
+to a device that serves the page. Web listeners don't join the show's links
+at all (section 4).
+
+---
+
+## 7. Routing and failover
+
+**Routing.** Every action is already named by its product. The router decides
+where it runs:
+
+| Actions | Go to |
+|---|---|
+| transport, setlist perform (`PerformAction`), arrangement, mixer, session FX | the **Tracks** holder |
+| Signal rig, switches, macros, patch | the **Signal** holder |
+| Ignition looks, cues, FX, DMX outputs | the **Lights** holder (it also runs on the sender for its visualizer) |
+| charts, lyrics, notes, comments, setlist edits | the document (session-host sync), no holder |
+| mode, browsing | this device only |
+
+The router follows these rules:
+
+1. **Run locally** when this device holds the role.
+2. **Send** to the holder when another device holds it.
+3. **Refuse** with a typed error ("No device has Lights. Take it?") when
+   nobody holds it.
+
+The holder is the authority for its role's live state. It sends that state
+back, and every controller's page shows what it hears, so two phones never
+show different things. A sent command shows as waiting until the holder
+answers. The UI never pretends it happened **(guess)**. Each step's cost (one
+round trip) shows in the chip.
+
+**Clock.** The Tracks holder's transport is the show's clock. Followers use
+`transport-sync`'s `ClockEstimator` over their link, and the `Follower`
+corrects drift. Lights and Signal follow it for song changes and timeline
+cues.
+
+**When a link is lost** (no answer for 2 s **(guess)**, much shorter than
+presence's 6 s):
+
+| What dropped | What keeps going |
+|---|---|
+| A controller (phone) | Everything. Holders run without it. |
+| Tracks | Its own audio keeps playing on that machine if the machine is alive and only the network failed. Lights' and Signal's transport lock goes to `Lock::Riding`: they keep running on the last known tempo and position until the song ends, then hold. A device in Synced keeps playing its references. |
+| Lights | The DMX output holds its last frame. If the Lights machine is alive, it keeps running the show against its last clock (`Riding`). If it is dead, the nodes hold the last frame, which sACN/Art-Net nodes usually do **(guess)**. |
+| Signal | The rig is local audio, so it keeps sounding on its machine. Only remote control is lost. |
+
+**Taking over a role.** The rules:
+
+- **Only on a press, never automatically** (owner): a dropped role stays red
+  until someone takes it.
+- Any device that can do the role may take it: a Member presses **Take over**
+  in Devices.
+- If the old holder is still Up, it hands the role over, which lets a show
+  move Lights from a laptop to a desk without a gap.
+- If the old holder is Lost, the role is taken with no handover.
+- Each role has a **term number**. Taking a role raises it. A device that
+  returns with an older term becomes a standby and doesn't take the role back
+  by itself. This stops two machines both sending DMX.
+- A Lights standby sends nothing on DMX.
+- **Planned (a later goal, owner): full redundancy**, such as a hot standby
+  for lights sending at a lower sACN priority, so a dropped Lights holder is
+  covered without a gap. Not in the first steps.
+- A new Tracks holder starts where the show's clock says the song is, at the
+  next bar **(guess)**.
+
+**Reconnect.** Each link retries in the background with backoff (0.5 s, then
+1 s, 2 s, up to 5 s) to the device's last address and through discovery.
+Reconnect in Devices forces an attempt now. When a device returns it gets the
+document by version exchange (session-host already does this) and the role
+holders' live state.
+
+---
+
+## 8. Persistence
+
+| What | Where |
+|---|---|
+| This device's key and name | Studio's data folder, `0600` |
+| The show's device map: devices (key, name, kind, last address), which roles each held, term numbers | **With the event** (`setlist::Event`), falling back to the setlist when it has no event (decided by default; the owner hasn't objected). It is a document field, synced like other setlist data. |
+| Rig specifics: DMX universes, node addresses, fixtures, patch, audio interface for the room | **The venue** (`VenueRef`). A show names roles and devices, never a venue's outputs. Lights reads its outputs from the venue on its own machine. |
+| Each device's mode for a show | Locally on that device, per event **(guess)**. Not in the document, because the phone and the ops-mac want different modes. |
+| Which rig profile was loaded on the Signal holder | With the show's device map, so a restart reloads it **(guess)**. Never loaded by default on any other device. |
+| Live link state, health | Never saved |
+| The loaded set | Restored on next start ("reopen last set?") **(guess)** |
+
+---
+
+## 9. Plan
+
+Each step is small, lands alone, and has its own test.
+
+1. **Show model, pure.** Add a crate `show` (path to settle with the layout
+   tool), with `ShowRole`, `Show`, holders with terms, `ShowAction`
+   (assign, take over, hand over, forget) and `Show::apply`, plus a
+   `route(action_kind) → Here | There(key) | Nobody` rule.
+   *Test:* unit tests, including two devices taking the same role with
+   different terms.
+2. **Loaded vs Browsing.** **(built:** browsing never replaces the loaded
+   set; `launcher_model::loaded`, `tests/launcher.rs`
+   `browsing_another_set_leaves_the_loaded_set_and_only_play_replaces_it`.
+   The light open is still to do.**)** Stop `leave_setlist` from closing the loaded set.
+   Split "open setlist" into a light open (document and light data) and the
+   engine load.
+   *Test:* in `apps/studio/tests/launcher.rs`, open a set, browse a project,
+   come back, and the set is still loaded with the engine untouched.
+3. **Mode switch.** **(value built:** `launcher_model::device_mode`, mapped
+   from today's selector by `link_mode::device_mode`; no switch on screen,
+   Control and Synced not running yet.**)** Add a `Mode` (Control · Synced · Follow · Full) that
+   replaces `link_mode::Mode`. Control opens no audio device. Synced is
+   `Hearing::Reference` plus the follower. Move the toolbar control to the
+   Session page.
+   *Test:* pure mapping tests, plus engine reference mode run offline.
+4. **Load on demand.** **(Signal built:** controller until Load, Unload
+   takes the rig off; `tests/layout.rs`
+   `signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off`.
+   Ignition's outputs gated by the Lights role: still to do.**)** Signal starts as `Controller` on first open and never
+   loads a rig until Load is pressed (changes `signal_live.rs`). Ignition's
+   outputs are gated by the Lights role.
+   *Test:* opening the Signal tab creates no rig track. A device without Lights
+   sends no frames, checked with `dmx-out-fake`.
+5. **Health in the carrier contract.** Add `health()` to `carrier`, and to
+   `carrier-fake` and `socket-carrier`.
+   *Test:* conformance extended with lost-peer and latency-reported cases.
+6. **`iroh-carrier`.** Port the endpoint and ticket code, keep a key per
+   device, use pass-once pairing, and default to LAN.
+   *Test:* conformance over two endpoints in one process with relays off, and
+   a wrong or used pass is refused.
+7. **Show links.** Keep one link per device in the map, route actions, and
+   send the holders' state back.
+   *Test:* three fake devices plus one controller. Each set's actions arrive at
+   the right device.
+8. **Devices view, chips, invite.** Build these as Dioxus pages, iterated
+   under dx serve.
+   *Test:* view-model tests and screenshots.
+9. **Failover.** Add takeover with terms, reconnect, and the role-lost UI.
+   *Test:* drop the Lights fake mid-song; the frame holds, the chip goes red,
+   another device takes over, and the old one returns as standby.
+10. **Clock across machines.** Run `Source::Studio` over the show link with
+    `transport-sync`.
+    *Test:* two engines offline with a fake link delay stay within N samples.
+11. **Web listener.** A streamed set with no show link.
+
+**Risks.**
+
+- **Clock sync over Wi-Fi:** jitter can be tens of ms. Wire Tracks and Lights
+  where possible, and show the error in the chip.
+- **Two DMX senders:** terms plus standby-sends-nothing protect against this.
+  Test it.
+- **The engine is in-process today:** the hub holds `Arc<Engine>`, so routing
+  means every page must act through an action, never a direct engine call.
+  This is the largest refactor.
+- **Phones:** iOS suspends networking in the background, so a phone
+  controller must reconnect fast. **A phone may hold Lights and send DMX
+  itself** (owner), typically as a backup: while it holds Lights it stays in
+  the foreground, and the app warns that leaving it drops the lights.
+- **iroh version:** this repo has none, and the pinned architect may lack
+  `iroh_link`. Bringing it in has a build-time cost; measure it with
+  `cargo xtask layout`.
+- **Passes in invites:** a QR code on screen can be photographed. Pass-once
+  plus expiry limits the damage.
+
+---
+
+## 10. Decisions
+
+The owner's (2026-12-09):
+
+1. **Remote Ableton and Detached are settings inside the other modes**
+   (Follow and Full), not modes of their own.
+2. **A dropped role is taken over only by a press**, never automatically.
+3. **Full redundancy** (such as a hot standby for lights) is a later goal:
+   planned, not in the first steps.
+4. **A phone may hold Lights and send DMX itself**, typically as a backup.
+   It stays in the foreground while it does, and is warned.
+
+Decided by default (the doc's recommendation; the owner hasn't objected):
+
+5. **Synced** plays the references in time with the show when there is one,
+   on its own clock otherwise.
+6. **The device map lives on the event**, falling back to the setlist.
+7. **Invites last until revoked.**
+8. **Gigs are LAN-only by default**, with a relay as an option.
+
+Still open (smaller guesses in the text): how long before a link counts as
+lost (2 s proposed), whether each device's mode is kept per event, and
+whether the last loaded set is offered again at start.

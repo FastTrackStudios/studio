@@ -1,0 +1,13 @@
+[package]
+name = "modulation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The modulation effects' parameters (ids, names, ranges, defaults) and the circuits they offer: chorus, flanger, vibrato, tremolo and wah profiles and the modes behind them"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

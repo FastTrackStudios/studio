@@ -1,0 +1,17 @@
+[package]
+name = "midi-item-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The MIDI kind's document part: which items in the project document are MIDI items the engine can play"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+item.workspace = true
+midi-item.workspace = true
+
+[dev-dependencies]
+track.workspace = true

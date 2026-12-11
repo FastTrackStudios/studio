@@ -1,0 +1,169 @@
+<Document>
+  <Page name="editor.bar">
+    <Frame name="Bar" w=1200 h=30>
+      <Rectangle name="Ground" w=1200 h=30 bind:w="w" bind:h="h" bind:fill="$editor.surface_bar" />
+      <Rectangle name="Rule" y=29 w=1200 h=1 bind:y="h - 1" bind:w="w" bind:fill="$editor.panel_border" />
+    </Frame>
+  </Page>
+  <Page name="editor.button">
+    <Frame name="Button" w=80 h=20>
+      <Rectangle name="Plate" w=80 h=20 radius=3 bind:w="w" bind:h="h" bind:visible="!button.readout || button.on" bind:fill="button.on ? $editor.control_active : (button.hover ? $editor.control_hover : $editor.control)" />
+      <Rectangle name="Sheen" x=1 y=1 w=78 h=1 bind:w="w - 2" bind:visible="!button.readout" bind:fill="$sheen" />
+      <Text name="Label" w=80 h=14 size=10 text-align="center" bind:w="w" bind:y="h / 2 - 6.5" bind:text="button.label" bind:fill="!button.enabled ? $text.faint : (button.on ? $editor.text_bright : $editor.text)">Button</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.keys">
+    <Frame name="Keys" w=54 h=400>
+      <Rectangle name="Bed" w=54 h=400 bind:w="w" bind:h="h" bind:fill="key.piano ? $editor.key_white : $editor.surface_bar" />
+      <Rectangle name="Edge" x=53 w=1 h=400 bind:x="w - 1" bind:h="h" bind:fill="$editor.panel_border" />
+    </Frame>
+  </Page>
+  <Page name="editor.key">
+    <Frame name="Key" w=54 h=12>
+      <Rectangle name="Lane" w=53 h=12 bind:w="w - 1" bind:h="h" bind:visible="!key.piano" bind:fill="key.black ? $editor.key_black : $editor.key_white" />
+      <Rectangle name="Black" w=33 h=12 radius=1.5 bind:w="(w - 1) * 0.62" bind:h="h" bind:visible="key.piano && key.black" bind:fill="$editor.key_black" />
+      <Rectangle name="Shine" x=1 w=31 h=1 bind:w="(w - 1) * 0.62 - 2" bind:y="h - 2" bind:visible="key.piano && key.black" bind:fill="$sheen" />
+      <Rectangle name="Part" w=53 h=0.5 bind:w="w - 1" bind:visible="!(key.piano && key.black)" bind:fill="$editor.panel_border" />
+      <Text name="Name" w=49 h=12 size=9 text-align="right" bind:w="w - 5" bind:y="h / 2 - 5.5" bind:visible="key.labelled" bind:text="key.label" bind:fill="$editor.key_label">C4</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.keygroup">
+    <Frame name="Group" w=54 h=24>
+      <Rectangle name="Brace" x=1 y=2 w=1.5 h=20 bind:h="h - 4" bind:fill="$editor.text_dim" />
+      <Text name="Name" x=5 w=46 h=12 size=9 bind:y="h / 2 - 5.5" bind:text="group.label" bind:fill="$editor.text_dim">T1</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.lane">
+    <!-- A take's header in the stacked view, over the gutter: no ground
+         of its own (the lane's is under it, and the mic chip on that),
+         a rail down the take being edited, the name, and a mark on the
+         take the others are aligned against. -->
+    <Frame name="Lane" w=54 h=120>
+      <Rectangle name="Rail" w=3 h=120 bind:h="h" bind:visible="lane.active" bind:fill="lane.tinted ? lane.tint : $accent" />
+      <Rectangle name="Glow" x=3 w=6 h=120 opacity=0.18 bind:h="h" bind:visible="lane.active" bind:fill="lane.tinted ? lane.tint : $accent" />
+      <Rectangle name="Edge" x=53 w=1 h=120 bind:h="h" bind:fill="$editor.panel_border" />
+      <Text name="Name" x=8 y=5 w=44 h=12 size=9 weight=600 bind:text="lane.name" bind:fill="lane.active ? $editor.text_bright : $editor.text_dim">Main</Text>
+      <Rectangle name="Reference" x=8 y=20 w=24 h=11 radius=2 bind:visible="lane.reference" bind:fill="$editor.gold" />
+      <Text name="Ref" x=8 y=20 w=24 h=11 size=7 weight=700 text-align="center" bind:visible="lane.reference" bind:fill="$editor.gutter_bg">REF</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.ruler">
+    <Frame name="Ruler" w=1200 h=28>
+      <Rectangle name="Ground" w=1200 h=28 bind:w="w" bind:h="h" bind:fill="$editor.surface_bar" />
+      <Rectangle name="Rule" y=27 w=1200 h=1 bind:y="h - 1" bind:w="w" bind:fill="$editor.panel_border" />
+      <Rectangle name="Gutter edge" x=53 w=1 h=28 bind:h="h" bind:fill="$editor.panel_border" />
+    </Frame>
+  </Page>
+  <Page name="editor.tick">
+    <Frame name="Tick" w=60 h=28>
+      <Rectangle name="Line" w=1 h=22 bind:y="tick.bar ? 6 : h - 7" bind:h="tick.bar ? h - 6 : 7" bind:fill="tick.bar ? $editor.text_dim : $editor.grid_sub" />
+      <Text name="Number" x=4 y=3 w=54 h=12 size=9 bind:visible="tick.labelled" bind:text="tick.label" bind:fill="$editor.text_dim">1</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.marker">
+    <Frame name="Marker" w=160 h=28>
+      <Rectangle name="Flag" y=2 w=6 h=6 radius=1 bind:fill="$editor.gold" />
+      <Text name="Name" x=8 w=150 h=12 size=9 bind:y="h - 15" bind:text="marker.label" bind:fill="$editor.gold">Verse</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.strip">
+    <Frame name="Strip" w=1200 h=96>
+      <Rectangle name="Ground" w=1200 h=96 bind:w="w" bind:h="h" bind:fill="$editor.surface_bar" />
+      <Rectangle name="Top rule" w=1200 h=1 bind:w="w" bind:fill="$editor.panel_border" />
+      <Rectangle name="Gutter" w=54 h=96 bind:h="h" bind:fill="$editor.gutter_bg" />
+      <Rectangle name="Gutter edge" x=53 w=1 h=96 bind:h="h" bind:fill="$editor.panel_border" />
+      <Text name="Lane" x=6 y=6 w=46 h=12 size=9 bind:text="strip.label" bind:fill="$editor.text_dim">Velocity</Text>
+      <Rectangle name="Quarter" x=54 y=72 w=1146 h=1 bind:y="h * 0.75" bind:w="w - 54" bind:fill="$editor.grid_sub" />
+      <Rectangle name="Half" x=54 y=48 w=1146 h=1 bind:y="h * 0.5" bind:w="w - 54" bind:fill="$editor.grid_beat" />
+      <Rectangle name="Three quarters" x=54 y=24 w=1146 h=1 bind:y="h * 0.25" bind:w="w - 54" bind:fill="$editor.grid_sub" />
+    </Frame>
+  </Page>
+  <Page name="editor.menu">
+    <Frame name="Menu" w=220 h=200>
+      <Rectangle name="Shadow" x=0 y=3 w=220 h=200 radius=6 bind:w="w" bind:h="h" fill="#00000066" />
+      <Rectangle name="Panel" w=220 h=200 radius=6 bind:w="w" bind:h="h" bind:fill="$editor.panel" />
+      <Rectangle name="Edge" w=220 h=1 radius=6 bind:w="w" bind:fill="$sheen" />
+    </Frame>
+  </Page>
+  <Page name="editor.menuitem">
+    <Frame name="Item" w=220 h=22>
+      <Rectangle name="Rule" x=6 y=-2 w=208 h=1 bind:w="w - 12" bind:visible="menu.rule" bind:fill="$editor.panel_border" />
+      <Rectangle name="Hover" x=3 w=214 h=22 radius=4 bind:w="w - 6" bind:h="h" bind:visible="menu.hover" bind:fill="$editor.control_active" />
+      <Text name="Label" x=10 w=150 h=14 size=11 bind:y="h / 2 - 7" bind:text="menu.label" bind:fill="menu.enabled ? (menu.hover ? $editor.text_bright : $editor.text) : $text.faint">Quantize</Text>
+      <Text name="Key" x=150 w=60 h=14 size=10 text-align="right" bind:x="w - 70" bind:y="h / 2 - 6.5" bind:text="menu.shortcut" bind:fill="$editor.text_dim">Q</Text>
+    </Frame>
+  </Page>
+  <!-- Someone else's pointer over the notes (presence, #1137): a line in
+       their colour down the editor at its time, their name in a chip at
+       the row it's over (at the top when it's over none). -->
+  <Page name="editor.pointer">
+    <Frame name="Pointer" w=120 h=400 bind:h="h" bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Line" w=2 h=400 bind:h="h" bind:fill="person.color" />
+      <Frame name="Chip" x=4 y=2 w=110 h=14 bind:y="pointer.row >= 0 ? pointer.row : 2">
+        <Rectangle name="Ground" w=110 h=14 radius=2 bind:fill="darken(person.color, 0.4)" />
+        <Text name="Name" x=4 y=2 w=104 h=11 size=10 bind:text="person.name" fill="#ffffff">Name</Text>
+      </Frame>
+    </Frame>
+  </Page>
+  <!-- The roll: a row a key, the grid down it, what's past the item's
+       end, the notes over them, and the marquee over the notes. -->
+  <Page name="editor.row">
+    <Frame name="Row" w=800 h=12 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=800 h=12 bind:w="w" bind:h="h" bind:fill="roll.black ? $editor.row_b : $editor.row_a" />
+      <Rectangle name="Foot" y=11 w=800 h=1 bind:y="h - 1" bind:w="w" bind:fill="roll.octave ? $editor.octave_line : $editor.grid_sub" />
+    </Frame>
+  </Page>
+  <Page name="editor.grid">
+    <Frame name="Line" w=1 h=400 bind:h="h">
+      <Rectangle name="Line" w=1 h=400 bind:h="h" bind:fill="grid.kind >= 2 ? $editor.octave_line : (grid.kind >= 1 ? $editor.grid_beat : $editor.grid_sub)" />
+    </Frame>
+  </Page>
+  <Page name="editor.past">
+    <Frame name="Past" w=100 h=400 bind:w="w" bind:h="h">
+      <Rectangle name="Shade" w=100 h=400 bind:w="w" bind:h="h" fill="#00000040" />
+    </Frame>
+  </Page>
+  <Page name="editor.note">
+    <Frame name="Note" w=60 h=12 bind:w="w" bind:h="h" bind:opacity="note.muted ? 0.35 : 1" clip=true>
+      <Rectangle name="Body" w=60 h=12 radius=2 bind:w="w" bind:h="h" bind:fill="mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=59 h=11 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:visible="!note.selected" bind:stroke="$editor.grid_beat" />
+      <Rectangle name="Selected" x=1 y=1 w=58 h=10 radius=2 bind:w="w - 2" bind:h="h - 2" stroke-weight=2 bind:visible="note.selected" bind:stroke="$selected" />
+      <Text name="Name" x=2 w=56 h=10 size=9 bind:w="max(w - 4, 0)" bind:y="h / 2 - 5" bind:visible="note.labelled" bind:text="note.label" bind:fill="$editor.gutter_bg">C4</Text>
+      <!-- Where a press takes hold of its start or its end, not the
+           whole note: 5 px, a third of a short note. -->
+      <Frame name="@start" w=5 h=12 bind:w="min(5, w / 3)" bind:h="h" />
+      <Frame name="@end" x=55 w=5 h=12 bind:x="w - min(5, w / 3)" bind:w="min(5, w / 3)" bind:h="h" />
+    </Frame>
+  </Page>
+  <!-- No MIDI item to edit: the whole editor says so. -->
+  <Page name="editor.empty">
+    <Frame name="Empty" w=800 h=400 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=800 h=400 bind:w="w" bind:h="h" bind:fill="$editor.gutter_bg" />
+      <Text name="Says" x=12 y=12 w=776 h=14 size=11 bind:w="w - 24" bind:text="empty.text" bind:fill="$editor.text_dim">Select a MIDI item to edit it here.</Text>
+    </Frame>
+  </Page>
+  <Page name="editor.marquee">
+    <Frame name="Marquee" w=100 h=60 bind:w="w" bind:h="h">
+      <Rectangle name="Fill" w=100 h=60 bind:w="w" bind:h="h" bind:fill="alpha($editor.accent, 0.12)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=99 h=59 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="$editor.accent" />
+    </Frame>
+  </Page>
+  <!-- The lanes under the roll: a stem a note in the velocity lane, a
+       point and its held value in a controller lane. -->
+  <Page name="editor.stem">
+    <Frame name="Stem" w=7 h=64 bind:h="h">
+      <Rectangle name="Line" x=3 w=1 h=64 bind:h="h" bind:fill="mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+      <Rectangle name="Head" w=7 h=3 bind:fill="note.selected ? $selected : mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+    </Frame>
+  </Page>
+  <Page name="editor.point">
+    <Frame name="Point" w=7 h=7>
+      <Rectangle name="Dot" w=7 h=7 radius=1 bind:fill="point.selected ? $selected : $editor.accent" />
+    </Frame>
+  </Page>
+  <Page name="editor.hold">
+    <Frame name="Hold" w=100 h=1 bind:w="w">
+      <Rectangle name="Line" w=100 h=1 bind:w="w" bind:fill="$editor.accent" />
+    </Frame>
+  </Page>
+</Document>

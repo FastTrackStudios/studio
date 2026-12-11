@@ -1,0 +1,18 @@
+[package]
+name = "legato-voice"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "A voice that starts before its note (a legato prefire), by declaring its lookahead as latency"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

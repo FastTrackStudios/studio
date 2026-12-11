@@ -1,0 +1,210 @@
+{
+  "name": "Still Picture",
+  "kind": "look",
+  "intent": "One state, nothing moves: the moment the music holds still, the light holds still.",
+  "when": "A held chord, a pause, a 'blinder moment' after chaos, the bar before a verse starts (Drive To LA 1–4).",
+  "avoid": "Long sections: a still stage reads as a mistake after a few bars.",
+  "roles": {
+    "key": "per focus",
+    "wash": "held at the look's level, Back slot",
+    "back": "held",
+    "towers": "held",
+    "bars": "held",
+    "floor": "held",
+    "beams": "frozen where they are, or parked",
+    "movers": "frozen",
+    "audience": "off",
+    "blinders": "never",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Low",
+      "at": 0.2,
+      "picture": "a dim held picture",
+      "levels": {
+        "back": 0.3,
+        "wash": 0.2
+      }
+    },
+    {
+      "name": "Mid",
+      "at": 0.6,
+      "picture": "the picture at half",
+      "levels": {
+        "back": 0.6,
+        "wash": 0.5,
+        "bars": 0.5
+      }
+    },
+    {
+      "name": "Full",
+      "at": 1,
+      "picture": "the picture full",
+      "levels": {
+        "back": 1,
+        "wash": 1,
+        "bars": 1,
+        "beams": 1
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "song",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "back-stab"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.2
+    ],
+    [
+      1,
+      0.6
+    ]
+  ],
+  "include": [],
+  "exclude": [
+    "chaos",
+    "strobe",
+    "chase"
+  ],
+  "used_by": [
+    "Drive To LA 1–4, 87–88",
+    "For You 18",
+    "Fire 65–66, 97",
+    "Know Me 109–124",
+    "Not Too Much Longer 62–65"
+  ]
+}

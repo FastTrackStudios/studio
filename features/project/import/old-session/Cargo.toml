@@ -1,0 +1,48 @@
+[package]
+name = "old-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Old Studio's saved sessions opened onto the new contracts: its song store, the old pair's document file and the Styx folder, read (never written), as the actions that build the project and a list of what they can't hold"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+loro.workspace = true
+ruzstd.workspace = true
+sha2.workspace = true
+crc32fast.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+# A saved effect state that isn't text, as a block keeps it.
+base64.workspace = true
+# Old Studio's Styx folder is a REAPER project: the REAPER import opens it.
+rpp.workspace = true
+rpp-to-project.workspace = true
+# The contracts the session is opened onto.
+project.workspace = true
+track.workspace = true
+tempo-map.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+group.workspace = true
+effect-chains.workspace = true
+plugin-host.workspace = true
+automation.workspace = true
+curve.workspace = true
+item.workspace = true
+comping.workspace = true
+audio-item.workspace = true
+midi-item.workspace = true
+video-item.workspace = true
+timebase.workspace = true
+song-chart.workspace = true
+# "Not carried", as JSON for the engine's answers.
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3"

@@ -1,0 +1,205 @@
+<Document>
+  <!-- Home (#985, the first slice): where Studio opens with no project
+       asked for. A one-press New project, the projects opened lately, the
+       setlists; a setlist's running order; and the places rail down the
+       window's left that gets back here from a project. The view lays
+       the parts out and binds their fields; everything seen is here. -->
+  <Page name="home.ground">
+    <Frame name="Home" w=1200 h=800>
+      <Rectangle name="Ground" w=1200 h=800 bind:w="w" bind:h="h" bind:fill="$surface.deep" />
+    </Frame>
+  </Page>
+  <Page name="home.title">
+    <!-- The page's name, and a line under it (whose songs, which setlist). -->
+    <Frame name="Title" w=800 h=64>
+      <Text name="Title" y=4 w=800 h=32 size=26 weight=700 truncate="end" bind:w="w" bind:text="home.title" bind:fill="$text.bright">Home</Text>
+      <Text name="Detail" y=40 w=800 h=18 size=13 truncate="end" bind:w="w" bind:text="home.detail" bind:fill="$text.dim">Detail</Text>
+    </Frame>
+  </Page>
+  <Page name="home.button">
+    <!-- A button: the primary one filled with the accent; its key, when it
+         has one, dim at its right. -->
+    <Frame name="Button" w=200 h=40>
+      <Rectangle name="Plate" w=200 h=40 radius=8 bind:w="w" bind:h="h" bind:fill="button.primary ? (button.hover ? mix($accent, #ffffff, 0.12) : $accent) : (button.hover ? $surface.raised : $surface)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=199 h=39 radius=8 stroke-weight=1 bind:w="w - 1" bind:h="h - 1" bind:visible="!button.primary" bind:stroke="$border.strong" />
+      <Text name="Label" x=16 y=11 w=120 h=18 size=14 weight=600 truncate="end" bind:w="w - 32 - text_width(button.hint, 12)" bind:y="h / 2 - 9" bind:text="button.label" bind:fill="button.primary ? (luma($accent) > 0.5 ? #000000 : #ffffff) : $text.bright">New project</Text>
+      <Text name="Key" x=140 y=13 w=44 h=16 size=12 text-align="right" bind:x="w - 16 - text_width(button.hint, 12)" bind:w="text_width(button.hint, 12)" bind:y="h / 2 - 7" bind:text="button.hint" bind:fill="button.primary ? alpha(luma($accent) > 0.5 ? #000000 : #ffffff, 0.7) : $text.faint">Ctrl+N</Text>
+    </Frame>
+  </Page>
+  <Page name="home.heading">
+    <!-- A list's name, over it. -->
+    <Frame name="Heading" w=400 h=32>
+      <Text name="Text" y=8 w=400 h=16 size=12 weight=700 truncate="end" bind:w="w" bind:text="heading.text" bind:fill="$text.dim">Recent projects</Text>
+      <Rectangle name="Rule" y=31 w=400 h=1 bind:w="w" bind:y="h - 1" bind:fill="$border" />
+    </Frame>
+  </Page>
+  <Page name="home.card">
+    <!-- A project or a setlist in a list: its name, a line about it, a
+         count at the right; raised under the pointer. -->
+    <Frame name="Card" w=400 h=56>
+      <Rectangle name="Ground" w=400 h=56 radius=6 bind:w="w" bind:h="h - 4" bind:fill="button.hover ? $surface.raised : $surface" />
+      <Text name="Title" x=14 y=8 w=300 h=18 size=14 weight=600 truncate="end" bind:w="w - 28 - text_width(card.count, 12)" bind:text="card.title" bind:fill="$text.bright">Untitled</Text>
+      <Text name="Detail" x=14 y=29 w=300 h=16 size=12 truncate="start" bind:w="w - 28" bind:text="card.detail" bind:fill="$text.faint">Detail</Text>
+      <Text name="Count" x=320 y=10 w=66 h=16 size=12 text-align="right" bind:x="w - 14 - text_width(card.count, 12)" bind:w="text_width(card.count, 12)" bind:text="card.count" bind:fill="$text.dim">3 songs</Text>
+    </Frame>
+  </Page>
+  <Page name="home.empty">
+    <!-- Nothing opened lately and no setlists: how to start. -->
+    <Frame name="Empty" w=600 h=120>
+      <Rectangle name="Ground" w=600 h=120 radius=8 stroke-weight=1 bind:w="w" bind:h="h" bind:fill="$surface" bind:stroke="$border" />
+      <Text name="Title" x=20 y=18 w=560 h=20 size=16 weight=700 truncate="end" bind:w="w - 40" bind:text="empty.title" bind:fill="$text.bright">Nothing here yet</Text>
+      <Text name="Text" x=20 y=50 w=560 h=18 size=13 truncate="end" bind:w="w - 40" bind:text="empty.text" bind:fill="$text.dim">New project</Text>
+      <Text name="More" x=20 y=76 w=560 h=18 size=13 truncate="end" bind:w="w - 40" bind:text="empty.more" bind:fill="$text.dim">Setlists</Text>
+    </Frame>
+  </Page>
+  <Page name="home.row">
+    <!-- One line of a setlist's running order: a song numbered, with its
+         tempo and length and its key in a chip coloured round the circle
+         of fifths (row.keycolour), dim when its session isn't here; a section as a
+         heading; an item (a prayer, a break) in faint ink. -->
+    <Frame name="Row" w=600 h=40>
+      <Rectangle name="Ground" w=600 h=40 radius=4 bind:w="w" bind:h="h - 2" bind:visible="!row.section" bind:fill="button.hover ? (row.here ? $surface.raised : $surface) : $surface" />
+      <Text name="Number" x=12 y=11 w=28 h=16 size=13 text-align="right" bind:visible="!row.section" bind:text="row.number" bind:fill="$text.faint">1</Text>
+      <Text name="Title" x=52 y=10 w=400 h=18 size=14 weight=600 truncate="end" bind:w="w - 76 - text_width(row.detail, 12) - (len(row.key) > 0 ? text_width(row.key, 12) + 30 : 0)" bind:visible="!row.section" bind:text="row.title" bind:fill="row.here ? $text.bright : $text.faint">Song</Text>
+      <Text name="Detail" x=420 y=12 w=100 h=16 size=12 text-align="right" bind:x="w - 12 - text_width(row.detail, 12) - (len(row.key) > 0 ? text_width(row.key, 12) + 26 : 0)" bind:w="text_width(row.detail, 12)" bind:visible="!row.section" bind:text="row.detail" bind:fill="$text.dim">72 bpm · 3:45</Text>
+      <Rectangle name="Key" x=548 y=9 w=40 h=22 radius=6 bind:x="w - 12 - text_width(row.key, 12) - 16" bind:w="text_width(row.key, 12) + 16" bind:y="h / 2 - 12" bind:visible="row.section ? false : len(row.key) > 0" bind:fill="alpha(row.keycolour, row.here ? 0.32 : 0.14)" />
+      <Text name="Key name" x=556 y=12 w=24 h=16 size=12 weight=700 text-align="center" bind:x="w - 12 - text_width(row.key, 12) - 8" bind:w="text_width(row.key, 12)" bind:y="h / 2 - 9" bind:visible="row.section ? false : len(row.key) > 0" bind:text="row.key" bind:fill="row.here ? mix(row.keycolour, #ffffff, 0.55) : $text.faint">Ab</Text>
+      <Text name="Section" x=4 y=16 w=600 h=16 size=12 weight=700 truncate="end" bind:w="w - 8" bind:visible="row.section" bind:text="row.title" bind:fill="$accent">Section</Text>
+    </Frame>
+  </Page>
+  <Page name="place.rail">
+    <!-- The places down the window's left: its ground and the rule at its edge. -->
+    <Frame name="Rail" w=64 h=800>
+      <Rectangle name="Ground" w=64 h=800 bind:w="w" bind:h="h" bind:fill="$rail.ground" />
+      <Rectangle name="Rule" x=63 w=1 h=800 bind:x="w - 1" bind:h="h" bind:fill="$rail.rule" />
+    </Frame>
+  </Page>
+  <Page name="place.item">
+    <!-- A place on the rail: Home (place.icon 0), or the project open
+         (place.icon 1); lit while it's showing. -->
+    <Frame name="Place" w=64 h=56>
+      <Rectangle name="Lit" x=8 y=4 w=48 h=48 radius=8 bind:visible="button.on || button.hover" bind:fill="button.on ? alpha($accent, 0.22) : alpha($text.faint, 0.15)" />
+      <Vector name="Home" w=64 h=56 geometry="M23,23 L32,15 L41,23 M26,21 L26,31 L38,31 L38,21" stroke-weight=1.8 stroke-join="round" bind:visible="place.icon == 0" bind:stroke="button.on ? $text.bright : $text.dim" />
+      <Vector name="Project" w=64 h=56 geometry="M23,16 L41,16 M23,23 L41,23 M23,30 L35,30" stroke-weight=1.8 bind:visible="place.icon == 1" bind:stroke="button.on ? $text.bright : $text.dim" />
+      <Text name="Label" x=2 y=36 w=60 h=12 size=10 text-align="center" truncate="end" bind:text="place.label" bind:fill="button.on ? $text.bright : $text.dim">Home</Text>
+    </Frame>
+  </Page>
+  <Page name="home.place">
+    <!-- A row of the sidebar (and the drawer, and the More sheet): a place,
+         a setlist, the project open. Its icon is home.icon, laid over at
+         its left; its count dim at its right; lit while it's showing. -->
+    <Frame name="Place" w=240 h=40>
+      <Rectangle name="Lit" x=0 y=2 w=240 h=36 radius=8 bind:w="w" bind:h="h - 4" bind:visible="button.on ? true : button.hover" bind:fill="button.on ? alpha($accent, 0.2) : alpha($text.faint, 0.12)" />
+      <Text name="Label" x=44 y=11 w=150 h=18 size=14 weight=600 truncate="end" bind:w="w - 56 - text_width(card.count, 12)" bind:y="h / 2 - 9" bind:text="place.label" bind:fill="button.on ? $text.bright : $text">Home</Text>
+      <Text name="Count" x=200 y=13 w=28 h=16 size=12 text-align="right" bind:x="w - 12 - text_width(card.count, 12)" bind:w="text_width(card.count, 12)" bind:y="h / 2 - 8" bind:text="card.count" bind:fill="$text.faint">7</Text>
+    </Frame>
+  </Page>
+  <Page name="home.icon">
+    <!-- An icon, 24 by 24, by number (icon.n): 0 Home, 1 Sessions, 2
+         Setlists, 3 Signal, 4 back, 5 the drawer, 6 new, 7 play, 8 chart,
+         9 lyrics, 10 more, 11 album, 12 review, 13 previous, 14 next, 15
+         arrangement, 16 mixer, 17 lighting visualizer, 18 cue list, 19
+         notes, 20 the project. Its ink (icon.ink): 0 dim, 1 bright, 2 on
+         the accent. -->
+    <Frame name="Icon" w=24 h=24>
+      <Vector name="Home" w=24 h=24 geometry="M4,11 L12,4 L20,11 M6.5,9.5 L6.5,20 L17.5,20 L17.5,9.5 M10,20 L10,14 L14,14 L14,20" stroke-weight=1.8 stroke-join="round" bind:visible="icon.n == 0" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="Disc" x=3 y=3 w=18 h=18 stroke-weight=1.8 bind:visible="icon.n == 1 ? true : icon.n == 11" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="Hole" x=10 y=10 w=4 h=4 stroke-weight=1.8 bind:visible="icon.n == 1 ? true : icon.n == 11" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Setlist" w=24 h=24 geometry="M3,6 L15,6 M3,11 L15,11 M3,16 L10,16 M18,18 L18,8 L21,9.5" stroke-weight=1.8 stroke-join="round" bind:visible="icon.n == 2" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="Note" x=14 y=16 w=4.5 h=4 stroke-weight=1.8 bind:visible="icon.n == 2" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Signal" w=24 h=24 geometry="M2,12 L6,12 L9,5 L13,19 L16,9 L18,12 L22,12" stroke-weight=1.8 stroke-join="round" bind:visible="icon.n == 3" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Back" w=24 h=24 geometry="M15,5 L8,12 L15,19" stroke-weight=2.2 stroke-join="round" bind:visible="icon.n == 4 ? true : icon.n == 13" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Drawer" w=24 h=24 geometry="M4,7 L20,7 M4,12 L20,12 M4,17 L14,17" stroke-weight=1.9 bind:visible="icon.n == 5" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="New" w=24 h=24 geometry="M12,5 L12,19 M5,12 L19,12" stroke-weight=2.2 bind:visible="icon.n == 6" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Play" w=24 h=24 geometry="M8,5 L19,12 L8,19 Z" bind:visible="icon.n == 7" bind:fill="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Chart" w=24 h=24 geometry="M6,3 L14,3 L19,8 L19,21 L6,21 Z M14,3 L14,8 L19,8 M9,13 L11,13 M13,13 L16,13 M9,17 L11,17 M13,17 L16,17" stroke-weight=1.7 stroke-join="round" bind:visible="icon.n == 8" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Lyrics" w=24 h=24 geometry="M5,6 L5,4 L19,4 L19,6 M12,4 L12,20 M9,20 L15,20" stroke-weight=1.8 stroke-join="round" bind:visible="icon.n == 9" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="More 1" x=4 y=10.5 w=3 h=3 bind:visible="icon.n == 10" bind:fill="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="More 2" x=10.5 y=10.5 w=3 h=3 bind:visible="icon.n == 10" bind:fill="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="More 3" x=17 y=10.5 w=3 h=3 bind:visible="icon.n == 10" bind:fill="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Review" w=24 h=24 geometry="M4,5 L20,5 L20,16 L10,16 L6,20 L6,16 L4,16 Z" stroke-weight=1.8 stroke-join="round" bind:visible="icon.n == 12" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Next" w=24 h=24 geometry="M9,5 L16,12 L9,19" stroke-weight=2.2 stroke-join="round" bind:visible="icon.n == 14" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Arrangement" w=24 h=24 geometry="M3,7 L11,7 M13,7 L21,7 M6,12 L17,12 M3,17 L9,17 M11,17 L21,17" stroke-weight=2.4 bind:visible="icon.n == 15" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Mixer" w=24 h=24 geometry="M6,3 L6,21 M12,3 L12,21 M18,3 L18,21 M4,15 L8,15 M10,8 L14,8 M16,13 L20,13" stroke-weight=1.8 bind:visible="icon.n == 16" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Ellipse name="Bulb" x=6 y=3 w=12 h=12 stroke-weight=1.8 bind:visible="icon.n == 17" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Bulb base" w=24 h=24 geometry="M9.5,14.5 L9.5,18 L14.5,18 L14.5,14.5 M10,21 L14,21" stroke-weight=1.8 bind:visible="icon.n == 17" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Cues" w=24 h=24 geometry="M4,6 L6,6 M9,6 L20,6 M4,12 L6,12 M9,12 L20,12 M4,18 L6,18 M9,18 L20,18" stroke-weight=2 bind:visible="icon.n == 18" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Notes" w=24 h=24 geometry="M5,3 L19,3 L19,21 L5,21 Z M8,8 L16,8 M8,12 L16,12 M8,16 L13,16" stroke-weight=1.7 stroke-join="round" bind:visible="icon.n == 19" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+      <Vector name="Project" w=24 h=24 geometry="M3,6 L21,6 M3,12 L21,12 M3,18 L15,18" stroke-weight=1.8 bind:visible="icon.n == 20" bind:stroke="icon.ink == 2 ? ink($accent) : (icon.ink == 1 ? $text.bright : $text.dim)" />
+    </Frame>
+  </Page>
+  <Page name="home.round">
+    <!-- A round button (back, the drawer, the primary at the pill's
+         side, the transport's): the primary filled with the accent. Its
+         icon is home.icon, laid over at its middle. -->
+    <Frame name="Round" w=44 h=44>
+      <Ellipse name="Plate" w=44 h=44 bind:w="w" bind:h="h" bind:fill="button.primary ? (button.hover ? mix($accent, #ffffff, 0.12) : $accent) : (button.hover ? mix($surface.raised, #ffffff, 0.08) : $surface.raised)" />
+      <Ellipse name="Edge" x=0.5 y=0.5 w=43 h=43 stroke-weight=1 bind:w="w - 1" bind:h="h - 1" bind:visible="!button.primary" bind:stroke="$border" />
+    </Frame>
+  </Page>
+  <Page name="home.hero">
+    <!-- A detail page's head: a square tile with the thing's first letter
+         in its colour (hero.colour, 0 to 5), a line over the title (its
+         date, its kind), the title, and two lines under it. On a phone
+         (hero.compact) the tile is smaller and the title wraps to two
+         lines, as the prototype's hero does. -->
+    <Frame name="Hero" w=600 h=128>
+      <Rectangle name="Tile" w=112 h=112 radius=14 bind:w="hero.compact ? 84 : 112" bind:h="hero.compact ? 84 : 112" bind:fill="hero.colour == 0 ? #2b3a67 : (hero.colour == 1 ? #11504a : (hero.colour == 2 ? #5a1d4a : (hero.colour == 3 ? #5a3b0d : (hero.colour == 4 ? #3b2a6b : #2d3540))))" />
+      <Text name="Initial" w=112 y=34 h=44 size=40 weight=800 text-align="center" bind:w="hero.compact ? 84 : 112" bind:y="hero.compact ? 22 : 34" bind:size="hero.compact ? 32 : 40" bind:text="hero.initial" bind:fill="#ffffff">S</Text>
+      <Text name="Kicker" x=132 y=8 w=440 h=16 size=12 weight=700 truncate="end" bind:x="hero.compact ? 100 : 132" bind:w="w - (hero.compact ? 100 : 132)" bind:text="upper(hero.kicker)" bind:fill="$accent">DEC 14 · SERVICE</Text>
+      <Text name="Title" x=132 y=28 w=440 h=36 size=30 weight=800 truncate="end" bind:w="w - 132" bind:visible="!hero.compact" bind:text="hero.title" bind:fill="$text.bright">Sunday Morning</Text>
+      <Text name="Title in two lines" x=100 y=26 w=260 h=52 size=21 weight=800 line-height=1.2 bind:w="w - 100" bind:visible="hero.compact" bind:text="hero.title" bind:fill="$text.bright">Sunday Morning</Text>
+      <Text name="Sub" x=132 y=70 w=440 h=18 size=14 weight=600 truncate="end" bind:x="hero.compact ? 0 : 132" bind:y="hero.compact ? 96 : 70" bind:w="hero.compact ? w : w - 132" bind:text="hero.sub" bind:fill="$text.dim">Chapel · Call 6:15</Text>
+      <Text name="Count" x=132 y=92 w=440 h=16 size=13 truncate="end" bind:x="hero.compact ? 0 : 132" bind:y="hero.compact ? 116 : 92" bind:w="hero.compact ? w : w - 132" bind:text="hero.count" bind:fill="$text.faint">3 songs</Text>
+    </Frame>
+  </Page>
+  <Page name="home.pill">
+    <!-- The tab pill at the foot: the places on a phone, a detail page's
+         tabs at any width; and the transport's ground. -->
+    <Frame name="Pill" w=340 h=56>
+      <Rectangle name="Ground" w=340 h=56 radius=28 stroke-weight=1 bind:w="w" bind:h="h" bind:fill="alpha($surface.raised, 0.96)" bind:stroke="$border" />
+    </Frame>
+  </Page>
+  <Page name="home.tab">
+    <!-- A tab in the pill: its icon (home.icon) laid over at its top, its
+         name under; lit while it's showing. -->
+    <Frame name="Tab" w=80 h=48>
+      <Rectangle name="Lit" w=80 h=48 radius=24 bind:w="w" bind:h="h" bind:visible="button.on ? true : button.hover" bind:fill="button.on ? alpha($text.bright, 0.12) : alpha($text.bright, 0.06)" />
+      <Text name="Label" y=30 w=80 h=14 size=11 weight=600 text-align="center" truncate="end" bind:w="w" bind:text="tab.label" bind:fill="button.on ? $text.bright : $text.dim">Setlist</Text>
+    </Frame>
+  </Page>
+  <Page name="home.songhead">
+    <!-- Over a song's chart or lyrics: its place in the set, its title,
+         its key and tempo at the right (room for the back button at the
+         left). -->
+    <Frame name="Song" w=600 h=40>
+      <Text name="Number" x=52 y=12 w=36 h=16 size=13 weight=600 bind:text="song.number" bind:fill="$text.faint">1/4</Text>
+      <Text name="Title" x=88 y=9 w=360 h=22 size=17 weight=700 truncate="end" bind:x="60 + text_width(song.number, 13)" bind:w="w - 80 - text_width(song.number, 13) - text_width(song.key, 13)" bind:text="song.title" bind:fill="$text.bright">Song</Text>
+      <Text name="Key" x=480 y=12 w=108 h=16 size=13 weight=600 text-align="right" bind:x="w - 8 - text_width(song.key, 13)" bind:w="text_width(song.key, 13)" bind:text="song.key" bind:fill="$text.dim">Ab · 63 bpm</Text>
+    </Frame>
+  </Page>
+  <Page name="home.segment">
+    <!-- A section of the song in the progress bar, as wide as it lasts:
+         coloured by its kind (segment.colour: 0 intro and outro, 1 verse,
+         2 chorus, 3 bridge, 4 pre-chorus, 5 other), the one showing lit. -->
+    <Frame name="Segment" w=60 h=22>
+      <Rectangle name="Ground" w=60 h=22 radius=4 bind:w="w - 2" bind:h="h" bind:fill="alpha(segment.colour == 0 ? #5b7bd5 : (segment.colour == 1 ? #22a9a0 : (segment.colour == 2 ? #c04a8f : (segment.colour == 3 ? #c9902a : (segment.colour == 4 ? #8a6cd8 : #6b7686)))), button.on ? 0.85 : 0.3)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=59 h=21 radius=4 stroke-weight=1 bind:w="w - 3" bind:h="h - 1" bind:visible="button.on" bind:stroke="$text.bright" />
+      <Text name="Label" w=60 y=4 h=14 size=11 weight=700 text-align="center" truncate="end" bind:w="w - 2" bind:text="segment.label" bind:fill="$text.bright">V1</Text>
+    </Frame>
+  </Page>
+  <Page name="home.sheet">
+    <!-- A sheet up from the foot (More): its grab handle and its title. -->
+    <Frame name="Sheet" w=390 h=320>
+      <Rectangle name="Ground" w=390 h=340 radius=18 stroke-weight=1 bind:w="w" bind:h="h + 20" bind:fill="$surface.raised" bind:stroke="$border" />
+      <Rectangle name="Grab" x=175 y=8 w=40 h=4 radius=2 bind:x="w / 2 - 20" bind:fill="$text.faint" />
+      <Text name="Title" x=20 y=24 w=350 h=20 size=15 weight=700 truncate="end" bind:w="w - 40" bind:text="sheet.title" bind:fill="$text.bright">More for this set</Text>
+    </Frame>
+  </Page>
+  <Page name="home.scrim">
+    <!-- Behind the drawer and a sheet: the page dimmed. -->
+    <Frame name="Scrim" w=400 h=800>
+      <Rectangle name="Dim" w=400 h=800 bind:w="w" bind:h="h" bind:fill="alpha(#000000, 0.55)" />
+    </Frame>
+  </Page>
+</Document>

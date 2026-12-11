@@ -1,0 +1,27 @@
+[package]
+name = "signal-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A signal chain on the engine: one processor that owns a chain (lanes of blocks, its macros and swaps) and runs it"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+audio.workspace = true
+parameters.workspace = true
+plugin-processors = { workspace = true, default-features = false }
+midi.workspace = true
+processor.workspace = true
+signal-dsp.workspace = true
+time.workspace = true
+# A block's patches (src/patches.rs): their value, and the rings to the audio thread.
+signal.workspace = true
+rtrb.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "macro-modulation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A rig's macros: the macro bank, knobs and their bindings, response curves and the modulation sources"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+dsp-core = { workspace = true, features = ["modulation"] }
+parameters = { workspace = true }
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

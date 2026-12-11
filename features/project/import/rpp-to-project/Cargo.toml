@@ -1,0 +1,39 @@
+[package]
+name = "rpp-to-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Opens a REAPER project: its tracks, folders and audio items as the project's own actions, and a list of everything else it holds"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+curve.workspace = true
+# The reader every importer shares: what a `.RPP` holds, typed.
+rpp.workspace = true
+# The contracts the project is opened onto.
+project.workspace = true
+track.workspace = true
+tempo-map.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+group.workspace = true
+effect-chains.workspace = true
+plugin-host.workspace = true
+automation.workspace = true
+parameters.workspace = true
+item.workspace = true
+comping.workspace = true
+audio-item.workspace = true
+midi-item.workspace = true
+timebase.workspace = true
+video-item.workspace = true
+media.workspace = true
+# "Not carried", as JSON for the engine's HTTP and MCP answers.
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

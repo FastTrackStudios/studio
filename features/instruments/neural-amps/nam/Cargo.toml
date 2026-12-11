@@ -1,0 +1,13 @@
+[package]
+name = "nam"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The NAM's parameters (its input and output trims). The capture it runs is data, not a parameter"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

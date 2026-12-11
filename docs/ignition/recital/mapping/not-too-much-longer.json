@@ -1,0 +1,698 @@
+{
+ "song": "not-too-much-longer",
+ "bpm": 117.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Intro",
+   "bars": [
+    3,
+    11
+   ],
+   "start_sec": 4.103,
+   "end_sec": 20.513,
+   "look": "tide",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.5,
+   "focus": "ambient",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.25,
+     "floor": 0.0,
+     "key": 0.4,
+     "movers": 0.3,
+     "towers": 1.0,
+     "wash": 0.2
+    },
+    "fx": {
+     "ntml tide": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1",
+   "bars": [
+    11,
+    43
+   ],
+   "start_sec": 20.513,
+   "end_sec": 86.154,
+   "look": "tide",
+   "look_today": "groove-drive",
+   "energy": 0.65,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "27.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [],
+     "ring": true
+    },
+    {
+     "at": "41.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ntml kick floor"
+    },
+    {
+     "at": "41.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "ntml rise"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.75,
+     "floor": 0.66,
+     "key": 0.64,
+     "movers": 0.39,
+     "towers": 0.75,
+     "wash": 0.3
+    },
+    "fx": {
+     "ntml tide": 0.5,
+     "ntml foam": 0.5,
+     "ntml kick floor": 0.44,
+     "ntml rise": 0.06
+    },
+    "hits_per_bar": 0.03,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 1",
+   "bars": [
+    43,
+    54
+   ],
+   "start_sec": 86.154,
+   "end_sec": 108.718,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "43.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "43.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [
+      "kick"
+     ],
+     "ring": true
+    },
+    {
+     "at": "43.1",
+     "action": "hit",
+     "role": "movers",
+     "fx": "ootb fan",
+     "length_beats": 8.0,
+     "note": "the beam fan opening a chorus"
+    },
+    {
+     "at": "44.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "45.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "47.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "49.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "49.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "51.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "52.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.85
+    },
+    "fx": {
+     "ntml tide": 1.0,
+     "ootb fan": 0.18,
+     "ntml kick floor": 1.0
+    },
+    "hits_per_bar": 0.82,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Interlude",
+   "bars": [
+    54,
+    62
+   ],
+   "start_sec": 108.718,
+   "end_sec": 125.128,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "54.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "54.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.6,
+     "follows": [
+      "kick"
+     ],
+     "ring": true
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.9
+    },
+    "fx": {
+     "ntml stutter": 1.0,
+     "ntml wolves": 1.0,
+     "ntml kick floor": 1.0
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    61,
+    77
+   ],
+   "start_sec": 125.128,
+   "end_sec": 157.949,
+   "look": "tide",
+   "look_today": "groove-drive",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "76.1",
+     "action": "fill",
+     "length_beats": 8.0,
+     "fx": "ntml kick floor"
+    },
+    {
+     "at": "76.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "ntml rise"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.94,
+     "floor": 0.94,
+     "key": 0.8,
+     "movers": 0.56,
+     "towers": 0.94,
+     "wash": 0.42
+    },
+    "fx": {
+     "ntml tide": 0.62,
+     "ntml foam": 0.62,
+     "ntml kick floor": 0.62,
+     "ntml rise": 0.12
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 2",
+   "bars": [
+    78,
+    89
+   ],
+   "start_sec": 157.949,
+   "end_sec": 180.513,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "78.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.8,
+     "follows": [],
+     "ring": true
+    },
+    {
+     "at": "80.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "80.4.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "82.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "83.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "86.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "86.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.85
+    },
+    "fx": {
+     "ntml tide": 1.0,
+     "ntml kick floor": 1.0
+    },
+    "hits_per_bar": 0.64,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Interlude 2",
+   "bars": [
+    89,
+    105
+   ],
+   "start_sec": 180.513,
+   "end_sec": 213.333,
+   "look": "open-space",
+   "look_today": "open-space",
+   "energy": 0.8,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "89.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "89.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.6,
+     "follows": [
+      "kick"
+     ],
+     "ring": true
+    },
+    {
+     "at": "101.1",
+     "action": "build",
+     "length_beats": 16.0,
+     "fx": "ntml rise"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F1 kick floor in every look that lights the floor"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.75,
+     "floor": 0.75,
+     "key": 0.45,
+     "movers": 0.75,
+     "towers": 0.75,
+     "wash": 0.68
+    },
+    "fx": {
+     "ntml stutter": 0.5,
+     "ntml wolves": 0.5,
+     "ntml kick floor": 0.5,
+     "ntml tide": 0.25,
+     "ntml rise": 0.25
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 3 (BIG)",
+   "bars": [
+    104,
+    115
+   ],
+   "start_sec": 213.333,
+   "end_sec": 235.897,
+   "look": "tide",
+   "look_today": "payoff-wash",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "107.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "107.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "110.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "111.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "112.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "113.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "113.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 1.0
+    },
+    "fx": {
+     "ntml tide": 1.0,
+     "ntml wolves": 1.0,
+     "ntml kick floor": 1.0
+    },
+    "hits_per_bar": 0.64,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Interlude 3",
+   "bars": [
+    115,
+    124
+   ],
+   "start_sec": 235.897,
+   "end_sec": 254.359,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "116.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.4,
+     "follows": [
+      "kick"
+     ]
+    },
+    {
+     "at": "116.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.6,
+     "follows": [
+      "kick"
+     ],
+     "ring": true
+    },
+    {
+     "at": "123.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.9,
+     "follows": [],
+     "ring": true
+    },
+    {
+     "at": "123.1",
+     "action": "ending",
+     "fx": "ntml ring out",
+     "ring_beats": 18.0
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.9
+    },
+    "fx": {
+     "ntml stutter": 0.78,
+     "ntml wolves": 0.78,
+     "ntml kick floor": 0.78,
+     "ntml ring out": 0.22
+    },
+    "hits_per_bar": 0.33,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    125,
+    128
+   ],
+   "start_sec": 254.359,
+   "end_sec": 260.513,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 1.0
+    },
+    "fx": {
+     "ntml ring out": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "gap-fix": 0.84,
+  "covered": 0.16,
+  "seconds": 256.4
+ }
+}

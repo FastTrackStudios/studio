@@ -1,63 +1,11 @@
-[profile.default]
-# A test is reported slow at 60 s and killed at 120 s. It was killed at
-# 30 s, which only held on an idle box: one CI run on a loaded VM
-# (2026-10-23) timed out 16 tests that pass everywhere else — the eq
-# screenshots, the guitar rig RPCs, the studio-engine tests, the
-# reverb metrics — each a few seconds idle. Overriding them one at a time
-# (below) chased load, not code. Two minutes still catches a hang, and a
-# test that is merely slow shows up as SLOW in every run, not as red.
-slow-timeout = { period = "60s", terminate-after = 2 }
+# Tests that need the machine to themselves run one at a time.
+[test-groups]
+serial = { max-threads = 1 }
 
-# The suite was cut to a core set (2026-10-24: the DAW core, the session
-# format, the DSP math, the timeline and every effect's parameter
-# round-trip); the per-test overrides for the screenshot harnesses, the GPU
-# frame renders and the long fixture sweeps went with their tests.
-
-# The engine's real-time and lock-timing tests run alone. Their overrides
-# went with daw-standalone to FastTrackStudios/daw (studio#510) and didn't
-# come back with it into the monorepo, so they ran beside everything else
-# and played short on a loaded runner (studio#803: CI runs 46068708750,
-# 46075930089, 46087726587, 46092913343 at load average 40-70). Alone, with
-# two retries: a real regression still fails all three tries.
+# A live MIDI note's frame depends on the computer's MIDI thread delivering
+# it while the test's clock reads its time: under a full parallel run it
+# lands a frame late about one run in six (Buffer Guard off on both sides
+# too: measured on voyager, 2026-12-02).
 [[profile.default.overrides]]
-filter = '''
-    (package(daw-standalone) & (
-        test(/audio_engine::ahead::tests::/)
-        | test(/audio_engine::locate_pdc_tests::/)
-        | test(/audio_engine::render::automation_tests::/)
-        | test(/sync::daw::tests::/)
-        | test(/sync::stage::tests::/)
-    ))
-    | (package(sampler) & binary(document_player))
-'''
-threads-required = "num-test-threads"
-retries = 2
-
-# The Unbreakable run (daw-extension's tests/unbreakable, `just
-# test-unbreakable`) opens the owner's song and renders it whole: minutes.
-# Each test runs alone (it times the engine; two at once time each other),
-# and its own steps fail on their budgets long before this.
-[[profile.default.overrides]]
-filter = 'package(daw-extension) & binary(unbreakable) & test(/^(unbreakable|synthetic_song)/)'
-slow-timeout = { period = "120s", terminate-after = 15 }
-threads-required = "num-test-threads"
-
-# The fixture sessions (daw-extension's tests/fixtures, `just
-# test-fixtures`): each starts an engine of its own, plays it in real time
-# and times its open against `speed.toml`. Alone, as the Unbreakable run
-# is: beside the rest of the suite their opens took 7.4-9.4 s on the
-# runner (PR #823's run 46155579422) where they take 0.3-1.4 s here idle,
-# the same on main and on the PR (measured side by side), and #811 had
-# already raised the budgets from 2 s to 5 s for the same cause. Each open
-# timed on its own, the budgets stay what an open costs.
-[[profile.default.overrides]]
-filter = 'package(daw-extension) & binary(fixtures)'
-slow-timeout = { period = "60s", terminate-after = 5 }
-threads-required = "num-test-threads"
-
-# The room (daw-extension's tests/room, `just test-room`): two engines of
-# its own, a leader and a member, playing in real time.
-[[profile.default.overrides]]
-filter = 'package(daw-extension) & binary(room)'
-slow-timeout = { period = "60s", terminate-after = 5 }
-threads-required = 2
+filter = 'package(studio-engine) & binary(midi_in)'
+test-group = 'serial'

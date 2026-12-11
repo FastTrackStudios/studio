@@ -1,0 +1,379 @@
+//! Comp analysis (`comping`'s `comp_analysis.*`): a group's takes ranked
+//! for a stretch, the comp's seams and where each is heard least, and the
+//! best take for each phrase, proposed as ordinary `comping` actions for
+//! the caller to apply as one undo step. Nothing here changes the song.
+//!
+//! - **The group**: the song's first edit group's tracks; with none, every
+//!   track with two lanes or more. **A take** is a lane's name, alike on
+//!   every track of the group (`comping::Take`).
+//! - **A take's hits** over a stretch: each track's lane of it heard
+//!   through `media`, its strokes found by `hits-dsp`'s gate, each a
+//!   strike of the track's class (or its name).
+//! - **Ranked** by `quantize_dsp::comp::rank` against the part as the takes
+//!   play it (no written part: the grid's sixteenths say where a hit
+//!   belongs); **phrases** by `comping_dsp::phrases` over the song's
+//!   regions; **the take for a phrase** by `comping_dsp::stay_or_leave`,
+//!   the main take held to; **seams** cleared of hits
+//!   (`comping_dsp::clear_of_hits`); **a seam's best cut** by
+//!   `quantize_dsp::seam::best` over the group's tracks.
+//!
+//! The contract has no group of its own and no service: the engine is
+//! asked directly ([`EditingEngine::analyse_comps`]).
+
+use std::collections::BTreeMap;
+
+use comping::{
+    Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Hit, LaneId, SeamSurvey,
+    Stretch, StretchRanking, Take, TakeRank,
+};
+use editing::{RequestError, Song};
+use hits_dsp::gate::{Gate, gate};
+use quantize_dsp::comp::{Candidate, Reference, Strike, rank, typical};
+use track::TrackId;
+
+use crate::{EditingEngine, audio};
+
+/// How a lone mic's strokes are found: over −40 dBFS, 5 dB of crest.
+const GATE: Gate = Gate {
+    threshold_db: -40.0,
+    crest_db: 5.0,
+    retrig_secs: 0.04,
+};
+/// The fade at each side of a comped stretch, seconds.
+const COMP_FADE: f64 = 0.005;
+
+/// What a comp analysis comes to: the answer, and for a proposal the
+/// comping actions that make it (each on its track), to apply as one step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompAnalysis {
+    pub answer: CompAnalysisAnswer,
+    pub actions: Vec<(TrackId, CompingAction)>,
+}
+
+/// One track of the group and its takes' lanes, by name.
+struct Member {
+    track: TrackId,
+    class: String,
+    lanes: BTreeMap<String, LaneId>,
+}
+
+fn lane_name(comping: &Comping, lane: LaneId) -> String {
+    comping
+        .lane(lane)
+        .map(|l| if l.name.is_empty() { format!("lane {}", lane.0) } else { l.name.clone() })
+        .unwrap_or_default()
+}
+
+/// The group comped as one: the tracks in `folder` (and it) with lanes;
+/// with none named, the song's first edit group, else every track with two
+/// lanes or more.
+fn members(song: &Song, folder: Option<TrackId>) -> Vec<Member> {
+    if let Some(folder) = folder {
+        return song
+            .tracks
+            .all()
+            .iter()
+            .filter(|t| t.id == folder || t.parent == Some(folder))
+            .filter_map(|t| {
+                let comping = song.lanes.get(&t.id).filter(|c| !c.lanes().is_empty())?;
+                Some(Member {
+                    track: t.id,
+                    class: t.name.clone(),
+                    lanes: comping.lanes().iter().map(|lane| (lane_name(comping, lane.id), lane.id)).collect(),
+                })
+            })
+            .collect();
+    }
+    let tracks: Vec<(TrackId, String)> = match song.editing.groups().first() {
+        Some(group) => group
+            .tracks
+            .iter()
+            .map(|t| {
+                let class = t.classes.first().map_or_else(|| song.tracks.get(t.track).map(|t| t.name.clone()).unwrap_or_default(), |c| c.0.clone());
+                (t.track, class)
+            })
+            .collect(),
+        None => song
+            .lanes
+            .iter()
+            .filter(|(_, comping)| comping.lanes().len() >= 2)
+            .map(|(track, _)| (*track, song.tracks.get(*track).map(|t| t.name.clone()).unwrap_or_default()))
+            .collect(),
+    };
+    tracks
+        .into_iter()
+        .filter_map(|(track, class)| {
+            let comping = song.lanes.get(&track)?;
+            Some(Member {
+                track,
+                class,
+                lanes: comping.lanes().iter().map(|lane| (lane_name(comping, lane.id), lane.id)).collect(),
+            })
+        })
+        .collect()
+}
+
+/// The lane the comp plays at `at` on a track, if any.
+fn playing(comping: &Comping, at: f64) -> Option<LaneId> {
+    match comping.active()? {
+        Choice::Lane(lane) => Some(lane),
+        Choice::Comp(_) => {
+            let comp = comping.active_comp()?;
+            comp.area_at(at).and_then(|k| comp.areas.get(k)).map(|area| area.lane)
+        }
+    }
+}
+
+impl EditingEngine {
+    /// Every take's strikes over `stretch`, and whether any of its lanes
+    /// holds audio there.
+    fn candidates(&self, song: &Song, members: &[Member], stretch: Stretch) -> Result<Vec<(Candidate, bool)>, RequestError> {
+        let takes: std::collections::BTreeSet<&String> = members.iter().flat_map(|m| m.lanes.keys()).collect();
+        let mut out = Vec::new();
+        for take in takes {
+            let mut hits = Vec::new();
+            let mut sounds = false;
+            for member in members {
+                let Some(lane) = member.lanes.get(take) else { continue };
+                let items = song.on_lane(member.track, Some(*lane));
+                sounds |= items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start);
+                let heard = audio::hear(&self.media, &items, (stretch.start, stretch.end))?;
+                hits.extend(gate(&heard.samples, heard.rate, &GATE).into_iter().map(|at| Strike {
+                    class: member.class.clone(),
+                    t: heard.time(at),
+                }));
+            }
+            hits.sort_by(|a, b| a.t.total_cmp(&b.t));
+            out.push((Candidate { take: take.clone(), hits }, sounds));
+        }
+        Ok(out)
+    }
+
+    /// A stretch's ranking, best first.
+    fn ranking(&self, song: &Song, members: &[Member], holds: Option<&CompHolds>, stretch: Stretch) -> Result<StretchRanking, RequestError> {
+        let candidates = self.candidates(song, members, stretch)?;
+        let plain: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
+        let line_of = |t: f64| crate::quantize::line(song, 16, t);
+        let mid = (stretch.start + stretch.end) / 2.0;
+        let now = members
+            .first()
+            .and_then(|m| Some((m, song.lanes.get(&m.track)?)))
+            .and_then(|(m, comping)| playing(comping, mid).and_then(|lane| m.lanes.iter().find(|(_, l)| **l == lane)).map(|(name, _)| name.clone()));
+        let held_to = now.as_deref().map_or(Reference::Part, Reference::Before);
+        let ranked = rank(&plain, &[], &line_of, held_to);
+        let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
+        let kept: Option<String> = holds.and_then(|h| h.kept().iter().find(|k| k.start <= mid && mid < k.end).map(|k| k.take.0.clone()));
+        let part = typical(&plain).map_or_else(Vec::new, |c| c.hits.iter().map(|s| Hit { class: s.class.clone(), at: s.t }).collect());
+        let takes = ranked
+            .into_iter()
+            .map(|r| {
+                let (candidate, sounds) = candidates.iter().find(|(c, _)| c.take == r.take).cloned().expect("ranked from these");
+                TakeRank {
+                    lane: r.take.clone(),
+                    take: Take(r.take.clone()),
+                    score: if sounds { r.score } else { 0.0 },
+                    similar: r.similar,
+                    spread_ms: r.spread_ms,
+                    feel_ms: r.feel_ms,
+                    coverage: r.coverage,
+                    hits: r.hits as u32,
+                    played: candidate.hits.iter().map(|s| Hit { class: s.class.clone(), at: s.t }).collect(),
+                    empty: r.empty,
+                    unplayable: !sounds,
+                    undetected: false,
+                    current: now.as_deref() == Some(r.take.as_str()),
+                    kept: kept.as_deref() == Some(r.take.as_str()),
+                    main: main.as_deref() == Some(r.take.as_str()),
+                    rating: 0,
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut takes = takes;
+        // A take with no audio there is ranked last, never comped from.
+        takes.sort_by_key(|t| t.unplayable);
+        Ok(StretchRanking {
+            stretch,
+            part,
+            takes,
+            note: String::new(),
+        })
+    }
+
+    /// The song's phrases over `stretches` (none: the whole song).
+    fn phrases(song: &Song, stretches: &[Stretch], bars: f64) -> Vec<(f64, f64)> {
+        let bar = |at: f64| {
+            let b = song.tempo.bar_at(time::Seconds(at));
+            f64::from(b.bar) + (f64::from(b.beat) - 1.0 + b.fraction) / 4.0
+        };
+        let sections: Vec<comping_dsp::Section> = song
+            .sections
+            .iter()
+            .map(|s| comping_dsp::Section {
+                start: s.span.from,
+                end: s.span.to,
+                bars: (bar(s.span.to) - bar(s.span.from)).round().max(1.0) as u32,
+            })
+            .collect();
+        let spans: Vec<(f64, f64)> = if stretches.is_empty() {
+            sections.first().zip(sections.last()).map(|(a, b)| (a.start, b.end)).into_iter().collect()
+        } else {
+            stretches.iter().map(|s| (s.start, s.end)).collect()
+        };
+        spans.into_iter().flat_map(|span| comping_dsp::phrases(&sections, span, bars)).collect()
+    }
+
+    /// The comping actions that comp `start..end` from `take` on every
+    /// track of the group: its active comp (one made first where there's
+    /// none) given an area of the take's lane.
+    fn comp_actions(song: &Song, members: &[Member], choices: &[BestCompChoice]) -> Vec<(TrackId, CompingAction)> {
+        let mut out = Vec::new();
+        for member in members {
+            let Some(comping) = song.lanes.get(&member.track) else { continue };
+            let comp = match comping.active() {
+                Some(Choice::Comp(id)) => id,
+                _ => {
+                    let id = CompId(comping.comps().iter().map(|c| c.id.0).max().map_or(1, |m| m + 1));
+                    out.push((member.track, CompingAction::CreateComp { id, name: "Comp".into() }));
+                    // A new comp plays only what it's given: the whole song from the lane that plays now first.
+                    if let Some(Choice::Lane(lane)) = comping.active() {
+                        let (start, end) = song.items.on(member.track).map(|i| (i.position, i.end())).fold((f64::INFINITY, 0.0_f64), |(a, b), (c, d)| (a.min(c), b.max(d)));
+                        if start < end {
+                            out.push((member.track, CompingAction::CompWholeLane { comp: id, lane, start, end }));
+                        }
+                    }
+                    id
+                }
+            };
+            for choice in choices {
+                let Some(lane) = member.lanes.get(&choice.take.0) else { continue };
+                out.push((member.track, CompingAction::AddCompArea {
+                    comp,
+                    area: Area {
+                        start: choice.stretch.start,
+                        end: choice.stretch.end,
+                        lane: *lane,
+                        fade_in: COMP_FADE,
+                        fade_out: COMP_FADE,
+                    },
+                }));
+            }
+        }
+        out
+    }
+
+    /// Answer a comp analysis against `song`, for the group `folder` (none:
+/// see [`members`]) and its holds.
+    ///
+    /// # Errors
+    ///
+    /// Media that can't be read.
+    pub fn analyse_comps(&self, song: &Song, folder: Option<TrackId>, holds: Option<&CompHolds>, action: &CompAnalysisAction) -> Result<CompAnalysis, RequestError> {
+        let members = members(song, folder);
+        match action {
+            CompAnalysisAction::RankTakes { stretches } => Ok(CompAnalysis {
+                answer: CompAnalysisAnswer::Ranking {
+                    stretches: stretches.iter().map(|s| self.ranking(song, &members, holds, *s)).collect::<Result<_, _>>()?,
+                },
+                actions: Vec::new(),
+            }),
+            CompAnalysisAction::ProposeBestComp { stretches, phrase_bars } => {
+                let phrases = Self::phrases(song, stretches, *phrase_bars);
+                let held = holds.map_or_else(|| phrases.clone(), |h| h.outside(&phrases));
+                let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
+                let mut attacks = Vec::new();
+                let mut picks = Vec::new();
+                for (start, end) in &phrases {
+                    let stretch = Stretch { start: *start, end: *end };
+                    let ranking = self.ranking(song, &members, holds, stretch)?;
+                    attacks.extend(ranking.takes.iter().flat_map(|t| t.played.iter().map(|h| h.at)));
+                    if !held.iter().any(|(a, b)| a <= start && end <= b) {
+                        continue;
+                    }
+                    let judged: Vec<comping_dsp::Judged<'_>> = ranking
+                        .takes
+                        .iter()
+                        .filter(|t| !t.empty && !t.unplayable)
+                        .map(|t| comping_dsp::Judged {
+                            take: &t.take.0,
+                            score: t.score,
+                            similar: t.similar,
+                        })
+                        .collect();
+                    let current = ranking.takes.iter().find(|t| t.current).map(|t| t.take.0.clone());
+                    if let Some(best) = comping_dsp::stay_or_leave(&judged, main.as_deref()) {
+                        picks.push((stretch, Take(best.take.to_string()), best.score, current.as_deref() == Some(best.take)));
+                    }
+                }
+                attacks.sort_by(f64::total_cmp);
+                // Seams where two picks meet, moved clear of every take's hits.
+                let spans: Vec<(f64, f64)> = picks.iter().map(|(s, ..)| (s.start, s.end)).collect();
+                let cleared = comping_dsp::clear_of_hits(&spans, &attacks);
+                let choices: Vec<BestCompChoice> = picks
+                    .iter()
+                    .zip(cleared)
+                    .filter(|((.., playing), _)| !playing)
+                    .map(|((_, take, score, _), (start, end))| BestCompChoice {
+                        stretch: Stretch { start, end },
+                        take: take.clone(),
+                        score: *score,
+                    })
+                    .collect();
+                Ok(CompAnalysis {
+                    actions: Self::comp_actions(song, &members, &choices),
+                    answer: CompAnalysisAnswer::Best {
+                        phrases: phrases.len() as u32,
+                        choices,
+                    },
+                })
+            }
+            CompAnalysisAction::SurveySeams { start, end } => {
+                let Some(first) = members.first() else {
+                    return Ok(CompAnalysis {
+                        answer: CompAnalysisAnswer::Seams { seams: Vec::new() },
+                        actions: Vec::new(),
+                    });
+                };
+                let comping = song.lanes.get(&first.track).cloned().unwrap_or_default();
+                let areas = comping.active_comp().map(|c| c.areas.clone()).unwrap_or_default();
+                let span = (start.unwrap_or(f64::NEG_INFINITY), end.unwrap_or(f64::INFINITY));
+                let name = |lane: LaneId| first.lanes.iter().find(|(_, l)| **l == lane).map_or_else(|| format!("lane {}", lane.0), |(n, _)| n.clone());
+                let mut seams = Vec::new();
+                for (at, before, after) in comping_dsp::seams(&areas, span) {
+                    let window = (at - 0.1, at + 0.1);
+                    let mut heard_tracks = Vec::new();
+                    for member in &members {
+                        let (Some(b), Some(a)) = (member.lanes.get(&name(before)), member.lanes.get(&name(after))) else { continue };
+                        let out = audio::hear(&self.media, &song.on_lane(member.track, Some(*b)), window)?;
+                        let incoming = audio::hear(&self.media, &song.on_lane(member.track, Some(*a)), window)?;
+                        heard_tracks.push((out, incoming));
+                    }
+                    let sources: Vec<quantize_dsp::seam::Source<'_>> = heard_tracks
+                        .iter()
+                        .map(|(out, incoming)| quantize_dsp::seam::Source {
+                            out: &out.samples,
+                            incoming: &incoming.samples,
+                        })
+                        .collect();
+                    let rate = heard_tracks.first().map_or(audio::SILENT_RATE, |(o, _)| o.rate);
+                    let here = quantize_dsp::seam::heard_at(&sources, rate, 0.1);
+                    let candidates: Vec<f64> = (0..=100).map(|k| 0.05 + f64::from(k) * 0.001).collect();
+                    let best = quantize_dsp::seam::best(&sources, rate, &candidates, (0.1, 0.05));
+                    let (best_at, heard_best) = best.map_or((at, here), |s| (window.0 + s.at, s.heard));
+                    seams.push(SeamSurvey {
+                        at,
+                        before: Take(name(before)),
+                        after: Take(name(after)),
+                        heard: here,
+                        best_at,
+                        heard_best,
+                        moves: comping_dsp::moves(at, here, best_at, heard_best),
+                    });
+                }
+                Ok(CompAnalysis {
+                    answer: CompAnalysisAnswer::Seams { seams },
+                    actions: Vec::new(),
+                })
+            }
+        }
+    }
+}

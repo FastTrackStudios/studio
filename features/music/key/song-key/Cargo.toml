@@ -1,0 +1,20 @@
+[package]
+name = "song-key"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song's key: its key changes, changing the whole song's key by the nearer interval, and which tracks are pitched"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+# How a key's tonic is written: the one spelling rule.
+spelling.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

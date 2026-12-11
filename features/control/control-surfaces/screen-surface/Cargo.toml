@@ -1,0 +1,18 @@
+[package]
+name = "screen-surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A control surface drawn on a screen: its document (elements placed on a grid, what each shows and what a press runs), the ${…} templates reading Studio's state, and the edits that move, size, add and remove elements"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# What a press runs: an action by name, as `studio do` writes it.
+action-call.workspace = true
+# The surface's file is styx, read and written through facet.
+facet.workspace = true
+facet-styx.workspace = true
+thiserror.workspace = true

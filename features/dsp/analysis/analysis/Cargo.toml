@@ -1,0 +1,13 @@
+[package]
+name = "analysis"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The drum hit detector's settings (which input to trust, a fixed threshold, crest, retrigger, trigger floor) as parameters, and which input a piece's hits come from"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

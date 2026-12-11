@@ -1,0 +1,21 @@
+[package]
+name = "drum-trigger-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Drum trigger: onset detection (envelope, spectral flux, HPSS, multiband), bleed rejection, velocity curves, sample playback"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The algorithms and velocity curves it picks between.
+drum-trigger.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
+eq-dsp.workspace = true
+rustfft = "6.2"
+
+[dev-dependencies]
+# drum_material reads recorded drums (skipped when absent).
+symphonia = { version = "0.5", features = ["wav", "pcm"] }

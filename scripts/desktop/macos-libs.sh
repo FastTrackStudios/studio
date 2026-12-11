@@ -5,7 +5,10 @@
 #   scripts/desktop/macos-libs.sh guard <bin>   # repoint, then refuse /nix/store
 #
 # `config` writes target/macos-libs/config.toml and prints its path: pass it
-# to cargo (`cargo build --config "$(…/macos-libs.sh config)"`). It overrides
+# to cargo (`cargo build --config "$(…/macos-libs.sh config)"`). Its linker
+# (target/macos-libs/repoint-clang: rustc takes a `-clang` name for a C
+# compiler driver, not ld) repoints the dev shell's libiconv and libz at
+# /usr/lib as it links, so a program is right before anything signs it. It overrides
 # libz-sys's build script (its `links = "z"`) for aarch64-apple-darwin: link
 # `z` from a folder holding only Xcode's macOS SDK `libz.tbd`, whose install
 # name is /usr/lib/libz.1.dylib. Without it, `-lz` is resolved through the dev
@@ -19,7 +22,7 @@
 # targets older SDKs list. Only libz is in that folder: nothing else the
 # link searches for is found there.
 #
-# `guard` is the .dmg's check (scripts/desktop/macos.sh), also run by CI's
+# `guard` is a copy's check (just studio-connect-ableton-mac), also run by CI's
 # Apple builds on the binary it links: libiconv (the dev shell links its own)
 # and libz are part of macOS, so a store copy of either is repointed at
 # /usr/lib; anything else from /nix/store fails here, not at launch on
@@ -39,8 +42,29 @@ config)
         "$sdk/usr/lib/libz.tbd" > "$dir/lib/libz.tbd"
     grep -q "install-name: *'/usr/lib/libz.1.dylib'" "$dir/lib/libz.tbd" \
         || { echo "ERROR: $sdk/usr/lib/libz.tbd is not /usr/lib/libz.1.dylib's stub" >&2; exit 1; }
+    # The linker: cc, then the guard's repointing on what it wrote, signed
+    # again ad hoc (arm64 runs nothing unsigned, build scripts included).
+    # `dx bundle` signs the program right after linking it, so a store
+    # libiconv can't be repointed later, as `guard` does for a copy.
+    cat > "$dir/repoint-clang" <<'LINK'
+#!/usr/bin/env bash
+set -euo pipefail
+cc "$@"
+out=a.out
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+changed=0
+for lib in $(otool -L "$out" 2>/dev/null | awk 'NR>1 && $1 ~ /^\/nix\/store\/.*\/(libiconv\.2|libz\.1)\.dylib$/ {print $1}'); do
+    install_name_tool -change "$lib" "/usr/lib/$(basename "$lib")" "$out" 2>/dev/null
+    changed=1
+done
+[ "$changed" = 0 ] || codesign --force --sign - "$out" 2>/dev/null
+LINK
+    chmod +x "$dir/repoint-clang"
     cat > "$dir/config.toml" <<EOF
-# Written by scripts/desktop/macos-libs.sh: zlib from the macOS SDK.
+# Written by scripts/desktop/macos-libs.sh: zlib from the macOS SDK, and a
+# linker that repoints the dev shell's libiconv at macOS's.
+[target.aarch64-apple-darwin]
+linker = "$dir/repoint-clang"
 [target.aarch64-apple-darwin.z]
 rustc-link-lib = ["z"]
 rustc-link-search = ["native=$dir/lib"]

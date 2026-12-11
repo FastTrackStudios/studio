@@ -1,0 +1,20 @@
+[package]
+name = "cue-player"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Plays lighting cues as DMX on the exact frame, from the clock, MIDI notes or sound"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+midi.workspace = true
+dmx.workspace = true
+audio.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

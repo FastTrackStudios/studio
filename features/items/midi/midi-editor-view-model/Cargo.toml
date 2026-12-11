@@ -1,0 +1,22 @@
+[package]
+name = "midi-editor-view-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The MIDI editor's document and interaction model (notes with their pitch, pressure and timbre curves, controller lanes, drum and guitar rows, the camera, tools, razor and cursor), and where a MIDI item's content would come from (unavailable: no contract yet)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+timeline-editing.workspace = true
+chord-chart.workspace = true
+item.workspace = true
+facet.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Every hue named here is a token the default pack sets.
+fts-theme.workspace = true
+track.workspace = true

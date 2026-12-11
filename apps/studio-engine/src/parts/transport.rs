@@ -1,0 +1,856 @@
+//! The transport: moving it, where the playhead is, and keeping time with the outside (the transport link).
+//!
+//! Part of [`Engine`]: moved out of `lib.rs` as it was (see the crate's
+//! README for what goes where).
+
+#[allow(unused_imports)]
+use crate::*;
+#[allow(unused_imports)]
+use room::RoomStore as _;
+#[allow(unused_imports)]
+use session::SessionHost as _;
+#[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
+use set_playback::SetPlayback as _;
+
+impl Engine {
+    /// [`run`](Self::run)'s transport actions (its arms, as they were).
+    pub(crate) fn run_transport(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use actions::{Action, Refusal};
+        let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        match action {
+            // Stopping while recording ends the recording too (its takes in,
+            // one step): a stop never leaves one running.
+            Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => self
+                .run_recorder(recording::RecorderAction::StopRecording, request.by)
+                .map_err(Refusal::Recording),
+            Action::Transport(action) => {
+                // Studio a remote: the outside player moves, and the engine
+                // as it's heard to.
+                if let Some(sent) = route(&self.link, &self.project, &self.transport, action) {
+                    return sent.map(|()| None).map_err(Refusal::from);
+                }
+                self.move_transport(action.clone()).map_err(Refusal::from)?;
+                // The writer hears what the transport did.
+                let moved = match action {
+                    TransportAction::Play => Some(automation_writing::Transport::Play),
+                    TransportAction::Stop => Some(automation_writing::Transport::Stop),
+                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } | TransportAction::LocateOnBlock { .. } => Some(automation_writing::Transport::Locate),
+                    _ => None,
+                };
+                if let Some(moved) = moved {
+                    self.writer_heard(moved);
+                }
+                Ok(None)
+            }
+            // Ableton Live by its address, and the Lives on the network.
+            Action::TransportLink(transport_link::LinkAction::ConnectAbleton { host, port, listen, seconds }) => {
+                self.connect_ableton(host, *port, *listen, *seconds).map(|connected| answer(serde_json::to_value(connected)))
+            }
+            Action::TransportLink(change @ transport_link::LinkAction::FindAbleton { port, seconds }) => {
+                transport_link::Link::default().apply(change).map_err(Refusal::TransportLink)?;
+                let ports = transport_link::command_ports(*port);
+                let found = ableton_remote::find(&ableton_remote::broadcasts(&ports), std::time::Duration::from_secs_f64(*seconds));
+                found.map(|found| answer(serde_json::to_value(found))).map_err(Refusal::TransportLink)
+            }
+            // Keeping time with the outside over MIDI.
+            Action::TransportLink(change) => self.transport_link(change).map(|link| answer(serde_json::to_value(link))),
+            Action::Read(actions::read::ReadAction::GetFollowing) => Ok(answer(serde_json::to_value(self.following()))),
+            _ => unreachable!("routed here by `run`"),
+        }
+    }
+
+    /// Where the transport is, seconds, once what was sent is applied.
+    pub(crate) fn playhead(&self) -> f64 {
+        use transport::Transport as _;
+        let state = self.transport.sent();
+        state.rate.seconds(state.position_at(self.transport.now())).0
+    }
+
+    /// The setlist's follow table was read from `file` (`studio`'s
+    /// `follow_table::load`): a follow offset set is saved there.
+    pub fn keep_follow_table(&self, file: std::path::PathBuf) {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).table_file = Some(file);
+    }
+
+    /// How much later Studio's sound is than the outside player's, both
+    /// from the place each plays, seconds: Studio's output latency (the
+    /// device's, and the graph's compensated plug-in latency) less the
+    /// player's own (the link's follow offset). Following, Studio's
+    /// playhead runs this far ahead of the place heard, so the two are
+    /// heard together.
+    fn heard_later(&self, link: &transport_link::Link, hz: f64) -> f64 {
+        let device = self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status().latency.output_frames;
+        let graph = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.latency();
+        f64::from(device.saturating_add(graph)) / hz - link.follow_offset_ms / 1_000.0
+    }
+
+    /// The link changed by the contract's rule, then followed or led.
+    pub(crate) fn transport_link(&self, change: &transport_link::LinkAction) -> Result<transport_link::Link, actions::Refusal> {
+        let (before, link) = {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = host.link.clone();
+            host.link = host.link.apply(change).map_err(actions::Refusal::TransportLink)?;
+            if host.link.commands().is_none() {
+                host.asked = None;
+            }
+            // A follow offset is saved with the setlist's follow table.
+            if matches!(change, transport_link::LinkAction::SetFollowOffset { .. })
+                && let (Some(file), Some(table)) = (&host.table_file, &host.link.arrangement)
+                && let Err(why) =
+                    serde_json::to_string_pretty(table).map_err(std::io::Error::other).and_then(|json| std::fs::write(file, json))
+            {
+                tracing::warn!(file = %file.display(), %why, "the follow offset wasn't saved with the follow table");
+            }
+            (before, host.link.clone())
+        };
+        if (before.role(), before.detached) != (link.role(), link.detached) {
+            // One wide event a mode change: who moves the transport, from what.
+            tracing::info!(
+                link.role = ?link.role(),
+                link.role_was = ?before.role(),
+                link.detached = link.detached,
+                link.detached_was = before.detached,
+                link.source = ?link.mode,
+                link.remote = link.remote.as_ref().map(|remote| format!("{}:{}", remote.host, remote.port)),
+                link.table_songs = link.arrangement.as_ref().map(|table| table.songs.len()),
+                link.asked_by = ?change,
+                "transport link mode"
+            );
+        }
+        self.relink();
+        Ok(link)
+    }
+
+    /// Studio Ableton Live's remote by Live's address
+    /// ([`ConnectAbleton`](transport_link::LinkAction::ConnectAbleton)):
+    /// follow it over OSC on `listen` and control it, and tell its Studio
+    /// Link where Studio is until its transport is heard here (role remote,
+    /// locked; the link ticked from a control loop, as following always
+    /// is). No `port`: the hello goes to every one of
+    /// [`COMMAND_PORTS`](transport_link::COMMAND_PORTS), and Live is
+    /// controlled on the one it answers on. Not heard within `seconds`, the
+    /// link is as it was. Waits, so never call it from the loop that ticks
+    /// the link.
+    pub(crate) fn connect_ableton(&self, host: &str, port: Option<u16>, listen: u16, seconds: f64) -> Result<transport_link::Connected, actions::Refusal> {
+        use transport_link::{LinkAction, Lock, Role};
+        let change = LinkAction::ConnectAbleton { host: host.to_string(), port, listen, seconds };
+        let before = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
+        // The rule, then Live's address, before anything changes.
+        before.apply(&change).map_err(actions::Refusal::TransportLink)?;
+        let host = host.trim();
+        let ports = transport_link::command_ports(port);
+        let live = ableton_remote::live_address(host, ports[0]).map_err(actions::Refusal::TransportLink)?;
+        let lives: Vec<std::net::SocketAddr> = ports.iter().map(|port| std::net::SocketAddr::new(live.ip(), *port)).collect();
+        self.transport_link(&change)?;
+        let heard = || {
+            let following = self.following();
+            following.role == Role::Remote && following.lock == Some(Lock::Locked)
+        };
+        let connected = ableton_remote::connect(host, &lives, listen, std::time::Duration::from_secs_f64(seconds), heard);
+        // One wide event a connect: where, from where, and how it went.
+        tracing::info!(
+            link.live = %live.ip(),
+            link.port = connected.as_ref().ok().map(|done| done.live.port),
+            link.listen = listen,
+            link.studio = connected.as_ref().ok().map(|done| done.studio.host.clone()),
+            link.heard_after_ms = connected.as_ref().ok().map(|done| done.heard_after_ms),
+            link.refused = connected.as_ref().err().map(ToString::to_string),
+            "connect ableton"
+        );
+        // Live answered on another of the ports: controlled there.
+        let connected = connected.map_err(actions::Refusal::TransportLink).and_then(|done| {
+            if done.live.port != ports[0] {
+                self.transport_link(&LinkAction::ControlRemote { remote: Some(done.live.clone()) })?;
+            }
+            Ok(done)
+        });
+        connected.map_err(|why| {
+            self.link.lock().unwrap_or_else(PoisonError::into_inner).link = before;
+            self.relink();
+            why
+        })
+    }
+
+    /// Follow or lead as the link says: hear the port a MIDI clock is
+    /// followed from; lead MIDI clock and timecode to their ports from
+    /// the graph.
+    pub(crate) fn relink(&self) {
+        use midi_device::MidiDevice as _;
+        use transport_link::{Mode, Output, Source};
+        let ports = self.midi_ports();
+        let link = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
+        let follow = match &link.mode {
+            Mode::Follow { source: Source::MidiClock { port } | Source::Mtc { port } } => Some(midi_device::PortId(port.clone())),
+            _ => None,
+        };
+        {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            if host.listening != follow {
+                if let (Some(ports), Some(old)) = (&ports, host.listening.take()) {
+                    ports.unlisten(&old);
+                }
+                host.heard = None;
+                host.clock = midi_sync::ClockFollower::new();
+                host.mtc = midi_sync::MtcFollower::new();
+                if let (Some(ports), Some(port)) = (&ports, &follow) {
+                    let (to, heard) = std::sync::mpsc::channel();
+                    if ports.listen(port, to).is_ok() {
+                        host.heard = Some(heard);
+                        host.listening = Some(port.clone());
+                    }
+                }
+            }
+        }
+        self.listen_osc(match &link.mode {
+            Mode::Follow { source: Source::Osc { port } } => Some(*port),
+            _ => None,
+        });
+        let mut leading = midi_ports::lead::Leading {
+            frame_rate: link.frame_rate,
+            offset: link.offset,
+            ..midi_ports::lead::Leading::NOWHERE
+        };
+        if let (Mode::Lead { outputs }, Some(ports)) = (&link.mode, &ports) {
+            let slot_of = |port: &str| {
+                let port = midi_device::PortId(port.to_string());
+                let _ = ports.execute(midi_device::MidiDeviceAction::EnableOutput { port: port.clone(), enabled: true });
+                ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+            };
+            for output in outputs {
+                match output {
+                    Output::MidiClock { port } => leading.clock = slot_of(port),
+                    Output::Mtc { port } => leading.mtc = slot_of(port),
+                    Output::Link { .. } | Output::Studio | Output::ArtNet | Output::Ltc { .. } => {}
+                }
+            }
+        }
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.lead.set(leading);
+        mix.following = follow.is_some();
+        // Following any clock (OSC included), the play rate is drift
+        // correction: never heard as pitch.
+        mix.keep_pitch.set(link.follows());
+        mix.follow(&self.project.state());
+    }
+
+    /// Once every few milliseconds, from a control loop (the window's, or
+    /// `engine serve`'s): what the followed clock said, where that is (the
+    /// outside arrangement's song and place, through its tempo map), and
+    /// the transport moved to keep with it (a start or stop, a locate past
+    /// a frame, a song of the setlist gone to). Never the tempo: that's the
+    /// song's. `now_us` is the MIDI ports' clock.
+    pub fn link_tick(&self, now_us: u64) {
+        use transport_link::{Following, Mode, Place, Source};
+        if self.let_freeze_go_on_play() {
+            tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
+        }
+        self.roll_on();
+        let (heard, link) = {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            let Mode::Follow { source: source @ (Source::MidiClock { .. } | Source::Mtc { .. } | Source::Osc { .. }) } = host.link.mode.clone() else {
+                host.following = Following::default();
+                // Following over: the rate it pulled to goes with it.
+                if host.by_rate.seeks() > 0 || host.by_rate.rate() != 1.0 {
+                    host.by_rate = midi_sync::ByRate::default();
+                    drop(host);
+                    let _ = self.move_transport(transport::TransportAction::SetPlayRate { rate: 1.0 });
+                }
+                return;
+            };
+            let messages: Vec<(u64, Vec<u8>)> = host.heard.as_ref().map(|from| from.try_iter().collect()).unwrap_or_default();
+            for (at, bytes) in &messages {
+                match source {
+                    Source::Mtc { .. } => host.mtc.message(*at, bytes),
+                    Source::Osc { .. } => host.osc.packet(*at, bytes),
+                    _ => host.clock.message(*at, bytes),
+                }
+            }
+            let heard = match source {
+                Source::Mtc { .. } => host.mtc.heard(now_us),
+                Source::Osc { .. } => host.osc.heard(now_us),
+                _ => host.clock.heard(now_us),
+            };
+            (heard, host.link.clone())
+        };
+        let mtc = matches!(link.mode, Mode::Follow { source: Source::Mtc { .. } });
+        let osc = matches!(link.mode, Mode::Follow { source: Source::Osc { .. } });
+        // Where the heard position is: a place of the outside arrangement,
+        // or with none, the song's own time (timecode less the offset, or
+        // beats through the song's tempo map).
+        let place = heard.position.map(|position| match (&link.arrangement, mtc) {
+            (Some(arrangement), true) => arrangement.place_seconds(link.song_seconds(position), heard.note),
+            (Some(arrangement), false) => arrangement.place_beats(position, heard.note, heard.wrapped),
+            (None, true) => Place::Song { entry: 0, seconds: link.song_seconds(position) },
+            (None, false) => Place::Song { entry: 0, seconds: self.project.state().tempo.seconds_at(time::Beats(position)).0 },
+        });
+        // Detached: heard (so attaching again is at once), never followed.
+        let follows = link.follows();
+        let target = match place {
+            Some(Place::Song { entry, seconds }) => {
+                if link.arrangement.is_some() && follows {
+                    self.follow_entry(entry, seconds);
+                }
+                Some(seconds)
+            }
+            Some(Place::Between | Place::Unknown { .. }) | None => None,
+        };
+        {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(Place::Song { entry, .. }) = place {
+                host.entry = Some(entry);
+            }
+            if let Some(asked) = host.asked.take() {
+                match asked.heard_done(&heard) {
+                    Some(done) => {
+                        host.unheard = done == "unheard";
+                        tracing::info!(command.verb = asked.command.verb(), command.ms = asked.sent.elapsed().as_secs_f64() * 1e3, command.outcome = done, "remote command heard");
+                    }
+                    None => host.asked = Some(asked),
+                }
+            }
+            host.following = Following {
+                lock: Some(heard.lock),
+                playing: heard.playing,
+                position: heard.position,
+                note: heard.note,
+                place: link.arrangement.as_ref().and(place),
+                role: link.role(),
+                detached: link.detached,
+                asked: host.asked.is_some(),
+                unheard: host.unheard,
+                remote_known: link.remote.is_some(),
+                quiet_ms: heard.quiet_us.map(|us| us as f64 / 1_000.0),
+                late_ms: heard.late_us.map(|us| us / 1_000.0),
+                error_ms: None,
+                rate_ppm: None,
+                seeks: 0,
+            };
+        }
+        if !follows {
+            return;
+        }
+        // Where our playhead is at `now_us`: the engine's clock moved on to
+        // its last block's end, and the playhead since. Only OSC, followed
+        // by rate to a fraction of a ms, reads past the block; timecode and
+        // clock are a frame or a tick off before they move it, more than a
+        // block, and an offline engine's clock moves only as it renders.
+        let sent = self.transport.sent();
+        let since = self.link.lock().unwrap_or_else(PoisonError::into_inner).block_clock.since_block(now_us, self.transport.now(), f64::from(sent.rate.hz()));
+        let moved = if sent.playing && osc { since * sent.play_rate } else { 0.0 };
+        let ours = midi_sync::Ours { playing: sent.playing, seconds: self.heading() + moved };
+        // Playing, the place followed is where Studio's playhead must be
+        // for both to be heard together (output latencies lined up);
+        // stopped, the place itself.
+        let target = if heard.playing { target.map(|to| to + self.heard_later(&link, f64::from(sent.rate.hz()))) } else { target };
+        // OSC (its place exact, its clock mapped onto ours): kept with by
+        // rate, a seek only on a jump (old Studio's daw-sync). Timecode
+        // and clock, a frame or a tick at 120 bpm off is a locate.
+        let actions = if osc {
+            let actions = self.link.lock().unwrap_or_else(PoisonError::into_inner).by_rate.follow(&heard, target, ours, now_us as f64);
+            // A seek with the source playing lands at the next block's
+            // start, the engine's clock, `since` before now: met where the
+            // source was then, so the two run together from that block.
+            let lands = if heard.playing { since } else { 0.0 };
+            actions
+                .into_iter()
+                .map(|action| match action {
+                    transport::TransportAction::Seek { seconds } => transport::TransportAction::Seek { seconds: seconds - lands },
+                    other => other,
+                })
+                .collect()
+        } else {
+            let tolerance = if mtc { 1.0 / link.frame_rate.fps() } else { 60.0 / 120.0 / f64::from(midi_sync::PPQN) };
+            midi_sync::follow(&heard, target, ours, tolerance)
+        };
+        // Between two songs while the outside player plays on (the gaps of
+        // a set's timeline): Studio plays on as it does, never stopped
+        // there; the next song is gone to where the player reaches it.
+        let playing_between = heard.playing && matches!(place, Some(Place::Between)) && link.arrangement.is_some();
+        let actions = if playing_between { Vec::new() } else { actions };
+        for action in actions {
+            // A move refused (the queue full) is asked again next tick.
+            let _ = match action {
+                // The outside player stopped: in place, where it says. The
+                // device's stop behaviour (back where play started) is for
+                // a person's stop.
+                transport::TransportAction::Stop => {
+                    use transport::Transport as _;
+                    self.transport.execute(action).map_err(|_| ())
+                }
+                _ => self.move_transport(action).map_err(|_| ()),
+            };
+        }
+        // Studio's playhead against where the source is, once this tick's
+        // move is made (a locate under way counts as landed), while both
+        // play in a song: what's left after following, not the jump.
+        let error_ms = match (target, heard.playing, self.transport.sent().playing) {
+            (Some(to), true, true) => Some((self.heading() + moved - to) * 1_000.0),
+            _ => None,
+        };
+        let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.following.error_ms = error_ms;
+        if osc {
+            host.following.rate_ppm = Some((host.by_rate.rate() - 1.0) * 1e6);
+            host.following.seeks = host.by_rate.seeks();
+            host.worst_ms = host.worst_ms.max(error_ms.map_or(0.0, f64::abs));
+            // Once a second while following: one wide event of how it
+            // keeps (a seek after the first is a jump, or a clock gone
+            // wrong).
+            if host.told.is_none_or(|told| now_us.saturating_sub(told) >= 1_000_000) {
+                tracing::info!(
+                    link.source = "osc",
+                    link.lock = ?heard.lock,
+                    link.playing = heard.playing,
+                    follow.error_ms = error_ms,
+                    follow.gap_ms = host.by_rate.gap().map(|gap| gap * 1_000.0),
+                    follow.worst_ms = host.worst_ms,
+                    follow.rate_ppm = (host.by_rate.rate() - 1.0) * 1e6,
+                    follow.learned_ppm = host.by_rate.learned() * 1e6,
+                    follow.seeks = host.by_rate.seeks(),
+                    follow.late_ms = heard.late_us.map(|us| us / 1_000.0),
+                    "transport link following"
+                );
+                host.told = Some(now_us);
+                host.worst_ms = 0.0;
+            }
+        }
+    }
+
+    /// Studio alone, playing a setlist that rolls on: as the playhead nears
+    /// the song's end, the next song is gone to, landing on the frame after
+    /// the song's last, playing (on a real-time output; an offline render
+    /// hands over through `Performer::render`). Following or a remote, the
+    /// outside player says where to be, and nothing is done here.
+    fn roll_on(&self) {
+        use transport::Transport as _;
+        if self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows() || matches!(self.config.output, Output::Offline) {
+            return;
+        }
+        let Some(set) = self.set() else { return };
+        let state = self.transport.sent();
+        let Some((next, end)) = set.performer.rolls_into().filter(|_| state.playing) else { return };
+        let left = end - self.heading();
+        if !(end > 0.0 && left <= ROLL_ON_AHEAD_SECONDS) {
+            return;
+        }
+        let frame = self.transport.now() + (left.max(0.0) * f64::from(self.config.rate.hz())).round() as u64;
+        *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
+        if let Err(why) = self.perform(setlist::PerformAction::GoToSong { entry: next }) {
+            tracing::warn!(%why, "the setlist couldn't roll on into the next song");
+        }
+        self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
+    }
+
+    /// Hear OSC on UDP `port` (all addresses of this machine), or nothing:
+    /// a thread of its own stamps each packet by the clock `link_tick` is
+    /// handed and passes it on as the MIDI ports pass theirs. A port
+    /// already heard is left; another stops the one before.
+    fn listen_osc(&self, port: Option<u16>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        if host.osc_listening.as_ref().map(|(heard, _)| *heard) == port {
+            return;
+        }
+        if let Some((_, stop)) = host.osc_listening.take() {
+            stop.store(true, Ordering::Release);
+            // A MIDI port's, when one is listened to now, stays.
+            if host.listening.is_none() {
+                host.heard = None;
+            }
+        }
+        host.osc = midi_sync::osc::OscFollower::new();
+        let Some(port) = port else { return };
+        let clock = self.midi_ports().map_or_else(|| self.midi_clock.clone(), |ports| ports.clock().clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (to, heard) = std::sync::mpsc::channel();
+        let stopping = stop.clone();
+        let spawned = std::thread::Builder::new().name("transport link osc".into()).spawn(move || {
+            // The port may still be the last listener's for a moment.
+            let socket = (0..50).find_map(|_| {
+                let bound = std::net::UdpSocket::bind(("0.0.0.0", port));
+                if bound.is_err() {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                bound.ok()
+            });
+            let Some(socket) = socket else {
+                tracing::warn!(port, "the OSC port won't open: nothing is followed");
+                return;
+            };
+            let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(100)));
+            let mut buffer = [0u8; 1_536];
+            while !stopping.load(Ordering::Acquire) {
+                if let Ok(size) = socket.recv(&mut buffer)
+                    && to.send((clock.now_us(), buffer[..size].to_vec())).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => {
+                host.heard = Some(heard);
+                host.osc_listening = Some((port, stop));
+            }
+            Err(why) => tracing::warn!(%why, "no thread to hear OSC on: nothing is followed"),
+        }
+    }
+
+    /// Where the playhead is going: a locate under way's target (where it
+    /// will be when it lands, on the clock now), else where it is. What
+    /// following compares with, so a locate isn't asked twice.
+    pub(crate) fn heading(&self) -> f64 {
+        use transport::Transport as _;
+        let state = self.transport.sent();
+        let now = self.transport.now();
+        match state.locating.filter(|locate| now < locate.at) {
+            Some(locate) => {
+                let early = i64::try_from(locate.at - now).unwrap_or(i64::MAX);
+                state.rate.seconds(time::Samples(locate.to.0 - early)).0
+            }
+            None => self.playhead(),
+        }
+    }
+
+    /// A setlist move of a person's, Studio a remote: the outside player
+    /// sent to the song's start (next, previous, go to) or played or
+    /// stopped; the setlist goes there as the player is heard to. `None`
+    /// when not a remote or with no follow table: the setlist moves itself.
+    pub fn remote_perform(&self, action: &setlist::PerformAction) -> Option<Result<(), actions::Refusal>> {
+        use midi_sync::osc::Command;
+        use setlist::PerformAction;
+        let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.link.commands()?;
+        let table = host.link.arrangement.as_ref()?;
+        let no_song = || Err(actions::Refusal::TransportLink(transport_link::LinkError::NoSongThere));
+        let start = |song: Option<&transport_link::OutsideSong>| song.map(|song| Command::Seek { beats: song.start_beats });
+        let command = match action {
+            PerformAction::NextSong | PerformAction::PreviousSong => {
+                let here = host.following.position.unwrap_or(0.0);
+                start(table.song_beside(here, matches!(action, PerformAction::NextSong)))
+            }
+            PerformAction::GoToSong { entry } => start(table.songs.iter().find(|song| song.entry == entry.0)),
+            PerformAction::PlaySetlist => Some(Command::Play),
+            PerformAction::StopSetlist => Some(Command::Stop),
+            _ => return None,
+        };
+        let Some(command) = command else { return Some(no_song()) };
+        Some(send(&mut host, command).map_err(actions::Refusal::from))
+    }
+
+    /// The title of song `entry` of the outside player's set, as the
+    /// follow table names it (the mode selector's).
+    pub fn link_song(&self, entry: u64) -> Option<String> {
+        let host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+        host.link.arrangement.as_ref()?.songs.iter().find(|song| song.entry == entry).map(|song| song.title.clone())
+    }
+
+    /// How late the outside player's sound is after the place it sends, ms
+    /// (the link's follow offset): the mode selector's to show and nudge.
+    pub fn follow_offset_ms(&self) -> f64 {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follow_offset_ms
+    }
+
+    /// What following an outside clock reads now (locked, riding, lost;
+    /// where it says; the song note; the place): for a screen or an agent.
+    pub fn following(&self) -> transport_link::Following {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).following
+    }
+
+    /// The setlist open goes to `entry` when it's another song: its
+    /// session (made ready) swapped in, landing on `seconds` of it (where
+    /// the outside player is), its graph and the playhead on one block.
+    fn follow_entry(&self, entry: u64, seconds: f64) {
+        use setlist::{EntryId, PerformAction, SetPerformer as _};
+        let Some(performer) = self.performer() else { return };
+        let Some(performance) = performer.performance() else { return };
+        if performance.current != EntryId(entry) {
+            *self.switch_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(seconds);
+            // Refused (not a song here): the place still follows within
+            // what's loaded; the state shows the entry asked for.
+            let _ = self.perform(PerformAction::GoToSong { entry: EntryId(entry) });
+            self.switch_to.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
+    }
+
+    /// Move the transport, and keep where play started: a stop goes back
+    /// there when this device's stop behaviour says so.
+    pub(crate) fn move_transport(&self, action: transport::TransportAction) -> Result<(), transport::TransportError> {
+        use transport::Transport as _;
+        // As it will be once what's already sent is applied: a stop right
+        // after play is a stop while playing.
+        let before = self.transport.sent();
+        let here = self.playhead();
+        let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
+        let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = transport::play_started(*started, &action, here, before.playing);
+        // A locate while playing: what is streamed from disk where it lands
+        // is read first, here, so the first blocks there find it.
+        if let transport::TransportAction::Seek { seconds } = action
+            && before.playing
+        {
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).land(seconds);
+        }
+        self.transport.execute(action)?;
+        *started = next;
+        if stopping && let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
+            self.transport.execute(back)?;
+        }
+        Ok(())
+    }
+}
+
+/// How long before a song's end the next is gone to when the set rolls on:
+/// time to swap its session in (made ready ahead) before its first frame.
+const ROLL_ON_AHEAD_SECONDS: f64 = 0.75;
+
+/// Leading over MIDI from the graph.
+#[derive(Default)]
+pub(crate) struct Lead {
+    pub(crate) leading: midi_ports::lead::Leading,
+    pub(crate) node: Option<(midi_ports::live::OutId, rtrb::Producer<midi_ports::lead::Leading>)>,
+}
+
+impl Lead {
+    pub(crate) fn set(&mut self, leading: midi_ports::lead::Leading) {
+        self.leading = leading;
+        if let Some((_, tell)) = &mut self.node {
+            let _ = tell.push(leading);
+        }
+    }
+}
+
+/// The transport link and what follows a clock over MIDI.
+#[derive(Default)]
+pub(crate) struct LinkHost {
+    pub(crate) link: transport_link::Link,
+    pub(crate) clock: midi_sync::ClockFollower,
+    pub(crate) mtc: midi_sync::MtcFollower,
+    pub(crate) osc: midi_sync::osc::OscFollower,
+    pub(crate) heard: Option<std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
+    pub(crate) listening: Option<midi_device::PortId>,
+    /// The UDP port OSC is heard on, and its thread's stop.
+    pub(crate) osc_listening: Option<(u16, Arc<std::sync::atomic::AtomicBool>)>,
+    /// What following read at the last tick.
+    pub(crate) following: transport_link::Following,
+    /// The song of the set last heard: where a place of Studio's is sent
+    /// as the set's beats.
+    pub(crate) entry: Option<u64>,
+    /// The socket commands go out on (made on the first).
+    pub(crate) commands: Option<std::net::UdpSocket>,
+    /// The command sent and not yet heard done.
+    pub(crate) asked: Option<Pending>,
+    /// The last command was never heard done.
+    pub(crate) unheard: bool,
+    /// Where the setlist's follow table is kept: a follow offset set is
+    /// written back there.
+    pub(crate) table_file: Option<std::path::PathBuf>,
+    /// Following OSC by rate: the drift controller and its seeks.
+    pub(crate) by_rate: midi_sync::ByRate,
+    /// How far the playhead is past the engine's last block when a tick
+    /// reads it.
+    pub(crate) block_clock: midi_sync::BlockClock,
+    /// The last `transport link following` wide event: when (the ports'
+    /// clock, µs), and the worst gap since, ms.
+    pub(crate) told: Option<u64>,
+    pub(crate) worst_ms: f64,
+}
+
+/// A command sent to the outside player, and when: done once it's heard
+/// there (a confirmation, never a move of its own).
+#[derive(Debug)]
+pub(crate) struct Pending {
+    pub(crate) command: midi_sync::osc::Command,
+    pub(crate) sent: std::time::Instant,
+}
+
+/// Unheard after this long, a command is let go of (and told so).
+const ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl Pending {
+    /// "heard" when the player is heard where and how it was asked to be,
+    /// "unheard" past [`ASKED_FOR`]; `None` while waiting.
+    fn heard_done(&self, heard: &midi_sync::Heard) -> Option<&'static str> {
+        use midi_sync::osc::Command;
+        let waited = self.sent.elapsed();
+        // Playing on since: how far it may have gone, in beats.
+        let gone = waited.as_secs_f64() * heard.rate.unwrap_or(120.0) / 60.0 + 0.05;
+        let near = |beats: f64| heard.position.is_some_and(|at| at >= beats - 0.01 && at <= beats + gone);
+        let done = match self.command {
+            Command::Play => heard.playing,
+            Command::Stop => !heard.playing,
+            Command::Seek { beats } => near(beats),
+            Command::PlayAt { beats } => heard.playing && near(beats),
+        };
+        match (done, waited > ASKED_FOR) {
+            (true, _) => Some("heard"),
+            (false, true) => Some("unheard"),
+            (false, false) => None,
+        }
+    }
+}
+
+/// Where `seconds` of Studio's song is in the outside player's set, beats:
+/// through the follow table (the song last heard), else the song's own
+/// tempo map (a set that is the song).
+fn set_beats(host: &LinkHost, project: &ProjectRef, seconds: f64) -> Option<f64> {
+    match &host.link.arrangement {
+        Some(table) => table.beats_in(host.entry?, seconds),
+        None => Some(project.state().tempo.beats_at(time::Seconds(seconds)).0),
+    }
+}
+
+/// Send `command` to the remote; refused (busy) when it can't go.
+fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), transport::TransportError> {
+    let remote = host.link.commands().cloned().ok_or(transport::TransportError::Busy)?;
+    let span = tracing::info_span!(
+        "transport_link.command",
+        command.verb = command.verb(),
+        command.beats = ?command,
+        command.to = format!("{}:{}", remote.host, remote.port),
+        outcome = tracing::field::Empty,
+    );
+    let _entered = span.enter();
+    if host.commands.is_none() {
+        host.commands = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok();
+    }
+    let sent = host
+        .commands
+        .as_ref()
+        .ok_or(transport::TransportError::Busy)?
+        .send_to(&midi_sync::osc::encode_command(command), (remote.host.as_str(), remote.port));
+    span.record("outcome", if sent.is_ok() { "sent" } else { "unsent" });
+    sent.map_err(|_| transport::TransportError::Busy)?;
+    host.asked = Some(Pending { command, sent: std::time::Instant::now() });
+    Ok(())
+}
+
+/// A play, stop or seek of a person's, Studio a remote: sent to the outside
+/// player (play from Studio's place, so it starts where Studio shows) and
+/// not done here; `None` when not a remote (or another action).
+pub(crate) fn route(link: &Mutex<LinkHost>, project: &ProjectRef, local: &TransportRef, action: &TransportAction) -> Option<Result<(), transport::TransportError>> {
+    use midi_sync::osc::Command;
+    use transport::Transport as _;
+    let mut host = link.lock().unwrap_or_else(PoisonError::into_inner);
+    host.link.commands()?;
+    let command = match action {
+        TransportAction::Play => {
+            let state = local.sent();
+            let seconds = state.rate.seconds(state.position_at(local.now())).0;
+            set_beats(&host, project, seconds).map_or(Command::Play, |beats| Command::PlayAt { beats })
+        }
+        TransportAction::Stop => Command::Stop,
+        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => match set_beats(&host, project, *seconds) {
+            Some(beats) => Command::Seek { beats },
+            None => return Some(Err(transport::TransportError::NotOnTheTimeline { seconds: *seconds })),
+        },
+        _ => return None,
+    };
+    Some(send(&mut host, command))
+}
+
+/// The transport a person plays ([`Engine::played`]): the engine's, or the
+/// outside player's when Studio is its remote ([`route`]).
+pub(crate) struct Played {
+    pub(crate) inner: TransportRef,
+    pub(crate) link: Arc<Mutex<LinkHost>>,
+    pub(crate) project: ProjectRef,
+}
+
+impl transport::Transport for Played {
+    fn execute(&self, action: TransportAction) -> Result<(), transport::TransportError> {
+        route(&self.link, &self.project, &self.inner, &action).unwrap_or_else(|| self.inner.execute(action))
+    }
+
+    fn state(&self) -> transport::TransportState {
+        self.inner.state()
+    }
+
+    fn sent(&self) -> transport::TransportState {
+        self.inner.sent()
+    }
+
+    fn now(&self) -> u64 {
+        self.inner.now()
+    }
+
+    fn states(&self) -> architect::Subscription<transport::TransportState> {
+        self.inner.states()
+    }
+}
+
+/// The engine's transport as it hands it out: every play, stop and seek,
+/// whoever asked (a window, an agent, the setlist, an outside player), is a
+/// wide event (`transport.moved`): the song open and its session's
+/// document, the players sounding and the songs' players parked ready, and
+/// whether it was applied. Two songs heard at once shows as players of more
+/// tracks than the song has, or another document than the song's.
+pub(crate) struct Heard<T> {
+    pub(crate) inner: T,
+    pub(crate) session: SessionHistory,
+    pub(crate) mix: Arc<Mutex<Mix>>,
+}
+
+/// What the event tells of the mix: players sounding (lighting's aside),
+/// the tracks they're on, and the songs parked ready.
+fn sounding(mix: &Mix) -> (usize, usize, usize) {
+    let players: Vec<TrackId> = mix.players.keys().filter(|(_, kind)| *kind != lighting_item::KIND).map(|(track, _)| *track).collect();
+    let tracks = players.iter().collect::<std::collections::BTreeSet<_>>().len();
+    (players.len(), tracks, mix.ready.len())
+}
+
+impl<T: transport::Transport> transport::Transport for Heard<T> {
+    fn execute(&self, action: TransportAction) -> Result<(), transport::TransportError> {
+        let (moved, seconds) = match action {
+            TransportAction::Play => ("play", None),
+            TransportAction::Stop => ("stop", None),
+            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => ("seek", Some(seconds)),
+            _ => return self.inner.execute(action),
+        };
+        let span = tracing::info_span!(
+            "transport.moved",
+            transport.action = moved,
+            transport.seconds = seconds,
+            transport.was_playing = self.inner.sent().playing,
+            song.folder = tracing::field::Empty,
+            song.document = tracing::field::Empty,
+            mix.players = tracing::field::Empty,
+            mix.player_tracks = tracing::field::Empty,
+            mix.songs_ready = tracing::field::Empty,
+            outcome = tracing::field::Empty,
+        );
+        let _entered = span.enter();
+        // Never waiting on either: a move made while one is busy is still told.
+        if let Some((document, folder)) = self.session.document_now() {
+            span.record("song.folder", folder.as_str());
+            span.record("song.document", document);
+        }
+        if let Ok(mix) = self.mix.try_lock() {
+            let (players, tracks, ready) = sounding(&mix);
+            span.record("mix.players", players);
+            span.record("mix.player_tracks", tracks);
+            span.record("mix.songs_ready", ready);
+        }
+        let result = self.inner.execute(action);
+        span.record("outcome", if result.is_ok() { "applied" } else { "refused" });
+        result
+    }
+
+    fn state(&self) -> transport::TransportState {
+        self.inner.state()
+    }
+
+    fn sent(&self) -> transport::TransportState {
+        self.inner.sent()
+    }
+
+    fn now(&self) -> u64 {
+        self.inner.now()
+    }
+
+    fn states(&self) -> architect::Subscription<transport::TransportState> {
+        self.inner.states()
+    }
+}

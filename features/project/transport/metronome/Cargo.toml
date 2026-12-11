@@ -1,0 +1,22 @@
+[package]
+name = "metronome"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The metronome: a click on every beat of the song's tempo map, the downbeat accented, to the sample"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+transport.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+# The one count of bars and beats (the ruler's, the grid's, MIDI playback's).
+tempo-map.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+processor-conformance.workspace = true

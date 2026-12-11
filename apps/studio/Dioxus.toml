@@ -1,15 +1,54 @@
-[application]
-name = "studio-app"
+# Studio's app build: `dx bundle` makes the macOS .app/.dmg and the Linux
+# AppImage/.deb from this file. Run it through the justfile, which adds the
+# steps dx doesn't take (scripts/bundle/):
+#
+#   just bundle-macos    # target/desktop/Studio-<v>-macos-arm64.{dmg,zip}, signed, notarized, stapled
+#   just bundle-linux    # target/desktop/Studio-<v>-linux-<arch>.{AppImage,deb}
+#
+# What ships: one program, `studio` (the window, the engine in process, the
+# CLI and `studio mcp`), and beside it `stage-viz`, the 3D stage's own
+# program, which the stage pane starts from the program's folder.
 
-[web.app]
-title = "Studio"
+[application]
+name = "Studio"
 
 [bundle]
-# The App Store record "Studio - by FastTrackStudio" (ios/: TestFlight).
-identifier = "app.fasttrackstudio.studio"
-publisher = "FastTrackStudio"
+# Old Studio's Mac app is app.fasttrackstudio.studio; this one replaced it on
+# voyager as "Studio" under its own identifier.
+identifier = "app.fasttrackstudio.studio.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Studio: rehearse, perform and light a show"
+icon = ["../../scripts/desktop/icon-1024.png"]
+# Paths are from apps/studio (dx runs here). Each lands in the app's
+# resources under its own name: Contents/Resources on macOS,
+# /usr/lib/Studio on Linux, where `lighting_data::root` and
+# `stage_3d::app::default_assets_dir` look.
+#   lighting-data/data   the venues (the Venue screenset's stage), GDTF models, profiles, the library
+#   stage-viz-assets     the 3D stage's people, props and fixture meshes (a link to stage-3d/assets)
+resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
+# The sidecar: dx copies `<path>-<target triple>` beside `studio` as
+# `stage-viz` (Contents/MacOS, /usr/bin). scripts/bundle/stage-viz.sh builds
+# it there first; dx builds only `studio`.
+external_bin = ["../../target/bundle/stage-viz"]
 
-# `dx serve` (the local dev loop, :8097): Studio's calls to Drive go to
-# the Drive node on this computer, which answers them under /studio/api.
-[[web.proxy]]
-backend = "http://127.0.0.1:8096/studio/api/"
+[bundle.macos]
+minimum_system_version = "13.0"
+# The Developer ID identity in airlock's build keychain (fts-build.keychain,
+# on the search list). dx signs Contents/MacOS/studio, then the .app with
+# --deep (stage-viz with it), hardened runtime on, and the .dmg.
+signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
+entitlements = "bundle/macos.entitlements"
+hardened_runtime = true
+# dx writes a bare Info.plist; Studio's (the usage descriptions for the
+# microphone, Bluetooth and the local network) is bundle/Info.plist.in with
+# this build's version and number, written here by scripts/bundle/macos.sh.
+info_plist_path = "../../target/bundle/Info.plist"
+# Copied into Contents/ as they are: MacOS/studio-mcp, a link to `studio`,
+# which answers it as `studio mcp` (where old Studio's own studio-mcp was).
+files = { "MacOS" = "bundle/macos-links" }
+
+[bundle.deb]
+depends = ["libasound2", "libfontconfig1"]
+section = "sound"

@@ -1,0 +1,19 @@
+[package]
+name = "mic-modeling-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Mic modeling: dual-capsule models from measured .micm files, with a zero-latency convolver"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The tables (pattern steps, low-cut positions) and the solo.
+mic-modeling.workspace = true
+dsp-core.workspace = true
+realfft = "3.0"
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }

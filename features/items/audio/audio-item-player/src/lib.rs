@@ -1,0 +1,863 @@
+//! Plays one track's audio items, to the sample.
+//!
+//! A controller/processor pair. The **controller** follows the project:
+//! given a track's items, it works out a schedule on the control side
+//! (where each item starts and ends in frames, which decoded media it
+//! reads from where, its fades and gain) and publishes it as a value. The
+//! **processor** plays the latest schedule: it follows the transport's
+//! [`Timeline`] port, so it knows where every frame of the block is, and
+//! adds each item's samples into its audio output from the exact frame the
+//! item starts to the frame before it ends. It never reads the document,
+//! never touches a disk (the media is decoded already, shared by `Arc`, or
+//! a [`media::Window`] a reader thread keeps filled), and never allocates,
+//! frees, locks or waits.
+//!
+//! A streamed clip says where it reads every block, playing or not (its
+//! first frame while the playhead is before it), so the reader fills there.
+//! A block whose frames aren't read yet plays that clip as silence and
+//! counts an underrun on its window.
+//!
+//! An item's level on frame `k` of it is its gain × [`item::fade_level`],
+//! worked out in `f64` and applied as `f32`: after the warp, on the item's
+//! own frames, as old Studio applied fades (`render/item_mix.rs:174` at
+//! `6985ad98f`).
+//!
+//! **What frame of its media an item frame plays** is the item's warp
+//! ([`warp`]: its offset, rate, stretch markers, reverse; its media read
+//! again from the start past its end when it loops), and how it's read
+//! ([`How`]):
+//! - **straight**: at rate 1, unwarped, unshifted: frame for frame;
+//! - **varispeed**: a rate (or stretch markers) without preserved pitch,
+//!   or a reversed or looped item at rate 1: the warp's frames read by
+//!   linear interpolation, pitch moving with speed like tape (old Studio's
+//!   reading of every item, `render/item_mix.rs:118`);
+//! - **vocoder** ([`voice`]): a rate or stretch markers with preserved
+//!   pitch, or any pitch shift: `stretch_dsp`'s phase vocoder, which
+//!   reads the media where the warp says and adds no latency. Old Studio
+//!   played a preserved-pitch rate as varispeed and a pitch shift by
+//!   playing faster (its length and timing changed with it): faults, not
+//!   copied.
+//!
+//! A streamed clip's window is opened the clip's way ([`media::Way`]): a
+//! reversed one reads ahead downward, a looping one reads on across the
+//! seam from the media's start, its positions unwrapped (the window wraps
+//! them), so what the player wants and reads is the warp's position as it
+//! is.
+//!
+//! **An item's envelopes** ([`item::ItemCurves`], given with the song) are
+//! applied after the warp on every frame of it, as old Studio applied its
+//! take envelopes (`render/item_mix.rs:70`–`:170`): its volume times its
+//! playing take's, a mute over 0.5 silencing it, its pan by the balance law
+//! (`mixer::balance`, the faders'); a pitch envelope plays it through the
+//! vocoder, its value read at the start of each 256-frame chunk (the
+//! vocoder takes a new transposition from its next hop in any case). Old
+//! Studio played a pitch envelope as a rate (its timing moved with it): a
+//! fault, not copied.
+//!
+//! **At a play rate other than 1** (varispeed, following an outside
+//! player): the clips are rendered a sample a frame as above, a little
+//! ahead, and read between their samples by a windowed sinc
+//! ([`varispeed`]).
+//!
+//! **Pitch kept** ([`KeepPitch`], on while the transport follows an
+//! outside player): a play rate other than 1 is a correction, never heard
+//! as pitch. The clips are rendered as at rate 1 and played a sample a
+//! frame, spliced to keep up ([`History::play_kept`]); a person's own
+//! varispeed (not following) plays as above, pitch with speed.
+//!
+//! **Not yet:** declicking when the playhead jumps into an item.
+
+pub mod varispeed;
+pub mod voice;
+pub mod warp;
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use audio::{Audio, AudioBuffer};
+use audio_item::{AudioItem, ChannelMode, KIND};
+use item::{Item, ItemId, ItemPlayer, KindPlayer, Song, fade_level};
+use media::{Decoded, MediaId, MediaStore, MediaStoreRef, Source, Window};
+use processor::{Inputs, Outputs, Port, Processor};
+use time::{Block, SampleRate, Seconds};
+use transport::{Follow, Run, Timeline};
+
+use crate::{varispeed::History, voice::Voice, warp::Warp};
+
+/// An item's envelopes as one clip of it plays them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Curves {
+    /// Seconds into the item's envelopes at the clip's first frame.
+    pub shift: f64,
+    /// Seconds a frame.
+    pub per_frame: f64,
+    pub volume: Vec<curve::Point>,
+    /// Its playing take's volume.
+    pub take: Vec<curve::Point>,
+    pub mute: Vec<curve::Point>,
+    pub pan: Vec<curve::Point>,
+    /// Where each envelope was last read (volume, take, mute, pan): read
+    /// frame after frame, a cursor steps instead of searching.
+    pub walk: Walk,
+}
+
+/// Cursors over a clip's envelopes, kept beside them. Where they are is
+/// not what the curves are: two `Curves` with the same points are equal
+/// wherever their cursors stand.
+#[derive(Debug, Clone, Default)]
+pub struct Walk([core::cell::Cell<curve::Cursor>; 4]);
+
+impl PartialEq for Walk {
+    fn eq(&self, _: &Walk) -> bool {
+        true
+    }
+}
+
+impl Walk {
+    fn value(&self, n: usize, points: &[curve::Point], at: f64) -> Option<f64> {
+        let mut cursor = self.0[n].get();
+        let value = cursor.value(points, at);
+        self.0[n].set(cursor);
+        value
+    }
+}
+
+impl Curves {
+    /// `item`'s envelopes for a clip of it starting at its own position,
+    /// at `per_second` frames a second; none when it has none.
+    pub fn of(item: &Item, curves: &item::ItemCurves, per_second: f64) -> Option<Curves> {
+        let take = curves.take_at(item.position + 1e-9).map(|take| take.volume.clone()).unwrap_or_default();
+        let made = Curves {
+            shift: item.position - curves.origin,
+            per_frame: 1.0 / per_second,
+            volume: curves.volume.clone(),
+            take,
+            mute: curves.mute.clone(),
+            pan: curves.pan.clone(),
+            walk: Walk::default(),
+        };
+        (!(made.volume.is_empty() && made.take.is_empty() && made.mute.is_empty() && made.pan.is_empty())).then_some(made)
+    }
+
+    /// The gain on each side at clip frame `k`: volume × take volume,
+    /// nothing while muted, through the pan's balance. Each envelope read
+    /// through its cursor: exactly what `curve::value_at` gives.
+    pub fn gains(&self, k: i64) -> (f64, f64) {
+        let at = self.shift + k as f64 * self.per_frame;
+        let value = |n: usize, points: &[curve::Point], rest: f64| self.walk.value(n, points, at).unwrap_or(rest);
+        if value(2, &self.mute, 0.0) > 0.5 {
+            return (0.0, 0.0);
+        }
+        let gain = value(0, &self.volume, 1.0) * value(1, &self.take, 1.0);
+        let (left, right) = mixer::balance(value(3, &self.pan, 0.0));
+        (gain * left, gain * right)
+    }
+}
+
+/// How a clip's media is read: see the module's notes.
+#[derive(Debug, Clone)]
+pub enum How {
+    Straight,
+    Varispeed(Warp),
+    Vocoder(Arc<Voice>),
+}
+
+/// One item, as the processor plays it: frames on the timeline at the
+/// engine's rate.
+#[derive(Debug, Clone)]
+pub struct Clip {
+    /// Its first frame on the timeline.
+    pub start: i64,
+    /// How many frames it lasts.
+    pub length: i64,
+    /// Where in the media its first frame is.
+    pub from: i64,
+    pub fade_in: i64,
+    pub fade_out: i64,
+    pub gain: f64,
+    pub channels: ChannelMode,
+    pub media: Source,
+    pub how: How,
+    /// Its media starts again where it runs out.
+    pub looped: bool,
+    /// Its envelopes, if it has any.
+    pub curves: Option<Curves>,
+}
+
+/// A clip's media, as the reading paths read it.
+enum Media<'a> {
+    Resident(&'a Decoded),
+    /// Frames of a window already checked to be there.
+    Window(&'a media::Reading<'a>, usize, usize),
+}
+
+impl Media<'_> {
+    /// Where content position `at` of `clip` is read: wrapped by the clip
+    /// when resident and looped; a window's positions are as they play.
+    fn locate(&self, clip: &Clip, at: i64) -> Option<i64> {
+        match self {
+            Media::Resident(media) => clip.wrapped(at, media.frames() as i64),
+            Media::Window(_, frames, _) => if clip.looped { (at >= 0).then_some(at) } else { (0..*frames as i64).contains(&at).then_some(at) },
+        }
+    }
+
+    fn frames(&self) -> usize {
+        match self {
+            Media::Resident(media) => media.frames(),
+            Media::Window(_, frames, _) => *frames,
+        }
+    }
+
+    fn channel_count(&self) -> usize {
+        match self {
+            Media::Resident(media) => media.channel_count(),
+            Media::Window(_, _, count) => *count,
+        }
+    }
+
+    fn get(&self, frame: usize, channel: usize) -> f32 {
+        match self {
+            Media::Resident(media) => media.channel(channel).get(frame).copied().unwrap_or(0.0),
+            Media::Window(reading, _, _) => reading.sample(frame as u64, channel),
+        }
+    }
+}
+
+/// Where a voice's frames come from.
+enum Feed<'a> {
+    Resident(&'a Decoded),
+    /// A window, read a request at a time: what the last request found.
+    Streamed { window: &'a Window, reading: Option<media::Reading<'a>> },
+}
+
+/// A clip's frames as its voice reads them: by content frame, looped or
+/// silent outside its media; before the clip's first frame (below it
+/// forward, above it reversed), silent too unless it loops (the vocoder
+/// reads half a frame or more around where it plays, and what's before
+/// the item isn't the item's, nor in its window).
+struct ClipFrames<'a> {
+    clip: &'a Clip,
+    feed: Feed<'a>,
+}
+
+impl<'a> ClipFrames<'a> {
+    /// The content frames the clip's own are within: from its first
+    /// frame on, the way it plays.
+    fn bounds(&self) -> (i64, i64) {
+        let reversed = matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some());
+        match (self.clip.looped, reversed) {
+            (true, _) => (i64::MIN, i64::MAX),
+            (false, true) => (i64::MIN, self.clip.from),
+            (false, false) => (self.clip.from, i64::MAX),
+        }
+    }
+
+    /// The window's last reading checked: counted as missed if it was
+    /// rewritten under it.
+    fn finish(&mut self) {
+        if let Feed::Streamed { window, reading } = &mut self.feed
+            && let Some(reading) = reading.take()
+            && !reading.kept()
+        {
+            window.missed();
+        }
+    }
+}
+
+impl voice::Frames for ClipFrames<'_> {
+    fn prepare(&mut self, from: i64, until: i64) {
+        self.finish();
+        let (floor, ceiling) = self.bounds();
+        if let Feed::Streamed { window, reading } = &mut self.feed {
+            let (from, until) = (from.max(floor).max(0), until.min(ceiling.saturating_add(1)));
+            if from < until {
+                *reading = window.read(from as u64, until as u64);
+                if reading.is_none() {
+                    window.missed();
+                }
+            }
+        }
+    }
+
+    fn frame(&mut self, at: i64) -> (f32, f32) {
+        let (floor, ceiling) = self.bounds();
+        if at < floor || at > ceiling {
+            return (0.0, 0.0);
+        }
+        match &self.feed {
+            Feed::Resident(media) => {
+                let Some(at) = self.clip.wrapped(at, media.frames() as i64) else { return (0.0, 0.0) };
+                self.clip.sample(media.channel_count(), |n| media.channel(n).get(at as usize).copied().unwrap_or(0.0))
+            }
+            Feed::Streamed { window, reading } => {
+                let Some(reading) = reading else { return (0.0, 0.0) };
+                let inside = if self.clip.looped { at >= 0 } else { (0..window.frames() as i64).contains(&at) };
+                if !inside {
+                    return (0.0, 0.0);
+                }
+                self.clip.sample(window.channel_count(), |n| reading.sample(at as u64, n))
+            }
+        }
+    }
+}
+
+impl Clip {
+    /// A frame of the media as (left, right), its channels read by `channel`.
+    fn sample(&self, count: usize, channel: impl Fn(usize) -> f32) -> (f32, f32) {
+        match self.channels {
+            ChannelMode::Normal if count > 1 => (channel(0), channel(1)),
+            ChannelMode::Normal | ChannelMode::Left => (channel(0), channel(0)),
+            ChannelMode::Right => {
+                let right = channel(count.min(2) - 1);
+                (right, right)
+            }
+            ChannelMode::Mono => {
+                let sum: f32 = (0..count).map(channel).sum();
+                let mono = sum / count.max(1) as f32;
+                (mono, mono)
+            }
+        }
+    }
+
+    /// The timeline frames of `run` the clip covers.
+    fn span(&self, run: &Run) -> (i64, i64) {
+        let run_start = run.position.0;
+        (run_start.max(self.start), (run_start + i64::from(run.frames)).min(self.start + self.length))
+    }
+
+    /// A streamed clip tells its window where it reads from: the frame
+    /// under the playhead, or its first while the playhead is before it.
+    ///
+    /// Clips of one file share its window ([`Window::offer`]): the one
+    /// under the playhead, or else the next to start, decides where it
+    /// reads; `pass` numbers this pass over the clips.
+    fn want(&self, run: &Run, pass: u64) {
+        let Source::Streamed(window) = &self.media else { return };
+        if run.position.0 >= self.start + self.length {
+            return;
+        }
+        let k = (run.position.0 - self.start).max(0);
+        let distance = u64::try_from(self.start - run.position.0).unwrap_or(0);
+        let at = match &self.how {
+            How::Straight => self.from + k,
+            How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+        };
+        if let Ok(at) = u64::try_from(at) {
+            window.offer(pass, distance, at);
+        }
+    }
+
+    /// Content frame `at` of media `frames` long, wrapped when it loops;
+    /// none outside it.
+    fn wrapped(&self, at: i64, frames: i64) -> Option<i64> {
+        if frames <= 0 {
+            return None;
+        }
+        if self.looped {
+            return Some(at.rem_euclid(frames));
+        }
+        (0..frames).contains(&at).then_some(at)
+    }
+
+    /// The content frames item frames `from..until` read (inclusive of the
+    /// next one, for interpolation), forward: what a window must hold.
+    fn reads(&self, (from, until): (i64, i64)) -> (i64, i64) {
+        let (a, b) = match &self.how {
+            How::Straight => ((self.from + from) as f64, (self.from + until) as f64),
+            How::Varispeed(warp) => (warp.at(from as f64), warp.at((until - 1) as f64) + 1.0),
+            // Not asked: the vocoder asks its window a read at a time.
+            How::Vocoder(voice) => (voice.warp.at(from as f64), voice.warp.at(from as f64)),
+        };
+        (a.min(b).floor().max(0.0) as i64, a.max(b).ceil() as i64 + 1)
+    }
+
+    /// Add the part of the clip inside `run` into `out`.
+    fn play(&self, run: &Run, out: &mut AudioBuffer) -> bool {
+        let (from, until) = self.span(run);
+        if from >= until {
+            return false;
+        }
+        let k = (from - self.start, until - self.start);
+        match (&self.media, &self.how) {
+            (Source::Resident(media), _) => self.read(run, out, k, Media::Resident(media)),
+            (Source::Streamed(window), How::Vocoder(voice)) => {
+                let mut frames = ClipFrames { clip: self, feed: Feed::Streamed { window, reading: None } };
+                self.vocode(run, out, k, voice, &mut frames);
+                frames.finish();
+            }
+            (Source::Streamed(window), _) => {
+                let (lo, hi) = self.reads(k);
+                let source = |at: i64| u64::try_from(at).unwrap_or(0);
+                let Some(reading) = window.read(source(lo), source(hi)) else {
+                    window.missed();
+                    return true;
+                };
+                self.read(run, out, k, Media::Window(&reading, window.frames(), window.channel_count()));
+                if !reading.kept() {
+                    // Rewritten under it: the reader got that far ahead, which it
+                    // doesn't, or the playhead jumped. Counted, not undone.
+                    window.missed();
+                }
+            }
+        }
+        true
+    }
+
+    /// Item frames `from..until` of the clip, read from `media` as it's
+    /// read ([`How`]), added into `out`.
+    fn read(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), media: Media<'_>) {
+        let frames = media.frames() as i64;
+        let count = media.channel_count();
+        match &self.how {
+            How::Straight => self.add(run, out, (from, until), |k| {
+                let at = media.locate(self, self.from + k)?;
+                Some(self.sample(count, |n| media.get(at as usize, n)))
+            }),
+            How::Varispeed(warp) => self.add(run, out, (from, until), |k| {
+                let position = warp.at(k as f64);
+                let below = position.floor();
+                let frac = (position - below) as f32;
+                let at = media.locate(self, below as i64)?;
+                let next = if self.looped { media.locate(self, below as i64 + 1).unwrap_or(at) } else { (at + 1).min(frames - 1) };
+                Some(self.sample(count, |n| {
+                    let (a, b) = (media.get(at as usize, n), media.get(next as usize, n));
+                    a + (b - a) * frac
+                }))
+            }),
+            How::Vocoder(voice) => {
+                if let Media::Resident(media) = media {
+                    self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed: Feed::Resident(media) });
+                }
+            }
+        }
+    }
+
+    /// Item frames `from..until` through `voice`, reading `frames`, added
+    /// into `out` at their level.
+    fn vocode(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), voice: &Voice, frames: &mut ClipFrames<'_>) {
+        let run_start = run.position.0;
+        voice.play((from, until), frames, |k, left, right| {
+            let (l_level, r_level) = self.levels(k);
+            let frame = run.offset as usize + (self.start + k - run_start) as usize;
+            if let Some(out) = out.channel_mut(0).get_mut(frame) {
+                *out += left * l_level;
+            }
+            if let Some(out) = out.channel_mut(1).get_mut(frame) {
+                *out += right * r_level;
+            }
+        });
+    }
+
+    /// Add item frames `from..until` into `out`, each `frame(k)` at its
+    /// level; a frame with nothing to read is silence.
+    fn add(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), frame: impl Fn(i64) -> Option<(f32, f32)>) {
+        let run_start = run.position.0;
+        for k in from..until {
+            let Some((left, right)) = frame(k) else { continue };
+            let (l_level, r_level) = self.levels(k);
+            let at = run.offset as usize + (self.start + k - run_start) as usize;
+            if let Some(out) = out.channel_mut(0).get_mut(at) {
+                *out += left * l_level;
+            }
+            if let Some(out) = out.channel_mut(1).get_mut(at) {
+                *out += right * r_level;
+            }
+        }
+    }
+
+    /// Item frame `k`'s level on each side: its gain and fade, times its
+    /// envelopes', worked out in `f64`, applied as `f32`.
+    fn levels(&self, k: i64) -> (f32, f32) {
+        let level = self.gain * fade_level(k, self.length, self.fade_in, self.fade_out);
+        match &self.curves {
+            None => (level as f32, level as f32),
+            Some(curves) => {
+                let (left, right) = curves.gains(k);
+                ((level * left) as f32, (level * right) as f32)
+            }
+        }
+    }
+
+}
+
+/// The audio items of one track, played.
+#[architect::processor(name = "audio items")]
+pub struct AudioItemPlayer {
+    /// What to play: published by the controller, read by the processor.
+    #[value]
+    #[init(Vec::new())]
+    schedule: Vec<Clip>,
+    /// Where the transport was, carried from block to block.
+    #[init(Follow::default())]
+    follow: Follow,
+    /// Passes over the clips so far: what their windows' offers are of.
+    #[init(0)]
+    passes: u64,
+    /// What was rendered at rate 1 round the playhead: a varispeed reads
+    /// between its samples.
+    #[init(History::new())]
+    history: History,
+    /// Whether a play rate other than 1 keeps its pitch (following).
+    #[init(KeepPitch::default())]
+    keep_pitch: KeepPitch,
+    /// How many items sounded in the last block.
+    #[measure]
+    pub sounding: u32,
+}
+
+const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+
+impl Processor for AudioItemPlayerProcessor {
+    fn name(&self) -> &'static str {
+        "audio items"
+    }
+
+    fn ports(&self) -> &[Port] {
+        PORTS
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        let clips: &[Clip] = self.schedule.read();
+        let mut sounding = 0;
+        let passes = &mut self.passes;
+        let history = &mut self.history;
+        let keep_pitch = self.keep_pitch.get();
+        self.follow.block(timeline, block.frames, |run| {
+            *passes = passes.wrapping_add(1);
+            let pass = *passes;
+            clips.iter().for_each(|clip| clip.want(&run, pass));
+            if !run.playing {
+                history.clear();
+                return;
+            }
+            // A sample a frame: as it is, its end kept for a varispeed
+            // after it. Any other rate, or carrying on from samples
+            // rendered ahead: read from the history ([`varispeed`]).
+            if keep_pitch && (!run.on_samples() || history.holds(&run) || history.kept_off(&run)) {
+                let mut most = 0;
+                history.play_kept(&run, out, |ahead, chunk| most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32));
+                sounding += most;
+            } else if run.on_samples() && !history.holds(&run) {
+                sounding += clips.iter().filter(|clip| clip.play(&run, out)).count() as u32;
+                history.keep(&run, out);
+            } else {
+                let mut most = 0;
+                history.play(&run, out, |ahead, chunk| most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32));
+                sounding += most;
+            }
+        });
+        self.sounding.set(sounding);
+    }
+}
+
+/// Whether the players' play rate keeps its pitch: on while the
+/// transport follows an outside player (its rate a correction), off for a
+/// person's varispeed. One flag shared by every player of a kind.
+#[derive(Debug, Clone, Default)]
+pub struct KeepPitch(Arc<AtomicBool>);
+
+impl KeepPitch {
+    pub fn set(&self, on: bool) {
+        self.0.store(on, Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl AudioItemPlayerProcessor {
+    /// Keep pitch when `flag` is on (read every block).
+    pub fn keeping_pitch(mut self, flag: &KeepPitch) -> Self {
+        self.keep_pitch = flag.clone();
+        self
+    }
+}
+
+impl AudioItemPlayerController {
+    /// Play `clips` from the next block on. Never waits; the clips it
+    /// replaces are freed here, on the control side.
+    pub fn play(&self, clips: impl IntoIterator<Item = Clip>) {
+        self.set_schedule_with(|schedule| {
+            schedule.clear();
+            schedule.extend(clips);
+        });
+    }
+}
+
+/// An audio item as a clip at `rate`, if it plays: an audio item, not
+/// muted, whose media `media` gives (decoded, or a window onto it from the
+/// clip's first frame, [`first_frame`]). A clip played through the vocoder
+/// gets a voice of its own.
+pub fn clip<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl Fn(&AudioItem) -> Option<M>) -> Option<Clip> {
+    clip_reusing(item, rate, media, None)
+}
+
+/// [`clip`], keeping `voice` when it plays what this item's would (so an
+/// edit elsewhere doesn't start its vocoder again).
+pub fn clip_reusing<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl Fn(&AudioItem) -> Option<M>, voice: Option<&Arc<Voice>>) -> Option<Clip> {
+    clip_with(item, rate, media, voice, None)
+}
+
+/// [`clip_reusing`], playing `curves`, the item's envelopes.
+pub fn clip_with<M: Into<Source>>(
+    item: &Item,
+    rate: SampleRate,
+    media: impl Fn(&AudioItem) -> Option<M>,
+    voice: Option<&Arc<Voice>>,
+    curves: Option<&item::ItemCurves>,
+) -> Option<Clip> {
+    if item.kind != KIND || item.muted || !(item.rate > 0.0) {
+        return None;
+    }
+    let audio = AudioItem::from_data(&item.data)?;
+    let frames = |seconds: f64| rate.samples(Seconds(seconds)).0;
+    let start = frames(item.position);
+    let per_second = f64::from(rate.hz());
+    let pitch = curves.map(|curves| (curves.pitch.clone(), item.position - curves.origin)).filter(|(points, _)| !points.is_empty());
+    let how = how(item, per_second, voice, pitch);
+    Some(Clip {
+        start,
+        length: frames(item.end()) - start,
+        from: first_frame(item, rate),
+        fade_in: frames(item.fade_in.seconds),
+        fade_out: frames(item.fade_out.seconds),
+        gain: audio.gain,
+        channels: audio.channels,
+        media: media(&audio)?.into(),
+        how,
+        looped: item.loop_source,
+        curves: curves.and_then(|curves| Curves::of(item, curves, per_second)),
+    })
+}
+
+/// How `item` is read at `per_second` frames a second (see [`How`]).
+/// (`pitch`: a pitch envelope's points, and where the clip's frame 0 is in
+/// it, seconds.)
+fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(Vec<curve::Point>, f64)>) -> How {
+    let warp = Warp::of(item, per_second);
+    let speed_only = warp.rate == 1.0 && warp.pins.is_empty();
+    let unshifted = item.pitch == 0.0 && pitch.is_none();
+    if unshifted && warp.is_straight() {
+        return How::Straight;
+    }
+    if unshifted && (!item.preserve_pitch || speed_only) {
+        return How::Varispeed(warp);
+    }
+    let with_rate = !item.preserve_pitch;
+    let (curve, shift) = pitch.unwrap_or_default();
+    match voice {
+        Some(voice) if voice.plays(&warp, item.pitch, with_rate) && voice.pitch_curve == curve && voice.curve_shift == shift => How::Vocoder(voice.clone()),
+        _ => How::Vocoder(Arc::new(Voice::new(warp, item.pitch, with_rate, per_second).with_pitch_curve(curve, shift))),
+    }
+}
+
+/// The media frame an item's clip starts on, at `rate`: where its warp
+/// plays from (its offset, unless stretch markers say otherwise).
+pub fn first_frame(item: &Item, rate: SampleRate) -> i64 {
+    if item.stretch_markers.is_empty() && !item.reversed {
+        return rate.samples(Seconds(item.offset)).0;
+    }
+    Warp::of(item, f64::from(rate.hz())).at(0.0).floor().max(0.0) as i64
+}
+
+/// The audio kind's player part, registered in the engine's
+/// [`item::ItemKinds`]: makes a player per track, loading media through
+/// the store as items need it.
+pub struct AudioItems {
+    pub media: MediaStoreRef,
+    pub rate: SampleRate,
+    /// Every player's [`KeepPitch`].
+    pub keep_pitch: KeepPitch,
+}
+
+impl KindPlayer for AudioItems {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    /// Sound, into its track's fader.
+    fn outputs(&self) -> &'static [Port] {
+        &PORTS[1..]
+    }
+
+    fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
+        let (controller, processor) = AudioItemPlayer::pair();
+        let processor = processor.keeping_pitch(&self.keep_pitch);
+        let follower = Follower {
+            controller,
+            media: self.media.clone(),
+            rate: self.rate,
+            windows: Mutex::new(HashMap::new()),
+            shared: Mutex::new(HashMap::new()),
+            landings: Mutex::new(Vec::new()),
+            voices: Mutex::new(HashMap::new()),
+            missing: Mutex::new(HashMap::new()),
+        };
+        (Box::new(processor), Box::new(follower))
+    }
+}
+
+/// A streamed clip, as a locate's landing is worked out: where it is on the
+/// timeline, how it reads its file, and its window.
+struct Landing {
+    start: i64,
+    length: i64,
+    from: i64,
+    how: How,
+    source: MediaId,
+    window: Arc<Window>,
+}
+
+impl Landing {
+    /// The file frame (before any wrap) it reads `k` frames into it, as
+    /// [`Clip::want`] works it out.
+    fn frame(&self, k: i64) -> Option<u64> {
+        let at = match &self.how {
+            How::Straight => self.from + k,
+            How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+        };
+        u64::try_from(at).ok()
+    }
+}
+
+/// Follows one track's audio items.
+struct Follower {
+    controller: AudioItemPlayerController,
+    media: MediaStoreRef,
+    rate: SampleRate,
+    /// Each streamed item's window, by the media and frame it opened on:
+    /// kept while the item is, so an edit elsewhere doesn't read it again.
+    /// Looped and reversed items only: forward ones share their file's.
+    windows: Mutex<HashMap<ItemId, (MediaId, u64, Arc<Window>)>>,
+    /// One window per file the track's forward items play, shared by all
+    /// of them (a drum edit's slices of one take: one open file and one
+    /// read-ahead, not one a slice), kept while any item plays it.
+    shared: Mutex<HashMap<MediaId, Arc<Window>>>,
+    /// Each streamed clip, as where a locate lands in it is worked out
+    /// ([`ItemPlayer::land`]).
+    landings: Mutex<Vec<Landing>>,
+    /// Each vocoder-played item's voice, kept while it plays the same.
+    voices: Mutex<HashMap<ItemId, Arc<Voice>>>,
+    /// Media that couldn't be opened, and when it was last tried: not
+    /// tried again for every item that plays it at every edit (a session
+    /// whose audio isn't on this machine asked for 25,000 files an edit,
+    /// each failure told), only after [`RETRY_MISSING`].
+    missing: Mutex<HashMap<MediaId, std::time::Instant>>,
+}
+
+/// How long media that couldn't be opened is left before it's tried again
+/// (a file copied in afterwards plays from then).
+const RETRY_MISSING: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl ItemPlayer for Follower {
+    /// Each streamed window's landing read for where a locate to `seconds`
+    /// lands: of its clips, the one under that point, else the next to
+    /// start; read from the file, on this (the control) side.
+    fn land(&self, seconds: f64) {
+        let at = (seconds * f64::from(self.rate.hz())).round() as i64;
+        let landings = self.landings.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut nearest: HashMap<usize, (i64, u64, &Landing)> = HashMap::new();
+        for landing in landings.iter() {
+            if at >= landing.start + landing.length {
+                continue;
+            }
+            let distance = (landing.start - at).max(0);
+            let Some(frame) = landing.frame((at - landing.start).max(0)) else { continue };
+            let key = Arc::as_ptr(&landing.window) as usize;
+            let best = nearest.entry(key).or_insert((i64::MAX, 0, landing));
+            if distance < best.0 {
+                *best = (distance, frame, landing);
+            }
+        }
+        for (_, frame, landing) in nearest.into_values() {
+            let Ok(mut file) = self.media.read(landing.source.clone()) else { continue };
+            landing.window.land(file.as_mut(), frame);
+        }
+    }
+
+    /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.
+    fn follow(&self, items: &[&Item], song: &Song<'_>) {
+        let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let (old_shared, kept_shared) = (RefCell::new(std::mem::take(&mut *shared)), RefCell::new(HashMap::new()));
+        let landings: RefCell<Vec<Landing>> = RefCell::new(Vec::new());
+        let mut voices = self.voices.lock().unwrap_or_else(PoisonError::into_inner);
+        let old_voices = std::mem::take(&mut *voices);
+        let (open, kept) = (RefCell::new(std::mem::take(&mut *windows)), RefCell::new(HashMap::new()));
+        let missing = RefCell::new(std::mem::take(&mut *self.missing.lock().unwrap_or_else(PoisonError::into_inner)));
+        missing.borrow_mut().retain(|_, tried: &mut std::time::Instant| tried.elapsed() < RETRY_MISSING);
+        let clips: Vec<Clip> = items
+            .iter()
+            .filter_map(|item| {
+                let from = u64::try_from(first_frame(item, self.rate)).unwrap_or(0);
+                let media = |audio: &AudioItem| -> Option<Source> {
+                    let source = audio.source.clone();
+                    if missing.borrow().contains_key(&source) {
+                        return None;
+                    }
+                    let way = media::Way { reversed: item.reversed, looped: item.loop_source };
+                    if way == media::Way::FORWARD {
+                        // The file's window, shared: opened once, at its
+                        // start (its head the file's first frames).
+                        let window = kept_shared.borrow().get(&source).cloned().or_else(|| old_shared.borrow_mut().remove(&source)).or_else(|| self.media.stream(source.clone(), 0, way));
+                        if let Some(window) = window {
+                            kept_shared.borrow_mut().insert(source.clone(), window.clone());
+                            return Some(Source::Streamed(window));
+                        }
+                    }
+                    let window = match open.borrow_mut().remove(&item.id) {
+                        Some((id, at, window)) if id == source && at == from && window.way() == way => Some(window),
+                        _ => self.media.stream(source.clone(), from, way),
+                    };
+                    if let Some(window) = window {
+                        kept.borrow_mut().insert(item.id, (source, from, window.clone()));
+                        return Some(Source::Streamed(window));
+                    }
+                    // Loaded here, on the control side; loading again is
+                    // free. Media that can't be loaded leaves its item silent.
+                    if self.media.load(source.clone()).is_err() {
+                        missing.borrow_mut().insert(source, std::time::Instant::now());
+                        return None;
+                    }
+                    self.media.audio(source).map(Source::Resident)
+                };
+                let clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
+                // Streamed: where a locate lands in it can be read ahead.
+                if let Source::Streamed(window) = &clip.media
+                    && let Some(source) = AudioItem::from_data(&item.data).map(|audio| audio.source)
+                {
+                    landings.borrow_mut().push(Landing {
+                        start: clip.start,
+                        length: clip.length,
+                        from: clip.from,
+                        how: clip.how.clone(),
+                        source,
+                        window: window.clone(),
+                    });
+                }
+                if let How::Vocoder(voice) = &clip.how {
+                    voices.insert(item.id, voice.clone());
+                }
+                Some(clip)
+            })
+            .collect();
+        *windows = kept.into_inner();
+        *shared = kept_shared.into_inner();
+        *self.landings.lock().unwrap_or_else(PoisonError::into_inner) = landings.into_inner();
+        *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = missing.into_inner();
+        self.controller.play(clips);
+    }
+}

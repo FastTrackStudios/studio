@@ -1,0 +1,293 @@
+{
+  "name": "Cinematic Hang",
+  "kind": "look",
+  "intent": "A low hanging picture that breathes: light hangs at the back, every lamp on its own slow cycle, so the stage glows rather than pulses. Hits are glimmers that grow with energy.",
+  "when": "Cinematic intros, pads, the first minutes of a show, intros that grow over many bars (DTLA 29–58, Drive To LA 5–20).",
+  "avoid": "Anything with a groove: it never follows the drums. Don't use for a chorus.",
+  "roles": {
+    "key": "off, or low on the lead with Lead focus",
+    "wash": "low, Accent slot, breathing",
+    "back": "hangs low, each lamp breathing slowly on its own cycle",
+    "towers": "as back: glowing like embers",
+    "bars": "dim, Accent slot, blooms on chords",
+    "floor": "off until Bright",
+    "beams": "parked low on the back wall, or off",
+    "movers": "parked",
+    "audience": "off",
+    "blinders": "never",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Glow",
+      "at": 0.2,
+      "picture": "back lamps glowing on their own slow cycles",
+      "levels": {
+        "back": 0.3,
+        "wash": 0.1,
+        "bars": 0.1
+      }
+    },
+    {
+      "name": "Bloom",
+      "at": 0.45,
+      "picture": "brighter glow, the bars blooming on chords",
+      "levels": {
+        "back": 0.45,
+        "wash": 0.2,
+        "bars": 0.3
+      }
+    },
+    {
+      "name": "Bright",
+      "at": 0.75,
+      "picture": "the back up, floor in, beams waking on the back wall",
+      "levels": {
+        "back": 0.7,
+        "wash": 0.4,
+        "bars": 0.5,
+        "floor": 0.3,
+        "beams": 0.3
+      }
+    },
+    {
+      "name": "Slam",
+      "at": 1,
+      "picture": "everything up for the payoff",
+      "levels": {
+        "back": 1,
+        "wash": 0.8,
+        "bars": 1,
+        "floor": 0.7,
+        "beams": 1,
+        "key": 0.7
+      }
+    }
+  ],
+  "focus": {
+    "default": "dark",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "night",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "glow",
+        "ember"
+      ],
+      "roles": [
+        "back",
+        "towers"
+      ],
+      "from": "Glow"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Bright"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.55,
+          0.9
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab"
+        ]
+      },
+      {
+        "energy": [
+          0.85,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.35,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.65,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.35,
+          0.7
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.65,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain",
+          "fade"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0,
+          0.5
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.45,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0,
+      0.15
+    ],
+    [
+      0.5,
+      0.35
+    ],
+    [
+      0.8,
+      0.6
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "include": [
+    "glimmer",
+    "bloom",
+    "radio"
+  ],
+  "exclude": [
+    "strobe",
+    "chaos"
+  ],
+  "used_by": [
+    "DTLA Cinematic Intro 29–58",
+    "Drive To LA 5–20",
+    "Know Me intro",
+    "Not Too Much Longer intro"
+  ]
+}

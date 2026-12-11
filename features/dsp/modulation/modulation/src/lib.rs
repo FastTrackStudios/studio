@@ -1,0 +1,105 @@
+//! The modulation effects' parameters (chorus, flanger, vibrato, tremolo,
+//! wah: one effect, five circuits), as `parameters` describes any
+//! processor's, and the tables they're made from: the profiles (the
+//! circuits a person picks, [`profiles`]) and the enums naming the modes
+//! behind them ([`EngineType`], [`EffectType`], [`TremMode`],
+//! [`AnalogStyle`], [`WahSource`], [`WahMode`]), moved here from
+//! `modulation-dsp` so that a face needs no DSP.
+//!
+//! The ids, names, ranges and defaults are the plug-in's (`plugin-core`'s
+//! `fx/modulation.rs`, which builds its nice-plug tree; `modulation-view`'s
+//! `tests/parameters.rs` holds the two equal). Rate, depth and mix are
+//! absolute; the four circuit knobs are trims where 0.5 is the circuit as
+//! designed (`modulation-dsp`'s `profiles::apply` says what each does).
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod kinds;
+pub mod profiles;
+
+use alloc::vec::Vec;
+
+use parameters::{Parameter, Unit};
+
+pub use self::kinds::{AnalogStyle, EffectType, EngineType, TremMode, WahMode, WahSource};
+
+/// How many note values a synced rate picks from (`dsp_core::time::MusicalTime::COUNT`;
+/// `modulation-engine`'s tests hold them equal).
+pub const NOTE_VALUES: u32 = 21;
+/// The note value one synced cycle starts at: a quarter, as an index into
+/// `dsp_core::time::MusicalTime::ALL`.
+pub const DEFAULT_NOTE: u32 = 6;
+/// The profile a new modulator opens on.
+pub const DEFAULT_PROFILE: &str = "juno";
+/// The output trim's range, dB.
+pub const MIN_OUTPUT_DB: f64 = -24.0;
+pub const MAX_OUTPUT_DB: f64 = 12.0;
+
+/// The parameters' ids, as the plug-in has them (persisted: never change).
+pub mod id {
+    pub const PROFILE: &str = "profile";
+    /// Normalized: `modulation-dsp`'s `profiles::rate_hz_from` reads it in
+    /// Hz (0.05 to 20, exponential), as the plug-in shows it.
+    pub const RATE: &str = "rate";
+    pub const DEPTH: &str = "depth";
+    pub const MIX: &str = "mix";
+    pub const OUTPUT: &str = "output";
+    /// The circuit's own four knobs; a profile's [`crate::profiles::Voicing::knobs`]
+    /// says what each does.
+    pub const KNOB_A: &str = "knoba";
+    pub const KNOB_B: &str = "knobb";
+    pub const KNOB_C: &str = "knobc";
+    pub const KNOB_D: &str = "knobd";
+    pub const RATE_SYNC: &str = "rate_sync";
+    pub const RATE_NOTE: &str = "rate_div";
+}
+
+/// How many parameters there are ([`parameters`]' length).
+pub const PARAMETER_COUNT: usize = 11;
+
+/// Where parameter `id` is in [`parameters`]: a slot's number for it.
+#[must_use]
+pub fn position(id: &str) -> Option<usize> {
+    parameters().iter().position(|p| p.id == parameters::ParameterId::name(id))
+}
+
+fn percent(id: &str, name: &str, default: f64) -> Parameter {
+    Parameter::new(id, name, Unit::Percent, 0.0, 1.0, default)
+}
+
+/// The parameters, in the plug-in's order: a parameter's place here is its
+/// number on an effect slot.
+#[must_use]
+pub fn parameters() -> Vec<Parameter> {
+    let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
+    let default_profile = profiles::profile_index(DEFAULT_PROFILE).unwrap_or(0);
+    alloc::vec![
+        Parameter {
+            default: default_profile as f64,
+            ..Parameter::choice(id::PROFILE, "Circuit", &names)
+        },
+        Parameter::new(id::RATE, "Rate", Unit::Number { decimals: 2 }, 0.0, 1.0, 0.5),
+        percent(id::DEPTH, "Depth", 0.5),
+        percent(id::MIX, "Mix", 0.5),
+        Parameter::new(id::OUTPUT, "Output", Unit::Decibels, MIN_OUTPUT_DB, MAX_OUTPUT_DB, 0.0),
+        percent(id::KNOB_A, "Knob A", 0.5),
+        percent(id::KNOB_B, "Knob B", 0.5),
+        percent(id::KNOB_C, "Knob C", 0.5),
+        percent(id::KNOB_D, "Knob D", 0.5),
+        Parameter::toggle(id::RATE_SYNC, "Rate Sync", false),
+        Parameter::new(
+            id::RATE_NOTE,
+            "Rate Div",
+            Unit::Number { decimals: 0 },
+            0.0,
+            f64::from(NOTE_VALUES - 1),
+            f64::from(DEFAULT_NOTE)
+        )
+        .with_steps(NOTE_VALUES),
+    ]
+}
+
+#[cfg(test)]
+mod tests;

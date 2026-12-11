@@ -1,0 +1,18 @@
+[package]
+name = "ableton-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio and Ableton Live's Studio Link on the network: a connect by Live's address (the hello, then Live heard) and finding the Lives that answer"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+# The actions it does the job of, their answers and refusals.
+transport-link.workspace = true
+# The wire: hello, ping, pong.
+midi-sync.workspace = true
+# This machine's networks, for a find's broadcasts (getifaddrs).
+libc.workspace = true

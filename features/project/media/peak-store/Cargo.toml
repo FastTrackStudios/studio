@@ -1,0 +1,22 @@
+[package]
+name = "peak-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Each media file's peaks, built once and held: read from a current .sessionpeaks or REAPER .reapeaks cache, else from the file a piece at a time (its progress a job) and cached"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+media.workspace = true
+jobs.workspace = true
+# The .reapeaks codec and the cache's places (old Studio's, for both).
+rpp.workspace = true
+
+[dev-dependencies]
+# The peak store's promises (tests/conformance.rs).
+media-conformance.workspace = true
+media = { workspace = true, features = ["fake"] }
+tempfile = "3.8"

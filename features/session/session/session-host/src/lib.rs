@@ -1,0 +1,547 @@
+//! One device's part in a session ([`SessionHost`]): its copy of the
+//! project on a carrier (`session-link`), who is here ([`Session`]), its
+//! sync lock (`sync`'s [`Hold`]) and its connection. A window's Studio is
+//! a host for its person; the engine is a host for no one (its document is
+//! one more copy, and it serves the session's actions by name). One
+//! implementation, so both do the same.
+//!
+//! - **Frames.** What a step changed goes to everyone ([`Host::announce`]);
+//!   what arrives is taken in ([`Host::receive`]); now and then each says
+//!   what it has and who it is ([`Host::heartbeat`]), and whoever has more
+//!   answers: lost messages, a latecomer and a copy that was away are one
+//!   case.
+//! - **One document.** Every update and version goes out tagged with the
+//!   document this copy is (the song: [`Host::with_document`],
+//!   [`Host::set_document`]), and one of another document is dropped: a
+//!   copy still on the last song never merges it into the next one. A
+//!   copy that joined by invite learns its document from the first update.
+//! - **Who is here** is never saved: session actions travel as frames and
+//!   every host applies them by the session's rule; a device not heard
+//!   from in [`session::PRESENCE_TIMEOUT_MS`] has gone.
+//! - **Locked**, nothing goes out and what arrives waits; unlocking hands
+//!   both over, this device's first.
+//! - **Connecting** goes through the assembly's [`Network`]: sharing makes a
+//!   place others join (its invite in [`SessionHost::status`]), connecting
+//!   joins one by invite, and only on this machine (127.0.0.1, or a Unix socket); leaving
+//!   drops the carrier, and everyone else with it.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use carrier::{CarrierError, CarrierRef, Connection, ConnectionAction, ConnectionStatus, Event, Network, PeerId, To};
+use session::{Author, DeviceKind, PersonKind, Presence, Role, Session, SessionAction, SessionError, SessionHost};
+use session_link::{
+    frame::{Frame, Said},
+    link::{Arrived, Link},
+};
+use sync::{Hold, SharedDocument, SharedDocumentRef, SyncAction, SyncError, Update, Version};
+
+/// The person a host is, on its device: a window's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Me {
+    pub author: Author,
+    pub name: String,
+    pub role: Role,
+    pub device: DeviceKind,
+}
+
+/// Which document a host's copy is.
+#[derive(Clone)]
+enum Document {
+    /// Known, or learned from the first update taken in (`None` until then).
+    Known(Option<u64>),
+    /// Read each time: the engine's, whose session a song switch replaces
+    /// (`None` while it has no song: its frames go untagged).
+    Of(Arc<dyn Fn() -> Option<u64> + Send + Sync>),
+}
+
+/// One device's part in a session: a handle, cloned to share it (the
+/// engine's dispatch and the frame loop drive the same host).
+#[derive(Clone)]
+pub struct Host {
+    inner: Arc<Mutex<Inner>>,
+}
+
+struct Inner {
+    shared: SharedDocumentRef,
+    /// This device on a carrier.
+    peer: PeerId,
+    me: Option<Me>,
+    /// Our person's presence, as last said.
+    presence: Presence,
+    link: Option<Link>,
+    /// Frames sent on links since dropped.
+    sent_before: u64,
+    session: Session,
+    hold: Hold,
+    status: ConnectionStatus,
+    /// What the others have been sent of our copy.
+    announced: Version,
+    network: Option<Arc<dyn Network>>,
+    /// While sharing: what keeps the place others join.
+    sharing: Option<Box<dyn std::any::Any + Send + Sync>>,
+    /// The session's clock as last told.
+    now_ms: f64,
+    /// Which document our copy is: what our frames are tagged with.
+    document: Document,
+}
+
+impl Host {
+    /// A host for `shared`, as `peer` on a carrier, alone. `me` is the
+    /// person it is (a window), who joins its session at `now_ms`; `None`
+    /// for the engine.
+    pub fn new(shared: SharedDocumentRef, peer: u64, me: Option<Me>, now_ms: f64) -> Host {
+        let announced = shared.version();
+        let mut inner = Inner {
+            shared,
+            peer: PeerId(peer),
+            me,
+            presence: Presence::default(),
+            link: None,
+            sent_before: 0,
+            session: Session::default(),
+            hold: Hold::default(),
+            status: ConnectionStatus::default(),
+            announced,
+            network: None,
+            sharing: None,
+            now_ms,
+            document: Document::Known(None),
+        };
+        inner.join_me(now_ms);
+        Host { inner: Arc::new(Mutex::new(inner)) }
+    }
+
+    /// Where `share` and `connect` get their carriers: the assembly's.
+    #[must_use]
+    pub fn with_network(self, network: Arc<dyn Network>) -> Host {
+        self.inner().network = Some(network);
+        self
+    }
+
+    /// The same, on a host already made (the app hands the engine's over).
+    pub fn set_network(&self, network: Arc<dyn Network>) {
+        self.inner().network = Some(network);
+    }
+
+    /// Our copy's document read from `document` whenever it's tagged (the
+    /// engine's: the song it has open now; `None`, a blank session).
+    #[must_use]
+    pub fn with_document(self, document: impl Fn() -> Option<u64> + Send + Sync + 'static) -> Host {
+        self.inner().document = Document::Of(Arc::new(document));
+        self
+    }
+
+    /// Our copy is of `document` (a window following the engine to a
+    /// song: the song's); `None` learns it from the first update.
+    pub fn set_document(&self, document: Option<u64>) {
+        self.inner().set_document(Document::Known(document));
+    }
+
+    /// Which document our copy is, if known.
+    pub fn document(&self) -> Option<u64> {
+        self.inner().document_now()
+    }
+
+    /// Updates and versions of another document dropped, on this link.
+    pub fn foreign(&self) -> u64 {
+        self.inner().link.as_ref().map_or(0, |link| link.foreign)
+    }
+
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Put this device on `carrier`, already in the session `connection`
+    /// says (a carrier the assembly made, an in-process network in a test).
+    pub fn attach(&self, carrier: CarrierRef, connection: Connection) {
+        let mut inner = self.inner();
+        inner.set_link(carrier);
+        inner.status = ConnectionStatus {
+            connection,
+            ..ConnectionStatus::default()
+        };
+    }
+
+    /// The person this host is, if any.
+    pub fn me(&self) -> Option<Me> {
+        self.inner().me.clone()
+    }
+
+    /// Frames this host has sent, ever.
+    pub fn sent(&self) -> u64 {
+        let inner = self.inner();
+        inner.sent_before + inner.link.as_ref().map_or(0, |link| link.sent)
+    }
+
+    /// Everyone gets what our copy gained that they weren't sent: a step
+    /// made here, or by anyone acting on this device (the engine's command
+    /// line). Locked, it waits.
+    pub fn announce(&self) {
+        self.inner().announce();
+    }
+
+    /// Everyone gets the step just made here: what our copy gained since
+    /// `before`, its version just before the step. Only the step, whatever
+    /// else came in since we last announced (taken in apart, say, a whole
+    /// session: announced against the last announced version, a step was
+    /// the whole session again, a tenth of a second to write out).
+    pub fn announce_since(&self, before: Version) {
+        self.inner().announce_since(before);
+    }
+
+    /// Take in what arrived: the project's updates, versions to answer,
+    /// session actions; someone new is told who we are and what we have.
+    pub fn receive(&self, now_ms: f64) -> Arrived {
+        self.inner().receive(now_ms)
+    }
+
+    /// Our person's presence, now, to everyone.
+    pub fn set_presence(&self, presence: Presence, now_ms: f64) {
+        let mut inner = self.inner();
+        inner.now_ms = now_ms;
+        inner.presence = presence.clone();
+        let Some(by) = inner.me.as_ref().map(|me| me.author) else { return };
+        let set = SessionAction::SetPresence { presence, at_ms: now_ms };
+        if let Ok(next) = inner.session.apply(by, &set) {
+            inner.session = next;
+        }
+        inner.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
+    }
+
+    /// Now and then (every two seconds): say who we are and what we have,
+    /// so newcomers see us and anything lost is sent again, and forget
+    /// whoever has gone quiet.
+    pub fn heartbeat(&self, now_ms: f64) {
+        let mut inner = self.inner();
+        inner.now_ms = now_ms;
+        if let Some(hello) = inner.hello(now_ms) {
+            inner.send(To::Everyone, &hello);
+            if let Frame::Session(said) = &hello
+                && let Some(set) = said.actions.last()
+                && let Ok(next) = inner.session.apply(said.by, set)
+            {
+                inner.session = next;
+            }
+        }
+        if !inner.hold.locked {
+            inner.say_version();
+        }
+        inner.session = inner.session.expire(now_ms);
+    }
+}
+
+impl Inner {
+    fn join_me(&mut self, now_ms: f64) {
+        let Some(me) = self.me.clone() else { return };
+        let join = join_of(&me, now_ms);
+        if let Ok(next) = self.session.apply(me.author, &join) {
+            self.session = next;
+        }
+    }
+
+    fn set_link(&mut self, carrier: CarrierRef) {
+        self.drop_link();
+        let mut link = Link::new(self.shared.clone(), carrier);
+        link.document = self.document_now();
+        self.link = Some(link);
+    }
+
+    fn document_now(&self) -> Option<u64> {
+        match &self.document {
+            Document::Known(document) => *document,
+            Document::Of(document) => document(),
+        }
+    }
+
+    fn set_document(&mut self, document: Document) {
+        self.document = document;
+        self.tag();
+    }
+
+    /// The link tags with our document as it is now (the engine's changes
+    /// with the song it opens).
+    fn tag(&mut self) {
+        let document = self.document_now();
+        if let Some(link) = &mut self.link {
+            link.document = document;
+        }
+    }
+
+    fn drop_link(&mut self) {
+        if let Some(link) = self.link.take() {
+            self.sent_before += link.sent;
+        }
+    }
+
+    fn send(&mut self, to: To, frame: &Frame) {
+        self.tag();
+        if let Some(link) = &mut self.link {
+            link.send(to, frame);
+        }
+    }
+
+    fn say_version(&mut self) {
+        self.tag();
+        if let Some(link) = &mut self.link {
+            link.say_version();
+        }
+    }
+
+    fn hello(&self, now_ms: f64) -> Option<Frame> {
+        let me = self.me.as_ref()?;
+        Some(Frame::Session(Said {
+            by: me.author,
+            actions: vec![join_of(me, now_ms), SessionAction::SetPresence {
+                presence: self.presence.clone(),
+                at_ms: now_ms,
+            }],
+        }))
+    }
+
+    fn announce_since(&mut self, before: Version) {
+        let now = self.shared.version();
+        if now == before {
+            return;
+        }
+        // All of ours went out with this, and the rest came from the others.
+        self.announced = now;
+        let Ok(Some(update)) = self.shared.updates_since(before) else { return };
+        if let Some(update) = self.hold.made(update) {
+            self.send(To::Everyone, &Frame::Update(update));
+        }
+    }
+
+    fn announce(&mut self) {
+        let now = self.shared.version();
+        if now == self.announced {
+            return;
+        }
+        let before = std::mem::replace(&mut self.announced, now);
+        let Ok(Some(update)) = self.shared.updates_since(before) else { return };
+        if let Some(update) = self.hold.made(update) {
+            self.send(To::Everyone, &Frame::Update(update));
+        }
+    }
+
+    /// `session-link`'s taking in, with the lock: updates that arrive while
+    /// locked wait, and versions aren't answered (the answer would carry
+    /// what's held here).
+    fn receive(&mut self, now_ms: f64) -> Arrived {
+        self.now_ms = now_ms;
+        let mut arrived = Arrived::default();
+        let Some(carrier) = self.link.as_ref().map(|link| link.carrier.clone()) else { return arrived };
+        self.tag();
+        let events = carrier::Carrier::receive(&*carrier);
+        let mut updates: Vec<Update> = Vec::new();
+        let mut answers: Vec<(PeerId, Frame)> = Vec::new();
+        for event in events {
+            self.status = self.status.on(&event);
+            let (from, bytes) = match event {
+                Event::Received { from, bytes } => (from, bytes),
+                Event::Joined { peer } => {
+                    arrived.joined.push(peer);
+                    continue;
+                }
+                Event::Left { peer } => {
+                    if let Some(link) = &mut self.link {
+                        link.left(peer);
+                    }
+                    continue;
+                }
+            };
+            // A frame too big for one message comes in parts.
+            let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else { continue };
+            // Another document's (a copy still on another song): dropped.
+            let Some(frame) = self.link.as_mut().and_then(|link| link.accept(&bytes)) else { continue };
+            arrived.frames += 1;
+            match frame {
+                Frame::Update(update) => {
+                    if let Some(update) = self.hold.arrived(update) {
+                        updates.push(update);
+                    }
+                }
+                Frame::Version(theirs) if !self.hold.locked => match self.shared.updates_since(theirs) {
+                    Ok(Some(missing)) => answers.push((from, Frame::Update(missing))),
+                    Ok(None) => {}
+                    Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
+                },
+                Frame::Version(_) => {}
+                Frame::Session(said) => arrived.said.push(said),
+            }
+        }
+        // A document learned from the first update: ours from now on.
+        if let (Document::Known(None), Some(link)) = (&self.document, &self.link)
+            && let Some(learned) = link.document
+        {
+            self.document = Document::Known(Some(learned));
+        }
+        for (to, frame) in answers {
+            self.send(To::Peer(to), &frame);
+        }
+        if !updates.is_empty() {
+            let before = self.shared.version();
+            if let Err(why) = self.shared.receive(updates) {
+                tracing::debug!(error = %why, "an update that isn't one, dropped");
+            }
+            let now = self.shared.version();
+            arrived.changed = now != before;
+            // What arrived came from the others: nobody needs it again.
+            if self.announced == before {
+                self.announced = now;
+            }
+        }
+        for said in &arrived.said {
+            for action in &said.actions {
+                match self.session.apply(said.by, action) {
+                    Ok(next) => self.session = next,
+                    // Joining again, or presence from someone whose join we
+                    // haven't seen: their next heartbeat says both.
+                    Err(SessionError::AlreadyHere { .. } | SessionError::NotHere { .. }) => {}
+                    Err(why) => tracing::debug!(error = %why, "a session action refused"),
+                }
+            }
+        }
+        for peer in arrived.joined.clone() {
+            if let Some(hello) = self.hello(now_ms) {
+                self.send(To::Peer(peer), &hello);
+            }
+            if !self.hold.locked {
+                let version = Frame::Version(self.shared.version());
+                self.send(To::Peer(peer), &version);
+            }
+        }
+        arrived
+    }
+
+    /// Alone again: no carrier, and of the session only ourselves.
+    fn alone(&mut self) {
+        self.drop_link();
+        self.sharing = None;
+        self.session = Session::default();
+        let now = self.now_ms;
+        self.join_me(now);
+    }
+}
+
+fn join_of(me: &Me, now_ms: f64) -> SessionAction {
+    SessionAction::Join {
+        name: me.name.clone(),
+        kind: PersonKind::Human,
+        role: me.role,
+        device: me.device,
+        at_ms: now_ms,
+    }
+}
+
+impl SessionHost for Host {
+    fn session(&self) -> Session {
+        self.inner().session.clone()
+    }
+
+    fn act(&self, by: Author, action: SessionAction) -> Result<(), SessionError> {
+        let mut inner = self.inner();
+        inner.session = inner.session.apply(by, &action)?;
+        if let (SessionAction::SetPresence { presence, .. }, Some(me)) = (&action, &inner.me)
+            && me.author == by
+        {
+            inner.presence = presence.clone();
+        }
+        inner.send(To::Everyone, &Frame::Session(Said { by, actions: vec![action] }));
+        Ok(())
+    }
+
+    fn sync(&self, action: SyncAction) -> Result<(), SyncError> {
+        let mut inner = self.inner();
+        let (hold, held) = inner.hold.apply(&action)?;
+        inner.hold = hold;
+        // Unlocked: ours go out first, then theirs come in, and everyone
+        // hears what we have.
+        for update in held.outgoing {
+            inner.send(To::Everyone, &Frame::Update(update));
+        }
+        if !held.incoming.is_empty() {
+            let before = inner.shared.version();
+            inner.shared.receive(held.incoming)?;
+            if inner.announced == before {
+                inner.announced = inner.shared.version();
+            }
+        }
+        if action == SyncAction::Unlock {
+            inner.say_version();
+        }
+        Ok(())
+    }
+
+    fn held(&self) -> (bool, usize, usize) {
+        let inner = self.inner();
+        let (outgoing, incoming) = inner.hold.waiting();
+        (inner.hold.locked, outgoing, incoming)
+    }
+
+    fn connect(&self, action: ConnectionAction) -> Result<(), CarrierError> {
+        let mut inner = self.inner();
+        let tried = inner.connect(&action);
+        if let Err(why) = &tried {
+            inner.status.last_error = Some(why.clone());
+        }
+        tried
+    }
+
+    fn status(&self) -> ConnectionStatus {
+        self.inner().status.clone()
+    }
+}
+
+impl Inner {
+    fn connect(&mut self, action: &ConnectionAction) -> Result<(), CarrierError> {
+        if let ConnectionAction::Connect { invite } = action {
+            invite.local()?;
+        }
+        let connection = self.status.connection.apply(action)?;
+        match action {
+            ConnectionAction::Share => {
+                let network = self.network.clone().ok_or_else(no_network)?;
+                let shared = network.share(self.peer)?;
+                self.set_link(shared.carrier);
+                self.sharing = Some(shared.keep);
+                self.status = ConnectionStatus {
+                    connection,
+                    invite: Some(shared.invite),
+                    ..ConnectionStatus::default()
+                };
+            }
+            ConnectionAction::Connect { invite } => {
+                let network = self.network.clone().ok_or_else(no_network)?;
+                let carrier = network.connect(invite, self.peer)?;
+                // Joined by invite: the document is the session's, learned
+                // from the first update it sends.
+                self.document = Document::Known(None);
+                self.set_link(carrier);
+                self.status = ConnectionStatus {
+                    connection,
+                    ..ConnectionStatus::default()
+                };
+                // Say who we are and what we have at once.
+                let now = self.now_ms;
+                if let Some(hello) = self.hello(now) {
+                    self.send(To::Everyone, &hello);
+                }
+                self.say_version();
+            }
+            ConnectionAction::Disconnect => {
+                self.alone();
+                self.status = ConnectionStatus::default();
+            }
+        }
+        Ok(())
+    }
+}
+
+fn no_network() -> CarrierError {
+    CarrierError::Unreachable {
+        why: "this device has no network to share or connect over".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

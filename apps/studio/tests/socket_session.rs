@@ -1,0 +1,167 @@
+//! A session between two processes' engines over the socket carrier, and
+//! the audio thread untouched by it: one engine plays through the null
+//! device (its real-time clock thread watched by an allocator), and shares
+//! its session on a Unix socket; another engine, on a network of its own
+//! (as another process's), comes in through the door with the ticket and
+//! moves a fader and an item, edit after edit, while the first plays. The
+//! edits arrive, and nothing is allocated or freed on the audio thread:
+//! the carrier, the relay and the session host run on threads of their own.
+//! Waits are bounded and on what arrived, never a fixed sleep.
+
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use item::{Item, ItemId};
+use project::Project as _;
+use studio_engine::{Config, Engine, Output};
+use track::{Track, TrackId};
+
+// ── an allocator that keeps the first call site on the watched thread ───
+
+thread_local! {
+    static WATCHED: Cell<bool> = const { Cell::new(false) };
+}
+
+// layout:allow(static) what the watched thread did, read by the test
+static FOUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+struct Watching;
+
+fn called() {
+    if WATCHED.try_with(Cell::get).unwrap_or(false) {
+        FOUND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+unsafe impl GlobalAlloc for Watching {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        called();
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        called();
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        called();
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Watching = Watching;
+
+// layout:allow(static) whether the audio thread was marked, read by the test
+static MARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The null device's clock thread, marked before its first block.
+fn watch_this_thread() {
+    WATCHED.with(|watched| watched.set(true));
+    MARKED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn run(engine: &Engine, by: u64, mut body: serde_json::Value) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    if by != 0 {
+        body["by"] = serde_json::json!({"person": by, "device": 100 + by});
+    }
+    let body: action_call::Value = serde_json::from_value(body).expect("a body");
+    engine.run(actions::Request::from_value(body).expect("a request"))
+}
+
+/// Send what each was told and take in what arrived, until `done`, for at
+/// most `bound`.
+fn pump_until(engines: &[&Engine], bound: Duration, done: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + bound;
+    while Instant::now() < until {
+        for engine in engines {
+            // What each was told goes out (an app's frame loop does this),
+            // and what arrived comes in.
+            engine.session_host().announce();
+            engine.session_host().receive(0.0);
+        }
+        if done() {
+            return true;
+        }
+        std::thread::yield_now();
+    }
+    false
+}
+
+#[test]
+fn a_session_over_the_socket_carrier_never_touches_the_audio_thread() {
+    let runtime = tempfile::tempdir().expect("a folder");
+    std::fs::set_permissions(runtime.path(), std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("private");
+    // Two networks on one runtime folder, as two processes' would be: the
+    // guest's knows no pass but the ticket's.
+    let network = |_: ()| -> Arc<dyn carrier::Network> { studio_assembly::local_network_in(runtime.path()).network() };
+
+    let host = studio_engine::start(Config {
+        output: Output::Null,
+        on_audio_thread: Some(watch_this_thread),
+        ..Config::default()
+    })
+    .expect("the null device opens");
+    host.set_session_network(network(()));
+    let song = project::ProjectState::from_parts(
+        [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+        [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)],
+    );
+    host.project.execute_all(song.building_actions()).expect("the song builds");
+    let shared = run(&host, 0, serde_json::json!({"action": "share"}))
+        .expect("shares")
+        .expect("its status");
+    let invite = shared["invite"].as_str().expect("an invite").to_owned();
+    assert!(invite.starts_with("unix:/"), "a socket, no port: {invite}");
+
+    let guest = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("an offline engine");
+    guest.set_session_network(network(()));
+    run(&guest, 0, serde_json::json!({"action": "connect", "invite": invite})).expect("comes in with the ticket");
+    assert!(
+        pump_until(&[&host, &guest], Duration::from_secs(30), || guest.project.state().tracks.len()
+            == 2),
+        "the guest has the song"
+    );
+
+    run(&host, 0, serde_json::json!({"action": "play"})).expect("plays");
+    let heard = host.device_heard().expect("the null device");
+    let started = heard.frames();
+    for step in 1..=40u32 {
+        let gain = f64::from(step) / 40.0;
+        run(&guest, 0, serde_json::json!({"action": "mixer.set_volume", "id": 2, "gain": gain})).expect("the fader moves");
+        run(
+            &guest,
+            0,
+            serde_json::json!({"action": "item.move_item", "id": 10, "track": 1, "position": f64::from(step) / 10.0}),
+        )
+        .expect("the item moves");
+        assert!(
+            pump_until(&[&host, &guest], Duration::from_secs(30), || (host
+                .project
+                .state()
+                .mixer
+                .strip(TrackId(2))
+                .gain
+                - gain)
+                .abs()
+                < 1e-12),
+            "edit {step} reached the host"
+        );
+    }
+    let item = host.project.state().items.get(ItemId(10)).cloned().expect("the item");
+    assert_eq!(item.position, 4.0, "the last move arrived");
+    assert!(heard.frames() > started, "the host played all the while");
+    assert!(MARKED.load(std::sync::atomic::Ordering::Relaxed), "the audio thread was watched");
+    assert_eq!(
+        FOUND.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "nothing was allocated or freed on the audio thread"
+    );
+}

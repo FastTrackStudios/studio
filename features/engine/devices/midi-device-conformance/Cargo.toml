@@ -1,0 +1,13 @@
+[package]
+name = "midi-device-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every MIDI device promises: the tests each implementation of midi_device::MidiDevice runs, fakes included"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+midi-device.workspace = true

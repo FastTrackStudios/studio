@@ -1,0 +1,13 @@
+[package]
+name = "dmx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "DMX as a media kind: a channel set to a level at a frame, the latest taking precedence"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true

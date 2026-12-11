@@ -1,0 +1,25 @@
+[package]
+name = "mic-modeling-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mic modeller on the engine: mic-modeling-dsp's single, dual and 180 mics as a processor, its parameters set through its controller by their ids"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+mic-modeling.workspace = true
+mic-modeling-dsp.workspace = true
+parameters.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

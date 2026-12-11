@@ -1,0 +1,20 @@
+[package]
+name = "signal-performance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A live rig's profile: stacks of patches on footswitches, what each press plays, and the rig's services"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+signal.workspace = true
+parameters.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The rig block's state is JSON (tests/it/rig.rs).
+serde_json.workspace = true

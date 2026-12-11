@@ -1,0 +1,8 @@
+// A test pack that draws nothing of the MIDI editor: every part of it
+// falls back to FTS's pages, never to code.
+name bare
+title "Bare"
+spec 2
+themes {
+    bare { title Bare, layers (themes/bare), mode dark }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "lights"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lights read back: each patched fixture's level, colour, pan, tilt and strobe as the rig got them, and the stage from above as a picture (#1151)"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

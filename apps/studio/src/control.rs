@@ -1,0 +1,556 @@
+//! The running app reached from outside (`agent-socket`): what an agent's
+//! tools (`studio mcp`, `studio do`, `studio look`) act through, on the
+//! session and the windows the owner is looking at.
+//!
+//! A request from the control socket waits in an [`Inbox`] until the window
+//! it's for takes it in, on its next frame ([`Slot::serve`], called from
+//! `Screen::tick`). The window runs it as a press would: as the window's own
+//! person, so it shows at once, is sent to everyone, and is undone by that
+//! person's undo. What no window serves (a render, a listen, the set's
+//! songs) goes to the engine, on the socket's thread, never the audio
+//! thread.
+//!
+//! **A look** ([`Host::look`]) is what a window shows, whatever the desktop
+//! does with it (covered, minimised, on another workspace or monitor, the
+//! screen locked): Studio's own drawing, never a screen capture.
+//! - A window on screen (the main one or a pop-out): its **presented
+//!   frame**, read back from its GPU by app-shell's shot (`shot <path.png>
+//!   window <id>`): what the person sees, GPU widgets (the arrangement
+//!   canvas, the mixer's) included, open menus and popups, hover, scroll and
+//!   all. `source` says so ("presented frame"); where app-shell can't read
+//!   the frame back (no GPU, a hidden window) it paints the window's
+//!   document again on the CPU and says that instead ("repainted without
+//!   GPU widgets", with `why`).
+//! - A headless window: the window **drawn again from the same state** (its
+//!   person's Studio, its screenset, view, selection, playhead) at its size.
+//! - Either way, the anchor tree (each element and anchor on screen: its
+//!   attributes, text and box) comes from the same-state drawing, laid out
+//!   at the window's size, so a crop to an anchor lands where it is.
+//!
+//! Not in a repainted or drawn picture: anything a panel draws only into a
+//! GPU texture of its own (the effect views' glow shaders, the arrangement
+//! canvas's GPU items) and a video frame. Never in a picture: the stage
+//! viewer, a program of its own (`stage-viz`: it would need a control
+//! socket of its own that renders its scene offscreen to a PNG on request).
+
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    path::PathBuf,
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError, mpsc},
+    time::{Duration, Instant},
+};
+
+use actions::{ActionError, Refusal, Request};
+use agent_socket::Look;
+use base64::Engine as _;
+use dioxus::prelude::ReadableExt as _;
+use serde_json::{Value, json};
+use studio_engine::Engine;
+
+use crate::screen::{Platform, Screen};
+
+/// What a request asks a window for.
+enum Ask {
+    Run(Request),
+    Describe,
+    /// The window drawn again from its state at `size` points: its
+    /// elements, and its pixels when `picture`.
+    Draw { size: (u32, u32), picture: bool, anchor: Option<String> },
+}
+
+enum Answer {
+    Ran(Result<Option<Value>, Refusal>),
+    Described(Value),
+    Drawn(Result<Drawn, String>),
+}
+
+/// A window drawn again from its state.
+struct Drawn {
+    elements: Vec<Value>,
+    /// The box of the element the anchor asked for, in points.
+    anchor: Option<[f64; 4]>,
+    picture: Option<Picture>,
+    screenset: Option<String>,
+    took: Duration,
+}
+
+/// RGBA pixels.
+#[derive(Clone)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+struct Job {
+    window: usize,
+    ask: Ask,
+    reply: mpsc::Sender<Answer>,
+}
+
+/// The requests waiting for the windows to take them in.
+#[derive(Clone, Default)]
+pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
+
+impl Inbox {
+    fn put(&self, window: usize, ask: Ask) -> mpsc::Receiver<Answer> {
+        let (reply, answer) = mpsc::channel();
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).push_back(Job { window, ask, reply });
+        answer
+    }
+
+    fn take(&self, window: usize) -> Vec<Job> {
+        let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mine, others): (VecDeque<Job>, VecDeque<Job>) = waiting.drain(..).partition(|job| job.window == window);
+        *waiting = others;
+        mine.into()
+    }
+}
+
+/// One window's place in the inbox, on its [`Platform`].
+#[derive(Clone)]
+pub struct Slot {
+    pub inbox: Inbox,
+    pub window: usize,
+}
+
+impl Slot {
+    /// Take in and answer this window's requests: from its frame loop.
+    pub fn serve(&self, screen: &Screen, platform: &Platform) {
+        for job in self.inbox.take(self.window) {
+            let answer = match job.ask {
+                Ask::Run(request) => Answer::Ran(screen.run_request(request.action)),
+                Ask::Describe => Answer::Described(describe(self.window, screen)),
+                Ask::Draw { size, picture, anchor } => Answer::Drawn(draw(platform, screen, size, picture, anchor.as_deref())),
+            };
+            // The asker may have stopped waiting: nothing to do then.
+            let _ = job.reply.send(answer);
+        }
+    }
+}
+
+/// What a window is and shows, for `windows`.
+fn describe(window: usize, screen: &Screen) -> Value {
+    let studio = screen.studio().borrow();
+    let timeline = studio.timeline();
+    json!({
+        "window": window,
+        "id": window_id(window),
+        "title": format!("Studio — {}", studio.who().name),
+        "name": studio.who().name,
+        "author": studio.who().author,
+        "screenset": screen.screenset(),
+        "selected_tracks": timeline.presence.tracks,
+        "selected_items": timeline.presence.items,
+        "edit_cursor": timeline.presence.edit_cursor,
+        "time_selection": timeline.presence.time_selection,
+        "refused": screen.refused.peek().clone(),
+    })
+}
+
+/// Window `window`'s id: app-shell's `main`, or the pop-out `person-<n>`
+/// (`native.rs`).
+fn window_id(window: usize) -> String {
+    if window == 0 { "main".to_owned() } else { format!("person-{window}") }
+}
+
+/// How long a window may take to answer before it's said not to.
+const WINDOW_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
+
+/// The size a window with no size of its own is drawn at (a headless one).
+const HEADLESS_SIZE: (u32, u32) = (1440, 900);
+
+/// The app as the control socket's host: its windows (`windows` of them,
+/// each on the inbox) and its engine.
+pub struct Host {
+    pub inbox: Inbox,
+    pub windows: usize,
+    pub engine: Arc<Engine>,
+    /// The windows' shot socket (app-shell's, `shot <path.png> window
+    /// <id>`), when a window is on screen.
+    pub shots: Option<PathBuf>,
+}
+
+impl Host {
+    fn ask(&self, window: usize, ask: Ask) -> Option<Answer> {
+        self.inbox.put(window, ask).recv_timeout(WINDOW_ANSWERS_WITHIN).ok()
+    }
+
+    fn draw(&self, window: usize, size: (u32, u32), picture: bool, anchor: Option<String>) -> Result<Drawn, String> {
+        match self.ask(window, Ask::Draw { size, picture, anchor }) {
+            Some(Answer::Drawn(drawn)) => drawn,
+            _ => Err(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
+        }
+    }
+}
+
+impl agent_socket::Host for Host {
+    fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
+        if self.windows == 0 {
+            return self.engine.run(request);
+        }
+        let window = window.unwrap_or(0).min(self.windows - 1);
+        let ran = match self.ask(window, Ask::Run(request.clone())) {
+            Some(Answer::Ran(ran)) => ran,
+            _ => {
+                return Err(Refusal::Action(ActionError::BadArguments {
+                    name: request.action.name().to_string(),
+                    why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
+                }));
+            }
+        };
+        match ran {
+            // Not the window's: the engine's (renders, listens, the set).
+            Err(Refusal::Action(ActionError::NotServed { .. })) => self.engine.run(request),
+            ran => ran,
+        }
+    }
+
+    /// Another song (or the open one, by name): the engine's, never a
+    /// window's (a window holds the open song alone).
+    fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
+        self.engine.run_on(song, request)
+    }
+
+    fn windows(&self) -> Value {
+        let described: Vec<Value> = (0..self.windows)
+            .filter_map(|window| match self.ask(window, Ask::Describe) {
+                Some(Answer::Described(value)) => Some(value),
+                _ => None,
+            })
+            .collect();
+        Value::Array(described)
+    }
+
+    fn look(&self, window: Option<usize>, look: Look) -> Result<Value, String> {
+        if self.windows == 0 {
+            return Err("no window is open: there's nothing to look at".into());
+        }
+        let window = window.unwrap_or(0).min(self.windows - 1);
+        let began = Instant::now();
+        // The window's own presented frame, where it's on screen.
+        let live = match (&self.shots, look.picture) {
+            (Some(socket), true) => Some(shot(socket, &window_id(window))?),
+            _ => None,
+        };
+        let (scale, size) = match &live {
+            Some(Shot { picture, scale, .. }) => (*scale, ((f64::from(picture.width) / scale).round() as u32, (f64::from(picture.height) / scale).round() as u32)),
+            None => (1.0, (look.width.unwrap_or(HEADLESS_SIZE.0), look.height.unwrap_or(HEADLESS_SIZE.1))),
+        };
+        let shot_took = began.elapsed();
+        // The state drawn again: the elements, an anchor's box, and the
+        // picture itself where there's no live one.
+        let needs_tree = look.elements || look.anchor.is_some();
+        let drawn = if needs_tree || live.is_none() {
+            Some(self.draw(window, size, live.is_none() && look.picture, look.anchor.clone())?)
+        } else {
+            None
+        };
+        if let (Some(anchor), Some(drawn)) = (&look.anchor, &drawn)
+            && drawn.anchor.is_none()
+        {
+            return Err(format!("nothing on screen matches {anchor} (studio.look with elements: true lists what is)"));
+        }
+        // Where the pixels came from, as app-shell says.
+        let (source, why) = match &live {
+            Some(shot) => (shot.source.clone(), shot.why.clone()),
+            None => ("drawn from its state".to_owned(), None),
+        };
+        let described = match self.ask(window, Ask::Describe) {
+            Some(Answer::Described(described)) => described,
+            _ => Value::Null,
+        };
+        let picture = live.map(|shot| shot.picture).or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
+        let crop = look.crop.or_else(|| drawn.as_ref().and_then(|drawn| drawn.anchor));
+        let mut seen = json!({
+            "window": window,
+            "id": described["id"],
+            "title": described["title"],
+            "size": [size.0, size.1],
+            "scale": scale,
+            "screenset": described["screenset"].as_str().map(str::to_owned).or_else(|| drawn.as_ref().and_then(|drawn| drawn.screenset.clone())),
+            "source": source,
+            "why": why,
+            "crop": crop,
+        });
+        if let Some(picture) = picture {
+            let encode = Instant::now();
+            let picture = match crop {
+                Some(points) => crop_to(&picture, points, scale)?,
+                None => picture,
+            };
+            let picture = match look.scale.filter(|s| *s > 0.0 && *s < 1.0) {
+                Some(factor) => scaled(&picture, factor),
+                None => picture,
+            };
+            seen["width"] = json!(picture.width);
+            seen["height"] = json!(picture.height);
+            seen["png_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(png(&picture)));
+            seen["took_ms"] = json!({
+                "shot": ms(shot_took),
+                "drawn": drawn.as_ref().map(|drawn| ms(drawn.took)),
+                "crop_scale_encode": ms(encode.elapsed()),
+            });
+        }
+        if look.elements
+            && let Some(drawn) = drawn
+        {
+            seen["elements"] = Value::Array(drawn.elements);
+        }
+        Ok(seen)
+    }
+}
+
+fn ms(took: Duration) -> f64 {
+    (took.as_secs_f64() * 10_000.0).round() / 10.0
+}
+
+/// A window's picture from app-shell's shot: its pixels, its scale, and
+/// where they came from (`source`: "presented frame", or "repainted without
+/// GPU widgets" with `why`).
+struct Shot {
+    picture: Picture,
+    scale: f64,
+    source: String,
+    why: Option<String>,
+}
+
+/// The window `id` (app-shell's) shot by app-shell, to a file of this
+/// process's own, read back.
+fn shot(socket: &std::path::Path, id: &str) -> Result<Shot, String> {
+    use std::io::{BufRead, BufReader, Write};
+    let file = std::env::temp_dir().join(format!("studio-look-{}-{}.png", std::process::id(), nanos()));
+    let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(|why| format!("the window's shot socket {}: {why}", socket.display()))?;
+    stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(|why| why.to_string())?;
+    writeln!(stream, "shot {} window {id}", file.display()).map_err(|why| why.to_string())?;
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line).map_err(|why| format!("the window's shot: {why}"))?;
+    let answer: Value = serde_json::from_str(&line).map_err(|why| format!("the window's shot answered {line:?}: {why}"))?;
+    if let Some(error) = answer["error"].as_str() {
+        return Err(format!("the window's shot: {error}"));
+    }
+    let bytes = std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()));
+    // Ours, named for this process and this moment.
+    let _ = std::fs::remove_file(&file);
+    let picture = decode(&bytes?)?;
+    Ok(Shot {
+        picture,
+        scale: answer["scale"].as_f64().unwrap_or(1.0),
+        // An app-shell before b6b6b07 says nothing: it only ever repainted.
+        source: answer["source"].as_str().unwrap_or("repainted without GPU widgets").to_owned(),
+        why: answer["why"].as_str().map(str::to_owned),
+    })
+}
+
+fn nanos() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos())
+}
+
+fn decode(bytes: &[u8]) -> Result<Picture, String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|why| format!("the shot isn't a PNG: {why}"))?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut rgba).map_err(|why| format!("the shot doesn't read: {why}"))?;
+    rgba.truncate(info.buffer_size());
+    if info.color_type != png::ColorType::Rgba {
+        return Err(format!("the shot is {:?}, not RGBA", info.color_type));
+    }
+    Ok(Picture { width: info.width, height: info.height, rgba })
+}
+
+/// The window drawn again from its state, at `size` points: its elements
+/// and anchors on screen, the box `anchor` names, and, asked for, pixels.
+/// On the window's thread (its state isn't `Send`): the window misses
+/// frames for as long as this takes (`took`).
+fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, anchor: Option<&str>) -> Result<Drawn, String> {
+    use dioxus::prelude::*;
+    let began = Instant::now();
+    let (width, height) = (size.0.clamp(320, 7680), size.1.clamp(240, 4320));
+    let shown = Platform {
+        // Drawn, not run: no control, a slot of its own; the window's hub, so
+        // what it draws from the engine (peaks, meters, the lights) is there.
+        control: None,
+        screen: Rc::new(RefCell::new(None)),
+        screenset: screen.screenset().unwrap_or_else(|| platform.screenset.clone()),
+        ..platform.clone()
+    };
+    let slot = shown.screen.clone();
+    let title = format!("Studio — {}", platform.studio.borrow().who().name);
+    // As the window is: inside the shell (its title bar, the setlist in it),
+    // laid out at the window's size (an ultrawide's own layout).
+    #[cfg(feature = "window")]
+    let vdom = VirtualDom::new_with_props(Shelled, ShelledProps { platform: shown.clone(), title, size: (f64::from(width), f64::from(height)) });
+    #[cfg(not(feature = "window"))]
+    let vdom = {
+        let _ = title;
+        VirtualDom::new(crate::screen::App)
+    };
+    // Still: a drawn frame doesn't advance animations, so the Launcher's
+    // pages show as they rest, as the window does once it's settled.
+    let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height)).with_root_context(launcher_view::Still);
+    let mut drawn = headless_window::Headless::new(vdom, (width, height), 0.0);
+    drawn.frame_cost(0.0);
+    drawn.settle(0.0);
+    let handles = slot.borrow().clone().ok_or("the window didn't build")?;
+    // One frame of the window's own: what it takes from the engine (peaks,
+    // the media's details) taken in, then drawn.
+    drawn.in_runtime(|| handles.tick());
+    drawn.settle(0.0);
+    drawn.in_runtime(|| handles.redraw());
+    drawn.settle(0.0);
+    // What the window finishes on threads of its own (a chart's pages,
+    // engraved and painted apart) taken in, as the window has it by the
+    // time anyone looks.
+    drawn.settle_until_quiet(0.0, Duration::from_millis(400), Duration::from_secs(2));
+    let tree = [handles.geometry.borrow().clone(), handles.mixer_geometry.borrow().clone(), handles.midi_geometry.borrow().clone()]
+        .into_iter()
+        .flatten()
+        .fold(drawn.tree(), |tree, geometry| headless_window::with_anchors(tree, &geometry, (width, height)));
+    let anchor = anchor
+        .and_then(|selector| headless_window::find_matching(&tree, selector, Some((width, height))))
+        .map(|at| {
+            let (x, y, w, h) = tree.elements[at].shown;
+            [f64::from(x), f64::from(y), f64::from(w), f64::from(h)]
+        });
+    let elements = tree
+        .elements
+        .iter()
+        .filter(|element| element.shown.2 > 0.0 && element.shown.3 > 0.0)
+        .map(|element| {
+            let attrs: serde_json::Map<String, Value> = element.attrs.iter().map(|(name, value)| (name.clone(), json!(value))).collect();
+            let (x, y, w, h) = element.shown;
+            json!({ "attrs": attrs, "text": element.text, "rect": [x.round(), y.round(), w.round(), h.round()] })
+        })
+        .collect();
+    let picture = picture.then(|| {
+        let pixels = drawn.pixels();
+        Picture { width: pixels.width, height: pixels.height, rgba: pixels.rgba }
+    });
+    Ok(Drawn {
+        elements,
+        anchor,
+        picture,
+        screenset: handles.screenset(),
+        took: began.elapsed(),
+    })
+}
+
+#[cfg(feature = "window")]
+use shelled::{Shelled, ShelledProps};
+
+/// A window drawn as the desktop hosts it: in the shell, at its size.
+#[cfg(feature = "window")]
+mod shelled {
+    use dioxus::prelude::*;
+
+    use crate::screen::Platform;
+
+    #[derive(Props, Clone)]
+    pub struct ShelledProps {
+        pub platform: Platform,
+        pub title: String,
+        pub size: (f64, f64),
+    }
+
+    impl PartialEq for ShelledProps {
+        fn eq(&self, other: &Self) -> bool {
+            self.title == other.title && self.size == other.size
+        }
+    }
+
+    #[allow(non_snake_case)]
+    pub fn Shelled(props: ShelledProps) -> Element {
+        let size = props.size;
+        use_context_provider(|| app_shell::ui::ViewportSize(Signal::new(size)));
+        rsx! { crate::hosted::Hosted { platform: props.platform.clone(), title: props.title.clone() } }
+    }
+}
+
+/// `points` (x, y, w, h in the window's points) of `picture` at `scale`
+/// pixels a point.
+fn crop_to(picture: &Picture, points: [f64; 4], scale: f64) -> Result<Picture, String> {
+    let px = |v: f64| (v * scale).round().max(0.0) as u32;
+    let (x, y) = (px(points[0]).min(picture.width), px(points[1]).min(picture.height));
+    let (w, h) = (px(points[2]).min(picture.width - x), px(points[3]).min(picture.height - y));
+    if w == 0 || h == 0 {
+        return Err(format!("the region {points:?} is outside the window"));
+    }
+    let stride = picture.width as usize * 4;
+    let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+    for row in y..y + h {
+        let start = row as usize * stride + x as usize * 4;
+        rgba.extend_from_slice(&picture.rgba[start..start + w as usize * 4]);
+    }
+    Ok(Picture { width: w, height: h, rgba })
+}
+
+/// `picture` made `factor` as big (0 to 1): each pixel the mean of the box
+/// of pixels it stands for.
+pub fn scaled(picture: &Picture, factor: f64) -> Picture {
+    let width = ((f64::from(picture.width) * factor).round() as u32).max(1);
+    let height = ((f64::from(picture.height) * factor).round() as u32).max(1);
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for row in 0..height {
+        let (y0, y1) = (row * picture.height / height, ((row + 1) * picture.height / height).max(row * picture.height / height + 1));
+        for column in 0..width {
+            let (x0, x1) = (column * picture.width / width, ((column + 1) * picture.width / width).max(column * picture.width / width + 1));
+            let mut sum = [0u64; 4];
+            for y in y0..y1.min(picture.height) {
+                for x in x0..x1.min(picture.width) {
+                    let at = (y as usize * picture.width as usize + x as usize) * 4;
+                    for (channel, total) in sum.iter_mut().enumerate() {
+                        *total += u64::from(picture.rgba[at + channel]);
+                    }
+                }
+            }
+            let count = u64::from((y1.min(picture.height) - y0) * (x1.min(picture.width) - x0)).max(1);
+            rgba.extend(sum.iter().map(|total| (total / count) as u8));
+        }
+    }
+    Picture { width, height, rgba }
+}
+
+fn png(picture: &Picture) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, picture.width, picture.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        // Writing to memory: only a wrong size could fail, and it's the picture's own.
+        if let Ok(mut writer) = encoder.write_header() {
+            let _ = writer.write_image_data(&picture.rgba);
+        }
+    }
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(width: u32, height: u32) -> Picture {
+        let rgba = (0..width * height).flat_map(|n| [(n % 256) as u8, 0, 0, 255]).collect();
+        Picture { width, height, rgba }
+    }
+
+    #[test]
+    fn a_crop_takes_the_region_at_the_windows_scale() {
+        let cropped = crop_to(&picture(8, 4), [1.0, 1.0, 2.0, 1.0], 2.0).unwrap();
+        assert_eq!((cropped.width, cropped.height), (4, 2));
+        assert_eq!(cropped.rgba[0], 2 * 8 + 2);
+        assert!(crop_to(&picture(8, 4), [9.0, 0.0, 1.0, 1.0], 1.0).is_err());
+    }
+
+    #[test]
+    fn scaling_down_averages_each_box_and_keeps_the_proportions() {
+        let half = scaled(&picture(4, 2), 0.5);
+        assert_eq!((half.width, half.height), (2, 1));
+        assert_eq!(half.rgba[0], ((0 + 1 + 4 + 5) / 4) as u8);
+        let png = png(&half);
+        let back = decode(&png).unwrap();
+        assert_eq!((back.width, back.height, back.rgba), (2, 1, half.rgba));
+    }
+}

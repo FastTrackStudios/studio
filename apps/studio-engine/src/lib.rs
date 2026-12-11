@@ -1,0 +1,1034 @@
+//! Builds the engine. The one crate that names implementations: it makes
+//! each one, hands it what it needs, wraps every service in `Traced`, and
+//! adds every processor to the graph, which times each on its own. No
+//! rules live here: every decision is a contract's, so an implementation
+//! edit recompiles this crate and the apps.
+//!
+//! The graph is `project-graph`'s description of the project, rebuilt on
+//! the control side whenever the project changes: only what changed is
+//! made, removed, connected or broken (`graph::Changes`), and items only
+//! change what each player is told to play. Where each track goes (its
+//! folder, the master, nowhere) is decided there, not here.
+//!
+//! One player per track per kind of item it holds, from the kinds
+//! registered in [`kinds`], its outputs routed by their media
+//! (`project-graph`): sound to the track's fader, MIDI to the track's MIDI
+//! outlet and instrument (the built-in click instrument on a track holding
+//! the click), DMX to the lighting outlet, pictures to the track's video
+//! outlet. What a player is told to play is what sounds: each item
+//! through its takes and its track's lanes (`comping`), cut by its kind's
+//! rule (`audio_item::comp::pieces`). Every action, from every front end,
+//! comes through [`Engine::run`] as one `actions::Request`: any contract's
+//! action by its stable name, refused by name when it's unknown, its
+//! refusal naming its contract. ([`Engine::execute`] and [`EngineAction`]
+//! are the same for the actions this engine runs, for code that already
+//! holds one.)
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+};
+
+mod automate;
+pub mod colours;
+mod effects;
+pub mod load_feed;
+mod guard;
+pub use guard::BufferGuard;
+use chart_heard as heard;
+mod meters;
+mod mixdown;
+mod song_analysis;
+mod song_transport;
+mod quiet;
+mod peaks;
+pub mod rig;
+use golden_prepare as prepare;
+mod taps;
+mod parts;
+
+pub use parts::hosting::{EffectReport};
+pub use parts::video::{VIDEO_FRAMES, VIDEO_SIZE, video_items};
+pub use parts::render::{RenderError};
+pub use parts::media::{kinds, kinds_with};
+pub use parts::health::{ProcessorMeter};
+pub use parts::session::{SessionOpened, Open, OpenError, SessionHost, Me, window_host};
+pub use parts::template::{PrepareFailed};
+pub(crate) use parts::transport::{Lead, LinkHost};
+pub(crate) use parts::hosting::{Hosted};
+pub(crate) use parts::recording::{RECORD_HEADROOM};
+pub(crate) use parts::video::{Capture, Pictures};
+pub(crate) use parts::midi::{MidiHost};
+pub(crate) use parts::devices::{Device};
+pub(crate) use parts::setlists::{Setlists};
+pub use parts::setlists::Readiness;
+pub use parts::songs::FoundSong;
+pub(crate) use parts::mix::{Mix, Live, wire};
+
+/// Who asked for an action [`Engine::run`] hands a part: its request's author.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked {
+    pub(crate) by: session::Author,
+}
+
+pub use meters::{Meters, MixLevels};
+pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
+/// The registry of built-in effects: what each is, and making one alone (for tests that sweep them all).
+pub mod registry {
+    pub use crate::effects::{BLOCKS, ENGINES, built_ins, make, one_block};
+}
+
+use architect::{Traced, rt::BlockStats};
+use audio::{Audio, AudioBuffer};
+use audio_device::{AudioDevice, DeviceError, Status};
+use audio_item::{AudioItemAction, AudioItemError};
+use lighting_item::{LightingItemAction, LightingItemError};
+use midi_item::{MidiItemAction, MidiItemError};
+use audio_item_document::AudioItemDocument;
+use audio_item_player::AudioItems;
+use effect_slot::{EffectSlot, EffectSlotController};
+use project_graph::Effect;
+use graph::{Changes, Description, GraphError, NodeId};
+use graph_engine::GraphController;
+use video_item::{VideoItemAction, VideoItemError, keep_linked};
+use item::{ItemKinds, ItemPlayer, Song};
+use editing::{EditOutcome, Editor, service::EditorRef};
+use media::{MediaStore, MediaStoreRef};
+use click_instrument::ClickInstrument;
+use dmx_out::DmxOutRef;
+use midi::Midi;
+use midi_item_document::MidiItemDocument;
+use midi_item_player::MidiItems;
+use lighting_item_document::LightingItemDocument;
+use lighting_item_player::{LightingItems, LightingSource};
+use video_item_document::VideoItemDocument;
+use video_item_player::VideoItems;
+use null_device::NullDevice;
+use offline_device::OfflineDevice;
+use processor::Format;
+use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
+use plugin_host::{InstanceId, PluginHost, Reloading as _};
+use project_graph::{Makes, Plays, Role};
+use rpp_to_project::NotCarried;
+use schemars::JsonSchema;
+use session_history::{Opened, SessionError, SessionHistory};
+use set_performance::Performer;
+use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
+use setlist_files::{FolderStore, Folders};
+use sync::SharedDocumentRef;
+use serde::{Deserialize, Serialize};
+use sound_card::SoundCard;
+use time::{Block, ClockRef, SampleRate};
+use track::TrackId;
+use automate::Fader;
+use strip_fader::StripFader;
+use transport::{Transport, TransportAction, TransportError, TransportRef, TransportState};
+
+/// Where the engine's sound goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// The computer's default sound card, playing as time passes.
+    SoundCard,
+    /// Nowhere until asked: [`Engine::render_wav`] renders as fast as it can.
+    Offline,
+    /// Nowhere, in real time: a clock of its own plays it as a sound card
+    /// would, and keeps what it was handed ([`Engine::device_heard`]). For
+    /// a machine with no sound card, and for tests that play.
+    Null,
+}
+
+/// Where the lighting outlet's DMX goes, unless [`Engine::set_dmx_out`] says otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DmxOutput {
+    /// Nowhere.
+    #[default]
+    Off,
+    /// The outputs' sender (`dmx-artnet`): sACN and Art-Net on the network
+    /// and USB serial ports, each universe once it's patched to an output
+    /// ([`Engine::dmx_out`]).
+    Sender,
+}
+
+/// How to build the engine.
+#[derive(Debug, Clone, Copy)]
+pub struct Config {
+    pub output: Output,
+    pub rate: SampleRate,
+    /// The longest block: the device's buffer, and what the graph is sized for.
+    pub block_frames: u32,
+    pub channels: u16,
+    /// Input channels opened beside the output, for recording (none there:
+    /// silent).
+    pub inputs: u16,
+    /// Offline only: the inputs hear the output this late (split as the
+    /// device reports it), a cable from outputs to inputs, so recording is
+    /// tested with no sound card. `None`: silent inputs.
+    pub loopback: Option<audio_device::Latency>,
+    pub bpm: f64,
+    /// The most processors the graph holds: a fader per track, a player per
+    /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
+    pub capacity: usize,
+    /// Where the lighting goes.
+    pub dmx: DmxOutput,
+    /// Null output only: called once on the device's real-time thread
+    /// before its first block. A test marks the thread with it, to watch
+    /// what that thread does (it never allocates).
+    pub on_audio_thread: Option<fn()>,
+    /// Threads the graph's independent processors run on beside the
+    /// real-time one (`graph_engine::graph_with_workers`): `None` as many
+    /// as suit the machine (`graph_engine::workers_for_this_machine`),
+    /// `Some(0)` everything on the real-time thread. The sound is the same
+    /// either way, bit for bit.
+    pub workers: Option<usize>,
+    /// Whether the workers are made real-time for the device's block (the
+    /// device's audio workgroup or time-constraint on macOS, SCHED_FIFO or
+    /// SCHED_RR on Linux): `None` when the output plays as time passes (a
+    /// sound card, the null device), not offline. What they were given is
+    /// in the audio health (`worker_priority`).
+    pub realtime_workers: Option<bool>,
+    /// Buffer Guard ([`guard`]): the tracks nothing live touches rendered
+    /// ahead in blocks of their own. `None`: the engine has none (every
+    /// offline render, and the mixdown's copies); `Some`: it can, from when
+    /// the render-ahead setting turns it on (`render_ahead.set_render_ahead`).
+    pub buffer_guard: Option<BufferGuard>,
+    /// The sound card's devices (a rig's interface), when not the system's
+    /// defaults: chosen once at launch, so held for the process.
+    pub sound_card: Option<&'static sound_card::Choice>,
+    /// The transport on the first block: `None`, stopped at the start at
+    /// [`bpm`](Self::bpm). The mixdown's copies start already playing from
+    /// their render's start, so no play is started and nothing fades in
+    /// (play's fade-in, [`transport::DECLICK_FRAMES`], is for what's heard
+    /// live): a render is the song's samples from its first frame.
+    pub transport: Option<TransportState>,
+    /// Whether a setlist opened has every song made ready ahead (its
+    /// session, lights, players and media whole in memory: going to a song
+    /// waits on as little as it can), a desktop's way. `false` holds only
+    /// the song it plays, each loaded when it's gone to: a phone's, which
+    /// iOS stops for its memory long before a set's worth of songs is in it.
+    pub prepare_set: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            output: Output::SoundCard,
+            rate: SampleRate::constant(48_000),
+            block_frames: 256,
+            channels: 2,
+            inputs: 2,
+            loopback: None,
+            bpm: 120.0,
+            capacity: 512,
+            dmx: DmxOutput::Off,
+            on_audio_thread: None,
+            workers: None,
+            realtime_workers: None,
+            buffer_guard: None,
+            sound_card: None,
+            transport: None,
+            prepare_set: true,
+        }
+    }
+}
+
+/// Every action anyone can run on the engine, from any front end. As JSON
+/// each is its own action, `{"action": "play"}`, `{"action": "set_mute", "id": 2, "muted": true}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum EngineAction {
+    Transport(TransportAction),
+    Project(ProjectAction),
+    AudioItem(AudioItemAction),
+    MidiItem(MidiItemAction),
+    /// An edit of the song's chart: its chart item's MIDI written again.
+    Chart(chart::ChartAction),
+    VideoItem(VideoItemAction),
+    LightingItem(LightingItemAction),
+}
+
+/// Why an action was refused: its own contract's error.
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
+#[serde(untagged)]
+pub enum EngineError {
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error(transparent)]
+    AudioItem(#[from] AudioItemError),
+    #[error(transparent)]
+    MidiItem(#[from] MidiItemError),
+    #[error(transparent)]
+    Chart(#[from] chart::ChartRefusal),
+    #[error(transparent)]
+    VideoItem(#[from] VideoItemError),
+    #[error(transparent)]
+    LightingItem(#[from] LightingItemError),
+}
+
+/// The JSON Schema of every action: the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(EngineAction)
+}
+
+/// Everything the engine is made of, as the contracts' handles.
+pub struct Engine {
+    pub clock: ClockRef,
+    pub transport: TransportRef,
+    /// The transport a person plays (a window, an agent): the engine's own,
+    /// or, Studio an outside player's remote, that player's (play, stop and
+    /// seek sent to it; the engine's moves as it's heard to). What follows
+    /// an outside player moves `transport`, never this, so nothing it does
+    /// is sent back.
+    pub played: TransportRef,
+    pub project: ProjectRef,
+    /// The same document as `project`, for what only a session does: its
+    /// folder made, opened and saved, text imported.
+    session: SessionHistory,
+    pub media: MediaStoreRef,
+    /// What opening a session is doing right now (`loading`'s progress):
+    /// what the splash, a window's in-place view and an agent read.
+    pub loading: load_feed::Feed,
+    /// The same store, as itself: what its reader holds.
+    streamed: Arc<Traced<media_store::FileStore>>,
+    /// The video kind's player part: its decoder, reader and frame pool.
+    pub video: VideoItems,
+    /// Video recorded into the session: the capture device and the recorder.
+    capture: Mutex<Capture>,
+    /// What capture writes files with: the system's writer.
+    video_writer: Arc<system_video_writer::SystemWriter>,
+    /// Each media file's peaks, built off the audio thread as audio items
+    /// appear: what the arrangement draws waveforms from.
+    pub peaks: media::PeakStoreRef,
+    peak_builder: Arc<peaks::Builder>,
+    /// Songs streamed in, the quality heard, songs prepared to share
+    /// (`streaming-store`).
+    pub streaming: media_streaming::StreamingRef,
+    /// Computed edits and their reads, worked out against the project and
+    /// its media (`editing-engine`).
+    pub editor: EditorRef,
+    /// Renders and listens, offline, through a copy of the song
+    /// (`render-engine` over [`mixdown::EngineMixdown`]).
+    pub listening: render::ListeningRef,
+    /// The live taps (`listen.open_live_tap`), for reading a tap's samples.
+    pub live_taps: Arc<dyn render::LiveTapping>,
+    /// The history's steps and marks, kept in the session beside the
+    /// document (`session-history`).
+    pub history: history::HistoryStoreRef,
+    /// The song's versions, checkpoints and backups (`session-history`).
+    pub files: project_file::ProjectFilesRef,
+    /// The long work going on (renders, listens, edits worked out), and
+    /// stopping it (`job-board`).
+    pub jobs: jobs::JobsRef,
+    /// How many performance readings were given, and where the last audio
+    /// health reading left off.
+    readings: Mutex<(u64, engine_readings::Health)>,
+    /// What renders and listens play the song through.
+    mixdown: Arc<mixdown::EngineMixdown>,
+    /// Renders and listens of songs that aren't open, by folder: each over
+    /// that song's document, made when first asked (`parts::songs`).
+    song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
+    /// Where relative media is found now, for the copies.
+    media_folder: Arc<Mutex<String>>,
+    pub config: Config,
+    /// How many workers the graph runs on beside the real-time thread.
+    workers: usize,
+    /// What the audio callback's thread was given, as the health says it.
+    audio_priority: Arc<Mutex<String>>,
+    /// Buffer Guard, when the engine has it.
+    guard: Option<Guard>,
+    mix: Arc<Mutex<Mix>>,
+    /// Automation written by hand: the writer, and what faders hold.
+    writing: parts::writing::Writing,
+    /// Every strip's levels, as readers read them.
+    meters: Meters,
+    device: Mutex<Device>,
+    /// The songs and setlists, and the setlist being played, once
+    /// [`Engine::open_setlists`] is told where they are.
+    setlists: Mutex<Option<Setlists>>,
+    /// Who one is (signed in or not), as the app hands it over
+    /// ([`Engine::open_accounts`]): the app's, not made here.
+    accounts: Mutex<Option<account::AccountsRef>>,
+    /// The rooms, once the app says where they're kept ([`Engine::open_rooms`]).
+    rooms: Mutex<Option<room::RoomStoreRef>>,
+    /// The engine's part in its session (`session-host`): its document on
+    /// a carrier, who is here, the sync lock and the connection. The frame
+    /// loop (`apps/studio`'s hub) drives this handle; the dispatch serves
+    /// `session.*`, `sync.*`, `connection.*` and `read.get_session`
+    /// through `session_service`, the same host.
+    session_host: session_host::Host,
+    session_service: session::SessionHostRef,
+    /// What pairing the session open with its venue dropped and found
+    /// (`patch_import.pairing`): a session that copied a venue in, opened,
+    /// is paired and its copy dropped (features/lighting/WIRING.md).
+    paired: Mutex<Option<Result<show_import::pairing::Migration, show_import::pairing::PairError>>>,
+    /// What the session just opened had of its drums' markers moved to hit
+    /// items (`show_import::drum_markers`; read with
+    /// `lighting_item_read.drum_hits`'s `opened`).
+    drums_moved: Mutex<Option<show_import::drum_markers::Migration>>,
+    /// The fixtures under test (`playback.test_fixture`): held above the
+    /// show, as bytes laid over the outlet's frame, until released.
+    fixture_tests: Mutex<playback::Tests>,
+    /// The stage frozen (`playback.freeze`): every fixture's bytes as they
+    /// were when it froze and the level its intensity is held at, laid
+    /// over the outlet's frame under the fixtures under test.
+    frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
+    /// Whether the transport was playing when the control loop last
+    /// looked: a start lets go of a freeze (`let_freeze_go_on_play`).
+    played_when_looked: std::sync::atomic::AtomicBool,
+    /// The steps taken through `run`, in order, that undo takes back: a
+    /// paired session's rig edits are the venue's files, outside the
+    /// document's history, so undo reaches them here
+    /// (`parts::lighting::VenueSteps`).
+    venue_steps: Mutex<parts::lighting::VenueSteps>,
+    /// The session's opens the on-open steps have run for
+    /// ([`Engine::song_opened_if_new`]).
+    songs_seen: Mutex<u64>,
+    /// Each person's timeline presence (edit cursor, time selection, loop
+    /// range, selection, razor areas) asked of the engine by a front end
+    /// with no window of its own (an agent, the command line), by author:
+    /// sent to everyone as that person's presence.
+    timelines: Mutex<BTreeMap<session::Author, timeline::Timeline>>,
+    /// The preset library: in memory until the app opens its folders.
+    presets: Mutex<signal::PresetLibraryRef>,
+    /// This device's settings (key bindings, stop behaviour, render-ahead,
+    /// the output): in memory until the app says where its config is.
+    settings: Mutex<device_settings::DeviceSettingsStoreRef>,
+    /// Where play started, for a stop that returns there.
+    play_started: Mutex<Option<f64>>,
+    /// Where to land a setlist's song an outside player went to.
+    pub(crate) switch_to: Arc<Mutex<Option<f64>>>,
+    pub(crate) land_on: Arc<Mutex<Option<u64>>>,
+    /// The computer's MIDI ports once opened, and the settings asked for
+    /// before they were.
+    midi: Mutex<MidiHost>,
+    /// Control surfaces: their mappings, what each was sent, and what
+    /// each has said and isn't handled yet.
+    surfaces: Mutex<Hosted>,
+    /// How the transport keeps time with the outside, and the clock it
+    /// follows.
+    link: Arc<Mutex<LinkHost>>,
+    /// Every document step applied through `run` and `run_batch`, numbered,
+    /// for whoever follows it (`changes`).
+    changes: Mutex<changes::ChangeLog>,
+    applied: tokio::sync::broadcast::Sender<changes::Applied>,
+    /// Where the lighting outlet's universes are offered, and the thread
+    /// that offers them.
+    dmx: dmx_outlet::Target,
+    lights: dmx_outlet::Source,
+    _forwarding: dmx_outlet::Forwarding,
+    /// Each track's video outlet, as a display reads it.
+    pictures: Pictures,
+    /// Old Studio's golden template, read at start: what [`Engine::prepare`]
+    /// prepares a project with.
+    golden: golden_template::Golden,
+    /// The recorder's control side, and the MIDI arriving for it.
+    recorder: Arc<recorder::Recorder>,
+    /// The clock `midi_now_us` reads before any MIDI ports are open.
+    midi_clock: midi_ports::Clock,
+}
+
+/// Buffer Guard's control side: what it shares with the block and the
+/// thread rendering ahead (stopped when the engine is dropped).
+struct Guard {
+    shared: Arc<guard::Shared>,
+    counters: Arc<render_ahead_player::Counters>,
+    _thread: render_ahead_player::AheadThread,
+}
+
+#[doc(inline)]
+pub use prepare::{ChartNote, ChartSource, PrepareOptions, PrepareReport};
+
+/// Build the engine and open its output, with no plug-in host: every hosted
+/// effect is unavailable (its sound passes through).
+pub fn start(config: Config) -> Result<Engine, DeviceError> {
+    start_hosting(config, None)
+}
+
+/// Build the engine and open its output, hosting plug-ins through `hosting`.
+pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
+    start_shared(config, hosting.map(Arc::new))
+}
+
+/// [`start_hosting`] with a host another engine shares (the mixdown's
+/// copies of the song use the live engine's).
+fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine, DeviceError> {
+    // The graph's blocks: the device's, or the guard's where longer.
+    let format = Format {
+        max_frames: config.buffer_guard.map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
+        channels: config.channels,
+        events: 64,
+    };
+    let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
+    let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
+    let (transport, transport_processor) = transport_engine::transport(config.transport.unwrap_or(TransportState::new(config.rate, config.bpm)));
+    let (master, master_processor) = StripFader::new(
+        strip_fader::Settings {
+            gain: 1.0,
+            ..strip_fader::Settings::default()
+        },
+        config.rate,
+    );
+    let master = Fader::new(master);
+    let meters = Meters::default();
+    // The click follows the project's tempo map (`Mix::follow`).
+    let (metronome, metronome_processor) = metronome::metronome(config.rate);
+    let nodes = wire(&mut graph, transport_processor, metronome_processor, master_processor, &meters, f64::from(config.rate.hz()))
+        .expect("the engine's own graph is a valid graph");
+    let outlet = nodes[&Role::Outlet];
+    // The recorder: its capture follows the transport's timeline; the
+    // device's input reaches it on its tap. What's monitored is heard
+    // through each track's input node (`Role::Input`), not the capture's
+    // monitor, which is given nothing to play.
+    let (recorder, capture, mut tap, mut record_midi) = recorder::recorder(
+        recorder::Setup {
+            rate: config.rate.hz(),
+            inputs: config.inputs,
+            block_frames: config.block_frames,
+            headroom: RECORD_HEADROOM,
+        },
+        Arc::new(recorder::Disk),
+    );
+    let recorder = Arc::new(recorder);
+    let capture = graph.add(capture).expect("the graph has room for the recorder");
+    graph
+        .connect(nodes[&Role::Transport], "timeline", capture, "timeline")
+        .and_then(|()| graph.connect(capture, "monitor", outlet, "in"))
+        .and_then(|()| graph.commit())
+        .expect("the recorder follows the transport into the outlet");
+
+    let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
+    // The device's input for the tracks' input nodes, written before the graph runs.
+    let (mut device_input, input) = device_input::device_input(usize::from(config.inputs), config.block_frames as usize);
+    let period = std::time::Duration::from_secs_f64(f64::from(config.block_frames) / f64::from(config.rate.hz().max(1)));
+    // The audio callback's thread: CoreAudio's is real-time already; on
+    // Linux a sound card's (cpal's) isn't, and makes itself so on its first
+    // block (old Studio's `promote_current_thread`).
+    let promotes_itself = cfg!(target_os = "linux") && matches!(config.output, Output::SoundCard);
+    let audio_priority = Arc::new(Mutex::new(String::from(match config.output {
+        Output::SoundCard if promotes_itself => "not yet asked",
+        Output::SoundCard => "the device's",
+        Output::Null => "normal (the null device's clock)",
+        Output::Offline => "offline (no real-time thread)",
+    })));
+    let said = audio_priority.clone();
+    let mut asked = !promotes_itself;
+    // Buffer Guard: the player of what's rendered ahead, and the thread
+    // rendering it, over the graph's ahead pass.
+    let guard = config.buffer_guard.map(|settings| {
+        let shared = Arc::new(guard::Shared::default());
+        let control = Arc::new(render_ahead_player::Control::default());
+        let counters = Arc::new(render_ahead_player::Counters::default());
+        let (ahead_player, rings) = render_ahead_player::Player::sized(
+            control.clone(),
+            counters.clone(),
+            config.block_frames as usize,
+            // A lane per live input fed from ahead: fewer than the graph's
+            // processors, and the graph grows with a project, so room for
+            // 4,096 at least (about 4 MB at 128 frames): the window never
+            // grows on the device's thread.
+            config.capacity.max(4_096),
+            0,
+            128,
+        );
+        let ahead = guard::EngineAhead {
+            pass: player.ahead_pass(workers),
+            shared: shared.clone(),
+            transport: Arc::new(Traced(transport.clone())),
+            transport_slot: nodes[&Role::Transport].slot(),
+            guard: settings.block as usize,
+            rate: config.rate,
+            clock: 0,
+            scratch: Vec::new(),
+            taken: 0,
+            holding: false,
+        };
+        let mut prefs = render_ahead_player::Prefs::at(config.rate.hz());
+        let window = (u64::from(settings.window_ms) * u64::from(config.rate.hz()) / 1_000) as usize;
+        prefs.depth = window.max(settings.block as usize);
+        prefs.floor = prefs.floor.min(prefs.depth);
+        prefs.chunk = settings.block as usize;
+        let guard_period = std::time::Duration::from_secs_f64(f64::from(settings.block) / f64::from(config.rate.hz().max(1)));
+        let thread = render_ahead_player::AheadThread::start(
+            Box::new(ahead),
+            rings,
+            control,
+            counters.clone(),
+            prefs,
+            config.rate.hz(),
+            Box::new(move || {
+                let _ = realtime_thread::promote_current(realtime_thread::Role::Ahead, guard_period, None);
+            }),
+        );
+        if let Some(waker) = thread.thread() {
+            let _ = shared.waker.set(waker);
+        }
+        let guarded = guard::Guarded::new(shared.clone(), ahead_player, nodes[&Role::Transport], matches!(config.output, Output::Offline));
+        (shared, counters, thread, guarded)
+    });
+    let (guard, mut guarded) = match guard {
+        Some((shared, counters, thread, guarded)) => (Some(Guard { shared, counters, _thread: thread }), Some(guarded)),
+        None => (None, None),
+    };
+    let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+        if !asked {
+            // Once, on the first block: the thread's own call.
+            asked = true;
+            let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, period, None);
+            *said.lock().unwrap_or_else(PoisonError::into_inner) = promoted.granted.to_string();
+        }
+        tap.push(block.frames, input);
+        device_input.write(block.frames, input);
+        player.woke_late(late_nanos, block.budget_nanos());
+        // MIDI that came in since the last block, handed to the tracks
+        // whose input takes it, before the graph runs them; and every
+        // message to the recorder, on its device frame, from its slot.
+        midi_in.block_with(block.frames, block.rate.hz(), |slot, event| {
+            let _ = record_midi.push(block.start + u64::from(event.offset), u16::try_from(slot).unwrap_or(u16::MAX), event.bytes);
+        });
+        // Never too long: the device's blocks are at most the graph's longest.
+        match guarded.as_mut() {
+            Some(guarded) => guarded.block(&mut player, block, outlet, out),
+            None => {
+                let _ = player.process_into::<Audio>(block, outlet, out);
+            }
+        }
+        // What nodes sent to the MIDI ports this block, stamped to it.
+        midi_in.after(block.frames, block.rate.hz());
+    };
+    let device_config = audio_device::Config {
+        rate: config.rate,
+        block_frames: config.block_frames,
+        channels: config.channels,
+        inputs: config.inputs,
+    };
+    let mut device = match (config.output, config.loopback) {
+        (Output::SoundCard, _) => Device::SoundCard(config.sound_card.map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone()))),
+        (Output::Null, _) => Device::Null(config.on_audio_thread.map_or_else(NullDevice::new, NullDevice::starting_with)),
+        (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
+        (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
+            audio_device::fake::Microphone::loopback(latency.input_frames + latency.output_frames),
+            latency,
+        )),
+    };
+    match &mut device {
+        Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
+        Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
+        Device::Null(null) => null.open(device_config, Box::new(callback))?,
+    }
+    // The workers real-time for the device's block, in its workgroup where
+    // it has one; each takes it from its own thread and says what it got.
+    if config.realtime_workers.unwrap_or(matches!(config.output, Output::SoundCard | Output::Null)) {
+        let workgroup = match config.output {
+            Output::SoundCard => realtime_thread::Workgroup::of_default_output().map(Arc::new),
+            Output::Null | Output::Offline => None,
+        };
+        graph.workers().set_priority(Some(graph_engine::WorkerPriority { period, workgroup }));
+        // Each answers from its own thread; the engine starts once they
+        // have, so its first health reading says what they got.
+        graph.workers().settled(std::time::Duration::from_secs(2));
+    }
+
+    // Playing through a sound card, a long WAV file is read while it plays
+    // (`media::Window`); rendering offline, every file is decoded whole, so
+    // a render is the same however fast it runs.
+    let store = media_store::FileStore::new(config.rate);
+    let store = match config.output {
+        Output::SoundCard | Output::Null => store.streaming(media_store::Streaming::at(config.rate)),
+        Output::Offline => store,
+    };
+    let store = Arc::new(Traced(store));
+    let streamed = store.clone();
+    // Each file loaded is reported to the load going on, by name.
+    let feed = load_feed::Feed::default();
+    let media: MediaStoreRef = Arc::new(load_feed::Reporting {
+        inner: store,
+        feed: feed.clone(),
+        folder: Mutex::new(PathBuf::from(".")),
+    });
+    // Rendering offline, lighting is evaluated inside its processors (the
+    // same frames every render); playing, on the lighting tick's thread.
+    let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
+    let video = video_items().map_err(|why| DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
+    let video_writer = Arc::new(system_video_writer::SystemWriter::new());
+    let lights = dmx_outlet::Source::default();
+    let pictures = Pictures::default();
+    let keep_pitch = audio_item_player::KeepPitch::default();
+    let mix = Arc::new(Mutex::new(Mix {
+        graph,
+        live: Live {
+            control: midi_in_control,
+            ports: None,
+            taps: BTreeMap::new(),
+            recording: false,
+            outs: BTreeMap::new(),
+        },
+        lead: Lead::default(),
+        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, &video, &keep_pitch),
+        keep_pitch,
+        lighting,
+        lights: lights.clone(),
+        pictures: pictures.clone(),
+        applied: project_graph::fixed(),
+        nodes,
+        master,
+        following: false,
+        hearing: setlist::Hearing::Stems,
+        heard: None,
+        checked: std::collections::HashMap::new(),
+        ready: BTreeMap::new(),
+        parked_lights: BTreeMap::new(),
+        coming: None,
+        open_song: None,
+        swapped: std::collections::BTreeSet::new(),
+        switching: false,
+        lit_from: None,
+        effect_library: None,
+        effects_changed: 0,
+        cooked_ahead: None,
+        lit_at: 0,
+        song_folder: None,
+        kept_analysis: song_analysis::KeptAnalysis::default(),
+        metronome,
+        faders: BTreeMap::new(),
+        pre_faders: BTreeMap::new(),
+        trims: BTreeMap::new(),
+        sends: BTreeMap::new(),
+        meters: meters.clone(),
+        players: BTreeMap::new(),
+        rate: config.rate,
+        effects: BTreeMap::new(),
+        unheard: std::collections::BTreeSet::new(),
+        quiet: std::collections::BTreeSet::new(),
+        parked_effects: BTreeMap::new(),
+        hosting,
+        max_frames: format.max_frames,
+        channels: config.channels,
+        uncommitted: false,
+        guard: guard.as_ref().map(|guard| guard.shared.clone()),
+        ahead: std::collections::BTreeSet::new(),
+        fault: None,
+        rig_unmade: None,
+        input,
+        inputs: BTreeMap::new(),
+        taps: BTreeMap::new(),
+        made_effects: 0,
+        loading: feed.clone(),
+    }));
+    // A peer no other engine has: two engines can share one session.
+    let session = SessionHistory::new(session_history::fresh_peer());
+    // First of the followers: a load's counts, once the project is read,
+    // before the mix makes anything from it.
+    {
+        let feed = feed.clone();
+        session.on_change(move |project| feed.plan(project));
+    }
+    let following = mix.clone();
+    session.on_change(move |project| {
+        let mut mix = following.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.follow(project);
+        // Effects newly unheard: parked once they've stayed so a while
+        // (the fader's fade and their tails done).
+        if mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
+            let waited = mix.unheard.clone();
+            drop(mix);
+            let later = std::sync::Arc::downgrade(&following);
+            let spawned = std::thread::Builder::new().name("quiet effects".into()).spawn(move || {
+                std::thread::sleep(quiet::QUIET_AFTER);
+                if let Some(mix) = later.upgrade() {
+                    mix.lock().unwrap_or_else(PoisonError::into_inner).quiet_after(&waited);
+                }
+            });
+            if let Err(why) = spawned {
+                tracing::warn!(%why, "no thread to park the effects nobody hears: they run on");
+            }
+        }
+    });
+    // The song's tempo is the transport's; its own click silences the metronome.
+    let song_transport = song_transport::SongTransport::new(transport.clone());
+    session.on_change(move |project| song_transport.follow(project));
+
+    let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
+    let dmx = dmx_outlet::Target::default();
+    if config.dmx == DmxOutput::Sender {
+        let sender: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
+        dmx.set(Some(sender));
+    }
+    #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
+    let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
+    // Alone until it shares or connects (or the app attaches a carrier);
+    // the network to do either is the app's (`set_session_network`).
+    // Its frames are tagged with the song open now: a window still on the
+    // last one never merges it into this one (and the other way round).
+    let session_host = {
+        let session = session.clone();
+        session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0).with_document(move || session.document_of_folder())
+    };
+    let media_folder = Arc::new(Mutex::new(String::from(".")));
+    let mixdown = Arc::new(mixdown::EngineMixdown {
+        mix: Arc::clone(&mix),
+        slept: Arc::default(),
+        project: Arc::new(Traced(session.clone())),
+        session: session.clone(),
+        media_folder: media_folder.clone(),
+        config,
+        live: true,
+    });
+    let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
+    let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
+    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let live_taps = Arc::new(taps::EngineTaps {
+        mix: Arc::clone(&mix),
+        project: Arc::new(Traced(session.clone())),
+        rate: config.rate.hz(),
+    });
+    let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
+    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone()));
+    let streaming: media_streaming::StreamingRef = Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
+    {
+        let builder = peak_builder.clone();
+        session.on_change(move |project| builder.want(project));
+    }
+    // The session it starts in (empty) needs no on-open steps: an action
+    // run on it later doesn't take them for a new song.
+    let opens_at_start = session.opens();
+    // Every play, stop and seek told (`transport.moved`).
+    let heard: TransportRef = Arc::new(Traced(parts::transport::Heard { inner: transport, session: session.clone(), mix: Arc::clone(&mix) }));
+    let project: ProjectRef = Arc::new(Traced(session.clone()));
+    let link = Arc::new(Mutex::new(LinkHost::default()));
+    Ok(Engine {
+        clock,
+        transport: heard.clone(),
+        // What a person plays: in remote mode, the outside player's.
+        played: Arc::new(parts::transport::Played { inner: heard, link: link.clone(), project: project.clone() }),
+        project,
+        session,
+        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
+        listening: Arc::new(Traced(
+            render_engine::RenderEngine::new(mixdown.clone())
+                .with_jobs(jobs.clone())
+                .with_live_taps(live_taps.clone()),
+        )),
+        live_taps,
+        history,
+        files,
+        jobs,
+        readings: Mutex::new((0, engine_readings::Health::default())),
+        mixdown,
+        song_listening: Mutex::default(),
+        media_folder,
+        media,
+        loading: feed,
+        streamed,
+        video: video.clone(),
+        capture: Mutex::new(Capture {
+            device: None,
+            recorder: video_recorder::VideoRecorder::new(video_writer.clone()).map_err(|why| DeviceError::Driver(format!("the video writer couldn't start: {why}")))?,
+        }),
+        video_writer,
+        peaks,
+        peak_builder,
+        streaming,
+        config,
+        workers,
+        audio_priority,
+        guard,
+        mix,
+        writing: parts::writing::Writing::default(),
+        meters,
+        device: warmed(device),
+        setlists: warmed(None),
+        accounts: Mutex::new(None),
+        rooms: Mutex::new(None),
+        session_service: Arc::new(Traced(session_host.clone())),
+        session_host,
+        timelines: Mutex::default(),
+        presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
+        settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
+        play_started: Mutex::new(None),
+        switch_to: Arc::new(Mutex::new(None)),
+        land_on: Arc::new(Mutex::new(None)),
+        midi: Mutex::new(MidiHost::default()),
+        surfaces: Mutex::new(Hosted {
+            host: surface_host::SurfaceHost::new(actions::is_action),
+            heard: BTreeMap::new(),
+        }),
+        link,
+        changes: Mutex::new(changes::ChangeLog::default()),
+        applied: tokio::sync::broadcast::Sender::new(1024),
+        dmx,
+        lights,
+        _forwarding: forwarding,
+        pictures,
+        golden: golden_template::golden(),
+        recorder,
+        paired: Mutex::new(None),
+        drums_moved: Mutex::new(None),
+        fixture_tests: Mutex::default(),
+        frozen: Mutex::new(None),
+        played_when_looked: std::sync::atomic::AtomicBool::new(false),
+        venue_steps: Mutex::default(),
+        songs_seen: warmed(opens_at_start),
+        midi_clock: midi_ports::Clock::monotonic(),
+    })
+}
+
+/// A mutex locked once already: on macOS std's first lock of a mutex
+/// allocates its pthread mutex (`std::sys::sync::once_box::OnceBox::
+/// initialize`, 64 bytes), and these are locked on the render path
+/// (`Engine::render_into`, `Engine::render_part`), where nothing may
+/// allocate. Linux's futex mutex needs no box.
+fn warmed<T>(value: T) -> Mutex<T> {
+    let lock = Mutex::new(value);
+    drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+    lock
+}
+
+impl Engine {
+
+    /// Run any request, from any front end: an action of any contract,
+    /// by name, and who it's by. What this engine holds runs; a read
+    /// answers with what it read; anything else is refused as not served
+    /// here, by name. Undo is the document's single history today, so the
+    /// request's author isn't used yet (`actions::Request`).
+    pub fn run(&self, request: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use actions::{Action, read::ReadAction};
+        let action = request.action;
+        // A document step is numbered for whoever follows the document.
+        let steps = action.is_document_edit() || matches!(action, Action::History(_));
+        let asked = Asked { by: request.by };
+        // A paired session's rig edit, or the undo of one: the venue's.
+        if let Some(ran) = self.run_venue_rig(&action) {
+            if ran.is_ok() {
+                self.record(request.by, vec![action.name().to_string()], None);
+            }
+            return ran;
+        }
+        let ran = match &action {
+            Action::Track(_)
+            | Action::Item(_)
+            | Action::Tempo(_)
+            | Action::Marker(_)
+            | Action::Routing(_)
+            | Action::Mixer(_)
+            | Action::Automation(_)
+            | Action::Comping(_)
+            | Action::Takes(_)
+            | Action::Recording(_)
+            | Action::Group(_)
+            | Action::MixSnapshot(_)
+            | Action::Timebase(_)
+            | Action::Editing(_)
+            | Action::Fixture(_)
+            | Action::Patch(_)
+            | Action::Show(_)
+            | Action::Grouped(_)
+            | Action::Effects(_)
+            | Action::EffectsMove(_)
+            | Action::TrackMarks(_)
+            | Action::PointsOfInterest(_)
+            | Action::MixVariants(_)
+            | Action::CompHolds(_)
+            | Action::SongKey(_)
+            | Action::SongChart(_)
+            | Action::LightSafety(_)
+            | Action::LightingDeclared(_)
+            | Action::Palette(_)
+            | Action::Desk(_)
+            | Action::VocalLeveling(_)
+            | Action::AutomationItems(_)
+            | Action::LiveTracks(_)
+            | Action::History(_)
+            | Action::AudioItem(_)
+            | Action::MidiItem(_)
+            | Action::Chart(_)
+            | Action::VideoItem(_)
+            | Action::LightingItem(_)
+            | Action::Read(ReadAction::GetProject | ReadAction::GetTransport | ReadAction::ListActions)
+            | Action::MixRead(_)
+            | Action::ProjectHistory(_)
+            | Action::ProjectHistoryRead(_)
+            | Action::CompAnalysis(_)
+            | Action::Edit(_)
+            | Action::EditRead(_)
+            | Action::Watch(_) => self.run_project(&action, asked),
+            Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
+            Action::AutomationWriting(_) => self.run_writing(&action, asked),
+            Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
+            Action::Recorder(_) => self.run_recording(&action, asked),
+            Action::VideoCapture(_) => self.run_video(&action, asked),
+            Action::Jobs(_) | Action::Analysis(_) | Action::Listen(_) => self.run_render(&action, asked),
+            Action::Streaming(_) => self.run_media(&action, asked),
+            Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
+            Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
+            Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),
+            Action::Hand(_) | Action::EffectLibrary(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::ShowImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
+            Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_chart(&action, asked),
+            Action::Setlist(_)
+            | Action::Library(_)
+            | Action::SetlistLighting(_)
+            | Action::SetPlayback(_)
+            | Action::Perform(_)
+            | Action::Account(_)
+            | Action::Room(_)
+            | Action::Read(
+                ReadAction::GetSetlists
+                | ReadAction::GetEventReport { .. }
+                | ReadAction::GetSetlistChanges { .. }
+                | ReadAction::GetSetlist { .. }
+                | ReadAction::GetLibrary { .. }
+                | ReadAction::GetSetlistProblems
+                | ReadAction::GetSetPerformance
+                | ReadAction::GetFollowedSong
+                | ReadAction::GetAccount
+                | ReadAction::GetRooms,
+            ) => self.run_setlists(&action, asked),
+            Action::Session(_)
+            | Action::Sync(_)
+            | Action::Connection(_)
+            | Action::Read(ReadAction::GetSession | ReadAction::GetLoad | ReadAction::ResolveSpan { .. })
+            | Action::Timeline(_)
+            | Action::MidiSelection(_)
+            | Action::Workspace(_)
+            | Action::Dock(_)
+            | Action::Windows(_)
+            | Action::Arrangement(_)
+            | Action::ProjectFile(_)
+            | Action::ProjectFileRead(_) => self.run_session(&action, asked),
+            Action::ProjectExport(_) => self.run_import_export(&action, asked),
+        };
+        if steps && ran.is_ok() {
+            self.record(request.by, vec![action.name().to_string()], None);
+            self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
+        }
+        // A song switched to by whatever ran (a setlist's perform, a file
+        // opened): its on-open steps, once.
+        self.song_opened_if_new();
+        ran
+    }
+
+}
+
+pub fn catalog() -> serde_json::Value {
+    let entries: Vec<serde_json::Value> = actions::CATALOG
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "name": entry.name.to_string(),
+                "action": entry.name.action,
+                "contract": entry.name.contract,
+                "effect": entry.effect,
+                "needs": entry.needs,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries)
+}
+
+/// Seconds since 1970, for the history's steps and the song's files.
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
+}
