@@ -1,55 +1,103 @@
 //! The bands under the ruler as the canvas paints them (old Studio's ruler
 //! lanes, `views/arrangement/view/src/ruler/lanes.rs` on `main`): each
-//! band's ground and name, the regions, markers, tempos, meters, keys and
-//! chords on them, by the pack's pages, and the lines regions' edges and
-//! markers drop through the lanes.
-
-use std::hash::{Hash as _, Hasher as _};
+//! band's ground and name, the regions, markers and tempos on them, and any
+//! further bands of chips an app adds (Session's key and chords), by the
+//! pack's pages, and the lines regions' edges and markers drop through the
+//! lanes.
 
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use arrangement_canvas::{Band, BandMark, Drop};
-use timeline_view_model::{MarkerRow, RegionRow, song_lanes};
 
+use crate::key_of;
 use crate::painted::rgb;
 
-/// A number that differs when any of `parts` does.
-fn key_of(parts: impl std::hash::Hash) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    parts.hash(&mut hasher);
-    hasher.finish()
+/// A span on the regions band: a song's section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Region {
+    pub name: String,
+    /// Seconds.
+    pub start: f64,
+    pub end: f64,
+    /// `0xRRGGBB`, when it has one.
+    pub colour: Option<u32>,
+}
+
+/// A point on the markers band.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Marker {
+    pub name: String,
+    pub at: f64,
+    pub colour: Option<u32>,
+}
+
+/// What a chip says, and whether it's being typed (it has room for its
+/// caret).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Chip {
+    pub text: String,
+    pub typing: bool,
+}
+
+impl Chip {
+    #[must_use]
+    pub fn says(text: impl Into<String>) -> Chip {
+        Chip { text: text.into(), typing: false }
+    }
+}
+
+/// A tempo point on the tempo band: its tempo, and its meter beside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tempo {
+    pub at: f64,
+    pub tempo: Chip,
+    pub meter: Chip,
+}
+
+/// A band of chips under the tempo band (Session's key and chords): its
+/// name, the page each chip is drawn by, and its chips in the order drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chips {
+    pub name: &'static str,
+    pub page: &'static str,
+    pub chips: Vec<(f64, Chip)>,
 }
 
 /// What the bands show.
-pub(crate) struct Shown<'a> {
-    pub regions: &'a [RegionRow],
-    pub markers: &'a [MarkerRow],
-    pub tempo: &'a [song_lanes::TempoMark],
-    pub keys: &'a [song_lanes::KeyMark],
-    pub chords: &'a [song_lanes::ChordMark],
-    /// A meter, tempo, key or chord being typed, and what's typed so far.
-    pub retyping: Option<&'a song_lanes::Retyping>,
-    pub key_and_chords: bool,
+#[derive(Debug, Clone, Copy)]
+pub struct Shown<'a> {
+    pub regions: &'a [Region],
+    pub markers: &'a [Marker],
+    pub tempo: &'a [Tempo],
+    /// Bands after the tempo band, in order.
+    pub more: &'a [Chips],
+}
+
+/// How many bands `shown` draws: regions, markers, tempo and the rest.
+#[must_use]
+pub fn count(shown: &Shown<'_>) -> usize {
+    3 + shown.more.len()
 }
 
 /// How wide a chip is for its text: about 6 px a character at the pages'
 /// 9 px semibold, and its padding (a chip being typed has room for its
 /// caret).
-pub(crate) fn chip_width(text: &str, typing: bool) -> f64 {
+#[must_use]
+pub fn chip_width(text: &str, typing: bool) -> f64 {
     text.chars().count() as f64 * 6.0 + 10.0 + if typing { 6.0 } else { 0.0 }
 }
 
 /// How far a marker's page reaches, for its flag and name.
 const MARKER_W: f64 = 160.0;
 /// How far after its tempo a meter's chip is drawn.
-const METER_AFTER: f64 = 30.0;
+pub const METER_AFTER: f64 = 30.0;
 
 /// The bands, `top` the first one's and each `height` tall, and what's on
 /// them.
-pub(crate) fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band>, Vec<BandMark>, Vec<Drop>) {
-    let names: &[&str] = if shown.key_and_chords { &["Regions", "Markers", "Tempo", "Key", "Chords"] } else { &["Regions", "Markers", "Tempo"] };
+#[must_use]
+pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band>, Vec<BandMark>, Vec<Drop>) {
+    let names = ["Regions", "Markers", "Tempo"].into_iter().chain(shown.more.iter().map(|band| band.name));
     let bands = names
-        .iter()
         .enumerate()
         .map(|(n, name)| Band { top: top + n as f64 * height, height, values: Values::new().text("band.label", name), key: key_of(("band", name)) })
         .collect();
@@ -61,9 +109,9 @@ pub(crate) fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (V
         Values::new().text("marker.label", label).flag("marker.has_color", colour.is_some()).color("marker.color", colour.map_or(look.ruler.marker, rgb))
     };
     for region in shown.regions {
-        let (start, end) = (region.time_range.start.seconds().unwrap_or(0.0), region.time_range.end.seconds().unwrap_or(0.0));
-        marks.push(BandMark { band: 0, start, nudge: 0.0, end: Some(end), width: 0.0, page: "band.region", key: key_of(("region", &region.name, region.color)), values: mark_values(&region.name, region.color) });
-        let tint = region.color.map_or(accent, |c| ::theme::pages::paint_of(rgb(c)));
+        let (start, end) = (region.start, region.end);
+        marks.push(BandMark { band: 0, start, nudge: 0.0, end: Some(end), width: 0.0, page: "band.region", key: key_of(("region", &region.name, region.colour)), values: mark_values(&region.name, region.colour) });
+        let tint = region.colour.map_or(accent, |c| ::theme::pages::paint_of(rgb(c)));
         // A section's edges: its start clearer than its end (old Studio's).
         drops.push((0usize, true, start, tint.multiply_alpha(0.45)));
         drops.push((0, false, end, tint.multiply_alpha(0.3)));
@@ -73,10 +121,10 @@ pub(crate) fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (V
     // drawn over one another.
     let mut together: Vec<(f64, Vec<&str>, Option<u32>)> = Vec::new();
     for marker in shown.markers {
-        let at = marker.position.seconds().unwrap_or(0.0);
+        let at = marker.at;
         match together.iter_mut().find(|(there, _, _)| (there - at).abs() < 1e-6) {
             Some((_, names, _)) => names.push(&marker.name),
-            None => together.push((at, vec![&marker.name], marker.color)),
+            None => together.push((at, vec![&marker.name], marker.colour)),
         }
     }
     for (at, names, color) in together {
@@ -85,32 +133,17 @@ pub(crate) fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (V
         let tint = color.map_or(ink, |c| ::theme::pages::paint_of(rgb(c)));
         drops.push((1, true, at, tint.multiply_alpha(0.7)));
     }
-    let typed = |what: &song_lanes::Retype| shown.retyping.filter(|r| &r.what == what).map(|r| r.typed.clone());
-    let mut chip = |band: usize, page: &'static str, at: f64, nudge: f64, text: String, typing: bool| {
-        let values = Values::new().text("mark.text", &text).flag("mark.typing", typing);
-        marks.push(BandMark { band, start: at, nudge, end: None, width: chip_width(&text, typing), page, key: key_of((page, &text, typing)), values });
+    let mut chip = |band: usize, page: &'static str, at: f64, nudge: f64, chip: &Chip| {
+        let values = Values::new().text("mark.text", &chip.text).flag("mark.typing", chip.typing);
+        marks.push(BandMark { band, start: at, nudge, end: None, width: chip_width(&chip.text, chip.typing), page, key: key_of((page, &chip.text, chip.typing)), values });
     };
     for mark in shown.tempo {
-        let (bpm, bpm_typing) = typed(&song_lanes::Retype::Tempo { index: mark.index }).map_or_else(|| (format!("{:.0}", mark.bpm), false), |t| (t, true));
-        let (meter, meter_typing) =
-            typed(&song_lanes::Retype::Signature { index: mark.index }).map_or_else(|| (format!("{}/{}", mark.signature.numerator, mark.signature.denominator), false), |t| (t, true));
-        chip(2, "band.tempo", mark.at, 0.0, bpm, bpm_typing);
-        chip(2, "band.signature", mark.at, METER_AFTER, meter, meter_typing);
+        chip(2, "band.tempo", mark.at, 0.0, &mark.tempo);
+        chip(2, "band.signature", mark.at, METER_AFTER, &mark.meter);
     }
-    if shown.key_and_chords {
-        for mark in shown.keys {
-            chip(3, "band.key", mark.at, 0.0, mark.name.clone(), false);
-        }
-        for chord in shown.chords {
-            chip(4, "band.chord", chord.start, 0.0, chord.name.clone(), false);
-        }
-        if let Some(retyping) = shown.retyping {
-            match &retyping.what {
-                song_lanes::Retype::Key { at } => chip(3, "band.key", *at, 0.0, retyping.typed.clone(), true),
-                song_lanes::Retype::Chords => chip(4, "band.chord", 0.0, 0.0, retyping.typed.clone(), true),
-                song_lanes::Retype::Chord { at, .. } => chip(4, "band.chord", *at, 0.0, retyping.typed.clone(), true),
-                _ => {}
-            }
+    for (n, band) in shown.more.iter().enumerate() {
+        for (at, one) in &band.chips {
+            chip(3 + n, band.page, *at, 0.0, one);
         }
     }
     // Where two lines fall on one pixel the lower band's wins, and a start
@@ -122,7 +155,8 @@ pub(crate) fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (V
 
 /// Which chip on a band is at `seconds` (`zoom` pixels a second): the last
 /// drawn there, by its index in `marks`.
-pub(crate) fn chip_at(marks: &[BandMark], band: usize, seconds: f64, zoom: f64) -> Option<usize> {
+#[must_use]
+pub fn chip_at(marks: &[BandMark], band: usize, seconds: f64, zoom: f64) -> Option<usize> {
     marks.iter().enumerate().rev().find_map(|(n, mark)| {
         let left = mark.start + mark.nudge / zoom.max(f64::EPSILON);
         (mark.band == band && mark.end.is_none() && seconds >= left && seconds <= left + mark.width / zoom.max(f64::EPSILON)).then_some(n)
@@ -132,23 +166,19 @@ pub(crate) fn chip_at(marks: &[BandMark], band: usize, seconds: f64, zoom: f64) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use timeline_view_model::{MarkerRow, RegionRow, Seconds, TimeRange};
 
-    fn region(name: &str, start: f64, end: f64) -> RegionRow {
-        RegionRow {
-            id: marker::MarkId(1),
-            time_range: TimeRange { start: Seconds(start), end: Seconds(end) },
-            name: name.into(),
-            color: None,
-            selected: false,
-        }
+    fn region(name: &str, start: f64, end: f64) -> Region {
+        Region { name: name.into(), start, end, colour: None }
+    }
+
+    fn marker(at: f64, name: &str, colour: Option<u32>) -> Marker {
+        Marker { name: name.into(), at, colour }
     }
 
     #[test]
     fn markers_at_one_place_are_one_mark_with_their_names_joined() {
-        let marker = |id: u64, at: f64, name: &str| MarkerRow { id: marker::MarkId(id), position: Seconds(at), name: name.into(), color: None, selected: false };
-        let markers = [marker(1, 0.0, "COUNT-IN"), marker(2, 0.0, "=START"), marker(3, 5.6, "SONGSTART")];
-        let shown = Shown { regions: &[], markers: &markers, tempo: &[], keys: &[], chords: &[], retyping: None, key_and_chords: false };
+        let markers = [marker(0.0, "COUNT-IN", None), marker(0.0, "=START", None), marker(5.6, "SONGSTART", None)];
+        let shown = Shown { regions: &[], markers: &markers, tempo: &[], more: &[] };
         let (_, marks, drops) = bands(&Look::fts(), &shown, 0.0, 16.0);
         let placed: Vec<(f64, String)> = marks.iter().filter(|m| m.page == "band.marker").map(|m| (m.start, m.values.static_key())).collect();
         assert_eq!(placed.len(), 2, "one mark a place: {placed:?}");
@@ -161,8 +191,8 @@ mod tests {
     fn regions_and_markers_are_on_their_bands_with_their_names_and_drop_lines() {
         let look = Look::fts();
         let regions = [region("Verse 1", 4.0, 12.0)];
-        let markers = [MarkerRow { id: marker::MarkId(2), position: Seconds(6.0), name: "Chorus hit".into(), color: Some(0xff0000), selected: false }];
-        let shown = Shown { regions: &regions, markers: &markers, tempo: &[], keys: &[], chords: &[], retyping: None, key_and_chords: false };
+        let markers = [marker(6.0, "Chorus hit", Some(0xff0000))];
+        let shown = Shown { regions: &regions, markers: &markers, tempo: &[], more: &[] };
         let (bands, marks, drops) = bands(&look, &shown, 26.0, 20.0);
         assert_eq!(bands.len(), 3, "regions, markers, tempo");
         let named: Vec<(usize, &str, Option<f64>)> = marks.iter().map(|m| (m.band, m.page, m.end)).collect();
@@ -171,6 +201,17 @@ mod tests {
         // The region's two edges on band 0, then the marker on band 1 (drawn last: it wins its pixel).
         let lines: Vec<(f64, usize)> = drops.iter().map(|d| (d.at, d.band)).collect();
         assert_eq!(lines, [(12.0, 0), (4.0, 0), (6.0, 1)]);
+    }
+
+    #[test]
+    fn a_tempo_draws_its_meter_beside_it_and_more_bands_follow_the_tempo_band() {
+        let tempo = [Tempo { at: 2.0, tempo: Chip::says("120"), meter: Chip { text: "7/".into(), typing: true } }];
+        let more = [Chips { name: "Key", page: "band.key", chips: vec![(0.0, Chip::says("Eb"))] }];
+        let shown = Shown { regions: &[], markers: &[], tempo: &tempo, more: &more };
+        let (bands, marks, _) = bands(&Look::fts(), &shown, 0.0, 16.0);
+        assert_eq!((bands.len(), count(&shown)), (4, 4));
+        let placed: Vec<(usize, &str, f64, f64)> = marks.iter().map(|m| (m.band, m.page, m.nudge, m.width)).collect();
+        assert_eq!(placed, [(2, "band.tempo", 0.0, chip_width("120", false)), (2, "band.signature", METER_AFTER, chip_width("7/", true)), (3, "band.key", 0.0, chip_width("Eb", false))]);
     }
 
     #[test]

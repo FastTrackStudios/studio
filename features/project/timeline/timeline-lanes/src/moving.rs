@@ -15,7 +15,7 @@ fn place(view: &View) -> (f64, f64, f64, f64) {
 
 /// A view move under way.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(crate) struct Moving {
+pub struct Moving {
     /// The view as moved here, ahead of the document's.
     local: Option<View>,
     /// What was last sent, until the document has it.
@@ -23,7 +23,7 @@ pub(crate) struct Moving {
 }
 
 /// Whether `action` only moves the view (where it's scrolled and zoomed).
-pub(crate) fn moves_view(action: &TimelineAction) -> bool {
+pub fn moves_view(action: &TimelineAction) -> bool {
     matches!(action, TimelineAction::ScrollTo { .. } | TimelineAction::ScrollTracks { .. } | TimelineAction::SetZoom { .. } | TimelineAction::ZoomAround { .. } | TimelineAction::SetRows { .. })
 }
 
@@ -31,7 +31,7 @@ impl Moving {
     /// The view to draw, the document's being `document`: where it's
     /// scrolled and zoomed as moved here while a move is ahead of it,
     /// everything else (folds, heights) the document's.
-    pub(crate) fn settle(&mut self, document: &View) -> View {
+    pub fn settle(&mut self, document: &View) -> View {
         if self.sent == Some(place(document)) {
             self.sent = None;
         }
@@ -46,7 +46,7 @@ impl Moving {
 
     /// Move the view, now `current`, by `action`: the view after it, or
     /// none when the timeline refuses it (a zoom out of range).
-    pub(crate) fn apply(&mut self, current: &View, action: &TimelineAction) -> Option<View> {
+    pub fn apply(&mut self, current: &View, action: &TimelineAction) -> Option<View> {
         let timeline = timeline::Timeline { view: current.clone(), ..timeline::Timeline::default() };
         let next = timeline.apply(action).ok()?.view;
         self.local = Some(next.clone());
@@ -55,7 +55,7 @@ impl Moving {
 
     /// What to tell the document now, `document` being what it has: the
     /// view as moved here, when nothing sent is still on its way.
-    pub(crate) fn sends(&mut self, document: &View) -> Vec<TimelineAction> {
+    pub fn sends(&mut self, document: &View) -> Vec<TimelineAction> {
         let Some(local) = &self.local else { return Vec::new() };
         if self.sent.is_some() || place(local) == place(document) {
             return Vec::new();

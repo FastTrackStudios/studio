@@ -1,5 +1,6 @@
-//! An audio item's waveform: its media's peaks ([`media::MediaPeaks`]),
-//! the part of them the item plays, as the points the arrangement draws.
+//! Audio's waveform: its media's peaks ([`media::MediaPeaks`]), the part of
+//! them an item (or a song's reference clip) plays, as the points a lane
+//! draws, and [`PeaksWave`], what the canvas keeps a chunk at a time.
 //!
 //! A waveform is drawn as old Studio and REAPER draw it, mirrored about
 //! the item's middle: each point the loudest any channel gets in its
@@ -54,6 +55,32 @@ pub fn columns(peaks: &MediaPeaks, (offset, rate): (f64, f64), from: f64, step: 
         let a = ((start / window).floor().max(0.0) as usize).min(count);
         let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
         *out = (a..b).flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak))).fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs())).min(1.0);
+    }
+}
+
+/// A clip's audio from its media's peaks: the part it plays, at its rate,
+/// as the canvas reads it ([`arrangement_canvas::Wave`]).
+pub struct PeaksWave {
+    pub peaks: std::sync::Arc<MediaPeaks>,
+    /// How far into its media it starts, seconds of media.
+    pub offset: f64,
+    /// How long it plays, seconds.
+    pub length: f64,
+    pub rate: f64,
+}
+
+impl arrangement_canvas::Wave for PeaksWave {
+    fn key(&self) -> u64 {
+        crate::key_of((std::sync::Arc::as_ptr(&self.peaks) as usize, self.offset.to_bits(), self.length.to_bits(), self.rate.to_bits()))
+    }
+
+    fn length(&self) -> f64 {
+        self.length
+    }
+
+    fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
+        columns(&self.peaks, (self.offset, self.rate), from, step, out);
+        true
     }
 }
 

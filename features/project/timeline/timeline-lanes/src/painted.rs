@@ -17,7 +17,7 @@ use std::sync::Arc;
 use ::theme::look::{Color, Look};
 use ::theme::pages::{Drawn, Values};
 
-use crate::prelude::*;
+use dioxus::prelude::*;
 
 /// The pages a view has drawn, by everything a drawing depends on (the
 /// look, the page, its size, its fields, its key and what its slots hold):
@@ -25,7 +25,7 @@ use crate::prelude::*;
 /// drawing. Provided by the arrangement's root; a page drawn with none
 /// above it is drawn every time.
 #[derive(Clone, Default)]
-pub(crate) struct PageCache(Rc<RefCell<HashMap<String, Rc<Drawn>>>>);
+pub struct PageCache(Rc<RefCell<HashMap<String, Rc<Drawn>>>>);
 
 /// How many drawings a cache keeps before it starts again: a few screens'
 /// worth of instances (a look switched or reloaded leaves its old ones).
@@ -33,15 +33,15 @@ const CACHED: usize = 8_192;
 
 /// A page drawn with the look's pages; an empty drawing when no pack draws
 /// it (never, for a page of the spec: FTS's is the base of every pack).
-pub(crate) fn draw(look: &Look, role: &str, size: (f32, f32), values: &Values, key: &str) -> Rc<Drawn> {
+pub fn draw(look: &Look, role: &str, size: (f32, f32), values: &Values, key: &str) -> Rc<Drawn> {
     draw_with(look, role, size, values, key, Some(""), &mut |_, _| {})
 }
 
 /// [`draw`], the view filling the page's slots: `fill` paints each one
-/// (`crate::slots`). `content` names
+/// (`crate::slots`, or a lane's own). `content` names
 /// what the slots will hold (so a drawing can be reused); `None` draws it
 /// every time.
-pub(crate) fn draw_with(
+pub fn draw_with(
     look: &Look,
     role: &str,
     size: (f32, f32),
@@ -77,7 +77,7 @@ pub(crate) fn draw_with(
 }
 
 /// The picture of `drawn` at `left, top`, the pointer passing through.
-pub(crate) fn picture(drawn: &Drawn, left: f32, top: f32) -> Element {
+pub fn picture(drawn: &Drawn, left: f32, top: f32) -> Element {
     rsx! {
         div {
             style: "position:absolute; left:{left}px; top:{top}px; line-height:0; pointer-events:none;",
@@ -88,24 +88,24 @@ pub(crate) fn picture(drawn: &Drawn, left: f32, top: f32) -> Element {
 
 /// The box of hit area `name`, as an inline style (absolute, in the
 /// instance's space), when the page shows it.
-pub(crate) fn place(drawn: &Drawn, name: &str) -> Option<String> {
+pub fn place(drawn: &Drawn, name: &str) -> Option<String> {
     drawn.target(name).map(|at| {
         format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px;", at.x0, at.y0, at.width(), at.height())
     })
 }
 
 /// A colour of the look as a page's field.
-pub(crate) fn rgb(c: u32) -> Color {
+pub fn rgb(c: u32) -> Color {
     Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
 /// Someone's colour (a hue, 0 to 359) as a colour: the theme kit's rule.
-pub(crate) fn person(hue: u16) -> Color {
+pub fn person(hue: u16) -> Color {
     ::theme::pages::person_color(hue)
 }
 
 /// The look the view draws with, shared so one is read per render.
-pub(crate) type Shared = Arc<Look>;
+pub type Shared = Arc<Look>;
 
 #[cfg(test)]
 mod tests {

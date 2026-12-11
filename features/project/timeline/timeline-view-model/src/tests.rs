@@ -455,7 +455,7 @@ fn lighting(position: f64, offset: f64) -> ProjectState {
     project
 }
 
-fn first_clip(project: &ProjectState) -> crate::LightClip {
+fn first_clip(project: &ProjectState) -> lighting_item_preview::LightClip {
     match crate::light_previews(project).into_values().next() {
         Some(crate::ItemPreview::Lights(lights)) => lights.clips[0].clone(),
         other => panic!("a lighting face: {other:?}"),

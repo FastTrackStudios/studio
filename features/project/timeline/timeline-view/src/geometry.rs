@@ -516,7 +516,7 @@ fn item_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: bo
     if let Some(offline) = &media.offline {
         anchor = anchor.with("offline", Value::Text(offline.into()));
     }
-    let points = timeline_view_model::waveform::points_for(w as f32) as f64;
+    let points = timeline_lanes::waveform::points_for(w as f32) as f64;
     if media.waveform {
         // As many points as its width draws.
         anchor = anchor.with("waveform", Value::Num(points));

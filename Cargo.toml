@@ -192,6 +192,7 @@ audio-session-ios = { path = "features/platform/audio-session/audio-session-ios"
 audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
 crash-report = { path = "features/platform/crash-report/crash-report" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
+lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
 song-base = { path = "features/session/song-base/song-base" }
@@ -467,6 +468,7 @@ timebase = { path = "features/project/tempo/timebase" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
+timeline-lanes = { path = "features/project/timeline/timeline-lanes" }
 timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }

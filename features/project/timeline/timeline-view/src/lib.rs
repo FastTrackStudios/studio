@@ -23,13 +23,11 @@
 
 pub mod arrangement_view;
 pub mod builder;
-mod bands;
 mod canvas;
 mod meter;
-mod moving;
 mod geometry;
 mod presence;
-mod painted;
+mod song_bands;
 mod score;
 mod slots;
 pub mod tcp;
@@ -106,5 +104,5 @@ pub const POINTING: &[(&str, &str)] = &[
 /// pages are handed it.
 #[must_use]
 pub fn person_colour(hue: u16) -> ::theme::Color {
-    painted::person(hue)
+    timeline_lanes::painted::person(hue)
 }

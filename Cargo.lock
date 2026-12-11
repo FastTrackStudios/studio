@@ -11936,6 +11936,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-item-preview"
+version = "26.12.2"
+dependencies = [
+ "item",
+ "lighting-item",
+ "palette 26.12.2",
+ "serde_json",
+ "show",
+ "tempo-map",
+ "time 26.12.2",
+]
+
+[[package]]
 name = "lighting-item-view"
 version = "26.12.2"
 dependencies = [
@@ -22331,6 +22344,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "timeline-lanes"
+version = "26.12.2"
+dependencies = [
+ "arrangement-canvas",
+ "dioxus",
+ "kurbo 0.13.1",
+ "media",
+ "peniko 0.6.1",
+ "song-base",
+ "tempo-map",
+ "theme",
+ "time 26.12.2",
+ "timeline",
+ "track",
+]
+
+[[package]]
 name = "timeline-state"
 version = "26.12.2"
 dependencies = [
@@ -22355,6 +22385,7 @@ dependencies = [
  "item",
  "kurbo 0.13.1",
  "level-scale",
+ "lighting-item-preview",
  "marker",
  "media",
  "midi-editor-view-model",
@@ -22368,6 +22399,7 @@ dependencies = [
  "score-items",
  "theme",
  "timeline",
+ "timeline-lanes",
  "timeline-view-model",
  "tool",
  "tool-host",
@@ -22398,13 +22430,13 @@ dependencies = [
  "item",
  "key-bindings",
  "lighting-item",
+ "lighting-item-preview",
  "marker",
  "media",
  "midi-conventions",
  "midi-item",
  "mixer",
  "mixer-view-model",
- "palette 26.12.2",
  "parameters",
  "patch-change",
  "project",

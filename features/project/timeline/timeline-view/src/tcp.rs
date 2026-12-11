@@ -22,7 +22,7 @@ use mixer_view_model::input::record_input_name;
 
 use mixer_store::{run, use_execute, use_live_track, use_meters, use_strips, use_track_store};
 
-use crate::painted::{self, picture, place};
+use timeline_lanes::painted::{self, picture, place};
 use crate::prelude::*;
 use project::ProjectState;
 use timeline::Timeline;

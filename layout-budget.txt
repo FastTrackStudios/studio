@@ -179,6 +179,7 @@
   38 lighting-item
    3 lighting-item-document
    3 lighting-item-player
+  20 lighting-item-preview
   10 lighting-item-view
    4 lighting-lens
    3 lighting-pictures
@@ -369,7 +370,7 @@
    4 slip-dsp
    3 socket-carrier
   16 song
-  23 song-base
+  25 song-base
    0 song-base-project
    8 song-template
   62 song-chart
@@ -417,6 +418,7 @@
    5 timecode
   37 timeline
   14 timeline-editing
+  15 timeline-lanes
    0 timeline-state
   10 timeline-view
   15 timeline-view-model

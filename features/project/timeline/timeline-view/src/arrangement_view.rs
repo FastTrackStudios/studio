@@ -1,5 +1,5 @@
 //! The arrangement view — ruler, bands, lanes, items, envelopes, cursors —
-//! every part of it a page of the look's pack (`crate::painted`).
+//! every part of it a page of the look's pack (`timeline_lanes::painted`).
 //!
 //! The view lays things out (where each row, item, bar and mark is, from
 //! the view model) and says what each shows; the pack draws it. The lanes
@@ -16,7 +16,7 @@
 
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
-use crate::painted::{self, picture, place};
+use timeline_lanes::painted::{self, picture, place};
 use crate::tcp::{EmptyPanel, EnvcpRow, TrackRow, panel_width};
 use ::theme::pages::Values;
 use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
@@ -440,8 +440,8 @@ pub fn ArrangementView(
     edits.set(Some(timeline.presence.edit_cursor), timeline.presence.time_selection.map(|range| (range.start, range.end)));
     // Scroll and zoom move the view here first (old Studio's widget did):
     // the canvas paints them on its next frame, and the document is told at
-    // most once per round trip (`crate::moving`).
-    let moving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::moving::Moving::default())));
+    // most once per round trip (`timeline_lanes::moving`).
+    let moving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(timeline_lanes::moving::Moving::default())));
     let mut moved = use_signal(|| 0u64);
     // When the view last moved, and whether a send is waiting for it to rest.
     let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((web_time::Instant::now(), false))));
@@ -576,7 +576,7 @@ pub fn ArrangementView(
         for act in acts {
             match act {
                 timeline_view_model::tools::Act::Edit(Edit::Timeline(action)) | timeline_view_model::tools::Act::View(Edit::Timeline(action))
-                    if crate::moving::moves_view(&action) =>
+                    if timeline_lanes::moving::moves_view(&action) =>
                 {
                     move_view.call(action);
                 }
@@ -933,8 +933,8 @@ pub fn ArrangementView(
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
                 // (The edit cursor and the time selection: the moving layer's.)
                 let typing = retyping.peek().clone();
-                let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: typing.as_ref(), key_and_chords };
-                (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(&look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
+                let shown = crate::song_bands::song_bands(&regions, &markers, (&song.0, &song.1, &song.2), typing.as_ref(), key_and_chords);
+                (lanes.bands, lanes.marks, lanes.drops) = timeline_lanes::bands::bands(&look, &shown.shown(), f64::from(RULER_H), f64::from(MARKER_BAND_H));
 
                 let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
                 lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
@@ -1127,7 +1127,7 @@ pub fn ArrangementView(
                     let left = mark.at * f64::from(pixels_per_second);
                     let bpm = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
                     let meter = typed(&song_lanes::Retype::Signature { index: mark.index }).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
-                    [("tempo", mark.index, left, crate::bands::chip_width(&bpm, false)), ("signature", mark.index, left + 30.0, crate::bands::chip_width(&meter, false))]
+                    [("tempo", mark.index, left, timeline_lanes::bands::chip_width(&bpm, false)), ("signature", mark.index, left + 30.0, timeline_lanes::bands::chip_width(&meter, false))]
                 })
                 .collect()
         };
@@ -2168,8 +2168,8 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
     let (regions, markers) = (timeline_view_model::regions(project, Some(&timeline)), timeline_view_model::markers(project, Some(&timeline)));
     let song = (song_lanes::tempo_marks(project), song_lanes::key_marks(project), song_lanes::chord_marks(project));
-    let shown = crate::bands::Shown { regions: &regions, markers: &markers, tempo: &song.0, keys: &song.1, chords: &song.2, retyping: None, key_and_chords };
-    (lanes.bands, lanes.marks, lanes.drops) = crate::bands::bands(look, &shown, f64::from(RULER_H), f64::from(MARKER_BAND_H));
+    let shown = crate::song_bands::song_bands(&regions, &markers, (&song.0, &song.1, &song.2), None, key_and_chords);
+    (lanes.bands, lanes.marks, lanes.drops) = timeline_lanes::bands::bands(look, &shown.shown(), f64::from(RULER_H), f64::from(MARKER_BAND_H));
     let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
     lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
     lanes
