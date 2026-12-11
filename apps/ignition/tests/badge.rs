@@ -184,12 +184,16 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
 
     run.until("the set's Overview", Duration::from_secs(30), |run| run.has("[data-home-press=open-view]"));
     run.tap("[data-home-press=open-view]");
-    run.until("the Console", Duration::from_secs(20), |run| run.has("[data-console]"));
+    // The Console, or the show page when the song has a show (every song
+    // of the vault's recital does): either has the badge.
+    run.until("the Console or the show page", Duration::from_secs(20), |run| run.has("[data-console]") || run.has("[data-live-press=badge]"));
 
     run.step = "Live".to_owned();
     run.one_badge("Ignition");
     // The busk page keeps the Console's look, its transport and bar too.
-    assert!(run.has("[data-foot-look=console] [data-home-transport]"), "the Console's transport in the Console's look");
+    if run.has("[data-console]") {
+        assert!(run.has("[data-foot-look=console] [data-home-transport]"), "the Console's transport in the Console's look");
+    }
     for tab in ["Looks", "FX", "Rig"] {
         run.tap(&format!("[data-home-tab={tab}]"));
         run.until(tab, Duration::from_secs(10), |run| run.has(&format!("[data-home-tab={tab}][data-home-on=page]")));

@@ -47,7 +47,13 @@ fn fake_live(socket: &UdpSocket, live: &Live) {
             if let Some(hello) = osc::parse_hello(&packet[..size]) {
                 told = Some(hello);
             }
-            let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to: told.clone(), commands: None, quiet: None };
+            let pong = osc::Pong {
+                name: "voyager".into(),
+                version: "Live 12.1.5".into(),
+                sends_to: told.clone(),
+                commands: None,
+                quiet: None,
+            };
             // A lost pong is asked again.
             let _ = socket.send_to(&osc::encode_pong(&pong), from);
         }
@@ -58,7 +64,13 @@ fn fake_live(socket: &UdpSocket, live: &Live) {
                 at += 0.02;
                 live.at(at);
             }
-            let transport = osc::Transport { stamp_ms: at * 500.0, beats: at, playing, bpm: 120.0, signature: (4, 4) };
+            let transport = osc::Transport {
+                stamp_ms: at * 500.0,
+                beats: at,
+                playing,
+                bpm: 120.0,
+                signature: (4, 4),
+            };
             // A lost transport is sent again 10 ms later.
             let _ = socket.send_to(&osc::encode(&transport), (host.as_str(), *port));
         }
@@ -83,7 +95,10 @@ fn universe_one(sacn: &UdpSocket, wait: Duration) -> Option<Vec<u8>> {
 
 /// Channels up, and their sum: how lit a frame is.
 fn light(levels: &[u8]) -> (usize, u32) {
-    (levels.iter().filter(|level| **level > 0).count(), levels.iter().map(|level| u32::from(*level)).sum())
+    (
+        levels.iter().filter(|level| **level > 0).count(),
+        levels.iter().map(|level| u32::from(*level)).sum(),
+    )
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -164,9 +179,17 @@ fn every_song_of_the_recital_follows_live_and_lights_and_stop_then_play_lights_a
     let sacn_port = sacn.local_addr().expect("bound").port();
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
     let live_port = socket.local_addr().expect("bound").port();
-    let lights_port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port").local_addr().expect("bound").port();
+    let lights_port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .expect("a port")
+        .local_addr()
+        .expect("bound")
+        .port();
     // Before the intro's show comes in (beat 112).
-    let live = Arc::new(Live { beats: AtomicU64::new(40.0f64.to_bits()), playing: AtomicBool::new(true), stop: AtomicBool::new(false) });
+    let live = Arc::new(Live {
+        beats: AtomicU64::new(40.0f64.to_bits()),
+        playing: AtomicBool::new(true),
+        stop: AtomicBool::new(false),
+    });
     let playing = {
         let live = live.clone();
         std::thread::spawn(move || fake_live(&socket, &live))
@@ -203,7 +226,13 @@ fn every_song_of_the_recital_follows_live_and_lights_and_stop_then_play_lights_a
     };
     let log_tail = || {
         let log = std::fs::read_to_string(base.path().join("ignition.log")).unwrap_or_default();
-        log.chars().rev().take(3000).collect::<Vec<_>>().into_iter().rev().collect::<String>()
+        log.chars()
+            .rev()
+            .take(3000)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<String>()
     };
 
     let end = Instant::now() + Duration::from_secs(120);
@@ -257,7 +286,11 @@ fn every_song_of_the_recital_follows_live_and_lights_and_stop_then_play_lights_a
             started.elapsed()
         );
         if !(followed && lit) {
-            failed.push(format!("{} (followed {followed}, lit {lit}): {}", song.title, ask(&["read.get_following"]).chars().take(400).collect::<String>()));
+            failed.push(format!(
+                "{} (followed {followed}, lit {lit}): {}",
+                song.title,
+                ask(&["read.get_following"]).chars().take(400).collect::<String>()
+            ));
         }
     }
 
@@ -276,12 +309,25 @@ fn every_song_of_the_recital_follows_live_and_lights_and_stop_then_play_lights_a
             break now;
         }
     };
-    eprintln!("stopped at beat {at:.1}: {} up (sum {}); played again: {} up (sum {})", stopped.0, stopped.1, replayed.0, replayed.1);
+    eprintln!(
+        "stopped at beat {at:.1}: {} up (sum {}); played again: {} up (sum {})",
+        stopped.0, stopped.1, replayed.0, replayed.1
+    );
     if replayed.1 <= dark_sum {
-        failed.push(format!("STOP then Play left the stage dark ({} up, sum {})", replayed.0, replayed.1));
+        failed.push(format!(
+            "STOP then Play left the stage dark ({} up, sum {})",
+            replayed.0, replayed.1
+        ));
     }
 
     live.stop.store(true, Ordering::Release);
     playing.join().expect("Live stopped");
-    assert!(failed.is_empty(), "{} of {} failed:\n{}\n\nlog:\n{}", failed.len(), songs.len(), failed.join("\n"), log_tail());
+    assert!(
+        failed.is_empty(),
+        "{} of {} failed:\n{}\n\nlog:\n{}",
+        failed.len(),
+        songs.len(),
+        failed.join("\n"),
+        log_tail()
+    );
 }
