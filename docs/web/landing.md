@@ -18,10 +18,14 @@ Facts below come from `docs/apps.md`, `docs/devices-and-modes.md`,
 
 ## 1. Decisions in three lines
 
-1. **Routing (owner, 2026-12-11):** the landing is at `/` on every domain,
-   always, signed in or not; the web app is at `/app/` and deep links are
-   `/app/...`. Signed-in visitors see **Open app** where signed-out ones see
-   **Sign in**. No automatic redirect away from `/`.
+1. **Routing (owner, 2026-12-11):** only the exact path `/` is the landing,
+   on every domain, always, signed in or not. **Every other path belongs to
+   the web app at the root of the origin**: its home route `/home`, deep
+   links (`/s/<org>/<token>`, `/home?setlist=…`), the callback
+   `/auth/callback`. Signed-in visitors see **Open app** (to `/home`) where
+   signed-out ones see **Sign in**. No automatic redirect away from `/`. The
+   landing is static and light (it never loads the app's wasm) and keeps
+   its own files under the reserved prefix `/_site/`.
 2. **Build:** the pages are Dioxus components rendered to static HTML with
    `dioxus-ssr` at build time (no wasm, no hydration), one shared stylesheet,
    one ~3 KB script for the release links and the signed-in button. Not
@@ -35,24 +39,32 @@ Facts below come from `docs/apps.md`, `docs/devices-and-modes.md`,
 
 ## 2. Routing, in full
 
+The owner's rule: **the landing is only the exact path `/`; everything else
+is the app.** No `/app/` prefix.
+
 ### Layout of each origin
 
 ```text
-https://<host>/                 landing (static HTML)
-https://<host>/app/             the web app's index.html  (base path "app")
-https://<host>/app/<anything>   a deep link: the app's index.html, unless it is a file
-https://<host>/app/auth/callback   the sign-in's return (a deep link like the rest)
-https://<host>/app/config.json  {"drive": "/studio/api", "callback": "/app/auth/callback"}
-https://<host>/app/stage/…      Ignition's stage page (its own index.html)   [Ignition only]
-https://<host>/app/engine/…     Session's web audio engine                   [Session only]
-https://<host>/app/signal/…     Signal's rig module                          [Signal only]
-https://<host>/studio/api/…     Drive's API, proxied as today (a service, not a page: it stays put)
-https://<host>/{robots.txt,sitemap.xml,og.png,fonts/…,favicon.svg}
+https://<host>/                     landing (static HTML)             always, signed in or not
+https://<host>/_site/…              the landing's own files (css, js, fonts, images, og.png, icons): a reserved prefix
+https://<host>/{robots.txt,sitemap.xml}   the landing's two root files
+https://<host>/home                 the app's home route (opens on Home, or what the query asks for)
+https://<host>/home?setlist=…       the query words the app reads today: setlist, tab, song, mode, lights, org, …
+https://<host>/s/<org>/<token>      a share link (exists today: `opening.rs` reads it from the path)
+https://<host>/auth/callback        the sign-in's return (as #1165 has it)
+https://<host>/config.json, /assets/…, /wasm/…   the app's bundle, exactly as `dx bundle` writes it
+https://<host>/stage/…              Ignition's stage page [Ignition only]; /engine/… Session; /signal/… Signal
+https://<host>/studio/api/…         Drive's API, proxied as today (a service, not a page)
 ```
 
 The apex `fasttrackstudio.app` follows the same layout for the FastTrackStudio
 web app (`apps/fasttrackstudio`, web first). Studio's own
 `next.fasttrackstudio.app/studio/` is untouched.
+
+The rule for the server is two lines: **`/` is the landing; any other path
+that isn't a file is the app's `index.html`** (the SPA fallback #1165
+already has). `/_site/` is reserved: the app never writes there, and the
+landing never writes anywhere else.
 
 ### Why this one
 
@@ -60,36 +72,56 @@ web app (`apps/fasttrackstudio`, web first). Studio's own
   it can be cached, indexed, shared and linked from the other three
   landings, and a signed-in person can always get back to it (the Apps
   switcher and the logo go to `/`).
-- **Deep links are unambiguous.** Everything under `/app/` is the app;
-  anything the app mints (shares, a setlist, a review link) is
-  `https://<host>/app/…`. Nothing the app needs lives at `/`.
-- **Alternatives, rejected:** landing only when signed out, with a redirect
-  at `/` (breaks "always reachable", makes `/` uncacheable and a crawler
-  sees a redirect); app at `/` with the landing at `/welcome` (the
-  domain's front door is the least useful page for a first visit).
+- **No prefix to repeat.** Every address the app mints is already the short
+  one: `fasttrackstudio.app/s/<org>/<token>`, `…/home?setlist=…`. Nothing
+  in the app, the auth config or the issuer changes its base path.
+- **The landing stays light.** It is plain HTML + one stylesheet + a 3 KB
+  script, and it references nothing under `/assets/` or `/wasm/` (a test
+  in `landing-view`, §5). A visitor who only wants the downloads never
+  fetches the app's 4–10 MB wasm. "Open app" is an ordinary link: the wasm
+  loads when they follow it, not before (no prefetch).
+- **Alternatives, rejected:** landing only when signed out, with a
+  redirect at `/` (breaks "always reachable", makes `/` uncacheable and a
+  crawler sees a redirect); the app at `/app/` (owner: too repetitive, and
+  it moves the base path of every app, the auth callback and the isolation
+  headers); the landing at `/welcome` with the app at `/` (the domain's
+  front door is the least useful page for a first visit).
+
+### The one thing the apps need: a home route
+
+Today the web apps open at `/` and are driven by query words and
+`/s/<org>/<token>` (`apps/studio-web/src/opening.rs`); there is no path
+router and no `/home`. With `/` taken by the landing, the app needs a home
+path. **The plan writes it `/home`** (the app's own word: `Place::Home`);
+`/overview` or anything else is one constant, shared by the landing's "Open
+app" link and the Caddy shim below. The change in `studio-web`: `launch`
+treats any path (other than the share form) as the same page, which it
+already does for `/s/…`, and the app's "back to the site" links (logo, Apps
+switcher) are plain `<a href="/">` **full navigations**, not router pushes,
+because `/` is a different document with different headers.
 
 ### What changes elsewhere (for the deploy agent / integrator; nobody here edits it)
 
-PR #1165 (`web/deploy`) builds each app for the **root** of its origin with
-callback `/auth/callback`. With this decision:
+Much less than with a prefix. PR #1165 (`web/deploy`) already builds each app
+for the root of its origin with callback `/auth/callback`: **that stays**.
 
-| piece | #1165 today | with `/app/` |
+| piece | #1165 today | with this rule |
 |---|---|---|
-| each `apps/*-web/Dioxus.toml` | no `base_path` | `base_path = "app"`; `Product.base` = `/app` (the stage page and the engine/rig folders follow: `/app/stage/`, `/app/engine/`, `/app/signal/`) |
-| `config.json` | `{"drive":"/studio/api","callback":"/auth/callback"}` | `{"drive":"/studio/api","callback":"/app/auth/callback"}`, served from `/app/config.json` |
-| fts-auth `drive` client redirect URIs (infra#53) | `https://<host>/auth/callback` | `https://<host>/app/auth/callback` for the four hosts. Keep the old URI registered during the switch |
-| `AUTH_CORS_ORIGINS` | the four origins | unchanged |
-| Caddy | one site root, SPA fallback at `/` | landing at `/`, SPA fallback only under `/app/` (§7) |
-| COOP/COEP headers | every response | only `/app/*` (the landing needs none, and without COEP it can call `api.github.com`) |
-| `tests/web/apps-check.mjs`, `APPS_LIVE` | walks `/` | walks `/app/`, plus: `/` is the landing (200, has an `<h1>`, no COEP), `/app/<deep>` is the app, `/auth/callback` redirects |
+| each `apps/*-web/Dioxus.toml`, `Product.base` | root | unchanged |
+| `config.json`, fts-auth `drive` client redirect URIs (infra#53), `AUTH_CORS_ORIGINS` | callback `/auth/callback` | unchanged |
+| the app's address `/` | the app opens at `/` | the app opens at `/home`; `/` is the landing |
+| Caddy | one site root; SPA fallback at `/` | `/` serves the landing (`/_site/index.html`); the SPA fallback is for every other non-file path (§7) |
+| COOP/COEP headers | every response | every response **except `/` and `/_site/*`** (the landing needs none, and without COEP it can call `api.github.com` and load fonts and images without CORP) |
+| robots | none | `X-Robots-Tag: noindex` on every non-landing response (§8) |
+| `tests/web/apps-check.mjs`, `APPS_LIVE` | walks `/` | walks `/home`, plus: `/` is the landing (200, one `<h1>`, no COEP, no `/wasm/` reference), `/s/x/y` and `/home` are the app, `/auth/callback` is the app |
 
-Deployed-but-not-announced links: while #1165 may already be serving the
-app at `/`, anything saved as `https://<host>/?setlist=…`, `/stage/…` or
-`/auth/callback?…` must survive the move. Caddy, not JavaScript, does it:
-`/auth/callback*` and `/stage/*` redirect (308) to the same path under
-`/app/`, and a request for `/` carrying `setlist`, `song`, `mode`, `lights`
-or `org` in the query redirects (302) to `/app/` with the query kept.
-Remove the shim a month after the switch.
+Deployed-but-not-announced links: while #1165 may already serve the app at
+`/`, anything saved as `https://<host>/?setlist=…` (or `song`, `mode`,
+`lights`, `org`, `tab`, `place`, `share`, `follow`, `realtime`) must keep
+working. Caddy, not JavaScript, does it: a request for exactly `/` carrying
+any of those query words redirects (302) to `/home` with the query kept.
+Remove it a month after the switch. Nothing else needs a shim: `/s/…`,
+`/auth/callback` and `/stage/…` are where they were.
 
 ### The signed-in "Open app" button
 
@@ -103,7 +135,7 @@ Remove the shim a month after the switch.
   `fasttrackstudio.app` does not sign you in at `session.…`; that landing
   shows "Sign in" and the issuer's own session makes it one click. That's
   correct, and worth a line in the help text, not code.
-- **Sign in** links to `/app/`. If the app doesn't begin the sign-in itself
+- **Sign in** links to `/home`. If the app doesn't begin the sign-in itself
   when it opens signed out (the made-up-library fallback today), it needs
   `?signin=1` handled in `web-drive-access` (a small change in that crate,
   not here). See the open questions.
@@ -272,7 +304,7 @@ else **not yet**. Columns: macOS · Linux · iPhone & iPad · Browser.
 |---|---|---|
 | macOS / Linux | bundled: the Studio build, for every row | own file, per row |
 | iPhone & iPad | **TestFlight** (see open question on the link) | same |
-| Browser | Open → `https://<host>/app/` | same |
+| Browser | Open → `https://<host>/home` | same |
 | Windows | not a column; a sentence: "Windows isn't built yet" | add the column |
 
 The hero's primary button follows the visitor's platform: macOS → the dmg,
@@ -337,6 +369,16 @@ Crates, under `AGENTS.md`'s folders-follow-kinds:
 Everything else in the style guide's list applies: tests, no sleeps or
 network in tests (the release fetch is behind the `landing-release` input).
 
+- **Output layout:** `landing build --out dist/` writes `dist/_site/index.html`
+  and every other landing file under `dist/_site/` (`site.css`, `site.js`,
+  `fonts/`, `shots/`, `og/`, icons), plus `dist/robots.txt` and
+  `dist/sitemap.xml`. Every URL in the HTML is absolute-from-root
+  (`/_site/…`), so the page works at `/` and from a cached copy. The server
+  serves `/_site/index.html` for `/` (§7).
+- **Light by test:** `landing-view`'s tests fail if a page references
+  `/assets/`, `/wasm/` or `/config.json` (the app's files), loads a script
+  from another origin, or if one page's HTML + CSS goes over its budget.
+
 - **Fonts:** Archivo (variable width and weight) for display, Noto Sans (the
   apps' own body face) for text, JetBrains Mono (the apps' labels and
   numerals) for data. All SIL OFL. The comps load them from Google Fonts
@@ -392,8 +434,9 @@ directory per host, composed by CI, so the landing and the app ship
 together and roll back together:
 
 ```text
-/srv/sites/<host>/            landing output (index.html, assets/, fonts/, og.png, robots.txt, sitemap.xml)
-/srv/sites/<host>/app/        the app's `dx bundle` output (base path "app")
+/srv/sites/<host>/            the app's `dx bundle` output, exactly as #1165 writes it (index.html, assets/, wasm/, config.json)
+/srv/sites/<host>/_site/      the landing (index.html, site.css, site.js, fonts/, shots/, og/, icons)
+/srv/sites/<host>/robots.txt, sitemap.xml   the landing's two root files
 ```
 
 Sketch (illustrative, not applied; the deploy agent owns the real one):
@@ -403,33 +446,51 @@ session.fasttrackstudio.app {
 	encode zstd gzip
 	root * /srv/sites/session
 
-	# old root-level links from before /app/ (remove after a month)
-	redir /auth/callback* /app{uri} 308
-	@oldquery { path / ; query setlist=* song=* mode=* lights=* org=* }
-	redir @oldquery /app/{query} 302
+	# links saved while the app still answered at "/" (remove after a month)
+	@oldquery {
+		path /
+		query setlist=* song=* mode=* lights=* org=* tab=* place=* share=* follow=* realtime=*
+	}
+	redir @oldquery /home?{query} 302
 
-	# the app: isolation headers only here, SPA fallback only here
-	@app path /app /app/*
-	redir /app /app/ 308
+	# "/" is the landing; /_site/* is its files
+	@landing path / /_site/*
+	rewrite / /_site/index.html
+	header @landing Cache-Control "public, max-age=300, stale-while-revalidate=86400"
+	header /_site/fonts/* Cache-Control "public, max-age=31536000, immutable"
+
+	# everything else is the app: isolation headers and noindex only here
+	@app not path / /_site/* /robots.txt /sitemap.xml
 	header @app {
 		Cross-Origin-Opener-Policy same-origin
 		Cross-Origin-Embedder-Policy require-corp
 		Cross-Origin-Resource-Policy same-origin
 		X-Robots-Tag noindex
 	}
-	@appmiss { path /app/* ; not file }
-	# Ignition only: @stagemiss { path /app/stage/* ; not file }  rewrite @stagemiss /app/stage/index.html
-	rewrite @appmiss /app/index.html
 
 	handle /studio/api/* { reverse_proxy <drive-node> }   # as #1165 wires it
+
+	# SPA fallback for every non-file path that isn't the landing
+	# Ignition only: path /stage/* falls back to /stage/index.html first
+	@appmiss {
+		not path / /_site/* /robots.txt /sitemap.xml
+		not file
+	}
+	rewrite @appmiss /index.html
 	file_server { precompressed br gzip }
 }
 ```
 
+Two things to keep true: `rewrite / /_site/index.html` must win over
+`file_server`'s own `index.html` for `/` (it does, directive order), and a
+request for `/index.html` is the app, not the landing. A request for
+`/_site/index.html` serves the landing too; its `<link rel="canonical">`
+says `/`.
+
 Caching: the landing's HTML `public, max-age=300, stale-while-revalidate=86400`;
-hashed assets and fonts `immutable`; `/app/` as the app's own headers are
-today. CI: a `landing` job builds `apps/landing` and composes
-`site-<host>.tar` (landing + the app bundle from #1165's `just web-apps`),
+hashed assets and fonts `immutable`; the app's own headers as today. CI: a
+`landing` job builds `apps/landing` and composes `site-<host>.tar` (the app
+bundle from #1165's `just web-apps`, plus `_site/` and the two root files),
 triggered by a push that touches `apps/landing`, `features/places/landing` or
 the apps, and by `release: published` so the links rebuild. Per host the
 infra repo adds nothing new beyond the matchers above.
@@ -443,7 +504,7 @@ infra repo adds nothing new beyond the matchers above.
 | canonical | `https://<host>/` |
 | Open Graph / Twitter | `og:title`, `og:description`, `og:url`, `og:site_name`, `og:image` (1200×630 per app: the app's colour field, its name, one real screenshot; built by `just landing-og` from an `/og/<app>` template page), `og:image:alt`, `twitter:card=summary_large_image` |
 | structured data | `SoftwareApplication` (name, category, OS list, url, description, publisher). **No** price, rating or review fields: none exist |
-| crawling | `robots.txt` allows `/`, disallows `/app/`; `/app/*` also sends `X-Robots-Tag: noindex`; a one-URL `sitemap.xml` per host |
+| crawling | `robots.txt` allows everything (a crawler must be able to read the `noindex` header, so the app's paths are **not** disallowed); every non-landing response sends `X-Robots-Tag: noindex`; a one-URL `sitemap.xml` per host lists `/` only |
 | icons | each app's `icon.svg` as favicon and apple-touch-icon |
 | themed browser chrome | `theme-color` for light and dark |
 
@@ -485,28 +546,33 @@ softened, or removed before launch:
    placeholder anchor. Do we open an external group (public link, Beta App
    Review) or show "request access"?
 5. **Sign in from the landing.** Should **Sign in** go straight to the
-   issuer (needs `/app/?signin=1` handled in `web-drive-access`), or land on
-   `/app/` where the app offers it?
+   issuer (needs `/home?signin=1` handled in `web-drive-access`), or land on
+   `/home` where the app offers it?
 6. **Verifying downloads.** Publish the minisign public key (and a "Verify"
    line on the page)? The release already has `SHA256SUMS.minisig`.
-7. **Cutover of `/auth/callback`.** Register both `/auth/callback` and
-   `/app/auth/callback` on the `drive` client for a month, so nothing
-   deployed by #1165 breaks? (Needs infra#53 updated.)
-8. **Short share links.** Shares will be `https://fasttrackstudio.app/app/…`.
-   Want a short `/s/<id>` that redirects into the app?
+7. **The home route's name.** The plan says `/home` (the app's `Place::Home`);
+   you wrote `/overview` as an example. Which? (One constant: the landing's
+   "Open app", the Caddy shim, `apps-check`.)
+8. **The app's side of the rule.** `studio-web` has no path router today
+   (query words and `/s/<org>/<token>`); it needs to treat `/home` (and
+   later `/home/<place>`, deep links such as `/setlists/<id>`) as the same
+   page, and to use full navigations back to `/`. Is that for the integrator
+   or a task of its own?
 9. **Copy:** the claims in §9, and the headline for each page. The comps
    carry one proposal each.
 
 ## 11. Order of work after approval
 
-1. Integrator: `base_path = "app"` in the three web apps and the callback
-   change; deploy agent's Caddy and `apps-check` updates (§2).
+1. Integrator: the apps answer at `/home` (the home route, §2); deploy
+   agent's Caddy (`/` → landing, SPA fallback elsewhere, COEP off for the
+   landing) and `apps-check` updates. No base path, callback or issuer
+   change.
 2. `landing-release` with the fixture tests; the JS twin and its parity test.
 3. `landing-view`: frame, strip, download matrix; the four pages from the
    comps' copy; ssr tests.
 4. `apps/landing`, fonts, screenshots at capture time, OG images, icons.
 5. CI job and the `release: published` trigger; infra change; `APPS_LIVE`
-   checks of `/` and `/app/` on all four hosts.
+   checks of `/` and `/home` on all four hosts.
 6. Replace each labelled design preview with a real capture as the screen
    ships.
 
@@ -527,3 +593,7 @@ preview" or "Illustrative" is coded and stands in for a screen that does not
 exist yet. The release logic in the comps is real (it calls GitHub, picks
 assets with the rule in §4, and shows the fallback). The COMP bar is not part
 of the page.
+
+The comps open from disk, so their screenshots are relative (`shots/…`) and
+their app links (`/home`) don't resolve; in the build every landing file is
+`/_site/…` (§5).

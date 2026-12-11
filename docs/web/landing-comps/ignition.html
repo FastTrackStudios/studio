@@ -256,7 +256,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
 </style>
 </head>
 <body>
-<!-- COMP: Ignition's landing at "/". The web app lives at "/app/". Screens marked "Design preview" are coded stand-ins; the rest are real screenshots of today's web apps (demo library). -->
+<!-- COMP: Ignition's landing at "/". Everything but "/" is the app (home: "/home"); the landing's files live under "/_site/". Screens marked "Design preview" are coded stand-ins; the rest are real screenshots of today's web apps (demo library). -->
 
 <header class="top">
   <div class="wrap">
@@ -265,8 +265,8 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
       <nav class="fam" aria-label="The family"><a href="https://fasttrackstudio.app/" style="--c:#2dd4c4"><i class="d"></i>FastTrackStudio</a><a href="https://session.fasttrackstudio.app/" style="--c:#2e9bff"><i class="d"></i>Session</a><a href="https://ignition.fasttrackstudio.app/" aria-current="page" style="--c:#ff8a2b"><i class="d"></i>Ignition</a><a href="https://signal.fasttrackstudio.app/" style="--c:#2fd673"><i class="d"></i>Signal</a></nav>
       <details class="fam-m"><summary>Apps</summary><div><a href="https://fasttrackstudio.app/" style="--c:#2dd4c4"><i class="d"></i>FastTrackStudio</a><a href="https://session.fasttrackstudio.app/" style="--c:#2e9bff"><i class="d"></i>Session</a><a href="https://ignition.fasttrackstudio.app/" aria-current="page" style="--c:#ff8a2b"><i class="d"></i>Ignition</a><a href="https://signal.fasttrackstudio.app/" style="--c:#2fd673"><i class="d"></i>Signal</a></div></details>
       <div class="acct">
-        <a class="btn small ghost when-out" href="/app/">Sign in</a>
-        <a class="btn small primary when-in" href="/app/">Open app</a>
+        <a class="btn small ghost when-out" href="/home">Sign in</a>
+        <a class="btn small primary when-in" href="/home">Open app</a>
       </div>
     </div>
     <div class="pstrip" aria-label="On this page"><div class="pstrip-in"></div></div>
@@ -281,7 +281,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
       
 <div class="cta">
   <a class="btn primary" data-hero-dl="ignition" href="#download">Download <small>26.11.7</small></a>
-  <a class="btn" href="/app/"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a>
+  <a class="btn" href="/home"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a>
 </div>
 <p class="hero-meta"><span>Also for <span data-hero-other>Linux</span> and <a href="#download">iPhone &amp; iPad on TestFlight</a></span><a href="https://github.com/FastTrackStudios/studio/releases">All releases</a></p>
     </div>
@@ -341,7 +341,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
       <span role="cell" data-label="macOS" data-os="macos"><a class="cell bundled" href="https://github.com/FastTrackStudios/studio/releases/download/studio-v26.11.7/Studio-26.11.7-macos-arm64.dmg" title="Studio is the combined build: it includes Ignition"><b>Download</b><span>Studio build · 207 MB</span></a></span>
       <span role="cell" data-label="Linux" data-os="linux"><a class="cell bundled" href="https://github.com/FastTrackStudios/studio/releases/download/studio-v26.11.7/Studio-26.11.7-linux-x86_64.AppImage" title="Studio is the combined build: it includes Ignition"><b>Download</b><span>Studio build · 198 MB</span></a></span>
       <span role="cell" data-label="iPhone &amp; iPad"><a class="cell ios" href="#testflight-ignition"><b>TestFlight</b><span>Beta · invite</span></a></span>
-      <span role="cell" data-label="Browser"><a class="cell web" href="https://ignition.fasttrackstudio.app/app/"><b>Open</b><span>in browser</span></a></span>
+      <span role="cell" data-label="Browser"><a class="cell web" href="https://ignition.fasttrackstudio.app/home"><b>Open</b><span>in browser</span></a></span>
     </div>
   </div>
   <p class="dl-foot">macOS builds are for Apple silicon and are signed and notarized. Windows isn’t built yet. <span data-studio-note>Until each app ships its own installer, the macOS and Linux downloads are the Studio build, which includes all four.</span></p>
@@ -353,7 +353,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
   <div class="wrap foot">
     <div><a class="mark" href="/" style="margin-bottom:12px"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ff8a2b"/><path d="M7 21h4v-8h4v8h4V9h6" fill="none" stroke="#0a0a0c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ignition</span></a><p>One family of apps for the band, the room and the rig. Version 26.11.7.</p></div>
     <div><h3>The family</h3><a href="https://fasttrackstudio.app/">FastTrackStudio</a><a href="https://session.fasttrackstudio.app/">Session</a><a href="https://ignition.fasttrackstudio.app/">Ignition</a><a href="https://signal.fasttrackstudio.app/">Signal</a></div>
-    <div><h3>Get it</h3><a href="https://github.com/FastTrackStudios/studio/releases/latest">Latest release</a><a href="https://github.com/FastTrackStudios/studio/releases">All releases</a><a href="/app/">Open in browser</a><a href="/app/">Sign in</a></div>
+    <div><h3>Get it</h3><a href="https://github.com/FastTrackStudios/studio/releases/latest">Latest release</a><a href="https://github.com/FastTrackStudios/studio/releases">All releases</a><a href="/home">Open in browser</a><a href="/home">Sign in</a></div>
   </div>
 </footer>
 <div class="compbar" role="group" aria-label="Comp controls (not part of the page)"><b>COMP</b>

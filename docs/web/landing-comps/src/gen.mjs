@@ -138,7 +138,7 @@ const downloadBlock = (rows, id = 'download') => `
       <span role="cell" data-label="macOS" data-os="macos">${ftsCell(k, 'macos', baked.assets)}</span>
       <span role="cell" data-label="Linux" data-os="linux">${ftsCell(k, 'linux', baked.assets)}</span>
       <span role="cell" data-label="iPhone &amp; iPad"><a class="cell ios" href="#testflight-${k}"><b>TestFlight</b><span>Beta · invite</span></a></span>
-      <span role="cell" data-label="Browser"><a class="cell web" href="${k === 'fasttrackstudio' ? '/app/' : APPS[k].host + '/app/'}"><b>Open</b><span>in browser</span></a></span>
+      <span role="cell" data-label="Browser"><a class="cell web" href="${k === 'fasttrackstudio' ? '/home' : APPS[k].host + '/home'}"><b>Open</b><span>in browser</span></a></span>
     </div>`).join('')}
   </div>
   <p class="dl-foot">macOS builds are for Apple silicon and are signed and notarized. Windows isn’t built yet. <span data-studio-note>Until each app ships its own installer, the macOS and Linux downloads are the Studio build, which includes all four.</span></p>
@@ -463,8 +463,8 @@ const header = (key) => {
       <nav class="fam" aria-label="The family">${fam}</nav>
       <details class="fam-m"><summary>Apps</summary><div>${fam}</div></details>
       <div class="acct">
-        <a class="btn small ghost when-out" href="/app/">Sign in</a>
-        <a class="btn small primary when-in" href="/app/">Open app</a>
+        <a class="btn small ghost when-out" href="/home">Sign in</a>
+        <a class="btn small primary when-in" href="/home">Open app</a>
       </div>
     </div>
     <div class="pstrip" aria-label="On this page"><div class="pstrip-in"></div></div>
@@ -476,7 +476,7 @@ const footer = (key) => `
   <div class="wrap foot">
     <div><a class="mark" href="/" style="margin-bottom:12px">${logo(APPS[key])}<span>${APPS[key].name}</span></a><p>One family of apps for the band, the room and the rig. Version ${baked.version}.</p></div>
     <div><h3>The family</h3>${Object.values(APPS).map((a) => `<a href="${a.host}/">${a.name}</a>`).join('')}</div>
-    <div><h3>Get it</h3><a href="https://github.com/${FTS.repo}/releases/latest">Latest release</a><a href="https://github.com/${FTS.repo}/releases">All releases</a><a href="/app/">Open in browser</a><a href="/app/">Sign in</a></div>
+    <div><h3>Get it</h3><a href="https://github.com/${FTS.repo}/releases/latest">Latest release</a><a href="https://github.com/${FTS.repo}/releases">All releases</a><a href="/home">Open in browser</a><a href="/home">Sign in</a></div>
   </div>
 </footer>`;
 const compbar = `<div class="compbar" role="group" aria-label="Comp controls (not part of the page)"><b>COMP</b>
@@ -487,7 +487,7 @@ const compbar = `<div class="compbar" role="group" aria-label="Comp controls (no
 const heroActions = (key, extra = '') => `
 <div class="cta">
   <a class="btn primary" data-hero-dl="${key}" href="#download">Download <small>${baked.version}</small></a>
-  <a class="btn" href="/app/"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a>
+  <a class="btn" href="/home"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a>
 </div>
 <p class="hero-meta">${extra}<span>Also for <span data-hero-other>Linux</span> and <a href="#download">iPhone &amp; iPad on TestFlight</a></span><a href="https://github.com/${FTS.repo}/releases">All releases</a></p>`;
 
@@ -513,7 +513,7 @@ const page = (key, { title, desc, h1, lede, hero, sections, ogAlt }) => {
 <style>${css(A)}</style>
 </head>
 <body>
-<!-- COMP: ${A.name}'s landing at "/". The web app lives at "/app/". Screens marked "Design preview" are coded stand-ins; the rest are real screenshots of today's web apps (demo library). -->
+<!-- COMP: ${A.name}'s landing at "/". Everything but "/" is the app (home: "/home"); the landing's files live under "/_site/". Screens marked "Design preview" are coded stand-ins; the rest are real screenshots of today's web apps (demo library). -->
 ${header(key)}
 <main>
 <section class="hero" id="top" data-strip="Intro" data-w="1">
@@ -663,7 +663,7 @@ const signal = page('signal', {
     sec('browser', 'Browser', 1, 'band', split(`
 <h2>Try the rig in a tab.</h2>
 <p class="body">Open the web app and tap Load, and the rig starts in the page’s own audio worklet. Until you load one, the browser is a controller for a rig somewhere else.</p>
-<div class="cta"><a class="btn primary" href="/app/"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a></div>`, `<div style="max-width:380px;margin-inline:auto">${SHOTS.sgPhone}</div>`, 'narrow-v flip')),
+<div class="cta"><a class="btn primary" href="/home"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a></div>`, `<div style="max-width:380px;margin-inline:auto">${SHOTS.sgPhone}</div>`, 'narrow-v flip')),
     sec('part', 'Family', 0.8, '', partOf('signal', 'Your set, its songs and its patch changes come from there.')),
     getBlock('signal', 'Get Signal.', 'On your Mac or Linux box, on your phone, or in a browser tab.'),
   ].join('\n'),
