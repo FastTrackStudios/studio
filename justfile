@@ -549,6 +549,13 @@ web-apps: web-app-session web-app-ignition web-app-signal
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
 
+# An agent reaching a web app through the device relay (docs/mcp/devices.md):
+# the relay, Ignition's web build in headless Chrome, `ignition mcp --relay`.
+devices-check:
+    cargo build -p ignition -p device-relay
+    cd apps/ignition-web && dx build --platform web -p ignition-web
+    node tests/web/device-check.mjs target/dx/ignition-web/debug/web/public target/debug/ignition target/debug/device-relay
+
 # The page while working on it, the made-up library (`?fixture`).
 web-serve: web-signal web-engine web-stage
     cd apps/studio-web && dx serve --platform web -p studio-web

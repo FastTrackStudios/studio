@@ -69,6 +69,13 @@ pub struct Windows {
 
 impl Windows {
     pub fn new(client: Arc<Client>) -> Windows {
+        Windows { client, ops: window_ops() }
+    }
+}
+
+/// The window's own ops, as listed (each answered by a [`Windows`]).
+pub fn window_ops() -> Vec<Op> {
+    {
         let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
         let ops = vec![
             Op::new(
@@ -105,7 +112,7 @@ impl Windows {
                 })),
             ),
         ];
-        Windows { client, ops }
+        ops
     }
 }
 
@@ -327,6 +334,10 @@ pub const IGNITION_MCP_HELP: &str = "ignition mcp: Ignition's MCP server on stdi
   --setlist        with --library: the setlist it opens (e.g. recital)
   --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
   --offline        an engine of this process's own, no window, one session (tests)
+  --relay <url>    also reach the owner's devices through this relay (repeatable; FTS_DEVICE_RELAYS): web tabs,
+                   other desktops (`ignition link`), phones. studio_devices lists them, studio_use_device picks
+                   one; with a relay, no Ignition on this machine is no failure
+  --relay-token-file  the owner's fts-auth token for the relay, a 0600 file (FTS_DEVICE_TOKEN_FILE)
 
 Claude Code: claude mcp add ignition -- ignition mcp
 ";
@@ -345,6 +356,8 @@ pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached t
   --start          start a headless Studio when none is running
   --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
   --offline        an engine of this process's own, no window (tests)
+  --relay <url>    also reach the owner's devices through this relay (studio_devices, studio_use_device)
+  --relay-token-file  the owner's fts-auth token for the relay, a 0600 file
 
 An MCP client's config: {\"command\": \"studio\", \"args\": [\"mcp\", \"--tools\", \"core,lighting\"]}
 From a shell: studio do <action> field=value… | studio look --out window.png
@@ -370,25 +383,27 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     let defaults: Vec<String> = profile.default_sets.iter().map(|set| (*set).to_owned()).chain((profile.name == "Studio").then(|| "window".to_owned())).collect();
     let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or(defaults);
     // `--library`: a headless app of its own over that library, stopped
-    // when the server ends.
+    // when the server ends. With a relay (`--relay`), no app on this
+    // machine is no failure: the devices are reached through it.
+    let relays = crate::agent_devices::Relays::from_args(args);
     let mut started = None;
-    let surface: Arc<dyn Surface> = if args.iter().any(|arg| arg == "--offline") {
-        offline(flag(args, "--session").map(PathBuf::from))?
-    } else if let Some(library) = flag(args, "--library") {
-        let (client, child) = start_on(&Start { session: None, library: Some(PathBuf::from(library)), setlist: flag(args, "--setlist") })?;
-        started = Some(Started(child));
-        surface(client)
+    let local: Option<Arc<dyn Surface>> = if args.iter().any(|arg| arg == "--offline") {
+        Some(offline(flag(args, "--session").map(PathBuf::from))?)
     } else {
-        let which = which(args);
-        let client = match connect(&which) {
-            Ok(client) => client,
-            Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
+        match attach(args) {
+            Ok((client, child)) => {
+                started = child;
+                Some(surface(client))
+            }
+            Err(why) if !relays.is_empty() => {
+                eprintln!("{me} mcp: {why}; reaching devices through {}", relays.urls.join(", "));
+                None
+            }
             Err(why) => return Err(why),
-        };
-        let hello = client.hello();
-        eprintln!("{me} mcp: attached to {}, process {} ({} windows)", hello["app"].as_str().unwrap_or("Studio"), hello["pid"], hello["windows"].as_array().map_or(0, Vec::len));
-        surface(client)
+        }
     };
+    // Every call to the device chosen (studio.use_device), else this machine's app.
+    let surface = crate::agent_devices::targeted(local, &relays, &format!("{me} mcp"))?;
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
     let server = studio_mcp::server_as(profile, surface, Some(runtime));
     let served = match flag(args, "--http") {
@@ -402,8 +417,53 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     served
 }
 
+/// The app on this machine `args` name (`--socket`, `--session`, else the
+/// newest of this program's app; `--start` one when none runs; `--library`
+/// a headless one of its own, stopped when what's given back is dropped).
+pub fn attach(args: &[String]) -> Result<(Arc<Client>, Option<Started>), String> {
+    let me = profile().name.to_lowercase();
+    if let Some(library) = flag(args, "--library") {
+        let (client, child) = start_on(&Start { session: None, library: Some(PathBuf::from(library)), setlist: flag(args, "--setlist") })?;
+        return Ok((client, Some(Started(child))));
+    }
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
+        Err(why) => return Err(why),
+    };
+    let hello = client.hello();
+    eprintln!("{me}: attached to {}, process {} ({} windows)", hello["app"].as_str().unwrap_or("Studio"), hello["pid"], hello["windows"].as_array().map_or(0, Vec::len));
+    Ok((client, None))
+}
+
+/// The ops this program knows with no app to run them: what a server with
+/// only devices elsewhere offers (each call goes to the device chosen).
+pub fn without_app() -> Arc<dyn Surface> {
+    struct NoApp;
+    impl action_surface::Runner for NoApp {
+        fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
+            Err(actions::Refusal::Action(actions::ActionError::NotServed { name: format!("{} with no app on this machine (studio.use_device picks one)", request.action.name()) }))
+        }
+    }
+    let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(NoApp, session::Author::LOCAL));
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
+    let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
+    // A window's ops too: a desktop reached through a relay answers them.
+    struct NoWindow(Vec<Op>);
+    impl Surface for NoWindow {
+        fn ops(&self) -> &[Op] {
+            &self.0
+        }
+        fn call(&self, op: &str, _: Value) -> Result<Value, Fault> {
+            Err(Fault::new(Class::NotServed, format!("{op} with no app on this machine (studio.use_device picks one)")))
+        }
+    }
+    let windows: Arc<dyn Surface> = Arc::new(NoWindow(window_ops()));
+    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set])))
+}
+
 /// A headless app this server started for itself, stopped with it.
-struct Started(std::process::Child);
+pub struct Started(std::process::Child);
 
 impl Drop for Started {
     fn drop(&mut self) {

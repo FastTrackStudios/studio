@@ -1,0 +1,30 @@
+[package]
+name = "device-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A running app as a device an agent elsewhere can reach (docs/mcp/devices.md): the wire, the relay that routes an agent's requests to the same user's devices, a desktop's link to it, and the agent's side as a surface"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# The wire alone (serde): what a web page links.
+default = []
+# A device's link and an agent's client, blocking (a desktop, the MCP server).
+native = ["dep:tungstenite", "dep:architect-surface"]
+# The relay (tokio).
+relay = ["native", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json.workspace = true
+architect-surface = { workspace = true, optional = true }
+tungstenite = { version = "0.30", optional = true, features = ["rustls-tls-webpki-roots"] }
+tokio = { workspace = true, optional = true, features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+tokio-tungstenite = { version = "0.30", optional = true }
+futures-util = { workspace = true, optional = true, features = ["sink"] }
+
+[dev-dependencies]
+architect-surface.workspace = true

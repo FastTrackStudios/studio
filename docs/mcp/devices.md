@@ -45,10 +45,14 @@ every tool runs there. No device chosen: the local app, as today.
 | the directory | `apps/studio/src/agent.rs` `Devices` | local control-socket cards + each relay's devices; `device_link::RemoteSurface` for a relay's |
 
 Layout: `device-link` is a library used only by apps (`studio`,
-`studio-web`, `device-relay`); `studio-mcp` gains no dependency (its
-`devices` module is over `architect-surface` alone). No implementation
-crate changes, so no recompile count goes up beyond the new crates' own
-(`cargo xtask layout` checked in the PR).
+`studio-web`, `device-relay`; `ignition`'s tests); `studio-mcp` gains no
+dependency (its `devices` module is over `architect-surface` alone). No
+implementation crate changes. `cargo xtask layout` against the base
+(`apps/integration`, 501 problems there): 503, the two new being
+`device-link` (recompiles 8) and `device-relay` (0) not yet in
+`layout-budget.txt`, for the integrator to record; the one count that
+moved is `telemetry`, 28 → 29 (a new app calls its setup). Nothing else
+got worse.
 
 ### Why a small relay, not architect's devices yet
 
@@ -87,7 +91,7 @@ A device:
               "access": "control", "open": {"setlist": "Recital", "song": "Fire"}}}
 ← {"registered": {"id": "web-3f2a…", "user": "<subject>"}}      or {"refused": "…"}
 ← {"id": 7, "op": {"name": "transport.play", "args": {}}}        (from an agent, id the relay's)
-→ {"id": 7, "ok": null}                                           or "refused" / "error"
+→ {"id": 7, "ok": null}                                           or {"id": 7, "fault": {"class", "message", …}}
 → {"open": {"setlist": "Recital", "song": "Fire", "playing": true}}   (whenever it changes)
 ```
 
@@ -118,7 +122,7 @@ over remote actions.
 
 **A web app answers what the page holds**: today `ops`, `read.get_transport`,
 `transport.play`, `transport.stop`, `transport.seek`, `lighting.setlist`
-(the open set's songs with their lights), `studio.open` (where the page is).
+(the open set's songs with their lights), `read.get_followed_song`.
 Anything else: `not_served`, with what it does serve.
 
 ## Finding and picking a device (the MCP side)
@@ -128,16 +132,18 @@ Anything else: `not_served`, with what it does serve.
 | `studio_devices` (`studio.devices`) | every device: this machine's control sockets (`local:<pid>`), then each relay's; name, platform, app, what's open, online, access, which one calls go to now |
 | `studio_use_device {device}` (`studio.use_device`) | every later call goes to that device (by id, or a unique name/app/platform match: `"web"`, `"Chrome"`). `{device: null}`: back to the local app |
 
-Both are in the `core` and `ignition` sets (they're added to whichever
-sets a profile starts with), so an agent sees them at once.
+Both are added to the sets a profile starts with (`core`; `ignition` and
+`lighting`), so an agent sees them at once; with `--tools` naming other
+sets, `run` still reaches them. Every server made over `studio_mcp::Targeted`
+offers them, even with no relay: this machine's apps are devices too.
 
 Server flags (`ignition mcp`, `studio mcp`, and later `session mcp`,
 `signal mcp`, all over `studio_mcp::server_as`):
 
 ```sh
-ignition mcp --relay wss://devices.fasttrackstudio.app/devices      # token: the fts-auth session on this machine
+ignition mcp --relay wss://devices.fasttrackstudio.app/devices --relay-token-file ~/.config/fts/relay-token
 ignition mcp --relay ws://100.64.0.7:4719 --relay-token-file ~/.config/fts/relay-token
-FTS_DEVICE_RELAYS=wss://…  ignition mcp
+FTS_DEVICE_RELAYS=wss://… FTS_DEVICE_TOKEN_FILE=~/.config/fts/relay-token  ignition mcp
 ```
 
 With a relay and **no local app**, the server still starts (the VPS case):
@@ -162,6 +168,9 @@ kept, so it works again when the device comes back.
   be the VPS's, or one on the tailnet: `device-relay --listen
   100.x.y.z:4719` on any desktop (every node can be the rendezvous; no
   code path only the VPS has).
+- `--access read` is the default; `--access control` lets an agent change
+  things (never what destroys). SIGTERM or Ctrl-C ends the link and a
+  headless app it started.
 - *Designed*: the app starts the link itself when Settings → Devices →
   "Let agents reach this app" is on (the same `link`, in-process); until
   then the command is the opt-in.
@@ -171,18 +180,21 @@ kept, so it works again when the device comes back.
 - The page dials the relay named by its `config.json` (`"devices":
   "wss://…"`, deployed beside `drive`), or `?device=<url>` in development,
   **only when the tab's consent says so** (`localStorage` `fts.device.access`:
-  `off` by default, `read`, `control`; Settings shows the toggle, *designed*
-  UI, the setting is read today).
+  `off` by default, `read`, `control`). Built: the setting is read. *Designed*:
+  the toggle in Settings that writes it.
 - Signed in, it sends the Drive/fts-auth access token it already holds
   (`web-drive-access::sign_in::fresh_token`); the made-up library (no
   Drive) sends `fts.device.token` from `localStorage` (tests, local relay).
 - Its id is per tab (`sessionStorage`), its name says the browser and app;
   two tabs are two devices.
 - **Lifecycle**: the link lives while the tab does. A hidden tab keeps its
-  socket (Chrome throttles timers, not WebSocket messages); a frozen or
-  discarded tab drops off and shows offline; `pagehide` closes it cleanly;
-  the page reconnects with backoff (1 s → 30 s) and on `visibilitychange`.
-  A token about to run out is refreshed and the link re-registers.
+  socket (Chrome throttles timers, not WebSocket messages); a closed,
+  frozen or discarded tab drops off and is listed offline (proved: a
+  closed tab). Built: dialling again with backoff (1 s doubling to 30 s)
+  when the socket closes; what's open sent when it changes (checked every
+  second). *Designed*: dialling at once on `visibilitychange`, and
+  re-registering with a fresh token before the old one runs out (today the
+  token is read once, when the link starts).
 
 ### iOS (designed)
 
@@ -204,9 +216,10 @@ kept, so it works again when the device comes back.
 
 - **Owner's devices only.** Every frame after the first is routed only
   between connections whose bearer resolves to the **same fts-auth
-  subject** (the relay asks the issuer's `/oauth2/userinfo`, caches the
-  answer for 60 s, and re-checks a long-lived connection every 5 min; a
-  revoked token closes it). Another user sees no device and can't address
+  subject** (the relay asks the issuer's `/oauth2/userinfo` when a
+  connection opens and caches the answer for 60 s; `--tokens` instead for
+  a tailnet relay or a test). *Designed*: re-checking a long-lived
+  connection every 5 min, so a revoked token closes it. Another user sees no device and can't address
   one (an unknown id and someone else's id answer the same `not found`).
 - **Per-device consent**, off by default: `off` (never links), `read`
   (reads only: ops whose effect is `reads`), `control` (everything but
@@ -216,24 +229,27 @@ kept, so it works again when the device comes back.
   either.
 - **Audit**: the relay appends one JSON line per request to its audit log
   (when, user, agent name, device, op, effect, outcome, milliseconds; no
-  arguments or answers, which can carry content), and each device keeps
-  the last 100 in memory (*designed*: shown in Settings → Devices, with
-  "an agent is connected" in the status bar while one is).
+  arguments or answers, which can carry content). *Designed*: each device
+  keeping its last 100 and showing them in Settings → Devices, with "an
+  agent is connected" in the status bar while one is.
 - **Nothing public without auth**: the relay refuses a connection whose
   first frame isn't a valid bearer within 5 s, checks `Origin` for browser
-  connections against an allow list (`*.fasttrackstudio.app`, localhost in
-  development), limits frames (1 MiB) and requests per connection, and
-  serves nothing else (no listing without a token, no HTTP pages).
+  connections against `--origins` (exact origins; a connection with no
+  `Origin`, not a browser, is let in), limits frames to 1 MiB, and serves
+  nothing else (no listing without a token, no HTTP pages). *Designed*: a
+  limit on requests per connection.
 - Tokens never on a command line or in a URL: `--relay-token-file`
-  (`0600`, refused otherwise), the fts-auth session file, or the page's
-  own storage.
+  (`0600`, refused otherwise) or the page's own storage. *Designed*: the
+  desktop's own fts-auth session (`account-auth`'s store) as the token, so
+  no file is needed.
 
 ## Latency (transport and lighting)
 
-Measured by the phase 1 test on one machine (loopback relay): an op's
-round trip agent → relay → web tab → back is reported in the test's
-output (see PR). Across the internet the relay adds one round trip to
-wherever it runs:
+Measured by `tests/web/device-check.mjs` on one machine (loopback relay):
+`read_get_transport` from the MCP client through `ignition mcp`, the relay
+and a headless Chrome tab and back, **median 0.3 ms, worst 0.5 ms** over
+20 calls. That's the relay's and the page's own cost; across a network the
+relay adds the round trips to wherever it runs:
 
 | route | expect | use it for |
 |---|---|---|
@@ -274,38 +290,35 @@ Nothing in phase 1 was deployed.
 
 ## What phase 1 built
 
-- `device-link`: the wire types, `Access`, the relay (tokio, tungstenite),
-  the native device link, `RemoteSurface` and `RelayClient`; tests: two
-  users can't see each other's devices, a read-only device refuses a play,
-  an offline device answers `unavailable`, ops round-trip, a group is one
-  step.
-- `studio-mcp` `devices`: `Directory`, `Targeted`, `studio.devices`,
-  `studio.use_device`; tests with a fake directory: listed, chosen by id
-  and name, back to local, a device without the op says so.
-- `ignition mcp --relay` / `studio mcp --relay`, `ignition link`, and the
-  directory over local cards and relays.
-- `apps/device-relay`.
-- The web device in `studio-web`; `tests/web/device-check.mjs` (`just
-  devices-check`): the relay started locally, ignition-web in headless
-  Chromium on the made-up library registered through it, `ignition mcp
-  --relay` listing it, `studio_use_device`, `lighting_setlist`,
-  `transport_play`, `read_get_transport`, `transport_stop`, and a
-  read-only tab refusing the play.
+| piece | where | proved by |
+|---|---|---|
+| the wire, the relay, the native link, `RelayClient`, `RemoteSurface` | `features/control/agents/device-link` | `cargo test -p device-link --features relay`: an op and a group round-trip; another user sees no device and can't reach one by id; a bad token is refused; a read-only device answers reads and refuses a change (also when the agent claims the change reads); destroying is refused; an offline device is listed offline and says so; a device whose access is off never links |
+| `studio.devices`, `studio.use_device`, `Targeted`, `Directory` | `studio-mcp` `devices` (lib.rs: `pub mod devices` and one call in `server_as`) | `cargo test -p studio-mcp`: listed, chosen by id and by a word, ambiguity refused, back to local, no local app says to choose, a device's own refusal passes through, Ignition's session starts with the two tools, a server without `Targeted` offers none; the 11 tests before unchanged |
+| `--relay`, `--relay-token-file`, the directory (this machine's cards + relays), `ignition link` | `apps/studio/src/agent_devices.rs`, small hooks in `agent.rs` and `launch/mod.rs` | `cargo test -p ignition --test devices` (2.7 s): a headless Ignition linked through a relay; `ignition mcp --relay` with no Ignition on its own machine lists it, picks it, reads `lighting_setlist` from the linked machine's library, `studio_use_song`, `lighting_shows`, `read_get_transport`; the link stopped (SIGTERM): listed offline, calls say so, its headless app gone |
+| the relay binary | `apps/device-relay` | the web check below runs it |
+| the web device | `apps/studio-web/src/device.rs`, hooked in `app.rs` | `cargo test -p studio-web device` (answers, lights, read-only); `just devices-check` (`tests/web/device-check.mjs`): ignition-web in headless Chrome on the made-up library, two tabs (control, read), `ignition mcp --relay` with no local app: 13/13 (both tabs listed with what they show, a call before choosing says to choose, `lighting_setlist`, `transport_play`, the playhead moving, `transport_stop`, an op a tab doesn't serve says so, the read-only tab refuses a play, a closed tab goes offline, one audit line a request) |
+
+Not done in phase 1: nothing deployed; iOS; the Settings toggle (the
+setting is read from storage); fts-auth's issuer proved only by its code
+path (`--issuer`), not against the real server.
 
 ## Phase 2
 
 1. Settings → Devices in each app (the consent toggle, the audit list, "an
-   agent is connected"); the desktop app starting its link from the setting.
+   agent is connected"); the desktop app starting its link from the setting
+   (in-process, no command), with its own fts-auth session as the token.
 2. iOS: the link in the foreground, asleep/awake states, the APNs "open me"
    notification.
-3. The relay's issuer check against fts-auth in production (built behind
-   `--issuer`; proved against a fake issuer only), its Nix package and the
-   VPS deploy above.
-4. More of the web device: chart/lyrics reads, `look` (a picture of the
-   page via an offscreen canvas), Ignition's lighting ops once the web
-   engine runs the show (today the stage page's).
+3. The relay in production: `--issuer` against the real fts-auth (built,
+   not yet run against it), re-checking long-lived connections every 5 min,
+   a limit on requests per connection, its Nix package and the VPS deploy
+   above.
+4. The web link: dial again at once on `visibilitychange`, re-register
+   with a fresh token before the old one runs out; more ops (chart and
+   lyrics reads, `look` as a picture of the page, Ignition's lighting ops
+   once the web engine runs the show, today the stage page's).
 5. Move the link onto architect's devices (iroh, the account pass,
    `Principal::Host`) when Studio's apps adopt the architect node; the
    requests stay.
 6. `session mcp` and `signal mcp` get the same `--relay` (they use
-   `server_as`, so the tools come free; only their flags).
+   `server_as` and `agent.rs`, so it's their flags only).

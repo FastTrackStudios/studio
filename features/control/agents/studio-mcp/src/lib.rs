@@ -20,6 +20,10 @@ use architect_mcp::{Alias, Prompt, Scripts, ToolSet};
 use architect_surface::Surface;
 use serde_json::json;
 
+/// Which device the server runs on: `studio.devices`, `studio.use_device`
+/// (docs/mcp/devices.md).
+pub mod devices;
+
 /// A tool set: its name, what it's for, and the contracts or actions in it.
 pub struct Set {
     pub name: &'static str,
@@ -353,6 +357,8 @@ pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> S
 pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
     let offered = |name: &str| profile.offers.is_none_or(|offers| offers.contains(&name));
     let mut sets: Vec<ToolSet> = SETS.iter().filter(|set| offered(set.name)).map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
+    // A server over `devices::Targeted` offers its device ops from the start.
+    devices::offer(&mut sets, profile.default_sets, &*surface);
     let more = unsorted(surface.ops());
     if profile.more && !more.is_empty() {
         sets.push(ToolSet::new(MORE, "Every module no other set names yet (a contract new since the sets were written)", more));
@@ -372,3 +378,5 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod devices_tests;

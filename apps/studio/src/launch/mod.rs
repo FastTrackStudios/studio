@@ -386,6 +386,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // An agent's commands, against the running Studio.
     match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         Some(("mcp", rest)) => return crate::agent::mcp(rest),
+        // The app on this machine as a device of a relay (docs/mcp/devices.md).
+        Some(("link", rest)) => return crate::agent_devices::link(rest),
         Some(("do", rest)) => std::process::exit(crate::agent::act(rest)),
         // `studio connect-ableton <host> [port] [--socket …]`: Studio Ableton
         // Live's remote, by Live's address (transport_link.connect_ableton).

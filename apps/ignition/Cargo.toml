@@ -50,6 +50,8 @@ studio = { path = "../studio", default-features = false }
 dioxus.workspace = true
 
 [dev-dependencies]
+# tests/devices.rs: a relay in process, an agent reaching a linked Ignition through it.
+device-link = { workspace = true, features = ["relay"] }
 headless-window.workspace = true
 studio-engine.workspace = true
 ignition-link.workspace = true
