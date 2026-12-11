@@ -133,3 +133,35 @@ fn a_client_pointed_at_a_song_runs_there_until_pointed_back() {
     assert_eq!(client.use_song(None), Some("She's American".into()));
     assert_eq!(client.run(play()).unwrap(), Some(json!({ "ran": "transport.play" })));
 }
+
+#[test]
+fn the_newest_of_one_app_is_found_past_a_newer_app_of_another() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let ignition = serve(Arc::new(Fake::default()), "Ignition", dir.path(), None).unwrap();
+    // A Studio started after it on the same machine (Voyager runs both):
+    // a socket of its own that answers, and its card.
+    let socket = dir.path().join("control-1.sock");
+    let _listening = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let card = Card { app: "Studio".into(), pid: 1, socket: socket.clone(), folder: None, started: u64::MAX, pass: "p".into() };
+    std::fs::write(Card::path_for(&socket), serde_json::to_vec(&card).unwrap()).unwrap();
+    std::fs::set_permissions(Card::path_for(&socket), std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert_eq!(find(dir.path(), &Which::Newest).unwrap().app, "Studio", "the newest is the Studio");
+    let found = find(dir.path(), &Which::NewestOf("Ignition".into())).unwrap();
+    assert_eq!((found.app.as_str(), found.socket.as_path()), ("Ignition", ignition.socket()));
+    let none = find(dir.path(), &Which::NewestOf("Session".into())).unwrap_err();
+    assert!(none.contains("no Session is running") && none.contains("Studio (process 1") && none.contains("session mcp --start"), "{none}");
+}
+
+#[test]
+fn the_effect_library_is_the_apps_whatever_song_calls_are_pointed_at() {
+    let (dir, host, _serving) = serving();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    client.use_song(Some("For You".into()));
+    let list = Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "effect_library.list_effect_files" })).unwrap()).unwrap() };
+    assert_eq!(client.run(list).unwrap(), Some(json!({ "ran": "effect_library.list_effect_files" })), "run by the app, not on the song");
+    assert_eq!(host.asked.lock().unwrap().len(), 1);
+    let play = Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap() };
+    assert_eq!(client.run(play).unwrap(), Some(json!({ "ran": "transport.play", "on": "For You" })), "the rest still on the song");
+}

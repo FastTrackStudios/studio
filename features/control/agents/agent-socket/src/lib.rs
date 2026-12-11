@@ -375,6 +375,10 @@ pub enum Which {
     /// The newest running.
     #[default]
     Newest,
+    /// The newest running of one app of the family (its card's `app`:
+    /// `Studio`, `Ignition`, `Session`), so `ignition mcp` never attaches
+    /// to a Studio started after it on the same machine.
+    NewestOf(String),
     /// The one hosting this session folder.
     Session(PathBuf),
     /// The one serving this socket.
@@ -386,6 +390,7 @@ pub fn find(folder: &Path, which: &Which) -> Result<Card, String> {
     let cards = running(folder);
     let found = match which {
         Which::Newest => cards.into_iter().next(),
+        Which::NewestOf(app) => cards.into_iter().find(|card| card.app == *app),
         Which::Session(session) => {
             let wanted = session.canonicalize().unwrap_or_else(|_| session.clone());
             cards.into_iter().find(|card| card.folder.as_ref().is_some_and(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) == wanted))
@@ -394,6 +399,14 @@ pub fn find(folder: &Path, which: &Which) -> Result<Card, String> {
     };
     found.ok_or_else(|| match which {
         Which::Newest => format!("no Studio is running for this user (no answering control socket in {}): start Studio, or `studio mcp --start`", folder.display()),
+        Which::NewestOf(app) => {
+            let others: Vec<String> = running(folder).iter().map(|card| format!("{} (process {}, --socket {})", card.app, card.pid, card.socket.display())).collect();
+            let lower = app.to_lowercase();
+            match others.as_slice() {
+                [] => format!("no {app} is running for this user (no answering control socket in {}): open {app}, or `{lower} mcp --start`", folder.display()),
+                _ => format!("no {app} is running for this user; running: {} (name one with --socket), or `{lower} mcp --start`", others.join(", ")),
+            }
+        }
         Which::Session(session) => format!("no running Studio hosts {}", session.display()),
         Which::Socket(socket) => format!("nothing answers at {}", socket.display()),
     })
@@ -460,7 +473,12 @@ impl Client {
     }
 
     /// One request and its answer.
-    pub fn ask(&self, mut request: Value) -> io::Result<Value> {
+    pub fn ask(&self, request: Value) -> io::Result<Value> {
+        self.ask_on(request, self.song())
+    }
+
+    /// One request, on `song` (none: where the app runs it), and its answer.
+    fn ask_on(&self, mut request: Value, song: Option<String>) -> io::Result<Value> {
         let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
         lines.2 += 1;
         let id = lines.2;
@@ -468,7 +486,7 @@ impl Client {
         if let Some(window) = self.window() {
             request["window"] = json!(window);
         }
-        if let Some(song) = self.song() {
+        if let Some(song) = song {
             request["song"] = json!(song);
         }
         writeln!(lines.1, "{request}")?;
@@ -508,10 +526,17 @@ pub fn action_json(action: &actions::Action) -> Value {
     value
 }
 
+/// Contracts that are the app's, not a song's: the effect library (its
+/// factory and user folders) is the same whichever song is open, so a call
+/// to it runs on the app even while calls are pointed at a song that isn't
+/// open (whose document alone has no library).
+pub const APP_WIDE: &[&str] = &["effect_library"];
+
 impl Runner for Client {
     fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
         let name = request.action.name().to_string();
-        let reply = self.ask(json!({ "run": action_json(&request.action), "by": request.by })).map_err(|why| {
+        let song = self.song().filter(|_| !APP_WIDE.contains(&request.action.name().contract));
+        let reply = self.ask_on(json!({ "run": action_json(&request.action), "by": request.by }), song).map_err(|why| {
             Refusal::Action(ActionError::BadArguments {
                 name: name.clone(),
                 why: format!("Studio didn't answer: {why}"),
