@@ -14,7 +14,7 @@ binaries) is the foundation, only the app boundaries change.
 |---|---|---|
 | **Session** | the song, its timeline and sync; the coordinator | setlists, songs, sessions (tracks, timeline, structure), transport, sync across devices, the device map |
 | **Ignition** | lights | each song's light shows (`<song>/Ignition/<show>.ignition`, the sidecar its session names with `light-show "…"`), the desk, the busk, DMX out, the 3D stage |
-| **Signal** | the rig | profiles, patches, the live rig; inside Session it loads like a plugin |
+| **Signal** | the rig | profiles, patches, the live rig, live patch changes synced to Session with the song's progress bar and chart; inside Session it loads like a plugin |
 
 **Every app plays the whole timeline.** All three read a song's session for
 its structure (sections, bars and beats, the tempo map, markers) and run
@@ -23,6 +23,14 @@ plays its show against that timeline, Signal its patch changes; neither is a
 thin receiver of cues. Only Session plays the tracks: Ignition and Signal
 load no track audio. Ignition on its own clock plays each song's
 reference, nothing else (see Ignition's playback).
+
+**Signal shows the song while it plays (owner, 2026-12-11).** Like
+Ignition, Signal carries the song's progress bar (sections, bar and beat,
+the playhead) and its chart, synced to Session's transport: the player
+sees where they are and what comes next while Signal fires its patch
+changes live at the right section or bar. The chart comes from the same
+crates as Session's and FastTrackStudio's; Signal displays it, it doesn't
+edit it.
 
 ## FastTrackStudio: the organizational app (owner, 2026-12-11)
 
