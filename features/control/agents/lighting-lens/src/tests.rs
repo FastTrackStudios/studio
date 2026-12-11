@@ -1785,3 +1785,42 @@ fn an_effect_that_does_not_load_is_refused_with_its_error() {
     );
     assert!(known.effect("nope").unwrap_err().message.contains("there's no effect nope"));
 }
+
+/// A per-frame Luau effect (the kind `effect_library.create_effect_file`
+/// makes) plays in the picture and the check once the effect library is
+/// laid over the offline stage, as the engine lays it; before, the offline
+/// evaluation knew the show's recipes alone and the effect did nothing.
+#[test]
+fn a_per_frame_library_effect_plays_in_the_picture_once_the_library_is_laid() {
+    const HALVES: &str = r#"return {
+	family = "intensity", about = "stage right on the first half of each bar, stage left on the second — a test",
+	kind = "continuous", weight = "light", tags = { "test" },
+	frame = function(ctx, f, p)
+		local right = (f.side or 0) < 0
+		local first = ctx.bar_phase < 0.5
+		return { Dimmer = { rel = ((right == first) and 0 or -1) } }
+	end,
+}"#;
+    let library = || {
+        let mut library = light_effect_library::Library::shipped();
+        assert!(library.load_all([("test halves.luau", HALVES)]).is_empty(), "it loads");
+        library
+    };
+    let levels = |lens: &Lens, beat: f64| -> Vec<f64> {
+        let picture = lens.call("lighting.picture", json!({ "bar": 15, "beat": beat, "width": 64, "height": 64 })).unwrap();
+        picture["fixtures"].as_array().unwrap().iter().filter(|f| f["name"].as_str().unwrap_or_default().starts_with("Par")).map(|f| f["level"].as_f64().unwrap()).collect()
+    };
+    let (surface, bare) = song();
+    let show = bare.call("lighting.start_show", json!({ "lanes": [{ "name": "Look", "target": { "group": "Pars" } }, { "name": "FX", "target": { "group": "Pars" } }] })).unwrap();
+    bare.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    // Not in the show and no library answering: refused, naming what there is.
+    assert!(bare.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Chorus" }, "effect": { "effect": "test halves", "bars": 1 }, "priority": 3 })).is_err());
+
+    let laid = Lens::new(surface).with_effects(Arc::new(move || Some(library())));
+    laid.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Chorus" }, "effect": { "effect": "test halves", "bars": 1 }, "priority": 3 })).expect("the library's effect is placed");
+    let (first, second) = (levels(&laid, 1.5), levels(&laid, 3.5));
+    assert!(first.iter().any(|l| *l > 0.8) && first.iter().any(|l| *l < 0.2), "half the pars lit on beat 1: {first:?}");
+    assert_ne!(first, second, "the other half on beat 3");
+    let unlaid = levels(&bare, 1.5);
+    assert!(unlaid.iter().all(|l| *l > 0.8), "without the library the effect does nothing: {unlaid:?}");
+}

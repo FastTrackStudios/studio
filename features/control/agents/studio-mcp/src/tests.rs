@@ -115,7 +115,8 @@ fn the_lighting_set_holds_what_the_recipe_uses() {
 /// What `tools/list` answers for the recipe's sets (`core,lighting`), the
 /// lens joined as the apps join it: under 150,000 characters, an agent's
 /// client taking 200,000 (it was 273,744 with the rig and the cue list by
-/// hand in the set; 130,216 since they're `lighting_rig`).
+/// hand in the set; 130,216 once they were `lighting_rig`; 170,503 as the lens grew, and
+/// under 150,000 again with the patch and venue imports in `lighting_rig`).
 #[test]
 fn the_recipes_tool_list_is_small_enough_for_a_client() {
     let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(false), session::Author::LOCAL));
@@ -152,3 +153,62 @@ fn every_refusal_sets_is_error() {
         assert_eq!(reply["result"]["isError"], true, "{name} {args}: {reply}");
     }
 }
+
+/// Ignition's server, the lens joined as the app joins it.
+fn ignition() -> architect_mcp::Server {
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(true), session::Author::LOCAL));
+    let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
+    crate::server_as(&crate::IGNITION, Arc::new(architect_surface::Joined::new(vec![actions, lens])), None)
+}
+
+/// Ignition starts with the lights and its own few, its tool list small
+/// enough for a client, and offers no window's, mixer's, editing's, MIDI's,
+/// comping's or chart's set (`run` still reaches any action).
+#[test]
+fn ignition_offers_the_lights_alone_and_its_default_tool_list_fits_a_client() {
+    let server = ignition();
+    let mut session = Session::default();
+    let init = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }));
+    assert_eq!(init[0]["result"]["serverInfo"]["name"], "Ignition");
+    assert!(init[0]["result"]["instructions"].as_str().unwrap().contains("lighting_check"));
+    let offered: Vec<&str> = server.sets().iter().map(|set| set.name.as_str()).collect();
+    for never in ["window", "mix", "edit", "midi", "comp", "chart", "core", "more"] {
+        assert!(!offered.contains(&never), "{never} is offered: {offered:?}");
+    }
+    for set in ["ignition", "lighting", "lighting_rig"] {
+        assert!(offered.contains(&set), "{set} isn't offered");
+    }
+    let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
+    let size = serde_json::to_string(&reply[0]["result"]).unwrap().len();
+    let listed = names(reply[0]["result"]["tools"].as_array().unwrap());
+    eprintln!("ignition's default tools/list: {size} characters, {} tools", listed.len());
+    assert!(size < 150_000, "{size} characters");
+    for needed in ["lighting_place", "lighting_change", "lighting_check", "lighting_picture", "lighting_show_of_song", "effect_library_create_effect_file", "palette_add_palette", "desk_add_look", "transport_play", "transport_seek", "history_undo", "project_file_save_session", "read_get_setlist"] {
+        assert!(listed.contains(&needed.to_owned()), "{needed}");
+    }
+    for never in ["mixer_set_volume", "track_add_track", "item_slip_item", "workspace_recall_screenset", "comping_comp_take"] {
+        assert!(!listed.contains(&never.to_owned()), "{never} is a default tool");
+    }
+}
+
+#[test]
+fn ignition_has_a_prompt_for_each_of_its_four_jobs() {
+    let server = ignition();
+    let mut session = Session::default();
+    let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }));
+    let prompts: Vec<&str> = reply[0]["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    for job in ["program-a-song", "make-an-effect", "make-a-look", "update-a-song"] {
+        assert!(prompts.contains(&job), "{job}: {prompts:?}");
+    }
+    // Every tool a prompt names is one the server has, or one the app adds.
+    let all = names(&ignition().tools(&Session::with_sets(["all"])));
+    for prompt in crate::ignition_prompts() {
+        for word in prompt.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            let tool_like = word.contains('_') && word.chars().all(|c| c.is_ascii_lowercase() || c == '_') && ["lighting_", "palette_", "desk_", "effect_library_", "project_file_", "history_", "studio_"].iter().any(|p| word.starts_with(p));
+            if tool_like && !["studio_use_song", "lighting_setlist"].contains(&word) {
+                assert!(all.contains(&word.to_owned()), "{} names {word}, which isn't a tool", prompt.name);
+            }
+        }
+    }
+}
+
