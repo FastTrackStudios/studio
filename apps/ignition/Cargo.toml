@@ -33,6 +33,10 @@ showcase = ["studio/showcase"]
 name = "home"
 required-features = ["showcase"]
 
+[[test]]
+name = "seek"
+required-features = ["showcase"]
+
 [dependencies]
 # For now, all of it: Studio's library launched as Ignition. The transition
 # (docs/apps.md): Ignition's pages and assembly move to crates of their own,
@@ -56,3 +60,8 @@ library-bundle.workspace = true
 launcher-home.workspace = true
 studio-assembly.workspace = true
 studio-config.workspace = true
+# tests/seek.rs: the recital's bar, transport and lights.
+progress-view-model.workspace = true
+setlist.workspace = true
+transport.workspace = true
+project.workspace = true

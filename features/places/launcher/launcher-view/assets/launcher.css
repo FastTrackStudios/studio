@@ -221,6 +221,10 @@
 .ln-tabs .tab:hover { color: var(--ink); }
 .ln-prim { width: 54px; height: 54px; }
 .ln-prim:hover { filter: brightness(.92); }
+/* Ignition's tabs in a set: the song's bar over the transport, and the
+   page's controls clear of both. */
+.ln-foot-progress { width: 100%; max-width: 520px; box-sizing: border-box; padding: 6px 10px; border-radius: 14px; background: var(--pill); border: 1px solid var(--rule); box-shadow: var(--shadow); }
+.ln[data-home-transport="on"] .bk { padding-bottom: 240px; }
 .ln-transport { display: flex; align-items: center; gap: 18px; height: 52px; padding: 0 14px; border-radius: 26px; background: var(--pill); border: 1px solid var(--rule); box-shadow: var(--shadow); }
 .ln-tr { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--ink-2); }
 .ln-tr:hover { background: var(--active); color: var(--ink); }

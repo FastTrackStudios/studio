@@ -350,7 +350,7 @@ fn act(screen: &Screen, does: Does) {
         // No pages for these yet: said, not done.
         Does::LightingSettings => (Err("Not yet: Lighting settings (venue and rig, outputs, safety, the library)".to_owned()), PROJECT),
         Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
-        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Nothing => return,
+        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => return,
     };
     match done {
         Ok(()) => recall(screen, on),
@@ -738,6 +738,15 @@ pub fn LauncherPanel() -> Element {
             }
             Does::Guide => toggle_guide(&screen),
             Does::Section(by) => step_section(&screen, by),
+            Does::StepSong(by) => {
+                // The set loaded: the engine's song (followed: the leader's).
+                // Not yet: the song Home shows, which Play then opens.
+                if !step_song(&screen, order.peek().as_ref(), by) {
+                    let here = at.peek().clone();
+                    let songs = order.peek().as_ref().map_or(0, |order| order.songs().len());
+                    go(here.step_song(by, songs));
+                }
+            }
             does => act(&screen, does),
         }
     };
@@ -752,7 +761,7 @@ pub fn LauncherPanel() -> Element {
             let Some(n) = order.peek().as_ref().filter(|order| Some(&order.id) == shown.as_ref()).and_then(|order| order.songs().iter().position(|row| row.entry == current)) else {
                 return;
             };
-            if matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != n {
+            if (matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) || here.drives_the_engine()) && here.song != n {
                 go(Where { song: n, ..here });
             }
         });
@@ -797,7 +806,9 @@ pub fn LauncherPanel() -> Element {
     // one playing, else as its file has it, at its start.
     let file_song = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
     let start = use_signal(|| 0.0_f32);
-    let progress = Some(if live {
+    // Ignition's tabs: always the engine's song and playhead (the one the
+    // lights follow, and when following, the leader's).
+    let progress = Some(if live || at.read().drives_the_engine() {
         rsx! { crate::screen::SongProgress {} }
     } else {
         rsx! { progress_view::ProgressBar { project: file_song, playhead: start, on_seek: move |_| {}, height: "2.25rem".to_owned(), compact: true } }
@@ -1404,6 +1415,24 @@ struct IgnitionStart(Signal<Option<launcher_model::ignition::Mode>>);
 
 /// The song playing to the section before (`by` < 0) or after, as the
 /// transport bar's back and forward go (`presses`).
+/// The engine's song to the one before (-1) or after (1) in the set
+/// showing, when that set is the one loaded: whether it was (else nothing
+/// done). A refusal (the first or last song) is said.
+fn step_song(screen: &Screen, order: Option<&RunningOrder>, by: isize) -> bool {
+    let Some(hub) = screen.platform.hub.clone() else { return false };
+    let mut hub = hub.borrow_mut();
+    let loaded = hub.sets().shown.clone();
+    if loaded.is_none() || loaded.as_ref() != order.map(|order| &order.id) || screen.set.peek().current.is_none() {
+        return false;
+    }
+    let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
+    if let Err(why) = hub.perform(action, (screen.platform.now_ms)()) {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+    true
+}
+
 fn step_section(screen: &Screen, by: isize) {
     use crate::presses::{self, Press};
     let project = screen.project.peek();

@@ -21,7 +21,8 @@ its structure (sections, bars and beats, the tempo map, markers) and run
 their own timeline playback, locked to the coordinator's position. Ignition
 plays its show against that timeline, Signal its patch changes; neither is a
 thin receiver of cues. Only Session plays the tracks: Ignition and Signal
-load no track audio.
+load no track audio. Ignition on its own clock plays each song's
+reference, nothing else (see Ignition's playback).
 
 ## One shared session (owner, 2026-12-10)
 
@@ -215,6 +216,26 @@ reads it (`VERSION`, else `.release-version`, else the manifest);
 the crate version dx reads. The build number stays the upload's unix time
 (`BUILD_NO`). `26.12.x` sorts above the first Ignition upload's `0.2.0` in
 App Store Connect.
+
+**Ignition's playback (owner, 2026-12-10).** Inside an opened show, on
+every Ignition tab (not Realtime's busk), Studio's transport (play/pause,
+the song and section before and after) sits under the song's progress
+bar, the shared one Chart uses (`progress_view::ProgressBar` through
+`SongProgress`): a tap on a section jumps to it, a drag seeks where it's
+let go. The bar always shows the playhead Ignition follows; who the
+presses drive is the clock's:
+
+| Clock | The presses and seeks go to | Ignition hears |
+|---|---|---|
+| Own (`--own-clock`; the phone) | Ignition's own engine | each song's reference, on this device |
+| Follow Ableton (the desktop's default) | Ableton, through Studio Link (Ignition is Live's remote: `route`, `remote_perform`) | nothing (`--null`) |
+| Follow Session (`--follow-session`) | Session, over the show link (`show_link::Ask`; the engine's `Leader`) | nothing |
+
+On a seek the lights are the show's state at that point, not its hits
+replayed (`apps/ignition/tests/seek.rs`, on the recital). The phone build
+ships the references encoded as Studio's does (`ios.sh` `PROXIES=1`, the
+default for Ignition too). The Home screen's clock choice comes with its
+design.
 
 **Phone navigation in the split apps (owner, 2026-12-10).** No pill
 swipe and no set dots. Each app lands on the Overview (Overview, Teams,

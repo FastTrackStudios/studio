@@ -63,6 +63,7 @@ pub(crate) use parts::midi::{MidiHost};
 pub(crate) use parts::devices::{Device};
 pub(crate) use parts::setlists::{Setlists};
 pub use parts::setlists::Readiness;
+pub use parts::transport::Leader;
 pub use parts::lighting::LightingHold;
 pub use parts::songs::FoundSong;
 pub(crate) use parts::mix::{Mix, Live, wire};

@@ -6,16 +6,23 @@
 //! Each side is a thread of its own polled every [`TICK`], reading and
 //! driving the engine as any client does (`engine.run`), so the windows'
 //! frames never wait on the network.
+//!
+//! While it follows, Ignition's own presses (play, stop, a seek, another
+//! song: its transport and progress bar) go to Session to do
+//! ([`SessionLeader`], the engine's `Leader`), and Ignition goes where it's
+//! then told. Unjoined, a press is done at home.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use actions::{Action, Request};
 use carrier::PeerId;
 use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
-use show_link::{Cue, Here, ShowHost, ShowLink, Status, Step};
+use show_link::{Ask, Cue, Here, ShowHost, ShowLink, Status, Step};
 use show_position::{ShowPosition, SongOf};
 use studio_engine::Engine;
 use transport::{Transport as _, TransportAction};
@@ -90,7 +97,9 @@ pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16) -> Result<(), Stri
             let mut host = ShowHost::new(link.carrier.clone());
             loop {
                 let now = clock();
-                host.poll(now);
+                for ask in host.poll(now) {
+                    do_asked(&engine, ask);
+                }
                 host.publish(cue_of(&engine, now), now);
                 std::thread::sleep(TICK);
             }
@@ -109,6 +118,9 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
     let address = if address.contains(':') { address.to_owned() } else { format!("{address}:{PORT}") };
     let dial = studio_assembly::dial_lights(&address, follower_peer().0, pass).map_err(|why| format!("following the session at {address}: {why}"))?;
     eprintln!("ignition: following the session at {address}");
+    let (asks, asked) = mpsc::channel();
+    let joined = Arc::new(AtomicBool::new(false));
+    engine.set_leader(Some(Arc::new(SessionLeader { asks: Mutex::new(asks), joined: joined.clone() })));
     std::thread::Builder::new()
         .name("show follow".into())
         .spawn(move || {
@@ -128,13 +140,21 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     trouble = now_trouble;
                 }
                 let status = link.status(now);
+                joined.store(matches!(status, Status::Up { .. }), Ordering::Relaxed);
+                for ask in asked.try_iter() {
+                    if !link.ask(ask) {
+                        tracing::info!(?ask, "following the session: not joined, the press is nobody's");
+                    }
+                }
                 if std::mem::discriminant(&status) != std::mem::discriminant(&was) {
                     tracing::info!(?status, "the session link");
                     eprintln!("ignition: the session link: {status:?}");
                     was = status;
                 }
                 if let Some(wanted) = link.wanted(now) {
+                    STEERING.with(|on| on.set(true));
                     steering.steer(&engine, wanted);
+                    STEERING.with(|on| on.set(false));
                 }
                 std::thread::sleep(TICK);
             }
@@ -191,5 +211,84 @@ impl Steering {
                 tracing::warn!(?step, ?why, "following the session: refused");
             }
         }
+    }
+}
+
+thread_local! {
+    // layout:allow(static) whether this thread is the follower steering its own engine (its moves aren't presses to send)
+    static STEERING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Where Ignition's presses go while it follows Session: asked there over
+/// the show link (by the follow thread, which owns the link). Not its own
+/// steering, and not while unjoined: those are done at home.
+struct SessionLeader {
+    asks: Mutex<mpsc::Sender<Ask>>,
+    joined: Arc<AtomicBool>,
+}
+
+impl SessionLeader {
+    fn send(&self, ask: Option<Ask>) -> Option<()> {
+        let ask = ask.filter(|_| !STEERING.with(Cell::get) && self.joined.load(Ordering::Relaxed))?;
+        // The follow thread gone (the app closing): the press is nobody's.
+        let _ = self.asks.lock().unwrap_or_else(PoisonError::into_inner).send(ask);
+        Some(())
+    }
+}
+
+impl studio_engine::Leader for SessionLeader {
+    fn transport(&self, action: &TransportAction) -> Option<Result<(), transport::TransportError>> {
+        self.send(ask_of_transport(action)).map(Ok)
+    }
+
+    fn perform(&self, action: &PerformAction) -> Option<Result<(), actions::Refusal>> {
+        self.send(ask_of_perform(action)).map(Ok)
+    }
+}
+
+/// A play, stop or seek as Session is asked it; anything else stays home.
+fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
+    match action {
+        TransportAction::Play => Some(Ask::Play),
+        TransportAction::Stop => Some(Ask::Stop),
+        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Some(Ask::Seek { seconds: *seconds }),
+        // The engine's own (a block's locate, a seek let go of) and this
+        // device's settings (tempo, loop, click, rate).
+        TransportAction::LocateOnBlock { .. }
+        | TransportAction::CancelSeek
+        | TransportAction::SetTempo { .. }
+        | TransportAction::SetLoopRange { .. }
+        | TransportAction::SetLooping { .. }
+        | TransportAction::SetMetronome { .. }
+        | TransportAction::SetPlayRate { .. } => None,
+    }
+}
+
+/// A setlist move as Session is asked it; anything else stays home.
+fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
+    match action {
+        PerformAction::GoToSong { entry } => Some(Ask::GoToSong { entry: entry.0 }),
+        PerformAction::NextSong => Some(Ask::NextSong),
+        PerformAction::PreviousSong => Some(Ask::PreviousSong),
+        PerformAction::PlaySetlist => Some(Ask::Play),
+        PerformAction::StopSetlist => Some(Ask::Stop),
+        // The set opened or shut, live or not, how it's heard: this
+        // device's own.
+        PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist | PerformAction::SetLive { .. } | PerformAction::Hear { .. } => None,
+    }
+}
+
+/// What a follower asked, done by Session's engine as its own press.
+fn do_asked(engine: &Engine, ask: Ask) {
+    let action = match ask {
+        Ask::Play => Action::Transport(TransportAction::Play),
+        Ask::Stop => Action::Transport(TransportAction::Stop),
+        Ask::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
+        Ask::GoToSong { entry } => Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) }),
+        Ask::NextSong => Action::Perform(PerformAction::NextSong),
+        Ask::PreviousSong => Action::Perform(PerformAction::PreviousSong),
+    };
+    if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
+        tracing::warn!(?ask, ?why, "a follower's press: refused");
     }
 }

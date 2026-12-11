@@ -521,6 +521,9 @@ impl Engine {
     pub fn remote_perform(&self, action: &setlist::PerformAction) -> Option<Result<(), actions::Refusal>> {
         use midi_sync::osc::Command;
         use setlist::PerformAction;
+        if let Some(sent) = leader(&self.link).and_then(|leader| leader.perform(action)) {
+            return Some(sent);
+        }
         let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
         host.link.commands()?;
         let table = host.link.arrangement.as_ref()?;
@@ -538,6 +541,12 @@ impl Engine {
         };
         let Some(command) = command else { return Some(no_song()) };
         Some(send(&mut host, command).map_err(actions::Refusal::from))
+    }
+
+    /// Send a person's moves to `leader` while this engine follows it (none:
+    /// done here again). See [`Leader`].
+    pub fn set_leader(&self, leader: Option<Arc<dyn Leader>>) {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).leader = leader;
     }
 
     /// The title of song `entry` of the outside player's set, as the
@@ -656,6 +665,26 @@ pub(crate) struct LinkHost {
     /// clock, µs), and the worst gap since, ms.
     pub(crate) told: Option<u64>,
     pub(crate) worst_ms: f64,
+    /// Who a person's moves go to instead, while this engine follows them
+    /// ([`Engine::set_leader`]).
+    pub(crate) leader: Option<Arc<dyn Leader>>,
+}
+
+/// Where a person's transport and setlist moves go while this engine
+/// follows another app (Ignition following Session over the show link):
+/// done there, and here as that app is then followed. Each answers `None`
+/// for a move it leaves to this engine. The engine's own following (its
+/// steering) is the leader's to tell apart and let through.
+pub trait Leader: Send + Sync {
+    /// A play, stop or seek sent to the leader.
+    fn transport(&self, action: &TransportAction) -> Option<Result<(), transport::TransportError>>;
+    /// A setlist move (another song, play or stop the set) sent to the leader.
+    fn perform(&self, action: &setlist::PerformAction) -> Option<Result<(), actions::Refusal>>;
+}
+
+/// The leader, if one is set: asked outside the link's lock.
+fn leader(link: &Mutex<LinkHost>) -> Option<Arc<dyn Leader>> {
+    link.lock().unwrap_or_else(PoisonError::into_inner).leader.clone()
 }
 
 /// A command sent to the outside player, and when: done once it's heard
@@ -733,6 +762,9 @@ fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), tra
 pub(crate) fn route(link: &Mutex<LinkHost>, project: &ProjectRef, local: &TransportRef, action: &TransportAction) -> Option<Result<(), transport::TransportError>> {
     use midi_sync::osc::Command;
     use transport::Transport as _;
+    if let Some(sent) = leader(link).and_then(|leader| leader.transport(action)) {
+        return Some(sent);
+    }
     let mut host = link.lock().unwrap_or_else(PoisonError::into_inner);
     host.link.commands()?;
     let command = match action {

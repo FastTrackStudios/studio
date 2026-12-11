@@ -252,6 +252,13 @@ pub fn seek_to_section(song: &Song, index: usize) -> Option<f64> {
     song.sections.get(index).map(|section| section.start)
 }
 
+/// A drag along the song bar let go `fraction` of the way across (0 at its
+/// left, 1 at its right, held to the bar): that place in the song. None
+/// for a song of no length.
+pub fn seek_to_fraction(song: &Song, fraction: f64) -> Option<f64> {
+    (song.length() > 0.0 && fraction.is_finite()).then(|| fraction.clamp(0.0, 1.0).mul_add(song.length(), song.start))
+}
+
 /// A tap on bar `bar` (from 0) of the section bar: where it starts.
 pub fn seek_to_bar(song: &Song, section: usize, bar: usize) -> Option<f64> {
     let section = song.sections.get(section)?;

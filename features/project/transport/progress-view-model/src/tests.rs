@@ -258,3 +258,12 @@ fn a_sections_name_on_the_bar_is_the_charts_short_form() {
     let shorts: Vec<String> = names.iter().map(|name| short(name)).collect();
     assert_eq!(shorts, ["VS", "PRE", "CH 1", "VS 2", "PRE 2", "CH 2", "BR", "OUT", "IN", "Drum Break"]);
 }
+
+#[test]
+fn a_drag_let_go_across_the_song_bar_is_that_place_in_the_song_held_to_it() {
+    let song = Song { start: 10.0, end: 110.0, sections: Vec::new(), cards: Vec::new() };
+    assert_eq!(seek_to_fraction(&song, 0.25), Some(35.0));
+    assert_eq!((seek_to_fraction(&song, -0.5), seek_to_fraction(&song, 1.5)), (Some(10.0), Some(110.0)), "held to the bar");
+    assert_eq!(seek_to_fraction(&Song { end: 10.0, ..song.clone() }, 0.5), None, "no length, nowhere");
+    assert_eq!(seek_to_fraction(&song, f64::NAN), None);
+}

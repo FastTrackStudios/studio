@@ -378,6 +378,13 @@ pub fn Studio(ready: Ready) -> Element {
                     let on = !position.peek().guide;
                     act.clone()(ShowAction::Guide { on });
                 }
+                // Ignition's step of the engine's song: the web's Home has
+                // the song showing, so it steps that.
+                Does::StepSong(by) => {
+                    let songs = order.peek().as_ref().map_or(0, |order| order.songs().len());
+                    let next = at.peek().step_song(by, songs);
+                    go(next);
+                }
                 Does::Section(by) => {
                     let to = chart.peek().as_ref().and_then(|read| library::section_step(&library::section_starts(&read.page), seconds.peek().max(0.0), by));
                     if let Some(to) = to {

@@ -371,7 +371,9 @@ fn NowPlayingBar(now: NowPlaying, on_now: EventHandler<NowPress>) -> Element {
 /// setlist's: the set showing of its four, swiped between with a finger
 /// or the pointer, its dots under the pill, in the window's bottom band); on
 /// a phone at a place, the places and New project; on Chart and Lyrics,
-/// the transport over them. Nothing at a desktop's place. `cued`: the set
+/// the transport over them; on Ignition's tabs in a set, the song's
+/// progress bar (`progress`, the app's) and the transport over them.
+/// Nothing at a desktop's place. `cued`: the set
 /// is a dedicated show (Ignition's Cues for its Rig).
 #[component]
 pub fn Foot(
@@ -384,9 +386,14 @@ pub fn Foot(
     #[props(default)]
     now: Option<NowPlaying>,
     #[props(default)] on_now: Option<EventHandler<NowPress>>,
+    /// The song's progress bar, the app's to draw: over the transport on
+    /// Ignition's tabs (Chart and Lyrics have theirs in the page).
+    #[props(default)]
+    progress: Option<Element>,
     on_press: EventHandler<Press>,
 ) -> Element {
-    let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
+    let transport = at.shows_transport();
+    let progress = progress.filter(|_| at.drives_the_engine());
     let now = now.filter(|_| phone && !transport && shows_now_playing(&at)).zip(on_now);
     let sets = at.sets();
     let set = at.set();
@@ -450,6 +457,9 @@ pub fn Foot(
         div { class: "ln-foot", "data-home-foot": "",
             if let Some((now, on_now)) = now {
                 NowPlayingBar { now, on_now }
+            }
+            if let Some(progress) = progress {
+                div { class: "ln-foot-progress", "data-home-progress": "app", {progress} }
             }
             if transport {
                 // The song before, the section before, play, the section

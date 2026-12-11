@@ -1301,6 +1301,10 @@ pub enum Does {
     Guide,
     /// The song playing to the section before (-1) or after (1).
     Section(isize),
+    /// The song playing, or about to, to the one before (-1) or after (1)
+    /// in the set: Ignition's transport, whose lights follow the song the
+    /// engine has (Home's song showing follows it).
+    StepSong(isize),
     /// Show the project open in the window.
     Project,
     /// Open Ignition's settings: venue and rig, outputs, safety (the
@@ -1402,6 +1406,8 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::More(More::LightingCues) => Does::Go(at.show_tab(Tab::Cues)),
         Press::More(More::ColourPresets) => Does::Go(at.show_tab(Tab::LightColours)),
         Press::More(more) => play(None, Some(more)),
+        // Ignition: the engine's song, which its lights and bar follow.
+        Press::Step(by) if at.drives_the_engine() => Does::StepSong(by),
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),
         Press::Guide => Does::Guide,

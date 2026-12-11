@@ -955,3 +955,26 @@ fn overviews_pill_is_overview_teams_chart_and_lyrics_and_nothing_says_setlist() 
     let names: Vec<&str> = on_sunday().pill(false).into_iter().map(Tab::name).collect();
     assert_eq!(names, ["Overview", "Teams", "Chart", "Lyrics"], "the set's own page is Overview");
 }
+
+#[test]
+fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
+    use crate::navigation::App;
+    let order = running_order(&resolved(), &library());
+    let set = Where { app: App::Ignition, ..on_sunday() };
+    assert!(!set.shows_transport(), "the Overview: none");
+    let lights = set.open_view();
+    for tab in [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig] {
+        let on = lights.show_tab(tab);
+        assert!(on.shows_transport() && on.drives_the_engine(), "{tab:?}");
+        assert_eq!(press(&home(), &on, Some(&order), Press::Step(1)), Does::StepSong(1));
+        assert_eq!(press(&home(), &on, Some(&order), Press::Step(-1)), Does::StepSong(-1));
+    }
+    let realtime = Where { app: App::Ignition, ..Where::default() }.push(Opened::Realtime);
+    assert!(!realtime.shows_transport(), "Realtime's busk has no song");
+    // Studio's Chart: the transport moves the song Home shows, as it did.
+    let chart = on_sunday().show_tab(Tab::Chart);
+    assert!(chart.shows_transport() && !chart.drives_the_engine());
+    assert!(matches!(press(&home(), &chart, Some(&order), Press::Step(1)), Does::Go(_)));
+    let studio_lights = on_sunday().show_tab(Tab::Ignition);
+    assert!(!studio_lights.shows_transport(), "the combined Studio's Ignition set stays as it was");
+}

@@ -253,4 +253,16 @@ fn ignition_follows_sessions_song_and_place_and_lights_where_session_is() {
     let _ = session.ask(&["transport.seek", "seconds=30"]);
     let _ = session.ask(&["transport.play"]);
     wait_for("Ignition playing the next song", Duration::from_secs(30), || playing(&ignition.transport()) && ignition.entry() == next, both);
+
+    // Ignition's own presses while it follows go to Session (its
+    // transport and bar drive the leader): stop, a seek, the song before.
+    let _ = ignition.ask(&["transport.stop"]);
+    wait_for("Session stopped by Ignition's press", Duration::from_secs(10), || !playing(&session.transport()), both);
+    let _ = ignition.ask(&["transport.seek", "seconds=50"]);
+    wait_for("Session at 50 s by Ignition's seek", Duration::from_secs(10), || (seconds(&session.transport()) - 50.0).abs() < 0.05, both);
+    wait_for("Ignition parked there after it", Duration::from_secs(10), || (seconds(&ignition.transport()) - 50.0).abs() < 0.05, both);
+    let _ = ignition.ask(&["perform.previous_song"]);
+    wait_for("Session back on the first song by Ignition's press", Duration::from_secs(60), || session.entry() == before, both);
+    wait_for("Ignition on it after it", Duration::from_secs(60), || ignition.entry() == before, both);
+    eprintln!("ignition's stop, seek and song before went to session");
 }

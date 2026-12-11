@@ -10,6 +10,10 @@
 //!   last cue, pings every [`PING_MS`] for the offset between its clock and
 //!   the host's, and says where the set is *now* on its own clock
 //!   ([`ShowLink::wanted`]).
+//! - [`Ask`]: a follower's press (play, stop, a seek, another song) sent to
+//!   the coordinator instead of done at home ([`ShowLink::ask`]); the host
+//!   collects them ([`ShowHost::poll`]) and does each, and the follower
+//!   goes where it's then told, as ever.
 //! - [`steer`]: what a follower's engine does to be where the coordinator
 //!   is: open the song, play or stop, seek when it's out by more than
 //!   [`SEEK_AFTER`]. A pure rule over plain values, so it's tested alone.
@@ -64,6 +68,21 @@ pub enum ToFollower {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ToHost {
     Ping { sent: f64 },
+    Ask(Ask),
+}
+
+/// A follower's press, for the coordinator to do: the follower's transport
+/// and setlist moves while it follows. Seconds are the song's own session's,
+/// as a [`Cue`]'s position.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Ask {
+    Play,
+    Stop,
+    Seek { seconds: f64 },
+    /// The song of this setlist entry, at its start.
+    GoToSong { entry: u64 },
+    NextSong,
+    PreviousSong,
 }
 
 fn encode<T: Serialize>(message: &T) -> Vec<u8> {
@@ -97,7 +116,9 @@ impl ShowHost {
     }
 
     /// Pings answered with the host's clock `now` (ms); followers counted.
-    pub fn poll(&mut self, now: f64) {
+    /// What the followers asked for since, in the order it came.
+    pub fn poll(&mut self, now: f64) -> Vec<Ask> {
+        let mut asked = Vec::new();
         for event in self.carrier.receive() {
             match event {
                 Event::Joined { .. } => {
@@ -110,11 +131,13 @@ impl ShowHost {
                         // One gone in between is told `Left` next poll.
                         let _ = self.carrier.send(To::Peer(from), encode(&ToFollower::Pong { sent, host: now }));
                     }
+                    Ok(ToHost::Ask(ask)) => asked.push(ask),
                     // Another version's message: not ours to guess at.
                     Err(_) => {}
                 },
             }
         }
+        asked
     }
 
     /// Send `cue` (its position stamped `now`, the host's clock) if it
@@ -213,6 +236,12 @@ impl ShowLink {
             let _ = self.carrier.send(To::Peer(HOST), encode(&ToHost::Ping { sent: now }));
         }
         came
+    }
+
+    /// `ask` sent to the coordinator, to do there; whether it went (not
+    /// while the host isn't joined: the press is then nobody's).
+    pub fn ask(&mut self, ask: Ask) -> bool {
+        self.there() && self.carrier.send(To::Peer(HOST), encode(&ToHost::Ask(ask))).is_ok()
     }
 
     /// The host's clock minus this device's, ms: from the quickest recent

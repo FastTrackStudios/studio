@@ -10573,12 +10573,16 @@ dependencies = [
  "libc",
  "library-bundle",
  "midi-sync",
+ "progress-view-model",
+ "project",
  "serde_json",
+ "setlist",
  "studio",
  "studio-assembly",
  "studio-config",
  "studio-engine",
  "tempfile",
+ "transport",
 ]
 
 [[package]]

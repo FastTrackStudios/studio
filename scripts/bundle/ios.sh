@@ -24,8 +24,9 @@
 #       copied session pointed at it (`library-proxies`); encoded proxies are
 #       kept in target/ios-proxies, so a rebuild doesn't encode them again.
 #       Other tracks' audio stays off the phone until Drive syncs it.
-#   PROXIES=0|1  encode those reference proxies (default 1; 0 for Ignition,
-#       which plays no audio: its sessions go in without them).
+#   PROXIES=0|1  encode those reference proxies (default 1, Ignition too:
+#       on its own clock it plays each song's reference while its lights
+#       are made; 0 leaves them out).
 #   MEDIA_MAP=<from>=<to>  where the sessions' audio is on this Mac, when
 #       not where the sessions say (the recital's sessions name voyager's
 #       `/Volumes/dev-drive/Ableton/...`): each source starting with <from>
@@ -73,7 +74,7 @@ case "$APP" in
     *) echo "APP is studio, ignition or session, not $APP" >&2; exit 2 ;;
 esac
 # Ignition plays no audio: no reference proxies unless asked.
-if [ "$APP" = ignition ]; then proxies="${PROXIES:-0}"; else proxies="${PROXIES:-1}"; fi
+proxies="${PROXIES:-1}"
 # The proxies' tool, built for this Mac before the iOS compilers take over.
 if [ -n "${LIBRARY:-}" ] && [ "$proxies" = 1 ]; then
     cargo build -q -p studio-ios-assembly --bin library-proxies >&2

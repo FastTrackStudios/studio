@@ -221,7 +221,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -268,6 +268,16 @@ impl Product {
         match self {
             Product::Studio | Product::Session => Vec::new(),
             Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
+        }
+    }
+
+    /// Its launch arguments on its own clock (`--own-clock`): Ignition plays
+    /// each song's reference itself, on this machine's sound, following
+    /// nothing; the others as ever.
+    pub fn own_clock_defaults(self) -> Vec<String> {
+        match self {
+            Product::Studio | Product::Session => self.defaults(),
+            Product::Ignition => ["--reference", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
 }
@@ -318,18 +328,29 @@ pub fn main_as(product: Product) -> ExitCode {
     let given: Vec<String> = std::env::args().skip(1).collect();
     // A command (`do`, `mcp`, `look`, …) takes no launch defaults.
     let command = given.first().is_some_and(|first| !first.starts_with("--") && !Path::new(first).exists());
+    // `--own-clock`: the app's transport its own (Ignition: the references
+    // heard here), not Ableton's or Session's.
+    let own_clock = given.iter().any(|arg| arg == "--own-clock");
+    let given: Vec<String> = given.into_iter().filter(|arg| arg != "--own-clock").collect();
     // A phone's launch arguments are its own (`phone::opening`): no desktop defaults.
-    let defaults = if cfg!(feature = "phone") { Vec::new() } else { product.defaults() };
+    let defaults = if cfg!(feature = "phone") {
+        Vec::new()
+    } else if own_clock {
+        product.own_clock_defaults()
+    } else {
+        product.defaults()
+    };
     let mut args: Vec<String> = if command { given } else { defaults.into_iter().chain(given).collect() };
     // A phone: its pacing, safe area, crashes and folders, before any
     // thread; its launch arguments are its own (`phone::opening`).
     #[cfg(feature = "phone")]
     {
         args = crate::phone::prepare(args);
-        // Ignition plays no track audio: the timeline on the null device's
-        // clock, the lights its own.
+        // Ignition on a phone keeps its own clock: no track audio, each
+        // song's reference heard (bundled, as Studio's phone build has them)
+        // so a song can be listened through while its lights are made.
         if product == Product::Ignition {
-            args.push("--null".to_owned());
+            args.push("--reference".to_owned());
         }
     }
     // First, so everything after it is traced.

@@ -111,3 +111,17 @@ fn the_song_is_opened_first_then_the_transport_follows() {
     assert_eq!(steer(Here { playing: false, seconds: 30.0, ..playing }, stopped), [], "parked there");
     assert_eq!(steer(Here { entry: None, ..playing }, Wanted { entry: None, ..wanted }), [], "no set either side: the transport alone");
 }
+
+#[test]
+fn a_followers_presses_go_to_the_host_in_order_and_nowhere_without_it() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    host.poll(0.0);
+    link.poll(0.0);
+    assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3 }));
+    assert_eq!(host.poll(10.0), [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3 }]);
+    assert_eq!(host.poll(20.0), [], "each once");
+    drop(host);
+    link.poll(30.0);
+    assert!(!link.ask(Ask::Stop), "no host: the press goes nowhere");
+}

@@ -164,8 +164,8 @@ pub fn LauncherPage(
     /// Listening with the guide.
     #[props(default)]
     guide: bool,
-    /// A song's progress bar on Chart and Lyrics, the app's to draw; else
-    /// its sections as a strip.
+    /// A song's progress bar on Chart and Lyrics, the app's to draw (else
+    /// its sections as a strip); on Ignition's tabs, over the transport.
     #[props(default)]
     progress: Option<Element>,
     /// The song the engine has: the now-playing bar over the pill on a
@@ -247,6 +247,7 @@ pub fn LauncherPage(
             "data-home": "",
             "data-home-width": form,
             "data-home-now": if with_now { "on" } else { "" },
+            "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
             if !phone {
                 nav { class: "ln-side", "data-home-sidebar": "",
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }
@@ -256,7 +257,17 @@ pub fn LauncherPage(
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
-                Foot { at: here.clone(), phone, cued: order.read().as_ref().is_some_and(|order| order.cued), playing, guide, now, on_now, on_press }
+                Foot {
+                    at: here.clone(),
+                    phone,
+                    cued: order.read().as_ref().is_some_and(|order| order.cued),
+                    playing,
+                    guide,
+                    now,
+                    on_now,
+                    progress: progress.clone().filter(|_| here.drives_the_engine()),
+                    on_press,
+                }
             }
             if phone && here.drawer {
                 div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Drawer(false)) }

@@ -686,6 +686,24 @@ impl Where {
         }
     }
 
+    /// Whether the transport (and the song's progress bar) shows under the
+    /// page: a set's Chart and Lyrics, and in Ignition each of its own tabs
+    /// in a set (not Realtime's busk, which has no song).
+    pub fn shows_transport(&self) -> bool {
+        match (self.top(), self.tab()) {
+            (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => true,
+            (Some(Opened::Setlist(_)), Some(tab)) => self.drives_the_engine() && tab.is_lights(),
+            _ => false,
+        }
+    }
+
+    /// Whether the transport here moves the engine's song (Ignition's
+    /// tabs in a set: the lights and the bar follow what the engine has),
+    /// not only the song Home shows (Chart and Lyrics).
+    pub fn drives_the_engine(&self) -> bool {
+        self.app == App::Ignition && matches!(self.top(), Some(Opened::Setlist(_))) && self.tab().is_some_and(Tab::is_lights)
+    }
+
     /// The round button beside the pill: the tab's own; for what has none
     /// (a place, Notes, a show), none.
     pub fn round(&self) -> Option<Round> {
