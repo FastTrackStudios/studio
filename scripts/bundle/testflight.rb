@@ -65,7 +65,7 @@ when "tested"
   number, file = rest
   app = app_of(bundle)
   build = build_of(app, number) or abort("no build #{number} yet")
-  text = File.read(file).strip
+  text = File.read(file, encoding: "UTF-8").strip
   loc = api(:get, "/v1/builds/#{build["id"]}/betaBuildLocalizations")["data"].find { |l| l["attributes"]["locale"] == "en-US" }
   if loc
     api(:patch, "/v1/betaBuildLocalizations/#{loc["id"]}", { data: { type: "betaBuildLocalizations", id: loc["id"], attributes: { whatsNew: text } } })
