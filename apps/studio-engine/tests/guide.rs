@@ -5,6 +5,8 @@
 //! renders what it renders with no guide at all, sample for sample (what
 //! the references' prepared set compares).
 
+mod template;
+use template::Prepares as _;
 use std::path::Path;
 
 use audio_item::AudioItem;
@@ -270,8 +272,7 @@ fn old_studios_early_placement_only_when_asked() {
         ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(2), 8.0, 12.0, "Bridge") }),
     ];
     engine.project.execute_all(actions).unwrap();
-    let old = guide::Options { old_placement: Some(guide::OldPlacement::REFERENCES), ..guide::Options::default() };
-    engine.prepare_with(studio_engine::PrepareOptions { guide: old, ..Default::default() }).unwrap();
+    engine.prepare_with(song_template::PrepareOptions { old_placement: true, ..Default::default() }).unwrap();
     let click = heard(&engine, "Click");
     assert_eq!(sounds_from(&click, 31_000), 32_000, "begun on 31,999, as old Studio played it");
     assert_eq!(sounds_from(&click, 95_000), 96_001, "the accent on its own frame, as old Studio's was");

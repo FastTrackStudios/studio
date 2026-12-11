@@ -72,6 +72,8 @@ dmx-out.workspace = true
 # The folders the golden template shows shut when a project opens.
 golden-template.workspace = true
 track-colours.workspace = true
+# Preparing, guides and colours by name: the golden template, from the assembly (song-template).
+song-template.workspace = true
 # A chart's folder, shut on open too: the item holding the chart's text (#1139).
 midi-conventions.workspace = true
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.

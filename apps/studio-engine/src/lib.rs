@@ -31,7 +31,6 @@ use std::{
 };
 
 mod automate;
-pub mod colours;
 mod effects;
 pub mod load_feed;
 mod guard;
@@ -43,7 +42,6 @@ mod song_transport;
 mod quiet;
 mod peaks;
 pub mod rig;
-use golden_prepare as prepare;
 mod taps;
 mod parts;
 
@@ -53,7 +51,6 @@ pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::health::{ProcessorMeter};
 pub use parts::session::{SessionOpened, Open, OpenError, SessionHost, Me, window_host};
-pub use parts::template::{PrepareFailed};
 pub(crate) use parts::transport::{Lead, LinkHost};
 pub(crate) use parts::hosting::{Hosted};
 pub(crate) use parts::recording::{RECORD_HEADROOM};
@@ -422,9 +419,6 @@ pub struct Engine {
     _forwarding: dmx_outlet::Forwarding,
     /// Each track's video outlet, as a display reads it.
     pictures: Pictures,
-    /// Old Studio's golden template, read at start: what [`Engine::prepare`]
-    /// prepares a project with.
-    golden: golden_template::Golden,
     /// The recorder's control side, and the MIDI arriving for it.
     recorder: Arc<recorder::Recorder>,
     /// The clock `midi_now_us` reads before any MIDI ports are open.
@@ -443,7 +437,6 @@ struct Guard {
 }
 
 #[doc(inline)]
-pub use prepare::{ChartNote, ChartSource, PrepareOptions, PrepareReport};
 
 /// Build the engine and open its output, with no plug-in host: every hosted
 /// effect is unavailable (its sound passes through).
@@ -866,7 +859,6 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         lights,
         _forwarding: forwarding,
         pictures,
-        golden: golden_template::golden(),
         recorder,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),

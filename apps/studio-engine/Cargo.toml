@@ -17,15 +17,8 @@ effect-library-folder.workspace = true
 light-effect-library.workspace = true
 # The lighting stage's fixture types, kept to tell when the stage changed.
 fixture.workspace = true
-# A song prepared by the golden template (moved out of the engine).
-golden-prepare.workspace = true
-# Each track coloured by its name, by the template's rules (moved out of the engine).
-track-colours.workspace = true
-track-template.workspace = true
 curve.workspace = true
 guide-instrument.workspace = true
-# How prepare generates the guide (Engine::prepare_with).
-guide.workspace = true
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
@@ -86,8 +79,6 @@ media.workspace = true
 project.workspace = true
 # A person's presence in the arrangement, asked of the engine by a front end with no window.
 timeline.workspace = true
-# Old Studio's golden template, and preparing a project with it.
-golden-template.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
 actions.workspace = true
 # Reading a REAPER project, and opening it as the project's actions.
@@ -286,6 +277,9 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Songs prepared by the golden template, as Session's assembly gives it (tests/template).
+golden-prepare.workspace = true
+song-template.workspace = true
 # The chart part, registered in the chart's tests as Studio registers it.
 chart-part.workspace = true
 chart-editing.workspace = true

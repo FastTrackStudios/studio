@@ -10,5 +10,6 @@ The engine: the song's graph, its device, and every action the front ends send (
 - **The live graph's state and how the project becomes nodes**: `src/parts/mix.rs` (`Mix::follow`, `make`, `wire`).
 - **Building the engine** (`Config`, `start`, `start_shared`): `src/lib.rs`, which keeps the `Engine` type, the public surface and the wiring, and nothing else.
 - **A part's fields**: on `Engine` (`src/lib.rs`): the parts are its child modules and see them as they are.
-- **Effects made, automation, meters, taps, mixdown copies, prepare, colours, peaks**: their existing modules in `src/` (`effects.rs`, `automate.rs`, `meters.rs`, `taps.rs`, `mixdown.rs`, `prepare.rs`, `colours.rs`, `peaks.rs`).
+- **Effects made, automation, meters, taps, mixdown copies, peaks**: their existing modules in `src/` (`effects.rs`, `automate.rs`, `meters.rs`, `taps.rs`, `mixdown.rs`, `peaks.rs`).
+- **Preparing by the golden template, the guide, colours by name**: not the engine's. They're the `song-template` service (`golden-prepare` implements it over the engine's `project` and `media`), held by the apps that prepare songs.
 - **Tests**: `tests/<part or feature>.rs`; old Studio's ported suites keep their `old_` names.

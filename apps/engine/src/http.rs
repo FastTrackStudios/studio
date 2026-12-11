@@ -23,6 +23,7 @@
 //!                 resources, refusals structured; `studio mcp` is the same server over stdio
 //! ```
 
+use song_template::SongTemplate as _;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -246,10 +247,23 @@ fn opened(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError>
 /// and what it found and couldn't carry.
 fn opened_prepared(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError> {
     let mut answer = opened(engine, path)?;
-    let prepared = engine.prepare_with(studio_engine::PrepareOptions::beside(path))?;
+    let template = studio_assembly::song_template(engine.project.clone(), engine.media.clone());
+    let options = song_template::PrepareOptions::beside(path.display().to_string()).titled(engine.song_title());
+    let prepared = template.prepare(options).map_err(refused_preparing)?;
     tracing::info!(path = %path.display(), actions = prepared.actions, chart = ?prepared.chart, notes = prepared.notes.len(), "prepared");
     answer["prepared"] = json!(prepared);
     Ok(answer)
+}
+
+/// Why preparing was refused, as the engine's refusals read: the
+/// project's own, or the template's as an unreadable project.
+fn refused_preparing(why: song_template::TemplateError) -> EngineError {
+    match why {
+        song_template::TemplateError::Refused(refused) => EngineError::Project(refused),
+        other @ song_template::TemplateError::Template { .. } => {
+            EngineError::Project(project::ProjectError::Project(project::ProjectRefusal::Unreadable { why: other.to_string() }))
+        }
+    }
 }
 
 /// Save: the path isn't needed, the session knows its folder.

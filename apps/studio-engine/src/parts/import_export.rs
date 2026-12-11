@@ -49,7 +49,8 @@ impl Engine {
         })
     }
 
-    pub(crate) fn song_title(&self) -> String {
+    /// The song's title: its session folder's name (empty with none).
+    pub fn song_title(&self) -> String {
         self.session_folder()
             .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
             .unwrap_or_default()

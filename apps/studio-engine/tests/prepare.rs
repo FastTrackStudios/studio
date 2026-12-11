@@ -2,6 +2,8 @@
 //! step, which one undo takes back; prepared again, no step; opening
 //! without it, the file alone.
 
+mod template;
+use template::Prepares as _;
 use std::path::{Path, PathBuf};
 
 use audio_item::AudioItem;

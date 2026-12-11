@@ -18,6 +18,7 @@ studio-assembly.workspace = true
 # The contracts whose handles the engine is made of.
 transport.workspace = true
 project.workspace = true
+song-template.workspace = true
 time.workspace = true
 # Every action by name, and refusals that name their contract.
 actions.workspace = true

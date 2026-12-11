@@ -11,6 +11,8 @@
 //!   the chart says. Worked out by hand on chart-repeats' shape: a 16 s
 //!   bass tone and its chart, with no reference files.
 
+mod template;
+use template::Prepares as _;
 use std::path::{Path, PathBuf};
 
 use actions::{Action, Refusal, Request};
@@ -18,7 +20,8 @@ use audio_item::AudioItem;
 use item::ItemId;
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState};
 use serde_json::{Value, json};
-use studio_engine::{ChartNote, Config, Engine, EngineAction, Output, PrepareOptions};
+use song_template::ChartNote;
+use studio_engine::{Config, Engine, EngineAction, Output};
 use time::{SampleRate, Seconds};
 use track::{Track, TrackId};
 
@@ -164,7 +167,7 @@ fn the_chart_beside_a_song_lays_its_sections_and_the_guide_covers_them() {
     let dir = tempfile::tempdir().unwrap();
     let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
     let engine = opened(&file);
-    let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let report = engine.prepare_with(template::beside(&file)).unwrap();
     let ChartNote::Applied { sections, bpm, song_start, file: Some(from), lyrics: None } = &report.chart else {
         panic!("not laid: {:?}", report.chart)
     };
@@ -220,9 +223,9 @@ fn chart_guide_and_template_are_one_step_and_prepared_again_nothing_changes() {
     let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
     let engine = opened(&file);
     let before = engine.project.state();
-    engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    engine.prepare_with(template::beside(&file)).unwrap();
     let once = engine.project.state();
-    let again = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let again = engine.prepare_with(template::beside(&file)).unwrap();
     assert_eq!(again.actions, 0, "{again:?}");
     assert!(matches!(again.chart, ChartNote::AlreadyLaid { .. }), "{:?}", again.chart);
     assert_eq!(engine.project.state(), once);
@@ -237,7 +240,7 @@ fn a_file_that_isn_t_a_chart_is_noted_and_the_song_prepared_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let file = repeats_song(dir.path(), &[("notes.kf", "remember to bring the capo\n")]);
     let engine = opened(&file);
-    let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let report = engine.prepare_with(template::beside(&file)).unwrap();
     assert!(matches!(&report.chart, ChartNote::NotApplied { file: Some(_), .. }), "{:?}", report.chart);
     let state = engine.project.state();
     assert!(state.marks.regions().is_empty() && state.chart.text.is_none());
@@ -249,13 +252,13 @@ fn a_file_that_isn_t_a_chart_is_noted_and_the_song_prepared_as_it_is() {
 fn two_charts_beside_a_song_lay_neither_and_none_is_no_chart() {
     let dir = tempfile::tempdir().unwrap();
     let file = repeats_song(dir.path(), &[("a.kf", REPEATS), ("b.kf", REPEATS)]);
-    let report = opened(&file).prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let report = opened(&file).prepare_with(template::beside(&file)).unwrap();
     assert!(matches!(&report.chart, ChartNote::SeveralCharts { files } if files.len() == 2), "{:?}", report.chart);
 
     let bare = tempfile::tempdir().unwrap();
     let file = repeats_song(bare.path(), &[]);
     let engine = opened(&file);
-    assert_eq!(engine.prepare_with(PrepareOptions::beside(&file)).unwrap().chart, ChartNote::NoChart);
+    assert_eq!(engine.prepare_with(template::beside(&file)).unwrap().chart, ChartNote::NoChart);
     assert_eq!(engine.prepare().unwrap().chart, ChartNote::NoChart, "prepare alone lays no chart");
 }
 
@@ -282,7 +285,7 @@ fn a_session_moved_elsewhere_keeps_its_chart_and_shows_it() {
     let engine = opened(&file);
     engine.new_session(&here.path().join("Song")).unwrap();
     engine.open(&file).unwrap();
-    engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    engine.prepare_with(template::beside(&file)).unwrap();
     engine.save().unwrap();
 
     let elsewhere = tempfile::tempdir().unwrap();
@@ -303,7 +306,7 @@ fn a_session_moved_elsewhere_keeps_its_chart_and_shows_it() {
     let place = run(&moved, "read.get_chart_at", json!({"at": 13.0})).unwrap().unwrap();
     assert_eq!((place["bar"]["bar"].clone(), place["bar"]["written"].clone()), (json!(7), json!(5)), "the chorus, after the repeat: {place}");
     // Prepared there, with no `.kf` beside it: nothing to lay, nothing lost.
-    let again = moved.prepare_with(PrepareOptions::beside(&elsewhere.path().join("Song"))).unwrap();
+    let again = moved.prepare_with(template::beside(&elsewhere.path().join("Song"))).unwrap();
     assert_eq!(again.chart, ChartNote::NoChart);
     assert_eq!(moved.project.state().chart.text.as_deref(), Some(REPEATS));
 }
@@ -324,7 +327,7 @@ fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
     let lrc = "[00:00.00]Line one\n[00:02.00]Line two\n[00:05.00]\n[00:06.00]Line three\n";
     let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS), ("chart-repeats.lrc", lrc)]);
     let engine = opened(&file);
-    let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let report = engine.prepare_with(template::beside(&file)).unwrap();
     assert!(matches!(&report.chart, ChartNote::Applied { lyrics: Some(from), .. } if from.ends_with("chart-repeats.lrc")), "{:?}", report.chart);
     let state = engine.project.state();
     let keyflow = state.tracks.all().iter().find(|t| t.name == "Chart").expect("the chart's folder").clone();

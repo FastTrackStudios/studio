@@ -9,6 +9,7 @@
 //! The words a script points with come from the views' own lists
 //! ([`vocabulary`]); nothing here names what a view draws.
 
+use song_template::SongTemplate as _;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use actions::{Action, Request};
@@ -126,7 +127,9 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
     live(&engine, opens, &folder)?;
     // Its tracks coloured by their names, as the engine colours a rename.
-    engine.colour_by_names().map_err(|why| format!("the tracks weren't coloured: {why}"))?;
+    studio_assembly::song_template(engine.project.clone(), engine.media.clone())
+        .recolour(Vec::new(), true)
+        .map_err(|why| format!("the tracks weren't coloured: {why}"))?;
     // Every file's peaks built before the first frame (a build reads the file
     // through; done here, the frames don't depend on when it finishes).
     for file in files.iter().chain(&library) {

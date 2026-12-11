@@ -7,7 +7,7 @@ publish.workspace = true
 description = "A song prepared by the golden template: its tracks named and placed, its guide made, the chart beside it read"
 
 [package.metadata.style]
-kind = "library"
+kind = "impl"
 
 [dependencies]
 guide.workspace = true
@@ -17,4 +17,8 @@ media.workspace = true
 project.workspace = true
 golden-template.workspace = true
 chart-apply.workspace = true
-serde = { workspace = true, features = ["std"] }
+song-template.workspace = true
+track.workspace = true
+track-colours.workspace = true
+telemetry.workspace = true
+tracing.workspace = true

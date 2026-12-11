@@ -7555,6 +7555,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde_json",
  "session",
+ "song-template",
  "studio-assembly",
  "studio-engine",
  "studio-mcp",
@@ -9589,7 +9590,11 @@ dependencies = [
  "item",
  "media",
  "project",
- "serde",
+ "song-template",
+ "telemetry",
+ "tracing",
+ "track",
+ "track-colours",
 ]
 
 [[package]]
@@ -20078,6 +20083,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-template"
+version = "26.12.2"
+dependencies = [
+ "architect",
+ "project",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "sound-card"
 version = "26.12.2"
 dependencies = [
@@ -20689,6 +20705,7 @@ dependencies = [
  "signal-view-model",
  "song",
  "song-base",
+ "song-template",
  "stage-feed-inprocess",
  "stage-link",
  "stage-picture",
@@ -20736,15 +20753,18 @@ dependencies = [
  "carrier",
  "chart-part",
  "engine-part",
+ "golden-prepare",
  "item",
  "lan-carrier",
  "lighting-pictures",
  "loopback-carrier",
+ "media",
  "project",
  "project-document",
  "setlist",
  "setlist-files",
  "socket-carrier",
+ "song-template",
  "sync",
 ]
 
@@ -20837,10 +20857,8 @@ dependencies = [
  "gate-engine",
  "golden-prepare",
  "golden-session",
- "golden-template",
  "graph",
  "graph-engine",
- "guide",
  "guide-instrument",
  "history",
  "hound",
@@ -20956,6 +20974,7 @@ dependencies = [
  "signal-view-model",
  "song",
  "song-key",
+ "song-template",
  "sound-card",
  "stage-picture",
  "streaming-store",
@@ -20984,9 +21003,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "track",
- "track-colours",
  "track-fader",
- "track-template",
  "transient",
  "transient-engine",
  "transport",

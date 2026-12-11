@@ -391,6 +391,14 @@ pub fn new_lights_pass(pass_file: &Path) -> io::Result<String> {
     Ok(pass.reveal())
 }
 
+/// Songs prepared by the golden template, over `project` (hearing its
+/// audio from `media`): what Studio prepares, recolours and writes guides
+/// with. An engine has none of it (`song-template`).
+#[must_use]
+pub fn song_template(project: ProjectRef, media: media::MediaStoreRef) -> song_template::SongTemplateRef {
+    Arc::new(Traced(golden_prepare::GoldenTemplate::new(project, media)))
+}
+
 /// The engine's features Studio has ([`engine_part::Part`]): each app
 /// registers them on every engine it makes.
 #[must_use]

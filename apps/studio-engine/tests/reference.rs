@@ -41,6 +41,8 @@
 //! Ignored by default: the renders and staged sessions are on thebattleship
 //! only. `just reference` runs it.
 
+mod template;
+use template::Prepares as _;
 use std::path::{Path, PathBuf};
 
 use studio_engine::{Config, Output};
@@ -290,15 +292,12 @@ fn render(rpp: &Path, set: &Set, keep: &Path) -> (Vec<f32>, Vec<String>) {
         .map(ToString::to_string)
         .collect();
     if set.prepare {
-        let guide = guide::Options {
-            old_placement: set.old_placement.then_some(guide::OldPlacement::REFERENCES),
-            ..guide::Options::default()
-        };
         // The chart beside the staged session, as old Studio's prepare
         // found it: the prepared set was staged without it.
-        let options = studio_engine::PrepareOptions {
-            chart: studio_engine::ChartSource::Beside(rpp.to_path_buf()),
-            guide,
+        let options = song_template::PrepareOptions {
+            chart: song_template::ChartSource::Beside(rpp.display().to_string()),
+            old_placement: set.old_placement,
+            ..Default::default()
         };
         let prepared = engine.prepare_with(options).unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
         not_carried.extend(prepared.notes.into_iter().filter(|note| note.contains("not carried") || note.contains("unavailable")));

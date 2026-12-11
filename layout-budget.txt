@@ -129,7 +129,7 @@
   33 gate
    3 gate-engine
    1 gdtf
-   3 golden-prepare
+   7 golden-prepare
    2 golden-session
   20 golden-template
    7 graph
@@ -371,6 +371,7 @@
   16 song
   23 song-base
    0 song-base-project
+   8 song-template
   62 song-chart
   68 song-key
   19 song-map
@@ -423,7 +424,7 @@
    3 tool-conformance
   13 tool-host
  157 track
-   3 track-colours
+   8 track-colours
    2 track-conformance
    3 track-fader
   21 track-template
