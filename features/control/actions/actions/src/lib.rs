@@ -391,6 +391,7 @@ impl Action {
             | Action::Setlist(_)
             | Action::SetlistLighting(_)
             | Action::Library(_)
+            | Action::SongNotes(_)
             | Action::Perform(_)
             | Action::Account(_)
             | Action::Read(_) => return None,
@@ -1587,6 +1588,10 @@ actions! {
         SetArtist "set_artist" Changes,
         SetTags "set_tags" Changes,
         SetStage "set_song_stage" Changes,
+    }
+    SongNotes("song_notes", song::SongNotesAction, song::SongNotesAction) {
+        Read "read" Reads,
+        Write "write" Changes,
     }
     Perform("perform", setlist::PerformAction, setlist::PerformAction) {
         OpenSetlist "open_setlist" Changes,

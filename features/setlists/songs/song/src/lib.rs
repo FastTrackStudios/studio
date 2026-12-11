@@ -528,6 +528,12 @@ pub enum SongError {
     FolderTaken { folder: RelativePath, song: SongId },
     #[error("a song's title must make a folder name: give it a folder")]
     NoFolder,
+    #[error("a note needs words")]
+    EmptyNote,
+    #[error("`{section}` can't anchor a note: a section's name, without commas or brackets")]
+    NotAnAnchor { section: String },
+    #[error("bars count from 1")]
+    NotABar,
     #[error(transparent)]
     Path(#[from] PathError),
 }
@@ -660,6 +666,9 @@ pub fn folder_for(title: &str) -> Option<RelativePath> {
 pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(LibraryAction)
 }
+
+mod notes;
+pub use notes::{SongNote, SongNotesAction, notes_action_schema, parse as parse_notes, with_note};
 
 #[cfg(test)]
 mod tests;

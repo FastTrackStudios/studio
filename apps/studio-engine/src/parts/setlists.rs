@@ -37,6 +37,30 @@ impl Engine {
             Action::Library(change) => {
                 self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
             }
+            // A song's notes, read and written in its own song file, whichever song is open.
+            Action::SongNotes(act) => {
+                let store = self.setlist_store().ok_or_else(not_served)?;
+                let library = store.library();
+                let named = match act {
+                    song::SongNotesAction::Read { song, .. } | song::SongNotesAction::Write { song, .. } => song,
+                };
+                let placed = library
+                    .get(&song::SongId(named.clone()))
+                    .or_else(|| library.titled(named))
+                    .ok_or_else(|| Refusal::Setlist(setlist::SetlistError::NoSuchSong { song: song::SongId(named.clone()) }))?;
+                match act {
+                    song::SongNotesAction::Read { section, bar, .. } => {
+                        let notes: Vec<song::SongNote> = song::parse_notes(&placed.song.notes).into_iter().filter(|note| note.is_at(section.as_deref(), *bar)).collect();
+                        Ok(answer(Ok(serde_json::json!({ "song": placed.song.id, "title": placed.song.title, "notes": notes }))))
+                    }
+                    song::SongNotesAction::Write { text, section, bar, replace, .. } => {
+                        let note = song::SongNote { section: section.clone(), bar: *bar, text: text.clone() };
+                        let mut song = placed.song.clone();
+                        song.notes = song::with_note(&song.notes, &note, *replace).map_err(|why| Refusal::Setlist(why.into()))?;
+                        store.change_library(song::LibraryAction::PutSong { song, folder: None }).map(|()| None).map_err(Refusal::Setlist)
+                    }
+                }
+            }
             // Set playback: the performer's, which loads and plays the set's songs.
             Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
             // Reference mode, with a setlist open or not.
