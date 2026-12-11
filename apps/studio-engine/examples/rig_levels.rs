@@ -35,7 +35,7 @@ fn main() {
         view_fixtures::live::guitar(RATE).into_iter().map(|channel| channel.iter().flat_map(|s| [*s, *s]).collect()).collect()
     };
     engine.play_at_inputs(riff).expect("offline inputs");
-    let patches = studio_engine::rig::starter().rig_patches();
+    let patches = studio_parts::rig::starter().rig_patches();
     let control = engine.start_rig("Worship Bass", &patches, 0).expect("the rig builds");
     let left = |samples: &[f32]| samples.iter().step_by(2).copied().collect::<Vec<f32>>();
     let mut out = Vec::new();

@@ -133,7 +133,51 @@ pub trait BuiltIns: Send + Sync {
     /// A plug-in host over `folders` (the app's `plugin_folders`), if this
     /// app hosts plug-ins.
     fn host(&self, folders: Vec<PathBuf>) -> Option<Hosting>;
+
+    /// A signal chain made as a slot's effect (`fts:signal`, and a signal
+    /// block or a built-in its processor can't take, in a chain of it alone).
+    ///
+    /// # Errors
+    /// A block didn't build, or this app has no Signal: why, in words.
+    fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String>;
+
+    /// A live rig's patches made, each block by `make_block`: its control,
+    /// and the processor for the graph.
+    ///
+    /// # Errors
+    /// No patches, a block that didn't build, or no Signal in this app.
+    fn patches(&self, patches: &signal::Patches, making: Making, make_block: MakeBlock) -> Result<MadePatches, signal::PatchesError>;
 }
+
+/// Makes one block of a patch as a track's chain makes it: the engine's
+/// registry, handed to the app's [`BuiltIns::patches`].
+pub type MakeBlock = Arc<dyn Fn(&signal::Block, Making) -> Result<Made, Unmade> + Send + Sync>;
+
+/// A Signal fx's running patches (a live rig), as the engine and a screen
+/// drive them: which plays, a value or a bypass on a block, a patch built
+/// again, the input muted, what it hears.
+pub trait LivePatches: Send + Sync {
+    fn patches(&self) -> Vec<String>;
+    fn play(&self, id: &str) -> bool;
+    fn play_at(&self, at: usize) -> bool;
+    fn playing(&self) -> String;
+    fn set(&self, patch: &str, block: &str, parameter: &str, value: f64) -> bool;
+    fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool;
+    fn bypassed(&self, patch: &str, block: &str) -> Option<bool>;
+    fn take_peak(&self) -> f32;
+    /// How many blocks the audio side has run (a soak's heartbeat).
+    fn blocks(&self) -> u64;
+    fn mute_input(&self, muted: bool);
+    fn heard(&self) -> Vec<f32>;
+    /// Patch `id` built again from `chain` and swapped in with the fade.
+    ///
+    /// # Errors
+    /// It didn't build, or the audio side hasn't taken the last swap ([`signal::PatchesError::Busy`]).
+    fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), signal::PatchesError>;
+}
+
+/// A live rig's patches made: their control, and the processor for the graph.
+pub type MadePatches = (Arc<dyn LivePatches>, Box<dyn Processor>);
 
 /// The built-ins an engine is given, shared.
 pub type BuiltInsRef = Arc<dyn BuiltIns>;
@@ -163,4 +207,13 @@ impl BuiltIns for NoBuiltIns {
     fn host(&self, _: Vec<PathBuf>) -> Option<Hosting> {
         None
     }
+    fn chain(&self, _: &signal::Chain, _: Making) -> Result<Made, String> {
+        Err(NO_SIGNAL.into())
+    }
+    fn patches(&self, _: &signal::Patches, _: Making, _: MakeBlock) -> Result<MadePatches, signal::PatchesError> {
+        Err(signal::PatchesError::Unbuilt { patch: String::new(), block: String::new(), why: NO_SIGNAL.into() })
+    }
 }
+
+/// Why a signal chain wasn't made in an app with no Signal.
+pub const NO_SIGNAL: &str = "this app doesn't have Signal";

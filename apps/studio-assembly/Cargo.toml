@@ -31,6 +31,12 @@ video-item-player.workspace = true
 system-video-decoder.workspace = true
 video-recorder.workspace = true
 system-video-writer.workspace = true
+# Signal's core (`signal`): a chain built and run, a live rig's patches;
+# and Signal's home and files (`rig`).
+signal-engine.workspace = true
+signal-dsp.workspace = true
+signal-performance.workspace = true
+signal-performance-store.workspace = true
 # REAPER projects and old Studio's songs (`import`): what the engine asks,
 # and the readers and writer named here.
 project-import.workspace = true

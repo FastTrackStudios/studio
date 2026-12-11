@@ -170,7 +170,7 @@ fn many_graph_changes_between_blocks_dont_stop_the_offline_engine() {
 
 /// The worship bass profile's patches as the rig's.
 fn worship_patches() -> signal::Patches {
-    let profile = studio_engine::rig::starter();
+    let profile = studio_parts::rig::starter();
     let rig = profile.rig_patches();
     let patches = rig
         .patches
@@ -226,7 +226,7 @@ fn the_rig_plays_every_patch_of_the_profile_live_and_switches_without_a_step() {
 /// nothing lost, the same scene playing.
 #[test]
 fn a_capture_swapped_into_the_playing_scene_is_heard_at_once() {
-    let profile = studio_engine::rig::starter();
+    let profile = studio_parts::rig::starter();
     let clean = profile.stacks.iter().find(|stack| stack.id.0 == "clean").expect("Clean");
     let mut chain = clean.patches[0].chain.clone();
     let Some(hammer) = chain.lanes[0].blocks.iter_mut().find(|block| block.id == "hammer") else { return };

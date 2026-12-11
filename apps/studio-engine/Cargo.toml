@@ -148,19 +148,16 @@ plugin-host.workspace = true
 recorder.workspace = true
 recording.workspace = true
 comping.workspace = true
-signal-engine.workspace = true
 signal.workspace = true
 # The live rig: its contract (the profile, its patches, the services a
 # screen reaches it through), the rig on the audio thread, and its files.
 signal-performance.workspace = true
-signal-performance-store.workspace = true
 # Patch change items: their contract, and the mapping to a track's own
 # Signal fx. They play through `automate` (the lanes envelopes use), not a
 # player, so the kind has no document part in the item registry either:
 # the mapping reads and checks their fields.
 patch-change.workspace = true
 patch-change-local.workspace = true
-signal-dsp.workspace = true
 media-store.workspace = true
 # Each media file's peaks, for the arrangement's waveforms.
 peak-store.workspace = true
@@ -230,6 +227,11 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Signal's core and its files, as Studio has them (tests/studio_parts
+# includes the assembly's signal.rs and rig.rs).
+signal-engine.workspace = true
+signal-dsp.workspace = true
+signal-performance-store.workspace = true
 # Studio's video, registered in the tests as Studio registers it
 # (tests/studio_parts includes the assembly's video.rs).
 video-item-document.workspace = true

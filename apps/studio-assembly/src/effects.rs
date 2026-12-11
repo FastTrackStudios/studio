@@ -144,6 +144,19 @@ impl BuiltIns for StudioEffects {
         built_in(name, block, making)
     }
 
+    fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String> {
+        super::signal::chain(chain, making)
+    }
+
+    fn patches(
+        &self,
+        patches: &signal::Patches,
+        making: Making,
+        make_block: effect_making::MakeBlock,
+    ) -> Result<effect_making::MadePatches, signal::PatchesError> {
+        super::signal::patches(patches, making, make_block)
+    }
+
     fn host(&self, folders: Vec<PathBuf>) -> Option<Hosting> {
         let host = clap_host::ClapHost::new(clap_host::Setup {
             folders,

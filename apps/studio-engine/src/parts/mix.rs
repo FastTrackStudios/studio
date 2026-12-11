@@ -179,7 +179,7 @@ pub(crate) struct EffectNode {
     pub(crate) status: EffectStatus,
     /// A Signal fx holding patches (a live rig): their control, followed
     /// live as its profile is edited (`crate::rig::follow_state`).
-    pub(crate) patches: Option<Arc<signal_engine::patches::PatchesControl>>,
+    pub(crate) patches: Option<Arc<dyn effect_making::LivePatches>>,
 }
 
 /// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
@@ -630,7 +630,7 @@ impl Mix {
             // (a patch the audio side hasn't taken yet: the next follow).
             if let Some(control) = &node.patches
                 && run.block.state != node.made.state
-                && crate::rig::follow_state(control, node.made.state.as_deref(), run.block.state.as_deref())
+                && crate::rig::follow_state(control.as_ref(), node.made.state.as_deref(), run.block.state.as_deref())
             {
                 node.made.state.clone_from(&run.block.state);
             }

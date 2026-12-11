@@ -480,7 +480,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         let _ = OPENS_AT.set(format!("setlist={setlist}")); // Once, at launch: nothing read it yet.
     }
     // Signal Live plays through the rig's interface, as the setup says.
-    let interface = signal.as_ref().map(|signal| signal.interface(&studio_engine::rig::open_setup(&studio_engine::rig::home())));
+    let interface = signal.as_ref().map(|signal| signal.interface(&studio_assembly::rig::open_setup(&studio_assembly::rig::home())));
     // Sessions between this user's processes: a Unix socket behind a pass.
     // A phone runs one process, and an app container's paths are longer
     // than a Unix socket's: its windows meet the engine on 127.0.0.1.

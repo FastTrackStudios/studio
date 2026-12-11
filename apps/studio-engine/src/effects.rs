@@ -217,29 +217,6 @@ pub fn chain_of_one(block: &Block) -> signal::Chain {
     signal::Chain::serial(block.id.clone(), vec![alone])
 }
 
-/// A chain's slot: its processor, and its parameters set through the
-/// chain's slot every time.
-fn chain_made(pair: (signal_engine::SlotParameters, signal_engine::SignalChain)) -> Made {
-    let (controller, processor) = pair;
-    let controller = Arc::new(controller);
-    let kept = Arc::clone(&controller);
-    let most_latency = processor::Processor::latency(&processor);
-    Made {
-        processor: Box::new(processor),
-        parameters: Box::new(move |values: &Values| {
-            #[allow(clippy::let_unit_value)]
-            let _ = controller.set_all(slot_values(values));
-            controller.collect();
-            None
-        }),
-        most_latency,
-        collect: Box::new(move || {
-            kept.collect();
-        }),
-        instance: None,
-    }
-}
-
 /// Built-in `name` for `block`: the engine's own (a signal chain, a signal
 /// block alone, a Signal fx holding patches), else the app's.
 fn built_in(name: &str, block: &Block, built_ins: &BuiltInsRef, making: Making) -> Result<Made, Unmade> {
@@ -257,10 +234,10 @@ fn built_in(name: &str, block: &Block, built_ins: &BuiltInsRef, making: Making) 
         "signal" => {
             let text = block.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
             let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
-            Ok(chain_made(signal_chain(&preset, making).map_err(failed)?))
+            built_ins.chain(&preset, making).map_err(failed)
         }
         crate::rig::NAME => Err(failed("its state holds no patches".into())),
-        block_name if BLOCKS.contains(&block_name) => Ok(chain_made(signal_chain(&one_block(block_name), making).map_err(failed)?)),
+        block_name if BLOCKS.contains(&block_name) => built_ins.chain(&one_block(block_name), making).map_err(failed),
         other => built_ins.make(other, block, making),
     }
 }
@@ -281,35 +258,6 @@ pub fn one_block(name: &str) -> signal::Chain {
         macros: Vec::new(),
         bypass: false,
     }
-}
-
-/// What a chain's blocks load (a cabinet's impulse response, a capture):
-/// the files their assets name, read from disk when the chain is built.
-struct Files;
-
-impl signal_dsp::SignalHost for Files {
-    fn load_file(&self, asset: &signal::AssetRef) -> Result<Vec<u8>, signal_dsp::host::HostError> {
-        std::fs::read(&asset.path).map_err(|_| signal_dsp::host::HostError::NotFound(asset.path.clone()))
-    }
-}
-
-/// `preset` built and installed in a signal chain on the engine, and its
-/// slot's parameters. Every block must build: one that doesn't is a
-/// failure, not a quieter chain.
-fn signal_chain(preset: &signal::Chain, making: Making) -> Result<(signal_engine::SlotParameters, signal_engine::SignalChain), String> {
-    let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
-    let options = signal_dsp::BuildOptions {
-        sample_rate: making.rate.hz() as f32,
-        max_block: making.max_frames as usize,
-        port: None,
-        factories: &factories,
-        host: &Files,
-    };
-    let (graph, report) = signal_dsp::graph::build(preset, &options);
-    if !report.all_active() {
-        return Err(format!("{:?}", report.blocks));
-    }
-    Ok(signal_engine::with_slot(making.max_frames, graph))
 }
 
 fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmade> {

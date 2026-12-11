@@ -11,6 +11,12 @@
 #[path = "../../../studio-assembly/src/effects.rs"]
 pub mod built_in_effects;
 
+/// Signal's core and its files: the assembly's own source too.
+#[path = "../../../studio-assembly/src/signal.rs"]
+pub mod signal;
+#[path = "../../../studio-assembly/src/rig.rs"]
+pub mod rig;
+
 /// Studio's video: the assembly's own source too.
 #[path = "../../../studio-assembly/src/video.rs"]
 pub mod video;

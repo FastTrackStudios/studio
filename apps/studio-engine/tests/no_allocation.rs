@@ -340,7 +340,7 @@ enum RigMove {
 fn sweep_rig() -> Result<Option<String>, String> {
     let patches = made_up_rig();
     let making = Making { rate: RATE, max_frames: FRAMES };
-    let (control, mut processor) = studio_engine::rig::build(&patches, &studio_parts::built_in_effects::all(), making).map_err(|why| format!("signal patches: not built: {why}"))?;
+    let (control, mut processor) = studio_parts::signal::build(&patches, making, studio_engine::rig::make_block(studio_parts::built_in_effects::all())).map_err(|why| format!("signal patches: not built: {why}"))?;
     let mut moves = Vec::new();
     for (id, chain) in &patches.patches {
         moves.push(RigMove::Play(id.clone()));

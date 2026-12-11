@@ -1074,7 +1074,7 @@ fn HomeRigNow(page: RigPage, pressed: Signal<u32>) -> Element {
 
 /// The profile Signal Live keeps, with no engine under it.
 fn unplugged() -> std::rc::Rc<signal_live_view::Live> {
-    let (_, profile) = studio_engine::rig::open_profile(&studio_engine::rig::home(), crate::signal_live::PROFILE);
+    let (_, profile) = studio_assembly::rig::open_profile(&studio_assembly::rig::home(), crate::signal_live::PROFILE);
     std::rc::Rc::new(signal_live_view::Live::unplugged(profile))
 }
 
