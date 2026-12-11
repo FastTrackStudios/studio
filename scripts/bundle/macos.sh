@@ -102,6 +102,13 @@ ZIP="$OUT_DIR/$Name-$VERSION-macos-arm64.zip"
 rm -f "$DMG" "$ZIP"
 cp "$dmg" "$DMG"
 (cd "$made" && ditto -c -k --keepParent "$Name.app" "$ZIP")
+# Ignition's show launcher (the recital, lights only, following Live),
+# staged beside the app: it runs /Applications/Ignition.app, else the one beside it.
+if [ "$APP" = ignition ]; then
+    cp "apps/ignition/bundle/Ignition Recital.command" "$OUT_DIR/"
+    chmod +x "$OUT_DIR/Ignition Recital.command"
+    echo "command=$OUT_DIR/Ignition Recital.command"
+fi
 [ "$NOTARIZE" = 1 ] || echo "=== NOTARIZE=0: signed only, NOT distributable ==="
 echo "=== done: $DMG ($(du -h "$DMG" | cut -f1)), $ZIP ($(du -h "$ZIP" | cut -f1)) ==="
 echo "dmg=$DMG"
