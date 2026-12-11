@@ -43,7 +43,7 @@ session:
 
 | layer | written by | holds |
 |---|---|---|
-| Session | Session | audio and MIDI items, tracks, buses, sends, routing: everything else a track has |
+| Session | Session | audio and MIDI items, tracks, buses, sends, routing: everything else a track has; the guide's tracks |
 | Ignition | Ignition (shown in Session) | the song's lighting: its show, today `<song>/Ignition/<show>.ignition` or embedded in the session |
 | Signal | Session drives it, Signal plays it | patch changes and automation of Signal's parameters, and the chains' state (see Signal and DSP below) |
 
@@ -52,6 +52,14 @@ since it is where a song is put together; Ignition holds the base and the
 lighting layer; Signal holds the base and the Signal layer. **Ignition holds
 only its lighting layer**: everything else it shows (the tempo map, the
 sections, the markers, the reference) comes from the shared base.
+
+**The guide is Session's.** The click, the count-ins and the spoken section
+cues (the existing guide feature: `guide` generates them as MIDI items from
+a song's sections and tempo map, `guide-instrument` and `click-instrument`
+sound them, `metronome` clicks the tempo map) are generated from the shared
+base and played by Session only. When the structure or tempo map changes,
+Session generates the guide again. Signal and Ignition don't play it, and
+their apps don't depend on the guide crates.
 
 **Live structure sync.** A section moved or a tempo point changed in one app
 is one change to the base. It reaches every app and device in the session,
