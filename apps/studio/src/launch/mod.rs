@@ -250,6 +250,11 @@ pub enum Product {
     /// and its playback, and the show link hosted: where its set plays,
     /// sent to the apps that follow it (Ignition's `--follow-session`).
     Session,
+    /// Signal: the rig. Served as `signal mcp` (the Signal window is
+    /// `signal-app`'s own); this product is the headless engine `signal
+    /// mcp --library` and `--start` run for it, answering as "Signal" on
+    /// the control socket.
+    Signal,
 }
 
 impl Product {
@@ -259,6 +264,7 @@ impl Product {
             Product::Studio => "Studio",
             Product::Ignition => "Ignition",
             Product::Session => "Session",
+            Product::Signal => "Signal",
         }
     }
 
@@ -266,7 +272,7 @@ impl Product {
     /// the same name wins: `--follow-ableton <host>`, `--screenset`).
     pub fn defaults(self) -> Vec<String> {
         match self {
-            Product::Studio | Product::Session => Vec::new(),
+            Product::Studio | Product::Session | Product::Signal => Vec::new(),
             Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
@@ -276,7 +282,7 @@ impl Product {
     /// nothing; the others as ever.
     pub fn own_clock_defaults(self) -> Vec<String> {
         match self {
-            Product::Studio | Product::Session => self.defaults(),
+            Product::Studio | Product::Session | Product::Signal => self.defaults(),
             Product::Ignition => ["--reference", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
@@ -288,6 +294,7 @@ pub fn app() -> launcher_model::navigation::App {
         Product::Studio => launcher_model::navigation::App::Studio,
         Product::Ignition => launcher_model::navigation::App::Ignition,
         Product::Session => launcher_model::navigation::App::Session,
+        Product::Signal => launcher_model::navigation::App::Signal,
     }
 }
 
@@ -358,6 +365,7 @@ pub fn main_as(product: Product) -> ExitCode {
         Product::Studio => env!("CARGO_PKG_NAME"),
         Product::Ignition => "ignition",
         Product::Session => "session",
+        Product::Signal => "signal",
     };
     let _telemetry = match telemetry::setup::init(service) {
         Ok(telemetry) => telemetry,

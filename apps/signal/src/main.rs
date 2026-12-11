@@ -1,9 +1,18 @@
-//! `signal`: the rig on a desktop (`app.rs` says what it does).
+//! `signal`: the rig on a desktop (`app.rs` says what it does), and its
+//! agents' side: `signal mcp` (docs/signal/mcp.md).
 
 mod app;
 #[cfg(target_os = "ios")]
 mod ios_scene;
 
 fn main() -> std::process::ExitCode {
+    // `signal mcp …`, and the headless engine it starts for itself
+    // (`--library`, `--start`), are Studio's agent side launched as Signal
+    // ([`studio::launch::Product::Signal`]) until Signal has an action
+    // table of its own: the window never serves a control socket.
+    #[cfg(feature = "agent")]
+    if std::env::args().nth(1).is_some_and(|first| first == "mcp" || first == "--headless") {
+        return studio::launch::main_as(studio::launch::Product::Signal);
+    }
     app::main()
 }

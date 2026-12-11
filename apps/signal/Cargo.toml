@@ -20,11 +20,21 @@ path = "src/bin/signal-ios.rs"
 required-features = ["phone"]
 
 [features]
+default = ["agent"]
+# `signal mcp` (docs/signal/mcp.md): Studio's agent side, which serves the
+# action table, launched as Signal. A desktop's; the phone and the web have
+# no agents, so it is left out of them (`--no-default-features`). Studio's
+# library needs its `window` feature to build today (as Ignition's does).
+agent = ["dep:studio", "studio/window"]
 # The iPhone app (`signal-ios`, scripts/bundle/ios.sh with APP=signal): the
 # library in the app's Documents, given the made-up set on a first launch.
 phone = ["dep:library-bundle"]
 
 [dependencies]
+# `signal mcp`: the engine and the action table it serves, as Ignition and
+# Session have them until each app has its own (docs/apps.md, "the
+# transition"). Only its headless side runs.
+studio = { path = "../studio", default-features = false, optional = true }
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 # The pages, and the desktop they run on.
@@ -60,3 +70,11 @@ show-follow.workspace = true
 show-position.workspace = true
 serde_json.workspace = true
 tempfile = "3"
+# tests/mcp.rs: another app's control socket (a fake), and stopping the headless Signal.
+agent-socket.workspace = true
+actions.workspace = true
+libc.workspace = true
+
+[[test]]
+name = "mcp"
+required-features = ["agent"]

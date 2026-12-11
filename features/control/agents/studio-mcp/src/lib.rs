@@ -11,9 +11,13 @@
 //!
 //! Each app of the family serves its own [`Profile`]: its name, the sets it
 //! offers and starts with, its instructions and prompts. [`STUDIO`] is
-//! everything; [`IGNITION`] is the lights alone (`ignition mcp`).
+//! everything; [`IGNITION`] is the lights alone (`ignition mcp`); [`SIGNAL`] is
+//! the rig alone (`signal mcp`, `signal.rs`).
 
 use std::sync::Arc;
+
+mod signal;
+pub use signal::{SIGNAL, SIGNAL_INSTRUCTIONS, signal_prompts};
 
 pub use architect_mcp::{HttpReply, HttpRequest, Server, Session};
 use architect_mcp::{Alias, Prompt, Scripts, ToolSet};
@@ -87,6 +91,106 @@ pub const SETS: &[Set] = &[
             "watch.changes_since",
         ],
     },
+    Set {
+        name: "signal",
+        about: "What every rig task starts and ends with: the set and its songs (studio.use_song), every chain and block read, the common edits of a block, a whole chain put in place, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
+        ops: &[
+            "engine",
+            "studio.use_song",
+            "read.get_setlists",
+            "read.get_setlist",
+            "read.get_project",
+            "read.get_chart",
+            "read.get_transport",
+            "effects_read.list_chains",
+            "effects_read.get_chain",
+            "effects_read.get_block",
+            "effects_read.get_block_analysis",
+            "effects.add_block",
+            "effects.remove_block",
+            "effects.move_block",
+            "effects.bypass_block",
+            "effects.set_block_unloaded",
+            "effects.set_block_wet",
+            "effects.set_block_parameter",
+            "effects.replace_chain",
+            "presets.save_chain_preset",
+            "presets.load_chain_preset",
+            "presets.save_block_preset",
+            "presets.load_block_preset",
+            "presets.rename_preset",
+            "presets.delete_preset",
+            "mix_snapshot.take_snapshot",
+            "mix_snapshot.recall_snapshot",
+            "mix_snapshot.update_snapshot",
+            "mix_snapshot.rename_snapshot",
+            "mix_snapshot.delete_snapshot",
+            "mix_snapshot.move_snapshot",
+            "routing.set_send_level",
+            "history.undo",
+            "history.redo",
+            "project_file.save_session",
+            "watch.changes_since",
+        ],
+    },
+    Set {
+        name: "signal_chain",
+        about: "The rest of a chain's edits: replacing a chain or a block whole, renaming, resetting, a block's algorithm, state, key and asset, macros, moving blocks between chains, module and layer presets, analysis",
+        ops: &[
+            "effects.replace_block",
+            "effects.rename_block",
+            "effects.reset_block_parameter",
+            "effects.set_block_algorithm",
+            "effects.set_block_state",
+            "effects.set_block_key",
+            "effects.set_block_asset",
+            "effects.set_block_analysis",
+            "effects.mark_analysis_stale",
+            "effects.add_macro",
+            "effects.remove_macro",
+            "effects.rename_macro",
+            "effects.assign_macro",
+            "effects.unassign_macro",
+            "effects.set_macro",
+            "effects.rename_chain",
+            "effects.bypass_chain",
+            "effects_move",
+            "analysis",
+            "presets.save_module_preset",
+            "presets.load_module_preset",
+            "presets.save_layer_preset",
+            "presets.load_layer_preset",
+        ],
+    },
+    Set {
+        name: "signal_layers",
+        about: "A chain's layers and modules: adding, moving and removing them, their gain, form, output, sends and trigger, grouping blocks in a module, the mix phases",
+        ops: &[
+            "effects.create_module",
+            "effects.set_block_module",
+            "effects.ungroup_module",
+            "effects.remove_module",
+            "effects.rename_module",
+            "effects.bypass_module",
+            "effects.move_module",
+            "effects.add_layer",
+            "effects.remove_layer",
+            "effects.rename_layer",
+            "effects.move_layer",
+            "effects.set_layer_gain",
+            "effects.mute_layer",
+            "effects.set_layer_form",
+            "effects.set_layer_output",
+            "effects.add_layer_send",
+            "effects.remove_layer_send",
+            "effects.set_layer_trigger",
+            "effects.set_block_phase",
+            "effects.bypass_phase",
+            "effects.set_phase_makeup",
+        ],
+    },
+    Set { name: "signal_routing", about: "Sends and outputs: adding, removing and routing a send, its pan, mono, polarity and mute", ops: &["routing"] },
+    Set { name: "signal_automation", about: "A parameter changing at a bar: envelopes and their points", ops: &["automation"] },
     Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
     Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
     Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
@@ -351,7 +455,8 @@ pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> S
 
 /// `profile`'s server over `surface` (and `scripts` for the `script` tool).
 pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
-    let offered = |name: &str| profile.offers.is_none_or(|offers| offers.contains(&name));
+    // Studio offers every set but another app's own (`signal*`: Signal's, which `tools` would list and its size grow by).
+    let offered = |name: &str| profile.offers.map_or(!name.starts_with("signal"), |offers| offers.contains(&name));
     let mut sets: Vec<ToolSet> = SETS.iter().filter(|set| offered(set.name)).map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
     let more = unsorted(surface.ops());
     if profile.more && !more.is_empty() {
@@ -372,3 +477,5 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod signal_tests;

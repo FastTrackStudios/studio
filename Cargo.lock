@@ -19516,11 +19516,14 @@ dependencies = [
 name = "signal-app"
 version = "26.12.3"
 dependencies = [
+ "actions",
+ "agent-socket",
  "dioxus",
  "dioxus-native",
  "dirs",
  "headless-window",
  "launcher-model",
+ "libc",
  "library-bundle",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -19534,6 +19537,7 @@ dependencies = [
  "signal-pages",
  "signal-performance",
  "signal-performance-fake",
+ "studio",
  "studio-config",
  "telemetry",
  "tempfile",

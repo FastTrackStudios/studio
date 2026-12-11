@@ -331,6 +331,28 @@ pub const IGNITION_MCP_HELP: &str = "ignition mcp: Ignition's MCP server on stdi
 Claude Code: claude mcp add ignition -- ignition mcp
 ";
 
+/// What `signal mcp --help` prints.
+pub const SIGNAL_MCP_HELP: &str = "signal mcp: Signal's MCP server on stdio, attached to the running Signal
+
+  signal mcp [--tools signal] [--socket <path>] [--start] [--http 127.0.0.1:<port>]
+  signal mcp --library <folder> [--setlist <id>]
+  signal mcp --offline [--session <folder>]
+
+  --tools a,b      the tool sets offered from the start (default: signal); every action is reachable through
+                   `run` whatever the sets. Sets: signal, signal_chain, signal_layers, signal_routing,
+                   signal_automation, setlist, transport, session, listen, all
+  --socket         attach to the app serving that control socket (default: the newest running Signal; a Studio,
+                   Session or Ignition running beside it is never chosen)
+  --start          start a headless Signal when none is running
+  --library        a headless Signal of its own over a library folder (<folder>/Songs, <folder>/Setlists),
+                   stopped when the server ends: working on a copy of the songs, never the live library
+  --setlist        with --library: the setlist it opens
+  --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
+  --offline        an engine of this process's own, no window, one session (tests)
+
+Claude Code: claude mcp add signal -- signal mcp
+";
+
 /// What `studio mcp --help` prints.
 pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached to the running Studio (its session and windows)
 
@@ -354,6 +376,7 @@ From a shell: studio do <action> field=value… | studio look --out window.png
 fn profile() -> &'static studio_mcp::Profile {
     match crate::launch::product() {
         crate::launch::Product::Ignition => &studio_mcp::IGNITION,
+        crate::launch::Product::Signal => &studio_mcp::SIGNAL,
         crate::launch::Product::Studio | crate::launch::Product::Session => &studio_mcp::STUDIO,
     }
 }
@@ -363,7 +386,11 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     let profile = profile();
     let me = profile.name.to_lowercase();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{}", if profile.name == "Ignition" { IGNITION_MCP_HELP } else { MCP_HELP });
+        print!("{}", match profile.name {
+            "Ignition" => IGNITION_MCP_HELP,
+            "Signal" => SIGNAL_MCP_HELP,
+            _ => MCP_HELP,
+        });
         return Ok(());
     }
     // Studio adds its windows' set; an app of one domain starts with its own.
