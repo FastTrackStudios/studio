@@ -8,6 +8,10 @@
 //! Transports are the app's: `studio mcp` speaks stdio, attached to a
 //! running Studio over its local socket or on a headless engine; the
 //! engine serves streamable HTTP at `POST /mcp` with [`Server::handle_http`].
+//!
+//! Each app of the family serves its own [`Profile`]: its name, the sets it
+//! offers and starts with, its instructions and prompts. [`STUDIO`] is
+//! everything; [`IGNITION`] is the lights alone (`ignition mcp`).
 
 use std::sync::Arc;
 
@@ -61,14 +65,36 @@ pub const SETS: &[Set] = &[
             "timeline.set_time_selection",
         ],
     },
+    Set {
+        name: "ignition",
+        about: "What every lighting task starts and ends with: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song open or not (studio.use_song), the project and session read, playing, stopping and seeking, undo and redo, and saving",
+        ops: &[
+            "engine",
+            "lighting.setlist",
+            "studio.use_song",
+            "read.get_setlists",
+            "read.get_setlist",
+            "read.get_followed_song",
+            "read.get_project",
+            "read.get_session",
+            "read.get_transport",
+            "transport.play",
+            "transport.stop",
+            "transport.seek",
+            "history.undo",
+            "history.redo",
+            "project_file.save_session",
+            "watch.changes_since",
+        ],
+    },
     Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
     Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
     Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
     Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
-    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; fixtures, the patch, palettes and schemes, lighting items, the cue list by hand, safety, DMX output and what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "desk_convert", "patch_import", "show_import", "setlist_lighting", "lighting_declared", "patch", "lights_read", "effect_library"] },
-    Set { name: "lighting_rig", about: "The rig and the show by hand, beyond programming a song: fixture types, safety rules, DMX outputs, the cue list by hand and the programmer (big schemas: asked for apart from `lighting`)", ops: &["fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
+    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; palettes and schemes, the desk and its looks, lighting items, what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "setlist_lighting", "lighting_declared", "lights_read", "effect_library"] },
+    Set { name: "lighting_rig", about: "The rig and the show by hand, beyond programming a song: fixtures and the patch, venues imported, fixture types, safety rules, DMX outputs, the cue list by hand and the programmer (big schemas: asked for apart from `lighting`)", ops: &["patch", "patch_import", "show_import", "desk_convert", "fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
     Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
@@ -79,7 +105,7 @@ pub const SETS: &[Set] = &[
 /// Modules an app adds beside the action table, which sets may name: the
 /// engine binary's `engine.open`, `engine.import`, `engine.status`; the
 /// running app's `studio.windows`, `studio.use_window`, `studio.look`.
-pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look", "lighting"];
+pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look", "studio.use_song", "lighting", "lighting.setlist"];
 
 /// The set made of every module no set in [`SETS`] names: a contract added
 /// by another feature is a tool set's at once, before anyone files it.
@@ -93,7 +119,7 @@ pub fn unsorted(ops: &[architect_surface::Op]) -> Vec<String> {
         .filter(|module| *module != "read")
         .filter(|module| {
             let named = |name: &&str| *name == *module || name.rsplit_once('.').is_some_and(|(of, _)| of == *module);
-            !SETS.iter().filter(|set| set.name != "core").any(|set| set.ops.iter().any(named))
+            !SETS.iter().filter(|set| !matches!(set.name, "core" | "ignition")).any(|set| set.ops.iter().any(named))
         })
         .map(str::to_owned)
         .collect()
@@ -204,20 +230,140 @@ Tool sets (`tools`) offer actions as tools of their own: `core` now, and mix, ed
 A refusal is structured: `class`, `detail` (the contract's own error), and `see` (what to read before trying again). \
 Reads are resources too (studio://read.get_project). `script` runs Luau against the same actions, one undo step a run.";
 
+/// What an Ignition agent is told when it connects: what it can do, and
+/// the workflow (docs/ignition/mcp.md).
+pub const IGNITION_INSTRUCTIONS: &str = "Ignition, the lights app: each song's light show, played against the song's timeline. \
+Everything is a named action (`contract.action`); `actions` searches them, `describe` gives one's schema, `run` calls any, `batch` makes several one undo step, `script` runs Luau as one. \
+Offered now: `ignition` (songs, transport, undo, save) and `lighting` (programming); `tools` adds `lighting_rig` (fixtures, safety, DMX outputs, the cue list by hand: big), `setlist`, `transport`, `session`. \
+Workflow for a song: \
+1. `lighting_setlist` lists the set's songs, which are lit and by which show; `studio_use_song {song: \"<title>\"}` points every later call at that song, open or not (none: the open one), leaving what plays alone. \
+2. Read it: `lighting_song` (sections in bars, beats and seconds; tempo), `lighting_show_of_song` (what plays per section), `lighting_rig` (groups and focus points), `lighting_palettes` (colours, positions, beams, effects, schemes). \
+3. Program it: `lighting_change` changes what plays over a section (colour, level, position, effects) on clips already there; `lighting_place` adds a clip (a look of palettes, a library effect, a desk press) on a lane of a lighting item (`lighting_shows` names the items and lanes; `lighting_start_show` and `lighting_add_lane` make them). Effects are Luau (`effect_library_list_effect_files`, `effect_library_create_effect_file`); colours are palettes and schemes (`palette_add_palette`, `lighting_set_scheme`); the Console's busk looks (energy steps × focus, each cell what the desk's columns select) are `lighting_busk_looks` and `lighting_busk_look`, everything by name. Name groups and roles, never fixture numbers. \
+4. Check it with no rig: `lighting_check` (dark spans, flashing, unlit sections, colours not as pressed) after every change, `lighting_picture` (the stage from above at a bar, as a picture). \
+5. `project_file_save_session` writes the song (its show sidecar `Ignition/<show>.ignition` included); `history_undo` takes a step back. \
+The library's looks, presets and effects: docs/ignition/REFERENCE.md; the guide agents follow: docs/ignition/README.md. A refusal says `class`, `detail` and `see` (what to read first).";
+
+/// One app's server: its name, its resources' scheme, the sets it offers
+/// (beside `all`) and starts with, what a client is told, and its prompts.
+pub struct Profile {
+    pub name: &'static str,
+    pub scheme: &'static str,
+    /// The sets of [`SETS`] it offers; none: every one.
+    pub offers: Option<&'static [&'static str]>,
+    /// Whether the `more` set (contracts no set names yet) is offered.
+    pub more: bool,
+    pub default_sets: &'static [&'static str],
+    pub instructions: &'static str,
+    pub prompts: fn() -> Vec<Prompt>,
+}
+
+/// Studio: every set, `core` first.
+pub const STUDIO: Profile = Profile {
+    name: "Studio",
+    scheme: "studio",
+    offers: None,
+    more: true,
+    default_sets: DEFAULT_SETS,
+    instructions: INSTRUCTIONS,
+    prompts,
+};
+
+/// Ignition: the lights alone. Its own sets and the lighting ones; never a
+/// window's, the mixer's, editing's, MIDI's, comping's or the chart's.
+pub const IGNITION: Profile = Profile {
+    name: "Ignition",
+    scheme: "ignition",
+    offers: Some(&["ignition", "lighting", "lighting_rig", "setlist", "transport", "session"]),
+    more: false,
+    // `lighting_rig` is offered, not started with: with `lighting` its
+    // schemas pass what a client holds (the_ignition_tool_list_…).
+    default_sets: &["ignition", "lighting"],
+    instructions: IGNITION_INSTRUCTIONS,
+    prompts: ignition_prompts,
+};
+
+/// The prompts for Ignition's jobs: program a song, make an effect, make a
+/// look, make a look for the busk, update a pre-programmed song.
+pub fn ignition_prompts() -> Vec<Prompt> {
+    let song = || ("song".to_owned(), "The song's title in the setlist (lighting_setlist lists them).".to_owned(), true);
+    vec![
+        Prompt {
+            name: "program-a-song".into(),
+            description: "Program a song's light show from its sections, then check it and save.".into(),
+            arguments: vec![song(), ("brief".into(), "What it should feel like, section by section (optional).".into(), false)],
+            text: "Program the light show for {{song}}. Brief: {{brief}}\n\n\
+1. studio_use_song {song: \"{{song}}\"}. Read lighting_song (sections), lighting_show_of_song (what plays now), lighting_rig (groups, focus points), lighting_palettes (colours, positions, effects, schemes).\n\
+2. Decide per section: its energy, who is seen, its colour (a scheme slot or palette), and the effect riding on it (docs/ignition/workflow.md: intros grow, verses hold back, choruses open up, the last chorus is the biggest).\n\
+3. No lighting item yet (lighting_shows is empty): lighting_start_show with a lane per group you'll light. Then lighting_place with `placements` (one undo step): a `look` {colour, level, position} per section and lane, `effect` clips where something moves. Where clips are there, lighting_change {at: {section, nth}, track, colour, level, effects} changes them.\n\
+4. lighting_check: fix every finding (or lighting_declare one that is meant), and look at lighting_picture {bar} for the first bar of each kind of section.\n\
+5. project_file_save_session. Report per section what plays now.".into(),
+        },
+        Prompt {
+            name: "make-an-effect".into(),
+            description: "Write a Luau lighting effect, load it, and use it in a song.".into(),
+            arguments: vec![("idea".into(), "What the effect does, in words.".into(), true), ("song".into(), "A song to try it in (optional).".into(), false)],
+            text: "Make a lighting effect: {{idea}}.\n\n\
+1. effect_library_list_effect_files: is there one already (by tags)? Read one close to it with effect_library_read_effect_file to see the format (its `kind`, `weight`, `tags`, `about`, and the function of the clock, the fixture's places f.side, f.height, f.rank, never group names or metres).\n\
+2. effect_library_create_effect_file {name, source}, named by what it does (not by the song); refused if it doesn't load: read the error, fix it and try again (effect_library_update_effect_file for a new version).\n\
+3. In {{song}} (studio_use_song), place it on a section with lighting_place {item, lane, at, effect: {effect: <name>, bars, params}} and run lighting_check and lighting_picture over that section to see it play.\n\
+4. It belongs in the factory library when every show could use it (docs/ignition/README.md, \"Promoting an item\"): say so.".into(),
+        },
+        Prompt {
+            name: "make-a-look".into(),
+            description: "Make a look: a colour palette or scheme, and a look of palettes over a section.".into(),
+            arguments: vec![("look".into(), "The look, in words (colours, level, where it points).".into(), true), song()],
+            text: "Make this look for {{song}}: {{look}}.\n\n\
+1. studio_use_song {song: \"{{song}}\"}; lighting_palettes lists the palettes and schemes there are. Colours are the profile's colour names.\n\
+2. A colour the song lacks: palette_add_palette (describe it first for its schema). A set of role colours: lighting_set_scheme {name, slots: {Primary, Secondary, Tertiary, Accent}}.\n\
+3. Use it: lighting_change {at: {section}, track, colour, level, position} over the section's clips, or lighting_place with a `look` {colour, level, position, effects}. A look to busk live on the Console: the make-a-busk-look prompt.\n\
+4. lighting_check and lighting_picture at the section's first bar; project_file_save_session.".into(),
+        },
+        Prompt {
+            name: "make-a-busk-look".into(),
+            description: "Make or change a look for live busking on the Console: its energy steps and, per step and focus, what the desk selects.".into(),
+            arguments: vec![("look".into(), "The look, in words: its name, how it grows from its calmest step to its peak, who is seen.".into(), true), song()],
+            text: "Make this busk look for {{song}}: {{look}}.\n\n\
+1. studio_use_song {song: \"{{song}}\"}. lighting_busk_looks: the desk's energy levels and the looks there are (the Console lists them in this order; a library look appears once it's played). lighting_rig: the groups. lighting_palettes {group: \"<group>\"}: that group's desk columns (name, family: intensity, colour, position, beam, fx) and their entries by name. No desk (lighting_palettes says 0 columns): lighting_desk_from_rig.\n\
+2. lighting_busk_look {look: \"<name>\", steps: [{name, at}]} (optional: calmest first, the first at about 0.2, the peak at 1; none: the desk's levels).\n\
+3. Record its cells, as many as one call takes: lighting_busk_look {look, cells: [{step: \"<step>\", focus: \"all\" | \"lead\" | \"ambient\" | \"silhouette\" | \"dark\", columns: [{column: \"<column name>\", entries: [\"<entry>\"], level: 0-1}]}]}. Record the calmest and the peak step at `all` at least (between them the fader tweens; a cell not recorded plays the nearest step), and `lead` where the lead singer should stand out. Front light follows focus: none at silhouette or dark. `fx: [{kind: \"hit\", include: [tags], exclude: [tags]}]` changes which live hits it picks.\n\
+4. Arrange: `index` moves it among the looks, `rename` renames it; `clear` [{step, focus}] and `remove: true` take back. A refusal names what the desk has. history_undo takes one call back.\n\
+5. lighting_busk_looks to read it back, then project_file_save_session: it shows on the Console's Looks page of {{song}}. Report its steps and cells.".into(),
+        },
+        Prompt {
+            name: "update-a-song".into(),
+            description: "Change a pre-programmed song's show (a section's look, colour or effects), check it, save it.".into(),
+            arguments: vec![song(), ("change".into(), "What to change, in words (e.g. the second chorus in deep blue).".into(), true)],
+            text: "In {{song}}, change: {{change}}.\n\n\
+1. lighting_setlist: the song and the show it plays. studio_use_song {song: \"{{song}}\"}.\n\
+2. lighting_show_of_song: per section, each lane's clip and what it plays. Find the rows to change (section and nth, track or target).\n\
+3. lighting_change {at: {section, nth}, track, colour | level | position | effects | add_effects | remove_effects}: it answers each clip changed with what it was. Wrong? history_undo.\n\
+4. lighting_check over the section (from, to in seconds) and lighting_picture at its first bar; read lighting_show_of_song again to confirm.\n\
+5. project_file_save_session (it writes the show's sidecar). Report what changed.".into(),
+        },
+        prompts().into_iter().find(|prompt| prompt.name == "explain-refusal").expect("Studio's prompts explain a refusal"),
+    ]
+}
+
 /// Studio's server over `surface` (and `scripts` for the `script` tool).
 pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
-    let mut sets: Vec<ToolSet> = SETS.iter().map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
+    server_as(&STUDIO, surface, scripts)
+}
+
+/// `profile`'s server over `surface` (and `scripts` for the `script` tool).
+pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
+    let offered = |name: &str| profile.offers.is_none_or(|offers| offers.contains(&name));
+    let mut sets: Vec<ToolSet> = SETS.iter().filter(|set| offered(set.name)).map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
     let more = unsorted(surface.ops());
-    if !more.is_empty() {
+    if profile.more && !more.is_empty() {
         sets.push(ToolSet::new(MORE, "Every module no other set names yet (a contract new since the sets were written)", more));
     }
-    let server = Server::new("Studio", env!("CARGO_PKG_VERSION"), surface)
-        .with_scheme("studio")
+    let server = Server::new(profile.name, env!("CARGO_PKG_VERSION"), surface)
+        .with_scheme(profile.scheme)
         .with_sets(sets)
-        .with_default_sets(DEFAULT_SETS.iter().copied())
-        .with_aliases(aliases())
-        .with_prompts(prompts())
-        .with_instructions(INSTRUCTIONS);
+        .with_default_sets(profile.default_sets.iter().copied())
+        .with_aliases(if profile.offers.is_none() { aliases() } else { Vec::new() })
+        .with_prompts((profile.prompts)())
+        .with_instructions(profile.instructions);
     match scripts {
         Some(scripts) => server.with_scripts(scripts),
         None => server,

@@ -275,6 +275,47 @@ fn a_show_is_programmed_as_presses_of_the_desk() {
     assert!(section("Chorus")["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("red"), "{}", section("Chorus"));
 }
 
+/// An agent makes a busk look by name (docs/ignition/concepts.md, "Looks"):
+/// made, given steps, recorded at two steps and a focus with columns and
+/// entries by name, renamed, moved ahead of another, one cell cleared,
+/// read back as the Console lists it; a name the desk hasn't is refused
+/// with what it has; and removed. (One undo step: apps/ignition/tests/mcp.rs,
+/// on the engine.)
+#[test]
+fn a_busk_look_is_made_recorded_and_arranged_by_name() {
+    let (_, lens) = with_desk();
+    lens.call("lighting.busk_look", json!({ "look": "Walk In" })).unwrap();
+    let made = lens
+        .call(
+            "lighting.busk_look",
+            json!({
+                "look": "Red Wall",
+                "steps": [{ "name": "Glow", "at": 0.2 }, { "name": "Peak", "at": 1.0 }],
+                "cells": [
+                    { "step": "Glow", "focus": "lead", "columns": [{ "column": "Pars colour", "entries": ["Red"] }, { "group": "Pars", "family": "intensity", "entries": ["Full"], "level": 0.4 }] },
+                    { "step": "Peak", "columns": [{ "column": 1, "entry": "Blue" }] },
+                ],
+                "fx": [{ "kind": "hit", "include": ["flash"] }],
+            }),
+        )
+        .unwrap();
+    assert_eq!((made["made"].clone(), made["index"].clone(), made["cells"].as_array().unwrap().len()), (json!(true), json!(1), 2), "{made}");
+    let moved = lens.call("lighting.busk_look", json!({ "look": "Red Wall", "rename": "Red Lead", "index": 0, "clear": [{ "step": "Peak", "focus": "all" }] })).unwrap();
+    assert_eq!(moved["looks"], json!(["Red Lead", "Walk In"]), "{moved}");
+    let read = lens.call("lighting.busk_looks", json!({})).unwrap();
+    let look = &read["looks"][0];
+    assert_eq!((look["name"].clone(), look["steps"][1]["name"].clone(), look["fx"][0]["include"].clone()), (json!("Red Lead"), json!("Peak"), json!(["flash"])), "{read}");
+    let cell = &look["cells"][0];
+    assert_eq!((cell["step"].clone(), cell["focus"].clone(), cell["columns"][0]["entries"].clone(), cell["columns"][1]["level"].clone()), (json!("Glow"), json!("lead"), json!(["Red"]), json!(0.4)), "{read}");
+    assert_eq!(look["cells"].as_array().unwrap().len(), 1, "Peak at all cleared: {read}");
+    let fault = lens.call("lighting.busk_look", json!({ "look": "Red Lead", "cells": [{ "columns": [{ "column": "Pars colour", "entries": ["Green"] }] }] })).unwrap_err();
+    assert!(fault.message.contains("Red, Blue"), "{}", fault.message);
+    let fault = lens.call("lighting.busk_look", json!({ "look": "Red Lead", "cells": [{ "step": "Huge", "columns": [{ "column": 1, "entry": "Red" }] }] })).unwrap_err();
+    assert!(fault.message.contains("Glow (0), Peak (1)"), "{}", fault.message);
+    lens.call("lighting.busk_look", json!({ "look": "Walk In", "remove": true })).unwrap();
+    assert_eq!(lens.call("lighting.busk_looks", json!({})).unwrap()["looks"].as_array().unwrap().len(), 1);
+}
+
 /// A press on a lane of no column makes the lane play its column; a lane
 /// of another column, an entry the column hasn't, or a target of its own
 /// is refused, with what there is.
@@ -1784,4 +1825,43 @@ fn an_effect_that_does_not_load_is_refused_with_its_error() {
         "a file that never loaded isn't an effect to offer"
     );
     assert!(known.effect("nope").unwrap_err().message.contains("there's no effect nope"));
+}
+
+/// A per-frame Luau effect (the kind `effect_library.create_effect_file`
+/// makes) plays in the picture and the check once the effect library is
+/// laid over the offline stage, as the engine lays it; before, the offline
+/// evaluation knew the show's recipes alone and the effect did nothing.
+#[test]
+fn a_per_frame_library_effect_plays_in_the_picture_once_the_library_is_laid() {
+    const HALVES: &str = r#"return {
+	family = "intensity", about = "stage right on the first half of each bar, stage left on the second — a test",
+	kind = "continuous", weight = "light", tags = { "test" },
+	frame = function(ctx, f, p)
+		local right = (f.side or 0) < 0
+		local first = ctx.bar_phase < 0.5
+		return { Dimmer = { rel = ((right == first) and 0 or -1) } }
+	end,
+}"#;
+    let library = || {
+        let mut library = light_effect_library::Library::shipped();
+        assert!(library.load_all([("test halves.luau", HALVES)]).is_empty(), "it loads");
+        library
+    };
+    let levels = |lens: &Lens, beat: f64| -> Vec<f64> {
+        let picture = lens.call("lighting.picture", json!({ "bar": 15, "beat": beat, "width": 64, "height": 64 })).unwrap();
+        picture["fixtures"].as_array().unwrap().iter().filter(|f| f["name"].as_str().unwrap_or_default().starts_with("Par")).map(|f| f["level"].as_f64().unwrap()).collect()
+    };
+    let (surface, bare) = song();
+    let show = bare.call("lighting.start_show", json!({ "lanes": [{ "name": "Look", "target": { "group": "Pars" } }, { "name": "FX", "target": { "group": "Pars" } }] })).unwrap();
+    bare.call("lighting.place", json!({ "item": show["item"], "lane": 1, "at": { "section": "Chorus" }, "look": { "colour": "Red", "level": 1.0 } })).unwrap();
+    // Not in the show and no library answering: refused, naming what there is.
+    assert!(bare.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Chorus" }, "effect": { "effect": "test halves", "bars": 1 }, "priority": 3 })).is_err());
+
+    let laid = Lens::new(surface).with_effects(Arc::new(move || Some(library())));
+    laid.call("lighting.place", json!({ "item": show["item"], "lane": 2, "at": { "section": "Chorus" }, "effect": { "effect": "test halves", "bars": 1 }, "priority": 3 })).expect("the library's effect is placed");
+    let (first, second) = (levels(&laid, 1.5), levels(&laid, 3.5));
+    assert!(first.iter().any(|l| *l > 0.8) && first.iter().any(|l| *l < 0.2), "half the pars lit on beat 1: {first:?}");
+    assert_ne!(first, second, "the other half on beat 3");
+    let unlaid = levels(&bare, 1.5);
+    assert!(unlaid.iter().all(|l| *l > 0.8), "without the library the effect does nothing: {unlaid:?}");
 }

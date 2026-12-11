@@ -38,13 +38,15 @@ pub mod exit {
     pub const NO_STUDIO: i32 = 3;
 }
 
-/// Where to find the Studio, from `--socket` / `--session`.
+/// Where to find the app, from `--socket` / `--session`; else the newest
+/// running of this program's own app (`ignition mcp` reaches Ignition, never
+/// a Studio running beside it).
 pub fn which(args: &[String]) -> Which {
     let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).cloned();
     match (flag("--socket"), flag("--session")) {
         (Some(socket), _) => Which::Socket(PathBuf::from(socket)),
         (None, Some(session)) => Which::Session(PathBuf::from(session)),
-        (None, None) => Which::Newest,
+        (None, None) => Which::NewestOf(crate::launch::product().name().to_owned()),
     }
 }
 
@@ -186,9 +188,148 @@ fn architect_mcp_images() -> &'static str {
 pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(client.clone(), session::Author::LOCAL));
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
-    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
-    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting])))
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
+    let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
+    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set])))
 }
+
+/// The effect library as the app plays it: the shipped effects with the
+/// user's folder (this machine's configuration's `lighting_effects`) over
+/// them, read again each time the lens evaluates a show, so an effect made
+/// a moment ago (`effect_library.create_effect_file`) plays in its check
+/// and picture. The app's own engine plays the same folder.
+fn effects() -> lighting_lens::Effects {
+    let env = |name: &str| std::env::var(name).ok();
+    let folder = studio_config::load(&env, &crate::library::platform(), &crate::library::read_file).ok().map(|config| config.lighting_effects);
+    Arc::new(move || {
+        let mut library = light_effect_library::Library::shipped();
+        if let Some(entries) = folder.as_ref().and_then(|folder| std::fs::read_dir(folder).ok()) {
+            let files: Vec<(String, String)> = entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|e| e == "luau"))
+                .filter_map(|path| Some((path.file_name()?.to_string_lossy().into_owned(), std::fs::read_to_string(&path).ok()?)))
+                .collect();
+            // A file that doesn't load is left out, as the app leaves it.
+            let _ = library.load_all(files.iter().map(|(file, text)| (file.as_str(), text.as_str())));
+        }
+        Some(library)
+    })
+}
+
+/// The op that lists a setlist's songs with their lighting.
+pub const SET_LIGHTS: &str = "lighting.setlist";
+
+/// `lighting.setlist`: each song of a setlist with its lighting, read from
+/// its saved files (no song is opened): what `studio light-set` prints.
+pub struct SetLights {
+    actions: Arc<dyn Surface>,
+    ops: Vec<Op>,
+}
+
+impl SetLights {
+    pub fn new(actions: Arc<dyn Surface>) -> SetLights {
+        let ops = vec![Op::new(
+            SET_LIGHTS,
+            Effect::Reads,
+            "The setlist's songs, each with its lighting, read from its saved files (no song is opened): its place, title and entry, its folder; `show`: the light show it plays (`sidecar` with the show's name and whether its file `Ignition/<name>.ignition` is here, `in_the_session`, or `dark`); `lit`: its lighting items and clips; its sections (and where they come from), length, tempo and the rig's size. `setlist` by id (read.get_setlists lists them); none: the one open. Point calls at one with studio.use_song {song: <title>}.",
+            json!({ "type": "object", "properties": { "setlist": { "type": "string" } }, "additionalProperties": false }),
+        )];
+        SetLights { actions, ops }
+    }
+}
+
+impl Surface for SetLights {
+    fn ops(&self) -> &[Op] {
+        &self.ops
+    }
+
+    fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
+        self.op(op)?;
+        let setlist = match args["setlist"].as_str() {
+            Some(setlist) => setlist.to_owned(),
+            None => self.actions.call("read.get_followed_song", json!({}))?["setlist"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Fault::new(Class::NotFound, "no setlist is open: name one (`setlist`)").with_see(["read.get_setlists"]))?,
+        };
+        let resolved = self.actions.call("read.get_setlist", json!({ "setlist": setlist }))?;
+        let songs = set_lights(&resolved);
+        let lit = songs.iter().filter(|song| song["show"]["kind"] != "dark" && song["lit"]["clips"].as_u64().unwrap_or(0) > 0).count();
+        Ok(json!({ "setlist": setlist, "name": resolved["setlist"]["name"], "songs": songs, "lit": lit }))
+    }
+}
+
+/// Each song of a resolved setlist (`read.get_setlist`'s answer) with its
+/// lighting, read from its saved session text.
+pub fn set_lights(resolved: &Value) -> Vec<Value> {
+    let entries = resolved["setlist"]["entries"].as_array().cloned().unwrap_or_default();
+    let here = resolved["availability"].as_array().cloned().unwrap_or_default();
+    entries
+        .iter()
+        .zip(&here)
+        .filter(|(entry, _)| entry["piece"]["kind"] == "song")
+        .enumerate()
+        .map(|(n, (entry, available))| {
+            let mut line = json!({ "n": n + 1, "entry": entry["id"], "title": entry["piece"]["title"], "song": entry["piece"]["song"] });
+            match (available["state"] == "here").then_some(available) {
+                Some(found) => {
+                    let folder = PathBuf::from(found["folder"].as_str().unwrap_or_default());
+                    line["folder"] = json!(folder);
+                    match session_text_in(&folder) {
+                        Ok((file, project)) => {
+                            line["session"] = json!(file);
+                            line["show"] = show_of(&folder, &file);
+                            let facts = lighting_lens::facts(&project);
+                            line["lit"] = facts["lit"].clone();
+                            line["facts"] = facts;
+                        }
+                        Err(why) => line["problem"] = json!(why),
+                    }
+                }
+                None => line["problem"] = json!(format!("not here: {available}")),
+            }
+            line
+        })
+        .collect()
+}
+
+/// The show a session names (its `light-show` line) and whether its file is
+/// here, or lighting in the session itself, or none.
+fn show_of(folder: &std::path::Path, session: &std::path::Path) -> Value {
+    let text = std::fs::read_to_string(session).unwrap_or_default();
+    let head: String = text.lines().take(16).collect::<Vec<_>>().join("\n");
+    match session_text::light_show::chosen(&head).0 {
+        Some(name) => {
+            let file = session_text::light_show::file(folder, &name);
+            json!({ "kind": "sidecar", "name": name, "here": file.is_file(), "file": file })
+        }
+        None if text.contains("kind lighting") => json!({ "kind": "in_the_session" }),
+        None => json!({ "kind": "dark" }),
+    }
+}
+
+/// What `ignition mcp --help` prints.
+pub const IGNITION_MCP_HELP: &str = "ignition mcp: Ignition's MCP server on stdio, attached to the running Ignition
+
+  ignition mcp [--tools ignition,lighting] [--socket <path>] [--start] [--http 127.0.0.1:<port>]
+  ignition mcp --library <folder> [--setlist <id>]
+  ignition mcp --offline [--session <folder>]
+
+  --tools a,b      the tool sets offered from the start (default: ignition,lighting); every action is reachable
+                   through `run` whatever the sets. Sets: ignition, lighting, lighting_rig, setlist, transport,
+                   session, all
+  --socket         attach to the app serving that control socket (default: the newest running Ignition; a
+                   Studio or Session running beside it is never chosen)
+  --start          start a headless Ignition when none is running
+  --library        a headless Ignition of its own over a library folder (<folder>/Songs, <folder>/Setlists),
+                   stopped when the server ends: working on songs without the app open
+  --setlist        with --library: the setlist it opens (e.g. recital)
+  --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
+  --offline        an engine of this process's own, no window, one session (tests)
+
+Claude Code: claude mcp add ignition -- ignition mcp
+";
 
 /// What `studio mcp --help` prints.
 pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached to the running Studio (its session and windows)
@@ -209,15 +350,34 @@ An MCP client's config: {\"command\": \"studio\", \"args\": [\"mcp\", \"--tools\
 From a shell: studio do <action> field=value… | studio look --out window.png
 ";
 
-/// `studio mcp …`.
+/// The MCP profile of the app this program is.
+fn profile() -> &'static studio_mcp::Profile {
+    match crate::launch::product() {
+        crate::launch::Product::Ignition => &studio_mcp::IGNITION,
+        crate::launch::Product::Studio | crate::launch::Product::Session => &studio_mcp::STUDIO,
+    }
+}
+
+/// `studio mcp …` (and `ignition mcp …`, with Ignition's profile).
 pub fn mcp(args: &[String]) -> Result<(), String> {
+    let profile = profile();
+    let me = profile.name.to_lowercase();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{MCP_HELP}");
+        print!("{}", if profile.name == "Ignition" { IGNITION_MCP_HELP } else { MCP_HELP });
         return Ok(());
     }
-    let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or_else(|| studio_mcp::DEFAULT_SETS.iter().map(|set| (*set).to_owned()).chain(["window".to_owned()]).collect());
+    // Studio adds its windows' set; an app of one domain starts with its own.
+    let defaults: Vec<String> = profile.default_sets.iter().map(|set| (*set).to_owned()).chain((profile.name == "Studio").then(|| "window".to_owned())).collect();
+    let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or(defaults);
+    // `--library`: a headless app of its own over that library, stopped
+    // when the server ends.
+    let mut started = None;
     let surface: Arc<dyn Surface> = if args.iter().any(|arg| arg == "--offline") {
         offline(flag(args, "--session").map(PathBuf::from))?
+    } else if let Some(library) = flag(args, "--library") {
+        let (client, child) = start_on(&Start { session: None, library: Some(PathBuf::from(library)), setlist: flag(args, "--setlist") })?;
+        started = Some(Started(child));
+        surface(client)
     } else {
         let which = which(args);
         let client = match connect(&which) {
@@ -225,16 +385,39 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
             Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
             Err(why) => return Err(why),
         };
-        eprintln!("studio mcp: attached to Studio, process {} ({} windows)", client.hello()["pid"], client.hello()["windows"].as_array().map_or(0, Vec::len));
+        let hello = client.hello();
+        eprintln!("{me} mcp: attached to {}, process {} ({} windows)", hello["app"].as_str().unwrap_or("Studio"), hello["pid"], hello["windows"].as_array().map_or(0, Vec::len));
         surface(client)
     };
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
-    let server = studio_mcp::server(surface, Some(runtime));
-    if let Some(address) = flag(args, "--http") {
-        return http(&server, &address);
+    let server = studio_mcp::server_as(profile, surface, Some(runtime));
+    let served = match flag(args, "--http") {
+        Some(address) => http(&server, &address),
+        None => {
+            let mut session = studio_mcp::Session::with_sets(sets);
+            server.serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session).map_err(|why| format!("stdio: {why}"))
+        }
+    };
+    drop(started);
+    served
+}
+
+/// A headless app this server started for itself, stopped with it.
+struct Started(std::process::Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        // SAFETY: a signal to our own child's pid; it saves nothing on its own.
+        unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
+        let end = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < end {
+            if matches!(self.0.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.0.kill(); // It didn't stop: killed.
     }
-    let mut session = studio_mcp::Session::with_sets(sets);
-    server.serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session).map_err(|why| format!("stdio: {why}"))
 }
 
 /// A headless engine of this process's own, no window: what `--offline`
@@ -257,36 +440,68 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
         engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
-    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
-    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting]))))
+    let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
+    let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
+    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting, set]))))
 }
 
-/// `--start`: a headless Studio of its own started (on `session`, if
-/// given), and attached to once its control socket answers.
+/// `--start`: a headless app of its own started (on `session`, if
+/// given), and attached to once its control socket answers. It keeps
+/// running after the server ends, for the next to attach to.
 fn start(session: Option<PathBuf>) -> Result<Arc<Client>, String> {
+    start_on(&Start { session, library: None, setlist: None }).map(|(client, _)| client)
+}
+
+/// What a headless app is started on.
+struct Start {
+    session: Option<PathBuf>,
+    /// A library folder: its `Songs` and `Setlists`.
+    library: Option<PathBuf>,
+    setlist: Option<String>,
+}
+
+fn start_on(start: &Start) -> Result<(Arc<Client>, std::process::Child), String> {
+    let app = crate::launch::product().name();
     // The program itself, not the `studio-mcp` link it may have been called by.
     let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
     let mut command = std::process::Command::new(me);
     command.args(["--headless", "--keep", "--offline"]);
-    if let Some(session) = &session {
+    // Ignition headless keeps its own clock: no Ableton to wait for.
+    if crate::launch::product() == crate::launch::Product::Ignition {
+        command.arg("--own-clock");
+    }
+    if let Some(library) = &start.library {
+        if !library.join("Songs").is_dir() {
+            return Err(format!("{} isn't a library: it has no Songs folder (a library is <folder>/Songs and <folder>/Setlists)", library.display()));
+        }
+        command.env(studio_config::ENV_SONGS, library.join("Songs")).env(studio_config::ENV_SETLISTS, library.join("Setlists"));
+    }
+    if let Some(setlist) = &start.setlist {
+        command.args(["--setlist", setlist]);
+    }
+    if let Some(session) = &start.session {
         command.arg(session);
     }
-    let child = command
+    let mut child = command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|why| format!("starting a headless Studio: {why}"))?;
+        .map_err(|why| format!("starting a headless {app}: {why}"))?;
     let socket = agent_socket::runtime_path().join(format!("control-{}.sock", child.id()));
-    let until = Instant::now() + Duration::from_secs(60);
+    let until = Instant::now() + Duration::from_secs(120);
     while Instant::now() < until {
         if let Ok(client) = connect(&Which::Socket(socket.clone())) {
-            eprintln!("studio mcp: started a headless Studio, process {}", child.id());
-            return Ok(client);
+            eprintln!("{} mcp: started a headless {app}, process {}", app.to_lowercase(), child.id());
+            return Ok((client, child));
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!("the headless {app} (process {}) ended before it served its control socket: {status}", child.id()));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(format!("the headless Studio (process {}) didn't open its control socket within a minute", child.id()))
+    let _ = child.kill(); // It never answered: not left running.
+    Err(format!("the headless {app} (process {}) didn't open its control socket within two minutes", child.id()))
 }
 
 /// Streamable HTTP on `address`: each request answered by the server (the
@@ -603,25 +818,7 @@ pub fn light_set(args: &[String]) -> i32 {
             return exit::REFUSED;
         }
     };
-    let entries = resolved["setlist"]["entries"].as_array().cloned().unwrap_or_default();
-    let here = resolved["availability"].as_array().cloned().unwrap_or_default();
-    for (n, (entry, available)) in entries.iter().zip(&here).enumerate() {
-        let mut line = json!({ "n": n + 1, "entry": entry["piece"] });
-        match (available["state"] == "here").then_some(available) {
-            Some(found) => {
-                let folder = PathBuf::from(found["folder"].as_str().unwrap_or_default());
-                line["folder"] = json!(folder);
-                line["length_said"] = found["length"].clone();
-                match session_text_in(&folder) {
-                    Ok((file, project)) => {
-                        line["session"] = json!(file);
-                        line["facts"] = lighting_lens::facts(&project);
-                    }
-                    Err(why) => line["problem"] = json!(why),
-                }
-            }
-            None => line["problem"] = json!(format!("not here: {}", available)),
-        }
+    for line in set_lights(&resolved) {
         println!("{line}");
     }
     0

@@ -75,10 +75,21 @@ const DARK_SPAN: f64 = 2.0;
 /// The desk's own item when the show is evaluated (the player's numbers).
 const DESK: (item::ItemId, track::TrackId) = (item::ItemId(u64::MAX), track::TrackId(u64::MAX));
 
+/// The effect library as the app plays it now (the shipped effects with
+/// the user's over them), for the offline evaluation; none when it can't
+/// be read. Asked again at each check, picture and frame, so an effect
+/// made a moment ago plays in them.
+pub type Effects = Arc<dyn Fn() -> Option<light_effect_library::Library> + Send + Sync>;
+
 /// The lens over `inner`, the action surface.
 pub struct Lens {
     inner: Arc<dyn Surface>,
     ops: Vec<Op>,
+    /// The effect library laid over the offline stage, as the engine lays
+    /// it over its own (`effect_library_show::lay`): without it, per-frame
+    /// (Luau `frame`, phaser) effects and the user's own don't play in
+    /// lighting.check, lighting.picture and lighting.frame.
+    effects: Option<Effects>,
     /// What the show names that its paired venue lacks, as the project was
     /// last read ([`Lens::project_and_source`]): `lighting.check`'s
     /// `unmapped` findings.
@@ -127,6 +138,35 @@ impl Lens {
                 Effect::Reads,
                 "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a desk of more than 24 columns comes as one line per group (its columns' ids by family) until narrowed: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
                 object(json!({ "group": { "type": "string" }, "family": { "type": "string" }, "columns_only": { "type": "boolean" }, "full": { "type": "boolean" } }), &[]),
+            ),
+            Op::new(
+                "lighting.busk_looks",
+                Effect::Reads,
+                "The busk's looks, as the Console's Looks page lists them (in its order): the desk's energy levels, and each look's id, name, place, energy steps (id, name, where on the fader), FX changes, and each recorded cell: its step, focus (dark, silhouette, ambient, lead, all) and what it selects, columns and entries by name with a level. A cell not recorded plays the nearest recorded step at that focus. lighting_busk_look makes and changes them.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.busk_look",
+                Effect::Changes,
+                "Make or change one busk look by name, everything by name (the desk's own look actions, as the Console's Looks page makes them): `look` (made at the end, or at `index`, when the desk has no look of that name), `rename`, `index` (moved there among the looks: the order the Console lists them), `steps` ([{name, at}], calmest first, at 0 to 1 with the first near 0.2: 0 is dark; a step keeping its name keeps its cells), `cells` (each recorded over what was there: {step: a step's name or id (none: the first), focus: dark|silhouette|ambient|lead|all (none: all), columns: [{column: a desk column's name or id, or group + family, entries: [entry names], level: 0-1}]}), `clear` ([{step, focus}]), `fx` ([{kind: hit|build|fill|stop|final|swell, include: [tags], exclude: [tags]}]), `remove: true`. Names come from lighting_palettes {group} (columns and entries) and lighting_busk_looks. Refused as a whole, with why, when anything doesn't fit the desk. Answers the look as lighting_busk_looks reads it. One undo step.",
+                object(
+                    json!({
+                        "look": { "type": "string" }, "rename": { "type": "string" }, "index": { "type": "integer", "minimum": 0 },
+                        "steps": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "at": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["name", "at"] } },
+                        "cells": { "type": "array", "items": { "type": "object", "properties": {
+                            "step": { "type": ["string", "integer"] }, "focus": { "type": "string", "enum": ["dark", "silhouette", "ambient", "lead", "all"] },
+                            "columns": { "type": "array", "items": { "type": "object", "properties": {
+                                "column": { "type": ["string", "integer"] }, "group": { "type": "string" }, "family": { "type": "string" },
+                                "entries": { "type": "array", "items": { "type": "string" } }, "entry": { "type": "string" },
+                                "level": { "type": "number", "minimum": 0, "maximum": 1 },
+                            } } },
+                        }, "required": ["columns"] } },
+                        "clear": { "type": "array", "items": { "type": "object", "properties": { "step": { "type": ["string", "integer"] }, "focus": { "type": "string", "enum": ["dark", "silhouette", "ambient", "lead", "all"] } } } },
+                        "fx": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["hit", "build", "fill", "stop", "final", "swell"] }, "include": { "type": "array", "items": { "type": "string" } }, "exclude": { "type": "array", "items": { "type": "string" } } }, "required": ["kind"] } },
+                        "remove": { "type": "boolean" },
+                    }),
+                    &["look"],
+                ),
             ),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
             Op::new(
@@ -301,7 +341,7 @@ impl Lens {
                 object(json!({}), &[]),
             ),
         ];
-        Lens { inner, ops, unmapped: std::sync::Mutex::default() }
+        Lens { inner, ops, effects: None, unmapped: std::sync::Mutex::default() }
     }
 
     /// The project as the lens reads it: a session with no regions has its
@@ -362,6 +402,8 @@ impl Surface for Lens {
                 let project = self.project()?;
                 Ok(palettes(&project, &self.known(&project), live, &args))
             }
+            "lighting.busk_looks" => Ok(busk::looks(&self.project()?.show.desk)),
+            "lighting.busk_look" => self.grouped("Lighting: busk look", |lens| lens.busk_look(&args)),
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.show_of_song" => live::show_of_song(&self.project()?, &args),
             "lighting.change" => self.grouped("Lighting: change", |lens| lens.change(&args)),
@@ -371,21 +413,21 @@ impl Surface for Lens {
             "lighting.add_lane" => self.grouped("Lighting: add a lane", |lens| lens.add_lane(&args)),
             "lighting.set_scheme" => self.grouped("Lighting: set the scheme", |lens| lens.set_scheme(&args)),
             "lighting.declare" => self.grouped("Lighting: declare findings", |lens| lens.declare(&args)),
-            "lighting.declarations" => Ok(declarations(&self.project()?)),
+            "lighting.declarations" => Ok(declarations(&self.project()?, self.library().as_ref())),
             "lighting.undeclare" => self.grouped("Lighting: undeclare findings", |lens| lens.undeclare(&args)),
             "lighting.check" => {
                 let project = self.project()?;
                 let unmapped = self.unmapped.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-                check(&project, &args, &unmapped)
+                check(&project, &args, &unmapped, self.library().as_ref())
             }
-            "lighting.picture" => picture(&self.project()?, &args),
-            "lighting.frame" => frame(&self.project()?, &args),
+            "lighting.picture" => picture(&self.project()?, &args, self.library().as_ref()),
+            "lighting.frame" => frame(&self.project()?, &args, self.library().as_ref()),
             "lighting.brief" => {
                 let project = self.project()?;
                 let chart = self.inner.call("read.get_chart", json!({})).ok().filter(|c| c["source"] == "chart").or_else(|| project.chart.text.clone().map(|text| json!({ "text": text, "sections": [] })));
                 Ok(brief(&project, chart.as_ref()))
             }
-            "lighting.review" => review(&self.project()?, &args),
+            "lighting.review" => review(&self.project()?, &args, self.library().as_ref()),
             "lighting.hits" => {
                 let (project, from) = self.project_and_source()?;
                 let mut answer = hits(&project);
@@ -556,11 +598,24 @@ impl Lens {
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
     }
 
+    /// `lighting.busk_look`: the desk's look actions [`busk::plan`] makes,
+    /// each sent as the table's own `desk.*` action.
+    fn busk_look(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let (actions, answer) = busk::plan(&project.show.desk, args)?;
+        for action in actions {
+            let mut fields = serde_json::to_value(&action).map_err(|why| Fault::new(Class::Failed, why.to_string()))?;
+            let op = fields.as_object_mut().and_then(|f| f.remove("action")).and_then(|a| a.as_str().map(str::to_owned)).unwrap_or_default();
+            self.inner.call(&format!("desk.{op}"), fields)?;
+        }
+        Ok(answer)
+    }
+
     fn declare(&self, args: &Value) -> Result<Value, Fault> {
         let project = self.project()?;
         let section = args["section"].as_str().ok_or_else(|| Fault::bad_arguments("lighting.declare", "`section` is the section the finding is in, as the check names it"))?;
         let reason = args["reason"].as_str().filter(|r| !r.trim().is_empty()).ok_or_else(|| Fault::bad_arguments("lighting.declare", "`reason`: why it's meant, in words"))?;
-        let checked = check(&project, &json!({ "per_second": 4 }), &[])?;
+        let checked = check(&project, &json!({ "per_second": 4 }), &[], self.library().as_ref())?;
         let declarable = |f: &&Value| matches!(f["kind"].as_str(), Some("dark" | "nothing_programmed" | "dips_dark"));
         let all: Vec<&Value> = checked["findings"].as_array().into_iter().flatten().filter(declarable).collect();
         let wanted: Vec<&Value> = all
@@ -799,14 +854,35 @@ struct Known {
 }
 
 impl Lens {
+    /// The lens with `effects` laid over its offline stage ([`Effects`]).
+    #[must_use]
+    pub fn with_effects(mut self, effects: Effects) -> Lens {
+        self.effects = Some(effects);
+        self
+    }
+
+    fn library(&self) -> Option<light_effect_library::Library> {
+        self.effects.as_ref().and_then(|effects| effects())
+    }
+
     /// [`Known::of`] `project`, with the effect library's names: the
     /// engine's library (shipped and user effects, per-frame ones too, and
     /// MAtricks presets) is what plays, so what it holds may be placed.
     /// No library answering (a surface without one): the show's own.
     fn known(&self, project: &ProjectState) -> Known {
         let mut known = Known::of(project);
-        if let Ok(Value::Array(entries)) = self.inner.call("effect_library.list_effect_files", json!({})) {
-            known.add_library(&entries);
+        match self.inner.call("effect_library.list_effect_files", json!({})) {
+            Ok(Value::Array(entries)) => known.add_library(&entries),
+            // No library answering here: the one laid over the offline
+            // stage, if any, is what plays.
+            _ => {
+                if let Some(library) = self.library() {
+                    known.effects.extend(library.effects().map(|effect| effect.name.clone()));
+                    known.trick_presets.extend(library.trick_presets().into_keys());
+                    known.effects.sort();
+                    known.effects.dedup();
+                }
+            }
         }
         known
     }
@@ -1189,8 +1265,8 @@ fn programmed(project: &ProjectState, from: f64, to: f64) -> String {
 }
 
 /// `lighting.declarations`: each kept declaration and whether it holds.
-fn declarations(project: &ProjectState) -> Value {
-    let checked = check(project, &json!({ "per_second": 4 }), &[]).unwrap_or_default();
+fn declarations(project: &ProjectState, library: Option<&light_effect_library::Library>) -> Value {
+    let checked = check(project, &json!({ "per_second": 4 }), &[], library).unwrap_or_default();
     let listed: Vec<Value> = project
         .declared
         .declared
@@ -1213,9 +1289,9 @@ fn declared_dark(args: &Value, section: &str) -> bool {
 }
 
 /// `lighting.review`: the show judged by the recipe's rules.
-fn review(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+fn review(project: &ProjectState, args: &Value, library: Option<&light_effect_library::Library>) -> Result<Value, Fault> {
     let per_second = args["per_second"].as_f64().unwrap_or(4.0);
-    let checked = check(project, &json!({ "per_second": per_second }), &[])?;
+    let checked = check(project, &json!({ "per_second": per_second }), &[], library)?;
     let declared = |key: &str| -> Vec<String> { args["declared"][key].as_array().map(|names| names.iter().filter_map(|n| n.as_str().map(str::to_lowercase)).collect()).unwrap_or_default() };
     let same_ok = declared("same");
     let findings = checked["findings"].as_array().cloned().unwrap_or_default();
@@ -2198,7 +2274,17 @@ struct Evaluated {
 
 impl Evaluated {
     fn of(project: &ProjectState) -> Evaluated {
-        let stage = Arc::new(Stage::from_project(&project.patch, &project.fixtures, &project.show));
+        Evaluated::with(project, None)
+    }
+
+    /// `project` evaluated with `library` laid over its stage, as the
+    /// engine plays it.
+    fn with(project: &ProjectState, library: Option<&light_effect_library::Library>) -> Evaluated {
+        let mut stage = Stage::from_project(&project.patch, &project.fixtures, &project.show);
+        if let Some(library) = library {
+            effect_library_show::lay(&mut stage, library, &effect_library_show::LastGood::default());
+        }
+        let stage = Arc::new(stage);
         let timeline: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
         // Presses played through the desk, as the engine plays them, with
         // no hand on it.
@@ -2324,7 +2410,7 @@ fn name_of(colour: [u8; 3]) -> String {
     format!("{nearest} #{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2])
 }
 
-fn check(project: &ProjectState, args: &Value, unmapped: &[show_import::pairing::Unmapped]) -> Result<Value, Fault> {
+fn check(project: &ProjectState, args: &Value, unmapped: &[show_import::pairing::Unmapped], library: Option<&light_effect_library::Library>) -> Result<Value, Fault> {
     let length = song_length(project);
     let from = args["from"].as_f64().unwrap_or(0.0).max(0.0);
     let to = args["to"].as_f64().unwrap_or(length).min(length.max(from));
@@ -2333,7 +2419,7 @@ fn check(project: &ProjectState, args: &Value, unmapped: &[show_import::pairing:
         return Err(Fault::bad_arguments("lighting.check", format!("{from} to {to}: nothing to check (the song is {length:.1} s)")));
     }
     let groups = project.patch.groups();
-    let mut evaluated = Evaluated::of(project);
+    let mut evaluated = Evaluated::with(project, library);
     // Where each mover rests when nothing aims it: what "never aimed" is.
     let rest = resting_aims(project);
     let mut movers: BTreeMap<fixture::ChanId, (String, bool, bool)> = rest.iter().map(|(chan, (name, _))| (*chan, (name.clone(), false, false))).collect();
@@ -2860,9 +2946,9 @@ fn moment(project: &ProjectState, args: &Value, op: &str) -> Result<f64, Fault> 
 /// instant itself, a rounding put it in the section before).
 const JUST_AFTER: f64 = 0.001;
 
-fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+fn frame(project: &ProjectState, args: &Value, library: Option<&light_effect_library::Library>) -> Result<Value, Fault> {
     let at = moment(project, args, "lighting.frame")?;
-    let mut evaluated = Evaluated::of(project);
+    let mut evaluated = Evaluated::with(project, library);
     let frame = evaluated.settled(at + JUST_AFTER);
     let universes: Vec<Value> = frame
         .numbers
@@ -2874,9 +2960,9 @@ fn frame(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     Ok(json!({ "at": place_of(&project.tempo, at), "section": section_at(project, at), "universes": universes }))
 }
 
-fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
+fn picture(project: &ProjectState, args: &Value, library: Option<&light_effect_library::Library>) -> Result<Value, Fault> {
     let at = moment(project, args, "lighting.picture")?;
-    let mut evaluated = Evaluated::of(project);
+    let mut evaluated = Evaluated::with(project, library);
     let _ = evaluated.settled(at + JUST_AFTER);
     let readings = evaluated.at(project, at + JUST_AFTER);
     let placed = stage_picture::StagePicture { fixtures: readings.iter().filter(|r| r.placed).map(|r| r.fixture.clone()).collect() };
@@ -2894,6 +2980,7 @@ fn picture(project: &ProjectState, args: &Value) -> Result<Value, Fault> {
     }))
 }
 
+mod busk;
 mod live;
 
 #[cfg(test)]

@@ -71,13 +71,20 @@ impl Run {
     /// The lights as they leave the engine, once they've held still for a
     /// few frames (a seek's state built and published).
     fn settled_lights(&mut self) -> Vec<u8> {
+        // Still for 20 frames and 1.5 s: on a loaded machine a seek's state
+        // can take longer than 20 frames to build, and the old place's
+        // lights hold still meanwhile.
         let mut last = Vec::new();
-        let mut still = 0;
-        let until = Instant::now() + Duration::from_secs(10);
-        while still < 20 {
+        let (mut still, mut since) = (0, Instant::now());
+        let until = Instant::now() + Duration::from_secs(20);
+        while still < 20 || since.elapsed() < Duration::from_millis(1500) {
             self.frame();
             let now = self.harness.engine.lights().map(|lights| lights.levels.iter().flatten().copied().collect::<Vec<u8>>()).unwrap_or_default();
-            still = if now == last { still + 1 } else { 0 };
+            if now == last {
+                still += 1;
+            } else {
+                (still, since) = (0, Instant::now());
+            }
             last = now;
             assert!(Instant::now() < until, "{}: the lights never settled", self.step);
         }

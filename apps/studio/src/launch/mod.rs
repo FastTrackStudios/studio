@@ -376,7 +376,7 @@ pub fn main_as(product: Product) -> ExitCode {
     match run(&args, &|name| std::env::var(name).ok()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            eprintln!("studio: {why}");
+            eprintln!("{}: {why}", product.name().to_lowercase());
             ExitCode::FAILURE
         }
     }
@@ -751,9 +751,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             #[cfg(not(feature = "window"))]
             let shots = None;
             let host = Arc::new(crate::control::Host { inbox, windows: platforms.len(), engine: engine.clone(), shots });
-            match agent_socket::serve(host, "Studio", &agent_socket::runtime_path(), folder.as_deref()) {
+            match agent_socket::serve(host, product().name(), &agent_socket::runtime_path(), folder.as_deref()) {
                 Ok(serving) => {
-                    eprintln!("studio: agents reach this Studio with `studio mcp` (control socket {})", serving.socket().display());
+                    let (name, me) = (product().name(), product().name().to_lowercase());
+                    eprintln!("{me}: agents reach this {name} with `{me} mcp` (control socket {})", serving.socket().display());
                     Some(serving)
                 }
                 Err(why) => {
