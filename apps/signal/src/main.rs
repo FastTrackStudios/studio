@@ -88,7 +88,15 @@ struct Options {
 impl Options {
     fn parse(args: &[String]) -> Result<Options, String> {
         let (mode, rest) = Mode::parse(args)?;
-        let mut options = Options { mode, setlist: None, profile: PROFILE.to_owned(), session_pass: None, rig_pass: None, size: SIZE, clicks: Vec::new() };
+        let mut options = Options {
+            mode,
+            setlist: None,
+            profile: PROFILE.to_owned(),
+            session_pass: None,
+            rig_pass: None,
+            size: SIZE,
+            clicks: Vec::new(),
+        };
         let mut rest = rest.iter();
         while let Some(arg) = rest.next() {
             let mut value = || rest.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
@@ -116,7 +124,11 @@ impl Options {
 /// rig on the sound card, the links of the mode.
 fn open(options: &Options) -> Result<HostRef, String> {
     let env = |name: &str| std::env::var(name).ok();
-    let platform = studio_config::Platform { config_dir: dirs::config_dir(), data_dir: dirs::data_dir(), home_dir: dirs::home_dir() };
+    let platform = studio_config::Platform {
+        config_dir: dirs::config_dir(),
+        data_dir: dirs::data_dir(),
+        home_dir: dirs::home_dir(),
+    };
     let read = |path: &Path| match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -148,7 +160,15 @@ fn window(host: HostRef, size: (u32, u32)) {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title("Signal")
         .with_surface_size(dioxus_native::LogicalSize::new(f64::from(size.0), f64::from(size.1)));
-    dioxus_native::launch_cfg_with_props(Window, WindowProps { host, width: f64::from(size.0) }, vec![], vec![Box::new(attributes)]);
+    dioxus_native::launch_cfg_with_props(
+        Window,
+        WindowProps {
+            host,
+            width: f64::from(size.0),
+        },
+        vec![],
+        vec![Box::new(attributes)],
+    );
 }
 
 /// The window: Signal at the window's width (its surface over its scale).

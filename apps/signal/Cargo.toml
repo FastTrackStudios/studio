@@ -33,7 +33,6 @@ headless-window.workspace = true
 # The made-up library, in a folder of the test's own.
 library-bundle.workspace = true
 setlist.workspace = true
-setlist-files.workspace = true
 launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.
 signal-performance.workspace = true
@@ -41,8 +40,5 @@ signal-performance-fake.workspace = true
 show-link.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
-carrier.workspace = true
-lan-carrier.workspace = true
-architect.workspace = true
 serde_json.workspace = true
 tempfile = "3"

@@ -19425,18 +19425,14 @@ dependencies = [
 name = "signal-app"
 version = "26.12.2"
 dependencies = [
- "architect",
- "carrier",
  "dioxus",
  "dioxus-native",
  "dirs",
  "headless-window",
- "lan-carrier",
  "launcher-model",
  "library-bundle",
  "serde_json",
  "setlist",
- "setlist-files",
  "show-follow",
  "show-link",
  "show-position",
@@ -19487,7 +19483,7 @@ dependencies = [
  "signal-live-view",
  "signal-pages",
  "signal-performance",
- "signal-performance-fake",
+ "signal-performance-conformance",
  "signal-performance-store",
  "signal-rig-link",
  "sound-card",

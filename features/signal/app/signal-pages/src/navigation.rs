@@ -12,10 +12,16 @@ use setlist::{EntryId, SetlistId};
 /// Where Signal opens: on `set`'s Overview when there's one, else Home.
 #[must_use]
 pub fn opening(set: Option<SetlistId>) -> Where {
-    let home = Where { app: App::Signal, ..Where::at(Place::Setlists) };
+    let home = Where {
+        app: App::Signal,
+        ..Where::at(Place::Setlists)
+    };
     match set {
         Some(set) => arrive(home.push(Opened::Setlist(set))),
-        None => Where { app: App::Signal, ..Where::at(Place::Home) },
+        None => Where {
+            app: App::Signal,
+            ..Where::at(Place::Home)
+        },
     }
 }
 

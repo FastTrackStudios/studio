@@ -29,7 +29,9 @@ pub struct Library {
 }
 
 fn today() -> i64 {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     i64::try_from(since.as_secs() / 86_400).unwrap_or_default()
 }
 
@@ -37,8 +39,8 @@ fn today() -> i64 {
 /// ([`SONG_RIG`]) as a session's Signal fx holds one.
 pub fn library(root: &Path) -> Library {
     let folders = library_bundle::Folders::in_root(root);
-    let store = setlist_files::FolderStore::new(setlist_files::Folders { songs: folders.songs.clone(), setlists: folders.setlists.clone() });
-    library_bundle::give_made_up(&folders, today(), &store).expect("the made-up library");
+    let store = signal_assembly::setlist_store(&folders.songs, &folders.setlists);
+    library_bundle::give_made_up(&folders, today(), &*store).expect("the made-up library");
     let set = library_bundle::setlist_named(&store, library_bundle::MADE_UP_SET).expect("the made-up set");
     let resolved = store.resolve(set).expect("the set resolves");
     let order = launcher_model::running_order(&resolved, &store.library());
@@ -55,7 +57,11 @@ pub fn library(root: &Path) -> Library {
     let mut text = std::fs::read_to_string(&session).unwrap_or_default();
     text.push_str(&signal_chains(&rig_named(SONG_RIG)));
     std::fs::write(&session, text).expect("song two's rig written");
-    Library { songs: folders.songs, setlists: folders.setlists, entries }
+    Library {
+        songs: folders.songs,
+        setlists: folders.setlists,
+        entries,
+    }
 }
 
 /// A profile called `name` (the starter's patches).
@@ -79,7 +85,9 @@ fn signal_chains(profile: &Profile) -> String {
         }
     }
     state.push('"');
-    format!("\nsignal-chains (\n    {{owner {{track 99}}, name \"Rig\", lanes ({{name \"Main\", blocks ({{id \"99\", name \"Signal\", bypass false, kind {{signal \"signal\"}}, state {state}}})}})}}\n)\n")
+    format!(
+        "\nsignal-chains (\n    {{owner {{track 99}}, name \"Rig\", lanes ({{name \"Main\", blocks ({{id \"99\", name \"Signal\", bypass false, kind {{signal \"signal\"}}, state {state}}})}})}}\n)\n"
+    )
 }
 
 /// The rigs made, by profile name, in order.
@@ -99,7 +107,11 @@ pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<
         setlist: Some(library_bundle::MADE_UP_SET.to_owned()),
         make_rig: Box::new(move |profile: &Profile| {
             kept.borrow_mut().push(profile.name.clone());
-            Ok(Made { rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())), device: "Test rig".to_owned(), block: 128 })
+            Ok(Made {
+                rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())),
+                device: "Test rig".to_owned(),
+                block: 128,
+            })
         }),
         session_pass,
         rig_pass_file: root.join("rig-link.pass"),
@@ -122,7 +134,11 @@ impl Run {
         let started = Instant::now();
         let vdom = VirtualDom::new_with_props(SignalApp, SignalAppProps::new(host, f64::from(size.0)));
         let window = headless_window::Headless::new(vdom, size, 0.0);
-        Run { window, step: "opening", started }
+        Run {
+            window,
+            step: "opening",
+            started,
+        }
     }
 
     pub fn now(&self) -> f64 {
@@ -143,7 +159,12 @@ impl Run {
             if done(self) {
                 return;
             }
-            assert!(Instant::now() < until, "{}: {what} never came; on screen:\n{}", self.step, self.marks());
+            assert!(
+                Instant::now() < until,
+                "{}: {what} never came; on screen:\n{}",
+                self.step,
+                self.marks()
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -157,7 +178,13 @@ impl Run {
         let tree = self.window.tree();
         tree.elements
             .iter()
-            .filter(|element| element.shown.2 > 0.0 && element.attrs.iter().any(|(name, value)| name.starts_with("data-") && !value.is_empty()))
+            .filter(|element| {
+                element.shown.2 > 0.0
+                    && element
+                        .attrs
+                        .iter()
+                        .any(|(name, value)| name.starts_with("data-") && !value.is_empty())
+            })
             .map(|element| format!("{:?} {}", element.attrs, element.text))
             .take(60)
             .collect::<Vec<_>>()
@@ -171,11 +198,16 @@ impl Run {
     /// The text of what `selector` finds.
     pub fn text(&self, selector: &str) -> String {
         let tree = self.window.tree();
-        headless_window::find_in(&tree, selector, self.window.size()).map(|element| element.text.clone()).unwrap_or_default()
+        headless_window::find_in(&tree, selector, self.window.size())
+            .map(|element| element.text.clone())
+            .unwrap_or_default()
     }
 
     pub fn tap(&mut self, selector: &str) {
-        let at = self.window.middle(selector).unwrap_or_else(|| panic!("{}: nothing at {selector}; on screen:\n{}", self.step, self.marks()));
+        let at = self
+            .window
+            .middle(selector)
+            .unwrap_or_else(|| panic!("{}: nothing at {selector}; on screen:\n{}", self.step, self.marks()));
         let now = self.now();
         self.window.move_to(at, false, now);
         self.window.down(at, now);

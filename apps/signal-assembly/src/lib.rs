@@ -23,11 +23,23 @@ mod rig;
 
 mod card;
 mod host;
+mod relay;
 
 pub use card::{Made, MakeRig, choose_interface, on_sound_card};
 pub use host::{Desktop, Plan, RIG_PORT, SHOW_PORT};
+pub use relay::ShowRelay;
 
 use std::path::Path;
+
+/// The sets and songs kept in the folders `songs` and `setlists`, as
+/// [`Desktop`] reads them.
+#[must_use]
+pub fn setlist_store(songs: &Path, setlists: &Path) -> Box<dyn setlist::SetlistStore> {
+    Box::new(setlist_files::FolderStore::new(setlist_files::Folders {
+        songs: songs.to_owned(),
+        setlists: setlists.to_owned(),
+    }))
+}
 
 /// The rig made on this machine's sound card, through the interface the
 /// setup in Signal's home `home` chooses.

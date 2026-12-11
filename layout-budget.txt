@@ -343,13 +343,15 @@
   76 show
   14 show-cook
    0 show-engine
-   4 show-follow
+   6 show-follow
    9 show-import
-   3 show-link
+   5 show-link
   15 show-player
    0 showcase
    3 showcase-kit
   90 signal
+   0 signal-app
+   1 signal-assembly
    2 signal-conformance
    4 signal-dsp
    3 signal-engine
@@ -357,9 +359,10 @@
    0 signal-grid
    1 signal-live-view
    9 signal-model
+   2 signal-pages
   25 signal-performance
    4 signal-performance-conformance
-   1 signal-performance-fake
+   3 signal-performance-fake
    3 signal-performance-store
    8 signal-support
    9 signal-view

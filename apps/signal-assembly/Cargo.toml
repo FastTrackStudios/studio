@@ -60,5 +60,5 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-signal-performance-fake.workspace = true
+signal-performance-conformance.workspace = true
 tempfile = "3"

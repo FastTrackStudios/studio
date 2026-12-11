@@ -54,7 +54,12 @@ pub fn on_sound_card(profile: &Profile, setup: &RigSetup) -> Result<Made, RigErr
         output_at: setup.output_channels.0,
         buffer: 0,
     });
-    let config = Config { rate: SampleRate::new(rate).map_err(|why| not_started(why.to_string()))?, block_frames: block, channels: 2, inputs: 1 };
+    let config = Config {
+        rate: SampleRate::new(rate).map_err(|why| not_started(why.to_string()))?,
+        block_frames: block,
+        channels: 2,
+        inputs: 1,
+    };
     card.open(
         config,
         Box::new(move |block: &Block, _late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
@@ -67,7 +72,15 @@ pub fn on_sound_card(profile: &Profile, setup: &RigSetup) -> Result<Made, RigErr
     )
     .map_err(|why| not_started(why.to_string()))?;
     let device = card.name();
-    Ok(Made { rig: Arc::new(CardRig { control, rate, card: Mutex::new(card) }), device, block })
+    Ok(Made {
+        rig: Arc::new(CardRig {
+            control,
+            rate,
+            card: Mutex::new(card),
+        }),
+        device,
+        block,
+    })
 }
 
 /// The rig playing on a sound card: its patches' control, and the card,
@@ -143,4 +156,22 @@ pub fn choose_interface(setup: &signal_performance::setup::Setup) -> RigSetup {
         .or_else(|| setup.rigs.get(setup.rig_index))
         .cloned()
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The card rig's promises, over a card never opened: its patches made
+    /// as a sound card's are, their control what the rig answers with.
+    fn unplugged(patches: &signal::Patches) -> CardRig {
+        let played = WebRig::load(patches, Arc::new(Assets::default()), 48_000, 128).expect("built-in blocks always load");
+        CardRig {
+            control: played.control().clone(),
+            rate: 48_000,
+            card: Mutex::new(SoundCard::choosing(Choice::default())),
+        }
+    }
+
+    signal_performance_conformance::suite!(rig, unplugged);
 }

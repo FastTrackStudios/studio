@@ -25,7 +25,10 @@ fn walk(size: (u32, u32)) {
     run.step = "the set's Overview";
     run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
     assert!(run.has("[data-signal-mode=standalone]"), "the mode bar says Standalone");
-    assert!(run.has("[data-signal-rig=none]") && run.has("[data-signal-press=load]"), "no rig until Load");
+    assert!(
+        run.has("[data-signal-rig=none]") && run.has("[data-signal-press=load]"),
+        "no rig until Load"
+    );
     assert!(rigs.borrow().is_empty(), "nothing was made");
     assert!(!run.has("[data-home-sets]"), "no set dots: nothing to swipe to");
     for tab in ["Chart", "Lyrics", "Teams", "Notes", "More", "Session", "Ignition"] {
@@ -33,28 +36,47 @@ fn walk(size: (u32, u32)) {
     }
     assert!(!run.has("[data-home-press=play-the-set]"), "no Listen: Signal plays no tracks");
     assert!(run.has("[data-home-press=open-view]"), "Open Signal, beside the pill");
-    run.until("each song's rig", Duration::from_secs(10), |run| run.has("[data-home-song] [data-song-rig]"));
+    run.until("each song's rig", Duration::from_secs(10), |run| {
+        run.has("[data-home-song] [data-song-rig]")
+    });
     let chips = run.values("data-song-rig");
     let rigged: Vec<&(String, String)> = chips.iter().filter(|(kind, _)| kind == "rig").collect();
     assert_eq!(rigged.len(), 1, "song two's session alone holds a rig: {chips:?}");
-    assert!(rigged[0].1.contains(SONG_RIG), "its chip names the rig and its patches: {:?}", rigged[0].1);
-    assert_eq!(chips.iter().filter(|(kind, _)| kind == "none").count(), library.entries.len() - 1, "every other song's has none");
+    assert!(
+        rigged[0].1.contains(SONG_RIG),
+        "its chip names the rig and its patches: {:?}",
+        rigged[0].1
+    );
+    assert_eq!(
+        chips.iter().filter(|(kind, _)| kind == "none").count(),
+        library.entries.len() - 1,
+        "every other song's has none"
+    );
 
     run.step = "Open Signal";
     run.tap("[data-home-press=open-view]");
-    run.until("Signal's page", Duration::from_secs(10), |run| run.showing("Signal") && run.has("[data-signal-page=signal]"));
+    run.until("Signal's page", Duration::from_secs(10), |run| {
+        run.showing("Signal") && run.has("[data-signal-page=signal]")
+    });
     for tab in ["Switches", "Macros", "Browser"] {
         assert!(run.has(&format!("[data-home-tab={tab}]")), "Signal's view has {tab}");
     }
-    assert!(!run.has("[data-home-tab=Overview]") && !run.has("[data-home-sets]"), "one set of tabs, no dots");
+    assert!(
+        !run.has("[data-home-tab=Overview]") && !run.has("[data-home-sets]"),
+        "one set of tabs, no dots"
+    );
 
     run.step = "Switches";
     run.tap("[data-home-tab=Switches]");
-    run.until("Switches", Duration::from_secs(10), |run| run.showing("Switches") && run.has("[data-signal-page=switches]"));
+    run.until("Switches", Duration::from_secs(10), |run| {
+        run.showing("Switches") && run.has("[data-signal-page=switches]")
+    });
 
     run.step = "Load";
     run.tap("[data-signal-press=load]");
-    run.until("the rig playing", Duration::from_secs(10), |run| run.has("[data-signal-rig=playing]"));
+    run.until("the rig playing", Duration::from_secs(10), |run| {
+        run.has("[data-signal-rig=playing]")
+    });
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "Load made the library's rig, once");
     assert!(run.has("[data-signal-page=switches]"), "the page made again on the rig");
 

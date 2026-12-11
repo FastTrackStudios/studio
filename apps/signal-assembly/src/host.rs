@@ -63,9 +63,16 @@ struct Playing {
 enum Links {
     None,
     /// A Remote device: following Session (when dialled), serving its rig.
-    Device { follow: Option<Follow>, server: Option<Served> },
+    Device {
+        follow: Option<Follow>,
+        server: Option<Served>,
+    },
     /// A controller of the device at `device`.
-    Controller { dial: RigDial, link: lan_carrier::Link, device: String },
+    Controller {
+        dial: RigDial,
+        link: lan_carrier::Link,
+        device: String,
+    },
 }
 
 struct Follow {
@@ -116,7 +123,11 @@ fn traced(carrier: impl carrier::Carrier + Send + Sync + 'static) -> CarrierRef 
 
 /// `address` with `port` when it names none.
 fn with_port(address: &str, port: u16) -> String {
-    if address.contains(':') { address.trim().to_owned() } else { format!("{}:{port}", address.trim()) }
+    if address.contains(':') {
+        address.trim().to_owned()
+    } else {
+        format!("{}:{port}", address.trim())
+    }
 }
 
 /// Why a dialled link isn't joined, in a few words; none while it is.
@@ -141,35 +152,63 @@ impl Desktop {
             Mode::Device { session } => {
                 let follow = match session {
                     Some(address) => {
-                        let pass = plan.session_pass.clone().ok_or("following Session needs its pass (--session-pass)")?;
+                        let pass = plan
+                            .session_pass
+                            .clone()
+                            .ok_or("following Session needs its pass (--session-pass)")?;
                         let pass = lan_carrier::Pass::parse(&pass).map_err(|why| format!("the session's pass: {why}"))?;
-                        let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass).map_err(|why| format!("following Session at {address}: {why}"))?;
-                        Some(Follow { show: ShowLink::new(traced(link.clone())), link })
+                        let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass)
+                            .map_err(|why| format!("following Session at {address}: {why}"))?;
+                        Some(Follow {
+                            show: ShowLink::new(traced(link.clone())),
+                            link,
+                        })
                     }
                     None => None,
                 };
-                Links::Device { follow, server: Some(serve(&plan.rig_pass_file, plan.rig_port)?) }
+                Links::Device {
+                    follow,
+                    server: Some(serve(&plan.rig_pass_file, plan.rig_port)?),
+                }
             }
             Mode::Controller { device } => {
                 let pass = match &plan.rig_pass {
                     Some(pass) => pass.clone(),
-                    None => lan_carrier::Pass::load_or_mint(&plan.rig_pass_file).map_err(|why| format!("the rig link's pass: {why}"))?.reveal(),
+                    None => lan_carrier::Pass::load_or_mint(&plan.rig_pass_file)
+                        .map_err(|why| format!("the rig link's pass: {why}"))?
+                        .reveal(),
                 };
                 let pass = lan_carrier::Pass::parse(&pass).map_err(|why| format!("the rig link's pass: {why}"))?;
-                let link = lan_carrier::Link::open(&with_port(device, plan.rig_port), own_peer(), pass).map_err(|why| format!("the device at {device}: {why}"))?;
+                let link = lan_carrier::Link::open(&with_port(device, plan.rig_port), own_peer(), pass)
+                    .map_err(|why| format!("the device at {device}: {why}"))?;
                 let dial = RigDial::new(traced(link.clone()), Arc::new(signal_rig_link::builtin_parameters));
-                Links::Controller { dial, link, device: device.clone() }
+                Links::Controller {
+                    dial,
+                    link,
+                    device: device.clone(),
+                }
             }
         };
         Ok(Desktop {
             mode: plan.mode,
-            store: FolderStore::new(setlist_files::Folders { songs: plan.songs, setlists: plan.setlists }),
+            store: FolderStore::new(setlist_files::Folders {
+                songs: plan.songs,
+                setlists: plan.setlists,
+            }),
             home: plan.home,
             profile: plan.profile,
             setlist: plan.setlist,
             make_rig: plan.make_rig,
             started: Instant::now(),
-            state: RefCell::new(State { playing: None, failed: None, asked: false, changed: false, links, folders: Vec::new(), following: None }),
+            state: RefCell::new(State {
+                playing: None,
+                failed: None,
+                asked: false,
+                changed: false,
+                links,
+                folders: Vec::new(),
+                following: None,
+            }),
         })
     }
 
@@ -185,7 +224,10 @@ impl Desktop {
     }
 
     fn files(&self, profile: &Profile) -> Arc<dyn RigFiles> {
-        Arc::new(signal_performance_store::Files::under(self.home.clone(), signal_performance_store::profile_path_in(&self.home, &profile.name)))
+        Arc::new(signal_performance_store::Files::under(
+            self.home.clone(),
+            signal_performance_store::profile_path_in(&self.home, &profile.name),
+        ))
     }
 
     /// `profile` played here, replacing the rig playing; the device's
@@ -195,7 +237,12 @@ impl Desktop {
         match (self.make_rig)(&profile) {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
-                state.playing = Some(Playing { rig, profile, device, block });
+                state.playing = Some(Playing {
+                    rig,
+                    profile,
+                    device,
+                    block,
+                });
                 state.failed = None;
             }
             Err(why) => {
@@ -224,17 +271,32 @@ impl Desktop {
 /// (minted there the first time): this machine's carrier into it as the
 /// rig.
 fn serve(pass_file: &Path, port: u16) -> Result<Served, String> {
-    let pass = lan_carrier::Pass::load_or_mint(pass_file).map_err(|why| format!("the rig link's pass in {}: {why}", pass_file.display()))?;
-    let relay = lan_carrier::Relay::start(std::net::SocketAddr::from(([0, 0, 0, 0], port)), pass.clone()).map_err(|why| format!("the rig link on port {port}: {why}"))?;
-    let own = lan_carrier::join(std::net::SocketAddr::from(([127, 0, 0, 1], relay.addr().port())), signal_rig_link::RIG, &pass).map_err(|why| format!("the rig link: {why}"))?;
+    let pass =
+        lan_carrier::Pass::load_or_mint(pass_file).map_err(|why| format!("the rig link's pass in {}: {why}", pass_file.display()))?;
+    let relay = lan_carrier::Relay::start(std::net::SocketAddr::from(([0, 0, 0, 0], port)), pass.clone())
+        .map_err(|why| format!("the rig link on port {port}: {why}"))?;
+    let own = lan_carrier::join(
+        std::net::SocketAddr::from(([127, 0, 0, 1], relay.addr().port())),
+        signal_rig_link::RIG,
+        &pass,
+    )
+    .map_err(|why| format!("the rig link: {why}"))?;
     tracing::info!(port = relay.addr().port(), pass_file = %pass_file.display(), "signal: controllers reach the rig");
-    Ok(Served { _relay: relay, server: RigServer::new(traced(own)) })
+    Ok(Served {
+        _relay: relay,
+        server: RigServer::new(traced(own)),
+    })
 }
 
 /// What the device serves, told to its controllers.
 fn tell_controllers(state: &mut State) {
-    let Links::Device { server: Some(served), .. } = &mut state.links else { return };
-    let rig = state.playing.as_ref().map(|playing| (playing.rig.clone(), serde_json::to_value(&playing.profile).unwrap_or_default()));
+    let Links::Device { server: Some(served), .. } = &mut state.links else {
+        return;
+    };
+    let rig = state
+        .playing
+        .as_ref()
+        .map(|playing| (playing.rig.clone(), serde_json::to_value(&playing.profile).unwrap_or_default()));
     served.server.serve(rig, state.failed.clone());
 }
 
@@ -245,7 +307,11 @@ fn session_file(folder: &Path) -> Option<PathBuf> {
     if named.is_file() {
         return Some(named);
     }
-    std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "session"))
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "session"))
 }
 
 /// The profile kept by Signal's library: every edit saved there.
@@ -285,7 +351,10 @@ impl SignalHost for Desktop {
         let all = self.store.setlists();
         let cards = launcher_model::setlist_cards(&all);
         match &self.setlist {
-            Some(name) => cards.iter().find(|card| card.name == *name || card.id.0 == *name).map(|card| card.id.clone()),
+            Some(name) => cards
+                .iter()
+                .find(|card| card.name == *name || card.id.0 == *name)
+                .map(|card| card.id.clone()),
             None => cards.first().map(|card| card.id.clone()),
         }
     }
@@ -314,9 +383,21 @@ impl SignalHost for Desktop {
         let state = self.state.borrow();
         if let Some(playing) = &state.playing {
             let files = self.files(&playing.profile);
-            let document = Rc::new(LibraryProfile { profile: RefCell::new(playing.profile.clone()), files: files.clone() });
+            let document = Rc::new(LibraryProfile {
+                profile: RefCell::new(playing.profile.clone()),
+                files: files.clone(),
+            });
             let starter = signal_performance_store::starter_named(&self.home, &playing.profile.name);
-            let mut live = Live::new(playing.rig.clone(), document, files, None, playing.device.clone(), playing.block, playing.profile.clone(), starter);
+            let mut live = Live::new(
+                playing.rig.clone(),
+                document,
+                files,
+                None,
+                playing.device.clone(),
+                playing.block,
+                playing.profile.clone(),
+                starter,
+            );
             live.autosaves = true;
             return Rc::new(live);
         }
@@ -332,26 +413,38 @@ impl SignalHost for Desktop {
     fn rig(&self) -> RigNow {
         let state = self.state.borrow();
         if let Some(playing) = &state.playing {
-            return RigNow::Playing { profile: playing.profile.name.clone(), device: playing.device.clone() };
+            return RigNow::Playing {
+                profile: playing.profile.name.clone(),
+                device: playing.device.clone(),
+            };
         }
         match &state.links {
             Links::Controller { dial, device, .. } => match dial.state() {
                 Dialled::Rig => RigNow::Playing {
-                    profile: dial.linked().and_then(|(_, value)| value.get("name").and_then(|name| name.as_str().map(str::to_owned))).unwrap_or_default(),
+                    profile: dial
+                        .linked()
+                        .and_then(|(_, value)| value.get("name").and_then(|name| name.as_str().map(str::to_owned)))
+                        .unwrap_or_default(),
                     device: device.clone(),
                 },
                 Dialled::NoRig { .. } | Dialled::Waiting if state.asked => RigNow::Asked,
                 Dialled::NoRig { failed } => RigNow::None { failed: failed.clone() },
                 Dialled::Waiting => RigNow::None { failed: None },
             },
-            Links::None | Links::Device { .. } => RigNow::None { failed: state.failed.clone() },
+            Links::None | Links::Device { .. } => RigNow::None {
+                failed: state.failed.clone(),
+            },
         }
     }
 
     fn load(&self, load: bool) {
         let mut state = self.state.borrow_mut();
         if let Links::Controller { dial, .. } = &state.links {
-            let sent = if load { dial.load(serde_json::to_value(self.library_profile()).unwrap_or_default()) } else { dial.unload() };
+            let sent = if load {
+                dial.load(serde_json::to_value(self.library_profile()).unwrap_or_default())
+            } else {
+                dial.unload()
+            };
             state.asked = load && sent;
             if !sent {
                 tracing::warn!("signal: the device isn't there to {}", if load { "load" } else { "unload" });
@@ -360,7 +453,9 @@ impl SignalHost for Desktop {
         }
         if load {
             let following = state.following.map(|(entry, _)| entry);
-            let profile = following.and_then(|entry| self.song_profile(&state, entry)).unwrap_or_else(|| self.library_profile());
+            let profile = following
+                .and_then(|entry| self.song_profile(&state, entry))
+                .unwrap_or_else(|| self.library_profile());
             self.start(&mut state, profile);
         } else {
             Self::stop(&mut state);
@@ -383,7 +478,9 @@ impl SignalHost for Desktop {
                 if let Some(follow) = follow {
                     follow.show.poll(now);
                     link = match follow.show.status(now) {
-                        Status::Waiting => Link::Waiting { why: trouble(&follow.link) },
+                        Status::Waiting => Link::Waiting {
+                            why: trouble(&follow.link),
+                        },
                         Status::Up { rtt_ms } => Link::Up { rtt_ms },
                         Status::Lost { .. } => Link::Lost,
                     };
@@ -393,7 +490,9 @@ impl SignalHost for Desktop {
             Links::Controller { dial, link: carried, .. } => {
                 changed = dial.poll();
                 link = match (dial.state(), trouble(carried)) {
-                    (Dialled::Waiting, why) => Link::Waiting { why: why.or_else(|| Some("the device isn't serving".to_owned())) },
+                    (Dialled::Waiting, why) => Link::Waiting {
+                        why: why.or_else(|| Some("the device isn't serving".to_owned())),
+                    },
                     (_, None) => Link::Up { rtt_ms: 0.0 },
                     (_, Some(why)) => Link::Waiting { why: Some(why) },
                 };
@@ -419,11 +518,18 @@ impl SignalHost for Desktop {
         let following = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
         if following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
             && let Some((entry, _)) = following
-            && let Some(profile) = rig_to_play(state.playing.as_ref().map(|playing| &playing.profile), self.song_profile(&state, entry))
+            && let Some(profile) = rig_to_play(
+                state.playing.as_ref().map(|playing| &playing.profile),
+                self.song_profile(&state, entry),
+            )
         {
             self.start(&mut state, profile);
         }
         state.following = following;
-        Tick { rig_changed: std::mem::take(&mut state.changed), link, following }
+        Tick {
+            rig_changed: std::mem::take(&mut state.changed),
+            link,
+            following,
+        }
     }
 }

@@ -7,14 +7,13 @@
 
 mod common;
 
-use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::Duration;
 
 use common::{Run, SONG_RIG, desktop, library};
 use show_follow::Cue;
 use show_link::{HOST, ShowHost};
 use show_position::ShowPosition;
+use signal_assembly::ShowRelay;
 use signal_pages::Mode;
 
 const DESKTOP: (u32, u32) = (1280, 820);
@@ -22,22 +21,34 @@ const DESKTOP: (u32, u32) = (1280, 820);
 /// Session's side: the show link's relay (kept: dropped, it closes) and
 /// its host.
 struct Session {
-    _relay: lan_carrier::Relay,
+    _relay: ShowRelay,
     host: ShowHost,
     address: String,
     pass: String,
 }
 
 fn session() -> Session {
-    let pass = lan_carrier::Pass::mint().expect("a pass");
-    let relay = lan_carrier::Relay::start(SocketAddr::from(([127, 0, 0, 1], 0)), pass.clone()).expect("the relay");
-    let own = lan_carrier::join(relay.addr(), HOST, &pass).expect("Session joins its relay");
-    Session { address: relay.addr().to_string(), host: ShowHost::new(Arc::new(own)), _relay: relay, pass: pass.reveal() }
+    let relay = ShowRelay::start_here().expect("the relay");
+    let own = relay.join(HOST).expect("Session joins its relay");
+    Session {
+        address: relay.address(),
+        pass: relay.pass(),
+        host: ShowHost::new(own),
+        _relay: relay,
+    }
 }
 
 /// Session playing `entry` of the set, `seconds` in at `now` (ms).
 fn cue(entry: setlist::EntryId, seconds: f64, now: f64) -> Cue {
-    Cue { entry: Some(entry.0), position: ShowPosition { seconds, stamp: now, playing: true, ..ShowPosition::default() } }
+    Cue {
+        entry: Some(entry.0),
+        position: ShowPosition {
+            seconds,
+            stamp: now,
+            playing: true,
+            ..ShowPosition::default()
+        },
+    }
 }
 
 #[test]
@@ -45,7 +56,9 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
     let root = tempfile::tempdir().expect("a folder");
     let library = library(root.path());
     let mut session = session();
-    let mode = Mode::Device { session: Some(session.address.clone()) };
+    let mode = Mode::Device {
+        session: Some(session.address.clone()),
+    };
     let (host, rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
     let mut run = Run::open(host, DESKTOP);
     let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
@@ -59,30 +72,49 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
         session.host.poll(now);
         session.host.publish(cue.clone(), now);
     };
-    run.until_with("the link up, on song one", Duration::from_secs(20), |run| publish(run, &playing), |run| {
-        run.has("[data-signal-link=up]") && run.has_value("data-signal-following", &one.1)
-    });
+    run.until_with(
+        "the link up, on song one",
+        Duration::from_secs(20),
+        |run| publish(run, &playing),
+        |run| run.has("[data-signal-link=up]") && run.has_value("data-signal-following", &one.1),
+    );
     assert!(rigs.borrow().is_empty(), "following loads nothing: only Load does");
 
     run.step = "Load";
     run.tap("[data-signal-press=load]");
-    run.until_with("the rig playing", Duration::from_secs(10), |run| publish(run, &playing), |run| run.has("[data-signal-rig=playing]"));
+    run.until_with(
+        "the rig playing",
+        Duration::from_secs(10),
+        |run| publish(run, &playing),
+        |run| run.has("[data-signal-rig=playing]"),
+    );
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "song one's session holds no rig: the library's");
 
     run.step = "Session goes to song two";
     playing = cue(two.0, 3.0, run.now());
-    run.until_with("song two and its rig", Duration::from_secs(10), |run| publish(run, &playing), |run| {
-        run.has_value("data-signal-following", &two.1) && run.text("[data-signal-rig]").contains(SONG_RIG)
-    });
+    run.until_with(
+        "song two and its rig",
+        Duration::from_secs(10),
+        |run| publish(run, &playing),
+        |run| run.has_value("data-signal-following", &two.1) && run.text("[data-signal-rig]").contains(SONG_RIG),
+    );
     assert_eq!(*rigs.borrow(), ["Worship Guitar", SONG_RIG], "song two's own rig, once");
 
     run.step = "Session goes back to song one";
     playing = cue(one.0, 0.0, run.now());
-    run.until_with("song one", Duration::from_secs(10), |run| publish(run, &playing), |run| run.has_value("data-signal-following", &one.1));
+    run.until_with(
+        "song one",
+        Duration::from_secs(10),
+        |run| publish(run, &playing),
+        |run| run.has_value("data-signal-following", &one.1),
+    );
     for _ in 0..20 {
         publish(&mut run, &playing);
         run.frame();
     }
-    assert!(run.text("[data-signal-rig]").contains(SONG_RIG), "a song with no rig leaves the rig playing");
+    assert!(
+        run.text("[data-signal-rig]").contains(SONG_RIG),
+        "a song with no rig leaves the rig playing"
+    );
     assert_eq!(rigs.borrow().len(), 2, "nothing more was made");
 }

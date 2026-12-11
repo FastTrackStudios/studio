@@ -68,7 +68,11 @@ impl Mode {
         let mut rest = Vec::new();
         let mut args = args.iter();
         let set = |next: Mode, mode: &mut Option<Mode>| match mode {
-            Some(before) => Err(format!("one mode at a time: {} and {} were both asked for", before.name(), next.name())),
+            Some(before) => Err(format!(
+                "one mode at a time: {} and {} were both asked for",
+                before.name(),
+                next.name()
+            )),
             None => {
                 *mode = Some(next);
                 Ok(())
@@ -140,9 +144,19 @@ mod tests {
 
     #[test]
     fn each_mode_by_its_flag() {
-        assert_eq!(Mode::parse(&args("--follow-session stage:47711")).unwrap().0, Mode::Device { session: Some("stage:47711".into()) });
+        assert_eq!(
+            Mode::parse(&args("--follow-session stage:47711")).unwrap().0,
+            Mode::Device {
+                session: Some("stage:47711".into())
+            }
+        );
         assert_eq!(Mode::parse(&args("--remote-device")).unwrap().0, Mode::Device { session: None });
-        assert_eq!(Mode::parse(&args("--control rig.local")).unwrap().0, Mode::Controller { device: "rig.local".into() });
+        assert_eq!(
+            Mode::parse(&args("--control rig.local")).unwrap().0,
+            Mode::Controller {
+                device: "rig.local".into()
+            }
+        );
     }
 
     #[test]

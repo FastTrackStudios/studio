@@ -24,7 +24,12 @@ pub fn profile_in_session(text: &str) -> Option<Profile> {
 pub fn rig_in_session(text: &str) -> SongRig {
     match profile_in_session(text) {
         Some(profile) => SongRig::Rig {
-            patches: profile.stacks.iter().flat_map(|stack| &stack.patches).map(|patch| patch.name.clone()).collect(),
+            patches: profile
+                .stacks
+                .iter()
+                .flat_map(|stack| &stack.patches)
+                .map(|patch| patch.name.clone())
+                .collect(),
             profile: profile.name,
         },
         None => SongRig::NoRig,
@@ -95,7 +100,9 @@ mod tests {
     fn a_sessions_rig_is_its_profile_and_patches() {
         let profile = signal_performance::worship_bass("captures");
         let rig = rig_in_session(&session_with(&profile));
-        let SongRig::Rig { profile: name, patches } = rig else { panic!("a rig") };
+        let SongRig::Rig { profile: name, patches } = rig else {
+            panic!("a rig")
+        };
         assert_eq!(name, profile.name);
         assert_eq!(patches.len(), profile.stacks.iter().map(|stack| stack.patches.len()).sum::<usize>());
         assert!(!patches.is_empty());
@@ -113,7 +120,11 @@ mod tests {
         let bass = signal_performance::worship_bass("captures");
         let mut other = bass.clone();
         other.name = "Other".into();
-        assert_eq!(rig_to_play(None, Some(bass.clone())), None, "no rig playing: Load starts one, nothing else");
+        assert_eq!(
+            rig_to_play(None, Some(bass.clone())),
+            None,
+            "no rig playing: Load starts one, nothing else"
+        );
         assert_eq!(rig_to_play(Some(&bass), None), None, "a song with no rig leaves it");
         assert_eq!(rig_to_play(Some(&bass), Some(bass.clone())), None, "the same rig plays on");
         assert_eq!(rig_to_play(Some(&bass), Some(other.clone())), Some(other));
