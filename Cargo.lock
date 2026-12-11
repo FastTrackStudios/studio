@@ -20,7 +20,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
 name = "ableton"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "flate2",
  "quick-xml 0.41.0",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "ableton-remote"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "libc",
  "midi-sync",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "account"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "account-auth"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "account",
  "account-conformance",
@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "account-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "account",
  "session",
@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "account-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "account",
  "account-conformance",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "account-local"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "account",
  "account-conformance",
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "action-call"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "action-surface"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "actions",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "actions"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "account",
  "action-call",
@@ -231,7 +231,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "performance-meter",
  "playback",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "agent-socket"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "action-surface",
@@ -380,14 +380,14 @@ checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
 
 [[package]]
 name = "alignment"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "alignment-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "alignment",
  "dsp-core",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "amp-sim"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "nam",
  "parameters",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "amp-sim-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "facet",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "amp-sim-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim",
  "amp-sim-dsp",
@@ -548,12 +548,12 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "amp-sim-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim",
  "dioxus",
@@ -565,14 +565,14 @@ dependencies = [
 
 [[package]]
 name = "analysis"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "analysis-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "realfft",
@@ -1231,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "arrangement-canvas"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "arrangement-raw"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "arrangement-table"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "ableton",
  "flate2",
@@ -1552,14 +1552,14 @@ dependencies = [
 
 [[package]]
 name = "audio"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
 ]
 
 [[package]]
 name = "audio-controls"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-native",
@@ -1570,28 +1570,28 @@ dependencies = [
 
 [[package]]
 name = "audio-device"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "audio-device-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "audio-device",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "audio-files"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "arc-swap",
  "claxon",
@@ -1613,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "audio-item"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comping",
  "item",
@@ -1627,7 +1627,7 @@ dependencies = [
 
 [[package]]
 name = "audio-item-document"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "item",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "audio-item-player"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -1650,7 +1650,7 @@ dependencies = [
  "proptest",
  "stretch-dsp",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
  "transport",
@@ -1658,21 +1658,21 @@ dependencies = [
 
 [[package]]
 name = "audio-session"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "audio-session-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-session",
 ]
 
 [[package]]
 name = "audio-session-ios"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-session",
  "objc2-avf-audio",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "audio-session-none"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-session",
 ]
@@ -1724,7 +1724,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automation"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comping",
  "curve",
@@ -1737,14 +1737,14 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
 ]
 
 [[package]]
 name = "automation-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation",
  "curve",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "automation-lane"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation",
  "curve",
@@ -1766,7 +1766,7 @@ dependencies = [
 
 [[package]]
 name = "automation-writer"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation",
  "automation-writing",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "automation-writing"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "automation",
@@ -1790,7 +1790,7 @@ dependencies = [
 
 [[package]]
 name = "automation-writing-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation-writing",
  "parameters",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "benchmark-scenarios"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "effect-chains",
@@ -4131,7 +4131,7 @@ dependencies = [
 
 [[package]]
 name = "carrier"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -4142,14 +4142,14 @@ dependencies = [
 
 [[package]]
 name = "carrier-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
 ]
 
 [[package]]
 name = "carrier-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-conformance",
@@ -4271,7 +4271,7 @@ dependencies = [
 
 [[package]]
 name = "changes"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -4282,7 +4282,7 @@ dependencies = [
 
 [[package]]
 name = "changes-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "changes",
  "futures-util",
@@ -4291,7 +4291,7 @@ dependencies = [
 
 [[package]]
 name = "changes-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "changes",
@@ -4313,7 +4313,7 @@ dependencies = [
 
 [[package]]
 name = "chart"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "chart-apply"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart-midi",
  "chart-reader",
@@ -4342,13 +4342,13 @@ dependencies = [
  "spelling",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "chart-bench"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart",
  "chart-editing",
@@ -4364,7 +4364,7 @@ dependencies = [
 
 [[package]]
 name = "chart-editing"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart",
  "chart-apply",
@@ -4381,25 +4381,25 @@ dependencies = [
  "session-text",
  "song-chart",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "chart-heard"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart-reader",
  "item",
  "midi-conventions",
  "midi-item",
  "project",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "chart-midi"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "item",
@@ -4412,7 +4412,7 @@ dependencies = [
 
 [[package]]
 name = "chart-reader"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart-midi",
  "chord-chart",
@@ -4422,12 +4422,12 @@ dependencies = [
  "song-chart",
  "song-key",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "chord-chart"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "color-palette",
  "facet",
@@ -4442,7 +4442,7 @@ dependencies = [
 
 [[package]]
 name = "chord-chart-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "allsorts",
  "chord-chart",
@@ -4580,7 +4580,7 @@ dependencies = [
 
 [[package]]
 name = "clap-extensions"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "clap-sys",
  "serde",
@@ -4589,7 +4589,7 @@ dependencies = [
 
 [[package]]
 name = "clap-host"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -4606,7 +4606,7 @@ dependencies = [
  "serde",
  "serde_json",
  "test-plugins",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
@@ -4655,7 +4655,7 @@ checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
 name = "click-instrument"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -4663,7 +4663,7 @@ dependencies = [
  "midi-conventions",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -4747,7 +4747,7 @@ dependencies = [
 
 [[package]]
 name = "color-palette"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "thiserror 2.0.21",
@@ -4804,14 +4804,14 @@ dependencies = [
 
 [[package]]
 name = "comp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "comp-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -4822,7 +4822,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -4842,7 +4842,7 @@ dependencies = [
 
 [[package]]
 name = "comping"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -4852,14 +4852,14 @@ dependencies = [
 
 [[package]]
 name = "comping-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comping",
 ]
 
 [[package]]
 name = "components"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
@@ -4996,7 +4996,7 @@ dependencies = [
 
 [[package]]
 name = "control-surface"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "mixer",
@@ -5263,11 +5263,11 @@ dependencies = [
 
 [[package]]
 name = "cradle-mix"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "crash-report"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "objc2-foundation 0.3.2",
  "tempfile",
@@ -5552,7 +5552,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "curve"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -5665,12 +5665,12 @@ dependencies = [
 
 [[package]]
 name = "daslight"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64 0.22.1",
  "flate2",
  "lighting-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "roxmltree 0.21.2",
  "serde_json",
  "thiserror 2.0.21",
@@ -5728,14 +5728,14 @@ source = "git+https://www.github.com/FastTrackStudios/blitz?rev=bf561e637ffa6052
 
 [[package]]
 name = "delay"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "delay-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "delay",
  "dsp-core",
@@ -5744,7 +5744,7 @@ dependencies = [
 
 [[package]]
 name = "delay-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -5755,13 +5755,13 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "delay-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -5900,25 +5900,25 @@ dependencies = [
 
 [[package]]
 name = "desk-items"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "item",
  "lighting-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "desk-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
- "palette 26.12.1",
+ "palette 26.12.2",
  "playback",
  "serde",
  "serde_json",
@@ -5926,19 +5926,19 @@ dependencies = [
 
 [[package]]
 name = "device-input"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "device-settings"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "architect",
@@ -5952,7 +5952,7 @@ dependencies = [
 
 [[package]]
 name = "device-settings-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "audio-device",
@@ -5964,7 +5964,7 @@ dependencies = [
 
 [[package]]
 name = "device-settings-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "device-settings",
  "device-settings-conformance",
@@ -5973,7 +5973,7 @@ dependencies = [
 
 [[package]]
 name = "device-settings-file"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "device-settings",
  "device-settings-conformance",
@@ -6805,14 +6805,14 @@ dependencies = [
 
 [[package]]
 name = "dmx"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
 ]
 
 [[package]]
 name = "dmx-artnet"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-out",
  "dmx-out-conformance",
@@ -6823,7 +6823,7 @@ dependencies = [
 
 [[package]]
 name = "dmx-encode"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "light-arena",
@@ -6837,7 +6837,7 @@ dependencies = [
 
 [[package]]
 name = "dmx-out"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -6848,14 +6848,14 @@ dependencies = [
 
 [[package]]
 name = "dmx-out-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-out",
 ]
 
 [[package]]
 name = "dmx-out-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-out",
  "dmx-out-conformance",
@@ -6863,7 +6863,7 @@ dependencies = [
 
 [[package]]
 name = "dmx-outlet"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "dmx",
@@ -6872,7 +6872,7 @@ dependencies = [
  "light-safety",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
@@ -6884,7 +6884,7 @@ checksum = "780955b8b195a21ab8e4ac6b60dd1dbdcec1dc6c51c0617964b08c81785e12c9"
 
 [[package]]
 name = "dock"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -6908,7 +6908,7 @@ dependencies = [
 
 [[package]]
 name = "dock-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "facet-json",
@@ -6959,7 +6959,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drive-access"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -6968,14 +6968,14 @@ dependencies = [
 
 [[package]]
 name = "drive-access-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "drive-access",
 ]
 
 [[package]]
 name = "drive-access-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "drive-access",
  "drive-access-conformance",
@@ -7043,7 +7043,7 @@ dependencies = [
 
 [[package]]
 name = "drum-hits"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "marker",
@@ -7051,20 +7051,20 @@ dependencies = [
  "midi-item",
  "serde",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "drum-trigger"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "drum-trigger-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "drum-trigger",
  "dsp-core",
@@ -7075,7 +7075,7 @@ dependencies = [
 
 [[package]]
 name = "drum-trigger-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -7087,12 +7087,12 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "drum-trigger-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -7112,7 +7112,7 @@ dependencies = [
 
 [[package]]
 name = "dsp-core"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "atomic_float",
  "dsp-core",
@@ -7166,7 +7166,7 @@ checksum = "e1d926b4d407d372f141f93bb444696142c29d32962ccbd3531117cf3aa0bfa9"
 
 [[package]]
 name = "dynamics-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comp",
  "dsp-core",
@@ -7177,7 +7177,7 @@ dependencies = [
 
 [[package]]
 name = "dynamics-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -7233,14 +7233,14 @@ dependencies = [
 
 [[package]]
 name = "edit-classes-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "editing",
 ]
 
 [[package]]
 name = "edit-plan-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "editing",
  "serde",
@@ -7251,7 +7251,7 @@ dependencies = [
 
 [[package]]
 name = "editing"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "comping",
@@ -7261,13 +7261,13 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "editing-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "editing",
  "item",
@@ -7276,7 +7276,7 @@ dependencies = [
 
 [[package]]
 name = "editing-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "analysis",
  "audio-item",
@@ -7300,14 +7300,14 @@ dependencies = [
  "slicing-dsp",
  "slip-dsp",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
 ]
 
 [[package]]
 name = "editing-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "editing",
  "editing-conformance",
@@ -7375,7 +7375,7 @@ dependencies = [
 
 [[package]]
 name = "effect-chains"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "plugin-host",
@@ -7390,7 +7390,7 @@ dependencies = [
 
 [[package]]
 name = "effect-library"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -7401,14 +7401,14 @@ dependencies = [
 
 [[package]]
 name = "effect-library-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-library",
 ]
 
 [[package]]
 name = "effect-library-folder"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-library",
  "effect-library-conformance",
@@ -7420,7 +7420,7 @@ dependencies = [
 
 [[package]]
 name = "effect-library-show"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "light-effect-library",
  "show-cook",
@@ -7428,7 +7428,7 @@ dependencies = [
 
 [[package]]
 name = "effect-slot"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -7438,13 +7438,13 @@ dependencies = [
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "effect-stack"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "libm",
 ]
@@ -7523,7 +7523,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "action-surface",
@@ -7543,7 +7543,7 @@ dependencies = [
  "studio-mcp",
  "telemetry",
  "test-plugins",
- "time 26.12.1",
+ "time 26.12.2",
  "tokio",
  "tracing",
  "transport",
@@ -7551,7 +7551,7 @@ dependencies = [
 
 [[package]]
 name = "engine-readings"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "performance-meter",
@@ -7559,7 +7559,7 @@ dependencies = [
 
 [[package]]
 name = "engraver"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7604,7 +7604,7 @@ dependencies = [
 
 [[package]]
 name = "engraving-canvas"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "engraver",
@@ -7703,14 +7703,14 @@ dependencies = [
 
 [[package]]
 name = "eq"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "eq-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "eq",
@@ -7723,7 +7723,7 @@ dependencies = [
 
 [[package]]
 name = "eq-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -7734,12 +7734,12 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "eq-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -7822,7 +7822,7 @@ dependencies = [
 
 [[package]]
 name = "event-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "blake3",
  "edit-classes-dsp",
@@ -7856,7 +7856,7 @@ dependencies = [
 
 [[package]]
 name = "event-report"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "people",
  "schemars",
@@ -7885,7 +7885,7 @@ dependencies = [
 
 [[package]]
 name = "face"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-ssr",
@@ -7895,7 +7895,7 @@ dependencies = [
 
 [[package]]
 name = "face-form"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "facet"
@@ -8181,7 +8181,7 @@ dependencies = [
 
 [[package]]
 name = "finale-import"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "engraver",
@@ -8238,7 +8238,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fixture"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -8248,11 +8248,11 @@ dependencies = [
 
 [[package]]
 name = "fixture-test"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-encode",
  "fixture",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
 ]
@@ -8579,7 +8579,7 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
 name = "fts-audio-ui"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -8607,7 +8607,7 @@ dependencies = [
 
 [[package]]
 name = "fts-theme"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "funty"
@@ -8758,14 +8758,14 @@ dependencies = [
 
 [[package]]
 name = "gate"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "gate-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -8775,7 +8775,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -8865,7 +8865,7 @@ dependencies = [
 
 [[package]]
 name = "gdtf"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "quick-xml 0.41.0",
  "serde",
@@ -9554,7 +9554,7 @@ dependencies = [
 
 [[package]]
 name = "golden-prepare"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "chart-apply",
@@ -9568,7 +9568,7 @@ dependencies = [
 
 [[package]]
 name = "golden-session"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -9605,7 +9605,7 @@ dependencies = [
  "telemetry",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "tracing",
  "tracing-subscriber",
  "track",
@@ -9614,7 +9614,7 @@ dependencies = [
 
 [[package]]
 name = "golden-template"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "comp",
@@ -9679,7 +9679,7 @@ dependencies = [
 
 [[package]]
 name = "graph"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
  "thiserror 2.0.21",
@@ -9687,16 +9687,16 @@ dependencies = [
 
 [[package]]
 name = "graph-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "graph",
  "processor",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "graph-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -9709,14 +9709,14 @@ dependencies = [
  "rtrb 0.4.1",
  "telemetry",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "tracing",
  "video",
 ]
 
 [[package]]
 name = "graph-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "graph",
  "graph-conformance",
@@ -9731,7 +9731,7 @@ checksum = "36119f3a540b086b4e436bb2b588cf98a68863470e0e880f4d0842f112a3183a"
 
 [[package]]
 name = "group"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "mixer",
  "routing",
@@ -9796,7 +9796,7 @@ dependencies = [
 
 [[package]]
 name = "guide"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "item",
@@ -9805,13 +9805,13 @@ dependencies = [
  "midi-item",
  "proptest",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "guide-instrument"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "hound",
@@ -9820,7 +9820,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "tempfile",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -9952,7 +9952,7 @@ dependencies = [
 
 [[package]]
 name = "headless-window"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -10064,7 +10064,7 @@ checksum = "1489f81ead4b71a09ddeab6850c0356c0932587637d753f21ee1010ab875b013"
 
 [[package]]
 name = "history"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -10075,14 +10075,14 @@ dependencies = [
 
 [[package]]
 name = "history-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "history",
 ]
 
 [[package]]
 name = "history-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "history",
  "history-conformance",
@@ -10090,7 +10090,7 @@ dependencies = [
 
 [[package]]
 name = "hits-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "analysis",
  "hound",
@@ -10562,7 +10562,7 @@ dependencies = [
 
 [[package]]
 name = "ignition"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "dioxus",
@@ -10588,7 +10588,7 @@ dependencies = [
 
 [[package]]
 name = "ignition-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "desk-items",
  "effect-library-show",
@@ -10601,7 +10601,7 @@ dependencies = [
  "light-safety",
  "light-show",
  "lighting-data",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "serde_json",
@@ -10609,13 +10609,13 @@ dependencies = [
  "show-cook",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "ignition-library"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "light-effect-library",
  "lighting-data",
@@ -10625,7 +10625,7 @@ dependencies = [
 
 [[package]]
 name = "ignition-link"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-fake",
@@ -10747,7 +10747,7 @@ dependencies = [
 
 [[package]]
 name = "interchange"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "cfb 0.10.0",
  "roxmltree 0.20.0",
@@ -10815,7 +10815,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "item"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comping",
  "curve",
@@ -10825,7 +10825,7 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
 ]
@@ -11099,7 +11099,7 @@ dependencies = [
 
 [[package]]
 name = "job-board"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "jobs",
  "jobs-conformance",
@@ -11107,7 +11107,7 @@ dependencies = [
 
 [[package]]
 name = "jobs"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -11118,14 +11118,14 @@ dependencies = [
 
 [[package]]
 name = "jobs-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "jobs",
 ]
 
 [[package]]
 name = "jobs-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "jobs",
  "jobs-conformance",
@@ -11163,7 +11163,7 @@ dependencies = [
 
 [[package]]
 name = "key-bindings"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "schemars",
@@ -11174,7 +11174,7 @@ dependencies = [
 
 [[package]]
 name = "key-profiles"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "facet",
@@ -11185,7 +11185,7 @@ dependencies = [
 
 [[package]]
 name = "key-sequence"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "key-bindings",
@@ -11193,7 +11193,7 @@ dependencies = [
 
 [[package]]
 name = "keyboard-focus"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "keyboard-types"
@@ -11207,11 +11207,11 @@ dependencies = [
 
 [[package]]
 name = "keyflow-annotate"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "keyflow-lang"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "midly",
@@ -11227,7 +11227,7 @@ dependencies = [
 
 [[package]]
 name = "keyflow-lsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "dashmap 6.2.1",
@@ -11239,7 +11239,7 @@ dependencies = [
 
 [[package]]
 name = "kf"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "clap",
@@ -11376,7 +11376,7 @@ dependencies = [
 
 [[package]]
 name = "lan-carrier"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "blake3",
  "carrier",
@@ -11387,7 +11387,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-dev"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64 0.22.1",
  "carrier",
@@ -11408,7 +11408,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-home"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64 0.22.1",
  "chart",
@@ -11430,7 +11430,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "ignition-library",
  "people",
@@ -11443,7 +11443,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "fixture",
@@ -11495,7 +11495,7 @@ checksum = "c83bff1d572d6b9aeef67ddfc8448e4a3737909cb28e81f97c791b9018703e52"
 
 [[package]]
 name = "level-scale"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "lexical"
@@ -11640,7 +11640,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "library-bundle"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart-apply",
  "launcher-model",
@@ -11676,7 +11676,7 @@ dependencies = [
 
 [[package]]
 name = "light-arena"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "allocator-api2 0.2.22",
  "bumpalo",
@@ -11685,14 +11685,14 @@ dependencies = [
 
 [[package]]
 name = "light-beams"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "light-colour"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "light-arena",
@@ -11703,7 +11703,7 @@ dependencies = [
 
 [[package]]
 name = "light-effect-library"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "light-colour",
@@ -11721,7 +11721,7 @@ dependencies = [
 
 [[package]]
 name = "light-fixture"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "lighting-data",
@@ -11731,7 +11731,7 @@ dependencies = [
 
 [[package]]
 name = "light-frames"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-encode",
  "fixture",
@@ -11746,12 +11746,12 @@ dependencies = [
  "show-import",
  "song-map",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "light-patch"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "lighting-data",
@@ -11762,7 +11762,7 @@ dependencies = [
 
 [[package]]
 name = "light-playback"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "light-arena",
@@ -11780,7 +11780,7 @@ dependencies = [
 
 [[package]]
 name = "light-safety"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "patch",
  "proptest",
@@ -11792,7 +11792,7 @@ dependencies = [
 
 [[package]]
 name = "light-safety-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "dmx-encode",
@@ -11808,14 +11808,14 @@ dependencies = [
 
 [[package]]
 name = "light-show"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "light-arena",
  "light-colour",
  "light-patch",
  "lighting-data",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "serde",
  "serde_json",
@@ -11825,7 +11825,7 @@ dependencies = [
 
 [[package]]
 name = "light-show-authoring"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyhow",
  "chord-chart",
@@ -11843,15 +11843,15 @@ dependencies = [
 
 [[package]]
 name = "lighting-data"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "lighting-item"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "schemars",
@@ -11860,13 +11860,13 @@ dependencies = [
  "show",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "lighting-item-document"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "lighting-item",
@@ -11875,7 +11875,7 @@ dependencies = [
 
 [[package]]
 name = "lighting-item-player"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "desk-items",
@@ -11888,7 +11888,7 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "processor",
@@ -11897,7 +11897,7 @@ dependencies = [
  "show-cook",
  "show-player",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
  "transport",
@@ -11905,24 +11905,24 @@ dependencies = [
 
 [[package]]
 name = "lighting-item-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-ssr",
  "fixture",
  "item",
  "lighting-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "project",
  "serde_json",
  "show",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "lighting-lens"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-surface",
  "actions",
@@ -11941,7 +11941,7 @@ dependencies = [
  "lighting-item",
  "marker",
  "midi-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "project",
@@ -11954,14 +11954,14 @@ dependencies = [
  "show-import",
  "stage-picture",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
  "view-fixtures",
 ]
 
 [[package]]
 name = "lighting-pictures"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "flate2",
@@ -11979,12 +11979,12 @@ dependencies = [
  "show-cook",
  "show-import",
  "stage-picture",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "lights"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -11994,14 +11994,14 @@ dependencies = [
 
 [[package]]
 name = "limiter"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "limiter-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -12011,7 +12011,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -12072,18 +12072,18 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "live-tap"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "loading"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -12093,7 +12093,7 @@ dependencies = [
 
 [[package]]
 name = "loading-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-ssr",
@@ -12117,7 +12117,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logic"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "plist",
  "thiserror 2.0.21",
@@ -12178,7 +12178,7 @@ dependencies = [
 
 [[package]]
 name = "loopback-carrier"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-conformance",
@@ -12348,7 +12348,7 @@ dependencies = [
 
 [[package]]
 name = "loro-project"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation",
  "comping",
@@ -12363,7 +12363,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "project",
@@ -12427,7 +12427,7 @@ dependencies = [
 
 [[package]]
 name = "luau-web"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "cc",
 ]
@@ -12503,7 +12503,7 @@ dependencies = [
 
 [[package]]
 name = "lyric-alignment"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -12526,14 +12526,14 @@ dependencies = [
 
 [[package]]
 name = "lyrics"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
 ]
 
 [[package]]
 name = "lyrics-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "futures-channel",
@@ -12573,7 +12573,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "mackie-control"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "eyre",
  "facet",
@@ -12583,7 +12583,7 @@ dependencies = [
 
 [[package]]
 name = "macro-modulation"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "facet",
@@ -12692,7 +12692,7 @@ dependencies = [
 
 [[package]]
 name = "marker"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -12781,7 +12781,7 @@ checksum = "490cc448043f947bae3cbee9c203358d62dbee0db12107a74be5c30ccfd09771"
 
 [[package]]
 name = "media"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -12792,7 +12792,7 @@ dependencies = [
 
 [[package]]
 name = "media-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "hound",
  "media",
@@ -12800,7 +12800,7 @@ dependencies = [
 
 [[package]]
 name = "media-store"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "hound",
  "media",
@@ -12809,12 +12809,12 @@ dependencies = [
  "rubato",
  "symphonia",
  "tempfile",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "media-streaming"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -12825,14 +12825,14 @@ dependencies = [
 
 [[package]]
 name = "media-streaming-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media-streaming",
 ]
 
 [[package]]
 name = "media-streaming-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media-streaming",
  "media-streaming-conformance",
@@ -12874,27 +12874,27 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
  "processor",
  "processor-conformance",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "mic-modeling"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "mic-modeling-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "mic-modeling",
@@ -12903,7 +12903,7 @@ dependencies = [
 
 [[package]]
 name = "mic-modeling-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -12914,12 +12914,12 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "mic-modeling-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "dioxus",
@@ -12940,7 +12940,7 @@ dependencies = [
 
 [[package]]
 name = "midi"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
 ]
@@ -12953,7 +12953,7 @@ checksum = "6f2dd5c7f8aaf48a76e389068ab25ed80bdbc226b887f9013844c415698c9952"
 
 [[package]]
 name = "midi-conventions"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "midi-item",
@@ -12961,7 +12961,7 @@ dependencies = [
 
 [[package]]
 name = "midi-device"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "midi",
@@ -12973,14 +12973,14 @@ dependencies = [
 
 [[package]]
 name = "midi-device-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "midi-device",
 ]
 
 [[package]]
 name = "midi-device-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "midi-device",
  "midi-device-conformance",
@@ -12988,7 +12988,7 @@ dependencies = [
 
 [[package]]
 name = "midi-editor-canvas"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -13006,7 +13006,7 @@ dependencies = [
 
 [[package]]
 name = "midi-editor-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "facet",
@@ -13022,7 +13022,7 @@ dependencies = [
  "spelling",
  "tempo-map",
  "theme",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "timeline-view-model",
  "tool",
@@ -13034,7 +13034,7 @@ dependencies = [
 
 [[package]]
 name = "midi-editor-view-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chord-chart",
  "facet",
@@ -13047,7 +13047,7 @@ dependencies = [
 
 [[package]]
 name = "midi-item"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "proptest",
@@ -13057,14 +13057,14 @@ dependencies = [
  "spelling",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
 ]
 
 [[package]]
 name = "midi-item-document"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "midi-item",
@@ -13073,7 +13073,7 @@ dependencies = [
 
 [[package]]
 name = "midi-item-player"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "item",
@@ -13082,7 +13082,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
  "transport",
@@ -13090,7 +13090,7 @@ dependencies = [
 
 [[package]]
 name = "midi-ports"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "alsa",
  "architect",
@@ -13102,14 +13102,14 @@ dependencies = [
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
  "transport-link",
 ]
 
 [[package]]
 name = "midi-selection"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "midi-item",
@@ -13121,7 +13121,7 @@ dependencies = [
 
 [[package]]
 name = "midi-sync"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "timecode",
  "transport",
@@ -13236,7 +13236,7 @@ dependencies = [
 
 [[package]]
 name = "mix-snapshot"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-chains",
  "item",
@@ -13252,7 +13252,7 @@ dependencies = [
 
 [[package]]
 name = "mix-variants"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-chains",
  "item",
@@ -13268,7 +13268,7 @@ dependencies = [
 
 [[package]]
 name = "mixer"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "routing",
  "schemars",
@@ -13280,7 +13280,7 @@ dependencies = [
 
 [[package]]
 name = "mixer-canvas"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -13299,7 +13299,7 @@ dependencies = [
 
 [[package]]
 name = "mixer-store"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "mixer",
@@ -13310,7 +13310,7 @@ dependencies = [
 
 [[package]]
 name = "mixer-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-controls",
  "dioxus",
@@ -13334,7 +13334,7 @@ dependencies = [
 
 [[package]]
 name = "mixer-view-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-chains",
  "mixer",
@@ -13391,14 +13391,14 @@ dependencies = [
 
 [[package]]
 name = "modulation"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "modulation-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "modulation",
@@ -13406,7 +13406,7 @@ dependencies = [
 
 [[package]]
 name = "modulation-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -13417,13 +13417,13 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "modulation-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -13523,11 +13523,11 @@ dependencies = [
 
 [[package]]
 name = "multiband"
-version = "26.12.1"
+version = "26.12.2"
 
 [[package]]
 name = "multiband-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "multiband",
 ]
@@ -13540,7 +13540,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "music-catalog"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "color-palette",
 ]
@@ -13648,14 +13648,14 @@ dependencies = [
 
 [[package]]
 name = "nam"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "nam-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim-dsp",
  "architect",
@@ -13666,12 +13666,12 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "nam-library"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "neural-amp-modeler",
  "regex",
@@ -13689,7 +13689,7 @@ dependencies = [
 
 [[package]]
 name = "nam-plugin-chunk"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64 0.22.1",
  "thiserror 2.0.21",
@@ -13958,7 +13958,7 @@ checksum = "610a5acd306ec67f907abe5567859a3c693fb9886eb1f012ab8f2a47bef3db51"
 
 [[package]]
 name = "notation"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -13969,7 +13969,7 @@ dependencies = [
 
 [[package]]
 name = "notation-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "notation",
  "spelling",
@@ -13977,7 +13977,7 @@ dependencies = [
 
 [[package]]
 name = "notation-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "notation",
  "notation-conformance",
@@ -13985,7 +13985,7 @@ dependencies = [
 
 [[package]]
 name = "notation-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello",
@@ -14031,12 +14031,12 @@ dependencies = [
 
 [[package]]
 name = "null-device"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -14731,13 +14731,13 @@ dependencies = [
 
 [[package]]
 name = "offline-device"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
  "hound",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -14761,7 +14761,7 @@ dependencies = [
 
 [[package]]
 name = "old-session"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "automation",
@@ -15187,7 +15187,7 @@ dependencies = [
 
 [[package]]
 name = "palette"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "patch",
@@ -15242,7 +15242,7 @@ dependencies = [
 
 [[package]]
 name = "parameters"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -15253,14 +15253,14 @@ dependencies = [
 
 [[package]]
 name = "parameters-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "parameters-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "parameters-conformance",
@@ -15407,7 +15407,7 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "patch"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
  "schemars",
@@ -15418,7 +15418,7 @@ dependencies = [
 
 [[package]]
 name = "patch-change"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "curve",
  "item",
@@ -15430,14 +15430,14 @@ dependencies = [
 
 [[package]]
 name = "patch-change-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "patch-change",
 ]
 
 [[package]]
 name = "patch-change-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "curve",
  "item",
@@ -15450,7 +15450,7 @@ dependencies = [
 
 [[package]]
 name = "patch-change-local"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-chains",
  "parameters",
@@ -15496,7 +15496,7 @@ dependencies = [
 
 [[package]]
 name = "peak-store"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "jobs",
  "media",
@@ -15530,7 +15530,7 @@ dependencies = [
 
 [[package]]
 name = "people"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -15545,7 +15545,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "performance-meter"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -15823,7 +15823,7 @@ dependencies = [
 
 [[package]]
 name = "pitch"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "serde",
@@ -15831,7 +15831,7 @@ dependencies = [
 
 [[package]]
 name = "pitch-detection-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "realfft",
  "serde",
@@ -15840,7 +15840,7 @@ dependencies = [
 
 [[package]]
 name = "pitch-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "pitch",
@@ -15850,7 +15850,7 @@ dependencies = [
 
 [[package]]
 name = "pitch-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -15861,7 +15861,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -15897,7 +15897,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "placement-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "editing",
  "serde",
@@ -15912,10 +15912,10 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "playback"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
- "palette 26.12.1",
+ "palette 26.12.2",
  "schemars",
  "serde",
  "serde_json",
@@ -15965,7 +15965,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-core"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "atomic_float",
  "comp",
@@ -15994,7 +15994,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-editor"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "fts-audio-ui",
@@ -16006,7 +16006,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-faces"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -16025,7 +16025,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-host"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "parameters",
@@ -16037,7 +16037,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-host-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "plugin-host",
@@ -16045,7 +16045,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-host-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "midi",
@@ -16054,12 +16054,12 @@ dependencies = [
  "plugin-host-conformance",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "plugin-instance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "tracing",
@@ -16067,7 +16067,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-processors"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "delay",
  "delay-dsp",
@@ -16218,7 +16218,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "preset-browser"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "fts-audio-ui",
@@ -16231,7 +16231,7 @@ dependencies = [
 
 [[package]]
 name = "preset-library"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "macro-modulation",
  "serde_json",
@@ -16305,7 +16305,7 @@ dependencies = [
 
 [[package]]
 name = "pro-tools"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -16415,18 +16415,18 @@ dependencies = [
 
 [[package]]
 name = "processor"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "processor-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -16437,7 +16437,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "progress-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-ssr",
@@ -16449,18 +16449,18 @@ dependencies = [
 
 [[package]]
 name = "progress-view-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "marker",
  "project",
  "render",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "project"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "automation",
@@ -16476,7 +16476,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 26.12.1",
+ "palette 26.12.2",
  "parameters",
  "patch",
  "playback",
@@ -16500,7 +16500,7 @@ dependencies = [
 
 [[package]]
 name = "project-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation",
  "comping",
@@ -16516,7 +16516,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "project",
@@ -16534,7 +16534,7 @@ dependencies = [
 
 [[package]]
 name = "project-conversion"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "ableton",
  "interchange",
@@ -16546,7 +16546,7 @@ dependencies = [
 
 [[package]]
 name = "project-document"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation-conformance",
  "comping",
@@ -16575,7 +16575,7 @@ dependencies = [
 
 [[package]]
 name = "project-export"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -16585,7 +16585,7 @@ dependencies = [
 
 [[package]]
 name = "project-file"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -16596,7 +16596,7 @@ dependencies = [
 
 [[package]]
 name = "project-file-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "project-file",
  "tempfile",
@@ -16604,7 +16604,7 @@ dependencies = [
 
 [[package]]
 name = "project-file-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "project-file",
  "project-file-conformance",
@@ -16612,7 +16612,7 @@ dependencies = [
 
 [[package]]
 name = "project-graph"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "automation",
@@ -16637,7 +16637,7 @@ dependencies = [
 
 [[package]]
 name = "project-to-rpp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "effect-chains",
@@ -16649,7 +16649,7 @@ dependencies = [
  "rpp-to-project",
  "serde",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
@@ -16780,7 +16780,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "quantize-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "edit-classes-dsp",
  "editing",
@@ -17246,7 +17246,7 @@ dependencies = [
 
 [[package]]
 name = "realtime-thread"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "libc",
 ]
@@ -17259,7 +17259,7 @@ checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
 
 [[package]]
 name = "recorder"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -17277,7 +17277,7 @@ dependencies = [
  "serde",
  "tempfile",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
  "transport",
@@ -17285,7 +17285,7 @@ dependencies = [
 
 [[package]]
 name = "recording"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comping",
  "item",
@@ -17407,7 +17407,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "render"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "marker",
@@ -17420,7 +17420,7 @@ dependencies = [
 
 [[package]]
 name = "render-ahead"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -17430,7 +17430,7 @@ dependencies = [
 
 [[package]]
 name = "render-ahead-player"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "rtrb 0.4.1",
@@ -17438,7 +17438,7 @@ dependencies = [
 
 [[package]]
 name = "render-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "render",
  "track",
@@ -17446,7 +17446,7 @@ dependencies = [
 
 [[package]]
 name = "render-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "hound",
@@ -17464,7 +17464,7 @@ dependencies = [
 
 [[package]]
 name = "render-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "render",
  "render-conformance",
@@ -17585,14 +17585,14 @@ dependencies = [
 
 [[package]]
 name = "reverb"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "reverb-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "crossbeam-channel",
  "dsp-core",
@@ -17605,7 +17605,7 @@ dependencies = [
 
 [[package]]
 name = "reverb-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -17616,13 +17616,13 @@ dependencies = [
  "reverb",
  "reverb-dsp",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "reverb-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -17751,7 +17751,7 @@ dependencies = [
 
 [[package]]
 name = "room"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -17762,14 +17762,14 @@ dependencies = [
 
 [[package]]
 name = "room-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "room",
 ]
 
 [[package]]
 name = "room-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "room",
  "room-conformance",
@@ -17777,7 +17777,7 @@ dependencies = [
 
 [[package]]
 name = "room-files"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "room",
  "room-conformance",
@@ -17798,7 +17798,7 @@ dependencies = [
 
 [[package]]
 name = "routing"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -17851,7 +17851,7 @@ dependencies = [
 
 [[package]]
 name = "rpp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64 0.22.1",
  "criterion",
@@ -17863,13 +17863,13 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "tracing",
 ]
 
 [[package]]
 name = "rpp-to-project"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "automation",
@@ -18216,7 +18216,7 @@ dependencies = [
 
 [[package]]
 name = "sample-stream"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "arc-swap",
  "claxon",
@@ -18238,14 +18238,14 @@ dependencies = [
 
 [[package]]
 name = "sampler"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "sampler-bank"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim-dsp",
  "eyre",
@@ -18263,7 +18263,7 @@ dependencies = [
 
 [[package]]
 name = "sampler-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "facet-styx",
@@ -18280,7 +18280,7 @@ dependencies = [
 
 [[package]]
 name = "sampler-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -18294,19 +18294,19 @@ dependencies = [
  "sampler-dsp",
  "tempfile",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "saturation"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "saturation-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "effect-stack",
@@ -18316,7 +18316,7 @@ dependencies = [
 
 [[package]]
 name = "saturation-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -18327,12 +18327,12 @@ dependencies = [
  "saturation",
  "saturation-dsp",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "saturation-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "atomic_float",
@@ -18408,7 +18408,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "score-items"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "engraver",
@@ -18421,12 +18421,12 @@ dependencies = [
  "peniko 0.6.1",
  "spelling",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "screen-surface"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "facet",
@@ -18436,7 +18436,7 @@ dependencies = [
 
 [[package]]
 name = "screen-surface-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "dioxus",
@@ -18774,7 +18774,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "carrier",
@@ -18790,7 +18790,7 @@ dependencies = [
 
 [[package]]
 name = "session-app"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "libc",
@@ -18801,7 +18801,7 @@ dependencies = [
 
 [[package]]
 name = "session-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "session",
@@ -18811,7 +18811,7 @@ dependencies = [
 
 [[package]]
 name = "session-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "session",
@@ -18821,7 +18821,7 @@ dependencies = [
 
 [[package]]
 name = "session-history"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation-conformance",
  "history",
@@ -18851,7 +18851,7 @@ dependencies = [
 
 [[package]]
 name = "session-host"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-fake",
@@ -18866,7 +18866,7 @@ dependencies = [
 
 [[package]]
 name = "session-link"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-fake",
@@ -18880,7 +18880,7 @@ dependencies = [
 
 [[package]]
 name = "session-people"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "session",
  "timeline",
@@ -18889,7 +18889,7 @@ dependencies = [
 
 [[package]]
 name = "session-text"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "automation",
  "comping",
@@ -18905,7 +18905,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
- "palette 26.12.1",
+ "palette 26.12.2",
  "parameters",
  "patch",
  "playback",
@@ -18932,7 +18932,7 @@ dependencies = [
 
 [[package]]
 name = "set-performance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "mixer",
@@ -18951,26 +18951,26 @@ dependencies = [
 
 [[package]]
 name = "set-playback"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "set-playback-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "set-playback",
 ]
 
 [[package]]
 name = "set-playback-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "set-playback",
  "set-playback-conformance",
@@ -18978,7 +18978,7 @@ dependencies = [
 
 [[package]]
 name = "setlist"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "people",
@@ -18992,7 +18992,7 @@ dependencies = [
 
 [[package]]
 name = "setlist-bar"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "marker",
@@ -19005,7 +19005,7 @@ dependencies = [
 
 [[package]]
 name = "setlist-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "people",
  "setlist",
@@ -19015,7 +19015,7 @@ dependencies = [
 
 [[package]]
 name = "setlist-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "setlist",
  "setlist-conformance",
@@ -19024,7 +19024,7 @@ dependencies = [
 
 [[package]]
 name = "setlist-files"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "event-report",
  "people",
@@ -19040,7 +19040,7 @@ dependencies = [
 
 [[package]]
 name = "setlist-import"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart-apply",
  "chord-chart",
@@ -19057,7 +19057,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
@@ -19144,10 +19144,10 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "show"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "fixture",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "schemars",
@@ -19158,7 +19158,7 @@ dependencies = [
 
 [[package]]
 name = "show-cook"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx",
  "dmx-encode",
@@ -19174,7 +19174,7 @@ dependencies = [
  "light-show",
  "lighting-data",
  "lighting-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "processor",
  "rtrb 0.4.1",
@@ -19185,14 +19185,14 @@ dependencies = [
  "song-map",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
  "transport",
 ]
 
 [[package]]
 name = "show-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "dmx",
@@ -19212,13 +19212,13 @@ dependencies = [
  "song-map",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "show-import"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "desk-items",
  "drum-hits",
@@ -19239,7 +19239,7 @@ dependencies = [
  "marker",
  "midi-conventions",
  "midi-item",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "playback",
  "project",
@@ -19252,13 +19252,13 @@ dependencies = [
  "stage-picture",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "show-link"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-fake",
@@ -19269,7 +19269,7 @@ dependencies = [
 
 [[package]]
 name = "show-player"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "dmx",
@@ -19279,13 +19279,13 @@ dependencies = [
  "serde_json",
  "show",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "show-position"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -19294,7 +19294,7 @@ dependencies = [
 
 [[package]]
 name = "showcase"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart",
  "chart-editing",
@@ -19322,7 +19322,7 @@ dependencies = [
 
 [[package]]
 name = "showcase-kit"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -19366,7 +19366,7 @@ dependencies = [
 
 [[package]]
 name = "signal"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "parameters",
@@ -19380,14 +19380,14 @@ dependencies = [
 
 [[package]]
 name = "signal-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "signal",
 ]
 
 [[package]]
 name = "signal-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "dsp-core",
@@ -19405,7 +19405,7 @@ dependencies = [
 
 [[package]]
 name = "signal-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -19417,12 +19417,12 @@ dependencies = [
  "rtrb 0.4.1",
  "signal",
  "signal-dsp",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "signal-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "signal",
  "signal-conformance",
@@ -19430,7 +19430,7 @@ dependencies = [
 
 [[package]]
 name = "signal-grid"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "signal-model",
  "uuid",
@@ -19458,7 +19458,7 @@ dependencies = [
 
 [[package]]
 name = "signal-live-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -19485,7 +19485,7 @@ dependencies = [
 
 [[package]]
 name = "signal-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64 0.22.1",
  "facet",
@@ -19506,7 +19506,7 @@ dependencies = [
 
 [[package]]
 name = "signal-performance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "serde",
@@ -19517,7 +19517,7 @@ dependencies = [
 
 [[package]]
 name = "signal-performance-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "signal",
  "signal-performance",
@@ -19525,7 +19525,7 @@ dependencies = [
 
 [[package]]
 name = "signal-performance-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "signal",
@@ -19535,7 +19535,7 @@ dependencies = [
 
 [[package]]
 name = "signal-performance-store"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -19548,7 +19548,7 @@ dependencies = [
 
 [[package]]
 name = "signal-rig-link"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim",
  "comp",
@@ -19575,7 +19575,7 @@ dependencies = [
 
 [[package]]
 name = "signal-support"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "facet-styx",
@@ -19585,7 +19585,7 @@ dependencies = [
 
 [[package]]
 name = "signal-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim",
  "amp-sim-view",
@@ -19633,7 +19633,7 @@ dependencies = [
 
 [[package]]
 name = "signal-view-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-chains",
  "face-form",
@@ -19645,7 +19645,7 @@ dependencies = [
 
 [[package]]
 name = "signal-web"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "amp-sim",
  "amp-sim-engine",
@@ -19673,14 +19673,14 @@ dependencies = [
  "signal-engine",
  "signal-performance",
  "signal-rig-link",
- "time 26.12.1",
+ "time 26.12.2",
  "transient-engine",
  "unison-engine",
 ]
 
 [[package]]
 name = "signal-widgets"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "gloo-timers 0.3.0",
@@ -19819,7 +19819,7 @@ dependencies = [
 
 [[package]]
 name = "slicing-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "comping",
  "editing",
@@ -19829,7 +19829,7 @@ dependencies = [
 
 [[package]]
 name = "slip-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "editing",
  "serde",
@@ -19950,7 +19950,7 @@ dependencies = [
 
 [[package]]
 name = "socket-carrier"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-conformance",
@@ -19977,7 +19977,7 @@ checksum = "8c63890bd112432d974bab5e562a256e2ea23c6b690c02f0e2210d774e6ead2b"
 
 [[package]]
 name = "song"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -19988,7 +19988,7 @@ dependencies = [
 
 [[package]]
 name = "song-chart"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -19998,7 +19998,7 @@ dependencies = [
 
 [[package]]
 name = "song-key"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -20009,7 +20009,7 @@ dependencies = [
 
 [[package]]
 name = "song-map"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -20018,19 +20018,19 @@ dependencies = [
 
 [[package]]
 name = "sound-card"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
  "cpal",
  "rtrb 0.4.1",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "sound-space"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "bhtsne",
  "facet",
@@ -20045,7 +20045,7 @@ dependencies = [
 
 [[package]]
 name = "sound-tags"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "serde",
@@ -20079,7 +20079,7 @@ dependencies = [
 
 [[package]]
 name = "spelling"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "proptest",
  "schemars",
@@ -20152,7 +20152,7 @@ dependencies = [
 
 [[package]]
 name = "stage-3d"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyhow",
  "architect-process-view",
@@ -20184,7 +20184,7 @@ dependencies = [
 
 [[package]]
 name = "stage-feed-inprocess"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -20205,14 +20205,14 @@ dependencies = [
 
 [[package]]
 name = "stage-link"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-out",
 ]
 
 [[package]]
 name = "stage-page"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "drive-access",
@@ -20228,7 +20228,7 @@ dependencies = [
 
 [[package]]
 name = "stage-picture"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dmx-encode",
  "fixture",
@@ -20239,7 +20239,7 @@ dependencies = [
 
 [[package]]
 name = "stage-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "dioxus-ssr",
@@ -20248,7 +20248,7 @@ dependencies = [
 
 [[package]]
 name = "stage-viz"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyhow",
  "architect-process-view",
@@ -20262,7 +20262,7 @@ dependencies = [
 
 [[package]]
 name = "stage-web"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "bevy",
  "dioxus",
@@ -20303,7 +20303,7 @@ checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
 
 [[package]]
 name = "streaming-store"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "media-streaming",
@@ -20320,7 +20320,7 @@ checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
 
 [[package]]
 name = "stretch-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "realfft",
 ]
@@ -20397,7 +20397,7 @@ dependencies = [
 
 [[package]]
 name = "strip-art"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "facet",
@@ -20408,7 +20408,7 @@ dependencies = [
 
 [[package]]
 name = "strip-fader"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -20417,13 +20417,13 @@ dependencies = [
  "mixer",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "strip-meter"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -20431,7 +20431,7 @@ dependencies = [
  "mixer",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -20493,7 +20493,7 @@ dependencies = [
 
 [[package]]
 name = "studio"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "ableton",
  "account",
@@ -20589,7 +20589,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "peniko 0.6.1",
  "playback",
@@ -20639,7 +20639,7 @@ dependencies = [
  "tempfile",
  "theme",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "timeline",
  "timeline-editing",
  "timeline-view",
@@ -20663,7 +20663,7 @@ dependencies = [
 
 [[package]]
 name = "studio-assembly"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "arrangement-canvas",
@@ -20685,7 +20685,7 @@ dependencies = [
 
 [[package]]
 name = "studio-config"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "plugin-host",
  "styx-tree",
@@ -20694,7 +20694,7 @@ dependencies = [
 
 [[package]]
 name = "studio-connect-ableton"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "telemetry",
  "tempfile",
@@ -20702,7 +20702,7 @@ dependencies = [
 
 [[package]]
 name = "studio-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "ableton-remote",
  "account",
@@ -20824,7 +20824,7 @@ dependencies = [
  "null-device",
  "offline-device",
  "old-session",
- "palette 26.12.1",
+ "palette 26.12.2",
  "parameters",
  "patch",
  "patch-change",
@@ -20911,7 +20911,7 @@ dependencies = [
  "tempo-map",
  "test-plugins",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "time-conformance",
  "timebase",
  "timeline",
@@ -20944,7 +20944,7 @@ dependencies = [
 
 [[package]]
 name = "studio-ios-assembly"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "carrier",
@@ -20962,7 +20962,7 @@ dependencies = [
 
 [[package]]
 name = "studio-mcp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-surface",
  "actions",
@@ -20975,7 +20975,7 @@ dependencies = [
 
 [[package]]
 name = "studio-utils"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "facet",
  "facet-styx",
@@ -20986,7 +20986,7 @@ dependencies = [
 
 [[package]]
 name = "studio-web"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "chart",
@@ -21031,7 +21031,7 @@ dependencies = [
 
 [[package]]
 name = "studio-web-assembly"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "drive-access",
  "drive-access-fake",
@@ -21044,7 +21044,7 @@ dependencies = [
 
 [[package]]
 name = "studio-web-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio",
  "audio-item",
@@ -21071,7 +21071,7 @@ dependencies = [
  "studio-engine",
  "tempfile",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
  "transport",
  "transport-engine",
@@ -21341,7 +21341,7 @@ dependencies = [
 
 [[package]]
 name = "surface-host"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "control-surface",
@@ -21649,7 +21649,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -21660,14 +21660,14 @@ dependencies = [
 
 [[package]]
 name = "sync-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "sync",
 ]
 
 [[package]]
 name = "sync-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "sync",
  "sync-conformance",
@@ -21706,14 +21706,14 @@ dependencies = [
 
 [[package]]
 name = "synth"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "synth-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "plugin-instance",
@@ -21726,7 +21726,7 @@ dependencies = [
 
 [[package]]
 name = "synth-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -21738,7 +21738,7 @@ dependencies = [
  "synth",
  "synth-dsp",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -21771,9 +21771,9 @@ dependencies = [
 
 [[package]]
 name = "system-clock"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
- "time 26.12.1",
+ "time 26.12.2",
  "time-conformance",
 ]
 
@@ -21792,7 +21792,7 @@ dependencies = [
 
 [[package]]
 name = "system-video-decoder"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "objc2 0.6.5",
@@ -21809,7 +21809,7 @@ dependencies = [
 
 [[package]]
 name = "system-video-writer"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "objc2 0.6.5",
@@ -21932,7 +21932,7 @@ dependencies = [
 
 [[package]]
 name = "telemetry"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "opentelemetry 0.33.1",
  "opentelemetry-otlp 0.33.1",
@@ -21958,7 +21958,7 @@ dependencies = [
 
 [[package]]
 name = "tempo-detect"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "clap",
  "hound",
@@ -21971,13 +21971,13 @@ dependencies = [
 
 [[package]]
 name = "tempo-map"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -22030,7 +22030,7 @@ dependencies = [
 
 [[package]]
 name = "test-plugins"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "clack-extensions",
  "clack-plugin",
@@ -22055,7 +22055,7 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "theme"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "clsx",
  "dioxus",
@@ -22075,7 +22075,7 @@ dependencies = [
 
 [[package]]
 name = "theme-widget"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -22170,7 +22170,7 @@ dependencies = [
 
 [[package]]
 name = "time"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "serde",
@@ -22179,9 +22179,9 @@ dependencies = [
 
 [[package]]
 name = "time-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
@@ -22202,7 +22202,7 @@ dependencies = [
 
 [[package]]
 name = "timebase"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "proptest",
  "schemars",
@@ -22210,13 +22210,13 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "track",
 ]
 
 [[package]]
 name = "timecode"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyhow",
  "cpal",
@@ -22227,7 +22227,7 @@ dependencies = [
 
 [[package]]
 name = "timeline"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "marker",
@@ -22240,7 +22240,7 @@ dependencies = [
 
 [[package]]
 name = "timeline-editing"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "kurbo 0.13.1",
@@ -22250,14 +22250,14 @@ dependencies = [
 
 [[package]]
 name = "timeline-state"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "web-time",
 ]
 
 [[package]]
 name = "timeline-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "arrangement-canvas",
  "audio-item",
@@ -22300,7 +22300,7 @@ dependencies = [
 
 [[package]]
 name = "timeline-view-model"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "automation",
@@ -22322,7 +22322,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "mixer-view-model",
- "palette 26.12.1",
+ "palette 26.12.2",
  "parameters",
  "patch-change",
  "project",
@@ -22336,7 +22336,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "timeline",
  "tool",
  "tool-conformance",
@@ -22714,7 +22714,7 @@ dependencies = [
 
 [[package]]
 name = "tool"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -22722,14 +22722,14 @@ dependencies = [
 
 [[package]]
 name = "tool-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "tool",
 ]
 
 [[package]]
 name = "tool-host"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "theme",
@@ -22974,7 +22974,7 @@ dependencies = [
 
 [[package]]
 name = "track"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "schemars",
@@ -22985,7 +22985,7 @@ dependencies = [
 
 [[package]]
 name = "track-colours"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "golden-template",
  "mixer",
@@ -22996,26 +22996,26 @@ dependencies = [
 
 [[package]]
 name = "track-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "track",
 ]
 
 [[package]]
 name = "track-fader"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
  "mixer",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "track-template"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "effect-chains",
  "item",
@@ -23031,14 +23031,14 @@ dependencies = [
 
 [[package]]
 name = "transient"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
 ]
 
 [[package]]
 name = "transient-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "libm",
@@ -23047,7 +23047,7 @@ dependencies = [
 
 [[package]]
 name = "transient-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -23055,14 +23055,14 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "transient",
  "transient-dsp",
 ]
 
 [[package]]
 name = "transport"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "processor",
@@ -23070,12 +23070,12 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
 ]
 
 [[package]]
 name = "transport-bar"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "lucide-dioxus",
@@ -23084,21 +23084,21 @@ dependencies = [
 
 [[package]]
 name = "transport-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "futures-util",
- "time 26.12.1",
+ "time 26.12.2",
  "transport",
 ]
 
 [[package]]
 name = "transport-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
  "tokio",
  "tokio-stream",
  "transport",
@@ -23107,7 +23107,7 @@ dependencies = [
 
 [[package]]
 name = "transport-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "tokio",
@@ -23118,7 +23118,7 @@ dependencies = [
 
 [[package]]
 name = "transport-link"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -23128,7 +23128,7 @@ dependencies = [
 
 [[package]]
 name = "transport-sync"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "web-time",
 ]
@@ -23213,7 +23213,7 @@ dependencies = [
 
 [[package]]
 name = "tuner-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "serde",
 ]
@@ -23697,7 +23697,7 @@ checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
 
 [[package]]
 name = "unison"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "parameters",
  "pitch",
@@ -23705,7 +23705,7 @@ dependencies = [
 
 [[package]]
 name = "unison-engine"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "audio",
@@ -23714,7 +23714,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "thiserror 2.0.21",
- "time 26.12.1",
+ "time 26.12.2",
  "unison",
 ]
 
@@ -24066,7 +24066,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
  "schemars",
@@ -24075,7 +24075,7 @@ dependencies = [
 
 [[package]]
 name = "video-decoder"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "serde",
@@ -24087,7 +24087,7 @@ dependencies = [
 
 [[package]]
 name = "video-decoder-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "video",
@@ -24096,7 +24096,7 @@ dependencies = [
 
 [[package]]
 name = "video-decoder-fake"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "video",
@@ -24107,7 +24107,7 @@ dependencies = [
 
 [[package]]
 name = "video-device"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -24117,14 +24117,14 @@ dependencies = [
 
 [[package]]
 name = "video-device-conformance"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "video-device",
 ]
 
 [[package]]
 name = "video-edit-list"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "item",
@@ -24137,7 +24137,7 @@ dependencies = [
 
 [[package]]
 name = "video-item"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "item",
@@ -24153,7 +24153,7 @@ dependencies = [
 
 [[package]]
 name = "video-item-document"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "track",
@@ -24162,7 +24162,7 @@ dependencies = [
 
 [[package]]
 name = "video-item-player"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "architect",
  "item",
@@ -24170,7 +24170,7 @@ dependencies = [
  "processor",
  "processor-conformance",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "timebase",
  "track",
  "transport",
@@ -24182,17 +24182,17 @@ dependencies = [
 
 [[package]]
 name = "video-outlet"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "processor",
  "processor-conformance",
- "time 26.12.1",
+ "time 26.12.2",
  "video",
 ]
 
 [[package]]
 name = "video-recorder"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "media",
  "track",
@@ -24204,7 +24204,7 @@ dependencies = [
 
 [[package]]
 name = "video-view"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dioxus",
  "headless-window",
@@ -24222,7 +24222,7 @@ dependencies = [
 
 [[package]]
 name = "view-bench"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "blitz-shell",
  "project",
@@ -24237,7 +24237,7 @@ dependencies = [
 
 [[package]]
 name = "view-bench-join"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "carrier",
  "carrier-fake",
@@ -24249,7 +24249,7 @@ dependencies = [
  "studio-assembly",
  "sync",
  "telemetry",
- "time 26.12.1",
+ "time 26.12.2",
  "timeline",
  "timeline-view-model",
  "track",
@@ -24259,7 +24259,7 @@ dependencies = [
 
 [[package]]
 name = "view-fixtures"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "audio-item",
  "automation",
@@ -24276,7 +24276,7 @@ dependencies = [
  "marker",
  "midi-item",
  "mixer",
- "palette 26.12.1",
+ "palette 26.12.2",
  "patch",
  "project",
  "serde_json",
@@ -24286,7 +24286,7 @@ dependencies = [
  "song-key",
  "spelling",
  "tempo-map",
- "time 26.12.1",
+ "time 26.12.2",
  "timeline",
  "timeline-view-model",
  "track",
@@ -24295,7 +24295,7 @@ dependencies = [
 
 [[package]]
 name = "view-shell"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "chart",
  "chart-editing",
@@ -24337,7 +24337,7 @@ dependencies = [
 
 [[package]]
 name = "view-test"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "blitz-traits",
  "comping",
@@ -24360,7 +24360,7 @@ dependencies = [
 
 [[package]]
 name = "vocal-leveling"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "item",
  "parameters",
@@ -24373,7 +24373,7 @@ dependencies = [
 
 [[package]]
 name = "vocal-leveling-dsp"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "dsp-core",
  "dynamics-dsp",
@@ -24874,7 +24874,7 @@ dependencies = [
 
 [[package]]
 name = "web-canvas"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -24896,7 +24896,7 @@ dependencies = [
 
 [[package]]
 name = "web-drive-access"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "blake3",
  "drive-access",
@@ -25594,7 +25594,7 @@ dependencies = [
 
 [[package]]
 name = "which-key"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "action-call",
  "dioxus",
@@ -26384,7 +26384,7 @@ dependencies = [
 
 [[package]]
 name = "workspace"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "schemars",
  "serde",
@@ -26612,7 +26612,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "layout",
 ]
