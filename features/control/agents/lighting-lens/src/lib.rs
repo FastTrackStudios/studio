@@ -139,6 +139,35 @@ impl Lens {
                 "The palettes by kind (colour, position, beam, intensity, fx) by name, the colour schemes (named slots like Primary and Accent, each a colour palette) and the scheme in use, `names` (every name a look may use), and the desk: each column's id, name, target, family and tier with its entries' names. Compact by default; a desk of more than 24 columns comes as one line per group (its columns' ids by family) until narrowed: `group` (columns on that group), `family` (colour, intensity, position, beam, fx, hit…), `columns_only` (the desk alone). `full`: what each palette holds, and each entry's id, what it plays, latch or flash, and what's live. A clip's look names the palettes; a press names a column and one of its entries.",
                 object(json!({ "group": { "type": "string" }, "family": { "type": "string" }, "columns_only": { "type": "boolean" }, "full": { "type": "boolean" } }), &[]),
             ),
+            Op::new(
+                "lighting.busk_looks",
+                Effect::Reads,
+                "The busk's looks, as the Console's Looks page lists them (in its order): the desk's energy levels, and each look's id, name, place, energy steps (id, name, where on the fader), FX changes, and each recorded cell: its step, focus (dark, silhouette, ambient, lead, all) and what it selects, columns and entries by name with a level. A cell not recorded plays the nearest recorded step at that focus. lighting_busk_look makes and changes them.",
+                object(json!({}), &[]),
+            ),
+            Op::new(
+                "lighting.busk_look",
+                Effect::Changes,
+                "Make or change one busk look by name, everything by name (the desk's own look actions, as the Console's Looks page makes them): `look` (made at the end, or at `index`, when the desk has no look of that name), `rename`, `index` (moved there among the looks: the order the Console lists them), `steps` ([{name, at}], calmest first, at 0 to 1 with the first near 0.2: 0 is dark; a step keeping its name keeps its cells), `cells` (each recorded over what was there: {step: a step's name or id (none: the first), focus: dark|silhouette|ambient|lead|all (none: all), columns: [{column: a desk column's name or id, or group + family, entries: [entry names], level: 0-1}]}), `clear` ([{step, focus}]), `fx` ([{kind: hit|build|fill|stop|final|swell, include: [tags], exclude: [tags]}]), `remove: true`. Names come from lighting_palettes {group} (columns and entries) and lighting_busk_looks. Refused as a whole, with why, when anything doesn't fit the desk. Answers the look as lighting_busk_looks reads it. One undo step.",
+                object(
+                    json!({
+                        "look": { "type": "string" }, "rename": { "type": "string" }, "index": { "type": "integer", "minimum": 0 },
+                        "steps": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "at": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["name", "at"] } },
+                        "cells": { "type": "array", "items": { "type": "object", "properties": {
+                            "step": { "type": ["string", "integer"] }, "focus": { "type": "string", "enum": ["dark", "silhouette", "ambient", "lead", "all"] },
+                            "columns": { "type": "array", "items": { "type": "object", "properties": {
+                                "column": { "type": ["string", "integer"] }, "group": { "type": "string" }, "family": { "type": "string" },
+                                "entries": { "type": "array", "items": { "type": "string" } }, "entry": { "type": "string" },
+                                "level": { "type": "number", "minimum": 0, "maximum": 1 },
+                            } } },
+                        }, "required": ["columns"] } },
+                        "clear": { "type": "array", "items": { "type": "object", "properties": { "step": { "type": ["string", "integer"] }, "focus": { "type": "string", "enum": ["dark", "silhouette", "ambient", "lead", "all"] } } } },
+                        "fx": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["hit", "build", "fill", "stop", "final", "swell"] }, "include": { "type": "array", "items": { "type": "string" } }, "exclude": { "type": "array", "items": { "type": "string" } } }, "required": ["kind"] } },
+                        "remove": { "type": "boolean" },
+                    }),
+                    &["look"],
+                ),
+            ),
             Op::new("lighting.shows", Effect::Reads, "What the song's lighting items hold now: each item's track and span, its lanes (name, target) and its clips (lane, content, start and end in beats and seconds, the section each starts in). Read it before adding, to see what's there.", object(json!({}), &[])),
             Op::new(
                 "lighting.show_of_song",
@@ -373,6 +402,8 @@ impl Surface for Lens {
                 let project = self.project()?;
                 Ok(palettes(&project, &self.known(&project), live, &args))
             }
+            "lighting.busk_looks" => Ok(busk::looks(&self.project()?.show.desk)),
+            "lighting.busk_look" => self.grouped("Lighting: busk look", |lens| lens.busk_look(&args)),
             "lighting.shows" => Ok(shows(&self.project()?)),
             "lighting.show_of_song" => live::show_of_song(&self.project()?, &args),
             "lighting.change" => self.grouped("Lighting: change", |lens| lens.change(&args)),
@@ -565,6 +596,19 @@ impl Lens {
         }
         self.inner.call("item.set_item_data", json!({ "id": item_id.0, "data": lighting.to_data() }))?;
         Ok(if placements.len() == 1 && args.get("placements").is_none() { placed.remove(0) } else { json!({ "placed": placed }) })
+    }
+
+    /// `lighting.busk_look`: the desk's look actions [`busk::plan`] makes,
+    /// each sent as the table's own `desk.*` action.
+    fn busk_look(&self, args: &Value) -> Result<Value, Fault> {
+        let project = self.project()?;
+        let (actions, answer) = busk::plan(&project.show.desk, args)?;
+        for action in actions {
+            let mut fields = serde_json::to_value(&action).map_err(|why| Fault::new(Class::Failed, why.to_string()))?;
+            let op = fields.as_object_mut().and_then(|f| f.remove("action")).and_then(|a| a.as_str().map(str::to_owned)).unwrap_or_default();
+            self.inner.call(&format!("desk.{op}"), fields)?;
+        }
+        Ok(answer)
     }
 
     fn declare(&self, args: &Value) -> Result<Value, Fault> {
@@ -2936,6 +2980,7 @@ fn picture(project: &ProjectState, args: &Value, library: Option<&light_effect_l
     }))
 }
 
+mod busk;
 mod live;
 
 #[cfg(test)]

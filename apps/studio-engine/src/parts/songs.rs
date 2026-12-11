@@ -139,6 +139,11 @@ impl Engine {
     /// alone (the module's docs), leaving the open song, the transport and
     /// an outside player as they are.
     pub fn run_on(&self, song: &str, request: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
+        // The effect library is the app's, the same whichever song is
+        // open: a song's document alone has none.
+        if matches!(request.action, Action::EffectLibrary(_)) {
+            return self.run(request);
+        }
         let target = self.find_song(song)?;
         if target.open {
             return self.run(request);

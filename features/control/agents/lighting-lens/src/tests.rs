@@ -275,6 +275,47 @@ fn a_show_is_programmed_as_presses_of_the_desk() {
     assert!(section("Chorus")["groups"]["Pars"]["colours"][0].as_str().unwrap().starts_with("red"), "{}", section("Chorus"));
 }
 
+/// An agent makes a busk look by name (docs/ignition/concepts.md, "Looks"):
+/// made, given steps, recorded at two steps and a focus with columns and
+/// entries by name, renamed, moved ahead of another, one cell cleared,
+/// read back as the Console lists it; a name the desk hasn't is refused
+/// with what it has; and removed. (One undo step: apps/ignition/tests/mcp.rs,
+/// on the engine.)
+#[test]
+fn a_busk_look_is_made_recorded_and_arranged_by_name() {
+    let (_, lens) = with_desk();
+    lens.call("lighting.busk_look", json!({ "look": "Walk In" })).unwrap();
+    let made = lens
+        .call(
+            "lighting.busk_look",
+            json!({
+                "look": "Red Wall",
+                "steps": [{ "name": "Glow", "at": 0.2 }, { "name": "Peak", "at": 1.0 }],
+                "cells": [
+                    { "step": "Glow", "focus": "lead", "columns": [{ "column": "Pars colour", "entries": ["Red"] }, { "group": "Pars", "family": "intensity", "entries": ["Full"], "level": 0.4 }] },
+                    { "step": "Peak", "columns": [{ "column": 1, "entry": "Blue" }] },
+                ],
+                "fx": [{ "kind": "hit", "include": ["flash"] }],
+            }),
+        )
+        .unwrap();
+    assert_eq!((made["made"].clone(), made["index"].clone(), made["cells"].as_array().unwrap().len()), (json!(true), json!(1), 2), "{made}");
+    let moved = lens.call("lighting.busk_look", json!({ "look": "Red Wall", "rename": "Red Lead", "index": 0, "clear": [{ "step": "Peak", "focus": "all" }] })).unwrap();
+    assert_eq!(moved["looks"], json!(["Red Lead", "Walk In"]), "{moved}");
+    let read = lens.call("lighting.busk_looks", json!({})).unwrap();
+    let look = &read["looks"][0];
+    assert_eq!((look["name"].clone(), look["steps"][1]["name"].clone(), look["fx"][0]["include"].clone()), (json!("Red Lead"), json!("Peak"), json!(["flash"])), "{read}");
+    let cell = &look["cells"][0];
+    assert_eq!((cell["step"].clone(), cell["focus"].clone(), cell["columns"][0]["entries"].clone(), cell["columns"][1]["level"].clone()), (json!("Glow"), json!("lead"), json!(["Red"]), json!(0.4)), "{read}");
+    assert_eq!(look["cells"].as_array().unwrap().len(), 1, "Peak at all cleared: {read}");
+    let fault = lens.call("lighting.busk_look", json!({ "look": "Red Lead", "cells": [{ "columns": [{ "column": "Pars colour", "entries": ["Green"] }] }] })).unwrap_err();
+    assert!(fault.message.contains("Red, Blue"), "{}", fault.message);
+    let fault = lens.call("lighting.busk_look", json!({ "look": "Red Lead", "cells": [{ "step": "Huge", "columns": [{ "column": 1, "entry": "Red" }] }] })).unwrap_err();
+    assert!(fault.message.contains("Glow (0), Peak (1)"), "{}", fault.message);
+    lens.call("lighting.busk_look", json!({ "look": "Walk In", "remove": true })).unwrap();
+    assert_eq!(lens.call("lighting.busk_looks", json!({})).unwrap()["looks"].as_array().unwrap().len(), 1);
+}
+
 /// A press on a lane of no column makes the lane play its column; a lane
 /// of another column, an entry the column hasn't, or a target of its own
 /// is refused, with what there is.

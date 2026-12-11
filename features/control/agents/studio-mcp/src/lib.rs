@@ -238,7 +238,7 @@ Offered now: `ignition` (songs, transport, undo, save) and `lighting` (programmi
 Workflow for a song: \
 1. `lighting_setlist` lists the set's songs, which are lit and by which show; `studio_use_song {song: \"<title>\"}` points every later call at that song, open or not (none: the open one), leaving what plays alone. \
 2. Read it: `lighting_song` (sections in bars, beats and seconds; tempo), `lighting_show_of_song` (what plays per section), `lighting_rig` (groups and focus points), `lighting_palettes` (colours, positions, beams, effects, schemes). \
-3. Program it: `lighting_change` changes what plays over a section (colour, level, position, effects) on clips already there; `lighting_place` adds a clip (a look of palettes, a library effect, a desk press) on a lane of a lighting item (`lighting_shows` names the items and lanes; `lighting_start_show` and `lighting_add_lane` make them). Effects are Luau (`effect_library_list_effect_files`, `effect_library_create_effect_file`); colours are palettes and schemes (`palette_add_palette`, `lighting_set_scheme`); desk looks are `desk_add_look` + `desk_record_look_cell`. Name groups and roles, never fixture numbers. \
+3. Program it: `lighting_change` changes what plays over a section (colour, level, position, effects) on clips already there; `lighting_place` adds a clip (a look of palettes, a library effect, a desk press) on a lane of a lighting item (`lighting_shows` names the items and lanes; `lighting_start_show` and `lighting_add_lane` make them). Effects are Luau (`effect_library_list_effect_files`, `effect_library_create_effect_file`); colours are palettes and schemes (`palette_add_palette`, `lighting_set_scheme`); the Console's busk looks (energy steps × focus, each cell what the desk's columns select) are `lighting_busk_looks` and `lighting_busk_look`, everything by name. Name groups and roles, never fixture numbers. \
 4. Check it with no rig: `lighting_check` (dark spans, flashing, unlit sections, colours not as pressed) after every change, `lighting_picture` (the stage from above at a bar, as a picture). \
 5. `project_file_save_session` writes the song (its show sidecar `Ignition/<show>.ignition` included); `history_undo` takes a step back. \
 The library's looks, presets and effects: docs/ignition/REFERENCE.md; the guide agents follow: docs/ignition/README.md. A refusal says `class`, `detail` and `see` (what to read first).";
@@ -282,8 +282,8 @@ pub const IGNITION: Profile = Profile {
     prompts: ignition_prompts,
 };
 
-/// The prompts for Ignition's four jobs: program a song, make an effect,
-/// make a look, update a pre-programmed song.
+/// The prompts for Ignition's jobs: program a song, make an effect, make a
+/// look, make a look for the busk, update a pre-programmed song.
 pub fn ignition_prompts() -> Vec<Prompt> {
     let song = || ("song".to_owned(), "The song's title in the setlist (lighting_setlist lists them).".to_owned(), true);
     vec![
@@ -315,8 +315,19 @@ pub fn ignition_prompts() -> Vec<Prompt> {
             text: "Make this look for {{song}}: {{look}}.\n\n\
 1. studio_use_song {song: \"{{song}}\"}; lighting_palettes lists the palettes and schemes there are. Colours are the profile's colour names.\n\
 2. A colour the song lacks: palette_add_palette (describe it first for its schema). A set of role colours: lighting_set_scheme {name, slots: {Primary, Secondary, Tertiary, Accent}}.\n\
-3. Use it: lighting_change {at: {section}, track, colour, level, position} over the section's clips, or lighting_place with a `look` {colour, level, position, effects}. A look to busk live: desk_add_look, then desk_record_look_cell per energy and focus.\n\
+3. Use it: lighting_change {at: {section}, track, colour, level, position} over the section's clips, or lighting_place with a `look` {colour, level, position, effects}. A look to busk live on the Console: the make-a-busk-look prompt.\n\
 4. lighting_check and lighting_picture at the section's first bar; project_file_save_session.".into(),
+        },
+        Prompt {
+            name: "make-a-busk-look".into(),
+            description: "Make or change a look for live busking on the Console: its energy steps and, per step and focus, what the desk selects.".into(),
+            arguments: vec![("look".into(), "The look, in words: its name, how it grows from its calmest step to its peak, who is seen.".into(), true), song()],
+            text: "Make this busk look for {{song}}: {{look}}.\n\n\
+1. studio_use_song {song: \"{{song}}\"}. lighting_busk_looks: the desk's energy levels and the looks there are (the Console lists them in this order; a library look appears once it's played). lighting_rig: the groups. lighting_palettes {group: \"<group>\"}: that group's desk columns (name, family: intensity, colour, position, beam, fx) and their entries by name. No desk (lighting_palettes says 0 columns): lighting_desk_from_rig.\n\
+2. lighting_busk_look {look: \"<name>\", steps: [{name, at}]} (optional: calmest first, the first at about 0.2, the peak at 1; none: the desk's levels).\n\
+3. Record its cells, as many as one call takes: lighting_busk_look {look, cells: [{step: \"<step>\", focus: \"all\" | \"lead\" | \"ambient\" | \"silhouette\" | \"dark\", columns: [{column: \"<column name>\", entries: [\"<entry>\"], level: 0-1}]}]}. Record the calmest and the peak step at `all` at least (between them the fader tweens; a cell not recorded plays the nearest step), and `lead` where the lead singer should stand out. Front light follows focus: none at silhouette or dark. `fx: [{kind: \"hit\", include: [tags], exclude: [tags]}]` changes which live hits it picks.\n\
+4. Arrange: `index` moves it among the looks, `rename` renames it; `clear` [{step, focus}] and `remove: true` take back. A refusal names what the desk has. history_undo takes one call back.\n\
+5. lighting_busk_looks to read it back, then project_file_save_session: it shows on the Console's Looks page of {{song}}. Report its steps and cells.".into(),
         },
         Prompt {
             name: "update-a-song".into(),

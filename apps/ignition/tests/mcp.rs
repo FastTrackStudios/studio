@@ -5,8 +5,10 @@
 //! Ignition of its own on it and stops it when the server ends. Through MCP
 //! alone: Ignition's own server, tools and prompts; the set's songs and
 //! which are lit; the song read; a Luau effect made and placed; a palette
-//! made and placed as a look; the offline check and the stage picture; the
-//! song saved; and, served again, the change still there.
+//! made and placed as a look; a busk look for the Console made by name
+//! (steps, cells at an energy step and a focus, renamed and moved, one undo
+//! step); the offline check and the stage picture; the song saved; and,
+//! served again, the changes still there.
 //!
 //! The children's home, data and runtime folders are the test's own.
 
@@ -141,14 +143,14 @@ fn an_agent_programs_a_song_makes_an_effect_and_a_look_checks_saves_and_finds_it
 
     // Ignition's tools and prompts: the lights, never the mixer or a window.
     let tools: Vec<String> = mcp.ask("tools/list", json!({}))["tools"].as_array().expect("tools").iter().map(|tool| tool["name"].as_str().unwrap_or_default().to_owned()).collect();
-    for needed in ["lighting_setlist", "studio_use_song", "lighting_place", "lighting_change", "lighting_check", "lighting_picture", "effect_library_create_effect_file", "project_file_save_session", "transport_play"] {
+    for needed in ["lighting_setlist", "studio_use_song", "lighting_place", "lighting_change", "lighting_check", "lighting_picture", "effect_library_create_effect_file", "project_file_save_session", "transport_play", "lighting_busk_look", "lighting_busk_looks"] {
         assert!(tools.contains(&needed.to_owned()), "{needed} isn't a tool: {tools:?}");
     }
     for never in ["mixer_set_volume", "track_add_track", "studio_look", "workspace_recall_screenset"] {
         assert!(!tools.contains(&never.to_owned()), "{never} is a tool");
     }
     let prompts = mcp.ask("prompts/list", json!({}));
-    for job in ["program-a-song", "make-an-effect", "make-a-look", "update-a-song"] {
+    for job in ["program-a-song", "make-an-effect", "make-a-look", "make-a-busk-look", "update-a-song"] {
         assert!(prompts.to_string().contains(job), "{job}: {prompts}");
     }
 
@@ -201,6 +203,35 @@ fn an_agent_programs_a_song_makes_an_effect_and_a_look_checks_saves_and_finds_it
     let picture = mcp.ask("tools/call", json!({ "name": "lighting_picture", "arguments": { "bar": bar, "width": 64, "height": 64 } }));
     assert!(picture["content"].as_array().into_iter().flatten().any(|part| part["type"] == "image"), "a picture: {picture}");
 
+    // A busk look for the Console, by name: a desk made from the rig (the
+    // song has none), the group's columns read, a look made with two steps
+    // and recorded at each, another made, the first renamed and moved
+    // ahead of it, which one undo takes back whole.
+    if mcp.must("lighting_palettes", json!({ "columns_only": true }))["columns"] == 0 {
+        mcp.must("lighting_desk_from_rig", json!({ "without_scheme": true }));
+    }
+    let desk = mcp.must("lighting_palettes", json!({ "group": group, "columns_only": true }));
+    let column = |family: &str| desk["desk"].as_array().into_iter().flatten().find(|c| c["family"] == family).map(|c| (c["name"].as_str().unwrap_or_default().to_owned(), c["entries"][0].as_str().unwrap_or_default().to_owned())).unwrap_or_else(|| panic!("a {family} column on {group}: {desk}"));
+    let ((colour, hue), (level, step)) = (column("colour"), column("intensity"));
+    let made = mcp.must(
+        "lighting_busk_look",
+        json!({ "look": "Agent Wall", "steps": [{ "name": "Glow", "at": 0.2 }, { "name": "Peak", "at": 1.0 }], "cells": [
+            { "step": "Glow", "focus": "all", "columns": [{ "column": colour, "entries": [hue] }, { "column": level, "entries": [step], "level": 0.4 }] },
+            { "step": "Peak", "focus": "lead", "columns": [{ "column": colour, "entries": [hue] }, { "column": level, "entries": [step] }] },
+        ] }),
+    );
+    assert_eq!((made["made"].clone(), made["cells"].as_array().map(Vec::len)), (json!(true), Some(2)), "{made}");
+    let wrong = mcp.call("lighting_busk_look", json!({ "look": "Agent Wall", "cells": [{ "columns": [{ "column": colour, "entries": ["No Such Colour"] }] }] })).expect_err("refused");
+    assert!(wrong.contains(&hue), "the refusal names the column's entries: {wrong}");
+    mcp.must("lighting_busk_look", json!({ "look": "Agent Walk-in", "cells": [{ "columns": [{ "column": level, "entries": [step], "level": 0.2 }] }] }));
+    let at = |mcp: &mut Mcp, name: &str| mcp.must("lighting_busk_looks", json!({}))["looks"].as_array().into_iter().flatten().position(|l| l["name"] == name);
+    let wall = at(&mut mcp, "Agent Wall").expect("made");
+    let moved = mcp.must("lighting_busk_look", json!({ "look": "Agent Walk-in", "index": wall, "rename": "Agent Walk In" }));
+    assert_eq!(moved["index"], json!(wall), "{moved}");
+    assert_eq!(at(&mut mcp, "Agent Wall"), Some(wall + 1));
+    mcp.must("history_undo", json!({}));
+    assert_eq!((at(&mut mcp, "Agent Walk-in"), at(&mut mcp, "Agent Wall")), (Some(wall + 1), Some(wall)), "one undo took the rename and the move back");
+
     // Saved, and the server's headless Ignition gone with it.
     let saved = mcp.must("project_file_save_session", json!({}));
     assert_eq!(saved["done"], "saved", "{saved}");
@@ -214,5 +245,8 @@ fn an_agent_programs_a_song_makes_an_effect_and_a_look_checks_saves_and_finds_it
     again.must("studio_use_song", json!({ "song": TITLE }));
     let shows = again.must("lighting_shows", json!({})).to_string();
     assert!(shows.contains("test sweep") && shows.contains("Test Teal"), "found again: {}", &shows[..shows.len().min(600)]);
+    let looks = again.must("lighting_busk_looks", json!({}));
+    let wall = looks["looks"].as_array().into_iter().flatten().find(|l| l["name"] == "Agent Wall").unwrap_or_else(|| panic!("the busk look found again: {looks}"));
+    assert_eq!((wall["steps"][1]["name"].clone(), wall["cells"].as_array().map(Vec::len)), (json!("Peak"), Some(2)), "{wall}");
     again.end();
 }

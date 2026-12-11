@@ -183,7 +183,7 @@ fn ignition_offers_the_lights_alone_and_its_default_tool_list_fits_a_client() {
     let listed = names(reply[0]["result"]["tools"].as_array().unwrap());
     eprintln!("ignition's default tools/list: {size} characters, {} tools", listed.len());
     assert!(size < 150_000, "{size} characters");
-    for needed in ["lighting_place", "lighting_change", "lighting_check", "lighting_picture", "lighting_show_of_song", "effect_library_create_effect_file", "palette_add_palette", "desk_add_look", "transport_play", "transport_seek", "history_undo", "project_file_save_session", "read_get_setlist"] {
+    for needed in ["lighting_place", "lighting_change", "lighting_check", "lighting_picture", "lighting_show_of_song", "effect_library_create_effect_file", "palette_add_palette", "desk_add_look", "lighting_busk_look", "lighting_busk_looks", "transport_play", "transport_seek", "history_undo", "project_file_save_session", "read_get_setlist"] {
         assert!(listed.contains(&needed.to_owned()), "{needed}");
     }
     for never in ["mixer_set_volume", "track_add_track", "item_slip_item", "workspace_recall_screenset", "comping_comp_take"] {
@@ -197,7 +197,7 @@ fn ignition_has_a_prompt_for_each_of_its_four_jobs() {
     let mut session = Session::default();
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }));
     let prompts: Vec<&str> = reply[0]["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    for job in ["program-a-song", "make-an-effect", "make-a-look", "update-a-song"] {
+    for job in ["program-a-song", "make-an-effect", "make-a-look", "make-a-busk-look", "update-a-song"] {
         assert!(prompts.contains(&job), "{job}: {prompts:?}");
     }
     // Every tool a prompt names is one the server has, or one the app adds.

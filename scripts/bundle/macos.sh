@@ -103,10 +103,13 @@ rm -f "$DMG" "$ZIP"
 cp "$dmg" "$DMG"
 (cd "$made" && ditto -c -k --keepParent "$Name.app" "$ZIP")
 # Ignition's show launcher (the recital, lights only, following Live),
-# staged beside the app: it runs /Applications/Ignition.app, else the one beside it.
+# staged beside the app: it runs /Applications/Ignition.app, else the one beside it;
+# and install-ignition.sh, which installs the app beside it (keeping the previous).
 if [ "$APP" = ignition ]; then
     cp "apps/ignition/bundle/Ignition Recital.command" "$OUT_DIR/"
     chmod +x "$OUT_DIR/Ignition Recital.command"
+    cp apps/ignition/bundle/install-ignition.sh "$OUT_DIR/"
+    chmod +x "$OUT_DIR/install-ignition.sh"
     echo "command=$OUT_DIR/Ignition Recital.command"
 fi
 [ "$NOTARIZE" = 1 ] || echo "=== NOTARIZE=0: signed only, NOT distributable ==="

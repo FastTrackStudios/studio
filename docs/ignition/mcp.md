@@ -5,7 +5,7 @@ program a song's light show, make effects and looks, and change a
 pre-programmed song, against the real show data. It is Studio's server
 (`features/control/agents/studio-mcp`) with Ignition's profile
 (`studio_mcp::IGNITION`): Ignition's name and instructions, the lighting
-tool sets, and a prompt for each of the four jobs below. Back to
+tool sets, and a prompt for each job below. Back to
 [the guide](README.md).
 
 ## Register it
@@ -51,7 +51,8 @@ searches them all.
 open or not; the open song, the transport and an outside player followed are
 left alone. `{song: null}` points back at the open one. The effect library is
 the app's, so `effect_library_*` calls go to the app whichever song is
-pointed at.
+pointed at (the client sends them without the song, and the engine's
+`run_on` answers them from the app too).
 
 ## The workflow
 
@@ -81,13 +82,14 @@ pointed at.
    changes go to `Ignition/<show>.ignition`, the session text stays as it
    was. `history_undo` takes a step back.
 
-## The four jobs (each a prompt)
+## The jobs (each a prompt)
 
 | Prompt | The calls, in order |
 |---|---|
 | `program-a-song {song, brief}` | `studio_use_song` → `lighting_song`, `lighting_show_of_song`, `lighting_rig`, `lighting_palettes` → (no item: `lighting_start_show`) → `lighting_place {placements}` / `lighting_change` → `lighting_check`, `lighting_picture` → `project_file_save_session` |
 | `make-an-effect {idea, song}` | `effect_library_list_effect_files`, `effect_library_read_effect_file` (the format) → `effect_library_create_effect_file {name, source}` (refused with its line if it doesn't load) → `lighting_place {effect: {effect, bars}}` on a lane of its own → `lighting_picture` at two beats to see it move |
 | `make-a-look {look, song}` | `lighting_palettes` → `palette_add_palette` (a colour) or `lighting_set_scheme` (role slots; it becomes the song's scheme) → `lighting_change {colour, level, position}` or `lighting_place {look}` → `lighting_check` (`as_pressed`), `lighting_picture` → save |
+| `make-a-busk-look {look, song}` | `studio_use_song` → `lighting_busk_looks` (energy levels, the looks in the Console's order), `lighting_palettes {group}` (a group's columns and entries by name; no desk: `lighting_desk_from_rig`) → `lighting_busk_look {look, steps, cells: [{step, focus, columns: [{column, entries, level}]}]}` → `index` / `rename` to arrange → `lighting_busk_looks` → `project_file_save_session` |
 | `update-a-song {song, change}` | `lighting_setlist` → `studio_use_song` → `lighting_show_of_song` → `lighting_change {at: {section, nth}, track, …}` → `lighting_check` → `project_file_save_session` |
 
 Effects are Luau ([concepts](concepts.md#effects)): `kind`, `weight`, `tags`,
@@ -117,12 +119,32 @@ On a copy of the recital (the vault's sessions and sidecars, 18 songs) under
 `apps/ignition/tests/mcp.rs` keeps this green on a one-song library made
 from show-import's Out Of The Black fixture.
 
-## Known gaps
+## Busk looks (the Console's)
 
-- **Desk looks for the busk** (`desk_add_look`, `desk_record_look_cell`)
-  take column and entry *numbers*; `lighting_palettes {group}` lists a
-  column's entries by name only, so an agent can't yet find the entry
-  numbers a cell needs.
+The Console's Looks page lists the open song's desk looks, in order, then
+the library's looks not on the desk (a library look lands on the desk when
+it's played). A desk look is a grid: its energy steps × the five focus
+steps (dark, silhouette, ambient, lead, all), each cell what the desk's
+columns select ([concepts](concepts.md#looks)). An agent works them by name:
+
+- `lighting_busk_looks`: the desk's energy levels; each look's id, name,
+  place, steps (id, name, `at` on the fader), FX changes and recorded cells
+  (step, focus, columns and entries by name, level).
+- `lighting_busk_look {look, …}`: makes the look when the desk has none of
+  that name, then `rename`, `steps` ([{name, at}]; a step keeping its name
+  keeps its cells), `cells` (each recorded over what was there), `clear`,
+  `fx` ({kind, include, exclude}), `index` (moved there: the Console's
+  order), or `remove: true`. Columns by name or id, or `group` + `family`;
+  entries by name. It is the desk's own look actions (`desk.add_look`,
+  `desk.record_look_cell`, …), each checked by the desk's rule before any
+  is sent: refused whole, naming what the desk has. One undo step.
+
+A song with no desk (lighting from a show's clips alone) gets one from
+`lighting_desk_from_rig` first. The recital's songs each have one (Fire:
+110 columns) and no desk looks yet. Busk looks are the song's: they're
+saved with its show and show on the Console when that song is open.
+
+## Known gaps
 - **Library looks and colour presets** (`ignition-library` JSON) and a song's
   Ignition plan and cues (`desk_set_ignition_plan`, `desk_set_ignition_cues`)
   are reachable through `run`; the lens doesn't check a plan yet.
