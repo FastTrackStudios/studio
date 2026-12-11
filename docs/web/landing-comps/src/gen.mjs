@@ -94,6 +94,22 @@ const mcpMock = `
   <figcaption>Illustrative conversation · tools named as in Ignition’s MCP docs</figcaption>
 </figure>`;
 
+const followMock = `
+<figure class="mock followmock">
+  <div class="mock-bar"><b>Steady Ground</b><span class="mono">Bar 13 · beat 2</span><span class="pill">Following Session</span></div>
+  <div class="tl">
+    <div class="row"><span class="lane mono">Song</span>${strip(SECTIONS, 1)}</div>
+    <div class="row"><span class="lane mono">Patch</span><div class="track"><b style="left:0;width:20%">Clean</b><b style="left:20%;width:20%" class="on">Drive</b><b style="left:40%;width:20%">Clean</b><b style="left:60%;width:10%">Lead</b><b style="left:70%;width:10%">Ambient</b><b style="left:80%;width:20%">Drive</b></div></div>
+    <u class="ph" style="left:calc(88px + (100% - 88px) * .3)"></u>
+  </div>
+  <div class="chart" aria-label="Chart">
+    <p class="lab mono">CH 1</p>
+    <div class="bars"><span class="bar now"><i>Ab</i></span><span class="bar"><i>Db</i></span><span class="bar"><i>Eb</i></span><span class="bar"><i>Fm</i><i>Db</i></span></div>
+    <p class="next mono">Next · VS 2 at bar 17 → Clean</p>
+  </div>
+  <figcaption>Design preview · synthetic song and patches · not the shipped screen</figcaption>
+</figure>`;
+
 const insideMock = `
 <figure class="mock insidemock">
   <div class="two">
@@ -307,6 +323,10 @@ section{padding:clamp(48px,8vw,112px) 0}
 .track b.b3{background:var(--panel2);color:var(--dim);border-color:var(--hair)}
 .track b.fx{background:color-mix(in oklab,#f5d76e 22%,var(--ground));color:var(--fg);border-color:color-mix(in oklab,#f5d76e 55%,transparent)}
 .track b.ft{background:color-mix(in oklab,#a07bff 22%,var(--ground));color:var(--fg);border-color:color-mix(in oklab,#a07bff 55%,transparent)}
+.track b.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.followmock .chart{margin-top:18px}
+.split .body+.body{margin-top:14px}
+.next{margin-top:4px;font-size:.78rem;color:var(--mid)}
 .ph{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--fg);border-radius:2px;pointer-events:none}
 .term{margin:0 0 18px;padding:16px;border-radius:12px;background:#0a0a0c;color:#e9e7e2;font:.82rem/1.7 var(--mono);overflow-x:auto}
 .term .dim{color:#8d8b86}.term .ok{color:#2fd673}
@@ -644,12 +664,16 @@ ${facts([['Always in time', 'The song’s progress bar and transport sit under t
 // =========================================================================
 const signal = page('signal', {
   title: 'Signal: your rig, patched to the song',
-  desc: 'Signal holds your profiles, patches and macros. Load it as an insert on a Session track or run it on its own machine, and patch changes follow the song’s timeline.',
+  desc: 'Signal holds your profiles, patches and macros. It follows Session live: the song’s progress bar and chart while it plays, and patch changes fired at the right section or bar.',
   ogAlt: 'Signal’s ten big switches: Clean, Crunch, Drive, Lead, Ambient, Boost, Octave, Delay and Tap',
   h1: 'A rig that changes with the song.',
-  lede: 'Signal holds your profiles, patches and macros. Load it as an insert on a Session track, or run it on its own machine, and the patch changes follow the timeline.',
+  lede: 'Signal holds your profiles, patches and macros, and it follows Session live: the song’s progress bar and chart while it plays, and your patch changes fired at the right section or bar.',
   hero: { visual: SHOTS.sgSwitches, phone: SHOTS.sgPhone },
   sections: [
+    sec('follows', 'Follows', 1.3, '', split(`
+<h2>It follows Session, bar by bar.</h2>
+<p class="body">Signal carries the song’s progress bar and its chart, synced to Session’s transport, like Ignition does. You see where you are and what comes next, and at the section or bar you chose, the patch changes by itself.</p>
+<p class="body">The chart is the same one Session and FastTrackStudio show. Signal displays it; you edit it there.</p>`, followMock, 'wide')),
     sec('switches', 'Switches', 1.1, '', split(`
 <h2>Switches you can read from the back of the stage.</h2>
 <p class="body">Ten big switches: Clean, Crunch, Drive, Lead and Ambient, with boost, octave, delay and tap tempo beside them. One tap changes the patch, and the colour tells you which you’re on.</p>`, SHOTS.sgSwitches.replace('Signal · Switches', 'Switches'), 'wide')),
@@ -658,13 +682,13 @@ const signal = page('signal', {
 <p class="body">Pre-comp, gain, drive, tone, mod, delay, space and width. One macro moves several parameters at once, so a single fader reshapes the sound.</p>`, SHOTS.sgMacros.replace('Signal · Macros', 'Macros'), 'flip wide')),
     sec('inside', 'In Session', 1.1, '', split(`
 <h2>Loads like a plugin.</h2>
-<p class="body">Inside Session, Signal is an insert on a track, with its state saved in the session. Or run it on its own machine next to the amp, and let Session control it. It is the same processing core either way.</p>
+<p class="body">Inside Session, Signal is an insert on a track, with its state saved in the session. Or run it on its own machine next to the amp, and let Session control it. It is the same processing core either way, and either way it follows Session’s transport.</p>
 <p class="sub-ln"><a href="${APPS.session.host}/">See Session →</a></p>`, insideMock)),
     sec('browser', 'Browser', 1, 'band', split(`
 <h2>Try the rig in a tab.</h2>
 <p class="body">Open the web app and tap Load, and the rig starts in the page’s own audio worklet. Until you load one, the browser is a controller for a rig somewhere else.</p>
 <div class="cta"><a class="btn primary" href="/home"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a></div>`, `<div style="max-width:380px;margin-inline:auto">${SHOTS.sgPhone}</div>`, 'narrow-v flip')),
-    sec('part', 'Family', 0.8, '', partOf('signal', 'Your set, its songs and its patch changes come from there.')),
+    sec('part', 'Family', 0.8, '', partOf('signal', 'Your set, its songs and their charts come from there.')),
     getBlock('signal', 'Get Signal.', 'On your Mac or Linux box, on your phone, or in a browser tab.'),
   ].join('\n'),
 });

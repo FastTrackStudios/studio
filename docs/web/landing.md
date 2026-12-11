@@ -250,11 +250,17 @@ the same, for review in text.
 - **Audience:** performers with a live rig, Session users who want a
   processing chain per track.
 - **Hero:** *A rig that changes with the song.* / "Signal holds your profiles,
-  patches and macros. Load it as an insert on a Session track, or run it on
-  its own machine, and the patch changes follow the timeline." Visual: the
-  ten big switches (real) and the phone's Worship Guitar profile.
-- **Sections** (Intro · Switches · Macros · In Session · Browser · Family ·
-  Get it): *Switches you can read from the back of the stage* · *Macros under
+  patches and macros, and it follows Session live: the song's progress bar
+  and chart while it plays, and your patch changes fired at the right
+  section or bar." Visual: the ten big switches (real) and the phone's
+  Worship Guitar profile.
+- **Sections** (Intro · Follows · Switches · Macros · In Session · Browser ·
+  Family · Get it): *It follows Session, bar by bar* (owner, 2026-12-11,
+  `docs/apps.md` @ 5562979dd: like Ignition, Signal carries the song's
+  progress bar and chart, synced to Session's transport, and fires patch
+  changes at the right section or bar; the chart is the same crates' as
+  Session's and FastTrackStudio's, displayed, not edited; a labelled coded
+  preview, no shipped screen yet) · *Switches you can read from the back of the stage* · *Macros under
   your thumb* · *Loads like a plugin* (one processing core, two hostings: a
   Session track insert, or a device of its own; diagram, labelled) · *Try the
   rig in a tab* (Load starts the rig in the page's audio worklet; until then
@@ -518,7 +524,7 @@ softened, or removed before launch:
 |---|---|
 | Clients "comment at the exact moment and approve a version" (FastTrackStudio) | `docs/apps.md` lists mix reviews as FastTrackStudio's job ("listen, comment, approve"); the listen/render path exists, the review screens are not built. The preview is labelled |
 | Reference audio "in sync with the chart and the lyrics" with notes (FastTrackStudio) | decided (owner, 2026-12-11); `apps/fasttrackstudio` does not exist yet |
-| "Signal… patch changes follow the timeline" (Signal, Session) | the Signal layer is designed (`docs/apps.md` "One shared session"); `signal_live.rs` runs the rig on a track today |
+| Signal "follows Session": progress bar and chart on screen, patch changes fired at the section or bar (Signal, Session) | owner decision 2026-12-11 (`docs/apps.md`, 5562979dd); designed, not built: the Signal web app has no progress bar or chart yet, so the preview is labelled; `signal_live.rs` runs the rig on a track today |
 | "Session mixes and routes; processing is Signal's job" | owner decision 2026-12-10; the extraction is step 5 of the order, not done |
 | Ignition "follows Session's clock, Ableton's, or its own" | built: `--follow-session`, Ableton follow, `--own-clock` (`docs/apps.md`) |
 | "a seek shows the show's state, not every hit replayed" | built, tested (`apps/ignition/tests/seek.rs`) |

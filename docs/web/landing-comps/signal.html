@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Signal: your rig, patched to the song</title>
-<meta name="description" content="Signal holds your profiles, patches and macros. Load it as an insert on a Session track or run it on its own machine, and patch changes follow the song’s timeline.">
+<meta name="description" content="Signal holds your profiles, patches and macros. It follows Session live: the song’s progress bar and chart while it plays, and patch changes fired at the right section or bar.">
 <link rel="canonical" href="https://signal.fasttrackstudio.app/">
 <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Signal"><meta property="og:title" content="Signal: your rig, patched to the song"><meta property="og:description" content="Signal holds your profiles, patches and macros. Load it as an insert on a Session track or run it on its own machine, and patch changes follow the song’s timeline.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Signal"><meta property="og:title" content="Signal: your rig, patched to the song"><meta property="og:description" content="Signal holds your profiles, patches and macros. It follows Session live: the song’s progress bar and chart while it plays, and patch changes fired at the right section or bar.">
 <meta property="og:url" content="https://signal.fasttrackstudio.app/"><meta property="og:image" content="https://signal.fasttrackstudio.app/og.png"><meta property="og:image:alt" content="Signal’s ten big switches: Clean, Crunch, Drive, Lead, Ambient, Boost, Octave, Delay and Tap">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Signal","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Linux, iOS, Web","url":"https://signal.fasttrackstudio.app/","description":"Signal holds your profiles, patches and macros. Load it as an insert on a Session track or run it on its own machine, and patch changes follow the song’s timeline.","publisher":{"@type":"Organization","name":"FastTrackStudios"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Signal","applicationCategory":"MultimediaApplication","operatingSystem":"macOS, Linux, iOS, Web","url":"https://signal.fasttrackstudio.app/","description":"Signal holds your profiles, patches and macros. It follows Session live: the song’s progress bar and chart while it plays, and patch changes fired at the right section or bar.","publisher":{"@type":"Organization","name":"FastTrackStudios"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..900&family=JetBrains+Mono:wght@400..700&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -175,6 +175,10 @@ section{padding:clamp(48px,8vw,112px) 0}
 .track b.b3{background:var(--panel2);color:var(--dim);border-color:var(--hair)}
 .track b.fx{background:color-mix(in oklab,#f5d76e 22%,var(--ground));color:var(--fg);border-color:color-mix(in oklab,#f5d76e 55%,transparent)}
 .track b.ft{background:color-mix(in oklab,#a07bff 22%,var(--ground));color:var(--fg);border-color:color-mix(in oklab,#a07bff 55%,transparent)}
+.track b.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.followmock .chart{margin-top:18px}
+.split .body+.body{margin-top:14px}
+.next{margin-top:4px;font-size:.78rem;color:var(--mid)}
 .ph{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--fg);border-radius:2px;pointer-events:none}
 .term{margin:0 0 18px;padding:16px;border-radius:12px;background:#0a0a0c;color:#e9e7e2;font:.82rem/1.7 var(--mono);overflow-x:auto}
 .term .dim{color:#8d8b86}.term .ok{color:#2fd673}
@@ -277,7 +281,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
   <div class="wrap hero-grid">
     <div>
       <h1 class="long">A rig that changes with the song.</h1>
-      <p class="lede">Signal holds your profiles, patches and macros. Load it as an insert on a Session track, or run it on its own machine, and the patch changes follow the timeline.</p>
+      <p class="lede">Signal holds your profiles, patches and macros, and it follows Session live: the song’s progress bar and chart while it plays, and your patch changes fired at the right section or bar.</p>
       
 <div class="cta">
   <a class="btn primary" data-hero-dl="signal" href="#download">Download <small>26.11.7</small></a>
@@ -288,6 +292,24 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
     <div class="field"><figure class="win"><div class="crop" role="img" aria-label="Signal’s switches: ten big coloured tiles, Clean, Crunch, Drive, Lead, Ambient, Boost, Octave, Delay and Tap" style="aspect-ratio:1184/856;background-image:url(shots/signal-desktop-switches.png);background-size:121.622% auto;background-position:98.438% 77.273%"></div><figcaption>Signal · Switches · demo library</figcaption></figure><div class="phone"><figure class="win"><div class="crop" role="img" aria-label="Signal on a phone: Worship Guitar, five stacks, eleven patches, a controller with a Load rig button" style="aspect-ratio:390/810;background-image:url(shots/signal-phone-signal.png);background-size:100.000% auto;background-position:0.000% 100.000%"></div><figcaption>Phone · demo library</figcaption></figure></div></div>
   </div>
 </section>
+<section id="follows" data-strip="Follows" data-w="1.3"><div class="wrap"><div class="split wide"><div class="t reveal">
+<h2>It follows Session, bar by bar.</h2>
+<p class="body">Signal carries the song’s progress bar and its chart, synced to Session’s transport, like Ignition does. You see where you are and what comes next, and at the section or bar you chose, the patch changes by itself.</p>
+<p class="body">The chart is the same one Session and FastTrackStudio show. Signal displays it; you edit it there.</p></div><div class="v reveal">
+<figure class="mock followmock">
+  <div class="mock-bar"><b>Steady Ground</b><span class="mono">Bar 13 · beat 2</span><span class="pill">Following Session</span></div>
+  <div class="tl">
+    <div class="row"><span class="lane mono">Song</span><div class="sstrip" aria-hidden="true"><span class="vs" style="flex:2">VS 1</span><span class="ch on" style="flex:2">CH 1</span><span class="vs" style="flex:2">VS 2</span><span class="vs" style="flex:1">INST</span><span class="br" style="flex:1">BR</span><span class="ch" style="flex:2">CH 2</span></div></div>
+    <div class="row"><span class="lane mono">Patch</span><div class="track"><b style="left:0;width:20%">Clean</b><b style="left:20%;width:20%" class="on">Drive</b><b style="left:40%;width:20%">Clean</b><b style="left:60%;width:10%">Lead</b><b style="left:70%;width:10%">Ambient</b><b style="left:80%;width:20%">Drive</b></div></div>
+    <u class="ph" style="left:calc(88px + (100% - 88px) * .3)"></u>
+  </div>
+  <div class="chart" aria-label="Chart">
+    <p class="lab mono">CH 1</p>
+    <div class="bars"><span class="bar now"><i>Ab</i></span><span class="bar"><i>Db</i></span><span class="bar"><i>Eb</i></span><span class="bar"><i>Fm</i><i>Db</i></span></div>
+    <p class="next mono">Next · VS 2 at bar 17 → Clean</p>
+  </div>
+  <figcaption>Design preview · synthetic song and patches · not the shipped screen</figcaption>
+</figure></div></div></div></section>
 <section id="switches" data-strip="Switches" data-w="1.1"><div class="wrap"><div class="split wide"><div class="t reveal">
 <h2>Switches you can read from the back of the stage.</h2>
 <p class="body">Ten big switches: Clean, Crunch, Drive, Lead and Ambient, with boost, octave, delay and tap tempo beside them. One tap changes the patch, and the colour tells you which you’re on.</p></div><div class="v reveal"><figure class="win"><div class="crop" role="img" aria-label="Signal’s switches: ten big coloured tiles, Clean, Crunch, Drive, Lead, Ambient, Boost, Octave, Delay and Tap" style="aspect-ratio:1184/856;background-image:url(shots/signal-desktop-switches.png);background-size:121.622% auto;background-position:98.438% 77.273%"></div><figcaption>Switches · demo library</figcaption></figure></div></div></div></section>
@@ -296,7 +318,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
 <p class="body">Pre-comp, gain, drive, tone, mod, delay, space and width. One macro moves several parameters at once, so a single fader reshapes the sound.</p></div><div class="v reveal"><figure class="win"><div class="crop" role="img" aria-label="Signal’s macros: pre-comp, gain, comp, boost, space, output, gate, drive, tone, mod, delay and width" style="aspect-ratio:1184/856;background-image:url(shots/signal-desktop-macros.png);background-size:121.622% auto;background-position:98.438% 77.273%"></div><figcaption>Macros · demo library</figcaption></figure></div></div></div></section>
 <section id="inside" data-strip="In Session" data-w="1.1"><div class="wrap"><div class="split "><div class="t reveal">
 <h2>Loads like a plugin.</h2>
-<p class="body">Inside Session, Signal is an insert on a track, with its state saved in the session. Or run it on its own machine next to the amp, and let Session control it. It is the same processing core either way.</p>
+<p class="body">Inside Session, Signal is an insert on a track, with its state saved in the session. Or run it on its own machine next to the amp, and let Session control it. It is the same processing core either way, and either way it follows Session’s transport.</p>
 <p class="sub-ln"><a href="https://session.fasttrackstudio.app/">See Session →</a></p></div><div class="v reveal">
 <figure class="mock insidemock">
   <div class="two">
@@ -317,7 +339,7 @@ footer{padding:40px 0 56px;border-top:1px solid var(--hair);color:var(--dim);fon
 <h2>Try the rig in a tab.</h2>
 <p class="body">Open the web app and tap Load, and the rig starts in the page’s own audio worklet. Until you load one, the browser is a controller for a rig somewhere else.</p>
 <div class="cta"><a class="btn primary" href="/home"><span class="when-out">Open in browser</span><span class="when-in">Open app</span></a></div></div><div class="v reveal"><div style="max-width:380px;margin-inline:auto"><figure class="win"><div class="crop" role="img" aria-label="Signal on a phone: Worship Guitar, five stacks, eleven patches, a controller with a Load rig button" style="aspect-ratio:390/810;background-image:url(shots/signal-phone-signal.png);background-size:100.000% auto;background-position:0.000% 100.000%"></div><figcaption>Phone · demo library</figcaption></figure></div></div></div></div></section>
-<section id="part" data-strip="Family" data-w="0.8"><div class="wrap"><div class="part"><p><b>Part of FastTrackStudio.</b> Your set, its songs and its patch changes come from there.</p><a class="btn small" href="https://fasttrackstudio.app/">FastTrackStudio</a></div></div></section>
+<section id="part" data-strip="Family" data-w="0.8"><div class="wrap"><div class="part"><p><b>Part of FastTrackStudio.</b> Your set, its songs and their charts come from there.</p><a class="btn small" href="https://fasttrackstudio.app/">FastTrackStudio</a></div></div></section>
 <section id="download" data-strip="Get it" data-w="1.2" class="band close"><div class="wrap">
 <div><h2>Get Signal.</h2><p class="lede" style="margin-top:14px">On your Mac or Linux box, on your phone, or in a browser tab.</p></div>
 
