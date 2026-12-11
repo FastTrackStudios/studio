@@ -1,0 +1,24 @@
+[package]
+name = "signal-pages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal the app's pages and routing: the set's songs and their rigs, Signal's view (Signal, Switches, Macros, Browser) and the mode bar"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# Where Signal is (App::Signal), and the launcher's frame drawn as Signal.
+launcher-model.workspace = true
+launcher-view.workspace = true
+# The rig's pages, and the rig's contract (a song's profile).
+signal-live-view.workspace = true
+signal-performance.workspace = true
+setlist.workspace = true
+serde_json.workspace = true
+# The links' poll.
+futures-timer.workspace = true
+tracing.workspace = true

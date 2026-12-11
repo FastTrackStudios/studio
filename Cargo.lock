@@ -19548,6 +19548,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-pages"
+version = "26.12.2"
+dependencies = [
+ "dioxus",
+ "futures-timer",
+ "launcher-model",
+ "launcher-view",
+ "serde_json",
+ "setlist",
+ "signal-live-view",
+ "signal-performance",
+ "tracing",
+]
+
+[[package]]
 name = "signal-performance"
 version = "26.12.2"
 dependencies = [
