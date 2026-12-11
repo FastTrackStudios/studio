@@ -510,6 +510,7 @@ video-edit-list = { path = "features/items/video/video-edit-list" }
 video-item = { path = "features/items/video/video-item" }
 video-item-document = { path = "features/items/video/video-item-document" }
 video-item-player = { path = "features/items/video/video-item-player" }
+video-making = { path = "features/items/video/video-making" }
 video-outlet = { path = "features/items/video/video-outlet" }
 video-recorder = { path = "features/items/video/video-recorder" }
 video-view = { path = "features/items/video/video-view" }

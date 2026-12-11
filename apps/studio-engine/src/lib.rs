@@ -46,7 +46,6 @@ mod taps;
 mod parts;
 
 pub use parts::hosting::{EffectReport};
-pub use parts::video::{VIDEO_FRAMES, VIDEO_SIZE, video_items};
 pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::health::{ProcessorMeter};
@@ -54,7 +53,7 @@ pub use parts::session::{SessionOpened, Open, OpenError, SessionHost, Me, window
 pub(crate) use parts::transport::{Lead, LinkHost};
 pub(crate) use parts::hosting::{Hosted};
 pub(crate) use parts::recording::{RECORD_HEADROOM};
-pub(crate) use parts::video::{Capture, Pictures};
+pub(crate) use parts::video::Pictures;
 pub(crate) use parts::midi::{MidiHost};
 pub(crate) use parts::devices::{Device};
 pub(crate) use parts::setlists::{Setlists};
@@ -100,8 +99,6 @@ use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
 use lighting_item_document::LightingItemDocument;
 use lighting_item_player::{LightingItems, LightingSource};
-use video_item_document::VideoItemDocument;
-use video_item_player::VideoItems;
 use null_device::NullDevice;
 use offline_device::OfflineDevice;
 use processor::Format;
@@ -291,12 +288,11 @@ pub struct Engine {
     pub loading: load_feed::Feed,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
-    /// The video kind's player part: its decoder, reader and frame pool.
-    pub video: VideoItems,
-    /// Video recorded into the session: the capture device and the recorder.
-    capture: Mutex<Capture>,
-    /// What capture writes files with: the system's writer.
-    video_writer: Arc<system_video_writer::SystemWriter>,
+    /// The app's video, once registered ([`Engine::register_video`]): the
+    /// video kind's player, its frames, capture into the session.
+    video: std::sync::RwLock<Option<Arc<dyn video_making::Video>>>,
+    /// The frames pictures are read from with no video registered: one, black.
+    no_video: Arc<video::FramePool>,
     /// Each media file's peaks, built off the audio thread as audio items
     /// appear: what the arrangement draws waveforms from.
     pub peaks: media::PeakStoreRef,
@@ -661,8 +657,6 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
-    let video = video_items().map_err(|why| DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
-    let video_writer = Arc::new(system_video_writer::SystemWriter::new());
     let lights = dmx_outlet::Source::default();
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
@@ -676,7 +670,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
-        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, &video, &keep_pitch),
+        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch),
         keep_pitch,
         lighting,
         lights: lights.clone(),
@@ -715,6 +709,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         parked_effects: BTreeMap::new(),
         hosting,
         built_ins,
+        video_making: None,
         max_frames: format.max_frames,
         channels: config.channels,
         uncommitted: false,
@@ -833,12 +828,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         media,
         loading: feed,
         streamed,
-        video: video.clone(),
-        capture: Mutex::new(Capture {
-            device: None,
-            recorder: video_recorder::VideoRecorder::new(video_writer.clone()).map_err(|why| DeviceError::Driver(format!("the video writer couldn't start: {why}")))?,
-        }),
-        video_writer,
+        video: std::sync::RwLock::new(None),
+        no_video: Arc::new(video::FramePool::new(1, 1, 1)),
         peaks,
         peak_builder,
         streaming,
@@ -970,6 +961,7 @@ impl Engine {
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
+            Action::VideoCapture(_) if self.video().is_none() => Err(engine_part::not_in_this_app(&action, video_making::VIDEO)),
             Action::VideoCapture(_) => self.run_video(&action, asked),
             Action::Jobs(_) | Action::Analysis(_) | Action::Listen(_) => self.run_render(&action, asked),
             Action::Streaming(_) => self.run_media(&action, asked),

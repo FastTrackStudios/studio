@@ -488,7 +488,7 @@ fn every_kind_of_item_has_all_its_parts() {
         ..Config::default()
     })
     .unwrap();
-    let kinds = studio_engine::kinds(&engine.media, engine.config.rate, &engine.video);
+    let kinds = studio_engine::kinds(&engine.media, engine.config.rate, engine.video().as_deref());
     assert_eq!(kinds.missing_parts(), Vec::<String>::new());
     for kind in [audio_item::KIND, midi_item::KIND, lighting_item::KIND, video_item::KIND] {
         assert!(kinds.document(kind).is_some() && kinds.players().any(|player| player.kind() == kind), "{kind}");

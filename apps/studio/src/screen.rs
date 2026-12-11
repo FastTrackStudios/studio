@@ -1418,7 +1418,7 @@ impl Screen {
             let frame = if self.has_video.get() { engine.picture_at(engine.heard_frame()) } else { None };
             let mut picture = self.picture;
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
-                picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
+                picture.set(frame.and_then(|frame| video_view::picture_of(&engine.video_pool(), frame)));
             }
             // The stage: the engine's lights as they leave it (the bytes DMX
             // out sends), read through the patch; a changed one redraws it.

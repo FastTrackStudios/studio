@@ -89,6 +89,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             engine.register(part);
         }
         engine.register_import(studio_assembly::import());
+        engine.register_video(studio_assembly::video()).map_err(|why| format!("the video reader couldn't start: {why}"))?;
         let engine = Arc::new(engine);
         let listener = tokio::net::TcpListener::bind(&options.addr)
             .await

@@ -1,0 +1,18 @@
+[package]
+name = "video-making"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the engine asks of whoever plays and records its video: the video kind, the frames, the capture"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+item.workspace = true
+media.workspace = true
+video.workspace = true
+video-item.workspace = true
+video-device.workspace = true
+video-decoder.workspace = true

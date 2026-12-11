@@ -461,6 +461,7 @@
   24 video-item
    3 video-item-document
    3 video-item-player
+   8 video-making
    3 video-outlet
    3 video-recorder
    9 video-view

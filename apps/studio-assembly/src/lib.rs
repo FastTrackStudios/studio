@@ -11,6 +11,7 @@
 
 pub mod effects;
 pub mod import;
+pub mod video;
 
 use std::{
     io,
@@ -407,6 +408,13 @@ pub fn song_template(project: ProjectRef, media: media::MediaStoreRef) -> song_t
 #[must_use]
 pub fn built_in_effects() -> effect_making::BuiltInsRef {
     effects::all()
+}
+
+/// Studio's video: the system's decoder and writer, the video kind's
+/// player, capture into the session (`Engine::register_video`).
+#[must_use]
+pub fn video() -> video_making::VideoMakingRef {
+    Arc::new(video::SystemVideo)
 }
 
 /// REAPER projects and old Studio's songs, read and written: what every

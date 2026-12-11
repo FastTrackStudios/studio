@@ -52,17 +52,14 @@ midi.workspace = true
 dmx.workspace = true
 video.workspace = true
 video-item.workspace = true
-# The video kind: its document part, its player, the system's decoder.
-video-item-document.workspace = true
-video-item-player.workspace = true
-system-video-decoder.workspace = true
+# The app's video (`video-making`): the video kind, its frames, capture.
+video-making.workspace = true
+# Each track's video outlet, as a display reads it.
 video-outlet.workspace = true
 # The picture edit handed to an editor.
 video-edit-list.workspace = true
-# Video capture: the device contract, the recorder, the system's writer.
+# Video capture: the device contract, and its refusals.
 video-device.workspace = true
-video-recorder.workspace = true
-system-video-writer.workspace = true
 video-decoder.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
@@ -233,6 +230,13 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Studio's video, registered in the tests as Studio registers it
+# (tests/studio_parts includes the assembly's video.rs).
+video-item-document.workspace = true
+video-item-player.workspace = true
+system-video-decoder.workspace = true
+video-recorder.workspace = true
+system-video-writer.workspace = true
 # REAPER projects and old Studio's songs, registered in the tests as Studio
 # registers them (tests/studio_parts includes the assembly's import.rs),
 # and an exported project read back (tests/export.rs).

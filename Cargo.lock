@@ -20975,12 +20975,22 @@ dependencies = [
  "synth",
  "synth-dsp",
  "synth-engine",
+ "system-video-decoder",
+ "system-video-writer",
  "time 26.12.2",
  "transient",
  "transient-engine",
  "transport",
  "unison",
  "unison-engine",
+ "video",
+ "video-decoder",
+ "video-device",
+ "video-item",
+ "video-item-document",
+ "video-item-player",
+ "video-making",
+ "video-recorder",
 ]
 
 [[package]]
@@ -21236,6 +21246,7 @@ dependencies = [
  "video-item",
  "video-item-document",
  "video-item-player",
+ "video-making",
  "video-outlet",
  "video-recorder",
  "view-fixtures",
@@ -24496,6 +24507,18 @@ dependencies = [
  "video",
  "video-decoder",
  "video-decoder-fake",
+ "video-item",
+]
+
+[[package]]
+name = "video-making"
+version = "26.12.2"
+dependencies = [
+ "item",
+ "media",
+ "video",
+ "video-decoder",
+ "video-device",
  "video-item",
 ]
 

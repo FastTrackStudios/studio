@@ -120,6 +120,9 @@ pub(crate) struct Mix {
     /// The built-in effects the app gave the engine (`register_effects`):
     /// none until it does. Shared with the mixdown too.
     pub(crate) built_ins: crate::effects::BuiltInsRef,
+    /// What made the engine's video (`register_video`), for the mixdown's
+    /// copies to make theirs: none until the app registers it.
+    pub(crate) video_making: Option<video_making::VideoMakingRef>,
     /// What effects are made for: the longest block, and its channels.
     pub(crate) max_frames: u32,
     pub(crate) channels: u16,

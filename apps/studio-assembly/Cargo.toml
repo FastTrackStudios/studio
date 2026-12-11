@@ -19,6 +19,18 @@ song-template.workspace = true
 # The engine's effects: what it asks (`effect-making`), and Studio's
 # built-ins and CLAP hosting, named here (`effects`).
 effect-making.workspace = true
+# The engine's video (`video`): what it asks, and the system's decoder and
+# writer, the kind's player and the recorder, named here.
+video-making.workspace = true
+video.workspace = true
+video-item.workspace = true
+video-device.workspace = true
+video-decoder.workspace = true
+video-item-document.workspace = true
+video-item-player.workspace = true
+system-video-decoder.workspace = true
+video-recorder.workspace = true
+system-video-writer.workspace = true
 # REAPER projects and old Studio's songs (`import`): what the engine asks,
 # and the readers and writer named here.
 project-import.workspace = true

@@ -30,6 +30,7 @@ pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engi
         engine.register(part);
     }
     engine.register_import(studio_assembly::import());
+    engine.register_video(studio_assembly::video()).map_err(|why| audio_device::DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
     Ok(engine)
 }
 
