@@ -266,13 +266,16 @@ async function run() {
     const settings = config.ok ? await config.json().catch(() => null) : null;
     check(`${tag}: config.json names Drive`, settings?.drive === "/studio/api", config.ok ? JSON.stringify(settings) : String(config.status));
     check(`${tag}: config.json's callback is /app/auth/callback`, (settings?.callback ?? "/app/auth/callback") === "/app/auth/callback", settings?.callback ?? "(default)");
-    const wasm = [...homeText.matchAll(/["'(]([^"'()\s]+\.wasm)/g)].map((m) => m[1])[0] ?? homeText.match(/href="([^"]+\.wasm)"/)?.[1];
+    // The page names its script; the script names the wasm it loads.
+    const script = homeText.match(/["'(]([^"'()\s]*\/assets\/[^"'()\s]+\.js)/)?.[1];
+    const glue = script ? await (await fetch(new URL(script, origin + "/app/"))).text() : "";
+    const wasm = glue.match(/\/app\/assets\/[A-Za-z0-9_.-]+\.wasm/)?.[0] ?? null;
     if (wasm) {
-      const response = await fetch(new URL(wasm, origin + "/app/"), { method: "HEAD" });
+      const response = await fetch(origin + wasm, { method: "HEAD" });
       check(`${tag}: .wasm is application/wasm`, response.headers.get("content-type") === "application/wasm", `${response.status} ${response.headers.get("content-type")} ${wasm}`);
-      const br = await fetch(new URL(wasm, origin + "/app/"), { method: "HEAD", headers: { "accept-encoding": "br" } });
+      const br = await fetch(origin + wasm, { method: "HEAD", headers: { "accept-encoding": "br" } });
       check(`${tag}: .wasm is sent brotli-compressed as it is`, br.headers.get("content-encoding") === "br", String(br.headers.get("content-encoding")));
-    } else check(`${tag}: found a .wasm to check`, false, "none in /app/'s html");
+    } else check(`${tag}: found a .wasm to check`, false, `no wasm named by ${script ?? "any script"}`);
     const drive = await fetch(origin + "/studio/api/orgs");
     check(`${tag}: Drive's API answers at /studio/api`, drive.status < 500 && drive.status !== 404 && !html(drive), String(drive.status));
     // Sign in (nobody is): to the issuer, with this app's callback.
