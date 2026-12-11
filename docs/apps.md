@@ -55,7 +55,8 @@ Follows from this:
 - FastTrackStudio plays: the reference audio of each song, synced with its
   chart and lyrics, plus notes: everything someone preparing for the gig
   needs (owner, 2026-12-11). Full Session is the full multitracks, mixer and
-  editor; chart, lyrics and notes are viewed in FastTrackStudio.
+  editor. Chart and lyrics are in both Session and FastTrackStudio, from the
+  same crates.
 
 ## One shared session (owner, 2026-12-10)
 
