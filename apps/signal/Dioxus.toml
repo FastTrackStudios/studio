@@ -1,0 +1,38 @@
+# Signal's app build: `dx bundle` makes the macOS .app/.dmg from this file,
+# through `APP=signal just bundle-macos` (scripts/bundle/macos.sh):
+#
+#   target/desktop/Signal-<v>-macos-arm64.{dmg,zip}, signed, notarized, stapled
+#
+# What ships: `signal` (the window; the rig on the sound card, or a device's
+# rig driven from here; docs/apps.md). No engine, no 3D stage: Signal plays
+# its rig and follows Session, nothing else.
+#
+# The version is the workspace's (CalVer YY.M.MICRO, `[workspace.package]
+# version`, which dx reads from the crate); the build number is the bundle's
+# unix time (macos.sh's BUILD_NO, into bundle/Info.plist.in). This file
+# carries neither.
+
+[application]
+name = "Signal"
+
+[bundle]
+identifier = "app.fasttrackstudio.signal.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Signal: the rig, played alone or as the show's Signal device"
+# Signal's own icon, as its App Store Connect record (app.fasttrackstudio.signal)
+# has it: bundle/ios/, the iOS app's icon too once there is one.
+icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
+
+[bundle.macos]
+minimum_system_version = "13.0"
+signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
+entitlements = "bundle/macos.entitlements"
+hardened_runtime = true
+# bundle/Info.plist.in with this build's version and number (macos.sh).
+info_plist_path = "../../target/bundle/Info.plist"
+
+# ── The iPhone app: not yet (desktop first, docs/apps.md) ────────────────
+# Its identifier will be app.fasttrackstudio.signal (ios.sh sets it after dx,
+# [bundle]'s being the Mac app's), as Ignition's and Session's are.

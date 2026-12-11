@@ -744,8 +744,9 @@ impl Where {
         if round == Round::More && tab.set() == Some(TabSet::Overview) && self.app.view().is_some_and(|view| top.sets().contains(&view)) {
             return Some(Round::Open);
         }
-        // More needs a sheet to open: a setlist's (its tabs have More).
-        (round != Round::More || top.tabs().contains(&Tab::More)).then_some(round)
+        // More needs a sheet to open: a setlist's (its tabs have More), in
+        // an app with something in it (Signal has nothing there).
+        (round != Round::More || (top.tabs().contains(&Tab::More) && !self.app.more().is_empty())).then_some(round)
     }
 
     /// The song `by` songs on, of `songs`, held at the first and the last.

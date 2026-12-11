@@ -18,6 +18,6 @@ pub mod mode;
 pub mod navigation;
 pub mod song_rig;
 
-pub use app::{MODE_BAR, SignalApp, starts_at};
+pub use app::{MODE_BAR, SignalApp, SignalAppProps, starts_at};
 pub use host::{HostRef, RigNow, SignalHost, Tick};
 pub use mode::{Link, Mode};

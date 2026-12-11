@@ -1,0 +1,429 @@
+//! Signal's pages on a desktop: the set from its folders, the rig on this
+//! machine's sound card (or the Signal device's, as a controller), and the
+//! links its mode keeps, polled by the pages' clock.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use architect::Traced;
+use carrier::{CarrierRef, PeerId};
+use launcher_model::{Launcher, RowKind, RunningOrder};
+use setlist::{EntryId, SetlistId, SetlistStore as _};
+use setlist_files::FolderStore;
+use show_link::{ShowLink, Status};
+use signal_live_view::Live;
+use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
+use signal_pages::{Link, Mode, RigNow, SignalHost, Tick};
+use signal_performance::{Profile, ProfileDocument, RigError, RigFiles};
+use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
+
+use crate::card::{Made, MakeRig};
+
+/// The port a Signal device serves its rig on unless told another.
+pub const RIG_PORT: u16 = 47_712;
+/// The port Session's show link listens on unless told another.
+pub const SHOW_PORT: u16 = 47_711;
+
+/// How Signal starts on a desktop.
+pub struct Plan {
+    pub mode: Mode,
+    /// The songs' and the setlists' folders.
+    pub songs: PathBuf,
+    pub setlists: PathBuf,
+    /// Signal's home (the profiles, the setup, the captures, the presets).
+    pub home: PathBuf,
+    /// The profile Load plays (and the pages show unplugged till then).
+    pub profile: String,
+    /// The set to open on (else the next one coming, else the first).
+    pub setlist: Option<String>,
+    /// Makes the rig on Load: the sound card's ([`crate::sound_card_rig`]).
+    pub make_rig: MakeRig,
+    /// The pass Session's show link is dialled with (a Remote device).
+    pub session_pass: Option<String>,
+    /// Where this machine keeps its rig link's pass (a Remote device serves
+    /// behind it; a controller dials with it unless `rig_pass` is given).
+    pub rig_pass_file: PathBuf,
+    pub rig_pass: Option<String>,
+    /// The port a Remote device serves its rig on.
+    pub rig_port: u16,
+}
+
+/// The rig playing here.
+struct Playing {
+    rig: Arc<dyn signal_performance::LiveRig>,
+    profile: Profile,
+    device: String,
+    block: u32,
+}
+
+/// What the links are.
+enum Links {
+    None,
+    /// A Remote device: following Session (when dialled), serving its rig.
+    Device { follow: Option<Follow>, server: Option<Served> },
+    /// A controller of the device at `device`.
+    Controller { dial: RigDial, link: lan_carrier::Link, device: String },
+}
+
+struct Follow {
+    show: ShowLink,
+    link: lan_carrier::Link,
+}
+
+/// The rig served on the network: the relay (dropped, it closes) and the
+/// server on this machine's own carrier into it.
+struct Served {
+    _relay: lan_carrier::Relay,
+    server: RigServer,
+}
+
+struct State {
+    playing: Option<Playing>,
+    failed: Option<String>,
+    /// A controller's Load, sent and not answered yet.
+    asked: bool,
+    changed: bool,
+    links: Links,
+    /// The songs of the set open: each entry's session folder.
+    folders: Vec<(EntryId, Option<String>)>,
+    following: Option<(EntryId, bool)>,
+}
+
+/// Signal on a desktop.
+pub struct Desktop {
+    mode: Mode,
+    store: FolderStore,
+    home: PathBuf,
+    profile: String,
+    setlist: Option<String>,
+    make_rig: MakeRig,
+    started: Instant,
+    state: RefCell<State>,
+}
+
+/// A peer id for this process on someone else's link: its pid, past the
+/// host's own and the low ones tests use.
+fn own_peer() -> PeerId {
+    PeerId(1_000 + u64::from(std::process::id()))
+}
+
+fn traced(carrier: impl carrier::Carrier + Send + Sync + 'static) -> CarrierRef {
+    Arc::new(Traced(carrier))
+}
+
+/// `address` with `port` when it names none.
+fn with_port(address: &str, port: u16) -> String {
+    if address.contains(':') { address.trim().to_owned() } else { format!("{}:{port}", address.trim()) }
+}
+
+/// Why a dialled link isn't joined, in a few words; none while it is.
+fn trouble(link: &lan_carrier::Link) -> Option<String> {
+    match link.state() {
+        lan_carrier::LinkState::Up => None,
+        lan_carrier::LinkState::Connecting { why, .. } => Some(why.unwrap_or_else(|| "connecting".to_owned())),
+        lan_carrier::LinkState::Refused(_) => Some("the pass was turned away".to_owned()),
+    }
+}
+
+impl Desktop {
+    /// Signal as `plan` says: the links its mode keeps opened (no rig: Load
+    /// starts one).
+    ///
+    /// # Errors
+    ///
+    /// A pass that isn't one, or a link that couldn't be opened.
+    pub fn open(plan: Plan) -> Result<Desktop, String> {
+        let links = match &plan.mode {
+            Mode::Standalone => Links::None,
+            Mode::Device { session } => {
+                let follow = match session {
+                    Some(address) => {
+                        let pass = plan.session_pass.clone().ok_or("following Session needs its pass (--session-pass)")?;
+                        let pass = lan_carrier::Pass::parse(&pass).map_err(|why| format!("the session's pass: {why}"))?;
+                        let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass).map_err(|why| format!("following Session at {address}: {why}"))?;
+                        Some(Follow { show: ShowLink::new(traced(link.clone())), link })
+                    }
+                    None => None,
+                };
+                Links::Device { follow, server: Some(serve(&plan.rig_pass_file, plan.rig_port)?) }
+            }
+            Mode::Controller { device } => {
+                let pass = match &plan.rig_pass {
+                    Some(pass) => pass.clone(),
+                    None => lan_carrier::Pass::load_or_mint(&plan.rig_pass_file).map_err(|why| format!("the rig link's pass: {why}"))?.reveal(),
+                };
+                let pass = lan_carrier::Pass::parse(&pass).map_err(|why| format!("the rig link's pass: {why}"))?;
+                let link = lan_carrier::Link::open(&with_port(device, plan.rig_port), own_peer(), pass).map_err(|why| format!("the device at {device}: {why}"))?;
+                let dial = RigDial::new(traced(link.clone()), Arc::new(signal_rig_link::builtin_parameters));
+                Links::Controller { dial, link, device: device.clone() }
+            }
+        };
+        Ok(Desktop {
+            mode: plan.mode,
+            store: FolderStore::new(setlist_files::Folders { songs: plan.songs, setlists: plan.setlists }),
+            home: plan.home,
+            profile: plan.profile,
+            setlist: plan.setlist,
+            make_rig: plan.make_rig,
+            started: Instant::now(),
+            state: RefCell::new(State { playing: None, failed: None, asked: false, changed: false, links, folders: Vec::new(), following: None }),
+        })
+    }
+
+    fn now_ms(&self) -> f64 {
+        self.started.elapsed().as_secs_f64() * 1e3
+    }
+
+    /// The profile Load plays, read from the library without writing to
+    /// it (the starter when there's none).
+    fn library_profile(&self) -> Profile {
+        let path = signal_performance_store::profile_path_in(&self.home, &self.profile);
+        signal_performance_store::load_profile(&path).unwrap_or_else(|_| signal_performance_store::starter_named(&self.home, &self.profile))
+    }
+
+    fn files(&self, profile: &Profile) -> Arc<dyn RigFiles> {
+        Arc::new(signal_performance_store::Files::under(self.home.clone(), signal_performance_store::profile_path_in(&self.home, &profile.name)))
+    }
+
+    /// `profile` played here, replacing the rig playing; the device's
+    /// controllers told.
+    fn start(&self, state: &mut State, profile: Profile) {
+        state.playing = None;
+        match (self.make_rig)(&profile) {
+            Ok(Made { rig, device, block }) => {
+                tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
+                state.playing = Some(Playing { rig, profile, device, block });
+                state.failed = None;
+            }
+            Err(why) => {
+                tracing::warn!(%why, "signal: the rig didn't start");
+                state.failed = Some(why.to_string());
+            }
+        }
+        state.changed = true;
+        tell_controllers(state);
+    }
+
+    fn stop(state: &mut State) {
+        state.playing = None;
+        state.changed = true;
+        tell_controllers(state);
+    }
+
+    /// The profile in the session of the set's song `entry`, if it has one.
+    fn song_profile(&self, state: &State, entry: EntryId) -> Option<Profile> {
+        let (_, folder) = state.folders.iter().find(|(each, _)| *each == entry)?;
+        profile_in_session(&std::fs::read_to_string(session_file(Path::new(folder.as_deref()?))?).ok()?)
+    }
+}
+
+/// The rig link served on `port` behind the pass kept at `pass_file`
+/// (minted there the first time): this machine's carrier into it as the
+/// rig.
+fn serve(pass_file: &Path, port: u16) -> Result<Served, String> {
+    let pass = lan_carrier::Pass::load_or_mint(pass_file).map_err(|why| format!("the rig link's pass in {}: {why}", pass_file.display()))?;
+    let relay = lan_carrier::Relay::start(std::net::SocketAddr::from(([0, 0, 0, 0], port)), pass.clone()).map_err(|why| format!("the rig link on port {port}: {why}"))?;
+    let own = lan_carrier::join(std::net::SocketAddr::from(([127, 0, 0, 1], relay.addr().port())), signal_rig_link::RIG, &pass).map_err(|why| format!("the rig link: {why}"))?;
+    tracing::info!(port = relay.addr().port(), pass_file = %pass_file.display(), "signal: controllers reach the rig");
+    Ok(Served { _relay: relay, server: RigServer::new(traced(own)) })
+}
+
+/// What the device serves, told to its controllers.
+fn tell_controllers(state: &mut State) {
+    let Links::Device { server: Some(served), .. } = &mut state.links else { return };
+    let rig = state.playing.as_ref().map(|playing| (playing.rig.clone(), serde_json::to_value(&playing.profile).unwrap_or_default()));
+    served.server.serve(rig, state.failed.clone());
+}
+
+/// A song folder's session: `<folder>/<its name>.session`, else the first
+/// `.session` in it.
+fn session_file(folder: &Path) -> Option<PathBuf> {
+    let named = folder.join(format!("{}.session", folder.file_name()?.to_string_lossy()));
+    if named.is_file() {
+        return Some(named);
+    }
+    std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "session"))
+}
+
+/// The profile kept by Signal's library: every edit saved there.
+struct LibraryProfile {
+    profile: RefCell<Profile>,
+    files: Arc<dyn RigFiles>,
+}
+
+impl ProfileDocument for LibraryProfile {
+    fn profile(&self) -> Option<Profile> {
+        Some(self.profile.borrow().clone())
+    }
+    fn edit(&self, profile: &Profile) -> Result<(), RigError> {
+        *self.profile.borrow_mut() = profile.clone();
+        self.files.save_profile(profile);
+        Ok(())
+    }
+}
+
+impl SignalHost for Desktop {
+    fn mode(&self) -> Mode {
+        self.mode.clone()
+    }
+
+    fn launcher(&self) -> Launcher {
+        let all = self.store.setlists();
+        let folders = self.store.folders();
+        Launcher {
+            setlists: launcher_model::setlist_cards(&all),
+            songs_folder: folders.songs.display().to_string(),
+            setlists_folder: folders.setlists.display().to_string(),
+            ..Launcher::default()
+        }
+    }
+
+    fn opens_on(&self) -> Option<SetlistId> {
+        let all = self.store.setlists();
+        let cards = launcher_model::setlist_cards(&all);
+        match &self.setlist {
+            Some(name) => cards.iter().find(|card| card.name == *name || card.id.0 == *name).map(|card| card.id.clone()),
+            None => cards.first().map(|card| card.id.clone()),
+        }
+    }
+
+    fn order(&self, set: &SetlistId) -> Option<RunningOrder> {
+        let resolved = self.store.resolve(set.clone()).ok()?;
+        let mut order = launcher_model::running_order(&resolved, &self.store.library());
+        let mut folders = Vec::new();
+        let mut rigs = Vec::new();
+        for row in order.songs() {
+            let RowKind::Song { folder, .. } = &row.what else { continue };
+            folders.push((row.entry, folder.clone()));
+            let rig = folder
+                .as_deref()
+                .and_then(|folder| session_file(Path::new(folder)))
+                .and_then(|file| std::fs::read_to_string(file).ok())
+                .map_or(launcher_model::SongRig::NoRig, |text| rig_in_session(&text));
+            rigs.push((row.entry, rig));
+        }
+        order.rigs = rigs;
+        self.state.borrow_mut().folders = folders;
+        Some(order)
+    }
+
+    fn live(&self) -> Rc<Live> {
+        let state = self.state.borrow();
+        if let Some(playing) = &state.playing {
+            let files = self.files(&playing.profile);
+            let document = Rc::new(LibraryProfile { profile: RefCell::new(playing.profile.clone()), files: files.clone() });
+            let starter = signal_performance_store::starter_named(&self.home, &playing.profile.name);
+            let mut live = Live::new(playing.rig.clone(), document, files, None, playing.device.clone(), playing.block, playing.profile.clone(), starter);
+            live.autosaves = true;
+            return Rc::new(live);
+        }
+        if let Links::Controller { dial, device, .. } = &state.links
+            && let Some((linked, value)) = dial.linked()
+        {
+            let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
+            return Rc::new(Live::held(linked, device.clone(), profile));
+        }
+        Rc::new(Live::unplugged(self.library_profile()))
+    }
+
+    fn rig(&self) -> RigNow {
+        let state = self.state.borrow();
+        if let Some(playing) = &state.playing {
+            return RigNow::Playing { profile: playing.profile.name.clone(), device: playing.device.clone() };
+        }
+        match &state.links {
+            Links::Controller { dial, device, .. } => match dial.state() {
+                Dialled::Rig => RigNow::Playing {
+                    profile: dial.linked().and_then(|(_, value)| value.get("name").and_then(|name| name.as_str().map(str::to_owned))).unwrap_or_default(),
+                    device: device.clone(),
+                },
+                Dialled::NoRig { .. } | Dialled::Waiting if state.asked => RigNow::Asked,
+                Dialled::NoRig { failed } => RigNow::None { failed: failed.clone() },
+                Dialled::Waiting => RigNow::None { failed: None },
+            },
+            Links::None | Links::Device { .. } => RigNow::None { failed: state.failed.clone() },
+        }
+    }
+
+    fn load(&self, load: bool) {
+        let mut state = self.state.borrow_mut();
+        if let Links::Controller { dial, .. } = &state.links {
+            let sent = if load { dial.load(serde_json::to_value(self.library_profile()).unwrap_or_default()) } else { dial.unload() };
+            state.asked = load && sent;
+            if !sent {
+                tracing::warn!("signal: the device isn't there to {}", if load { "load" } else { "unload" });
+            }
+            return;
+        }
+        if load {
+            let following = state.following.map(|(entry, _)| entry);
+            let profile = following.and_then(|entry| self.song_profile(&state, entry)).unwrap_or_else(|| self.library_profile());
+            self.start(&mut state, profile);
+        } else {
+            Self::stop(&mut state);
+        }
+    }
+
+    fn tick(&self) -> Tick {
+        let now = self.now_ms();
+        let mut state = self.state.borrow_mut();
+        let mut link = Link::None;
+        let mut asked = Vec::new();
+        let mut wanted = None;
+        let (mut changed, mut answered) = (false, false);
+        match &mut state.links {
+            Links::None => {}
+            Links::Device { follow, server } => {
+                if let Some(served) = server {
+                    asked = served.server.poll();
+                }
+                if let Some(follow) = follow {
+                    follow.show.poll(now);
+                    link = match follow.show.status(now) {
+                        Status::Waiting => Link::Waiting { why: trouble(&follow.link) },
+                        Status::Up { rtt_ms } => Link::Up { rtt_ms },
+                        Status::Lost { .. } => Link::Lost,
+                    };
+                    wanted = follow.show.wanted(now);
+                }
+            }
+            Links::Controller { dial, link: carried, .. } => {
+                changed = dial.poll();
+                link = match (dial.state(), trouble(carried)) {
+                    (Dialled::Waiting, why) => Link::Waiting { why: why.or_else(|| Some("the device isn't serving".to_owned())) },
+                    (_, None) => Link::Up { rtt_ms: 0.0 },
+                    (_, Some(why)) => Link::Waiting { why: Some(why) },
+                };
+                answered = matches!(dial.state(), Dialled::Rig | Dialled::NoRig { failed: Some(_) });
+            }
+        }
+        state.changed |= changed;
+        if answered {
+            state.asked = false;
+        }
+        for each in asked {
+            match each {
+                Asked::Load(value) => match serde_json::from_value::<Profile>(value) {
+                    Ok(profile) => self.start(&mut state, profile),
+                    Err(why) => {
+                        state.failed = Some(format!("a controller's rig isn't a profile: {why}"));
+                        tell_controllers(&mut state);
+                    }
+                },
+                Asked::Unload => Self::stop(&mut state),
+            }
+        }
+        let following = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
+        if following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
+            && let Some((entry, _)) = following
+            && let Some(profile) = rig_to_play(state.playing.as_ref().map(|playing| &playing.profile), self.song_profile(&state, entry))
+        {
+            self.start(&mut state, profile);
+        }
+        state.following = following;
+        Tick { rig_changed: std::mem::take(&mut state.changed), link, following }
+    }
+}

@@ -31,6 +31,16 @@ pub fn rig_in_session(text: &str) -> SongRig {
     }
 }
 
+/// The profile to load when the song playing changes, a rig playing
+/// `playing`: the song's own (`song`, its session's), when it has one and
+/// it isn't the one playing. A song with no rig leaves the rig as it is;
+/// with no rig playing nothing loads (only Load starts a rig).
+#[must_use]
+pub fn rig_to_play(playing: Option<&Profile>, song: Option<Profile>) -> Option<Profile> {
+    let playing = playing?;
+    song.filter(|song| song != playing)
+}
+
 /// The quoted string `text` starts inside (after its opening quote), its
 /// escapes undone, as a session writes it (`session_text::quoted`).
 fn unquoted(text: &str) -> Option<String> {
@@ -96,6 +106,17 @@ mod tests {
         let text = "signal-chains (\n    {owner {track 1}, lanes ({blocks ({id \"1\", kind {signal \"synth\"}, state \"x\"})})}\n)\n";
         assert_eq!(rig_in_session(text), SongRig::NoRig);
         assert_eq!(rig_in_session(""), SongRig::NoRig);
+    }
+
+    #[test]
+    fn a_followed_song_swaps_the_rig_only_when_one_plays_and_the_song_has_its_own() {
+        let bass = signal_performance::worship_bass("captures");
+        let mut other = bass.clone();
+        other.name = "Other".into();
+        assert_eq!(rig_to_play(None, Some(bass.clone())), None, "no rig playing: Load starts one, nothing else");
+        assert_eq!(rig_to_play(Some(&bass), None), None, "a song with no rig leaves it");
+        assert_eq!(rig_to_play(Some(&bass), Some(bass.clone())), None, "the same rig plays on");
+        assert_eq!(rig_to_play(Some(&bass), Some(other.clone())), Some(other));
     }
 
     #[test]

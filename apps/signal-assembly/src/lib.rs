@@ -1,0 +1,47 @@
+//! Signal on a desktop (`docs/apps.md`): what its pages (`signal-pages`)
+//! run on, named and wired.
+//!
+//! - the set and its songs from their folders (`setlist-files`), each
+//!   song's rig read from its session;
+//! - the rig on this machine's sound card ([`sound_card_rig`]): a
+//!   profile's patches made by the registry signal-web makes them with
+//!   (its `effects.rs` and `rig.rs`, compiled here from the same files: an
+//!   assembly can't depend on another; when the engine's effect making is
+//!   a crate of its own, both take it from there), run by `signal-engine`;
+//! - the links of its mode: Session's show link followed (`show-link`),
+//!   the rig served to controllers or a device's rig driven
+//!   (`signal-rig-link`), over the network (`lan-carrier`).
+//!
+//! Loading is always the user's: [`Desktop`] opens with no rig.
+
+#[path = "../../signal-web/src/effects.rs"]
+#[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
+mod effects;
+#[path = "../../signal-web/src/rig.rs"]
+#[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
+mod rig;
+
+mod card;
+mod host;
+
+pub use card::{Made, MakeRig, choose_interface, on_sound_card};
+pub use host::{Desktop, Plan, RIG_PORT, SHOW_PORT};
+
+use std::path::Path;
+
+/// The rig made on this machine's sound card, through the interface the
+/// setup in Signal's home `home` chooses.
+pub fn sound_card_rig(home: &Path) -> MakeRig {
+    let home = home.to_owned();
+    Box::new(move |profile| {
+        let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(&home));
+        on_sound_card(profile, &choose_interface(&setup))
+    })
+}
+
+/// Signal's home: where the profiles, the setup, the captures and the
+/// presets are.
+#[must_use]
+pub fn signal_home() -> std::path::PathBuf {
+    signal_performance_store::home()
+}

@@ -429,6 +429,8 @@ fn signal_is_the_rig_only() {
         assert_eq!(signal.show_tab(tab), signal, "{tab:?} isn't Signal's");
     }
     assert!(App::Signal.more().is_empty());
+    assert_eq!(signal.round(), Some(crate::navigation::Round::Open), "the Overview's round is Open");
+    assert_eq!(signal.open_view().round(), None, "no More beside Signal's pill: it would open on nothing");
 }
 
 #[test]

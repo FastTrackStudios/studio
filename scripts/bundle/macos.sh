@@ -27,7 +27,7 @@
 #   PROFILE     cargo profile (default release-fast, the justfile's release build)
 #   KEYCHAIN / KEYCHAIN_PW   the build keychain, unlocked when KEYCHAIN_PW is set
 #   NOTARIZE    1 (default) notarize + staple; 0 signs only (NOT distributable)
-#   APP         studio (default), ignition or session: which app's apps/<app>/Dioxus.toml
+#   APP         studio (default), ignition, session or signal: which app's apps/<app>/Dioxus.toml
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -47,7 +47,9 @@ case "$APP" in
     ignition) Name=Ignition; programs="ignition stage-viz" ;;
     # No 3D stage: the lights are Ignition's.
     session) Name=Session; programs="session" ;;
-    *) echo "ERROR: APP is studio, ignition or session, not $APP" >&2; exit 1 ;;
+    # The rig alone: no 3D stage either.
+    signal) Name=Signal; programs="signal" ;;
+    *) echo "ERROR: APP is studio, ignition, session or signal, not $APP" >&2; exit 1 ;;
 esac
 dx="$(find_dx)"
 mkdir -p "$OUT_DIR" "$ROOT/target/bundle"
@@ -67,7 +69,7 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
-[ "$APP" = session ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
+[ "$APP" = session ] || [ "$APP" = signal ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist
 plutil -lint target/bundle/Info.plist >/dev/null
 

@@ -21,7 +21,12 @@ pub const MODE_BAR: f64 = 44.0;
 
 /// Signal's window, `width` logical px wide, on `host`.
 #[component]
-pub fn SignalApp(host: HostRef, width: ReadSignal<f64>) -> Element {
+pub fn SignalApp(host: HostRef, width: f64) -> Element {
+    // The launcher's frame reads the width as a signal: kept with the prop.
+    let mut shown_width = use_signal(|| width);
+    if *shown_width.peek() != width {
+        shown_width.set(width);
+    }
     let home = use_signal(|| host.0.launcher());
     let opens_on = use_hook(|| host.0.opens_on());
     let mut at = use_signal(|| opening(opens_on.clone()));
@@ -111,7 +116,7 @@ pub fn SignalApp(host: HostRef, width: ReadSignal<f64>) -> Element {
                 },
             }
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
-                launcher_view::LauncherPage { home, at, order, session, song, width, page, on_does }
+                launcher_view::LauncherPage { home, at, order, session, song, width: shown_width, page, on_does }
             }
         }
     }
@@ -216,4 +221,13 @@ fn page_name(page: RigPage) -> &'static str {
 #[must_use]
 pub fn starts_at(set: Option<setlist::SetlistId>) -> Where {
     opening(set)
+}
+
+impl SignalAppProps {
+    /// [`SignalApp`]'s props, for a window or a test that makes the
+    /// virtual DOM itself (they're not built by literal outside this crate).
+    #[must_use]
+    pub fn new(host: HostRef, width: f64) -> SignalAppProps {
+        SignalAppProps { host, width }
+    }
 }
