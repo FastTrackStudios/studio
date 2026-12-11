@@ -2,7 +2,9 @@
 //! (docs/apps.md, the split apps' navigation): a setlist opens on its
 //! Overview with no set dots and nothing to swipe to; Open goes into
 //! Ignition's own view (Ignition · Looks · FX · Rig, one set of tabs); Back
-//! comes out to the Overview again. On the made-up library.
+//! comes out to the Overview again. Ignition is lighting only: its Overview
+//! is the set's songs with their lighting, and none of Session's pages
+//! (Chart, Lyrics, Teams, Notes, Listen) are there. On the made-up library.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -120,6 +122,11 @@ fn a_setlist_opens_on_its_overview_and_open_goes_into_ignitions_view_with_no_swi
     assert!(!run.has("[data-home-sets]"), "no set dots: nothing to swipe to");
     assert!(!run.has("[data-home-tab=Session]") && !run.has("[data-home-tab=Signal]"), "no other app's tabs");
     assert!(run.has("[data-home-press=open-view]"), "Open Ignition, beside the pill");
+    for tab in ["Chart", "Lyrics", "Teams", "Notes"] {
+        assert!(!run.has(&format!("[data-home-tab={tab}]")), "no {tab}: that is Session's");
+    }
+    run.until("each song's lighting", Duration::from_secs(10), |run| run.has("[data-home-song] [data-song-lights]"));
+    assert!(!run.has("[data-home-press=play-the-set]"), "no Listen: Ignition is lighting only");
 
     run.step = "Open Ignition";
     run.tap("[data-home-press=open-view]");
@@ -128,10 +135,18 @@ fn a_setlist_opens_on_its_overview_and_open_goes_into_ignitions_view_with_no_swi
         assert!(run.has(&format!("[data-home-tab={tab}]")), "Ignition's view has {tab}");
     }
     assert!(!run.has("[data-home-tab=Overview]") && !run.has("[data-home-sets]"), "one set of tabs, no dots");
+    assert!(run.has("[data-home-progress]"), "the song's progress bar under Ignition's tabs");
 
     run.step = "Looks, then back";
     run.tap("[data-home-tab=Looks]");
     run.until("Looks", Duration::from_secs(10), |run| run.showing("Looks"));
     run.tap("[data-home-press=back]");
     run.until("the Overview again", Duration::from_secs(10), |run| run.showing("Overview"));
+
+    run.step = "More";
+    run.tap("[data-home-tab=More]");
+    run.until("the More sheet", Duration::from_secs(10), |run| run.has("[data-home-more-sheet] [data-home-more]"));
+    for other in ["Session", "Mixer", "Notes"] {
+        assert!(!run.has(&format!("[data-home-more={other}]")), "More has no {other}: Ignition's More is lighting");
+    }
 }

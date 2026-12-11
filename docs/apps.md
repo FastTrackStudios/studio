@@ -238,8 +238,9 @@ default for Ignition too). The Home screen's clock choice comes with its
 design.
 
 **Phone navigation in the split apps (owner, 2026-12-10).** No pill
-swipe and no set dots. Each app lands on the Overview (Overview, Teams,
-Chart, Lyrics); opening a setlist or a song (the round **Open** button, or
+swipe and no set dots. Each app lands on the Overview (Session and the
+combined Studio: Overview, Teams, Chart, Lyrics; Ignition: Overview and
+More); opening a setlist or a song (the round **Open** button, or
 a song) goes into that app's own view, one tab set: Ignition · Looks · FX ·
 Rig (the stage feed on top), Signal · Switches · Macros · Browser, Session ·
 Mixer · FX · Editor. **Back** (beside the pill, the view's pages having no
@@ -248,6 +249,23 @@ into the view too. The model is
 `launcher_model::navigation` (`App::view`, `Where::open_view`,
 `Round::Open`); `apps/ignition/tests/home.rs` checks it headless. The
 combined Studio keeps its swipe.
+
+**Ignition is lighting only (owner, 2026-12-10).** On every platform,
+Ignition has no Chart, Lyrics, Teams or Notes, no Listen and no More
+items but its lighting ones (Lighting cue list, Rig and addresses, Colour
+Presets): those are Session's. Its Overview is the set's songs, each with
+its lighting where Session shows the key (`SongLights`: the show it names
+and whether that file is here, lighting kept in the session, or none;
+`launcher_home::song_lights`, read when the set opens). Open goes to
+Ignition · Looks · FX · Rig with the transport and the song's progress bar.
+The model refuses the other tabs (`App::has_tab`, `App::more`);
+`apps/ignition/tests/home.rs` checks it headless.
+
+Ignition still links the chart, lyrics and notation crates: it is the
+`studio` crate launched as Ignition, and `chart` comes in through crates
+every app shares (`actions`, `studio-engine`, `launcher-home`,
+`timeline-view`, `session-people`). Dropping them is part of the crate
+extraction (step 5 of the order below), not a flag on today's binary.
 
 ## Where it stands, and the order
 

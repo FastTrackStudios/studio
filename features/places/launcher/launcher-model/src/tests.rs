@@ -369,7 +369,10 @@ fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swi
     assert_eq!(at.sets(), [TabSet::Overview], "one set at a time: no dots");
     assert_eq!(at.swipe_set(1), at, "no swipe");
     assert_eq!(at.round(), Some(Round::Open), "the round button opens Ignition");
-    assert_eq!(at.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::More]);
+    assert_eq!(at.pill(false), [Tab::Overview, Tab::More], "lighting only: no Teams, Chart or Lyrics");
+    for tab in [Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::Notes] {
+        assert_eq!(at.show_tab(tab), at, "Ignition hasn't {tab:?}: Session's");
+    }
     // Open: Ignition's own view, one set of tabs.
     let lights = at.open_view();
     assert_eq!((lights.tab(), lights.sets()), (Some(Tab::Ignition), vec![TabSet::Ignition]));
@@ -977,4 +980,30 @@ fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
     assert!(matches!(press(&home(), &chart, Some(&order), Press::Step(1)), Does::Go(_)));
     let studio_lights = on_sunday().show_tab(Tab::Ignition);
     assert!(!studio_lights.shows_transport(), "the combined Studio's Ignition set stays as it was");
+}
+
+#[test]
+fn ignitions_more_is_its_lighting_pages_and_sessions_keeps_the_rest() {
+    use crate::navigation::{App, MORE, More};
+    assert_eq!(App::Ignition.more(), [More::LightingCues, More::Rig, More::ColourPresets]);
+    assert_eq!(App::Session.more(), MORE);
+    let order = running_order(&resolved(), &library());
+    let at = Where { app: App::Ignition, ..on_sunday() };
+    for more in [More::Notes, More::Session, More::Mixer, More::LightingVisualizer] {
+        assert_eq!(press(&home(), &at, Some(&order), Press::More(more)), Does::Nothing, "{more:?} isn't Ignition's");
+    }
+    assert!(matches!(press(&home(), &at, Some(&order), Press::More(More::Rig)), Does::Go(_)));
+    // Session keeps Chart, Lyrics and Teams.
+    let session = Where { app: App::Session, ..on_sunday() };
+    assert_eq!(session.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::More]);
+    assert_eq!(session.show_tab(Tab::Chart).tab(), Some(Tab::Chart));
+}
+
+#[test]
+fn a_songs_lighting_in_words() {
+    use crate::SongLights;
+    assert_eq!(SongLights::Show { name: "Recital 2026".into() }.words(), "Light show: Recital 2026");
+    assert_eq!(SongLights::Missing { name: "Old".into() }.kind(), "missing");
+    assert_eq!(SongLights::InTheSession.words(), "Lighting in the session");
+    assert_eq!(SongLights::Dark.words(), "No light show");
 }

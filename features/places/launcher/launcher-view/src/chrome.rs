@@ -4,7 +4,7 @@
 //! window back to the Launcher.
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{MORE, More, Opened, Place, Round, Tab, TabSet, Where};
+use launcher_model::navigation::{App, More, Opened, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
 
 use crate::icons::{I, Icon};
@@ -563,13 +563,13 @@ pub fn Foot(
 
 /// The More sheet, up from the foot, over a scrim that closes it.
 #[component]
-pub fn MoreSheet(on_press: EventHandler<Press>) -> Element {
+pub fn MoreSheet(app: App, on_press: EventHandler<Press>) -> Element {
     rsx! {
         div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Back) }
         div { class: "bsheet ln-sheet", "data-home-more-sheet": "",
             div { class: "grab" }
             div { class: "bhead", b { "More for this set" } }
-            for more in MORE {
+            for more in app.more().iter().copied() {
                 button {
                     key: "{more.name()}",
                     // Session in its blue, as the pill's Session.

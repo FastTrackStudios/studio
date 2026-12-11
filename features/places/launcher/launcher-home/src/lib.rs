@@ -457,6 +457,38 @@ pub fn running_order<S: SetlistStore + ?Sized>(files: &dyn SongFiles, store: &S,
     Some(order)
 }
 
+/// Each song of `order` on this machine with its lighting (Ignition's
+/// Overview): the show its session names on its `light-show` line and
+/// whether that show's file is here, else whether its session holds
+/// lighting items of its own, else dark. The show is looked for in the
+/// session's first lines; only a session naming none is searched through.
+pub fn song_lights(files: &dyn SongFiles, order: &RunningOrder) -> Vec<(setlist::EntryId, launcher_model::SongLights)> {
+    use launcher_model::SongLights;
+    order
+        .songs()
+        .into_iter()
+        .filter_map(|row| {
+            let RowKind::Song { folder: Some(folder), .. } = &row.what else { return None };
+            let folder = Path::new(folder);
+            let text = session_file(files, folder).and_then(|file| files.read(&file).ok())?;
+            let (named, _) = session_text::light_show::chosen(text.lines().take(SHOW_LINE_WITHIN).collect::<Vec<_>>().join("\n").as_str());
+            let lights = match named {
+                Some(name) if files.is_file(&session_text::light_show::file(folder, &name)) => SongLights::Show { name },
+                Some(name) => SongLights::Missing { name },
+                None if text.contains(LIGHTING_ITEM) => SongLights::InTheSession,
+                None => SongLights::Dark,
+            };
+            Some((row.entry, lights))
+        })
+        .collect()
+}
+
+/// A session's `light-show` line is among its first lines (after its
+/// `version`): looked for no further than this.
+const SHOW_LINE_WITHIN: usize = 16;
+/// A lighting item in a session's text.
+const LIGHTING_ITEM: &str = "kind lighting";
+
 /// The key, tempo and length a song's chart says.
 #[derive(Clone)]
 struct ChartFacts {

@@ -60,7 +60,7 @@ const LAUNCHER_STYLE: &str = include_str!("../assets/launcher.css");
 const SESSIONS_STYLE: &str = include_str!("../assets/sessions.css");
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{Opened, Place, Tab, Where};
+use launcher_model::navigation::{App, Opened, Place, Tab, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
 use chrome::{Foot, MoreSheet, Sidebar};
@@ -222,7 +222,7 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), Some(Tab::Teams)) => rsx! { pages::detail::TeamsView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), _) => rsx! {
-            pages::set::SetView { order: order(), today: listed.today, phone, on_press }
+            pages::set::SetView { order: order(), today: listed.today, phone, lighting: here.app == App::Ignition, on_press }
         },
         (Some(Opened::Session(_)), Some(Tab::Review)) => rsx! {
             ReviewView { title: session.read().as_ref().map(|facts| facts.title.clone()).unwrap_or_default(), on_press }
@@ -276,7 +276,7 @@ pub fn LauncherPage(
                 }
             }
             if here.sheet {
-                MoreSheet { on_press }
+                MoreSheet { app: here.app, on_press }
             }
         }
     }

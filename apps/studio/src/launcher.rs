@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use launcher_model::loaded::{Browse, Loaded, Play};
-use launcher_model::navigation::{More, Opened, Tab, Where};
+use launcher_model::navigation::{App, More, Opened, Tab, Where};
 use launcher_model::phone_page::{PhonePage, RigPage, SessionPage};
 use launcher_model::{Does, Launcher, RunningOrder, SessionFacts, SongSheet};
 use setlist::{EntryId, Hearing, PerformAction, SetlistId};
@@ -590,6 +590,13 @@ pub fn LauncherPanel() -> Element {
                                 screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
                                 CHARTS_AHEAD,
                             )
+                            .map(|mut opened| {
+                                // Ignition's Overview is each song's lighting.
+                                if next.app == App::Ignition {
+                                    opened.lights = launcher_home::song_lights(&launcher_home::files::Disk, &opened);
+                                }
+                                opened
+                            })
                         });
                         match &opened {
                             Some(opened) => loader.open(opened, next.song),

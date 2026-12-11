@@ -622,6 +622,45 @@ pub struct RunningOrder {
     /// Who's on: the set's band and vocals, then its night's crew
     /// ([`teams`]; none until it's read with the people).
     pub teams: Vec<LineupRow>,
+    /// Each song's lighting, by its entry: Ignition's Overview (none read
+    /// for the other apps).
+    pub lights: Vec<(EntryId, SongLights)>,
+}
+
+/// A song's lighting, as Ignition's Overview says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SongLights {
+    /// It plays the show of this name, in its file (`Ignition/<name>.ignition`).
+    Show { name: String },
+    /// It names a show whose file isn't here.
+    Missing { name: String },
+    /// Its lighting is in its session, as before shows had files.
+    InTheSession,
+    /// No lighting at all.
+    Dark,
+}
+
+impl SongLights {
+    /// Its words on the song's row.
+    pub fn words(&self) -> String {
+        match self {
+            SongLights::Show { name } => format!("Light show: {name}"),
+            SongLights::Missing { name } => format!("Light show {name} missing"),
+            SongLights::InTheSession => "Lighting in the session".to_owned(),
+            SongLights::Dark => "No light show".to_owned(),
+        }
+    }
+
+    /// Its kind in a word, for its chip and a script: show, missing,
+    /// session, dark.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SongLights::Show { .. } => "show",
+            SongLights::Missing { .. } => "missing",
+            SongLights::InTheSession => "session",
+            SongLights::Dark => "dark",
+        }
+    }
 }
 
 /// One position of a lineup, as Teams shows it.
@@ -716,6 +755,11 @@ fn item_words(kind: setlist::ItemKind) -> &'static str {
 }
 
 impl RunningOrder {
+    /// Song `entry`'s lighting, when it's been read.
+    pub fn lights_of(&self, entry: EntryId) -> Option<&SongLights> {
+        self.lights.iter().find(|(each, _)| *each == entry).map(|(_, lights)| lights)
+    }
+
     /// Its songs, in order.
     pub fn songs(&self) -> Vec<&Row> {
         self.rows.iter().filter(|row| matches!(row.what, RowKind::Song { .. })).collect()
@@ -815,6 +859,7 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
             art: None,
         },
         teams: Vec::new(),
+        lights: Vec::new(),
     }
 }
 
@@ -1391,6 +1436,8 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Org(org) => Does::Go(at.show_org(org)),
         Press::Tab(tab) => Does::Go(at.show_tab(tab)),
         Press::Drawer(out) => Does::Go(at.with_drawer(out)),
+        // A page this app hasn't (Ignition's Notes, Session, Mixer).
+        Press::More(more) if !at.app.more().contains(&more) => Does::Nothing,
         Press::More(More::Notes) => match &setlist {
             Some(id) => Does::Go(
                 Where {

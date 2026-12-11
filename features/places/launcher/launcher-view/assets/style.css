@@ -1409,3 +1409,10 @@ span.aglogo { overflow: hidden; display: block; }
 .sbbadge.bad i { background: #ef4444; }
 
 
+
+/* Ignition's set: each song's lighting where the key would be. */
+.ln-songlights { max-width: 132px; padding: 6px 9px; border-radius: 12px; display: inline-flex; align-items: center; gap: 5px; background: rgba(240,194,75,.13); color: #f0c24b; font-size: 12px; }
+.ln-songlights b { font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-songlights[data-song-lights="session"] { background: rgba(45,212,191,.13); color: #2dd4bf; }
+.ln-songlights[data-song-lights="missing"] { background: rgba(239,68,68,.14); color: #f87171; }
+.ln-songlights[data-song-lights="dark"] { background: rgba(255,255,255,.06); color: #8b8b94; }

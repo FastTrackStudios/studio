@@ -443,7 +443,28 @@ impl App {
     pub fn tabs(self, set: TabSet) -> &'static [Tab] {
         match (self, set) {
             (App::Ignition, TabSet::Ignition) => &[Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig],
+            // Ignition is lighting only: its Overview is the set's songs
+            // with their lighting (no Teams, Chart or Lyrics: Session's).
+            (App::Ignition, TabSet::Overview) => &[Tab::Overview],
             _ => set.tabs(false),
+        }
+    }
+
+    /// Whether `tab` is one of its pages: Ignition has its Overview and
+    /// its lighting pages, none of the others' (Teams, Chart, Lyrics,
+    /// Notes, the session's, Signal's).
+    pub fn has_tab(self, tab: Tab) -> bool {
+        match self {
+            App::Ignition => tab == Tab::Overview || tab == Tab::More || tab.is_lights(),
+            App::Studio | App::Session | App::Signal => tab.set().is_none_or(|set| self.has(set)),
+        }
+    }
+
+    /// What its More sheet offers on a set: Ignition, its lighting pages.
+    pub fn more(self) -> &'static [More] {
+        match self {
+            App::Ignition => &[More::LightingCues, More::Rig, More::ColourPresets],
+            App::Studio | App::Session | App::Signal => &MORE,
         }
     }
 
@@ -585,8 +606,9 @@ impl Where {
     #[must_use]
     pub fn show_tab(&self, tab: Tab) -> Where {
         let Some(top) = self.top() else { return self.clone() };
-        // Nor one of a set this app hasn't (Ignition's Session, Signal).
-        if !top.tabs().contains(&tab) || tab.set().is_some_and(|set| !self.app.has(set)) {
+        // Nor one of a set this app hasn't (Ignition's Session, Signal),
+        // nor a page it hasn't (Ignition's Chart, Lyrics, Teams).
+        if !top.tabs().contains(&tab) || tab.set().is_some_and(|set| !self.app.has(set)) || !self.app.has_tab(tab) {
             return self.clone();
         }
         if tab == Tab::More {
