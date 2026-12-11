@@ -1,11 +1,12 @@
 //! What only Session's engine has, painted into a page's slot: a MIDI
-//! item's notes (`%notes`) and a lighting item's clips (`%swatches`). A
-//! waveform and an envelope are the shared timeline's (`timeline_lanes::slots`). Each paints through Frame's
+//! item's notes (`%notes`). A waveform and an envelope are the shared
+//! timeline's (`timeline_lanes::slots`); a lighting item's clips are
+//! Ignition's lane's (`lighting_lane::paint_clips`). Each paints through Frame's
 //! canvas in the slot's ink (`arg:ink`) and under its transform, so the same
 //! painter fills a page in the window's scene and in the SVG a test reads.
 
-use ::theme::pages::{Canvas, SlotAt, text};
-use kurbo::{BezPath, Rect, Shape as _, Stroke};
+use ::theme::pages::{Canvas, SlotAt};
+use kurbo::{BezPath, Rect, Shape as _};
 use peniko::{Brush, Color, Fill};
 use timeline_view_model::NotePreview;
 
@@ -36,42 +37,3 @@ pub(crate) fn notes(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, notes: &[NotePre
     fill(canvas, slot, slot.ink, &shape);
 }
 
-/// A lighting item's clips, each on its lane in its cue's own colour (the
-/// show's data) with its name, its fades shaded; a muted clip hollow.
-pub(crate) fn lights(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, lights: &lighting_item_preview::LightPreview, pixels_per_second: f32) {
-    let at = slot.rect;
-    let lane_h = at.height() / lights.lanes.len().max(1) as f64;
-    let pps = f64::from(pixels_per_second);
-    for clip in &lights.clips {
-        let colour = clip.colour.as_deref().and_then(::theme::look::Color::hex).map_or(slot.ink, ::theme::pages::paint_of);
-        let opacity = 0.35 + 0.55 * clip.intensity.clamp(0.0, 1.0);
-        // A clip the item's start was trimmed into starts at the box's edge.
-        let (x, x_end) = (at.x0 + f64::from(clip.start) * pps, at.x0 + f64::from(clip.start + clip.length) * pps);
-        let x = x.max(at.x0);
-        let w = (x_end - x).max(2.0);
-        let (y, h) = (at.y0 + lane_h * clip.lane as f64 + 1.0, (lane_h - 2.0).max(2.0));
-        let body = kurbo::RoundedRect::new(x, y, x + w, y + h, 2.0).to_path(0.1);
-        if !clip.muted {
-            fill(canvas, slot, colour.multiply_alpha(opacity), &body);
-        }
-        canvas.stroke(slot.at, &Stroke::new(1.0), &Brush::Solid(colour.multiply_alpha(opacity)), &body);
-        let shade = Color::from_rgba8(0, 0, 0, 115);
-        let (fade_in, fade_out) = (f64::from(clip.fade_in) * pps, f64::from(clip.fade_out) * pps);
-        if fade_in > 0.5 {
-            fill(canvas, slot, shade, &triangle((x, y), (x + fade_in, y), (x, y + h)));
-        }
-        if fade_out > 0.5 {
-            fill(canvas, slot, shade, &triangle((x + w - fade_out, y), (x + w, y), (x + w, y + h)));
-        }
-        text(canvas, slot.at, (x + 3.0, y + h / 2.0 - 5.0), 9.0, Color::BLACK, &clip.name);
-    }
-}
-
-fn triangle(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> BezPath {
-    let mut shape = BezPath::new();
-    shape.move_to(a);
-    shape.line_to(b);
-    shape.line_to(c);
-    shape.close_path();
-    shape
-}

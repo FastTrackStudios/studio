@@ -1,0 +1,19 @@
+[package]
+name = "reference-lane"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's reference audio as one lane of the shared timeline: its clips where they play, each with its waveform, for seeking and listening"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The song's reference clips.
+song-base.workspace = true
+# Their media's peaks.
+media.workspace = true
+# The lane, and the waveform the canvas draws from the peaks.
+timeline-lanes.workspace = true
+arrangement-canvas.workspace = true

@@ -99,7 +99,7 @@ mod tests {
         assert_eq!(moving.sends(&document), [TimelineAction::ScrollTracks { top: 144.0 }], "the latest, once");
         assert!(moving.sends(&document).is_empty(), "nothing more while that's on its way");
         // Another notch; the document then catches up with the first send.
-        drawn = moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 192.0 }).expect("a scroll");
+        moving.apply(&drawn, &TimelineAction::ScrollTracks { top: 192.0 }).expect("a scroll");
         let caught_up = view(0.0, 144.0);
         assert_eq!(moving.settle(&caught_up).top, 192.0, "still drawn where it was moved to");
         assert_eq!(moving.sends(&caught_up), [TimelineAction::ScrollTracks { top: 192.0 }]);

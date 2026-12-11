@@ -1,0 +1,38 @@
+[package]
+name = "lighting-lane"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition's lighting on the shared timeline: a lane for each track of the show's lighting items, each item's clips painted in the show's colours"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The lanes and items the shared timeline draws.
+timeline-lanes.workspace = true
+arrangement-canvas.workspace = true
+# A lighting item's clips and name, as a timeline draws them.
+lighting-item-preview.workspace = true
+lighting-item.workspace = true
+item.workspace = true
+track.workspace = true
+show.workspace = true
+tempo-map.workspace = true
+# The clips painted in an item's slot.
+theme.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+
+[dev-dependencies]
+# tests/timeline.rs: Ignition's timeline in a headless window, with its
+# reference lane, on the recital's song (read from its session's text).
+headless-window.workspace = true
+reference-lane.workspace = true
+dioxus.workspace = true
+media.workspace = true
+song-base.workspace = true
+project.workspace = true
+session-text.workspace = true
+audio-item.workspace = true

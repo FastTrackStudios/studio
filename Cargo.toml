@@ -193,6 +193,8 @@ audio-session-none = { path = "features/platform/audio-session/audio-session-non
 crash-report = { path = "features/platform/crash-report/crash-report" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
+lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
+reference-lane = { path = "features/session/song-base/reference-lane" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
 song-base = { path = "features/session/song-base/song-base" }

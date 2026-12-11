@@ -26,24 +26,22 @@ pub fn Timeline(
     #[props(default)] style: String,
 ) -> Element {
     let aim = use_hook(Aim::new);
-    let mut view = use_signal(|| View { zoom: 20.0, ..View::default() });
+    // The view as the wheel moved it; none: the song fitted to the box.
+    let mut moved = use_signal(|| None::<View>);
     let mut size = use_signal(|| (0.0f64, 0.0f64));
-    let mut fitted = use_signal(|| false);
-    let panel = lanes.read().panel;
-    // Fitted to the song once the box has a width.
-    if !*fitted.peek() && size.peek().0 > panel {
-        fitted.set(true);
-        let zoom = gesture::fit(end, size.peek().0 - panel);
-        view.with_mut(|view| view.zoom = zoom);
-    }
-    let now = view.read().clone();
-    aim.set(Camera { scroll: now.scroll, zoom: now.zoom, top: now.top, width: (size.peek().0 - panel).max(0.0), height: size.peek().1, rows: 1.0 });
+    // Peeked: the canvas follows the lanes itself, and a signal read both
+    // here and in the canvas below re-rendered the two without end.
+    let panel = lanes.peek().panel;
+    let (width, height) = *size.read();
+    let now = moved.read().clone().unwrap_or_else(|| View { zoom: gesture::fit(end, width - panel), ..View::default() });
+    aim.set(Camera { scroll: now.scroll, zoom: now.zoom, top: now.top, width: (width - panel).max(0.0), height, rows: 1.0 });
     let camera = aim.get();
     rsx! {
         div {
             "data-timeline": "",
             "data-zoom": "{now.zoom}",
             "data-scroll": "{now.scroll}",
+            "data-width": "{width}",
             style: "position:relative; width:100%; height:100%; overflow:hidden; {style}",
             onclick: move |evt: MouseEvent| {
                 let at = evt.element_coordinates();
@@ -61,16 +59,23 @@ pub fn Timeline(
                 };
                 let x = evt.element_coordinates().x - panel;
                 let held = evt.modifiers();
-                let current = view.peek().clone();
+                let current = moved.peek().clone().unwrap_or_else(|| View { zoom: gesture::fit(end, size.peek().0 - panel), ..View::default() });
                 if let Some(action) = gesture::wheel(&current, x.max(0.0), notches, held.ctrl() || held.meta()) {
-                    view.set(gesture::moved(&current, &action));
+                    moved.set(Some(gesture::moved(&current, &action)));
                 }
             },
             Canvas {
                 lanes,
                 aim: aim.clone(),
                 play,
-                onsize: move |now: (f64, f64)| size.set(now),
+                // Told the size layout gave it, from its render: set after it.
+                onsize: move |now: (f64, f64)| {
+                    spawn(async move {
+                        if *size.peek() != now {
+                            size.set(now);
+                        }
+                    });
+                },
                 style: "width:100%; height:100%;",
             }
         }

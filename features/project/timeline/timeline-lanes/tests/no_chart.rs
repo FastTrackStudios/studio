@@ -26,7 +26,7 @@ fn tree(package: &str) -> Vec<String> {
 
 #[test]
 fn the_shared_timeline_and_ignitions_lanes_hold_no_chart_notation_or_lyrics_crate() {
-    for package in ["timeline-lanes"] {
+    for package in ["timeline-lanes", "reference-lane", "lighting-lane"] {
         let names = tree(package);
         assert!(names.iter().any(|name| name == package), "{package} is in its own tree: {names:?}");
         let found: Vec<&String> = names.iter().filter(|name| ABSENT.iter().any(|absent| name.contains(absent))).collect();

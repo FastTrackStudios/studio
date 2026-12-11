@@ -301,7 +301,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 (Some(Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
                     ("notes", ItemPreview::Notes(notes)) => crate::slots::notes(canvas, slot, notes, length as f32),
                     ("notes", ItemPreview::Score(score)) => crate::slots::notes(canvas, slot, &score.notes, length as f32),
-                    ("swatches", ItemPreview::Lights(lights)) => crate::slots::lights(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
+                    ("swatches", ItemPreview::Lights(lights)) => lighting_lane::paint_clips(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
                     ("peaks", ItemPreview::Waveform(amps)) => timeline_lanes::slots::waveform(canvas, slot, amps),
                     _ => {}
                 })), content)

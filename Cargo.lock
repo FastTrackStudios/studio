@@ -11966,6 +11966,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-lane"
+version = "26.12.2"
+dependencies = [
+ "arrangement-canvas",
+ "audio-item",
+ "dioxus",
+ "headless-window",
+ "item",
+ "kurbo 0.13.1",
+ "lighting-item",
+ "lighting-item-preview",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "reference-lane",
+ "session-text",
+ "show",
+ "song-base",
+ "tempo-map",
+ "theme",
+ "timeline-lanes",
+ "track",
+]
+
+[[package]]
 name = "lighting-lens"
 version = "26.12.2"
 dependencies = [
@@ -17417,6 +17442,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-lane"
+version = "26.12.2"
+dependencies = [
+ "arrangement-canvas",
+ "media",
+ "song-base",
+ "timeline-lanes",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22386,6 +22421,7 @@ dependencies = [
  "kurbo 0.13.1",
  "level-scale",
  "lighting-item-preview",
+ "lighting-lane",
  "marker",
  "media",
  "midi-editor-view-model",

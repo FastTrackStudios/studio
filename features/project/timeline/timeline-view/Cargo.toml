@@ -12,8 +12,9 @@ kind = "ui"
 [dependencies]
 # The shared timeline: bands, view moves, pages, waveform and envelope painters.
 timeline-lanes.workspace = true
-# A lighting item's clips, painted in its box.
+# A lighting item's clips, painted in its box as Ignition's lane paints them.
 lighting-item-preview.workspace = true
+lighting-lane.workspace = true
 # Maps of 25,000 items by id, hashed fast.
 rustc-hash.workspace = true
 # What it publishes of what it draws, for tools (#1138).
