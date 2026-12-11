@@ -36,6 +36,7 @@ a client sees.
 | events, lineups and setlist planning | pull the set and its songs; they don't edit the plan |
 | shares (a setlist, a song, a part) | open what was shared |
 | client work: mix reviews (listen, comment, approve) and anything else a client does | publish renders and versions for review |
+| gig prep: each song's reference audio played and synced with its chart and lyrics, and notes | Session plays the full multitracks; Ignition and Signal follow |
 
 Session, Signal and Ignition don't each carry the planning, teams and
 client UI. Each pulls the set from FastTrackStudio, lands on its Overview
@@ -51,8 +52,10 @@ Follows from this:
   web first (fasttrackstudio.app), then desktop and iOS, built from the same
   crates (setlists, teams, people, shares, the listen/render path for
   reviews).
-- Open: whether the chart and lyrics views stay in Session or are
-  FastTrackStudio's (players read them; clients may too).
+- FastTrackStudio plays: the reference audio of each song, synced with its
+  chart and lyrics, plus notes: everything someone preparing for the gig
+  needs (owner, 2026-12-11). Full Session is the full multitracks, mixer and
+  editor; chart, lyrics and notes are viewed in FastTrackStudio.
 
 ## One shared session (owner, 2026-12-10)
 
