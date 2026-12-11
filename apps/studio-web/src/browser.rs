@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-/// Where the page is served: its `Dioxus.toml`'s `base_path` (`/studio`, `/app`).
+/// Where the page is served: its `Dioxus.toml`'s `base_path` (`/studio`), or "" at the root of a domain of its own.
 pub fn app() -> &'static str {
     crate::product::get().base
 }
@@ -20,6 +20,18 @@ pub struct Config {
 
 fn callback() -> String {
     format!("{}/auth/callback", app())
+}
+
+/// The app's own home route, for anywhere the page sends someone "home": the
+/// sign-in's return, a link back. On a domain of its own the site's `/` is its
+/// landing page, so the app's home is the named route `/home`; Studio, served
+/// under `/studio`, is its `/studio/`.
+pub fn home() -> String {
+    home_for(app())
+}
+
+fn home_for(base: &str) -> String {
+    if base.is_empty() { "/home".to_owned() } else { format!("{base}/") }
 }
 
 /// The deploy's `config.json`, if it has one (none: the made-up library).
@@ -113,5 +125,17 @@ impl Drop for Cancel {
         if let Some(window) = web_sys::window() {
             let _ = window.cancel_animation_frame(self.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::home_for;
+
+    #[test]
+    fn home_is_a_named_route_on_a_domain_of_its_own_and_the_apps_folder_otherwise() {
+        // Never "/": on a subdomain of its own that is the landing page.
+        assert_eq!(home_for(""), "/home");
+        assert_eq!(home_for("/studio"), "/studio/");
     }
 }

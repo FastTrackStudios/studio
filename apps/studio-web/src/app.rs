@@ -94,7 +94,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
             if studio_web_assembly::sign_in::is_callback(&config.callback) {
-                studio_web_assembly::sign_in::finish(&config.callback).await?;
+                studio_web_assembly::sign_in::finish(&config.callback, &browser::home()).await?;
                 return Err("Signed in: going back…".into());
             }
             (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, link.clone())), None)
@@ -514,7 +514,7 @@ pub fn App() -> Element {
                     div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
                     button {
                         style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
-                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback),
+                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback, &browser::home()),
                         "Sign in"
                     }
                 }

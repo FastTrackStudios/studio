@@ -19,8 +19,11 @@ use launcher_model::navigation::Tab;
 
 use crate::library::Library;
 
-/// Where the stage's page is served, beside this one's.
-pub const STAGE: &str = "stage/index.html";
+/// Where the stage's page is served, beside this app's files (`<base>/stage/`):
+/// an absolute path, because the page itself may be at `/setlists/<id>`.
+pub fn stage() -> String {
+    format!("{}/stage/index.html", crate::browser::app())
+}
 
 #[component]
 pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props(default)] seconds: Option<f64>) -> Element {
@@ -45,8 +48,8 @@ pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props
 #[component(lazy)]
 pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>) -> Element {
     let src = match &org {
-        Some(org) => format!("{STAGE}?org={org}{}", lights_query()),
-        None => format!("{STAGE}?fixture{}", lights_query()),
+        Some(org) => format!("{}?org={org}{}", stage(), lights_query()),
+        None => format!("{}?fixture{}", stage(), lights_query()),
     };
     // Where the song is, told to the stage as it moves.
     use_effect(move || post_song(seconds));

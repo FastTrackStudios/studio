@@ -142,17 +142,6 @@ fn tokens_from(issuer: &str, client_id: &str, answer: &serde_json::Value, old_re
     })
 }
 
-/// Where the app is, from its callback's path: `/app/auth/callback` is the
-/// app at `/app/`; a callback at the root is the app at `/`. A page that began
-/// on the callback itself goes back here, not to the site's `/` (which on a
-/// subdomain of its own is its landing page).
-fn home_of(callback: &str) -> String {
-    match callback.strip_suffix("auth/callback") {
-        Some(base) if !base.is_empty() => base.to_owned(),
-        _ => "/".to_owned(),
-    }
-}
-
 fn base64_url(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::new();
@@ -242,11 +231,12 @@ mod page {
         window().and_then(|window| window.location().pathname().ok()).is_some_and(|path| path == callback)
     }
 
-    /// Go to the issuer to sign in, back to `callback` (a path on this origin).
-    pub fn begin(issuer: &SignIn, callback: &str) {
+    /// Go to the issuer to sign in, back to `callback` (a path on this origin);
+    /// `home` (a path) is where to return if this page's own address can't be read.
+    pub fn begin(issuer: &SignIn, callback: &str, home: &str) {
         let Some(attempt) = Attempt::new(random) else { return };
         let Some(window) = window() else { return };
-        let return_to = window.location().href().ok().filter(|href| !href.is_empty()).unwrap_or_else(|| "/".into());
+        let return_to = window.location().href().ok().filter(|href| !href.is_empty()).unwrap_or_else(|| home.to_owned());
         let url = super::authorize_url(issuer, &format!("{}{callback}", origin()), &attempt);
         let pending = Pending { state: attempt.state, verifier: attempt.verifier, return_to, issuer: issuer.issuer.clone(), client_id: issuer.client_id.clone() };
         if let Ok(json) = serde_json::to_string(&pending) {
@@ -274,12 +264,14 @@ mod page {
     }
 
     /// On the callback page (`callback`, its path): trade the code for
-    /// tokens and go back where the sign-in began. `Err`: why not.
+    /// tokens and go back where the sign-in began (`home`, the app's own home
+    /// route, when that was the callback itself: never the site's `/`, which
+    /// on a domain of its own is its landing page). `Err`: why not.
     ///
     /// # Errors
     ///
     /// Declined, not this browser's sign-in, or the issuer refused.
-    pub async fn finish(callback: &str) -> Result<(), String> {
+    pub async fn finish(callback: &str, home: &str) -> Result<(), String> {
         let pending: Option<Pending> = get(PENDING).and_then(|json| serde_json::from_str(&json).ok());
         let search = window().and_then(|window| window.location().search().ok()).unwrap_or_default();
         let code = super::parse_callback(&search, pending.as_ref().map(|pending| pending.state.as_str()))?;
@@ -298,7 +290,7 @@ mod page {
         let tokens = super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
         save(&tokens);
         remove(PENDING);
-        let back = if pending.return_to.contains(callback) { super::home_of(callback) } else { pending.return_to };
+        let back = if pending.return_to.contains(callback) { home.to_owned() } else { pending.return_to };
         if let Some(window) = window() {
             let _ = window.location().replace(&back);
         }
@@ -341,14 +333,14 @@ mod page {
         false
     }
 
-    pub fn begin(_issuer: &SignIn, _callback: &str) {}
+    pub fn begin(_issuer: &SignIn, _callback: &str, _home: &str) {}
 
     pub fn sign_out() {}
 
     /// # Errors
     ///
     /// Always: only a page signs in this way.
-    pub async fn finish(_callback: &str) -> Result<(), String> {
+    pub async fn finish(_callback: &str, _home: &str) -> Result<(), String> {
         Err("only a page signs in this way".into())
     }
 
@@ -373,13 +365,6 @@ mod tests {
         assert!(url.starts_with("https://auth.fasttrackstudio.app/oauth2/authorize?response_type=code&client_id=drive&redirect_uri=https%3A%2F%2Fnext.fasttrackstudio.app%2Fstudio%2Fauth%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256") && url.contains(&format!("state={}", "b".repeat(64))));
         assert!(Attempt::new(|| None).is_none(), "no randomness, no sign-in");
-    }
-
-    #[test]
-    fn a_sign_in_that_began_on_the_callback_goes_to_the_app_not_the_sites_root() {
-        assert_eq!(home_of("/app/auth/callback"), "/app/");
-        assert_eq!(home_of("/studio/auth/callback"), "/studio/");
-        assert_eq!(home_of("/auth/callback"), "/");
     }
 
     #[test]

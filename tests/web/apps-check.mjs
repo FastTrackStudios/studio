@@ -1,6 +1,7 @@
 // The three apps' web builds in headless Chrome (docs/apps.md, "Web"): each
-// bundle served at /app/ of an origin of its own (as the deploy's subdomains
-// are; the origin's `/` is its landing page), opened on the made-up library at a
+// bundle served at the root of an origin of its own (as the deploy's subdomains
+// are; only the exact path `/` is the site's landing page, the app's home is
+// `/home`), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
 // Overview. The console must stay free of errors. Screenshots of the
@@ -12,13 +13,14 @@
 //
 // With APPS_LIVE the apps are the deployed sites, not local bundles: the same
 // walk through the made-up library (`?fixture`), plus what only a deploy has:
-// the landing at `/` (and its Open app link), the headers (COOP/COEP,
-// `.wasm`), the SPA fallback inside /app/ only, config.json, and Sign in going
-// to the issuer with this app's own `/app/auth/callback` and the issuer's
-// answer coming back to the same app (the issuer's registration of that
-// callback is read from its config, not seen signed out).
+// the landing at exactly `/` (and its Open app link to the app's home), the
+// app everywhere else (`/home`, `/setlists/<id>`, `/auth/callback`), real 404s
+// for files that aren't there (`/assets`, `/stage`, `/engine`, `/signal`,
+// `/_site`), the headers (COOP/COEP, `.wasm`), config.json, and Sign in going
+// to the issuer with this app's own `/auth/callback` and the issuer's answer
+// coming back to the same app (the issuer's registration of that callback is
+// read from its config, not seen signed out).
 //
-// Chrome: $CHROME, else Playwright's headless shell in ~/.cache.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, mkdir, writeFile, readdir, mkdtemp, rm, stat } from "node:fs/promises";
@@ -78,23 +80,26 @@ const types = {
   ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf",
 };
 
-// One app's bundle at /app/ of an origin of its own, as the deploy serves each
-// on its subdomain: `/` is a placeholder landing with an Open app link; any
-// path under /app/ that isn't a file is the app's page; anything else is a 404.
-const landing = `<!doctype html><title>landing</title><a href="/app/">Open app</a>`;
+// One app's bundle at the root of an origin of its own, as the deploy serves
+// each on its subdomain: exactly `/` is a placeholder landing with an Open app
+// link to /home; a file is that file; a file that isn't there under a folder of
+// files (assets/, stage/, engine/, signal/, _site/) is a 404; any other path is
+// the app's page (it routes itself).
+const landing = `<!doctype html><title>landing</title><a href="/home">Open app</a>`;
+const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
 function serve(root) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
-    if (url.pathname === "/") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end(landing);
-    if (!url.pathname.startsWith("/app/")) return res.writeHead(404, headers).end();
-    const path = normalize(decodeURIComponent(url.pathname).slice("/app".length)).replace(/^(\.\.[/\\])+/, "");
+    if (url.pathname === "/" || url.pathname === "/index.html") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end(landing);
+    const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
+    // The made-up library has no config.json.
+    if (path === "/config.json") return res.writeHead(404, headers).end();
     let file = join(root, path);
     if (!existsSync(file) || path.endsWith("/")) {
-      // A missing file under a folder of files (stage/, signal/) is missing,
-      // not the page: the made-up library has no config.json.
-      if (/\.[a-z0-9]+$/i.test(path)) return res.writeHead(404, headers).end();
-      file = join(root, path.startsWith("/stage/") ? "stage/index.html" : "index.html");
+      if (path.startsWith("/stage/") && path.endsWith("/")) file = join(root, "stage/index.html");
+      else if (filesOnly.some((folder) => path.startsWith(folder))) return res.writeHead(404, headers).end();
+      else file = join(root, "index.html");
     }
     try {
       const body = await readFile(file);
@@ -246,33 +251,38 @@ async function run() {
     const tag = `${app.name} live`;
     const html = (response) => /text\/html/.test(response.headers.get("content-type") ?? "");
     const isolated = (response) => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp";
-    // The landing: always at /, with a link (not a redirect) into the app.
+    // The landing: exactly `/`, with a link (not a redirect) to the app's home.
     const root = await fetch(origin + "/", { redirect: "manual" });
     const rootText = await root.text();
     check(`${tag}: / is the landing (200, html, not a redirect)`, root.status === 200 && html(root), `${root.status} ${root.headers.get("content-type")}`);
-    check(`${tag}: the landing has an Open app link to /app/`, /href=["']\/app\/["']/.test(rootText) && /open app/i.test(rootText));
-    const missing = await fetch(origin + "/no-such-page", { redirect: "manual" });
-    check(`${tag}: an unknown path outside /app/ is a 404 (not the app)`, missing.status === 404, String(missing.status));
-    // The app: its page, headers, fallback inside /app/, config, wasm, Drive.
-    const home = await fetch(origin + "/app/");
+    check(`${tag}: the landing has an Open app link to /home`, /href=["']\/home["']/.test(rootText) && /open app/i.test(rootText));
+    const index = await fetch(origin + "/index.html", { redirect: "manual" });
+    check(`${tag}: /index.html is the landing too`, index.status === 200 && (await index.text()) === rootText, String(index.status));
+    // The app: its home and deep links are its page, whatever the path.
+    const home = await fetch(origin + "/home");
     const homeText = await home.text();
-    check(`${tag}: /app/ is the app (200, html)`, home.status === 200 && html(home) && /<title>/.test(homeText), `${home.status} ${home.headers.get("content-type")}`);
-    check(`${tag}: COOP/COEP on / and /app/`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
-    const callback = await fetch(origin + "/app/auth/callback?code=x&state=y");
-    check(`${tag}: /app/auth/callback is the app (SPA fallback)`, callback.status === 200 && html(callback), String(callback.status));
-    const deep = await fetch(origin + "/app/s/some-org/some-token");
-    check(`${tag}: a deep link under /app/ is the app`, deep.status === 200 && html(deep), String(deep.status));
-    const config = await fetch(origin + "/app/config.json");
+    check(`${tag}: /home is the app (200, html, not the landing)`, home.status === 200 && html(home) && /<title>/.test(homeText) && homeText !== rootText, `${home.status} ${home.headers.get("content-type")}`);
+    check(`${tag}: COOP/COEP on / and /home`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
+    for (const path of ["/auth/callback?code=x&state=y", "/setlists/some-id", "/setlists/some-id/lyrics", "/s/some-org/some-token", "/any/other/path"]) {
+      const response = await fetch(origin + path);
+      check(`${tag}: ${path.split("?")[0]} is the app (SPA fallback)`, response.status === 200 && html(response) && (await response.text()) === homeText, String(response.status));
+    }
+    // A file that isn't there is a 404, never the page (a missing optional JSON is not HTML).
+    for (const path of ["/assets/no-such-file.js", "/stage/no-such.json", "/engine/no-such.wasm", "/signal/no-such.js", "/_site/no-such.css"]) {
+      const response = await fetch(origin + path);
+      check(`${tag}: ${path} is a 404`, response.status === 404, String(response.status));
+    }
+    const config = await fetch(origin + "/config.json");
     const settings = config.ok ? await config.json().catch(() => null) : null;
     check(`${tag}: config.json names Drive`, settings?.drive === "/studio/api", config.ok ? JSON.stringify(settings) : String(config.status));
-    check(`${tag}: config.json's callback is /app/auth/callback`, (settings?.callback ?? "/app/auth/callback") === "/app/auth/callback", settings?.callback ?? "(default)");
+    check(`${tag}: config.json's callback is /auth/callback`, (settings?.callback ?? "/auth/callback") === "/auth/callback", settings?.callback ?? "(default)");
     // The page names its script; the script names the wasm it loads.
     const script = homeText.match(/["'(]([^"'()\s]*\/assets\/[^"'()\s]+\.js)/)?.[1];
-    const glue = script ? await (await fetch(new URL(script, origin + "/app/"))).text() : "";
-    const wasm = glue.match(/\/app\/assets\/[A-Za-z0-9_.-]+\.wasm/)?.[0] ?? null;
+    const glue = script ? await (await fetch(new URL(script, origin + "/"))).text() : "";
+    const wasm = glue.match(/\/assets\/[A-Za-z0-9_.-]+\.wasm/)?.[0] ?? null;
     if (wasm) {
       const response = await fetch(origin + wasm, { method: "HEAD" });
-      check(`${tag}: .wasm is application/wasm`, response.headers.get("content-type") === "application/wasm", `${response.status} ${response.headers.get("content-type")} ${wasm}`);
+      check(`${tag}: .wasm is application/wasm and immutable`, response.headers.get("content-type") === "application/wasm" && /immutable/.test(response.headers.get("cache-control") ?? ""), `${response.status} ${response.headers.get("content-type")} ${wasm}`);
       const br = await fetch(origin + wasm, { method: "HEAD", headers: { "accept-encoding": "br" } });
       check(`${tag}: .wasm is sent brotli-compressed as it is`, br.headers.get("content-encoding") === "br", String(br.headers.get("content-encoding")));
     } else check(`${tag}: found a .wasm to check`, false, `no wasm named by ${script ?? "any script"}`);
@@ -280,7 +290,7 @@ async function run() {
     check(`${tag}: Drive's API answers at /studio/api`, drive.status < 500 && drive.status !== 404 && !html(drive), String(drive.status));
     // Sign in (nobody is): to the issuer, with this app's callback.
     await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await page("Page.navigate", { url: origin + "/app/" });
+    await page("Page.navigate", { url: origin + "/home" });
     const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 60000);
     check(`${tag}: signed out shows Sign in`, button === "Sign in", button ?? "none");
     if (button) {
@@ -291,7 +301,8 @@ async function run() {
       const landed = at ? new URL(at) : null;
       const wanted = landed?.searchParams.get("return_to") ? new URL(landed.searchParams.get("return_to"), landed.origin) : landed;
       const back = wanted?.searchParams.get("redirect_uri");
-      check(`${tag}: Sign in goes to the issuer, back to ${origin}/app/auth/callback`, back === origin + "/app/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${landed.origin}${landed.pathname} → ${wanted.pathname} client_id=${wanted.searchParams.get("client_id")} redirect_uri=${back}` : "stayed");
+      check(`${tag}: Sign in goes to the issuer, back to ${origin}/auth/callback`, back === origin + "/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${landed.origin}${landed.pathname} → ${wanted.pathname} client_id=${wanted.searchParams.get("client_id")} redirect_uri=${back}` : "stayed");
+      await wait(2500);
       await shot(`${app.name}-live-signin`);
       // The way back, as far as it goes without a login: the issuer sends the
       // browser to the callback with the state it was given. Here it declines
@@ -299,7 +310,7 @@ async function run() {
       // stored, reads the refusal and says so (a real code is traded the same way).
       const state = wanted?.searchParams.get("state");
       if (state) {
-        await page("Page.navigate", { url: `${origin}/app/auth/callback?error=access_denied&state=${encodeURIComponent(state)}` });
+        await page("Page.navigate", { url: `${origin}/auth/callback?error=access_denied&state=${encodeURIComponent(state)}` });
         const failed = await until(`document.querySelector("[data-opening-failed]")?.textContent`, 60000);
         check(`${tag}: the callback comes back to this app (reads the issuer's answer)`, !!failed && /declin/i.test(failed), String(failed ?? "no app page").slice(0, 120));
         await shot(`${app.name}-live-callback`);
@@ -316,7 +327,7 @@ async function run() {
         const before = errors.length;
         await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
         const t0 = Date.now();
-        await page("Page.navigate", { url: `${origin}/app/?fixture` });
+        await page("Page.navigate", { url: `${origin}/home?fixture` });
         await until(`document.querySelector("[data-studio-web]") || document.querySelector("[data-opening-failed]")`, 60000);
         const failed = await js(`document.querySelector("[data-opening-failed]")?.textContent ?? ""`);
         check(`${tag}: opens`, !failed && !!(await js(`!!document.querySelector("[data-studio-web]")`)), failed || `${Date.now() - t0} ms`);
@@ -378,6 +389,18 @@ async function run() {
         if (known.length) console.log(`     ${tag}: expected 404s: ${known.map((line) => line.split(" ").pop()).join(", ")}`);
         check(`${tag}: no console errors`, said.length === 0, said.slice(0, 5).join(" | "));
       }
+      // Deep links: the app's routes open where they say, on the same bundle.
+      await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      const beforeLinks = errors.length;
+      await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture` });
+      const deep = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]")`, 60000);
+      check(`${app.name}: /setlists/<name> opens that setlist's Overview`, !!deep, deep ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
+      await shot(`${app.name}-desktop-deeplink`);
+      await page("Page.navigate", { url: `${origin}/home?fixture` });
+      const homeOpened = await until(`!!document.querySelector("[data-studio-web]")`, 60000);
+      check(`${app.name}: /home opens the app`, !!homeOpened);
+      const linkErrors = errors.slice(beforeLinks).filter((line) => !(/404/.test(line) && /\/config\.json|\/areas\.json/.test(line)));
+      check(`${app.name}: no console errors on the deep links`, linkErrors.length === 0, linkErrors.slice(0, 3).join(" | "));
     }
   } finally {
     await close();

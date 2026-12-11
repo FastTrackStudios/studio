@@ -351,7 +351,9 @@ impl launcher_home::files::SongFiles for InMemory<'_> {
 
 /// The setlist called `name`, if there is one.
 pub fn setlist_named(store: &Store, name: &str) -> Option<SetlistId> {
-    store.setlists().setlists().find(|set| set.name == name).map(|set| set.id.clone())
+    let sets = store.setlists();
+    // By name first (`?setlist=Sunday Morning`), then by id (`/setlists/<id>`).
+    sets.setlists().find(|set| set.name == name).or_else(|| sets.setlists().find(|set| set.id.0 == name)).map(|set| set.id.clone())
 }
 
 /// The setlist whose file is `path` (what a share link opens).
