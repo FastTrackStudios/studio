@@ -19470,6 +19470,79 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-app"
+version = "26.12.2"
+dependencies = [
+ "dioxus",
+ "dioxus-native",
+ "dirs",
+ "headless-window",
+ "launcher-model",
+ "library-bundle",
+ "serde_json",
+ "setlist",
+ "show-follow",
+ "show-link",
+ "show-position",
+ "signal-assembly",
+ "signal-pages",
+ "signal-performance",
+ "signal-performance-fake",
+ "studio-config",
+ "telemetry",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "signal-assembly"
+version = "26.12.2"
+dependencies = [
+ "amp-sim",
+ "amp-sim-engine",
+ "architect",
+ "audio",
+ "audio-device",
+ "carrier",
+ "comp-engine",
+ "delay-engine",
+ "drum-trigger-engine",
+ "effect-slot",
+ "eq-engine",
+ "gate-engine",
+ "lan-carrier",
+ "launcher-model",
+ "limiter-engine",
+ "modulation-engine",
+ "nam-engine",
+ "parameters",
+ "pitch-engine",
+ "plugin-host",
+ "processor",
+ "reverb-engine",
+ "saturation-engine",
+ "serde_json",
+ "setlist",
+ "setlist-files",
+ "show-link",
+ "signal",
+ "signal-dsp",
+ "signal-engine",
+ "signal-live-view",
+ "signal-pages",
+ "signal-performance",
+ "signal-performance-conformance",
+ "signal-performance-store",
+ "signal-rig-link",
+ "sound-card",
+ "tempfile",
+ "time 26.12.2",
+ "tracing",
+ "transient-engine",
+ "unison-engine",
+]
+
+[[package]]
 name = "signal-conformance"
 version = "26.12.2"
 dependencies = [
@@ -19596,6 +19669,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-pages"
+version = "26.12.2"
+dependencies = [
+ "dioxus",
+ "futures-timer",
+ "launcher-model",
+ "launcher-view",
+ "serde_json",
+ "setlist",
+ "signal-live-view",
+ "signal-performance",
+ "tracing",
+]
+
+[[package]]
 name = "signal-performance"
 version = "26.12.2"
 dependencies = [
@@ -19642,6 +19730,8 @@ name = "signal-rig-link"
 version = "26.12.2"
 dependencies = [
  "amp-sim",
+ "carrier",
+ "carrier-fake",
  "comp",
  "delay",
  "drum-trigger",
@@ -19660,6 +19750,7 @@ dependencies = [
  "signal",
  "signal-performance",
  "signal-performance-conformance",
+ "signal-performance-fake",
  "transient",
  "unison",
 ]
@@ -19754,7 +19845,6 @@ dependencies = [
  "pitch-engine",
  "plugin-host",
  "processor",
- "project-graph",
  "reverb-engine",
  "saturation-engine",
  "serde",

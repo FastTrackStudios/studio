@@ -27,8 +27,6 @@ processor.workspace = true
 audio.workspace = true
 time.workspace = true
 parameters.workspace = true
-# A block's numbered values, and the node an unmade block leaves.
-project-graph.workspace = true
 # A block's processor id: built in, or a plug-in (none here).
 plugin-host.workspace = true
 effect-slot.workspace = true

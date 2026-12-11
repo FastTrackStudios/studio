@@ -421,6 +421,19 @@ fn session_and_signal_open_into_their_own_views_the_same_way() {
 }
 
 #[test]
+fn signal_is_the_rig_only() {
+    use crate::navigation::App;
+    let signal = Where { app: App::Signal, ..on_sunday() };
+    assert_eq!(signal.pill(false), [Tab::Overview], "the set's songs and their rigs; no More: none of it is Signal's");
+    for tab in [Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::Notes, Tab::More] {
+        assert_eq!(signal.show_tab(tab), signal, "{tab:?} isn't Signal's");
+    }
+    assert!(App::Signal.more().is_empty());
+    assert_eq!(signal.round(), Some(crate::navigation::Round::Open), "the Overview's round is Open");
+    assert_eq!(signal.open_view().round(), None, "no More beside Signal's pill: it would open on nothing");
+}
+
+#[test]
 fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     use crate::navigation::TabSet;
     let at = on_sunday();

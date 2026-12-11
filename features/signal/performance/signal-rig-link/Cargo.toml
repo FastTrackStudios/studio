@@ -15,6 +15,8 @@ signal-performance.workspace = true
 parameters.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
+# The link over a session carrier (`carried`): a device serving its rig, a controller dialling it.
+carrier.workspace = true
 # A built-in block's parameters, its contract's (a face drawn with no rig here).
 plugin-host.workspace = true
 reverb.workspace = true
@@ -33,4 +35,6 @@ nam.workspace = true
 amp-sim.workspace = true
 
 [dev-dependencies]
+carrier-fake.workspace = true
+signal-performance-fake.workspace = true
 signal-performance-conformance.workspace = true

@@ -22,6 +22,9 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+mod carried;
+pub use carried::{Asked, Dialled, FromRig, RIG, RigDial, RigServer, patches_in};
+
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Patches};
 use signal_performance::{DeviceHealth, LiveRig, RigError, TUNER_WINDOW};

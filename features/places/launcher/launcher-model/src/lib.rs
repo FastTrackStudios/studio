@@ -625,6 +625,38 @@ pub struct RunningOrder {
     /// Each song's lighting, by its entry: Ignition's Overview (none read
     /// for the other apps).
     pub lights: Vec<(EntryId, SongLights)>,
+    /// Each song's rig, by its entry: Signal's Overview (none read for the
+    /// other apps).
+    pub rigs: Vec<(EntryId, SongRig)>,
+}
+
+/// A song's rig, as Signal's Overview says it: the profile its session's
+/// Signal fx holds and that profile's patches, or none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SongRig {
+    /// Its session holds a rig: the profile's name and its patches' names.
+    Rig { profile: String, patches: Vec<String> },
+    /// No rig in its session: the rig loaded plays on as it is.
+    NoRig,
+}
+
+impl SongRig {
+    /// Its words on the song's row.
+    pub fn words(&self) -> String {
+        match self {
+            SongRig::Rig { profile, patches } if patches.is_empty() => format!("Signal: {profile}"),
+            SongRig::Rig { profile, patches } => format!("Signal: {profile} · {}", patches.join(", ")),
+            SongRig::NoRig => "No rig in its session".to_owned(),
+        }
+    }
+
+    /// Its kind in a word, for its chip and a script: rig, none.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SongRig::Rig { .. } => "rig",
+            SongRig::NoRig => "none",
+        }
+    }
 }
 
 /// A song's lighting, as Ignition's Overview says it.
@@ -860,6 +892,7 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
         },
         teams: Vec::new(),
         lights: Vec::new(),
+        rigs: Vec::new(),
     }
 }
 

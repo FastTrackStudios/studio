@@ -171,6 +171,7 @@ fn order(folder: Option<String>) -> launcher_model::RunningOrder {
         facts: launcher_model::SetFacts::default(),
         teams: Vec::new(),
         lights: Vec::new(),
+        rigs: Vec::new(),
     }
 }
 

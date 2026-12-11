@@ -446,17 +446,22 @@ impl App {
             // Ignition is lighting only: its Overview is the set's songs
             // with their lighting (no Teams, Chart or Lyrics: Session's).
             (App::Ignition, TabSet::Overview) => &[Tab::Overview],
+            // Signal is the rig only: its Overview is the set's songs with
+            // their rigs (Teams, Chart and Lyrics are Session's).
+            (App::Signal, TabSet::Overview) => &[Tab::Overview],
             _ => set.tabs(false),
         }
     }
 
     /// Whether `tab` is one of its pages: Ignition has its Overview and
     /// its lighting pages, none of the others' (Teams, Chart, Lyrics,
-    /// Notes, the session's, Signal's).
+    /// Notes, the session's, Signal's); Signal its Overview and its rig's
+    /// pages, and no More (none of its items are Signal's).
     pub fn has_tab(self, tab: Tab) -> bool {
         match self {
             App::Ignition => tab == Tab::Overview || tab == Tab::More || tab.is_lights(),
-            App::Studio | App::Session | App::Signal => tab.set().is_none_or(|set| self.has(set)),
+            App::Signal => tab == Tab::Overview || tab.set() == Some(TabSet::Signal),
+            App::Studio | App::Session => tab.set().is_none_or(|set| self.has(set)),
         }
     }
 
@@ -464,7 +469,10 @@ impl App {
     pub fn more(self) -> &'static [More] {
         match self {
             App::Ignition => &[More::LightingCues, More::Rig, More::ColourPresets],
-            App::Studio | App::Session | App::Signal => &MORE,
+            // The session's pages, the lights' and the set's notes: none
+            // of them Signal's.
+            App::Signal => &[],
+            App::Studio | App::Session => &MORE,
         }
     }
 
@@ -695,7 +703,7 @@ impl Where {
         match self.set() {
             // A split app's Overview has Open in the round's place: More in the pill.
             Some(set) if self.app.view().is_some() => {
-                let more = (set.has_more() || set == TabSet::Overview) && top.tabs().contains(&Tab::More);
+                let more = (set.has_more() || set == TabSet::Overview) && top.tabs().contains(&Tab::More) && !self.app.more().is_empty();
                 self.app.tabs(set).iter().copied().chain(more.then_some(Tab::More)).collect()
             }
             Some(set) => set
@@ -736,8 +744,9 @@ impl Where {
         if round == Round::More && tab.set() == Some(TabSet::Overview) && self.app.view().is_some_and(|view| top.sets().contains(&view)) {
             return Some(Round::Open);
         }
-        // More needs a sheet to open: a setlist's (its tabs have More).
-        (round != Round::More || top.tabs().contains(&Tab::More)).then_some(round)
+        // More needs a sheet to open: a setlist's (its tabs have More), in
+        // an app with something in it (Signal has nothing there).
+        (round != Round::More || (top.tabs().contains(&Tab::More) && !self.app.more().is_empty())).then_some(round)
     }
 
     /// The song `by` songs on, of `songs`, held at the first and the last.
