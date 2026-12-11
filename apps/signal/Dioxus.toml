@@ -33,6 +33,35 @@ hardened_runtime = true
 # bundle/Info.plist.in with this build's version and number (macos.sh).
 info_plist_path = "../../target/bundle/Info.plist"
 
-# ── The iPhone app: not yet (desktop first, docs/apps.md) ────────────────
-# Its identifier will be app.fasttrackstudio.signal (ios.sh sets it after dx,
-# [bundle]'s being the Mac app's), as Ignition's and Session's are.
+# ── The iPhone app (the `phone` feature) ─────────────────────────────────
+# `APP=signal just bundle-ios sim|device` (scripts/bundle/ios.sh) builds
+# `signal-ios` from this file and sets its identifier to
+# app.fasttrackstudio.signal after dx ([bundle]'s is the Mac app's).
+
+[ios]
+deployment_target = "16.0"
+
+[ios.plist]
+# What iOS shows under the icon.
+CFBundleDisplayName = "Signal"
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# The rig hears the instrument through the phone's input once loaded.
+NSMicrophoneUsageDescription = "Signal plays your instrument through its rig."
+# Following Session, and a controller reaching the rig, on the venue's network.
+NSLocalNetworkUsageDescription = "Signal follows Session on your network and lets a controller reach its rig."
+# The rig keeps playing with the screen locked or another app up.
+UIBackgroundModes = ["audio"]
+ITSAppUsesNonExemptEncryption = false
+CADisableMinimumFrameDurationOnPhone = true
+# Songs and setlists in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+
+# The UIScene lifecycle, with the app's own scene delegate (src/ios_scene.rs).
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "SignalSceneDelegate" }]

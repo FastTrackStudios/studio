@@ -14,6 +14,16 @@ kind = "app"
 name = "signal"
 path = "src/main.rs"
 
+[[bin]]
+name = "signal-ios"
+path = "src/bin/signal-ios.rs"
+required-features = ["phone"]
+
+[features]
+# The iPhone app (`signal-ios`, scripts/bundle/ios.sh with APP=signal): the
+# library in the app's Documents, given the made-up set on a first launch.
+phone = ["dep:library-bundle"]
+
 [dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
@@ -28,6 +38,14 @@ tracing.workspace = true
 dioxus.workspace = true
 dioxus-native.workspace = true
 headless-window.workspace = true
+# The phone's first library (the made-up set).
+library-bundle = { workspace = true, optional = true }
+
+# iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
 # The made-up library, in a folder of the test's own.
