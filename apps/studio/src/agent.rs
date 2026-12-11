@@ -190,7 +190,12 @@ pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
     let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
-    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set])))
+    // The rig's lens, and the song's notes (the same two tools in every app's MCP); the notes lens
+    // sees `studio.use_song` too, so the song pointed at is the song asked about.
+    let signal: Arc<dyn Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
+    let pointed: Arc<dyn Surface> = Arc::new(Joined::new(vec![actions.clone(), windows.clone()]));
+    let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(pointed));
+    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set, signal, notes])))
 }
 
 /// The effect library as the app plays it: the shipped effects with the
@@ -469,7 +474,9 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
     let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
-    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting, set]))))
+    let signal: Arc<dyn Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
+    let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
+    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting, set, signal, notes]))))
 }
 
 /// `--start`: a headless app of its own started (on `session`, if
@@ -492,7 +499,9 @@ fn start_on(start: &Start) -> Result<(Arc<Client>, std::process::Child), String>
     // The program itself, not the `studio-mcp` link it may have been called by.
     let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
     let mut command = std::process::Command::new(me);
-    command.args(["--headless", "--keep", "--offline"]);
+    // Signal's rigs play the song's patch changes as time passes: its headless app has a clock of its
+    // own (`--null`, no sound card); the others render when asked (`--offline`).
+    command.args(["--headless", "--keep", if crate::launch::product() == crate::launch::Product::Signal { "--null" } else { "--offline" }]);
     // Ignition headless keeps its own clock: no Ableton to wait for.
     if crate::launch::product() == crate::launch::Product::Ignition {
         command.arg("--own-clock");

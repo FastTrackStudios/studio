@@ -32,6 +32,19 @@ impl Engine {
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
             // The load going on or the last one (`loading::Progress`).
             Action::Read(ReadAction::GetLoad) => Ok(answer(serde_json::to_value(self.loading.progress()))),
+            // Each track's rig as the audio side runs it: its patches and the one playing.
+            Action::Read(ReadAction::GetRigs) => {
+                use project::Project as _;
+                let tracks: Vec<track::TrackId> = self.project.state().tracks.all().iter().map(|track| track.id).collect();
+                let rigs: Vec<serde_json::Value> = tracks
+                    .into_iter()
+                    .filter_map(|track| {
+                        let control = self.rig_on(track)?;
+                        Some(serde_json::json!({ "track": track.0, "patches": control.patches(), "playing": control.playing() }))
+                    })
+                    .collect();
+                Ok(Some(serde_json::json!({ "rigs": rigs })))
+            }
             // A person's presence in the arrangement (edit cursor, time
             // selection, loop range, selection, razor areas), asked by a
             // front end with no window: kept for them and sent to everyone.

@@ -72,6 +72,10 @@ pub mod read {
         /// stages, the thing in hand, counts, bytes, problems and how far
         /// along (`loading::Progress`), or null before anything opened.
         GetLoad,
+        /// The rigs the engine runs (a track's Signal fx holding patches): each
+        /// one's track, its patches by id and which plays now, as the audio
+        /// side has it (a patch change that has fired is the playing one).
+        GetRigs,
         /// Every action there is, with its name, effect and schema.
         ListActions,
         /// The organization's rooms (`room::Rooms`), from the rooms store.
@@ -2017,6 +2021,7 @@ actions! {
         GetPerformance "get_performance" Reads,
         GetAudioHealth "get_audio_health" Reads,
         GetLoad "get_load" Reads,
+        GetRigs "get_rigs" Reads,
         ResolveSpan "resolve_span" Reads,
         GetSetlists "get_setlists" Reads,
         GetEventReport "get_event_report" Reads,

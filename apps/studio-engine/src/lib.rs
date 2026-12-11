@@ -992,7 +992,7 @@ impl Engine {
             Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
-            | Action::Read(ReadAction::GetSession | ReadAction::GetLoad | ReadAction::ResolveSpan { .. })
+            | Action::Read(ReadAction::GetSession | ReadAction::GetLoad | ReadAction::GetRigs | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::Workspace(_)

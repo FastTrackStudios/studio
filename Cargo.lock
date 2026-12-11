@@ -19671,6 +19671,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-lens"
+version = "26.12.3"
+dependencies = [
+ "action-surface",
+ "actions",
+ "architect-surface",
+ "effect-chains",
+ "item",
+ "patch-change",
+ "project",
+ "serde_json",
+ "session",
+ "signal",
+ "signal-performance",
+ "song-place",
+ "track",
+]
+
+[[package]]
 name = "signal-live-view"
 version = "26.12.3"
 dependencies = [
@@ -20277,6 +20296,29 @@ dependencies = [
  "serde",
  "serde_json",
  "show",
+]
+
+[[package]]
+name = "song-notes-lens"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "marker",
+ "project",
+ "serde_json",
+ "song-place",
+]
+
+[[package]]
+name = "song-place"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "marker",
+ "project",
+ "serde_json",
+ "tempo-map",
+ "time 26.12.3",
 ]
 
 [[package]]
@@ -20896,6 +20938,7 @@ dependencies = [
  "show-position",
  "showcase-kit",
  "signal",
+ "signal-lens",
  "signal-live-view",
  "signal-performance",
  "signal-performance-conformance",
@@ -20903,6 +20946,7 @@ dependencies = [
  "signal-view-model",
  "song",
  "song-base",
+ "song-notes-lens",
  "song-template",
  "stage-feed-inprocess",
  "stage-link",
@@ -21322,6 +21366,8 @@ dependencies = [
  "lighting-lens",
  "serde_json",
  "session",
+ "signal-lens",
+ "song-notes-lens",
 ]
 
 [[package]]

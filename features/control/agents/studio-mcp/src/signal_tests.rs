@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 /// characters of `tools/list`: Studio's start list is 170,000 (it fails
 /// `the_recipes_tool_list_is_small_enough_for_a_client`); Signal's is a
 /// third of that.
-const START_BUDGET: usize = 70_000;
+const START_BUDGET: usize = 60_000;
 /// The start list with any one more set added on request, which a client
 /// still takes (the lighting recipe's own limit, 150,000).
 const WITH_ANOTHER_BUDGET: usize = 150_000;
@@ -25,9 +25,16 @@ impl action_surface::Runner for Nothing {
     }
 }
 
+/// Signal's server, the lenses joined as the apps join them.
 fn signal() -> architect_mcp::Server {
     let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing, session::Author::LOCAL));
-    crate::server_as(&crate::SIGNAL, actions, None)
+    let lens: Arc<dyn architect_surface::Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
+    let notes: Arc<dyn architect_surface::Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
+    crate::server_as(
+        &crate::SIGNAL,
+        Arc::new(architect_surface::Joined::new(vec![actions, lens, notes])),
+        None,
+    )
 }
 
 /// The biggest tools of a list, by characters (what to take out of a set that is too big).
@@ -69,12 +76,7 @@ fn signal_offers_the_rig_alone_and_its_start_list_fits_a_client() {
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
     );
     assert_eq!(init[0]["result"]["serverInfo"]["name"], "Signal");
-    assert!(
-        init[0]["result"]["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("effects_read_list_chains")
-    );
+    assert!(init[0]["result"]["instructions"].as_str().unwrap().contains("signal_change"));
     let offered: Vec<&str> = server.sets().iter().map(|set| set.name.as_str()).collect();
     for never in [
         "core",
@@ -108,7 +110,18 @@ fn signal_offers_the_rig_alone_and_its_start_list_fits_a_client() {
         "effects_bypass_block",
         "effects_move_block",
         "effects_set_block_wet",
-        "effects_replace_chain",
+        "signal_song",
+        "signal_rigs",
+        "signal_set_rig",
+        "signal_change",
+        "signal_clear",
+        "signal_check",
+        "signal_changes",
+        "song_notes_read",
+        "song_notes_write",
+        "read_get_rigs",
+        "transport_play",
+        "transport_seek",
         "effects_read_list_chains",
         "effects_read_get_chain",
         "presets_save_chain_preset",
@@ -151,6 +164,7 @@ fn each_set_signal_offers_on_request_fits_a_client_beside_the_start_list() {
     let (start, _) = listed(&server, None);
     for (set, needed) in [
         ("signal_chain", "effects_replace_block"),
+        ("signal_chain", "effects_replace_chain"),
         ("signal_layers", "effects_add_layer"),
         ("signal_layers", "effects_create_module"),
         ("signal_chain", "effects_assign_macro"),
@@ -180,7 +194,13 @@ fn signal_has_a_prompt_for_each_of_its_jobs_and_every_tool_it_names_is_one() {
         .iter()
         .map(|p| p["name"].as_str().unwrap())
         .collect();
-    for job in ["build-a-rig", "make-a-preset", "program-song-changes", "check-a-rig"] {
+    for job in [
+        "build-a-rig",
+        "make-a-preset",
+        "program-song-changes",
+        "write-song-notes",
+        "check-a-rig",
+    ] {
         assert!(prompts.contains(&job), "{job}: {prompts:?}");
     }
     let (_, all) = listed(
@@ -211,10 +231,15 @@ fn signal_has_a_prompt_for_each_of_its_jobs_and_every_tool_it_names_is_one() {
                     "history_",
                     "listen_",
                     "automation_",
+                    "signal_",
+                    "song_notes_",
+                    "transport_",
                 ]
                 .iter()
                 .any(|p| word.starts_with(p));
-            if tool_like {
+            // A set's name (`tools {sets: [\"signal_chain\"]}`) is not a tool.
+            let a_set = crate::SETS.iter().any(|set| set.name == word);
+            if tool_like && !a_set {
                 assert!(all.contains(&word.to_owned()), "{} names {word}, which isn't a tool", prompt.name);
             }
         }

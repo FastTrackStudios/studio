@@ -93,15 +93,21 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "signal",
-        about: "What every rig task starts and ends with: the set and its songs (studio.use_song), every chain and block read, the common edits of a block, a whole chain put in place, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
+        about: "What every rig task starts and ends with: the set and its songs (studio.use_song), the song's sections and where it is, the rigs and the patch changes at sections and bars (signal.*), the song's notes (song_notes.*), playing to hear them fire, every chain and block read, the common edits of a block, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
         ops: &[
             "engine",
             "studio.use_song",
+            "signal",
+            "song_notes",
+            "read.get_rigs",
             "read.get_setlists",
             "read.get_setlist",
             "read.get_project",
             "read.get_chart",
             "read.get_transport",
+            "transport.play",
+            "transport.stop",
+            "transport.seek",
             "effects_read.list_chains",
             "effects_read.get_chain",
             "effects_read.get_block",
@@ -113,7 +119,6 @@ pub const SETS: &[Set] = &[
             "effects.set_block_unloaded",
             "effects.set_block_wet",
             "effects.set_block_parameter",
-            "effects.replace_chain",
             "presets.save_chain_preset",
             "presets.load_chain_preset",
             "presets.save_block_preset",
@@ -154,6 +159,7 @@ pub const SETS: &[Set] = &[
             "effects.set_macro",
             "effects.rename_chain",
             "effects.bypass_chain",
+            "effects.replace_chain",
             "effects_move",
             "analysis",
             "presets.save_module_preset",
@@ -209,7 +215,7 @@ pub const SETS: &[Set] = &[
 /// Modules an app adds beside the action table, which sets may name: the
 /// engine binary's `engine.open`, `engine.import`, `engine.status`; the
 /// running app's `studio.windows`, `studio.use_window`, `studio.look`.
-pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look", "studio.use_song", "lighting", "lighting.setlist"];
+pub const APP_MODULES: &[&str] = &["engine", "studio", "studio.windows", "studio.look", "studio.use_song", "lighting", "lighting.setlist", "signal", "song_notes"];
 
 /// The set made of every module no set in [`SETS`] names: a contract added
 /// by another feature is a tool set's at once, before anyone files it.

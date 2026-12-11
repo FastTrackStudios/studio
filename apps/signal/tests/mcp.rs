@@ -14,6 +14,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
@@ -135,10 +136,7 @@ impl Mcp {
         );
         assert_eq!(init["serverInfo"]["name"], "Signal", "{init}");
         assert!(
-            init["instructions"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("effects_read_list_chains"),
+            init["instructions"].as_str().unwrap_or_default().contains("signal_change"),
             "{init}"
         );
         writeln!(mcp.input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
@@ -426,6 +424,7 @@ fn an_agent_saves_a_chain_as_a_preset_puts_it_on_another_track_renames_and_delet
     let runtime = runtime();
     let (library, title) = library(root.path());
     let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    mcp.must("tools", json!({ "sets": ["signal_chain"] }));
     mcp.must("studio_use_song", json!({ "song": title }));
     let (guitar, second) = two_tracks(&mut mcp);
     let owner = json!({ "track": guitar });
@@ -837,4 +836,325 @@ fn signal_mcp_attaches_to_a_running_signal_and_never_to_another_app() {
     // The headless Signal it started stays up until stopped; stop it.
     // SAFETY: a signal to the child this test's server started, by the pid it printed.
     unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+}
+
+/// A section of the song as `signal_song` gives it: its name, which of
+/// that name, its bar and where it starts in seconds.
+struct Section {
+    name: String,
+    nth: u64,
+    bar: u64,
+    seconds: f64,
+}
+
+fn sections(mcp: &mut Mcp) -> Vec<Section> {
+    let song = mcp.must("signal_song", json!({}));
+    song["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .map(|section| Section {
+            name: section["start"]["section"].as_str().expect("a name").to_owned(),
+            nth: section["start"]["nth"].as_u64().expect("its nth"),
+            bar: section["start"]["bar"].as_u64().expect("its bar"),
+            seconds: section["start"]["seconds"].as_f64().expect("its seconds"),
+        })
+        .collect()
+}
+
+/// The patch the engine is playing on the rig's track now, by its id.
+fn playing(mcp: &mut Mcp) -> String {
+    mcp.must("read_get_rigs", json!({}))["rigs"][0]["playing"]
+        .as_str()
+        .expect("a rig is running")
+        .to_owned()
+}
+
+/// Waits (real time: the song is playing) until the rig plays `wanted`.
+fn wait_for_patch(mcp: &mut Mcp, wanted: &str, seconds: u64) -> bool {
+    let until = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < until {
+        if playing(mcp) == wanted {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+/// Where the transport stands, in seconds (stopped).
+fn stopped_at(mcp: &mut Mcp) -> f64 {
+    let transport = mcp.must("read_get_transport", json!({}));
+    assert_eq!(transport["playing"], false, "{transport}");
+    transport["anchor"].as_f64().expect("anchor") / transport["rate"].as_f64().expect("rate")
+}
+
+/// Automated patch changes, the owner's bar for done: programmed against a
+/// section and a bar, checked, saved, and then, with the song played by
+/// the transport in a fresh server, the rig's patch switches by itself at
+/// those places (read back from the engine's own rig, not worked out).
+#[test]
+fn patch_changes_programmed_at_a_section_and_a_bar_are_saved_and_fire_by_themselves_as_the_song_plays() {
+    let root = scratch();
+    let runtime = runtime();
+    let (library, title) = library(root.path());
+    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    mcp.must("studio_use_song", json!({ "song": title }));
+
+    // The song's structure, and no rig yet.
+    let before = sections(&mut mcp);
+    assert!(before.len() >= 4, "a song with sections: {}", before.len());
+    assert_eq!(mcp.must("signal_rigs", json!({}))["rigs"].as_array().map(Vec::len), Some(0));
+    let refused = mcp
+        .call("signal_change", json!({ "at": { "section": before[1].name }, "sound": "Lead" }))
+        .expect_err("no rig yet");
+    assert!(refused.contains("signal.set_rig"), "{refused}");
+
+    // A rig of two patches, on a live instrument track of its own.
+    let made = mcp.must(
+        "signal_set_rig",
+        json!({ "name": "Guitar", "stacks": [
+            { "name": "Clean", "patches": [{ "name": "Clean", "blocks": [{ "kind": "eq" }, { "kind": "comp" }] }] },
+            { "name": "Lead", "patches": [{ "name": "Lead", "blocks": [{ "kind": "saturation", "params": { "drive": 0.6 } }, { "kind": "delay" }] }] },
+        ] }),
+    );
+    assert_eq!(made["patches"], json!(["Clean", "Lead"]), "{made}");
+    let track = made["track"].as_u64().expect("its track");
+    let rigs = mcp.must("signal_rigs", json!({}));
+    assert_eq!(
+        (rigs["rigs"][0]["track"].as_u64(), rigs["rigs"][0]["opens_on"].as_str()),
+        (Some(track), Some("clean/clean")),
+        "{rigs}"
+    );
+    assert_eq!(
+        rigs["rigs"][0]["stacks"][1]["patches"][0]["blocks"].as_array().map(Vec::len),
+        Some(2),
+        "{rigs}"
+    );
+
+    // Refused, naming what to read: a patch the rig lacks, a section the song lacks.
+    let lacks = mcp
+        .call(
+            "signal_change",
+            json!({ "at": { "section": before[1].name, "nth": before[1].nth }, "sound": "Screamer" }),
+        )
+        .expect_err("refused");
+    assert!(lacks.contains("its patches are: Clean, Lead"), "{lacks}");
+    let none = mcp
+        .call("signal_change", json!({ "at": { "section": "No Such Section" }, "sound": "Lead" }))
+        .expect_err("refused");
+    assert!(none.contains("the sections are:") && none.contains(&before[1].name), "{none}");
+
+    // Programmed: Lead from a section (by name and which), Clean again from a bar.
+    let (first, second) = (&before[1], &before[3]);
+    let made = mcp.must(
+        "signal_change",
+        json!({ "changes": [
+            { "at": { "section": first.name, "nth": first.nth }, "sound": "Lead" },
+            { "at": { "bar": second.bar, "beat": 1 }, "sound": "Clean" },
+        ] }),
+    );
+    let at = |n: usize| {
+        (
+            made["changed"][n]["at"]["bar"].as_u64(),
+            made["changed"][n]["at"]["seconds"].as_f64(),
+            made["changed"][n]["was"].clone(),
+        )
+    };
+    assert_eq!(at(0), (Some(first.bar), Some(first.seconds), Value::Null), "{made}");
+    assert_eq!(
+        at(1),
+        (Some(second.bar), Some(second.seconds), Value::Null),
+        "a bar is the same place as its section: {made}"
+    );
+    assert_eq!(made["changed"][1]["at"]["section"], json!(second.name));
+    // A change already there is changed, and says what it was.
+    let again = mcp.must(
+        "signal_change",
+        json!({ "at": { "section": first.name, "nth": first.nth }, "sound": "Lead" }),
+    );
+    assert_eq!(again["was"], "Lead", "{again}");
+
+    // What is programmed, and what plays where (worked out, no playing).
+    let listed = mcp.must("signal_changes", json!({}));
+    let sounds: Vec<&str> = listed["rigs"][0]["changes"]
+        .as_array()
+        .expect("changes")
+        .iter()
+        .filter_map(|change| change["sound"].as_str())
+        .collect();
+    assert_eq!(sounds, ["Lead", "Clean"], "{listed}");
+    let during = mcp.must("signal_song", json!({ "at": { "seconds": first.seconds + 0.5 } }));
+    assert_eq!(
+        (during["rigs"][0]["sound"].as_str(), during["rigs"][0]["next"]["sound"].as_str()),
+        (Some("Lead"), Some("Clean")),
+        "{during}"
+    );
+    assert_eq!(during["rigs"][0]["next"]["at"]["bar"].as_u64(), Some(second.bar));
+    let sooner = mcp.must("signal_song", json!({ "at": { "seconds": first.seconds - 0.5 } }));
+    assert_eq!(
+        (sooner["rigs"][0]["sound"].as_str(), sooner["rigs"][0]["next"]["sound"].as_str()),
+        (Some("Clean"), Some("Lead")),
+        "{sooner}"
+    );
+
+    // Checked against the rig and the chart: nothing is wrong with them.
+    let check = mcp.must("signal_check", json!({}));
+    assert!(
+        check["ok"] == true && !check["findings"].to_string().contains("unknown_sound"),
+        "{check}"
+    );
+    // A change that is wrong is found: off a bar line.
+    let off = mcp.must(
+        "signal_change",
+        json!({ "at": { "bar": first.bar + 1, "beat": 2.5 }, "sound": "Lead" }),
+    );
+    let found = mcp.must("signal_check", json!({}));
+    assert!(found["findings"].to_string().contains("off_the_bar_line"), "{found}");
+    mcp.must("signal_clear", json!({ "at": { "seconds": off["at"]["seconds"] } }));
+    assert_eq!(
+        mcp.must("signal_changes", json!({}))["rigs"][0]["changes"].as_array().map(Vec::len),
+        Some(2)
+    );
+
+    // Saved, and the first server gone.
+    let saved = mcp.must("project_file_save_session", json!({}));
+    assert_eq!(saved["done"], "saved", "{saved}");
+    mcp.end();
+
+    // A fresh server finds them, and the song played by its transport fires them.
+    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    again.must("studio_use_song", json!({ "song": title }));
+    let found = again.must("signal_changes", json!({}));
+    assert_eq!(
+        found["rigs"][0]["changes"].as_array().map(Vec::len),
+        Some(2),
+        "found again: {found}"
+    );
+    again.must("studio_use_song", json!({ "song": null }));
+    assert_eq!(playing(&mut again), "clean/clean", "the rig opens on its first patch");
+
+    // From just before the first change: Clean, and then, by itself, Lead.
+    again.must("transport_seek", json!({ "seconds": first.seconds - 0.6 }));
+    again.must("transport_play", json!({}));
+    assert!(wait_for_patch(&mut again, "lead/lead", 10), "the rig never went to Lead");
+    again.must("transport_stop", json!({}));
+    let switched = stopped_at(&mut again);
+    assert!(
+        switched >= first.seconds - 0.05 && switched < first.seconds + 3.0,
+        "it switched at {switched} s, the change is at {} s (bar {})",
+        first.seconds,
+        first.bar
+    );
+
+    // From just before the second (it holds Lead until then): Lead, and then, by itself, Clean.
+    again.must("transport_seek", json!({ "seconds": second.seconds - 0.6 }));
+    again.must("transport_play", json!({}));
+    assert!(wait_for_patch(&mut again, "clean/clean", 10), "the rig never went back to Clean");
+    again.must("transport_stop", json!({}));
+    let switched = stopped_at(&mut again);
+    assert!(
+        switched >= second.seconds - 0.05 && switched < second.seconds + 3.0,
+        "it switched at {switched} s, the change is at {} s (bar {})",
+        second.seconds,
+        second.bar
+    );
+    again.end();
+}
+
+/// Notes for a song, the owner's second bar: written (on a section, on a
+/// bar, the song's own), read back, saved in the files every app reads,
+/// and found again by a fresh server.
+#[test]
+fn an_agent_saves_notes_for_a_song_and_reads_them_back_from_the_shared_files() {
+    const VERSE_NOTE: &str = "switch to the lead patch early, tone is too bright";
+    const SONG_NOTE: &str = "Capo 2 for the acoustic.";
+    let root = scratch();
+    let runtime = runtime();
+    let (library, title) = library(root.path());
+    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    mcp.must("studio_use_song", json!({ "song": title }));
+    let all = sections(&mut mcp);
+    let verse = &all[3];
+
+    // Nothing yet.
+    let empty = mcp.must("song_notes_read", json!({}));
+    assert_eq!(
+        (empty["anchored"].as_array().map(Vec::len), empty["song"]["text"].as_str()),
+        (Some(0), Some("")),
+        "{empty}"
+    );
+
+    // On a section: it lands on the section's first bar, and says so.
+    let on_section = mcp.must(
+        "song_notes_write",
+        json!({ "text": VERSE_NOTE, "at": { "section": verse.name, "nth": verse.nth } }),
+    );
+    assert_eq!(on_section["text"], VERSE_NOTE);
+    assert_eq!(
+        (on_section["at"]["bar"].as_u64(), on_section["at"]["section"].as_str()),
+        (Some(verse.bar), Some(verse.name.as_str())),
+        "{on_section}"
+    );
+    // On a bar inside a section; and the song's own, a line at a time.
+    let on_bar = mcp.must(
+        "song_notes_write",
+        json!({ "text": "kick the delay in here", "at": { "bar": verse.bar + 2, "beat": 1 } }),
+    );
+    assert_eq!(
+        (on_bar["at"]["bar"].as_u64(), on_bar["at"]["section"].as_str()),
+        (Some(verse.bar + 2), Some(verse.name.as_str()))
+    );
+    mcp.must("song_notes_write", json!({ "text": SONG_NOTE }));
+    let own = mcp.must("song_notes_write", json!({ "text": "Break after the bridge." }));
+    assert_eq!(own["text"], format!("{SONG_NOTE}\nBreak after the bridge."), "{own}");
+
+    // Read back in time order; one ticked off, one changed, one taken away.
+    let notes = mcp.must("song_notes_read", json!({}));
+    let texts: Vec<&str> = notes["anchored"]
+        .as_array()
+        .expect("anchored")
+        .iter()
+        .filter_map(|note| note["text"].as_str())
+        .collect();
+    assert_eq!(texts, [VERSE_NOTE, "kick the delay in here"], "{notes}");
+    assert_eq!(notes["song"]["text"], format!("{SONG_NOTE}\nBreak after the bridge."));
+    mcp.must("song_notes_write", json!({ "id": on_section["id"], "done": true }));
+    mcp.must(
+        "song_notes_write",
+        json!({ "id": on_bar["id"], "text": "kick the delay in at the second bar of the verse" }),
+    );
+    mcp.must("song_notes_write", json!({ "id": on_bar["id"], "remove": true }));
+    let missing = mcp
+        .call("song_notes_write", json!({ "id": on_bar["id"], "text": "gone" }))
+        .expect_err("refused");
+    assert!(missing.contains("no anchored note"), "{missing}");
+    let notes = mcp.must("song_notes_read", json!({}));
+    assert_eq!(
+        (notes["anchored"].as_array().map(Vec::len), notes["anchored"][0]["done"].clone()),
+        (Some(1), json!(true)),
+        "{notes}"
+    );
+
+    // The song's own are in its song file at once; the anchored one is saved with the session.
+    let song_file = library.join("Songs").join(title).join(format!("{title}.song"));
+    let text = std::fs::read_to_string(&song_file).expect("the song file");
+    assert!(
+        text.contains(SONG_NOTE) && text.contains("Break after the bridge."),
+        "the song file holds the song's own notes:\n{text}"
+    );
+    let saved = mcp.must("project_file_save_session", json!({}));
+    assert_eq!(saved["done"], "saved", "{saved}");
+    let session = std::fs::read_to_string(library.join("Songs").join(title).join(format!("{title}.session"))).expect("the session");
+    assert!(session.contains(VERSE_NOTE), "the session file holds the anchored note");
+    mcp.end();
+
+    // A fresh server, and no one's memory but the files'.
+    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    again.must("studio_use_song", json!({ "song": title }));
+    let notes = again.must("song_notes_read", json!({}));
+    assert_eq!(notes["anchored"][0]["text"], VERSE_NOTE, "{notes}");
+    assert_eq!(notes["anchored"][0]["at"]["section"], json!(verse.name));
+    assert_eq!(notes["song"]["text"], format!("{SONG_NOTE}\nBreak after the bridge."), "{notes}");
+    again.end();
 }
