@@ -1,0 +1,19 @@
+# Ignition on the web: `just web-app-ignition` (dx bundle --platform web
+# -p ignition-web --release), served as it is from
+# target/dx/ignition-web/release/web/public, with a config.json beside index.html
+# (docs/apps.md, "Web").
+[application]
+name = "ignition-web"
+
+[web.app]
+title = "Ignition"
+# Served under /ignition/, beside Studio's /studio/ on the same origin
+# (Drive's API at /studio/api, named by config.json).
+base_path = "ignition"
+
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+# Smallest for its speed: the pages' code is far from the hot path (the stage's renderer is its own page).
+level = "z"

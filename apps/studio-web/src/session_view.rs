@@ -7,19 +7,15 @@
 //! and transport the page's [`ShowPlayer`]: the same place the set plays
 //! that Chart and Lyrics follow.
 
-use std::cell::RefCell;
-use std::future::Future;
-use std::pin::Pin;
+#![cfg_attr(not(feature = "session-pages"), allow(dead_code, reason = "what plays and keeps the views' edits: without the views, unused"))]
+
 use std::rc::Rc;
 
-use dioxus::prelude::*;
-use launcher_model::navigation::Tab;
 use project::{ProjectAction, ProjectState};
-use show_position::{ShowAction, ShowPlayer, SongOf};
-use timeline::Timeline;
-use timeline_view_model::{Edit, Refusal};
-use transport::TransportAction;
-use view_shell::{Host, Shell, Shown, Source, View};
+use show_position::ShowPlayer;
+
+#[cfg(feature = "session-pages")]
+pub use views::*;
 
 /// Where a project edit goes besides the page's copy: the engine's, if one plays.
 pub type Forward = Rc<dyn Fn(&ProjectAction)>;
@@ -43,154 +39,175 @@ impl PartialEq for Played {
     }
 }
 
-/// A song's session, shown and edited by the views.
-pub struct SessionSource {
-    project: ProjectState,
-    timeline: Timeline,
-    song: SongOf,
-    player: Rc<dyn ShowPlayer>,
-    forward: Option<Forward>,
-    keep: Option<Keep>,
-}
+/// The views themselves (the `session-pages` feature): the song's session
+/// as view-shell's [`Source`], and the views over it.
+#[cfg(feature = "session-pages")]
+mod views {
+    use std::cell::RefCell;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::rc::Rc;
 
-impl SessionSource {
-    pub fn new(project: ProjectState, song: SongOf, played: Played) -> SessionSource {
-        SessionSource { project, timeline: Timeline::default(), song, player: played.player, forward: played.forward, keep: played.keep }
+    use dioxus::prelude::*;
+    use launcher_model::navigation::Tab;
+    use project::{ProjectAction, ProjectState};
+    use show_position::{ShowAction, ShowPlayer, SongOf};
+    use timeline::Timeline;
+    use timeline_view_model::{Edit, Refusal};
+    use transport::TransportAction;
+    use view_shell::{Host, Shell, Shown, Source, View};
+
+    use super::{Forward, Keep, Played};
+
+    /// A song's session, shown and edited by the views.
+    pub struct SessionSource {
+        project: ProjectState,
+        timeline: Timeline,
+        song: SongOf,
+        player: Rc<dyn ShowPlayer>,
+        forward: Option<Forward>,
+        keep: Option<Keep>,
     }
 
-    /// Whether the player is on this song.
-    fn on_it(&self) -> bool {
-        self.player.position().song.as_ref() == Some(&self.song)
-    }
-
-    /// `action` for the player, refused or not (the views show the result).
-    fn act(&self, action: ShowAction) {
-        let _ = self.player.act(&action);
-    }
-
-    fn step(&mut self, next: ProjectState, actions: &[ProjectAction]) {
-        self.project = next;
-        if let Some(forward) = &self.forward {
-            actions.iter().for_each(|action| forward(action));
+    impl SessionSource {
+        pub fn new(project: ProjectState, song: SongOf, played: Played) -> SessionSource {
+            SessionSource { project, timeline: Timeline::default(), song, player: played.player, forward: played.forward, keep: played.keep }
         }
-        if let Some(keep) = &self.keep {
-            keep(&self.project);
+
+        /// Whether the player is on this song.
+        fn on_it(&self) -> bool {
+            self.player.position().song.as_ref() == Some(&self.song)
+        }
+
+        /// `action` for the player, refused or not (the views show the result).
+        fn act(&self, action: ShowAction) {
+            let _ = self.player.act(&action);
+        }
+
+        fn step(&mut self, next: ProjectState, actions: &[ProjectAction]) {
+            self.project = next;
+            if let Some(forward) = &self.forward {
+                actions.iter().for_each(|action| forward(action));
+            }
+            if let Some(keep) = &self.keep {
+                keep(&self.project);
+            }
         }
     }
-}
 
-impl Source for SessionSource {
-    fn project(&self) -> &ProjectState {
-        &self.project
-    }
+    impl Source for SessionSource {
+        fn project(&self) -> &ProjectState {
+            &self.project
+        }
 
-    fn timeline(&self) -> &Timeline {
-        &self.timeline
-    }
+        fn timeline(&self) -> &Timeline {
+            &self.timeline
+        }
 
-    fn playhead(&self, now_ms: f64) -> f64 {
-        let position = self.player.position();
-        if position.song.as_ref() == Some(&self.song) { position.at(now_ms).max(0.0) } else { 0.0 }
-    }
+        fn playhead(&self, now_ms: f64) -> f64 {
+            let position = self.player.position();
+            if position.song.as_ref() == Some(&self.song) { position.at(now_ms).max(0.0) } else { 0.0 }
+        }
 
-    fn shown(&self) -> Shown {
-        Shown { playing: self.on_it() && self.player.position().playing, looping: false }
-    }
+        fn shown(&self) -> Shown {
+            Shown { playing: self.on_it() && self.player.position().playing, looping: false }
+        }
 
-    fn execute(&mut self, edit: Edit, _now_ms: f64) -> Result<(), Refusal> {
-        match edit {
-            Edit::Project(action) => {
-                let next = self.project.apply(&action)?;
-                self.step(next, std::slice::from_ref(&action));
-            }
-            Edit::Together(actions) => {
-                let next = self.project.apply_all(&actions)?;
-                self.step(next, &actions);
-            }
-            Edit::Timeline(action) => self.timeline = self.timeline.apply(&action)?,
-            // Listening to the audio is the desktop engine's (the web's has no analysis yet).
-            Edit::Engine(_) => return Err(Refusal::NoEngine),
-            Edit::Transport(action) => {
-                let song = self.song.clone();
-                match action {
-                    TransportAction::Play if self.on_it() => self.act(ShowAction::Play),
-                    TransportAction::Play => self.act(ShowAction::PlayFrom { song, seconds: 0.0 }),
-                    TransportAction::Stop => self.act(ShowAction::Pause),
-                    TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => match self.on_it() {
-                        true => self.act(ShowAction::Seek { seconds: seconds.max(0.0) }),
-                        false => self.act(ShowAction::Cue { song, seconds: seconds.max(0.0) }),
-                    },
-                    // Tempo, loops, the click and the rate are the session's, not the set's.
-                    _ => {}
+        fn execute(&mut self, edit: Edit, _now_ms: f64) -> Result<(), Refusal> {
+            match edit {
+                Edit::Project(action) => {
+                    let next = self.project.apply(&action)?;
+                    self.step(next, std::slice::from_ref(&action));
+                }
+                Edit::Together(actions) => {
+                    let next = self.project.apply_all(&actions)?;
+                    self.step(next, &actions);
+                }
+                Edit::Timeline(action) => self.timeline = self.timeline.apply(&action)?,
+                // Listening to the audio is the desktop engine's (the web's has no analysis yet).
+                Edit::Engine(_) => return Err(Refusal::NoEngine),
+                Edit::Transport(action) => {
+                    let song = self.song.clone();
+                    match action {
+                        TransportAction::Play if self.on_it() => self.act(ShowAction::Play),
+                        TransportAction::Play => self.act(ShowAction::PlayFrom { song, seconds: 0.0 }),
+                        TransportAction::Stop => self.act(ShowAction::Pause),
+                        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => match self.on_it() {
+                            true => self.act(ShowAction::Seek { seconds: seconds.max(0.0) }),
+                            false => self.act(ShowAction::Cue { song, seconds: seconds.max(0.0) }),
+                        },
+                        // Tempo, loops, the click and the rate are the session's, not the set's.
+                        _ => {}
+                    }
                 }
             }
-        }
-        Ok(())
-    }
-}
-
-/// The view a Session tab shows.
-pub fn view_of(tab: Tab) -> View {
-    match tab {
-        Tab::Mixer => View::Mixer,
-        _ => View::Arrangement,
-    }
-}
-
-fn next_frame() -> Pin<Box<dyn Future<Output = ()>>> {
-    Box::pin(crate::browser::next_frame())
-}
-
-/// The views of song `song` (its session `project`) for `tab`.
-#[component]
-pub fn SessionViews(tab: Tab, project: ProjectState, song: SongOf, played: Played) -> Element {
-    // Made again for each song and view: a one-item keyed list remounts.
-    let key = format!("{}-{}-{}", song.setlist, song.song, tab.name());
-    rsx! {
-        for key in [key] {
-            ViewsOf { key: "{key}", view: view_of(tab), project: project.clone(), song: song.clone(), played: played.clone() }
+            Ok(())
         }
     }
-}
 
-#[component]
-fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played) -> Element {
-    let host = use_hook(|| {
-        let source: Rc<RefCell<dyn Source>> = Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone())));
-        Host { windowed: true, presents: true, ..Host::new(source, view, crate::show::now_ms, next_frame) }
-    });
-    use_context_provider(|| host);
-    rsx! {
-        div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 0 96px 0; overflow:hidden;", Shell {} }
+    /// The view a Session tab shows.
+    pub fn view_of(tab: Tab) -> View {
+        match tab {
+            Tab::Mixer => View::Mixer,
+            _ => View::Arrangement,
+        }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    fn next_frame() -> Pin<Box<dyn Future<Output = ()>>> {
+        Box::pin(crate::browser::next_frame())
+    }
 
-    #[test]
-    fn the_views_transport_moves_the_set_and_edits_change_the_session() {
-        let player: Rc<dyn ShowPlayer> = Rc::new(crate::show::ClockPlayer::default());
-        let song = SongOf { setlist: "s".into(), song: 1 };
-        let told = Rc::new(RefCell::new(0));
-        let counting = told.clone();
-        let forward: Forward = Rc::new(move |_| *counting.borrow_mut() += 1);
-        let kept = Rc::new(RefCell::new(0));
-        let keeping = kept.clone();
-        let keep: Keep = Rc::new(move |_| *keeping.borrow_mut() += 1);
-        let mut source = SessionSource::new(ProjectState::default(), song.clone(), Played { player: player.clone(), forward: Some(forward), keep: Some(keep) });
-        source.execute(Edit::Transport(TransportAction::Seek { seconds: 12.0 }), 0.0).unwrap();
-        assert_eq!((player.position().song, player.position().seconds), (Some(song.clone()), 12.0), "cued where the views asked");
-        source.execute(Edit::Transport(TransportAction::Play), 0.0).unwrap();
-        assert!(source.shown().playing);
-        source.execute(Edit::Transport(TransportAction::Stop), 0.0).unwrap();
-        assert!(!source.shown().playing);
-        assert_eq!(source.execute(Edit::Engine(Vec::new()), 0.0), Err(Refusal::NoEngine));
-        let undo = source.execute(Edit::Project(ProjectAction::History(project::HistoryAction::Undo)), 0.0);
-        assert!(undo.is_err() || *told.borrow() == 1, "an edit is the page's and the engine's");
-        let track = track::Track::new(track::TrackId(1), "Keys");
-        source.execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0).unwrap();
-        assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
+    /// The views of song `song` (its session `project`) for `tab`.
+    #[component]
+    pub fn SessionViews(tab: Tab, project: ProjectState, song: SongOf, played: Played) -> Element {
+        // Made again for each song and view: a one-item keyed list remounts.
+        let key = format!("{}-{}-{}", song.setlist, song.song, tab.name());
+        rsx! {
+            for key in [key] {
+                ViewsOf { key: "{key}", view: view_of(tab), project: project.clone(), song: song.clone(), played: played.clone() }
+            }
+        }
+    }
+
+    #[component]
+    fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played) -> Element {
+        let host = use_hook(|| {
+            let source: Rc<RefCell<dyn Source>> = Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone())));
+            Host { windowed: true, presents: true, ..Host::new(source, view, crate::show::now_ms, next_frame) }
+        });
+        use_context_provider(|| host);
+        rsx! {
+            div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 0 96px 0; overflow:hidden;", Shell {} }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_views_transport_moves_the_set_and_edits_change_the_session() {
+            let player: Rc<dyn ShowPlayer> = Rc::new(crate::show::ClockPlayer::default());
+            let song = SongOf { setlist: "s".into(), song: 1 };
+            let told = Rc::new(RefCell::new(0));
+            let counting = told.clone();
+            let forward: Forward = Rc::new(move |_| *counting.borrow_mut() += 1);
+            let kept = Rc::new(RefCell::new(0));
+            let keeping = kept.clone();
+            let keep: Keep = Rc::new(move |_| *keeping.borrow_mut() += 1);
+            let mut source = SessionSource::new(ProjectState::default(), song.clone(), Played { player: player.clone(), forward: Some(forward), keep: Some(keep) });
+            source.execute(Edit::Transport(TransportAction::Seek { seconds: 12.0 }), 0.0).unwrap();
+            assert_eq!((player.position().song, player.position().seconds), (Some(song.clone()), 12.0), "cued where the views asked");
+            source.execute(Edit::Transport(TransportAction::Play), 0.0).unwrap();
+            assert!(source.shown().playing);
+            source.execute(Edit::Transport(TransportAction::Stop), 0.0).unwrap();
+            assert!(!source.shown().playing);
+            assert_eq!(source.execute(Edit::Engine(Vec::new()), 0.0), Err(Refusal::NoEngine));
+            let undo = source.execute(Edit::Project(ProjectAction::History(project::HistoryAction::Undo)), 0.0);
+            assert!(undo.is_err() || *told.borrow() == 1, "an edit is the page's and the engine's");
+            let track = track::Track::new(track::TrackId(1), "Keys");
+            source.execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0).unwrap();
+            assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
+        }
     }
 }

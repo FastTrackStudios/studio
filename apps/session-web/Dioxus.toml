@@ -1,0 +1,19 @@
+# Session on the web: `just web-app-session` (dx bundle --platform web
+# -p session-web --release), served as it is from
+# target/dx/session-web/release/web/public, with a config.json beside index.html
+# (docs/apps.md, "Web").
+[application]
+name = "session-web"
+
+[web.app]
+title = "Session"
+# Served under /session/, beside Studio's /studio/ on the same origin
+# (Drive's API at /studio/api, named by config.json).
+base_path = "session"
+
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+# Smallest for its speed: the pages' code is far from the hot path.
+level = "z"

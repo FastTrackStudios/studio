@@ -272,6 +272,95 @@ transport and the song's bar over it take that look too (`.ln-foot`
 `data-foot-look="console"`), and the Console leaves room for them. Home's
 coming design is its own and doesn't restyle the busk page.
 
+## Web: each app in a browser (branch apps/web, 2026-12-11)
+
+Each app has a web build beside its desktop and phone ones. For now each
+is **studio-web's shell launched as that app** (as `ignition` is the
+`studio` crate launched as Ignition on the desktop): `apps/studio-web` is
+a library with `launch(Product)` (`Product`: the app, its base path, its
+package) and its tab sets' pages behind features; each app's web binary
+is a thin `main` naming its app and the pages it has.
+
+| app | binary | base path | pages (studio-web features) | beside the page |
+|---|---|---|---|---|
+| Studio | `apps/studio-web` | `/studio/` | every page (default), wasm-split | `signal/`, `engine/`, `stage/` |
+| Session | `apps/session-web` | `/session/` | `chart-pages`, `session-pages` | `engine/` (the web audio engine: Synced · Follow · Full) |
+| Ignition | `apps/ignition-web` | `/ignition/` | `lights-pages` | `stage/` (`apps/stage-page`, base path `ignition/stage`) |
+| Signal | `apps/signal-web-app` (`signal-web` is the rig's module) | `/signal/` | `signal-pages` | `signal/` (`apps/signal-web`'s rig) |
+
+- Each lands on a set's Overview (the `?setlist=` asked for, else the next
+  one Home lists); Open goes into its view (Session · Mixer · FX · Editor,
+  Ignition · Looks · FX · Rig + More, Signal · Switches · Macros ·
+  Browser); Back returns. The model is launcher-model's, as on the
+  desktop (`Where::app`).
+- **Ignition**: no track audio and no engine (Control whatever `?mode=`
+  says); lights from the stage's page: the song's show, Ignition's engine
+  in that page after a press, or another machine's lights over the lights
+  link (`?lights=wss://…`, passed to the stage). No DMX out, as in web
+  Studio. No Chart, Lyrics or Teams code in it.
+- **Signal**: Control only; Load starts the rig in the page's
+  AudioWorklet, as web Studio's Signal tab does.
+- **Session**: Chart, Lyrics, Teams and the views; the engine on a mode
+  that hears; no Ignition or Signal pages.
+- The stage's page now finds its app from its own address (the path
+  before `/stage/`), so one stage build serves any app's `stage/`.
+
+**Build** (`just web-apps`, or one: `just web-app-session`,
+`web-app-ignition`, `web-app-signal`): each output is
+`target/dx/<package>/release/web/public`. **Check**: `just web-apps-check`
+(`tests/web/apps-check.mjs`): all three served side by side, at 390 and
+1440 wide, Overview → Open → each tab → Back, no console errors (the
+made-up library's missing `config.json` and the venue's optional
+`areas.json` are expected 404s), screenshots of each.
+
+**Sizes** (2026-12-11, `dx bundle --release`, wasm-opt `z`; brotli as dx
+wrote it):
+
+| page's wasm | raw | brotli | fetched beside it |
+|---|---|---|---|
+| Studio, one file (docs/web.md, 2026-12-09) | 33.5 MB | 10.2 MB | |
+| Studio, split: first download | 21.2 MB | 6.03 MB | chunks on first open |
+| Session | 29.3 MB | 8.50 MB | `engine/` 6.6 MB, only in a mode that hears |
+| Ignition | 15.9 MB | 4.28 MB | the stage's page: 52.1 MB, 9.21 MB brotli, on opening the view |
+| Signal | 15.1 MB | 4.11 MB | `signal/signal_web.wasm` 6.9 MB, on Load |
+
+Ignition and Signal leave out the engraver (Chart), Lyrics and the
+Session views; what they still carry is the Launcher, Drive's client and
+Frame (vello, through crates the Launcher shares). Session isn't split
+yet: its Session views as a chunk (as Studio's) would bring its first
+download near Studio's split one.
+
+**Deploying next to Studio** (not done; for the owner). Web Studio is
+served at `next.fasttrackstudio.app/studio/` with Drive's API at
+`/studio/api` and the sign-in back to `/studio/auth/callback`. Each app
+would go beside it on the same origin, so one sign-in (the `drive_token`
+cookie and Drive's `localStorage` key) serves them all:
+
+1. Serve each output folder at its base path (`/session/`, `/ignition/`,
+   `/signal/`), as `/studio/` is: every path that isn't a file answered
+   with that app's `index.html` (`/ignition/stage/…` with
+   `stage/index.html`); the same headers as Studio's
+   (`Cross-Origin-Opener-Policy: same-origin`,
+   `Cross-Origin-Embedder-Policy: require-corp`, `.wasm` as
+   `application/wasm`, ranges); the `.br` files sent as they are.
+2. Beside each `index.html`, a `config.json` naming Studio's Drive:
+   `{"drive": "/studio/api", "callback": "/<app>/auth/callback"}`. Without
+   one the page shows the made-up library.
+3. **Asked of fts-auth**: `https://next.fasttrackstudio.app/{session,ignition,signal}/auth/callback`
+   added to the `drive` client's redirect URIs. (Or, without that: each
+   app's `callback` set to `/studio/auth/callback`, which signs in and
+   lands in Studio, not the app.)
+4. Ignition's `stage/` with the venue's data: from Drive (`?org=`) when
+   the org's `Studio/Lighting/` has it, else the copy beside it.
+
+**Not yet**: wasm-split for Session; the stage's WebGL2 fallback (WebGPU
+only, as in Studio); the transition to crates of their own (an assembly
+and a ui crate per app, not studio-web's shell), which also takes away
+the three layout exceptions this adds (`<app>-web → studio-web`, app on
+app) and the recompile counts they raise (`lighting-item-preview`,
+`lighting-lane`, `song-base`, `timeline-lanes`, `web-drive-access`, by
+the three new apps each).
+
 ## Where it stands, and the order
 
 **Now (rw/apps-split):** everything still lives in `apps/studio`'s library
@@ -321,4 +410,6 @@ Order (owner, 2026-12-10):
    feature crates, an assembly per app and platform; Ignition and Session
    off the `studio` crate. The layout count reported as it drops (489 →
    492 with Session; 444 before the split).
-6. Web for all three, from each assembly's `web` feature.
+6. Web for all three, from each assembly's `web` feature. **First cut
+   done** (see Web above): each a thin binary over studio-web's shell;
+   the assemblies' `web` features come with step 5.

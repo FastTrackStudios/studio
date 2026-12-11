@@ -3,8 +3,10 @@
 
 use dioxus::prelude::*;
 
-/// Where the page is served: `Dioxus.toml`'s `base_path`.
-pub const APP: &str = "/studio";
+/// Where the page is served: its `Dioxus.toml`'s `base_path` (`/studio`, `/ignition`, …).
+pub fn app() -> &'static str {
+    crate::product::get().base
+}
 
 /// The deploy's settings, `config.json` beside the page.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
@@ -17,7 +19,7 @@ pub struct Config {
 }
 
 fn callback() -> String {
-    format!("{APP}/auth/callback")
+    format!("{}/auth/callback", app())
 }
 
 /// The deploy's `config.json`, if it has one (none: the made-up library).
@@ -26,7 +28,7 @@ pub async fn config() -> Option<Config> {
     {
         use wasm_bindgen::JsCast as _;
         let window = web_sys::window()?;
-        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&format!("{APP}/config.json"))).await.ok()?;
+        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&format!("{}/config.json", app()))).await.ok()?;
         let response: web_sys::Response = response.dyn_into().ok()?;
         if !response.ok() {
             return None;
@@ -84,7 +86,11 @@ pub async fn next_frame() {
         use wasm_bindgen::JsCast as _;
         let asked = web_sys::window().map(|window| window.request_animation_frame(fired.as_ref().unchecked_ref()));
         match asked {
-            Some(Ok(_)) => {
+            Some(Ok(id)) => {
+                // Dropped before the frame (a view unmounted while it
+                // waited): the frame is cancelled with the closure, or the
+                // browser would call a closure already freed.
+                let _asked = Cancel(id);
                 let _ = frame.await;
             }
             // No frames (a hidden tab): a timer.
@@ -94,4 +100,18 @@ pub async fn next_frame() {
     }
     #[cfg(not(target_arch = "wasm32"))]
     futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
+}
+
+/// An animation frame asked for, cancelled when this is dropped (a frame
+/// that already fired cancels nothing).
+#[cfg(target_arch = "wasm32")]
+struct Cancel(i32);
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        if let Some(window) = web_sys::window() {
+            let _ = window.cancel_animation_frame(self.0);
+        }
+    }
 }

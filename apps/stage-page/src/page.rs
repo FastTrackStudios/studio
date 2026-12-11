@@ -6,12 +6,20 @@ use stage_web::files::{ReadFuture, StageReader, VENUE};
 use studio_web_assembly::WebDrive;
 use wasm_bindgen::JsCast as _;
 
-/// Where the app is served (studio-web's `base_path`).
-const APP: &str = "/studio";
 /// Where Studio's lighting files are in an org's Drive.
 const DRIVE_ROOT: &str = "Studio/Lighting";
+
+/// Where the app holding this page is served: the path before `/stage/`
+/// (`/studio`, `/ignition`), whichever app's `stage/` this page is.
+fn app() -> String {
+    let path = web_sys::window().and_then(|window| window.location().pathname().ok()).unwrap_or_default();
+    path.rfind("/stage/").map_or_else(|| "/studio".to_owned(), |at| path[..at].to_owned())
+}
+
 /// The made-up library's copy, beside this page.
-const FIXTURE_ROOT: &str = "/studio/stage/data";
+fn fixture_root() -> String {
+    format!("{}/stage/data", app())
+}
 
 #[component]
 pub fn Root() -> Element {
@@ -49,7 +57,9 @@ async fn reader() -> StageReader {
             }
         }
     }
-    StageReader::new(|path: String| -> ReadFuture { Box::pin(fetch(format!("{FIXTURE_ROOT}/{path}"))) }, Some(FIXTURE_ROOT.to_owned()))
+    let root = fixture_root();
+    let model = Some(root.clone());
+    StageReader::new(move |path: String| -> ReadFuture { Box::pin(fetch(format!("{root}/{path}"))) }, model)
 }
 
 /// A file under Drive's `Studio/Lighting/`; `gdtf/index.json` answered by
@@ -77,7 +87,7 @@ async fn drive_read(drive: &WebDrive, org: &OrgId, path: &str) -> Result<Vec<u8>
 
 /// Drive's API, from the deploy's `config.json` (none: the made-up library).
 async fn drive_api() -> Option<String> {
-    let bytes = fetch(format!("{APP}/config.json")).await.ok()?;
+    let bytes = fetch(format!("{}/config.json", app())).await.ok()?;
     let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     config.get("drive")?.as_str().map(str::to_owned)
 }

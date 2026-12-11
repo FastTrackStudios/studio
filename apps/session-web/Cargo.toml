@@ -1,0 +1,23 @@
+[package]
+name = "session-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Session in a browser: the set's Overview, Teams, Chart and Lyrics, opening into Session · Mixer · FX · Editor over the song's session; studio-web's shell as Session, without Ignition's or Signal's pages"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# For now, studio-web's shell launched as Session, with only Session's pages.
+# The transition (docs/apps.md): the shell and each app's pages move to
+# crates of their own, an assembly per app, and this dependency on another
+# app goes, as `ignition → studio` does on the desktop.
+studio-web = { path = "../studio-web", default-features = false, features = ["chart-pages", "session-pages"] }
+# Which app of the family it is (its pill's sets, its view).
+launcher-model.workspace = true
+
+# dx's renderer is chosen through the package's own dioxus: the DOM.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dioxus = { workspace = true, features = ["web"] }

@@ -25,7 +25,9 @@ use crate::library::Library;
 
 /// Where Signal's browser rig is served: `apps/signal-web`'s module and
 /// scripts, copied beside the page (`just bundle-web`).
-pub const SIGNAL_BASE: &str = "/studio/signal/";
+pub fn signal_base() -> String {
+    format!("{}/signal/", crate::browser::app())
+}
 
 /// The engine's input channel the rig plays into.
 pub const SIGNAL_INPUT: u32 = 2;
@@ -201,7 +203,7 @@ mod web {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::{JsFuture, future_to_promise};
 
-    use super::{SIGNAL_BASE, SIGNAL_FILES, Started};
+    use super::{SIGNAL_FILES, Started, signal_base};
     use crate::library::Library;
 
     fn said(why: JsValue) -> String {
@@ -234,10 +236,10 @@ mod web {
     /// The worklet's rig made, the instrument in, `profile` loaded with
     /// its files from Drive; and the context's rate.
     pub async fn start(profile: &Profile, library: &Library, engine: Option<&JsValue>) -> Result<(JsValue, u32), String> {
-        let module = import(&format!("{SIGNAL_BASE}signal_rig.js")).await.map_err(|why| format!("Signal's rig isn't served here ({why})"))?;
+        let module = import(&format!("{}signal_rig.js", signal_base())).await.map_err(|why| format!("Signal's rig isn't served here ({why})"))?;
         let class = Reflect::get(&module, &"SignalRig".into()).map_err(said)?;
         let options = Object::new();
-        Reflect::set(&options, &"base".into(), &SIGNAL_BASE.into()).map_err(said)?;
+        Reflect::set(&options, &"base".into(), &signal_base().into()).map_err(said)?;
         // In the engine's context, its output left for the engine to take.
         if let Some(engine) = engine {
             Reflect::set(&options, &"context".into(), &Reflect::get(engine, &"context".into()).map_err(said)?).map_err(said)?;

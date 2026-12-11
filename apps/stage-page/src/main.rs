@@ -1,4 +1,4 @@
-//! The 3D stage as a page of its own (`/studio/stage/`): what studio-web's
+//! The 3D stage as a page of its own (`/studio/stage/`, `/ignition/stage/`): what studio-web's
 //! Ignition tabs hold in a frame, fetched only when one opens.
 //!
 //! Its own wasm, not a chunk of studio-web's: Bevy turns on wgpu's

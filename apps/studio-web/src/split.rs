@@ -30,8 +30,11 @@ use dioxus::prelude::*;
 /// A tab set's page, from its own chunk.
 #[derive(Clone, PartialEq)]
 pub enum Chunk {
+    #[cfg(feature = "session-pages")]
     Session(crate::session_view::SessionViewsProps),
+    #[cfg(feature = "signal-pages")]
     Signal(crate::signal::SignalTabProps),
+    #[cfg(feature = "lights-pages")]
     Ignition(crate::lights::LightsTabProps),
 }
 
@@ -40,8 +43,11 @@ impl Chunk {
     /// The chunk's name, as the page's root says it once loaded (`data-chunk-<name>`).
     pub fn name(&self) -> &'static str {
         match self {
+            #[cfg(feature = "session-pages")]
             Chunk::Session(_) => "session",
+            #[cfg(feature = "signal-pages")]
             Chunk::Signal(_) => "signal",
+            #[cfg(feature = "lights-pages")]
             Chunk::Ignition(_) => "ignition",
         }
     }
@@ -52,18 +58,21 @@ impl Chunk {
 // chunk first, which also keeps the three bodies unlike any other function:
 // LLVM merges identical functions, and an entry merged with a closure the
 // first download calls would pull its whole chunk back in.
+#[cfg(feature = "session-pages")]
 fn session_entry(props: crate::session_view::SessionViewsProps) -> Element {
     mark("session");
     let crate::session_view::SessionViewsProps { tab, project, song, played } = props;
     rsx! { crate::session_view::SessionViews { tab, project, song, played } }
 }
 
+#[cfg(feature = "signal-pages")]
 fn signal_entry(props: crate::signal::SignalTabProps) -> Element {
     mark("signal");
     let crate::signal::SignalTabProps { tab, library, door } = props;
     rsx! { crate::signal::SignalTab { tab, library, door } }
 }
 
+#[cfg(feature = "lights-pages")]
 fn ignition_entry(props: crate::lights::LightsTabProps) -> Element {
     mark("ignition");
     let crate::lights::LightsTabProps { tab, realtime, width, library, seconds } = props;
@@ -80,8 +89,11 @@ pub fn Split(chunk: Chunk) -> Element {
     #[cfg(not(feature = "split"))]
     {
         match chunk {
+            #[cfg(feature = "session-pages")]
             Chunk::Session(props) => session_entry(props),
+            #[cfg(feature = "signal-pages")]
             Chunk::Signal(props) => signal_entry(props),
+            #[cfg(feature = "lights-pages")]
             Chunk::Ignition(props) => ignition_entry(props),
         }
     }

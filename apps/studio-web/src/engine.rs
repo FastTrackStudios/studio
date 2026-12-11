@@ -1,5 +1,5 @@
 //! The set heard: the web audio engine (`apps/studio-web-engine`, served
-//! at `/studio/engine/` by `just web-engine`) as the page's [`ShowPlayer`],
+//! at `<base>/engine/` by `just web-engine`) as the page's [`ShowPlayer`],
 //! for the modes that need sound (Synced, Follow, Full: the Session page's
 //! switch, or `?mode=`; Control, the default, fetches none of it). It opens on the first press that plays
 //! (the browser lets audio start from a press), its media through Drive's
@@ -8,6 +8,8 @@
 //! where the set is; a show link (`?follow=`) has it follow another device's
 //! transport. Until it's open, and for the song and the guide it keeps,
 //! a [`ClockPlayer`] does the bookkeeping.
+
+#![cfg_attr(not(all(feature = "session-pages", feature = "signal-pages")), allow(dead_code, reason = "the engine's controls are the Session views' (edits, closing) and Signal's (its input's track): a page without either opens less of it"))]
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,7 +22,9 @@ use crate::library::Library;
 use crate::show::{ClockPlayer, now_ms};
 
 /// Where the engine's module and scripts are served.
-pub const ENGINE_BASE: &str = "/studio/engine/";
+pub fn engine_base() -> String {
+    format!("{}/engine/", crate::browser::app())
+}
 
 /// A mode by the name the switch gives it, any case (`?mode=`).
 pub fn mode_named(name: &str) -> Option<Mode> {
@@ -250,7 +254,7 @@ mod web {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{ENGINE_BASE, EnginePlayer, Media};
+    use super::{EnginePlayer, Media, engine_base};
 
     fn words(why: JsValue) -> String {
         why.as_string().or_else(|| why.dyn_ref::<js_sys::Error>().map(|error| String::from(error.message()))).unwrap_or_else(|| format!("{why:?}"))
@@ -321,7 +325,7 @@ mod web {
     }
 
     async fn opened(player: &EnginePlayer) -> Result<JsValue, String> {
-        let module = import(&format!("{ENGINE_BASE}studio-engine.js")).await.map_err(|why| format!("the engine isn't served here ({why})"))?;
+        let module = import(&format!("{}studio-engine.js", engine_base())).await.map_err(|why| format!("the engine isn't served here ({why})"))?;
         let window = web_sys::window().ok_or("no window")?;
         let audio_context: Function = Reflect::get(&window, &"AudioContext".into()).map_err(words)?.dyn_into().map_err(|_| "no AudioContext".to_owned())?;
         let options = Object::new();
@@ -354,7 +358,7 @@ mod web {
         set(&open, "context", &context);
         set(&open, "media", &media);
         let origin = window.location().origin().map_err(words)?;
-        set(&open, "dist", &format!("{origin}{ENGINE_BASE}").into());
+        set(&open, "dist", &format!("{origin}{}", engine_base()).into());
         let class = Reflect::get(&module, &"StudioEngine".into()).map_err(words)?;
         let engine = ask(&class, "open", &[open.into()]).await?;
         let _ = ask(&context, "resume", &[]).await;
