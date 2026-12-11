@@ -116,6 +116,21 @@ On a copy of the recital (the vault's sessions and sidecars, 18 songs) under
   Blue, `project_file_save_session` (the sidecar changed, the session text
   didn't); a fresh Ignition reads every change back.
 
+- Fire's Chorus 2 (100-116 s, bars 51-58) renders white about 3% of the
+  time (`as_pressed` 0.966 on Wall Bars, RockStrips, Tree Faces, Movers):
+  that is the white hit on bar 54 (106.0-106.5 s: the `White Full`
+  presses, clips 195 and 178, and the Open White priority-4 hits 272 and
+  273), 0.5 s of 16. `lighting_check {from: 106, to: 108}` has all the
+  white; 100-106 and 108-116 have none. Not a bug.
+- Busk looks (2026-12-11, later): on Fire, `lighting_busk_look` made
+  `Fire Wall` (steps Embers 0.2 and Blaze 1.0; Embers at all, Blaze at all
+  and at silhouette, Wall Bars and RockStrips columns by name, `fire`
+  hits) and `Fire Hush`; a cell naming `Chartreuse` was refused with the
+  column's entries; `Fire Hush` renamed and moved first, `history_undo`
+  took both back, moved first again, saved: the sidecar changed, the
+  session text didn't, and a fresh server's `lighting_busk_looks` lists
+  `Fire Hush`, `Fire Wall` with every cell.
+
 `apps/ignition/tests/mcp.rs` keeps this green on a one-song library made
 from show-import's Out Of The Black fixture.
 
