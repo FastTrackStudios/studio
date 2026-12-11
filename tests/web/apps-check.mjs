@@ -286,9 +286,12 @@ async function run() {
     if (button) {
       await js(`document.querySelector("[data-sign-in] button").click()`);
       const at = await until(`location.origin !== ${JSON.stringify(origin)} && location.href`, 20000);
-      const wanted = at ? new URL(at) : null;
+      // Signed out, the issuer sends the browser on to its /login with the
+      // authorize request it was given as `return_to`: that is what the app asked.
+      const landed = at ? new URL(at) : null;
+      const wanted = landed?.searchParams.get("return_to") ? new URL(landed.searchParams.get("return_to"), landed.origin) : landed;
       const back = wanted?.searchParams.get("redirect_uri");
-      check(`${tag}: Sign in goes to the issuer, back to ${origin}/app/auth/callback`, back === origin + "/app/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${wanted.origin}${wanted.pathname} redirect_uri=${back}` : "stayed");
+      check(`${tag}: Sign in goes to the issuer, back to ${origin}/app/auth/callback`, back === origin + "/app/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${landed.origin}${landed.pathname} → ${wanted.pathname} client_id=${wanted.searchParams.get("client_id")} redirect_uri=${back}` : "stayed");
       await shot(`${app.name}-live-signin`);
       // The way back, as far as it goes without a login: the issuer sends the
       // browser to the callback with the state it was given. Here it declines
