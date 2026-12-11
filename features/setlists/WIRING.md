@@ -30,12 +30,25 @@ Setlist("setlist", setlist::SetlistAction, setlist::SetlistAction) {
     SetEntryNotes "set_entry_notes" Changes,
     SetEntryColour "set_entry_colour" Changes,
     SetEntryTransition "set_entry_transition" Changes,
-    PutSeries "put_series" Changes,
-    RemoveSeries "remove_series" Destroys,
+    SetLineup "set_lineup" Changes,
+    PutEvent "put_event" Changes,
+    CreateOccurrence "create_occurrence" Changes,
+    RemoveEvent "remove_event" Destroys,
+    AddSlot "add_slot" Changes,
+    RemoveSlot "remove_slot" Destroys,
+    PlaceSetlist "place_setlist" Changes,
+    UnplaceSetlist "unplace_setlist" Changes,
+    SetCrew "set_crew" Changes,
+    PutPerson "put_person" Changes,
+    RemovePerson "remove_person" Destroys,
+    PutTeam "put_team" Changes,
+    RemoveTeam "remove_team" Destroys,
+    PublishSetlist "publish_setlist" Changes,
 }
 Library("library", song::LibraryAction, song::LibraryAction) {
     PutSong "put_song" Changes,
     RemoveSong "remove_song" Destroys,
+    SetArtist "set_artist" Changes,
 }
 Perform("perform", setlist::PerformAction, setlist::PerformAction) {
     OpenSetlist "open_setlist" Changes,
@@ -61,7 +74,9 @@ the table's owner prefers), each answered from the service named:
 
 | Read | Answer | From |
 |---|---|---|
-| `get_setlists` | `setlist::Setlists` (every setlist and series) | `SetlistStore::setlists` |
+| `get_setlists` | `setlist::Setlists` (every setlist, event, person and team) | `SetlistStore::setlists` |
+| `get_event_report { event, report }` | `{report: event_report::Report, text}` (show order, tech sheet, teams, a person's schedule) | `event_report::report` over `SetlistStore::setlists` |
+| `get_setlist_changes { setlist, from?, to? }` | `{changes: event_report::Changes, text}` (from the last publish, or between two revisions) | `event_report::changes` over `SetlistStore::setlists` |
 | `get_setlist { setlist }` | `setlist::Resolved` (its entries, each song here or `NotHere`) | `SetlistStore::resolve` |
 | `get_library { query? }` | `song::Library` (or `Library::search(query)`) | `SetlistStore::library` |
 | `get_setlist_problems` | `Vec<setlist::FileProblem>` | `SetlistStore::problems` |

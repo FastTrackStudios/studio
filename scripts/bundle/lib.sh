@@ -1,0 +1,51 @@
+# What every scripts/bundle/*.sh shares (sourced, not run).
+#
+# The app builds are `dx bundle`, configured in each app's Dioxus.toml; these
+# scripts only add what dx doesn't do. dx is dioxus-cli 0.8.0-alpha.3, the
+# version of the dioxus the workspace locks. The rewrite's dev shell carries
+# none (a `dx` on PATH may be another program: airlock's is deno's), so:
+# $DX if set; else `dx` on PATH when it is that dioxus-cli; else one in the
+# nix store (old Studio's and keyflow's dev shells hold one there).
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DX_VERSION="0.8.0-alpha.3"
+
+# Re-run the calling script inside the checkout's dev shell (Rust 1.99.1,
+# kache), unless it already is.
+enter_dev_shell() {
+    if [ "${DEVENV_ROOT:-}" != "$ROOT" ]; then
+        command -v devenv >/dev/null || { echo "no devenv on this host" >&2; exit 1; }
+        exec devenv --quiet shell -- bash "$0" "$@"
+    fi
+}
+
+# The dx to bundle with, on stdout.
+find_dx() {
+    local candidate
+    for candidate in "${DX:-}" "$(command -v dx || true)" /nix/store/*-dioxus-cli-"$DX_VERSION"/bin/dx; do
+        [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+        if "$candidate" --version 2>/dev/null | grep -q "^dioxus $DX_VERSION"; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    echo "no dioxus-cli $DX_VERSION: set DX to one (old Studio's dev shell has it: devenv shell -- which dx)" >&2
+    return 1
+}
+
+# [workspace.package] version, X.Y.Z: what dx writes as the app's version.
+workspace_version() {
+    awk '/^\[workspace.package\]/{p=1;next} /^\[/{p=0} p && /^version *=/{gsub(/[" ]/,"",$0); sub(/version=/,"",$0); print; exit}' "$ROOT/Cargo.toml"
+}
+
+# Build stage-viz (the 3D stage's own program) and put it where Dioxus.toml's
+# `external_bin` names it: target/bundle/stage-viz-<target triple>. dx builds
+# only the app's own package; it copies this beside the app's program.
+#   build_stage_viz <profile> <triple> [cargo args…]
+build_stage_viz() {
+    local profile="$1" triple="$2"
+    shift 2
+    cargo build --profile "$profile" -p stage-viz "$@"
+    mkdir -p "$ROOT/target/bundle"
+    cp "$ROOT/target/$profile/stage-viz" "$ROOT/target/bundle/stage-viz-$triple"
+}

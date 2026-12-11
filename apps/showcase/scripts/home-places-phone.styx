@@ -1,0 +1,21 @@
+// Home's places and detail pages (#985, after the launcher prototype),
+// at a phone's size: Home, then Setlists, a setlist's page (its running
+// order, the Setlist tab), its Chart tab (the song's chart read from its
+// .session, nothing loaded), the next song, and back down the stack. The
+// library (three songs, "Sunday Morning") is made up for the showcase.
+name home-places-phone
+seconds 11
+opens empty
+clients (
+    {name Cody, theme studio, screenset Launcher, width 390, height 844}
+)
+steps (
+    {at 0.3, group home, does wait, lasts 1.0, says "Home: New project, recent projects, setlists", quiet true}
+    {at 1.4, group setlists, does click, on "the place Setlists", says "Setlists: every setlist", quiet true}
+    {at 2.8, group setlist, does click, on "the setlist Sunday Morning", says "a setlist: its running order, Play the set", quiet true}
+    {at 4.4, group chart, does click, on "the tab Chart", says "Chart: the song's chart, from its file", quiet true}
+    {at 6.2, group chart, does click, on "the next song", says "the next song", quiet true}
+    {at 7.8, group back, does click, on "Back", says "back to the running order", quiet true}
+    {at 9.0, group back, does click, on "Back", says "back to Setlists", quiet true}
+    {at 10.0, group back, does click, on "the place Home", says "and Home", quiet true}
+)

@@ -9,10 +9,11 @@ use std::{
         Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use dioxus::prelude::*;
+use web_time::Instant;
 use parameters::{Normalized, Parameter};
 use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
@@ -68,14 +69,19 @@ impl Live {
 
 /// The tuner's listening, off the screen's thread: while it's shown, ten
 /// times a second, the instrument's latest frames read for their pitch.
+/// A browser has no thread for it: there the reading is taken when the
+/// screen asks (it asks ten times a second).
 #[derive(Clone)]
 pub struct Tuner {
     shown: Arc<AtomicBool>,
     latest: Arc<Mutex<Option<TunerReading>>>,
+    #[cfg(target_arch = "wasm32")]
+    rig: (Weak<dyn LiveRig>, u32),
 }
 
 impl Tuner {
     /// Starts its thread, listening to `rig` at `rate` while the rig is there.
+    #[cfg(not(target_arch = "wasm32"))]
     fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
         let tuner = Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)) };
         let (shown, latest) = (tuner.shown.clone(), tuner.latest.clone());
@@ -95,6 +101,12 @@ impl Tuner {
         tuner
     }
 
+    /// Listening to `rig` at `rate`, read when the screen asks.
+    #[cfg(target_arch = "wasm32")]
+    fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
+        Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)), rig: (rig, rate) }
+    }
+
     fn show(&self, shown: bool) {
         self.shown.store(shown, Relaxed);
         if !shown {
@@ -103,8 +115,16 @@ impl Tuner {
     }
 
     /// The reading since the last take, if any.
+    #[cfg(not(target_arch = "wasm32"))]
     fn take(&self) -> Option<TunerReading> {
         self.latest.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// The reading now, while it's shown.
+    #[cfg(target_arch = "wasm32")]
+    fn take(&self) -> Option<TunerReading> {
+        let rig = self.rig.0.upgrade()?;
+        self.shown.load(Relaxed).then(|| pitch::read(&rig.heard(), self.rig.1 as f32, pitch::BASS_FLOOR_HZ))
     }
 }
 
@@ -622,5 +642,120 @@ mod tests {
         });
         assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
         assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
+    }
+}
+
+/// A rig with no engine under it: `profile` as its switches show it,
+/// pressed as on stage (a stack played lights, its patch steps), but no
+/// sound and nothing saved. What the switches stand on when this computer's
+/// rig isn't running, so they're always there.
+struct Unplugged {
+    patches: Vec<String>,
+    playing: Mutex<String>,
+}
+
+impl LiveRig for Unplugged {
+    fn patches(&self) -> Vec<String> {
+        self.patches.clone()
+    }
+    fn play(&self, id: &str) -> bool {
+        let known = self.patches.iter().any(|patch| patch == id);
+        if known {
+            *self.playing.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = id.to_owned();
+        }
+        known
+    }
+    fn playing(&self) -> String {
+        self.playing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+    fn set(&self, _: &str, _: &str, _: &str, _: f64) -> bool {
+        true
+    }
+    fn bypass(&self, _: &str, _: &str, _: bool) -> bool {
+        true
+    }
+    fn bypassed(&self, _: &str, _: &str) -> Option<bool> {
+        None
+    }
+    fn take_peak(&self) -> f32 {
+        0.0
+    }
+    fn mute_input(&self, _: bool) {}
+    fn heard(&self) -> Vec<f32> {
+        Vec::new()
+    }
+    fn replace_patch(&self, _: &str, _: &signal::Chain) -> Result<(), signal_performance::RigError> {
+        Ok(())
+    }
+    fn parameters_of(&self, _: &signal::Block) -> Option<Vec<Parameter>> {
+        None
+    }
+    fn health(&self) -> signal_performance::DeviceHealth {
+        signal_performance::DeviceHealth::default()
+    }
+    fn rate(&self) -> u32 {
+        48_000
+    }
+}
+
+/// No files: an unplugged rig keeps nothing.
+struct NoFiles;
+
+impl RigFiles for NoFiles {
+    fn save_profile(&self, _: &Profile) {}
+    fn profiles(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn captures(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn captures_beside(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn presets(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn load_preset(&self, _: &str, name: &str) -> Result<signal_performance::presets::BlockPreset, signal_performance::PresetError> {
+        Err(signal_performance::PresetError::Files { why: format!("{name}: the rig isn't running, so no presets are read") })
+    }
+    fn save_preset(&self, _: &str, _: &str, _: &signal_performance::presets::BlockPreset) -> Result<(), signal_performance::PresetError> {
+        Ok(())
+    }
+    fn rename_preset(&self, _: &str, _: &str, _: &str) -> Result<(), signal_performance::PresetError> {
+        Ok(())
+    }
+    fn delete_preset(&self, _: &str, _: &str) -> Result<(), signal_performance::PresetError> {
+        Ok(())
+    }
+}
+
+/// The profile held here alone.
+struct Held(std::cell::RefCell<Profile>);
+
+impl ProfileDocument for Held {
+    fn profile(&self) -> Option<Profile> {
+        Some(self.0.borrow().clone())
+    }
+    fn edit(&self, profile: &Profile) -> Result<(), signal_performance::RigError> {
+        *self.0.borrow_mut() = profile.clone();
+        Ok(())
+    }
+}
+
+impl Live {
+    /// `profile` with no engine under it ([`Unplugged`]): the switches as
+    /// they'd play, silent.
+    #[must_use]
+    pub fn unplugged(profile: Profile) -> Live {
+        let patches: Vec<String> = profile.stacks.iter().flat_map(|stack| &stack.patches).map(|patch| patch.id.0.clone()).collect();
+        let playing = Mutex::new(patches.first().cloned().unwrap_or_default());
+        let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
+        Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, "Not running".to_owned(), 0, profile.clone(), profile)
+    }
+    /// `profile` playing on `rig` (a browser's worklet, through a link),
+    /// kept in memory: no session holds it, no files are saved.
+    #[must_use]
+    pub fn held(rig: Arc<dyn LiveRig>, device: String, profile: Profile) -> Live {
+        Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, device, 128, profile.clone(), profile)
     }
 }

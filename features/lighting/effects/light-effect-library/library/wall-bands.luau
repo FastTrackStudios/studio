@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "three horizontal bands scrolling up the wash — a slow riser under a pre-chorus",
+	kind = "build",
+	weight = "light",
+	tags = { "matrix", "riser" },
 	recipe = {
 		apply = {
 			Canvas = {

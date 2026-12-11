@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam swinging slowly side to side together over four bars — verses and ballads",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "sway", "ballad" },
 	recipe = {
 		steps = {
 			{

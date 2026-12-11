@@ -444,9 +444,9 @@ pub fn ArrangementView(
     let moving = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(crate::moving::Moving::default())));
     let mut moved = use_signal(|| 0u64);
     // When the view last moved, and whether a send is waiting for it to rest.
-    let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((std::time::Instant::now(), false))));
+    let resting = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((web_time::Instant::now(), false))));
     // When the view was last scrolled or zoomed here, if it has been.
-    let view_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>)));
+    let view_moved = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<web_time::Instant>)));
     // The canvas's box and how far the rows scroll (width, height, the
     // furthest top), and the document's view: what a move between renders
     // reads.
@@ -512,7 +512,7 @@ pub fn ArrangementView(
                 (held.across, held.down) = (across, down);
             }
             *moved.write() += 1;
-            view_moved.set(Some(std::time::Instant::now()));
+            view_moved.set(Some(web_time::Instant::now()));
             if view_settle_ms == 0 {
                 for action in moving.borrow_mut().sends(&document_view.borrow()) {
                     run(Some(Edit::Timeline(action)));
@@ -521,7 +521,7 @@ pub fn ArrangementView(
             }
             // Told once the view has rested: one waiting task at a time,
             // waiting again while moves keep coming.
-            resting.set((std::time::Instant::now(), resting.get().1));
+            resting.set((web_time::Instant::now(), resting.get().1));
             if !resting.get().1 {
                 resting.set((resting.get().0, true));
                 let (moving, document_view, resting) = (moving.clone(), document_view.clone(), resting.clone());

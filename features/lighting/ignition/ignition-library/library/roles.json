@@ -1,0 +1,120 @@
+{
+  "roles": [
+    {
+      "id": "key",
+      "profile_role": "Key",
+      "about": "Faces, from the front: who is singing or playing is seen.",
+      "intent": "Without it the audience can't see the band; no colour elsewhere substitutes.",
+      "fallback": [
+        "wash"
+      ]
+    },
+    {
+      "id": "wash",
+      "profile_role": "Wash",
+      "about": "The main colourable surface on stage: the mood.",
+      "intent": "Where a busker spends most of the night; carries the Back or Accent slot.",
+      "fallback": [
+        "back",
+        "key"
+      ]
+    },
+    {
+      "id": "back",
+      "profile_role": "Back",
+      "about": "Anything behind the band: back wall, cyc, upstage pars, the back of towers.",
+      "intent": "Separation from the background; the layer silhouettes and dark looks live on.",
+      "fallback": [
+        "towers",
+        "bars",
+        "wash"
+      ]
+    },
+    {
+      "id": "towers",
+      "profile_role": "Towers",
+      "about": "Vertical stacks of lamps upstage (a matrix with height).",
+      "intent": "Falls, climbs and staircases read on them; most rigs have none, so everything written for towers must also read on Back.",
+      "fallback": [
+        "back"
+      ]
+    },
+    {
+      "id": "bars",
+      "profile_role": "Bars",
+      "about": "Pixel bars and battens: wall bars, upstage battens.",
+      "intent": "The accent layer, where soft charted hits land.",
+      "fallback": [
+        "floor",
+        "back"
+      ]
+    },
+    {
+      "id": "floor",
+      "profile_role": "Floor",
+      "about": "Uplight and strips along the stage edge.",
+      "intent": "Kick drum and bass live here; it lifts the band from below.",
+      "fallback": [
+        "bars",
+        "key"
+      ]
+    },
+    {
+      "id": "beams",
+      "profile_role": "Beams",
+      "about": "Hard-edged movers, beams in haze.",
+      "intent": "Shape and motion over the room; parked or slow in quiet looks.",
+      "fallback": [
+        "movers",
+        "back"
+      ]
+    },
+    {
+      "id": "movers",
+      "profile_role": "Movers",
+      "about": "Anything that pans and tilts (wash or spot movers).",
+      "intent": "Motion and lead aim; where beams are missing they play the beam parts.",
+      "fallback": [
+        "beams",
+        "back"
+      ]
+    },
+    {
+      "id": "audience",
+      "profile_role": "Audience",
+      "about": "Audience wash and light on the room.",
+      "intent": "Opens the show to the room for big moments and talking.",
+      "fallback": [
+        "house",
+        "wash"
+      ]
+    },
+    {
+      "id": "blinders",
+      "profile_role": "Blinders",
+      "about": "Blinders facing the audience.",
+      "intent": "The top of a hit or an ending; never more than a few a song.",
+      "fallback": [
+        "audience",
+        "wash"
+      ]
+    },
+    {
+      "id": "strobe",
+      "profile_role": "Strobe",
+      "about": "Dedicated strobes.",
+      "intent": "Peaks only; capped by the venue's strobe ceiling.",
+      "fallback": [
+        "wash",
+        "back"
+      ]
+    },
+    {
+      "id": "house",
+      "profile_role": "House Lights",
+      "about": "The house lights.",
+      "intent": "Walk-in, talking and the end of the night.",
+      "fallback": []
+    }
+  ]
+}

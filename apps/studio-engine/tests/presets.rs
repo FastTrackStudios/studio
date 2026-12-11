@@ -42,6 +42,7 @@ fn engine(dir: &std::path::Path) -> Engine {
         person: None,
         plugin_folders: Vec::new(),
         file: None,
+        reference: false,
     });
     run(&engine, "track.add_track", json!({"track": Track::new(TrackId(1), "Kick")})).unwrap();
     let eq = signal::Block::signal("7", "eq");

@@ -253,7 +253,7 @@ fn a_placement_is_a_history_update_the_size_of_the_edit() {
         let update = doc.execute_all(&edits).unwrap();
         assert!(update.len() < 2_000, "clip {n}: {} bytes", update.len());
     }
-    let entry = playback::Entry { id: playback::EntryId(99), name: "Extra".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+    let entry = playback::Entry { id: playback::EntryId(99), name: "Extra".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
     let desk = doc.execute_all(&[project::ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: columns[0], entry, index: 99 })]).unwrap();
     assert!(desk.len() < 2_000, "a desk entry: {} bytes (the desk was 747 KB a time)", desk.len());
     let palette = doc.execute_all(&[project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new("Cold", palette::Body::Colour(palette::Colour::rgb(0.2, 0.4, 1.0))) })]).unwrap();
@@ -343,7 +343,7 @@ fn a_desk_refreshed_gains_the_schemes_slots_and_keeps_its_own() {
     let effects: Vec<(String, bool)> = Vec::new();
     let mut desk = room.show.desk.clone();
     let colour = column(&room, "Wall Bars colour");
-    let mine = playback::Entry { id: playback::EntryId(900), name: "My Teal".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false };
+    let mine = playback::Entry { id: playback::EntryId(900), name: "My Teal".into(), content: playback::Content::Off, mode: playback::Mode::Latch, releases_all: false, tags: Vec::new() };
     desk = desk.apply(&playback::DeskAction::AddDeskEntry { column: colour, entry: mine.clone(), index: 0 }).unwrap();
     let mut palettes = room.show.palettes.clone();
     palettes = palettes.apply(&palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: "Song".into(), slots: [("Primary".to_string(), "Blue".to_string()), ("Accent".to_string(), "Red".to_string())].into_iter().collect(), meta: palette::Meta::default() } }).unwrap();

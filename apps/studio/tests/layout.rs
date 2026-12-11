@@ -56,12 +56,13 @@ fn the_signal_screenset_shows_the_chain_editor() {
     assert!(html.contains("data-browser") && html.contains("data-chain"), "the chain editor, its browser");
 }
 
-/// Signal Live: the rig started on this window's engine the first time its
-/// screenset is shown (a profile in a made-up Signal home, never the
-/// user's), its whole screen drawn, and the rig a track of the session
-/// whose Signal fx holds the profile's patches.
+/// Signal Live starts as a controller: showing the screenset puts no rig
+/// on the engine (docs/devices-and-modes.md, Products). Load starts the
+/// rig (a profile in a made-up Signal home, never the user's): its whole
+/// screen drawn, the rig a track of the session whose Signal fx holds the
+/// profile's patches. Unload takes the track out again.
 #[test]
-fn the_signal_live_screenset_starts_the_rig_as_a_tracks_signal_fx_and_shows_its_screen() {
+fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
     let (room, cody) = person();
     let home = tempfile::tempdir().expect("a made-up Signal home");
     // The starter's scenes without its captures (files only his machine has).
@@ -73,18 +74,26 @@ fn the_signal_live_screenset_starts_the_rig_as_a_tracks_signal_fx_and_shows_its_
     std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
     std::fs::write(&saved, serde_json::to_vec(&profile).unwrap()).unwrap();
     room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+        profile: "Worship Bass".into(),
         home: Some(home.path().to_owned()),
         foot_controller: false,
         channel: Some(0),
         ..studio::signal_live::Plan::default()
     });
-    let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    let rig_track = |room: &Room| project::Project::state(&*room.engine.project).tracks.all().iter().any(|track| track.name == "Worship Bass");
+    let window = Window::open_on(cody.clone(), Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    let html = window.html();
+    assert!(html.contains(r#"data-signal-live="controller""#) && html.contains("data-signal-load"), "a controller, offering Load");
+    for stack in ["Clean", "Moog", "Crunch", "Drive", "FLAME"] {
+        assert!(html.contains(stack), "the profile's {stack}, unplugged");
+    }
+    assert!(!rig_track(&room), "no rig on the engine until Load");
+    assert!(room.hub.borrow().signal_live_playing().is_none());
+    room.hub.borrow_mut().load_signal_live().expect("Load starts the rig");
+    let window = Window::open_on(cody.clone(), Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
     let html = window.html();
     let body = html.rsplit("</style>").next().unwrap_or_default();
-    assert!(html.contains(r#"data-signal-live="screen""#), "Signal Live's screen, not why it didn't start: {}", body.chars().take(3000).collect::<String>());
-    for stack in ["Clean", "Moog", "Crunch", "Drive", "FLAME"] {
-        assert!(html.contains(stack), "the profile's {stack}");
-    }
+    assert!(html.contains(r#"data-signal-live="screen""#) && html.contains("data-signal-unload"), "the rig's screen, offering Unload: {}", body.chars().take(3000).collect::<String>());
     let state = project::Project::state(&*room.engine.project);
     let track = state.tracks.all().iter().find(|track| track.name == "Worship Bass").expect("a track named after the profile");
     let fx = state.effects.chain(effect_chains::Owner::Track(track.id)).expect("its fx");
@@ -92,24 +101,39 @@ fn the_signal_live_screenset_starts_the_rig_as_a_tracks_signal_fx_and_shows_its_
     assert_eq!(fx.lanes[0].blocks[0].kind, signal::BlockKind::Signal("signal".into()));
     let kept: signal_performance::Profile = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
     assert_eq!(kept, profile, "the profile in its home opened as it was, not replaced");
+    room.hub.borrow_mut().unload_signal_live().expect("Unload");
+    assert!(!rig_track(&room), "the track Load added, taken out");
+    assert!(room.hub.borrow().signal_live_playing().is_none());
+    let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    assert!(window.html().contains(r#"data-signal-live="controller""#), "a controller again");
 }
 
-/// A patch block that can't be made (a capture not there) fails the rig,
-/// and the screenset says which block, not that it timed out.
+/// A patch block that can't be made (a kind no build knows) fails the
+/// rig's Load, and the controller says which block, not that it timed out.
 #[test]
 fn a_rig_that_cant_be_made_says_which_block() {
     let (room, cody) = person();
     let home = tempfile::tempdir().expect("a made-up Signal home");
+    let mut profile = signal_performance::worship_bass("/made/up/captures");
+    profile.stacks[0].patches[0].chain.lanes[0].blocks.push(signal::Block::new("99", signal::BlockKind::Signal("made-up-kind".into())));
+    let saved = home.path().join("profiles/Worship Bass.json");
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, serde_json::to_vec(&profile).unwrap()).unwrap();
     room.hub.borrow_mut().plan_signal_live(studio::signal_live::Plan {
+        profile: "Worship Bass".into(),
         home: Some(home.path().to_owned()),
         foot_controller: false,
         channel: Some(0),
         ..studio::signal_live::Plan::default()
     });
+    let window = Window::open_on(cody.clone(), Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
+    assert!(!window.html().contains(r#"data-signal-live="unavailable""#), "nothing tried before Load");
+    let why = room.hub.borrow_mut().load_signal_live().err().expect("the Load failed");
+    assert!(why.contains("made-up-kind"), "the block named: {why}");
     let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::SIGNAL_LIVE);
     let html = window.html();
-    assert!(html.contains(r#"data-signal-live="unavailable""#), "it didn't start");
-    assert!(html.contains("block hammer"), "the capture block named");
+    assert!(html.contains(r#"data-signal-live="controller""#) && html.contains(r#"data-signal-live="unavailable""#), "still a controller, saying it didn't start");
+    assert!(html.contains("made-up-kind"), "the block named");
     assert!(!html.contains("two seconds"), "not a timeout");
 }
 
@@ -407,6 +431,7 @@ mod drawn {
             presents: false,
             themes: None,
             control: None,
+            home: None,
         };
         let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
         let mut window = headless_window::Headless::new(vdom, size, 0.0);

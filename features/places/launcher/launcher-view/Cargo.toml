@@ -1,0 +1,29 @@
+[package]
+name = "launcher-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Launcher on screen, in Dioxus and CSS: Home, Sessions, Setlists, Signal, the detail pages over them; and the places rail back to it"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What Home shows and what a press does.
+launcher-model.workspace = true
+# The fixture tester: its model and the press that holds a fixture.
+fixture-test.workspace = true
+playback.workspace = true
+fixture.workspace = true
+setlist.workspace = true
+dioxus.workspace = true
+# The Console's guarded presses, flash and beat: short timers.
+futures-timer.workspace = true
+# The busk's clock: std's natively, `performance` and `Date` in a browser
+# (std's panics there).
+web-time.workspace = true
+
+[dev-dependencies]
+# The foot laid out by Blitz with no screen (`tests::the_pill_sits_where_it_would_with_no_dots`).
+headless-window.workspace = true

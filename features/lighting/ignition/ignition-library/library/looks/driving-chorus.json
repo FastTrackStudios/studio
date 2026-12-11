@@ -1,0 +1,304 @@
+{
+  "name": "Driving Chorus",
+  "kind": "look",
+  "intent": "The default chorus: back on the beat, beams fanning, wall throbbing on the half note, floor splitting centre-out, faces 80–90%, glints at the top.",
+  "when": "Choruses in 17 of the 18 recital songs.",
+  "avoid": "Verses: it spends the chorus's energy too early.",
+  "roles": {
+    "key": "80–90%, Front slot",
+    "wash": "Accent slot, on the beat",
+    "back": "on the beat, Back slot",
+    "towers": "falling or climbing on the beat",
+    "bars": "half-note throb",
+    "floor": "centre-out split on the beat",
+    "beams": "fanning, open",
+    "movers": "fanning",
+    "audience": "top step: on",
+    "blinders": "top step accents",
+    "strobe": "never by default",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Chorus",
+      "at": 0.2,
+      "picture": "the chorus on the beat",
+      "levels": {
+        "key": 0.8,
+        "back": 0.7,
+        "wash": 0.7,
+        "bars": 0.6,
+        "floor": 0.6,
+        "beams": 0.6
+      }
+    },
+    {
+      "name": "Bigger",
+      "at": 0.6,
+      "picture": "wider beams, glints",
+      "levels": {
+        "key": 0.85,
+        "back": 0.85,
+        "wash": 0.85,
+        "bars": 0.8,
+        "floor": 0.8,
+        "beams": 0.8
+      }
+    },
+    {
+      "name": "Biggest",
+      "at": 1,
+      "picture": "everything, the room in",
+      "levels": {
+        "key": 0.9,
+        "back": 1,
+        "wash": 1,
+        "bars": 1,
+        "floor": 1,
+        "beams": 1,
+        "audience": 0.5
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "warm",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "pulse",
+        "beat"
+      ],
+      "roles": [
+        "back",
+        "wash"
+      ],
+      "from": "Chorus"
+    },
+    {
+      "tags": [
+        "beams",
+        "fan"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Chorus"
+    },
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Chorus"
+    },
+    {
+      "tags": [
+        "drums",
+        "snare",
+        "crack"
+      ],
+      "roles": [
+        "towers"
+      ],
+      "from": "Chorus"
+    },
+    {
+      "tags": [
+        "glint",
+        "sparkle",
+        "white"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Bigger"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.36
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.32,
+          0.64
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.6,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.55
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "include": [],
+  "exclude": [],
+  "used_by": [
+    "17 of 18 recital songs"
+  ]
+}

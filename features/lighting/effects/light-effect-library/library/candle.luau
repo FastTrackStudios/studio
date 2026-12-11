@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the key light wavering slowly and slightly like a candle, never quite still — ballads and the quietest intros",
+	kind = "continuous",
+	weight = "light",
+	tags = { "flicker", "key", "ballad", "ambient" },
 	recipe = {
 		steps = {
 			{

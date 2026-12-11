@@ -18,6 +18,12 @@ serde_json.workspace = true
 # Luau, built from source; the same features architect-luau builds it with.
 mlua = { version = "0.12", features = ["luau", "serde", "send"] }
 
+# In a browser: Luau's C++ runtime (luau-web) and a clock (std's Instant
+# panics on wasm32-unknown-unknown).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+luau-web.workspace = true
+web-time.workspace = true
+
 [dev-dependencies]
 light-colour.workspace = true
 lighting-data.workspace = true

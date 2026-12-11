@@ -259,6 +259,44 @@ pub fn seek_to_bar(song: &Song, section: usize, bar: usize) -> Option<f64> {
     Some(at.mul_add(section.end - section.start, section.start))
 }
 
+/// A section's name as the bar writes it: the chart's short form of its
+/// kind (chord-chart's `SectionType::abbreviation`: "VS", "CH", "BR",
+/// "OUT"), its number kept, any pre-section just "PRE". "Chorus 1" is
+/// "CH 1", "PreCh" and "Pre-Chorus 2" are "PRE" and "PRE 2". A name the bar
+/// doesn't know (a section its author named) stays as it is.
+pub fn short(name: &str) -> String {
+    let name = name.trim();
+    let (kind, number) = match name.rsplit_once(' ') {
+        Some((kind, number)) if number.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase()) && number.len() <= 2 => (kind, Some(number)),
+        _ => (name, None),
+    };
+    let plain: String = kind.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let short = match plain.as_str() {
+        "verse" | "vs" | "vers" => "VS",
+        "chorus" | "ch" | "chor" => "CH",
+        "bridge" | "br" => "BR",
+        "intro" | "in" => "IN",
+        "outro" | "out" => "OUT",
+        "instrumental" | "inst" => "INST",
+        "solo" => "SOLO",
+        "interlude" | "int" => "INT",
+        "breakdown" | "bd" => "BD",
+        "vamp" => "VMP",
+        "refrain" | "ref" => "REF",
+        "tag" => "TAG",
+        "turnaround" | "turn" => "TURN",
+        "transition" | "trans" => "TRANS",
+        "ending" | "end" => "END",
+        "hits" => "HITS",
+        "countin" | "count" => "COUNT",
+        "opening" | "open" => "OPEN",
+        pre if pre.starts_with("pre") && !pre.starts_with("prelude") => "PRE",
+        post if post.starts_with("post") => "POST",
+        _ => return name.to_owned(),
+    };
+    number.map_or_else(|| short.to_owned(), |number| format!("{short} {number}"))
+}
+
 /// What a section's name says on a span `width` of the bar (0 to 1): the
 /// whole name when it fits, else nothing, since an illegible sliver of a
 /// name is noise (the heading and the span's hover title name it). Old

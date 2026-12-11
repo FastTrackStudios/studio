@@ -27,6 +27,13 @@
 //! `max_hz`, an unchanged one at least `keepalive_hz`). Where it sends is
 //! set at any time ([`Target`]): nothing, the in-memory fake in tests, or
 //! Art-Net and sACN (`dmx-artnet`) when an output is configured.
+//!
+//! **Held bytes** ([`Source::hold`]): a fixture under test (`playback`'s
+//! `Tests`) is a few channels held at bytes above everything, laid over
+//! the universes each time the control side reads them
+//! ([`Source::lights`]), so the wire, the stage's sACN and every read of
+//! the lights agree, the transport playing or stopped. Nothing of it is on
+//! the audio thread or the lighting tick.
 
 use std::{
     sync::{
@@ -254,7 +261,57 @@ impl Target {
 /// a new one, which is given the on-stop rule the last one had. Cheap to
 /// clone.
 #[derive(Clone, Default)]
-pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>);
+pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>, Arc<RwLock<Held>>);
+
+/// What's held over the show (a fixture under test), and what the safety
+/// rules let through of it: panic lets none of it through, and with
+/// strobes off its strobe channels are held closed.
+#[derive(Debug, Default)]
+struct Held {
+    /// (universe, channel from 0, byte).
+    bytes: Vec<(u16, u16, u8)>,
+    /// The held strobe channels' closed bytes, laid over `bytes` with
+    /// strobes off.
+    strobes: Vec<(u16, u16, u8)>,
+    panic: bool,
+    no_strobes: bool,
+    /// The grand master: these channels (intensities) scaled by the level,
+    /// under what's held.
+    master: Option<(f32, Vec<(u16, u16)>)>,
+}
+
+impl Lights {
+    /// `channels` (universe, channel from 0) scaled by `level`.
+    pub fn scale(&mut self, channels: &[(u16, u16)], level: f32) {
+        for (universe, channel) in channels {
+            let Some(slot) = self.numbers.iter().position(|n| n == universe && *universe != 0) else { continue };
+            if let Some(byte) = self.levels[slot].get_mut(usize::from(*channel)) {
+                *byte = (f32::from(*byte) * level).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    /// `held` (universe, channel from 0, byte) laid over these levels: a
+    /// universe not here takes a free slot; one past [`MAX_UNIVERSES`], or
+    /// a channel past 512, is left out.
+    pub fn hold(&mut self, held: &[(u16, u16, u8)]) {
+        for (universe, channel, byte) in held.iter().copied().filter(|(universe, _, _)| *universe != 0) {
+            let slot = match self.numbers.iter().position(|n| *n == universe) {
+                Some(slot) => slot,
+                None => match self.numbers.iter().position(|n| *n == 0) {
+                    Some(free) => {
+                        self.numbers[free] = universe;
+                        free
+                    }
+                    None => continue,
+                },
+            };
+            if let Some(level) = self.levels[slot].get_mut(usize::from(channel)) {
+                *level = byte;
+            }
+        }
+    }
+}
 
 impl Source {
     pub fn set(&self, outlet: Option<DmxOutletController>) {
@@ -275,10 +332,56 @@ impl Source {
         }
     }
 
-    /// The universes the current outlet last published.
+    /// The universes the current outlet last published, with the held
+    /// bytes over them (only those, when no outlet plays).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights)
+        let published = self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights);
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        let published = match (&held.master, published) {
+            (Some((level, channels)), Some(mut lights)) => {
+                lights.scale(channels, *level);
+                Some(lights)
+            }
+            (_, published) => published,
+        };
+        if held.bytes.is_empty() || held.panic {
+            return published;
+        }
+        let mut lights = published.unwrap_or_default();
+        lights.hold(&held.bytes);
+        if held.no_strobes {
+            lights.hold(&held.strobes);
+        }
+        Some(lights)
+    }
+
+    /// From now on `held` (universe, channel from 0, byte) is laid over
+    /// what the outlet publishes, above every player; empty: nothing held.
+    /// `strobes` are its strobe channels closed, laid over it while the
+    /// safety rules have strobes off.
+    pub fn hold(&self, held: Vec<(u16, u16, u8)>, strobes: Vec<(u16, u16, u8)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.bytes = held;
+        now.strobes = strobes;
+    }
+
+    /// From the next frame, `channels` (universe, channel from 0: the
+    /// rig's intensities) scaled by `level` on every frame the outlet
+    /// publishes, before what's held; a level of 1 (or none) scales
+    /// nothing.
+    pub fn set_master(&self, level: f32, channels: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.master = (level < 1.0).then_some((level.clamp(0.0, 1.0), channels));
+    }
+
+    /// The safety rules over what's held, from the next frame: `panic`
+    /// lets none of it through (the show's own frame is dark then), and
+    /// with `strobes` off its strobe channels are closed.
+    pub fn set_safety(&self, panic: bool, strobes: bool) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.panic = panic;
+        now.no_strobes = !strobes;
     }
 }
 
@@ -353,5 +456,18 @@ impl Drop for Forwarding {
             thread.thread().unpark();
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod master {
+    use super::Lights;
+
+    #[test]
+    fn the_grand_master_scales_only_the_channels_it_names() {
+        let mut lights = Lights::default();
+        lights.hold(&[(1, 0, 200), (1, 1, 100)]);
+        lights.scale(&[(1, 0), (7, 3)], 0.5);
+        assert_eq!((lights.universe(1).unwrap()[0], lights.universe(1).unwrap()[1]), (100, 100), "the dimmer halved, the pan as it was");
     }
 }

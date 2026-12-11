@@ -243,6 +243,18 @@ pub enum Role {
     Remote,
 }
 
+/// The three ways of working with an outside player, as one switch (the
+/// mode selector, `set_mode`): following it, following and controlling it
+/// (Studio its remote), or detached (Studio's own transport, the player
+/// left alone; the link kept, so going back is one move).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkMode {
+    Follow,
+    Remote,
+    Detached,
+}
+
 /// What following an outside clock reads now: whether it's heard, where it
 /// says it is, the note held, and the place that is. A Measurement: read,
 /// never stored.
@@ -319,6 +331,16 @@ pub const LATE_MS: f64 = 20.0;
 pub const ERROR_MS: f64 = 23.0;
 
 impl Following {
+    /// Which of the three it is: anything not followed now (detached, or
+    /// nothing followed) is detached.
+    pub fn link_mode(&self) -> LinkMode {
+        match (self.detached, self.role) {
+            (true, _) | (_, Role::Local) => LinkMode::Detached,
+            (false, Role::Follow) => LinkMode::Follow,
+            (false, Role::Remote) => LinkMode::Remote,
+        }
+    }
+
     /// How it's going, from what it reads.
     pub fn health(&self) -> Health {
         let Some(lock) = self.lock.filter(|_| !self.detached && self.role != Role::Local) else {
@@ -463,6 +485,7 @@ impl Link {
                     next.controlling = true;
                 }
             },
+            LinkAction::SetMode { mode, port, host, remote_port } => return self.set_mode(*mode, *port, host.as_deref(), *remote_port),
             LinkAction::Detach => {
                 if !matches!(self.mode, Mode::Follow { .. }) {
                     return Err(LinkError::NothingToDetach);
@@ -470,6 +493,13 @@ impl Link {
                 next.detached = true;
             }
             LinkAction::Attach => next.detached = false,
+            LinkAction::ConnectAbleton { host, port, listen, seconds } => {
+                wait(*seconds)?;
+                let remote = Remote { host: String::from(host.trim()), port: port.unwrap_or(COMMAND_PORT) };
+                let osc = self.apply(&LinkAction::FollowClock { source: Source::Osc { port: *listen } })?;
+                return osc.apply(&LinkAction::ControlRemote { remote: Some(remote) });
+            }
+            LinkAction::FindAbleton { seconds, .. } => wait(*seconds)?,
             LinkAction::SetClockOffset { seconds } => {
                 if !seconds.is_finite() {
                     return Err(LinkError::NotATime { seconds: *seconds });
@@ -499,6 +529,49 @@ impl Link {
             }
         }
         Ok(next)
+    }
+
+    /// `set_mode`'s rule: one move to following, remote or detached, each
+    /// keeping what it was given before (the OSC port heard on, the
+    /// remote's host and port), so only the first move needs them.
+    /// Detached keeps the link whole (nothing followed is no change).
+    fn set_mode(&self, mode: LinkMode, port: Option<u16>, host: Option<&str>, remote_port: Option<u16>) -> Result<Link, LinkError> {
+        if mode == LinkMode::Detached {
+            if port.is_some() || host.is_some() || remote_port.is_some() {
+                return Err(LinkError::NothingToSetDetached);
+            }
+            let mut next = self.clone();
+            next.detached = matches!(self.mode, Mode::Follow { .. });
+            return Ok(next);
+        }
+        // The source: an OSC port given, else what's followed now.
+        let mut next = match port {
+            Some(port) if self.mode != (Mode::Follow { source: Source::Osc { port } }) => self.apply(&LinkAction::FollowClock { source: Source::Osc { port } })?,
+            _ if matches!(self.mode, Mode::Follow { .. }) => self.clone(),
+            _ => return Err(LinkError::NothingFollowed),
+        };
+        // A remote given (whole or a part of the one kept) is kept, for
+        // remote now or later.
+        if host.is_some() || remote_port.is_some() {
+            if !matches!(next.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                return Err(LinkError::RemoteNeedsOsc);
+            }
+            let kept = next.remote.clone();
+            let remote = Remote {
+                host: host.map(String::from).or_else(|| kept.as_ref().map(|kept| kept.host.clone())).unwrap_or_default(),
+                port: remote_port.or_else(|| kept.as_ref().map(|kept| kept.port)).unwrap_or(0),
+            };
+            if remote.host.trim().is_empty() || remote.port == 0 {
+                return Err(LinkError::NoRemote);
+            }
+            next.remote = Some(remote);
+        }
+        next.apply(&LinkAction::SetRole {
+            role: match mode {
+                LinkMode::Follow => Role::Follow,
+                LinkMode::Remote | LinkMode::Detached => Role::Remote,
+            },
+        })
     }
 }
 
@@ -537,11 +610,109 @@ pub enum LinkAction {
     /// controlling the remote kept.
     #[serde(rename = "set_link_role")]
     SetRole { role: Role },
+    /// One move between following, remote and detached (the mode
+    /// selector). `port`: the UDP port the player's OSC is heard on;
+    /// `host` and `remote_port`: where it takes commands. Each is kept, so
+    /// it's given once and every later switch is just the mode.
+    /// `set_link_mode` on the wire (`workspace.set_mode` has the name).
+    #[serde(rename = "set_link_mode")]
+    SetMode {
+        mode: LinkMode,
+        #[serde(default)]
+        port: Option<u16>,
+        #[serde(default)]
+        host: Option<String>,
+        #[serde(default)]
+        remote_port: Option<u16>,
+    },
     /// Let go of the outside player for now: Studio's own transport again,
     /// the link kept.
     Detach,
     /// Follow (and control) it again: Studio goes where it is.
     Attach,
+    /// Studio Ableton Live's remote, by Live's address: Live's Studio Link
+    /// is told where Studio is (`/studio/hello`, to `port`), Studio follows
+    /// it over OSC on `listen` and controls it, and the answer comes once
+    /// Live's transport is heard (role remote, locked), within `seconds`
+    /// ([`Connected`]). Refused, nothing changes.
+    ConnectAbleton {
+        /// Live's computer: an address or a name.
+        host: String,
+        /// Where Studio Link takes commands; none, each of
+        /// [`COMMAND_PORTS`], and the one Live answers on.
+        #[serde(default)]
+        port: Option<u16>,
+        /// Where Studio hears Live's transport.
+        #[serde(default = "default_follow_port")]
+        listen: u16,
+        /// How long to wait for Live's transport.
+        #[serde(default = "default_connect_seconds")]
+        seconds: f64,
+    },
+    /// The Lives on this network with Studio Link: asked by a broadcast to
+    /// `port` (none, each of [`COMMAND_PORTS`]), those that answer within
+    /// `seconds` ([`FoundLive`]). Changes nothing.
+    FindAbleton {
+        #[serde(default)]
+        port: Option<u16>,
+        #[serde(default = "default_find_seconds")]
+        seconds: f64,
+    },
+}
+
+/// Where Studio Link takes commands: the first of these free on Live's
+/// computer (Studio Link's `config.py` `COMMANDS`, the same list). A
+/// connect or a find with no port tries each.
+pub const COMMAND_PORTS: [u16; 4] = [9001, 47201, 47202, 47203];
+/// Where Studio Link (and the Studio Follow device) take commands first.
+pub const COMMAND_PORT: u16 = COMMAND_PORTS[0];
+
+/// The ports a connect or a find tries: `port`, or else every one of
+/// [`COMMAND_PORTS`].
+pub fn command_ports(port: Option<u16>) -> Vec<u16> {
+    port.map_or_else(|| COMMAND_PORTS.to_vec(), |port| Vec::from([port]))
+}
+/// Where Studio hears an outside player's transport over OSC.
+pub const FOLLOW_PORT: u16 = 9000;
+/// The longest a connect or a find waits, seconds.
+pub const WAIT_MAX_SECONDS: f64 = 30.0;
+
+fn default_follow_port() -> u16 {
+    FOLLOW_PORT
+}
+
+fn default_connect_seconds() -> f64 {
+    3.0
+}
+
+fn default_find_seconds() -> f64 {
+    1.0
+}
+
+/// A connect done ([`LinkAction::ConnectAbleton`]): Live, where it was told
+/// to send (Studio's own address on the way there), and how soon it was
+/// heard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Connected {
+    pub live: Remote,
+    pub studio: Remote,
+    pub heard_after_ms: f64,
+}
+
+/// A Live that answered [`LinkAction::FindAbleton`]: its address, its
+/// computer's name, its version, and where it sends now (none until a
+/// Studio said hello).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FoundLive {
+    pub live: Remote,
+    pub name: String,
+    pub version: String,
+    pub sends_to: Option<Remote>,
+    /// Why it sends no transport though told where: "Studio Follow is on
+    /// Main" (the device on Live's Main track is the source instead, and
+    /// sends wherever it was set up to).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<String>,
 }
 
 /// Why a link action was refused.
@@ -568,8 +739,24 @@ pub enum LinkError {
     NothingToDetach,
     #[error("nothing is followed: follow an outside clock first")]
     NothingFollowed,
+    #[error("detached takes no port or remote: give them with follow or remote")]
+    NothingToSetDetached,
     #[error("the set has no song there")]
     NoSongThere,
+    #[error("{seconds} s isn't a wait (more than 0, at most 30)")]
+    NotAWait { seconds: f64 },
+    #[error("{host} has no address from here: {why}")]
+    NoAddress { host: String, why: String },
+    #[error(
+        "Live at {host}:{port} sent no transport within {seconds} s{hint}. Is Live open with Studio Link picked in a Control \
+         Surface slot, and do both computers' firewalls let UDP {port} (to Live) and {listen} (to Studio) through?"
+    )]
+    NotHeard { host: String, port: u16, listen: u16, seconds: f64, hint: String },
+}
+
+/// A connect's or a find's wait, seconds, if it is one.
+fn wait(seconds: f64) -> Result<(), LinkError> {
+    if seconds > 0.0 && seconds <= WAIT_MAX_SECONDS { Ok(()) } else { Err(LinkError::NotAWait { seconds }) }
 }
 
 /// The JSON Schema of [`LinkAction`], for the command line's and MCP's lists.
@@ -743,6 +930,44 @@ mod tests {
         assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);
     }
 
+    fn set_mode(mode: LinkMode) -> LinkAction {
+        LinkAction::SetMode { mode, port: None, host: None, remote_port: None }
+    }
+
+    #[test]
+    fn one_move_between_follow_remote_and_detached() {
+        // From nothing: the first move names the port (and the remote).
+        assert_eq!(Link::default().apply(&set_mode(LinkMode::Follow)), Err(LinkError::NothingFollowed));
+        let json: LinkAction = serde_json::from_str(r#"{"action": "set_link_mode", "mode": "remote", "port": 9000, "host": "192.168.1.9", "remote_port": 9001}"#).unwrap();
+        let remote = after(&Link::default(), json);
+        assert_eq!((&remote.mode, remote.role(), remote.commands(), remote.detached), (&Mode::Follow { source: Source::Osc { port: 9000 } }, Role::Remote, Some(&ableton()), false));
+        // Then every switch is the mode alone, each keeping the others' settings.
+        let detached = after(&remote, set_mode(LinkMode::Detached));
+        assert_eq!((detached.detached, detached.follows(), detached.commands(), &detached.remote), (true, false, None, &Some(ableton())), "Ableton left alone, the link kept");
+        let following = after(&detached, set_mode(LinkMode::Follow));
+        assert_eq!((following.role(), following.detached, &following.remote, &following.mode), (Role::Follow, false, &Some(ableton()), &remote.mode));
+        assert_eq!(after(&following, set_mode(LinkMode::Remote)), remote, "back to remote: as it was");
+        assert_eq!(after(&after(&remote, set_mode(LinkMode::Detached)), set_mode(LinkMode::Remote)), remote, "detached and back: as it was");
+        // A part of the remote changes that part; a new port follows it there.
+        let moved = after(&remote, LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: None, remote_port: Some(9005) });
+        assert_eq!(moved.remote, Some(Remote { port: 9005, ..ableton() }));
+        let elsewhere = after(&remote, LinkAction::SetMode { mode: LinkMode::Follow, port: Some(9010), host: None, remote_port: None });
+        assert_eq!((&elsewhere.mode, elsewhere.role(), &elsewhere.remote), (&Mode::Follow { source: Source::Osc { port: 9010 } }, Role::Follow, &Some(ableton())));
+        // Refused: remote with none known, a remote off OSC, settings on detached.
+        let osc = after(&Link::default(), LinkAction::SetMode { mode: LinkMode::Follow, port: Some(9000), host: None, remote_port: None });
+        assert_eq!(osc.role(), Role::Follow);
+        assert_eq!(osc.apply(&set_mode(LinkMode::Remote)), Err(LinkError::NoRemote));
+        assert_eq!(osc.apply(&LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: Some("voyager".to_string()), remote_port: None }), Err(LinkError::NoRemote), "a host needs a port");
+        let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
+        assert_eq!(after(&midi, set_mode(LinkMode::Follow)).role(), Role::Follow, "any source can be followed");
+        assert_eq!(midi.apply(&set_mode(LinkMode::Remote)), Err(LinkError::RemoteNeedsOsc));
+        assert_eq!(remote.apply(&LinkAction::SetMode { mode: LinkMode::Detached, port: Some(1), host: None, remote_port: None }), Err(LinkError::NothingToSetDetached));
+        assert_eq!(after(&Link::default(), set_mode(LinkMode::Detached)), Link::default(), "nothing followed: already Studio's own");
+        // What a screen reads it as.
+        let reads = |link: &Link| Following { role: link.role(), detached: link.detached, ..Following::default() }.link_mode();
+        assert_eq!([reads(&remote), reads(&following), reads(&detached), reads(&Link::default())], [LinkMode::Remote, LinkMode::Follow, LinkMode::Detached, LinkMode::Detached]);
+    }
+
     #[test]
     fn health_at_a_glance() {
         let good = Following { lock: Some(Lock::Locked), role: Role::Remote, quiet_ms: Some(4.0), late_ms: Some(1.0), error_ms: Some(0.3), ..Following::default() };
@@ -778,5 +1003,44 @@ mod tests {
         );
         let midi = vec![Output::MidiClock { port: "out:IAC".into() }, Output::Mtc { port: "out:IAC".into() }];
         assert!(Link::default().apply(&LinkAction::LeadClock { outputs: midi }).is_ok());
+    }
+
+    #[test]
+    fn connecting_to_ableton_follows_it_over_osc_and_controls_it() {
+        let action: LinkAction = serde_json::from_str(r#"{"action": "connect_ableton", "host": " 192.168.1.9 "}"#).unwrap();
+        assert_eq!(action, LinkAction::ConnectAbleton { host: " 192.168.1.9 ".into(), port: None, listen: 9000, seconds: 3.0 });
+        let connected = after(&after(&Link::default(), LinkAction::FollowClock { source: mtc() }), action);
+        assert_eq!(connected.mode, Mode::Follow { source: Source::Osc { port: 9000 } });
+        assert_eq!((connected.role(), connected.commands()), (Role::Remote, Some(&ableton())), "the host trimmed");
+        let elsewhere = LinkAction::ConnectAbleton { host: "voyager".into(), port: Some(9101), listen: 9100, seconds: 0.5 };
+        assert_eq!(after(&connected, elsewhere).commands(), Some(&Remote { host: "voyager".into(), port: 9101 }));
+    }
+
+    #[test]
+    fn a_connect_needs_a_host_ports_and_a_wait() {
+        let connect = |host: &str, port, listen, seconds| Link::default().apply(&LinkAction::ConnectAbleton { host: host.into(), port, listen, seconds });
+        assert_eq!(connect(" ", None, 9000, 3.0), Err(LinkError::NoRemote));
+        assert_eq!(connect("voyager", Some(0), 9000, 3.0), Err(LinkError::NoRemote));
+        assert_eq!(connect("voyager", Some(9001), 0, 3.0), Err(LinkError::NoPort));
+        for seconds in [0.0, -1.0, 31.0, f64::NAN] {
+            assert!(matches!(connect("voyager", None, 9000, seconds), Err(LinkError::NotAWait { .. })), "{seconds}");
+        }
+    }
+
+    #[test]
+    fn finding_lives_changes_nothing() {
+        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()) });
+        let find: LinkAction = serde_json::from_str(r#"{"action": "find_ableton"}"#).unwrap();
+        assert_eq!(find, LinkAction::FindAbleton { port: None, seconds: 1.0 });
+        assert_eq!(after(&remote, find), remote);
+        assert!(matches!(remote.apply(&LinkAction::FindAbleton { port: Some(9001), seconds: 0.0 }), Err(LinkError::NotAWait { .. })));
+    }
+
+    #[test]
+    fn not_heard_says_what_to_check() {
+        let why = LinkError::NotHeard { host: "192.168.1.9".into(), port: 9001, listen: 9000, seconds: 3.0, hint: " (nothing listens there)".into() };
+        let said = why.to_string();
+        assert!(said.starts_with("Live at 192.168.1.9:9001 sent no transport within 3 s (nothing listens there). Is Live open"), "{said}");
+        assert!(said.contains("UDP 9001 (to Live) and 9000 (to Studio)"), "{said}");
     }
 }

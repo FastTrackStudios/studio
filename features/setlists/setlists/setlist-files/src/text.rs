@@ -1,17 +1,22 @@
-//! Songs, setlists and series as text: Styx, like a session's `.session`.
+//! Songs, setlists, events, people and teams as text: Styx, like a session's `.session`.
 //! One field a line, in a fixed order, what's at its default left out,
 //! ids written in the text, a `version` line first. Reading refuses with
 //! the line and column of what's wrong.
 
 use std::fmt::Write as _;
 
-use setlist::{Date, Details, Entry, EntryId, ItemKind, Kind, Piece, SeriesId, Series, Setlist, SetlistId, TimeOfDay, Transition};
+use setlist::{
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
+    Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+};
+use people::{Org, OrgId, Person, PersonKey, SeatId, Team, TeamId};
 use song::{Arrangement, RelativePath, Song, SongId};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
 
-/// The format's version: the number on the `version` line.
-pub const VERSION: u32 = 1;
+/// The format's version: the number on the `version` line. Version 1
+/// (before events, lineups and people) is still read.
+pub const VERSION: u32 = 2;
 
 /// Why text was refused, and where.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -27,7 +32,7 @@ pub struct TextError {
 pub enum Problem {
     #[error("it isn't Styx: {why}")]
     Syntax { why: String },
-    #[error("it's version {found} of the format; this build reads version {VERSION}")]
+    #[error("it's version {found} of the format; this build reads versions 1 to {VERSION}")]
     Version { found: String },
     #[error("there's no field called `{name}` here")]
     UnknownField { name: String },
@@ -114,7 +119,7 @@ fn kind(value: Kind) -> &'static str {
         Kind::Service => "service",
         Kind::Rehearsal => "rehearsal",
         Kind::Show => "show",
-        Kind::Record => "record",
+        Kind::Studio => "studio",
         Kind::Template => "template",
     }
 }
@@ -126,6 +131,7 @@ fn item(value: ItemKind) -> &'static str {
         ItemKind::Announcement => "announcement",
         ItemKind::Prayer => "prayer",
         ItemKind::Video => "video",
+        ItemKind::Changeover => "changeover",
         ItemKind::Other => "other",
     }
 }
@@ -154,12 +160,14 @@ pub fn song_to_text(song: &Song) -> String {
         tempo,
         length,
         tags,
+        stage,
         energy,
         colour: song_colour,
         notes,
         chart,
     } = song;
-    let mut out = format!("// A song: Studio reads and writes it. Paths are from this file's folder.\nversion {VERSION}\n");
+    // A song's file didn't change in version 2: it's still written as 1.
+    let mut out = String::from("// A song: Studio reads and writes it. Paths are from this file's folder.\nversion 1\n");
     line(&mut out, "id", &text(&id.0));
     line(&mut out, "title", &quoted(title));
     if let Some(artist) = artist {
@@ -198,6 +206,9 @@ pub fn song_to_text(song: &Song) -> String {
     if !tags.is_empty() {
         line(&mut out, "tags", &list(&tags.iter().map(|t| quoted(t)).collect::<Vec<_>>()));
     }
+    if let Some(stage) = stage {
+        line(&mut out, "stage", stage.name());
+    }
     if *energy != 0 {
         line(&mut out, "energy", &energy.to_string());
     }
@@ -225,8 +236,11 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
         notes,
         size,
         colour: set_colour,
-        series,
+        event,
         from,
+        hear,
+        lineup,
+        published,
     } = details;
     let mut out = format!("// A setlist: Studio reads and writes it. Songs are named by their id.\nversion {VERSION}\n");
     line(&mut out, "id", &text(&id.0));
@@ -252,15 +266,30 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
     if let Some(value) = set_colour {
         line(&mut out, "colour", &colour(*value));
     }
-    if let Some(value) = series {
-        line(&mut out, "series", &text(&value.0));
+    if let Some(value) = event {
+        line(&mut out, "event", &text(&value.0));
     }
     if let Some(value) = from {
         line(&mut out, "from", &text(&value.0));
     }
+    match hear {
+        Hearing::Stems => {}
+        Hearing::Reference => line(&mut out, "hear", "reference"),
+        Hearing::ReferenceWithGuide => line(&mut out, "hear", "reference-with-guide"),
+    }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
     }
+    if let Some(Published { revision, date: when, by, note }) = published {
+        let mut parts = vec![format!("revision {revision}")];
+        parts.extend(when.map(|when| format!("date {}", date(when))));
+        parts.extend(by.as_ref().map(|by| format!("by {}", text(&by.0))));
+        if !note.is_empty() {
+            parts.push(format!("note {}", quoted(note)));
+        }
+        line(&mut out, "published", &format!("{{{}}}", parts.join(", ")));
+    }
+    lineup_text(&mut out, "lineup", "players", lineup);
     out.push_str("entries (\n");
     for entry in entries {
         let _ = writeln!(out, "    {}", entry_text(entry));
@@ -282,6 +311,7 @@ fn entry_text(entry: &Entry) -> String {
         Piece::Song {
             song,
             title,
+            artist,
             arrangement,
             key: entry_key,
             tempo,
@@ -290,6 +320,9 @@ fn entry_text(entry: &Entry) -> String {
             fields.push(format!("song {}", text(&song.0)));
             if !title.is_empty() {
                 fields.push(format!("title {}", quoted(title)));
+            }
+            if let Some(artist) = artist {
+                fields.push(format!("artist {}", quoted(artist)));
             }
             if let Some(name) = arrangement {
                 fields.push(format!("arrangement {}", quoted(name)));
@@ -326,37 +359,235 @@ fn entry_text(entry: &Entry) -> String {
     format!("{{{}}}", fields.join(", "))
 }
 
-/// A series' file.
-pub fn series_to_text(series: &Series) -> String {
-    let Series {
+fn holder_text(holder: &Holder) -> String {
+    match holder.from {
+        Takes::Start => format!("{{person {}}}", text(&holder.person.0)),
+        Takes::At { entry } => format!("{{person {}, at {}}}", text(&holder.person.0), entry.0),
+        Takes::Undecided => format!("{{person {}, at later}}", text(&holder.person.0)),
+    }
+}
+
+fn position_text(position: &Position) -> String {
+    let Position {
+        seat,
+        number,
+        label,
+        holders,
+        songs,
+        notes,
+    } = position;
+    let mut fields = vec![format!("seat {}", text(&seat.0))];
+    if *number != 0 {
+        fields.push(format!("number {number}"));
+    }
+    if !label.is_empty() {
+        fields.push(format!("label {}", quoted(label)));
+    }
+    let then = match holders.split_first() {
+        Some((first, rest)) if first.from == Takes::Start => {
+            fields.push(format!("person {}", text(&first.person.0)));
+            rest
+        }
+        Some(_) | None => holders.as_slice(),
+    };
+    if !then.is_empty() {
+        fields.push(format!("then {}", list(&then.iter().map(holder_text).collect::<Vec<_>>())));
+    }
+    if !songs.is_empty() {
+        fields.push(format!("songs {}", list(&songs.iter().map(|id| id.0.to_string()).collect::<Vec<_>>())));
+    }
+    if !notes.is_empty() {
+        fields.push(format!("notes {}", quoted(notes)));
+    }
+    format!("{{{}}}", fields.join(", "))
+}
+
+fn player_text(player: &Player) -> String {
+    let mut fields = vec![format!("person {}", text(&player.person.0))];
+    if !player.monitor.is_empty() {
+        fields.push(format!("monitor {}", quoted(&player.monitor)));
+    }
+    if !player.notes.is_empty() {
+        fields.push(format!("notes {}", quoted(&player.notes)));
+    }
+    format!("{{{}}}", fields.join(", "))
+}
+
+/// A lineup as two blocks, each left out when empty.
+fn lineup_text(out: &mut String, positions: &str, players: &str, lineup: &Lineup) {
+    let mut block = |name: &str, lines: Vec<String>| {
+        if lines.is_empty() {
+            return;
+        }
+        let _ = writeln!(out, "{name} (");
+        for one in lines {
+            let _ = writeln!(out, "    {one}");
+        }
+        out.push_str(")\n");
+    };
+    block(positions, lineup.positions.iter().map(position_text).collect());
+    block(players, lineup.players.iter().map(player_text).collect());
+}
+
+fn slot_item_text(one: &SlotItem) -> String {
+    match one {
+        SlotItem::Set { setlist } => format!("{{set {}}}", text(&setlist.0)),
+        SlotItem::Open { name } => format!("{{open {}}}", quoted(name)),
+        SlotItem::Item { item: kind, title, length } => match length {
+            Some(seconds) => format!("{{item {}, title {}, length {}}}", item(*kind), quoted(title), number(*seconds)),
+            None => format!("{{item {}, title {}}}", item(*kind), quoted(title)),
+        },
+    }
+}
+
+fn slot_text(slot: &Slot) -> String {
+    let Slot { starts, ends, items, notes } = slot;
+    let mut fields = Vec::new();
+    if let Some(value) = starts {
+        fields.push(format!("starts {}", time(*value)));
+    }
+    if let Some(value) = ends {
+        fields.push(format!("ends {}", time(*value)));
+    }
+    fields.push(format!("items {}", list(&items.iter().map(slot_item_text).collect::<Vec<_>>())));
+    if !notes.is_empty() {
+        fields.push(format!("notes {}", quoted(notes)));
+    }
+    format!("{{{}}}", fields.join(", "))
+}
+
+/// An event's file: a dated one, an occurrence, or a recurring one.
+pub fn event_to_text(event: &Event) -> String {
+    let Event {
         id,
         name,
-        days,
-        size,
-        room,
-        starts,
+        date: event_date,
+        doors,
         call,
-        colour: series_colour,
-    } = series;
-    let mut out = format!("// A recurring event: its meetings are setlists.\nversion {VERSION}\n");
+        starts,
+        ends,
+        venue,
+        notes,
+        tech,
+        monitors,
+        colour: event_colour,
+        recurs,
+        of,
+        term,
+        org,
+        crew,
+        order,
+    } = event;
+    let mut out = format!("// An event: Studio reads and writes it. Setlists are named by their id.\nversion {VERSION}\n");
     line(&mut out, "id", &text(&id.0));
     line(&mut out, "name", &quoted(name));
-    let days: Vec<String> = days.iter().map(|day| WEEKDAYS[usize::from(*day) % 7].to_string()).collect();
-    line(&mut out, "days", &list(&days));
-    if *size != 0 {
-        line(&mut out, "size", &size.to_string());
+    if let Some(value) = event_date {
+        line(&mut out, "date", &date(*value));
     }
-    if !room.is_empty() {
-        line(&mut out, "room", &quoted(room));
+    for (key, value) in [("doors", doors), ("call", call), ("starts", starts), ("ends", ends)] {
+        if let Some(value) = value {
+            line(&mut out, key, &time(*value));
+        }
     }
-    if let Some(value) = starts {
-        line(&mut out, "starts", &time(*value));
+    match venue {
+        VenueRef { id: None, name } if !name.is_empty() => line(&mut out, "venue", &quoted(name)),
+        VenueRef { id: Some(id), name } if name.is_empty() => line(&mut out, "venue", &format!("{{id {}}}", text(&id.0))),
+        VenueRef { id: Some(id), name } => line(&mut out, "venue", &format!("{{id {}, name {}}}", text(&id.0), quoted(name))),
+        VenueRef { id: None, .. } => {}
     }
-    if let Some(value) = call {
-        line(&mut out, "call", &time(*value));
+    if !monitors.is_empty() {
+        line(&mut out, "monitors", &list(&monitors.iter().map(|m| quoted(m)).collect::<Vec<_>>()));
     }
-    if let Some(value) = series_colour {
+    if let Some(value) = event_colour {
         line(&mut out, "colour", &colour(*value));
+    }
+    if let Some(Recurrence { days, size }) = recurs {
+        let days: Vec<String> = days.iter().map(|day| WEEKDAYS[usize::from(*day) % 7].to_string()).collect();
+        line(&mut out, "recurs", &list(&days));
+        if *size != 0 {
+            line(&mut out, "size", &size.to_string());
+        }
+    }
+    if let Some(value) = of {
+        line(&mut out, "of", &text(&value.0));
+    }
+    if !term.is_empty() {
+        line(&mut out, "term", &quoted(term));
+    }
+    if let Some(value) = org {
+        line(&mut out, "org", &text(&value.0));
+    }
+    if !notes.is_empty() {
+        line(&mut out, "notes", &quoted(notes));
+    }
+    if !tech.is_empty() {
+        line(&mut out, "tech", &quoted(tech));
+    }
+    lineup_text(&mut out, "crew", "crew-players", crew);
+    if !order.is_empty() {
+        out.push_str("order (\n");
+        for slot in order {
+            let _ = writeln!(out, "    {}", slot_text(slot));
+        }
+        out.push_str(")\n");
+    }
+    out
+}
+
+/// A person's file.
+pub fn person_to_text(person: &Person) -> String {
+    let Person {
+        key,
+        name,
+        seats,
+        contact,
+        colour: person_colour,
+        notes,
+    } = person;
+    let mut out = format!("// A person: Studio reads and writes it.\nversion {VERSION}\n");
+    line(&mut out, "key", &text(&key.0));
+    line(&mut out, "name", &quoted(name));
+    if !seats.is_empty() {
+        line(&mut out, "seats", &list(&seats.iter().map(|s| text(&s.0)).collect::<Vec<_>>()));
+    }
+    if !contact.is_empty() {
+        line(&mut out, "contact", &quoted(contact));
+    }
+    if let Some(value) = person_colour {
+        line(&mut out, "colour", &colour(*value));
+    }
+    if !notes.is_empty() {
+        line(&mut out, "notes", &quoted(notes));
+    }
+    out
+}
+
+/// A team's file.
+pub fn team_to_text(team: &Team) -> String {
+    let Team { id, name, people, notes } = team;
+    let mut out = format!("// A team: Studio reads and writes it. People are named by their key.\nversion {VERSION}\n");
+    line(&mut out, "id", &text(&id.0));
+    line(&mut out, "name", &quoted(name));
+    if !people.is_empty() {
+        line(&mut out, "people", &list(&people.iter().map(|p| text(&p.0)).collect::<Vec<_>>()));
+    }
+    if !notes.is_empty() {
+        line(&mut out, "notes", &quoted(notes));
+    }
+    out
+}
+
+/// An organization's file.
+pub fn org_to_text(org: &Org) -> String {
+    let Org { id, name, admins, notes } = org;
+    let mut out = format!("// An organization: Studio reads it. People are named by their key.\nversion {VERSION}\n");
+    line(&mut out, "id", &text(&id.0));
+    line(&mut out, "name", &quoted(name));
+    if !admins.is_empty() {
+        line(&mut out, "admins", &list(&admins.iter().map(|p| text(&p.0)).collect::<Vec<_>>()));
+    }
+    if !notes.is_empty() {
+        line(&mut out, "notes", &quoted(notes));
     }
     out
 }
@@ -553,7 +784,7 @@ fn parse<T>(text: &str, read: impl FnOnce(&Reader<'_>, &mut Fields<'_>) -> Resul
     })?;
     let mut fields = reader.fields(&root, "a file of fields")?;
     let version = reader.required(&mut fields, "version")?;
-    if reader.text(version)? != VERSION.to_string() {
+    if !(1..=VERSION).any(|known| reader.text(version).is_ok_and(|found| found == known.to_string())) {
         return Err(reader.error(version.span, Problem::Version { found: shown(version) }));
     }
     let out = read(&reader, &mut fields)?;
@@ -594,6 +825,10 @@ pub fn song_from_text(text: &str) -> Result<Song> {
         if let Some(v) = fields.take("tags") {
             song.tags = reader.texts(v)?;
         }
+        if let Some(v) = fields.take("stage") {
+            let name = reader.text(v)?;
+            song.stage = Some(song::Stage::named(&name).ok_or_else(|| reader.refused(v, "not a stage: one of writing, recording, editing, mixing, mastering, approval, complete, released, archived"))?);
+        }
         if let Some(v) = fields.take("energy") {
             song.energy = reader.whole(v, "an energy (1 to 5)")?;
         }
@@ -619,7 +854,7 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
                 "service" => Kind::Service,
                 "rehearsal" => Kind::Rehearsal,
                 "show" => Kind::Show,
-                "record" => Kind::Record,
+                "studio" | "record" => Kind::Studio,
                 "template" => Kind::Template,
                 _ => return Err(reader.expected(v, "a kind (service, rehearsal, show, record, template)")),
             };
@@ -634,11 +869,30 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
             details.size = reader.whole(v, "a number of songs")?;
         }
         details.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
-        details.series = fields.take("series").map(|v| reader.text(v).map(SeriesId)).transpose()?;
+        // `series` is version 1's word for a recurring event.
+        details.event = fields.take("event").or_else(|| fields.take("series")).map(|v| reader.text(v).map(EventId)).transpose()?;
         details.from = fields.take("from").map(|v| reader.text(v).map(SetlistId)).transpose()?;
+        if let Some(v) = fields.take("hear") {
+            details.hear = match reader.scalar(v, "how it's heard")?.0 {
+                "stems" => Hearing::Stems,
+                "reference" => Hearing::Reference,
+                "reference-with-guide" => Hearing::ReferenceWithGuide,
+                _ => return Err(reader.expected(v, "how it's heard (stems, reference, reference-with-guide)")),
+            };
+        }
         if let Some(v) = fields.take("notes") {
             details.notes = reader.text(v)?;
         }
+        if let Some(v) = fields.take("published") {
+            let mut stamp = reader.fields(v, "a publish ({revision 1, date 2027-03-07, by tess-vale, note \"…\"})")?;
+            let revision = reader.whole(reader.required(&mut stamp, "revision")?, "a revision (1, 2, …)")?;
+            let date = stamp.take("date").map(|v| reader.date(v)).transpose()?;
+            let by = stamp.take("by").map(|v| reader.text(v).map(PersonKey)).transpose()?;
+            let note = stamp.take("note").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+            reader.finish(stamp)?;
+            details.published = Some(Published { revision, date, by, note });
+        }
+        details.lineup = read_lineup(reader, fields, "lineup", "players")?;
         let mut entries: Vec<Entry> = Vec::new();
         if let Some(v) = fields.take("entries") {
             for one in reader.sequence(v, "a list of entries")? {
@@ -651,6 +905,11 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
         }
         let setlist = Setlist { id, name, details, entries };
         setlist.check().map_err(|why| reader.refused(id_value, why))?;
+        setlist
+            .details
+            .lineup
+            .check(Some(&setlist.entries), |_| true, &[])
+            .map_err(|why| reader.refused(id_value, why))?;
         Ok(setlist)
     })
 }
@@ -663,6 +922,7 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
         Piece::Song {
             song: SongId(reader.text(song)?),
             title: fields.take("title").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
+            artist: fields.take("artist").map(|v| reader.text(v)).transpose()?,
             arrangement: fields.take("arrangement").map(|v| reader.text(v)).transpose()?,
             key: fields.take("key").map(|v| reader.key(v)).transpose()?,
             tempo: fields.take("tempo").map(|v| reader.number(v, "a tempo in BPM")).transpose()?,
@@ -681,15 +941,7 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
     } else if let Some(section) = fields.take("section") {
         Piece::Section { name: reader.text(section)? }
     } else if let Some(kind) = fields.take("item") {
-        let item = match reader.scalar(kind, "a kind of item")?.0 {
-            "break" => ItemKind::Break,
-            "reading" => ItemKind::Reading,
-            "announcement" => ItemKind::Announcement,
-            "prayer" => ItemKind::Prayer,
-            "video" => ItemKind::Video,
-            "other" => ItemKind::Other,
-            _ => return Err(reader.expected(kind, "a kind of item (break, reading, announcement, prayer, video, other)")),
-        };
+        let item = reader.item(kind)?;
         Piece::Item {
             item,
             title: reader.text(reader.required(&mut fields, "title")?)?,
@@ -718,33 +970,273 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
     })
 }
 
-/// A series from its file's text.
-pub fn series_from_text(text: &str) -> Result<Series> {
-    parse(text, |reader, fields| {
-        let id_value = reader.required(fields, "id")?;
-        let id = SeriesId(reader.text(id_value)?);
-        let name = reader.text(reader.required(fields, "name")?)?;
-        let days_value = reader.required(fields, "days")?;
+impl Reader<'_> {
+    /// `venue "Hall B"`, or `venue {id hall-b, name "Hall B"}`.
+    fn venue(&self, value: &Value) -> Result<VenueRef> {
+        if let Ok(name) = self.text(value) {
+            return Ok(VenueRef::named(&name));
+        }
+        let mut fields = self.fields(value, "a venue (\"Hall B\" or {id hall-b, name \"Hall B\"})")?;
+        let id = fields.take("id").map(|v| self.text(v).map(VenueId)).transpose()?;
+        let name = fields.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        self.finish(fields)?;
+        Ok(VenueRef { id, name })
+    }
+
+    fn item(&self, value: &Value) -> Result<ItemKind> {
+        Ok(match self.scalar(value, "a kind of item")?.0 {
+            "break" => ItemKind::Break,
+            "reading" => ItemKind::Reading,
+            "announcement" => ItemKind::Announcement,
+            "prayer" => ItemKind::Prayer,
+            "video" => ItemKind::Video,
+            "changeover" => ItemKind::Changeover,
+            "other" => ItemKind::Other,
+            _ => return Err(self.expected(value, "a kind of item (break, reading, announcement, prayer, video, changeover, other)")),
+        })
+    }
+
+    fn weekdays(&self, value: &Value) -> Result<Vec<u8>> {
         let mut days = Vec::new();
-        for day in reader.sequence(days_value, "a list of weekdays (sunday wednesday)")? {
-            let (word, _) = reader.scalar(day, "a weekday")?;
+        for day in self.sequence(value, "a list of weekdays (sunday wednesday)")? {
+            let (word, _) = self.scalar(day, "a weekday")?;
             let at = WEEKDAYS
                 .iter()
                 .position(|name| name.eq_ignore_ascii_case(word))
-                .ok_or_else(|| reader.expected(day, "a weekday (sunday … saturday)"))?;
+                .ok_or_else(|| self.expected(day, "a weekday (sunday … saturday)"))?;
             days.push(at as u8);
         }
-        let series = Series {
-            id,
-            name,
-            days,
-            size: fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0),
-            room: fields.take("room").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
-            starts: fields.take("starts").map(|v| reader.time(v)).transpose()?,
-            call: fields.take("call").map(|v| reader.time(v)).transpose()?,
-            colour: fields.take("colour").map(|v| reader.colour(v)).transpose()?,
+        Ok(days)
+    }
+
+    fn holder(&self, value: &Value) -> Result<Holder> {
+        let mut fields = self.fields(value, "a holder ({person sam} or {person lee, at 3} or {person lee, at later})")?;
+        let person = PersonKey(self.text(self.required(&mut fields, "person")?)?);
+        let from = match fields.take("at") {
+            None => Takes::Start,
+            Some(at) if self.scalar(at, "a song entry's number, or later")?.0 == "later" => Takes::Undecided,
+            Some(at) => Takes::At {
+                entry: EntryId(self.whole(at, "a song entry's number, or later")?),
+            },
         };
-        series.check().map_err(|why| reader.refused(id_value, why))?;
-        Ok(series)
+        self.finish(fields)?;
+        Ok(Holder { person, from })
+    }
+
+    fn position(&self, value: &Value) -> Result<Position> {
+        let mut fields = self.fields(value, "a position ({seat guitar, number 2, person sam})")?;
+        let seat = SeatId(self.text(self.required(&mut fields, "seat")?)?);
+        let number = fields.take("number").map(|v| self.whole(v, "a seat's number (1 to 255)")).transpose()?.unwrap_or(0);
+        let label = fields.take("label").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        let mut holders = Vec::new();
+        if let Some(person) = fields.take("person") {
+            holders.push(Holder {
+                person: PersonKey(self.text(person)?),
+                from: Takes::Start,
+            });
+        }
+        if let Some(then) = fields.take("then") {
+            for one in self.sequence(then, "a list of holders ({person lee, at 3})")? {
+                holders.push(self.holder(one)?);
+            }
+        }
+        let mut songs = Vec::new();
+        if let Some(v) = fields.take("songs") {
+            for one in self.sequence(v, "a list of song entries' numbers (2 4)")? {
+                songs.push(EntryId(self.whole(one, "a song entry's number")?));
+            }
+        }
+        let notes = fields.take("notes").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        self.finish(fields)?;
+        Ok(Position {
+            seat,
+            number,
+            label,
+            holders,
+            songs,
+            notes,
+        })
+    }
+
+    fn player(&self, value: &Value) -> Result<Player> {
+        let mut fields = self.fields(value, "a player ({person sam, monitor \"IEM 1\"})")?;
+        let person = PersonKey(self.text(self.required(&mut fields, "person")?)?);
+        let monitor = fields.take("monitor").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        let notes = fields.take("notes").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        self.finish(fields)?;
+        Ok(Player { person, monitor, notes })
+    }
+
+    fn slot(&self, value: &Value) -> Result<Slot> {
+        let mut fields = self.fields(value, "a slot ({starts 18:30, ends 19:00, items ({set band-1a})})")?;
+        let starts = fields.take("starts").map(|v| self.time(v)).transpose()?;
+        let ends = fields.take("ends").map(|v| self.time(v)).transpose()?;
+        let mut items = Vec::new();
+        if let Some(v) = fields.take("items") {
+            for one in self.sequence(v, "a list of what's in the slot")? {
+                items.push(self.slot_item(one)?);
+            }
+        }
+        let notes = fields.take("notes").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+        self.finish(fields)?;
+        Ok(Slot { starts, ends, items, notes })
+    }
+
+    fn slot_item(&self, value: &Value) -> Result<SlotItem> {
+        const WHAT: &str = "a set ({set band-1a}), an open set ({open \"Band 2b\"}) or an item ({item changeover, title \"Switch over\"})";
+        let mut fields = self.fields(value, WHAT)?;
+        let out = if let Some(set) = fields.take("set") {
+            SlotItem::Set {
+                setlist: SetlistId(self.text(set)?),
+            }
+        } else if let Some(open) = fields.take("open") {
+            SlotItem::Open { name: self.text(open)? }
+        } else if let Some(kind) = fields.take("item") {
+            SlotItem::Item {
+                item: self.item(kind)?,
+                title: self.text(self.required(&mut fields, "title")?)?,
+                length: fields.take("length").map(|v| self.number(v, "a length in seconds")).transpose()?,
+            }
+        } else {
+            return Err(self.expected(value, WHAT));
+        };
+        self.finish(fields)?;
+        Ok(out)
+    }
+}
+
+/// A lineup from its two blocks (each may be left out).
+fn read_lineup(reader: &Reader<'_>, fields: &mut Fields<'_>, positions: &str, players: &str) -> Result<Lineup> {
+    let mut lineup = Lineup::default();
+    if let Some(v) = fields.take(positions) {
+        for one in reader.sequence(v, "a list of positions")? {
+            lineup.positions.push(reader.position(one)?);
+        }
+    }
+    if let Some(v) = fields.take(players) {
+        for one in reader.sequence(v, "a list of players")? {
+            lineup.players.push(reader.player(one)?);
+        }
+    }
+    Ok(lineup)
+}
+
+/// An event from its file's text.
+pub fn event_from_text(text: &str) -> Result<Event> {
+    parse(text, |reader, fields| {
+        let id_value = reader.required(fields, "id")?;
+        let mut event = Event::named(&reader.text(id_value)?, &reader.text(reader.required(fields, "name")?)?);
+        event.date = fields.take("date").map(|v| reader.date(v)).transpose()?;
+        event.doors = fields.take("doors").map(|v| reader.time(v)).transpose()?;
+        event.call = fields.take("call").map(|v| reader.time(v)).transpose()?;
+        event.starts = fields.take("starts").map(|v| reader.time(v)).transpose()?;
+        event.ends = fields.take("ends").map(|v| reader.time(v)).transpose()?;
+        if let Some(v) = fields.take("venue") {
+            event.venue = reader.venue(v)?;
+        }
+        if let Some(v) = fields.take("monitors") {
+            event.monitors = reader.texts(v)?;
+        }
+        event.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
+        if let Some(v) = fields.take("recurs") {
+            event.recurs = Some(Recurrence {
+                days: reader.weekdays(v)?,
+                size: fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0),
+            });
+        }
+        event.of = fields.take("of").map(|v| reader.text(v).map(EventId)).transpose()?;
+        event.org = fields.take("org").map(|v| reader.text(v).map(OrgId)).transpose()?;
+        event.term = fields.take("term").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        event.notes = fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        event.tech = fields.take("tech").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        event.crew = read_lineup(reader, fields, "crew", "crew-players")?;
+        if let Some(v) = fields.take("order") {
+            for one in reader.sequence(v, "a show order: a list of slots")? {
+                event.order.push(reader.slot(one)?);
+            }
+        }
+        event.check().map_err(|why| reader.refused(id_value, why))?;
+        event.crew.check(None, |_| true, &event.monitors).map_err(|why| reader.refused(id_value, why))?;
+        Ok(event)
+    })
+}
+
+/// An old series' file (`<id>.series`, version 1): the recurring event it
+/// was. Written back as an event.
+pub fn series_from_text(text: &str) -> Result<Event> {
+    parse(text, |reader, fields| {
+        let id_value = reader.required(fields, "id")?;
+        let mut event = Event::named(&reader.text(id_value)?, &reader.text(reader.required(fields, "name")?)?);
+        let days = reader.weekdays(reader.required(fields, "days")?)?;
+        let size = fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0);
+        event.recurs = Some(Recurrence { days, size });
+        event.venue = VenueRef::named(&fields.take("room").map(|v| reader.text(v)).transpose()?.unwrap_or_default());
+        event.starts = fields.take("starts").map(|v| reader.time(v)).transpose()?;
+        event.call = fields.take("call").map(|v| reader.time(v)).transpose()?;
+        event.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
+        event.check().map_err(|why| reader.refused(id_value, why))?;
+        Ok(event)
+    })
+}
+
+/// A person from their file's text.
+pub fn person_from_text(text: &str) -> Result<Person> {
+    parse(text, |reader, fields| {
+        let key_value = reader.required(fields, "key")?;
+        let mut person = Person::named(&reader.text(key_value)?, &reader.text(reader.required(fields, "name")?)?);
+        if let Some(v) = fields.take("seats") {
+            person.seats = reader.texts(v)?.into_iter().map(SeatId).collect();
+        }
+        person.contact = fields.take("contact").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        person.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
+        person.notes = fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+        person.check().map_err(|why| reader.refused(key_value, why))?;
+        Ok(person)
+    })
+}
+
+/// An organization from its file's text.
+pub fn org_from_text(text: &str) -> Result<Org> {
+    parse(text, |reader, fields| {
+        let id_value = reader.required(fields, "id")?;
+        let org = Org {
+            id: OrgId(reader.text(id_value)?),
+            name: reader.text(reader.required(fields, "name")?)?,
+            admins: fields
+                .take("admins")
+                .map(|v| reader.texts(v))
+                .transpose()?
+                .unwrap_or_default()
+                .into_iter()
+                .map(PersonKey)
+                .collect(),
+            notes: fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
+        };
+        org.check().map_err(|why| reader.refused(id_value, why))?;
+        Ok(org)
+    })
+}
+
+/// A team from its file's text.
+pub fn team_from_text(text: &str) -> Result<Team> {
+    parse(text, |reader, fields| {
+        let id_value = reader.required(fields, "id")?;
+        let team = Team {
+            id: TeamId(reader.text(id_value)?),
+            name: reader.text(reader.required(fields, "name")?)?,
+            people: fields
+                .take("people")
+                .map(|v| reader.texts(v))
+                .transpose()?
+                .unwrap_or_default()
+                .into_iter()
+                .map(PersonKey)
+                .collect(),
+            notes: fields.take("notes").map(|v| reader.text(v)).transpose()?.unwrap_or_default(),
+        };
+        // Who's in it is checked against the people when it's changed: a
+        // person's file not synced yet never stops the team loading.
+        team.check(|_| true).map_err(|why| reader.refused(id_value, why))?;
+        Ok(team)
     })
 }

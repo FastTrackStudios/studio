@@ -51,12 +51,21 @@ struct Knob {
 /// A knob's colour and reading, by its name (the rig set them before).
 fn look(id: &str) -> (&'static str, &'static str) {
     match id {
+        // Old Studio's guitar macro bar's colours (its `macros.rs`).
         "gate" => ("#94A3B8", "level"),
-        "comp" => ("#E5E7EB", "level"),
-        "pitch" => ("#a78bfa", "level"),
-        "drive" => ("#ef4444", "level"),
-        "boost" => ("#f97316", "level"),
-        "delay" | "reverb" | "space" => ("#3B82F6", "wet"),
+        "pre-comp" | "pre comp" | "comp" => ("#E5E7EB", "level"),
+        "pitch" => ("#FACC15", "level"),
+        "drive" => ("#F97316", "level"),
+        "gain" => ("#D6B36A", "relative"),
+        "tone" => ("#22C55E", "relative"),
+        "mod" => ("#7DD3FC", "wet"),
+        "motion" => ("#34D399", "level"),
+        "boost" => ("#FAFAF9", "level"),
+        "delay" => ("#3B82F6", "wet"),
+        "reverb" => ("#8B5CF6", "wet"),
+        "space" => ("#6366F1", "wet"),
+        "width" => ("#A3E635", "relative"),
+        // Input, Output and anything else.
         _ => ("#6B7280", "relative"),
     }
 }
@@ -121,13 +130,12 @@ fn greyish(colour: &str) -> bool {
 }
 
 
-#[component]
-pub fn TouchMacroBar() -> Element {
-    let rig = use_context::<Rig>();
+/// The playing patch's macros, as the bar draws them.
+fn knobs(rig: &Rig) -> Vec<Knob> {
     let profile = rig.profile.read().clone();
     let chain = &profile.playing_patch().chain;
     let bypassed = |id: &str| chain.lanes.iter().flat_map(|l| &l.blocks).any(|b| b.id == id && b.bypass);
-    let knobs: Vec<Knob> = chain
+    chain
         .macros
         .iter()
         .map(|m| {
@@ -136,7 +144,55 @@ pub fn TouchMacroBar() -> Element {
             let off = !m.targets.is_empty() && m.targets.iter().all(|t| bypassed(&t.block));
             Knob { name: m.name.clone(), id, color: color.into(), value: m.value.get(), rest: rig.macro_rest(&m.name), scale: scale.into(), off }
         })
-        .collect();
+        .collect()
+}
+
+/// The macros on a phone held upright: two wide columns (a macro turns by
+/// sliding sideways, so each takes half the screen), as many rows as they
+/// need, filling the height they're given; rounded and apart, as the
+/// performer screen's switches are.
+#[component]
+pub fn PhoneMacros() -> Element {
+    let rig = use_context::<Rig>();
+    let knobs = knobs(&rig);
+    let out = rig.health.read().level();
+    let heard = Heard { output: out, input: out, ..Heard::default() };
+    let rows = knobs.len().div_ceil(2).max(1);
+    rsx! {
+        div { "data-signal-macros": "phone",
+            style: "flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat({rows}, minmax(44px, 104px)); align-content: start; gap: 8px;",
+            if knobs.is_empty() {
+                div { style: "grid-column: 1 / 3; display: flex; align-items: center; justify-content: center; color: #8b8b94; font-family: {FONT}; font-size: 14px;",
+                    "This patch has no macros."
+                }
+            }
+            for k in knobs.into_iter() {
+                div { key: "{k.id}", style: "min-height: 0; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;",
+                    Cell {
+                        id: k.id.clone(),
+                        name: k.name.clone(),
+                        label: k.name.clone(),
+                        colour: k.color.clone(),
+                        value: k.value,
+                        rest: k.rest,
+                        scale: k.scale.clone(),
+                        level: (k.off && k.scale == "level").then_some(0.0),
+                        more: false,
+                        open: false,
+                        heard,
+                        tall: true,
+                        on_tap: move |()| {},
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn TouchMacroBar() -> Element {
+    let rig = use_context::<Rig>();
+    let knobs = knobs(&rig);
     let out = rig.health.read().level();
     let heard = Heard { output: out, input: out, ..Heard::default() };
     let pad = CELLS.saturating_sub(knobs.len());
@@ -187,10 +243,14 @@ fn Cell(
     more: bool,
     open: bool,
     heard: Heard,
+    /// As tall as what holds it (a phone's grid), not the bar's 44pt row.
+    #[props(default)]
+    tall: bool,
     on_tap: EventHandler<()>,
 ) -> Element {
     let rig = use_context::<Rig>();
     let bus = DragBus::try_use();
+    let height = if tall { "flex: 1; min-height: 44px;" } else { "height: 44px;" };
     let active = use_signal(|| false);
     // While a finger turns it, the cell shows where the finger is (the rig
     // answers a moment later).
@@ -279,7 +339,7 @@ fn Cell(
             role: "slider",
             "aria-label": "{label}",
             "aria-valuetext": "{readout}",
-            style: "position: relative; height: 44px; overflow: hidden; background: {bg}; touch-action: none; user-select: none; cursor: ew-resize;",
+            style: "position: relative; {height} overflow: hidden; background: {bg}; touch-action: none; user-select: none; cursor: ew-resize;",
             onmounted: move |e| {
                 let el = e.data();
                 spawn(async move {

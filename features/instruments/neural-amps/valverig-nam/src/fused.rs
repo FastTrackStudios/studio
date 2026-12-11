@@ -619,7 +619,7 @@ impl FusedLayers {
             // SAFETY: `fused()` reported the CPU has FMA and AVX.
             return unsafe { self.process_fma(input, condition, head, n) };
         }
-        self.process_lanes::<{ !cfg!(target_arch = "x86_64") }>(input, condition, head, n)
+        self.process_lanes::<{ crate::kernels::BASELINE_FUSED }>(input, condition, head, n)
     }
 
     #[cfg(target_arch = "x86_64")]

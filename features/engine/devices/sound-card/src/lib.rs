@@ -4,7 +4,9 @@
 //! length the driver chose; this splits it into blocks no longer than the
 //! config says, has the engine fill each, and interleaves them into the
 //! driver's buffer. How late each buffer was woken is measured against when
-//! it was due by the device's own count of frames. Every error the driver
+//! it was due by the device's own count of frames, after what that clock
+//! has slipped: a stall is late once, not every buffer after it, and a
+//! device clock slower than the system's never adds up to a late block. Every error the driver
 //! reports while running counts as an xrun.
 //!
 //! Inputs (`Config::inputs` above 0) are the default input device, opened
@@ -20,12 +22,17 @@
 //!
 //! A cpal stream can't move between threads on every platform, so it lives
 //! on a thread of its own, which closes it when the [`SoundCard`] is
-//! dropped. No test opens a real device: the parts that don't need one
-//! ([`Interleaver`], [`Inlet`]) are tested by hand.
+//! dropped. [`SoundCard::reopen`] closes the streams and opens them again
+//! on another device or buffer while the engine runs: the stream hands the
+//! engine's callback back as it closes ([`Handback`]), the new stream goes
+//! on from the same frame, and a device that refuses the new choice leaves
+//! the one before playing. No test opens a real device: the parts that
+//! don't need one ([`Interleaver`], [`Inlet`], [`Handback`]) are tested by
+//! hand.
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
@@ -52,6 +59,16 @@ pub struct Choice {
     pub input_from: u16,
     /// The device's channel the engine's output 1 plays on (0-based).
     pub output_at: u16,
+    /// The device's buffer, frames, split into the engine's blocks as it's
+    /// filled. 0: the engine's block.
+    pub buffer: u32,
+}
+
+impl Choice {
+    /// The buffer the device is asked for, for an engine of `block` frames.
+    fn buffer_for(&self, block: u32) -> u32 {
+        if self.buffer == 0 { block } else { self.buffer }
+    }
 }
 
 /// The first device of the default host whose name holds `part`, any case.
@@ -91,10 +108,15 @@ pub struct SoundCard {
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
     measured: Arc<Measured>,
-    /// The input device's name and how many channels it has, once open.
-    input: Option<(String, u16)>,
+    /// The input device's name and how many channels it has, once open
+    /// (after the output: see [`SoundCard::open`]).
+    input: Arc<Mutex<Option<(String, u16)>>>,
     /// Dropping it ends the thread that holds the stream, which closes it.
     close: Option<mpsc::Sender<()>>,
+    /// Where the stream hands the engine's callback back once it's closed.
+    back: Option<mpsc::Receiver<Interleaver>>,
+    /// The thread holding the streams, joined when they're closed.
+    holder: Option<thread::JoinHandle<()>>,
 }
 
 impl SoundCard {
@@ -105,6 +127,168 @@ impl SoundCard {
     /// The devices `choice` names.
     pub fn choosing(choice: Choice) -> Self {
         Self { choice, ..Self::default() }
+    }
+
+    /// The devices and buffer it opens.
+    pub fn choice(&self) -> &Choice {
+        &self.choice
+    }
+
+    /// Close the streams and open them on `choice`, the engine's callback
+    /// carried over and its clock going on from where it was. Not open
+    /// yet: `choice` is what it opens. A device that refuses `choice` is
+    /// said, and the choice before opened again.
+    pub fn reopen(&mut self, choice: Choice) -> Result<(), DeviceError> {
+        let Some(config) = self.config else {
+            self.choice = choice;
+            return Ok(());
+        };
+        let interleaver = self.close_streams()?;
+        let before = std::mem::replace(&mut self.choice, choice);
+        let Err(why) = self.start(config, interleaver) else {
+            return Ok(());
+        };
+        self.choice = before;
+        let interleaver = self.take_back()?;
+        self.start(config, interleaver)?;
+        Err(why)
+    }
+
+    /// The streams closed, and the engine's callback back from them.
+    fn close_streams(&mut self) -> Result<Interleaver, DeviceError> {
+        drop(self.close.take());
+        if let Some(holder) = self.holder.take() {
+            let _ = holder.join();
+        }
+        self.take_back()
+    }
+
+    /// The engine's callback, from a stream closed or refused.
+    fn take_back(&mut self) -> Result<Interleaver, DeviceError> {
+        let back = self.back.take().ok_or_else(|| DeviceError::Driver("the sound card holds no stream".into()))?;
+        back.recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| DeviceError::Driver("the closed stream didn't hand the engine back".into()))
+    }
+
+    /// Open the streams on the choice, `interleaver` filling the output.
+    /// Refused, the interleaver comes back through `take_back`.
+    fn start(&mut self, config: Config, interleaver: Interleaver) -> Result<(), DeviceError> {
+        let (opened, result) = mpsc::channel();
+        let (close, closed) = mpsc::channel::<()>();
+        let (back, from_stream) = mpsc::channel();
+        self.back = Some(from_stream);
+        let measured = self.measured.clone();
+        let buffer = self.choice.buffer_for(config.block_frames);
+        // Room for four buffers of input waiting: what the two streams'
+        // callbacks drifting apart can need.
+        let (into_ring, inlet) = Inlet::new(config, buffer, measured.clone());
+        let mut handback = Handback {
+            interleaver: Some(interleaver.with_inlet(inlet)),
+            back,
+        };
+        let xruns = self.xruns.clone();
+        let input_xruns = self.xruns.clone();
+        let choice = self.choice.clone();
+        let output_at = usize::from(choice.output_at);
+        let input_opened = self.input.clone();
+        let holder = thread::Builder::new()
+            .name("sound card".into())
+            .spawn(move || {
+                let device = output_device(&choice).ok_or(DeviceError::NoDevice);
+                let stream = device.and_then(|device| {
+                    // Outputs past the first: the device opened that wide,
+                    // the engine's played from `output_at` on.
+                    let wanted = cpal::StreamConfig {
+                        channels: config.channels + choice.output_at,
+                        sample_rate: config.rate.hz(),
+                        buffer_size: cpal::BufferSize::Fixed(buffer),
+                    };
+                    // Frame 0 is due at the first callback, not when the
+                    // stream was asked for: CoreAudio takes a few hundred
+                    // ms to open one, which would make every buffer after
+                    // it that late (every block an xrun). A stream opened
+                    // again goes on from the engine's clock: its first
+                    // callback is due then.
+                    let mut started: Option<(Instant, u64)> = None;
+                    let rate = config.rate.hz();
+                    let output_latency = measured.clone();
+                    let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                        let stamp = info.timestamp();
+                        output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
+                        let Some(interleaver) = handback.interleaver.as_mut() else { return };
+                        let (started, from) = *started.get_or_insert_with(|| (Instant::now(), interleaver.due_nanos()));
+                        interleaver.fill(out, output_at, from + started.elapsed().as_nanos() as u64);
+                    };
+                    let error = move |_: cpal::Error| {
+                        xruns.fetch_add(1, Relaxed);
+                    };
+                    let stream = device
+                        .build_output_stream(wanted, data, error, None)
+                        .map_err(|why| match why.kind() {
+                            cpal::ErrorKind::UnsupportedConfig => DeviceError::Unsupported {
+                                hz: config.rate.hz(),
+                                channels: config.channels + choice.output_at,
+                            },
+                            _ => DeviceError::Driver(why.to_string()),
+                        })?;
+                    stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
+                    Ok(stream)
+                });
+                match stream {
+                    Ok(stream) => {
+                        // The opener waits for this answer, so it's still listening.
+                        let _ = opened.send(Ok(()));
+                        // The input after the output has answered: on macOS,
+                        // opening it waits for the person to allow the
+                        // microphone (a first launch from Finder), and the
+                        // engine, the window and playback don't wait with it.
+                        // Until it opens, inputs are silent (counted as
+                        // dropped). No input device, or one that can't run at
+                        // the output's rate, leaves them silent (no names).
+                        let input = match config.inputs {
+                            0 => None,
+                            _ => open_input(config, buffer, &choice, into_ring, measured, input_xruns).ok(),
+                        };
+                        if let Some((_, name, channels)) = &input {
+                            *input_opened.lock().unwrap_or_else(PoisonError::into_inner) = Some((name.clone(), *channels));
+                        }
+                        // Hold the streams until the sound card is dropped or
+                        // reopened (its sender going away ends the wait, as an
+                        // error). The output stream dropped hands the engine back.
+                        let _ = closed.recv();
+                        drop(input);
+                        drop(stream);
+                    }
+                    // As above: the opener is waiting for this. The refused
+                    // stream has dropped its callback: the engine is back.
+                    Err(why) => {
+                        let _ = opened.send(Err(why));
+                    }
+                }
+            })
+            .map_err(|why| DeviceError::Driver(why.to_string()))?;
+        self.holder = Some(holder);
+        result
+            .recv()
+            .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
+        self.close = Some(close);
+        Ok(())
+    }
+}
+
+/// The engine's half of a stream, held by its callback and handed back when
+/// the stream is dropped (closed, or refused by the driver), so the next
+/// stream plays the same engine on from the same frame.
+struct Handback {
+    interleaver: Option<Interleaver>,
+    back: mpsc::Sender<Interleaver>,
+}
+
+impl Drop for Handback {
+    fn drop(&mut self) {
+        if let Some(interleaver) = self.interleaver.take() {
+            let _ = self.back.send(interleaver);
+        }
     }
 }
 
@@ -129,81 +313,8 @@ impl AudioDevice for SoundCard {
         if self.config.is_some() {
             return Err(DeviceError::AlreadyOpen);
         }
-        let (opened, result) = mpsc::channel();
-        let (close, closed) = mpsc::channel::<()>();
-        let measured = self.measured.clone();
-        // Room for four blocks of input waiting: what the two streams'
-        // callbacks drifting apart can need.
-        let (into_ring, inlet) = Inlet::new(config, measured.clone());
-        let mut interleaver = Interleaver::new(config, callback, self.frames.clone()).with_inlet(inlet);
-        let xruns = self.xruns.clone();
-        let input_xruns = self.xruns.clone();
-        let choice = self.choice.clone();
-        let output_at = usize::from(choice.output_at);
-        thread::Builder::new()
-            .name("sound card".into())
-            .spawn(move || {
-                let device = output_device(&choice).ok_or(DeviceError::NoDevice);
-                let stream = device.and_then(|device| {
-                    // Outputs past the first: the device opened that wide,
-                    // the engine's played from `output_at` on.
-                    let wanted = cpal::StreamConfig {
-                        channels: config.channels + choice.output_at,
-                        sample_rate: config.rate.hz(),
-                        buffer_size: cpal::BufferSize::Fixed(config.block_frames),
-                    };
-                    let started = Instant::now();
-                    let rate = config.rate.hz();
-                    let output_latency = measured.clone();
-                    let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                        let stamp = info.timestamp();
-                        output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
-                        interleaver.fill(out, output_at, started.elapsed().as_nanos() as u64);
-                    };
-                    let error = move |_: cpal::Error| {
-                        xruns.fetch_add(1, Relaxed);
-                    };
-                    let stream = device
-                        .build_output_stream(wanted, data, error, None)
-                        .map_err(|why| match why.kind() {
-                            cpal::ErrorKind::UnsupportedConfig => DeviceError::Unsupported {
-                                hz: config.rate.hz(),
-                                channels: config.channels + choice.output_at,
-                            },
-                            _ => DeviceError::Driver(why.to_string()),
-                        })?;
-                    stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
-                    // No input device, or one that can't run at the output's
-                    // rate, leaves the inputs silent (no names): the output
-                    // still plays.
-                    let input = match config.inputs {
-                        0 => None,
-                        _ => open_input(config, &choice, into_ring, measured, input_xruns).ok(),
-                    };
-                    Ok((stream, input))
-                });
-                match stream {
-                    Ok((stream, input)) => {
-                        // The opener waits for this answer, so it's still listening.
-                        let _ = opened.send(Ok(input.as_ref().map(|(_, name, channels)| (name.clone(), *channels))));
-                        // Hold the streams until the sound card is dropped (its
-                        // sender going away ends the wait, as an error).
-                        let _ = closed.recv();
-                        drop(input);
-                        drop(stream);
-                    }
-                    // As above: the opener is waiting for this.
-                    Err(why) => {
-                        let _ = opened.send(Err(why));
-                    }
-                }
-            })
-            .map_err(|why| DeviceError::Driver(why.to_string()))?;
-        self.input = result
-            .recv()
-            .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
+        self.start(config, Interleaver::new(config, callback, self.frames.clone()))?;
         self.config = Some(config);
-        self.close = Some(close);
         Ok(())
     }
 
@@ -221,7 +332,8 @@ impl AudioDevice for SoundCard {
     }
 
     fn input_names(&self) -> Vec<String> {
-        let Some((name, channels)) = &self.input else { return Vec::new() };
+        let input = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((name, channels)) = &*input else { return Vec::new() };
         let opened = self.config.map_or(0, |config| config.inputs).min(*channels);
         (1..=opened).map(|n| format!("{name} {n}")).collect()
     }
@@ -248,6 +360,7 @@ fn frames_in(duration: std::time::Duration, rate: u32) -> u32 {
 /// `ring`; the stream, its name and its channel count.
 fn open_input(
     config: Config,
+    buffer: u32,
     choice: &Choice,
     mut ring: rtrb::Producer<f32>,
     measured: Arc<Measured>,
@@ -281,15 +394,15 @@ fn open_input(
     let error = move |_: cpal::Error| {
         xruns.fetch_add(1, Relaxed);
     };
-    // The engine's block when the device's range holds it, so the input
+    // The output's buffer when the device's range holds it, so the input
     // waits no longer than the output's own buffer; else the driver's.
     let fits = device.supported_input_configs().is_ok_and(|mut configs| {
         configs.any(|range| match range.buffer_size() {
-            cpal::SupportedBufferSize::Range { min, max } => (*min..=*max).contains(&config.block_frames),
+            cpal::SupportedBufferSize::Range { min, max } => (*min..=*max).contains(&buffer),
             cpal::SupportedBufferSize::Unknown => false,
         })
     });
-    let buffer = if fits { cpal::BufferSize::Fixed(config.block_frames) } else { cpal::BufferSize::Default };
+    let buffer = if fits { cpal::BufferSize::Fixed(buffer) } else { cpal::BufferSize::Default };
     let stream = device
         .build_input_stream(wanted(buffer), data, error, None)
         .map_err(|why| match why.kind() {
@@ -313,10 +426,11 @@ pub struct Inlet {
 
 impl Inlet {
     /// The ring (its producer for the input stream) and its real-time end,
-    /// with room for four blocks.
-    fn new(config: Config, measured: Arc<Measured>) -> (rtrb::Producer<f32>, Inlet) {
+    /// with room for four of the device's buffers (`buffer` frames) or of
+    /// the engine's blocks, the longer.
+    fn new(config: Config, buffer: u32, measured: Arc<Measured>) -> (rtrb::Producer<f32>, Inlet) {
         let inputs = usize::from(config.inputs);
-        let (producer, ring) = rtrb::RingBuffer::new((4 * config.block_frames as usize * inputs).max(1));
+        let (producer, ring) = rtrb::RingBuffer::new((4 * config.block_frames.max(buffer) as usize * inputs).max(1));
         (producer, Inlet { ring, inputs, measured })
     }
 
@@ -354,7 +468,19 @@ pub struct Interleaver {
     inlet: Option<Inlet>,
     /// Frames asked for so far: the device's clock, shared with the status.
     frames: Arc<AtomicU64>,
+    /// How far the device's clock has slipped behind the system's, ns:
+    /// added to when a buffer is due. A stall (a dropout, the device
+    /// stopping while an input opens on it) slips it by the stall, so it's
+    /// late once, not every buffer after; a device clock a little slower
+    /// than the system's slips it a little every buffer, so its drift never
+    /// adds up to a block.
+    slip: u64,
 }
+
+/// The share of each buffer's lateness the clock slips by, as a shift: an
+/// eighth. A device clock 100 ppm slow (0.5 us a 256-frame block) then
+/// settles 4 us late, and jitter never piles up.
+const DRIFT_SHIFT: u32 = 3;
 
 impl Interleaver {
     pub fn new(config: Config, callback: Box<dyn Callback>, frames: Arc<AtomicU64>) -> Self {
@@ -365,6 +491,7 @@ impl Interleaver {
             inlet: None,
             callback,
             frames,
+            slip: 0,
         }
     }
 
@@ -373,14 +500,25 @@ impl Interleaver {
         Self { inlet: Some(inlet), ..self }
     }
 
-    /// Fill `out` (interleaved, every channel), woken `now_nanos` after the
-    /// stream started. Real-time safe.
+    /// When the next buffer is due, ns after frame 0: where a stream opened
+    /// again starts counting.
+    fn due_nanos(&self) -> u64 {
+        self.frames.load(Relaxed).saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz().max(1)) + self.slip
+    }
+
+    /// Fill `out` (interleaved, every channel), woken `now_nanos` after
+    /// frame 0 was due. Real-time safe.
     pub fn fill(&mut self, out: &mut [f32], output_at: usize, now_nanos: u64) {
         let channels = usize::from(self.config.channels.max(1)) + output_at;
         let mut clock = self.frames.load(Relaxed);
-        // When this buffer was due: the frames played so far, at the rate.
-        let due = clock.saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz());
+        // When this buffer was due: the frames played so far, at the rate,
+        // after what the device's clock has slipped.
+        let due = clock.saturating_mul(1_000_000_000) / u64::from(self.config.rate.hz()) + self.slip;
         let mut late = now_nanos.saturating_sub(due);
+        // Later than a block is a dropout, counted once: what comes after
+        // it is due from here. Less is jitter, or drift, followed slowly.
+        let first = (out.len() / channels).min(self.config.block_frames as usize) as u32;
+        self.slip += if late > self.config.rate.nanos(first) { late } else { late >> DRIFT_SHIFT };
         for chunk in out.chunks_mut(channels * self.config.block_frames as usize) {
             let frames = (chunk.len() / channels) as u32;
             if let Some(inlet) = &mut self.inlet {
@@ -443,7 +581,7 @@ mod tests {
     #[test]
     fn input_waiting_in_the_ring_is_handed_over_and_what_is_missing_is_silent_and_counted() {
         let measured = Arc::new(Measured::default());
-        let (mut ring, mut inlet) = Inlet::new(CONFIG, measured.clone());
+        let (mut ring, mut inlet) = Inlet::new(CONFIG, 0, measured.clone());
         for sample in [1.0, 2.0, 3.0] {
             ring.push(sample).unwrap();
         }
@@ -468,5 +606,62 @@ mod tests {
         assert_eq!(seen.lock().unwrap()[0], (48_000, 4, 2_000_000));
         interleaver.fill(&mut [0.0; 8], 0, 0);
         assert_eq!(seen.lock().unwrap()[1].2, 0, "early is not late");
+    }
+
+    /// A stream reopened (`SoundCard::reopen`): its callback dropped with
+    /// it hands the engine back, and the next stream plays on from the
+    /// frame the last one stopped at, its first buffer due then, not late.
+    #[test]
+    fn a_closed_stream_hands_the_engine_back_to_go_on_from_its_frame() {
+        let seen = Arc::default();
+        let (back, from_stream) = mpsc::channel();
+        let mut handback = Handback {
+            interleaver: Some(Interleaver::new(CONFIG, ramp(Arc::clone(&seen)), Arc::default())),
+            back,
+        };
+        handback.interleaver.as_mut().unwrap().fill(&mut [0.0; 2 * 8], 0, 0);
+        drop(handback);
+        let mut interleaver = from_stream.try_recv().expect("the engine handed back");
+        let due = interleaver.due_nanos();
+        assert_eq!(due, 8 * 1_000_000_000 / 48_000, "frame 8 is due next");
+        interleaver.fill(&mut [0.0; 2 * 4], 0, due);
+        assert_eq!(seen.lock().unwrap().last(), Some(&(8, 4, 0)), "on from frame 8, on time");
+    }
+
+    /// The blocks reported later than their own length (what the engine
+    /// counts as xruns), of callbacks of `frames` each woken at `when(k)`.
+    fn late_blocks(config: Config, frames: usize, callbacks: u64, when: impl Fn(u64) -> u64) -> Vec<u64> {
+        let seen: Arc<std::sync::Mutex<Vec<(u64, u32, u64)>>> = Arc::default();
+        let mut interleaver = Interleaver::new(config, ramp(Arc::clone(&seen)), Arc::default());
+        let mut out = vec![0.0; frames * usize::from(config.channels)];
+        let mut late = Vec::new();
+        for k in 0..callbacks {
+            interleaver.fill(&mut out, 0, when(k));
+            let mut seen = seen.lock().unwrap();
+            late.extend(seen.drain(..).filter(|(_, frames, late)| *late > config.rate.nanos(*frames)).map(|(start, ..)| start));
+        }
+        late
+    }
+
+    /// voyager: AudioHealth's xruns were every block. One stall (the device
+    /// stopped a while: a real dropout, or an input opened on it) is one
+    /// late block; the buffers after it come on time from there and aren't
+    /// late too.
+    #[test]
+    fn a_stall_is_late_once_not_every_buffer_after() {
+        let period = CONFIG.rate.nanos(8);
+        let stall = 20_000_000;
+        let when = |k: u64| k * period + if k >= 10 { stall } else { 0 };
+        assert_eq!(late_blocks(CONFIG, 8, 100, when), [80], "the block after the stall, and no other");
+    }
+
+    /// A device clock a little slower than the system's (100 ppm) never
+    /// adds up to a late block, however long it plays: 200,000 blocks of
+    /// 256 frames (17 minutes; 107 ms of drift all told).
+    #[test]
+    fn a_device_clock_slower_than_the_systems_is_never_late() {
+        let config = Config { block_frames: 256, ..CONFIG };
+        let period = config.rate.nanos(256) as f64;
+        assert!(late_blocks(config, 256, 200_000, |k| (k as f64 * period * 1.000_1) as u64).is_empty());
     }
 }

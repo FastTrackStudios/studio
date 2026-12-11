@@ -1,0 +1,19 @@
+{
+  "name": "Nights Out",
+  "kind": "song",
+  "about": "the artist's teal and hot pink, the pair DTLA and Drive To LA share",
+  "slots": {
+    "back": "Turquoise",
+    "accent": "Magenta",
+    "front": "Cool White",
+    "hit": "Open White"
+  },
+  "song": "DTLA Cinematic Intro",
+  "variants": {
+    "Rainbow Road": {
+      "back": "Green",
+      "accent": "Gold",
+      "front": "Open White"
+    }
+  }
+}

@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a wave of light washing to the end of the rig and back every two bars — bridges, never jumps",
+	kind = "continuous",
+	weight = "light",
+	tags = { "wave", "bridge" },
 	recipe = {
 		steps = {
 			{

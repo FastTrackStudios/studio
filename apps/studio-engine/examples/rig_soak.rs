@@ -23,6 +23,7 @@ fn main() {
         input: String::new(),
         input_from: input.saturating_sub(1),
         output_at: 0,
+        buffer: 0,
     }));
     let engine = std::sync::Arc::new(studio_engine::start(Config {
         output: Output::SoundCard,

@@ -6,7 +6,9 @@
 //! file that doesn't load is refused with its line and never written, so
 //! the version playing stays.
 
-pub mod show;
+/// The library laid over a stage: its own crate, pure, so a library
+/// (Ignition's engine) can lay it too.
+pub use effect_library_show as show;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -27,6 +29,10 @@ pub struct FolderLibrary {
 struct State {
     library: Library,
     watch: Watch,
+    /// What an action's own look at the folder found, kept for the next
+    /// [`FolderLibrary::poll`]: the lights are made again from what poll
+    /// answers, so a change an action saw first must still reach them.
+    unseen: Vec<Change>,
 }
 
 impl FolderLibrary {
@@ -39,7 +45,11 @@ impl FolderLibrary {
         watch.poll(&mut library);
         Self {
             folder,
-            state: Mutex::new(State { library, watch }),
+            state: Mutex::new(State {
+                library,
+                watch,
+                unseen: Vec::new(),
+            }),
             last_good: show::LastGood::default(),
         }
     }
@@ -49,11 +59,15 @@ impl FolderLibrary {
         &self.folder
     }
 
-    /// Reads what changed in the folder.
+    /// What changed in the folder since the last poll, read: including
+    /// what an action read first (a `list_effect_files` that saw a new
+    /// file before the watcher did).
     pub fn poll(&self) -> Vec<Change> {
         let mut state = self.lock();
-        let State { library, watch } = &mut *state;
-        watch.poll(library)
+        let State { library, watch, unseen } = &mut *state;
+        let mut changes = std::mem::take(unseen);
+        changes.extend(watch.poll(library));
+        changes
     }
 
     /// Its per-frame effects' last good frames, kept while it is open.
@@ -87,18 +101,35 @@ impl FolderLibrary {
             family: effect.family.clone(),
             about: effect.about.clone(),
             params: effect.params.keys().cloned().collect(),
+            tags: effect.selectable_tags(),
+            not_portable: effect.not_portable.clone(),
+            alias: effect.alias.clone(),
             error: library.errors().find(|e| e.effect == effect.name).map(ToString::to_string),
+            plays: true,
         }
     }
 
+    /// Every entry of the kind asked for and, with the effects, each file
+    /// that has never loaded (`plays: false`, with its error).
     fn list(&self, library: &Library, presets: bool) -> Answer {
-        Answer::List(
-            library
-                .entries()
-                .filter(|e| e.preset == presets)
-                .map(|e| self.summary(library, e))
-                .collect(),
-        )
+        let good = library.entries().filter(|e| e.preset == presets).map(|e| self.summary(library, e));
+        let broken = library
+            .errors()
+            .filter(|e| !presets && library.effect(&e.effect).is_none())
+            .map(|e| EffectSummary {
+                name: e.effect.clone(),
+                kind: EntryKind::Recipe,
+                origin: self.origin(&e.effect),
+                family: String::new(),
+                about: String::new(),
+                params: Vec::new(),
+                tags: Vec::new(),
+                not_portable: None,
+                alias: None,
+                error: Some(e.to_string()),
+                plays: false,
+            });
+        Answer::List(good.chain(broken).collect())
     }
 
     fn read(&self, library: &Library, name: &str, presets: bool) -> Result<Answer, E> {
@@ -152,8 +183,8 @@ impl EffectLibrary for FolderLibrary {
     fn execute(&self, action: &A) -> Result<Answer, E> {
         action.check()?;
         let mut state = self.lock();
-        let State { library, watch } = &mut *state;
-        watch.poll(library);
+        let State { library, watch, unseen } = &mut *state;
+        unseen.extend(watch.poll(library));
         match action {
             A::ListEffectFiles => Ok(self.list(library, false)),
             A::ListMatricksPresets => Ok(self.list(library, true)),

@@ -71,6 +71,7 @@
 mod drive;
 #[cfg(feature = "window")]
 mod native;
+mod splash;
 
 use std::{
     cell::RefCell,
@@ -110,6 +111,8 @@ struct Options {
     drive: bool,
     /// Headless, kept running (ticking) until stopped: for agents.
     keep: bool,
+    /// The first window maximized as it opens (`--maximized`; the Venue screenset always is).
+    maximized: bool,
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
     /// Where universe 1 goes as sACN, if anywhere (`--dmx-to <ip>`).
@@ -125,6 +128,9 @@ struct Options {
     stage_desk: bool,
     /// Stage-desk windows left out, by name (`--stage-without Chart`).
     stage_without: Vec<String>,
+    /// Reference mode from the start (`--reference`): each song's
+    /// reference alone, nothing else loaded.
+    reference: bool,
 }
 
 impl Options {
@@ -138,12 +144,14 @@ impl Options {
             headless: !cfg!(feature = "window"),
             drive: false,
             keep: false,
+            maximized: false,
             import_to: None,
             dmx_to: None,
             dmx_usb: None,
             setlists: Vec::new(),
             stage_desk: false,
             stage_without: Vec::new(),
+            reference: false,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -171,6 +179,8 @@ impl Options {
                     options.stage_without.push(args.next().cloned().ok_or("--stage-without takes a stage-desk window's name (Chart, Lighting, Mixer)")?);
                 }
                 "--keep" => options.keep = true,
+                "--maximized" => options.maximized = true,
+                "--reference" => options.reference = true,
                 "--setlist" => {
                     options.setlists.push(args.next().cloned().ok_or("--setlist takes a setlist's id (the name of its file in the setlists' folder)")?);
                 }
@@ -188,7 +198,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -209,7 +219,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Called as `studio-mcp` (a link to this program, beside it in the
+    // installed app, where old Studio's own `studio-mcp` was): `studio mcp`.
+    if std::env::args_os().next().is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp")) {
+        args.insert(0, "mcp".to_owned());
+    }
     match run(&args, &|name| std::env::var(name).ok()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -224,9 +239,36 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         Some(("mcp", rest)) => return studio::agent::mcp(rest),
         Some(("do", rest)) => std::process::exit(studio::agent::act(rest)),
+        // `studio connect-ableton <host> [port] [--socket …]`: Studio Ableton
+        // Live's remote, by Live's address (transport_link.connect_ableton).
+        Some(("connect-ableton", rest)) => {
+            let Some((host, rest)) = rest.split_first().filter(|(host, _)| !host.starts_with("--")) else {
+                return Err("studio connect-ableton <Live's address or name> [port] [--socket <path>]".into());
+            };
+            let mut call = vec!["transport_link.connect_ableton".to_string(), format!("host={host}")];
+            let rest = match rest.split_first() {
+                Some((port, rest)) if !port.starts_with("--") => {
+                    call.push(format!("port={port}"));
+                    rest
+                }
+                _ => rest,
+            };
+            call.extend(rest.iter().cloned());
+            std::process::exit(studio::agent::act(&call))
+        }
+        // `studio find-ableton`: the Lives with Studio Link on this network.
+        Some(("find-ableton", rest)) => {
+            let call: Vec<String> = std::iter::once("transport_link.find_ableton".to_string()).chain(rest.iter().cloned()).collect();
+            std::process::exit(studio::agent::act(&call))
+        }
         Some(("look", rest)) => std::process::exit(studio::agent::look(rest)),
+        Some(("gallery", rest)) => std::process::exit(studio::gallery::gallery(rest)),
         Some(("script", rest)) => std::process::exit(studio::agent::script(rest)),
+        Some(("plan", rest)) => std::process::exit(studio::agent::plan(rest)),
         Some(("light-set", rest)) => std::process::exit(studio::agent::light_set(rest)),
+        // The splash another Studio started while it opens a session (`splash.rs`).
+        #[cfg(feature = "window")]
+        Some(("splash", rest)) => return splash::run(rest.first().map_or("", String::as_str)),
         _ => {}
     }
     // `studio sync-check <song.rpp> <session folder>`: each region's audio, heard where the .rpp has it?
@@ -271,6 +313,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         print!("{}", studio::setlist_import::run(&engine, &config, &options)?);
         return Ok(());
     }
+    // `studio new [name]`: a new empty project in the songs' folder, opened.
+    let args = new_project_args(args, env)?;
     // `studio signal …`: Signal Live's own flags, then Studio's.
     let (signal, args) = match args.split_first() {
         Some((first, rest)) if first == "signal" => {
@@ -303,6 +347,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         (None, None) => (None, None),
     };
+    // A session to load: the splash started now (it shows only if the load
+    // takes a while), and the windows wait for the project (`splash.rs`).
+    let loading = splash::wanted(options.path.as_deref(), &options.setlists, options.headless, joining.is_some(), env);
+    let splash = loading.as_deref().and_then(splash::Splash::spawn);
     // A joined window's engine stays silent: the host plays. It finds the
     // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(
@@ -313,6 +361,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         true,
         interface.as_ref().filter(|_| joining.is_none()),
     )?);
+    if let Some(name) = &loading {
+        splash::begin(&engine, name, options.path.as_deref());
+    }
+    let splash = splash.map(|splash| splash.follow(engine.loading.clone(), *STARTED.get_or_init(Instant::now)));
     if let Some(output) = universe_one(options.dmx_to, options.dmx_usb.clone()) {
         send_dmx(&engine, output)?;
     }
@@ -323,6 +375,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
+    // Home's places: where new projects go, the recent projects' file.
+    let places = Rc::new(studio::launcher::Places::of(&config, studio::library::platform().data_dir.as_deref(), env));
+    if joining.is_none()
+        && let Some(folder) = &folder
+    {
+        places.note(folder, studio::launcher::unix_ms());
+    }
+    // Reference mode, asked for (`--reference`, or `reference true` in the
+    // config file): before any song or setlist opens, so none
+    // brings its plug-ins in, and each setlist opens in it.
+    if (options.reference || config.reference) && joining.is_none() {
+        engine.hear(setlist::Hearing::Reference).map_err(|why| format!("reference mode: {why}"))?;
+        eprintln!("studio: reference mode: each song's reference alone (`studio do perform.hear by=stems` to hear the stems)");
+    }
     // The MIDI ports open, and the surfaces and the transport link ticked,
     // for as long as the app runs.
     let _devices = studio::devices::start(&engine);
@@ -351,6 +417,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(invite) => invite.clone(),
         None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
     };
+    // A folder Home opens is locked naming the relay this session is shared on.
+    if joining.is_none()
+        && let Some(socket) = invite.0.strip_prefix("unix:")
+    {
+        places.locks.share_on(PathBuf::from(socket));
+    }
     if joining.is_none() {
         // A session with a folder is joined by the folder; one without (a
         // REAPER project imported, unsaved) by the invite it's shared on.
@@ -386,7 +458,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             autosaves: options.path.is_none(),
             ..studio::signal_live::Plan::default()
         });
-        hub.borrow_mut().signal_live()?;
+        hub.borrow_mut().load_signal_live()?;
     }
     // On a real clock, the engine takes in what the windows send on a
     // thread of its own: the frames don't wait while it reads a change.
@@ -450,12 +522,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                         studio::studio::SIGNAL_LIVE
                     } else if options.people > 1 || joining.is_some() {
                         studio::studio::COLLABORATE
+                    } else if studio::launcher::starts_on_launcher(options.path.as_deref(), &options.setlists, stage.is_some()) {
+                        studio::launcher::LAUNCHER
                     } else {
                         "Session"
                     })
                     .to_owned()
                 }),
                 control: control.clone().map(|inbox| studio::control::Slot { inbox, window: n }),
+                // Home and the places rail: the first window of a studio
+                // that hosts, not a stage desk's.
+                home: (n == 0 && joining.is_none() && stage.is_none()).then(|| places.clone()),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
@@ -470,6 +547,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         hub.rejoin_with(Box::new(move |peer| {
             network.connect(&invite, PeerId(peer)).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the session: {why}"))
         }));
+    }
+    // Opening a session: every window has the project before any is shown.
+    if loading.is_some() {
+        splash::catch_up(&platforms, &hub, &engine, now_ms, Duration::from_secs(120));
+        engine.loading.finish();
     }
     // A crowd of made-up collaborators, when asked for (`STUDIO_CROWD=3`):
     // real copies of the session on a thread of their own, for as long as
@@ -527,10 +609,30 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .inspect_err(|why| eprintln!("studio: the stage desk isn't placed: {why}"))
                 .ok()
         });
+        // The splash goes when the main window draws its first frame.
+        let first_frame = Box::new(move || {
+            if let Some(splash) = splash {
+                splash.close();
+            }
+        });
+        // This Studio runs the lights: the phone's link opened now, at
+        // launch (macOS asks about incoming connections while the splash is
+        // up, not mid-show), and hosted whatever the window shows. A joined
+        // window drives another Studio's lights; it hosts nothing.
+        if joining.is_none()
+            && let Some(settings) = studio::lights_link::LinkSettings::of_this_machine(studio::library::platform().data_dir, env)
+        {
+            studio::lights_link::configure(settings);
+        }
         #[cfg(feature = "window")]
-        native::run(platforms, titles);
+        {
+            let maximized = options.maximized || options.screenset.as_deref().is_some_and(|set| set.trim().eq_ignore_ascii_case(studio::studio::VENUE));
+            native::run(platforms, titles, maximized, first_frame);
+        }
+        // Quit: the phones' link stopped with the windows.
+        studio::lights_link::unconfigure();
         #[cfg(not(feature = "window"))]
-        let _ = titles;
+        let _ = (titles, first_frame);
         Ok(())
     };
     // The host closing closes the session: sharing stops (the relay closes
@@ -560,7 +662,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
 fn session_folder(path: &Path) -> Option<PathBuf> {
     let folder = match std::fs::metadata(path) {
         Ok(found) => found.is_dir(),
-        Err(why) => why.kind() == std::io::ErrorKind::NotFound && path.extension().is_none(),
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound && !is_project_file(path),
     };
     if folder {
         return Some(path.to_path_buf());
@@ -569,6 +671,32 @@ fn session_folder(path: &Path) -> Option<PathBuf> {
         .is_some_and(|extension| extension == "session")
         .then(|| path.parent().map(Path::to_path_buf))
         .flatten()
+}
+
+/// The kinds of file Studio opens or imports (a path that isn't there and
+/// isn't one of these is a session folder to make: `Song.v2` is a folder).
+const PROJECT_FILES: [&str; 8] = ["rpp", "session", "als", "json", "ptx", "logicx", "dawproject", "studio"];
+
+/// Whether `path` names a file Studio opens or imports, by its extension.
+fn is_project_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
+/// `studio new [name] [flags…]` as `studio <songs>/<name> [flags…]`: the
+/// songs' folder's first free "Untitled", "Untitled 2"… (or `name`, or
+/// "<name> 2"…), which opening makes. Any other command line as it is.
+fn new_project_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
+    let Some(("new", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) else {
+        return Ok(args.to_vec());
+    };
+    let (wanted, rest) = match rest.split_first() {
+        Some((name, rest)) if !name.starts_with("--") => (Some(name.as_str()), rest),
+        _ => (None, rest),
+    };
+    let config = studio_config::load(env, &studio::library::platform(), &studio::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+    std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+    let folder = studio::launcher::new_project_folder(&config.songs, wanted);
+    Ok(std::iter::once(folder.display().to_string()).chain(rest.iter().cloned()).collect())
 }
 
 /// Whether this process hosts a session folder or joins its host.
@@ -720,7 +848,7 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
         }
         return Ok(());
     }
-    if !path.exists() && path.extension().is_none() {
+    if !path.exists() && !is_project_file(path) {
         engine.new_session(path).map_err(|why| why.to_string())?;
         eprintln!("studio: a new session in {}", path.display());
         return Ok(());
@@ -854,12 +982,34 @@ mod tests {
         assert_eq!(session_folder(&made.join("Song.session")), Some(made), "a session's text: its folder");
     }
 
+    #[test]
+    fn a_name_with_a_dot_that_isnt_a_project_file_is_a_folder_to_make() {
+        let root = tempfile::tempdir().expect("a folder");
+        let dotted = root.path().join("Song.v2");
+        assert_eq!(session_folder(&dotted), Some(dotted.clone()), "not a kind of file Studio opens");
+        assert_eq!(session_folder(&root.path().join("Live Set.als")), None, "an Ableton set is a file");
+        assert_eq!(session_folder(&root.path().join("Song.RPP")), None, "whatever its case");
+    }
+
+    #[test]
+    fn studio_new_opens_the_next_free_untitled_in_the_songs_folder_and_keeps_its_flags() {
+        let root = tempfile::tempdir().expect("a folder");
+        let songs = root.path().join("Songs");
+        std::fs::create_dir_all(songs.join("Untitled")).expect("one there already");
+        let env = |name: &str| (name == studio_config::ENV_SONGS).then(|| songs.display().to_string());
+        let args = |line: &[&str]| new_project_args(&line.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &env).expect("a command line");
+        assert_eq!(args(&["new", "--null"]), [songs.join("Untitled 2").display().to_string(), "--null".to_owned()]);
+        assert_eq!(args(&["new", "Sleigh Ride"]), [songs.join("Sleigh Ride").display().to_string()]);
+        assert_eq!(args(&["Song", "--null"]), ["Song", "--null"], "anything else as it is");
+    }
+
     fn parsed(args: &[&str]) -> Result<Options, String> {
         Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
     }
 
     #[test]
     fn a_show_goes_out_of_a_usb_port_from_the_launch() {
+        assert!(parsed(&["--reference"]).unwrap().reference && !parsed(&[]).unwrap().reference);
         let options = parsed(&["--setlist", "recital", "--dmx-usb", "serial:A10K"]).unwrap();
         assert_eq!(options.dmx_usb, Some(dmx_out::UsbDevice::Serial("A10K".into())));
         let output = universe_one(options.dmx_to, options.dmx_usb).expect("universe 1 goes out");

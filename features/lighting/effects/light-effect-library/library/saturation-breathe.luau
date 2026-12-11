@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the look washing toward pastel and back to full colour over four bars — verses, felt not seen",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "drift" },
 	recipe = {
 		steps = {
 			{

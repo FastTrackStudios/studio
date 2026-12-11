@@ -47,6 +47,10 @@ pub struct Stage {
     /// `phaser` files), when the stage was given them: a clip naming one
     /// plays through it rather than a recipe.
     pub per_frame: Option<std::sync::Arc<dyn crate::per_frame::PerFrameEffects>>,
+    /// What the song's per-frame effects hear (its hits, sections and
+    /// levels), worked out when the song was loaded: `ctx.hits`,
+    /// `ctx.section` and `ctx.audio`.
+    pub music: Option<std::sync::Arc<crate::per_frame::Music>>,
 }
 
 /// Why a stage couldn't be read.
@@ -60,11 +64,18 @@ pub enum StageError {
     Binding(String),
 }
 
-fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, StageError> {
+/// A venue file through `read`, `None` when it isn't there.
+fn read_json<T: for<'de> Deserialize<'de>>(read: &light_show::show_file::ReadFile<'_>, path: &Path) -> Result<Option<T>, StageError> {
     let shown = path.display().to_string();
-    let text = std::fs::read_to_string(path).map_err(|why| StageError::Read { path: shown.clone(), why })?;
-    serde_json::from_str(&text).map_err(|why| StageError::Parse { path: shown, why })
+    let Some(text) = read(path) else { return Ok(None) };
+    let text = text.map_err(|why| StageError::Read { path: shown.clone(), why })?;
+    serde_json::from_str(&text).map(Some).map_err(|why| StageError::Parse { path: shown, why })
 }
+
+fn missing(path: &Path) -> StageError {
+    StageError::Read { path: path.display().to_string(), why: std::io::Error::from(std::io::ErrorKind::NotFound) }
+}
+
 
 /// A venue's `groups.json` entry: a label and channel ranges (`"1-48"`,
 /// or a number).
@@ -127,12 +138,21 @@ impl Stage {
     /// # Errors
     /// A file that's there and doesn't read; the profile doesn't read.
     pub fn from_venue_text(dir: &Path, profile_text: &str, fixtures: &light_fixture::Library) -> Result<Stage, StageError> {
-        let records: Vec<VenueFixture> = read(&dir.join("fixtures.json"))?;
-        let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
-        let groups: Vec<GroupRecord> = if dir.join("groups.json").is_file() { read(&dir.join("groups.json"))? } else { Vec::new() };
-        let mut palettes: Palettes = if dir.join("palettes.json").is_file() { read(&dir.join("palettes.json"))? } else { Palettes::default() };
+        Stage::from_venue_read(dir, profile_text, fixtures, &light_show::show_file::read_file)
+    }
+
+    /// [`Stage::from_venue_text`] with the venue's files read through
+    /// `read` (a venue held in memory: a browser's, from Drive).
+    ///
+    /// # Errors
+    /// As [`Stage::from_venue_text`]; `fixtures.json` missing.
+    pub fn from_venue_read(dir: &Path, profile_text: &str, fixtures: &light_fixture::Library, read: &light_show::show_file::ReadFile<'_>) -> Result<Stage, StageError> {
+        let records: Vec<VenueFixture> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
+        let hung: Vec<Hung> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
+        let groups: Vec<GroupRecord> = read_json(read, &dir.join("groups.json"))?.unwrap_or_default();
+        let mut palettes: Palettes = read_json(read, &dir.join("palettes.json"))?.unwrap_or_default();
         let profile: Profile = Profile::parse(profile_text).map_err(|why| StageError::Binding(why.to_string()))?;
-        let roles = light_show::show_file::load_venue_binding(dir).map_err(|why| StageError::Binding(why.to_string()))?;
+        let roles = light_show::show_file::load_venue_binding_from(dir, read).map_err(|why| StageError::Binding(why.to_string()))?;
         for colour in profile.colors.iter().chain(&roles.colors) {
             if palettes.color(&colour.name).is_none() {
                 palettes.colors.push(colour.clone());
@@ -179,6 +199,7 @@ impl Stage {
             scenes: std::collections::BTreeMap::new(),
             positions: std::collections::BTreeMap::new(),
             per_frame: None,
+            music: None,
         })
     }
 
@@ -243,6 +264,7 @@ impl Stage {
             profile,
             positions,
             per_frame: None,
+            music: None,
         }
     }
 
@@ -378,6 +400,15 @@ pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Libr
 /// # Errors
 /// A file that's there and doesn't read; the profile doesn't read.
 pub fn venue_project_text(dir: &Path, profile_text: &str, documents: &light_fixture::Library) -> Result<VenueProject, StageError> {
+    venue_project_read(dir, profile_text, documents, &light_show::show_file::read_file)
+}
+
+/// [`venue_project_text`] with the venue's files read through `read` (a
+/// venue held in memory).
+///
+/// # Errors
+/// As [`venue_project_text`]; `fixtures.json` missing.
+pub fn venue_project_read(dir: &Path, profile_text: &str, documents: &light_fixture::Library, read: &light_show::show_file::ReadFile<'_>) -> Result<VenueProject, StageError> {
     #[derive(Deserialize)]
     struct Extra {
         #[serde(default)]
@@ -392,11 +423,11 @@ pub fn venue_project_text(dir: &Path, profile_text: &str, documents: &light_fixt
         #[serde(default)]
         mode: String,
     }
-    let records: Vec<VenueFixture> = read(&dir.join("fixtures.json"))?;
-    let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
-    let extra: Vec<Extra> = read(&dir.join("fixtures.json"))?;
-    let groups: Vec<GroupRecord> = if dir.join("groups.json").is_file() { read(&dir.join("groups.json"))? } else { Vec::new() };
-    let stage = Stage::from_venue_text(dir, profile_text, documents)?;
+    let records: Vec<VenueFixture> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
+    let hung: Vec<Hung> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
+    let extra: Vec<Extra> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
+    let groups: Vec<GroupRecord> = read_json(read, &dir.join("groups.json"))?.unwrap_or_default();
+    let stage = Stage::from_venue_read(dir, profile_text, documents, read)?;
     let gaps = dmx_encode::table::address_gaps(&records);
     let mut types: Vec<fixture::FixtureType> = Vec::new();
     let mut fixtures = Vec::new();

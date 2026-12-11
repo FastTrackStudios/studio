@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "the circle on tap tempo — busking a set with no track running",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "circle", "tap" },
 	recipe = {
 		steps = {
 			{

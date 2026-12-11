@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "the two halves of the rig circling opposite ways so the beams meet and part over four bars — choruses and outros",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "circle", "chorus" },
 	recipe = {
 		steps = {
 			{

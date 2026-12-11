@@ -35,6 +35,10 @@ required-features = ["showcase"]
 name = "harness"
 required-features = ["showcase"]
 
+[[test]]
+name = "lights_link"
+required-features = ["showcase"]
+
 [features]
 default = ["window"]
 # The window on screen (app-shell on dioxus-native, Blitz): `just studio`.
@@ -88,6 +92,11 @@ studio-engine.workspace = true
 recording.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
+project-file.workspace = true
+# The show's palettes, as the phone's desk shows them.
+palette.workspace = true
+# The song's sections, as Ignition's cues.
+progress-view-model.workspace = true
 session.workspace = true
 sync.workspace = true
 carrier.workspace = true
@@ -167,6 +176,8 @@ screen-surface.workspace = true
 screen-surface-view.workspace = true
 patch.workspace = true
 playback.workspace = true
+# The fixture tester's model (a fixture of the rig read for testing).
+fixture-test.workspace = true
 lighting-item.workspace = true
 show.workspace = true
 # The signal chain screen and the mixer strip's faces.
@@ -191,6 +202,13 @@ transport-bar.workspace = true
 progress-view.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
+# A GPU device of its own for the 3D pane drawn headless (stage_pane.rs), and
+# for its paint path's test (tests/layout.rs, ignored).
+pollster.workspace = true
+# Which fixtures light a lead point (Ignition's busk).
+light-patch.workspace = true
+# The effect library's effects, listed for the FX page.
+effect-library.workspace = true
 dock = { workspace = true, features = ["host"] }
 # The 3D stage's pane (`stage_pane.rs`): an architect process view, its
 # frames imported on each window's device and drawn by a Blitz widget.
@@ -208,6 +226,9 @@ dock-model.workspace = true
 dioxus.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
+# What opening a session is doing (`splash.rs`), and the splash drawn from it.
+loading.workspace = true
+loading-view.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 app-shell = { workspace = true, optional = true }
@@ -222,6 +243,13 @@ setlist.workspace = true
 setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
+# Home: New project, the recent projects, the setlists (#985).
+launcher-model.workspace = true
+# Ignition's factory library: looks seeded onto the desk, plans.
+ignition-library.workspace = true
+# Ignition driven from a phone: its presses in, the busk and desk out.
+ignition-link.workspace = true
+launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.
 ableton.workspace = true
@@ -238,6 +266,7 @@ show-import.workspace = true
 light-fixture.workspace = true
 flate2 = "1"
 time.workspace = true
+jiff.workspace = true
 song.workspace = true
 session-text.workspace = true
 
@@ -245,9 +274,9 @@ session-text.workspace = true
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# A fixture under test's attributes (tests/lights.rs).
+fixture.workspace = true
 architect-surface = { workspace = true, features = ["testing"] }
-# A GPU device for the 3D pane's paint path (tests/layout.rs, ignored).
-pollster.workspace = true
 # Who a lane plays on (`palette::Target`), in the setlist show's test.
 palette.workspace = true
 # The song progress bar's model, read in a test of a show's part on it.
@@ -270,6 +299,8 @@ dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
 mixer.workspace = true
+# A phone joining the lights' link, as the phone's own link does (tests/lights_link.rs).
+lan-carrier.workspace = true
 # The regions the progress test plays through.
 marker.workspace = true
 # A take recorded in one studio, seen in the other (tests/recording_together.rs,

@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams lit as they rise and dark as they fall, so light only ever climbs — builds and pre-choruses",
+	kind = "build",
+	weight = "medium",
+	tags = { "beams", "riser" },
 	recipe = {
 		steps = {
 			{

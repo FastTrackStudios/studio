@@ -1,0 +1,32 @@
+[package]
+name = "web-drive-access"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Drive from a browser: HTTP to the Drive server beside Studio's page, and its /sync socket (drive-client) for live changes and writes (docs/web.md's routes)"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+drive-access.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# The org's tree document, read and written as Drive keeps it; a blob's hash.
+loro.workspace = true
+blake3.workspace = true
+
+# fetch and timers: a browser's.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.127"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3.104"
+web-sys = { version = "0.3.104", features = ["Window", "Request", "RequestInit", "RequestCredentials", "Response", "Headers", "Location", "Storage", "Crypto", "Document", "HtmlDocument"] }
+# Drive's /sync: live changes to the org's tree, and writes.
+drive-client.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

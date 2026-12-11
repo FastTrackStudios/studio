@@ -9,7 +9,8 @@
 //! on screen is the page printed.
 
 use std::sync::OnceLock;
-use std::time::Instant;
+// std's `Instant` panics in a browser; web-time's is std's natively.
+use web_time::Instant;
 
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;

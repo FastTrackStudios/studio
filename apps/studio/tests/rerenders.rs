@@ -170,3 +170,68 @@ fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
     assert!(reads::take() >= 1, "an edit is read");
     assert!(window.html().contains("Keys"));
 }
+
+/// Ignition's Macros page, under the launcher's Ignition state, AUTO on
+/// (as the page before it in the gallery leaves it): its clock ticking.
+mod ignition_page {
+    use dioxus::prelude::*;
+    use launcher_model::navigation::Tab;
+    use studio::screen::{Platform, Screen};
+
+    #[component]
+    pub fn Macros() -> Element {
+        let platform: Platform = use_context();
+        let screen = use_hook(|| Screen::of(&platform));
+        use_context_provider(|| screen.clone());
+        let shown = use_memo(|| true);
+        let mut busk = studio::lights_busk::use_ignition(screen, shown);
+        use_hook(move || busk.write().auto = true);
+        rsx! {
+            studio::launcher::IgnitionHere { tab: Tab::LightMacros, shows: Default::default(), feed: rsx! {}, status: String::new() }
+        }
+    }
+}
+
+/// How long the page is watched for, still, with no input: AUTO's clock
+/// ticks every 40 ms and thinks every 200.
+const STILL_FOR: std::time::Duration = std::time::Duration::from_millis(800);
+
+#[test]
+fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes() {
+    use playback::{Column, ColumnId, Content, DeskAction, Entry, EntryId, Family, Mode};
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut wash = Column::new(ColumnId(1), "Wash colour", Some(palette::Target::Group("Wash".into())), Family::Colour);
+    wash.entries = vec![Entry { id: EntryId(1), name: "Off".into(), content: Content::Off, mode: Mode::default(), releases_all: false, tags: Vec::new() }];
+    common::run(&cody, actions::Action::Desk(DeskAction::AddColumn { column: wash, index: 0 })).expect("the desk takes a column");
+    let platform = studio::screen::Platform {
+        kind: "headless",
+        studio: cody,
+        hub: None,
+        now_ms: || 0.0,
+        next_frame: || Box::pin(std::future::pending()),
+        screen: std::rc::Rc::new(std::cell::RefCell::new(None)),
+        screenset: "Edit".to_owned(),
+        presents: false,
+        themes: None,
+        control: None,
+        home: None,
+    };
+    let vdom = dioxus::prelude::VirtualDom::new(ignition_page::Macros).with_root_context(platform);
+    let mut page = headless_window::Headless::new(vdom, (402, 874), 0.0);
+    // Drawn, and drawn again: what the first frame starts (AUTO's first
+    // pick, the desk read) settles.
+    page.settle_until_quiet(0.0, std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
+    assert!(page.tree().elements.iter().any(|element| element.attrs.iter().any(|(name, _)| name == "data-macro-row")), "the Macros page is drawn");
+    // Still: nothing re-renders, however long the clock runs.
+    let watching = std::time::Instant::now();
+    let mut updates = 0;
+    while watching.elapsed() < STILL_FOR {
+        if page.settle(0.0) {
+            updates += 1;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(updates, 0, "the page re-rendered {updates} times in {STILL_FOR:?} with nothing changing");
+}

@@ -90,6 +90,10 @@ pub struct Platform {
     /// Where requests from outside (an agent's tools, `crate::control`)
     /// wait for this window: taken in on each frame.
     pub control: Option<crate::control::Slot>,
+    /// Where Home finds and makes projects, in a window that has Home (the
+    /// app's own: not a harness's or a showcase's unless asked); with it,
+    /// the places rail and Ctrl+N.
+    pub home: Option<std::rc::Rc<crate::launcher::Places>>,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -197,6 +201,12 @@ pub struct Screen {
     pub hearing: Signal<setlist::Hearing>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
+    /// The link's follow offset, ms (`transport_link.set_follow_offset`).
+    pub link_offset: Signal<f64>,
+    /// The lights' link as the window bar's chip shows it (the Console's
+    /// too), and whether its menu is open (`lights_link`).
+    pub lights_chip: Signal<crate::lights_link::Chip>,
+    pub lights_menu: Signal<bool>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -372,6 +382,9 @@ impl Screen {
             hearing: Signal::new(setlist::Hearing::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
+            link_offset: Signal::new(0.0),
+            lights_chip: Signal::new(None),
+            lights_menu: Signal::new(false),
             transport: Signal::new(Shown {
                 playing: false,
                 looping: false,
@@ -716,6 +729,12 @@ impl Screen {
         // has every window follow it.
         if let Action::Perform(perform) = action {
             return self.try_perform(perform).map(|()| None);
+        }
+        // The 3D stage's viewer started again: this process's, as Restart does.
+        if let Action::Workspace(workspace::WorkspaceAction::RestartStage3d) = &action {
+            return crate::stage_pane::restart().map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+            });
         }
         // A panel shown or hidden: this window's layout, not the workspace's.
         if let Action::Dock(workspace::DockAction::TogglePanelKind { kind }) = &action {
@@ -1063,6 +1082,14 @@ impl Screen {
         done
     }
 
+    /// A read action's answer, as the engine has it (none when nothing
+    /// here serves it).
+    pub fn read_action(&self, action: Action) -> Option<serde_json::Value> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        self.platform.studio.borrow_mut().execute(Request { by, action }, now).ok().flatten()
+    }
+
     /// What's live on the show's desk, as the engine has it
     /// (`playback_read.desk_state`): nothing when no engine serves it here
     /// (a window joined to another's).
@@ -1250,9 +1277,23 @@ impl Screen {
     /// rate, say who we are now and then, move the playhead, measure.
     /// Do a setlist's action (`perform.*`: a song or setlist switched to,
     /// one opened or closed) through the hub; refused, the bottom line says why.
+    /// The engine's switch runs apart from the frames (a song not made
+    /// ready ahead opens its session, the load laid over the window).
     pub fn perform(&self, action: setlist::PerformAction) {
-        // Its refusal is shown on the window's line (try_perform's).
-        let _ = self.try_perform(action);
+        let Some(hub) = &self.platform.hub else {
+            // Its refusal is shown on the window's line (try_perform's).
+            let _ = self.try_perform(action);
+            return;
+        };
+        let mut refused = self.refused;
+        let started = hub.borrow_mut().perform_apart(action, self.now());
+        match started {
+            Ok(()) if refused.peek().is_some() => refused.set(None),
+            Ok(()) => {}
+            Err(why) => refused.set(Some(why.to_string())),
+        }
+        self.follow_sets(self.now());
+        self.redraw();
     }
 
     /// [`Screen::perform`], answering what happened: a request from
@@ -1337,6 +1378,13 @@ impl Screen {
         let now = self.now();
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
+        // An open inside the windows, a step on (the windows follow below
+        // once the engine has it); why it failed said in the window.
+        let opened = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now));
+        if let Some(Err(why)) = opened {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+        }
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
@@ -1547,20 +1595,23 @@ impl Screen {
     /// The transport link as the engine reads it, what the setlist hears
     /// and the song Ableton is in: the mode selector's, told when changed.
     fn follow_link(&self) {
-        use setlist::SetPerformer as _;
         let Some(hub) = &self.platform.hub else { return };
-        let (following, hearing, song) = {
+        let (following, hearing, song, offset) = {
             let hub = hub.borrow();
             let engine = hub.engine();
             let following = engine.following();
-            let hearing = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.hearing).unwrap_or_default();
+            let offset = engine.follow_offset_ms();
+            let hearing = engine.hearing();
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
             };
-            (following, hearing, song)
+            (following, hearing, song, offset)
         };
-        let (mut link, mut heard, mut link_song) = (self.link, self.hearing, self.link_song);
+        let (mut link, mut heard, mut link_song, mut link_offset) = (self.link, self.hearing, self.link_song, self.link_offset);
+        if *link_offset.peek() != offset {
+            link_offset.set(offset);
+        }
         if *link.peek() != following {
             link.set(following);
         }
@@ -1573,11 +1624,10 @@ impl Screen {
     }
 
     /// A pick of the mode selector's: the link's actions on the engine,
-    /// then what the setlist hears (when one is open).
+    /// then how songs are heard (reference mode).
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
-        use setlist::SetPerformer as _;
         let Some(hub) = &self.platform.hub else { return };
-        let (changes, hearing) = crate::link_mode::actions(choice);
+        let (changes, hearing) = crate::link_mode::actions(choice, *self.link_offset.peek());
         let by = self.platform.studio.borrow().who().author;
         let mut refused = self.refused;
         for change in changes {
@@ -1587,9 +1637,12 @@ impl Screen {
                 return;
             }
         }
-        let open = hub.borrow().engine().performer().and_then(|performer| performer.performance()).is_some();
-        if let (Some(by), true) = (hearing, open) {
-            self.perform(setlist::PerformAction::Hear { by });
+        // Reference mode: the engine's (the setlist's too, when one is open).
+        if let Some(by) = hearing {
+            let done = hub.borrow().engine().hear(by);
+            if let Err(why) = done {
+                refused.set(Some(why.to_string()));
+            }
         }
         self.follow_link();
     }
@@ -1691,6 +1744,10 @@ pub fn App() -> Element {
         }
     });
 
+    // Ignition's busk and the lights' link, for the window whatever it
+    // shows: a phone can drive the lights with no Ignition tab open.
+    crate::lights_busk::use_window_ignition(screen.clone());
+
     let starting = screen.studio().borrow().workspace().clone();
     let sets = use_signal(move || screensets(&starting));
     let class = use_window_class();
@@ -1718,6 +1775,18 @@ pub fn App() -> Element {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
                     let held = e.modifiers();
+                    // Ctrl (⌘) and N, in a window with Home: a new empty
+                    // project, from anywhere.
+                    if (held.ctrl() || held.meta())
+                        && !held.shift()
+                        && e.key().to_string().eq_ignore_ascii_case("n")
+                        && screen.platform.home.is_some()
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        crate::launcher::press_new(&screen);
+                        return;
+                    }
                     // Ctrl (⌘) and a number: the screenset in that slot, as
                     // the dock's keys have it, from anywhere in the window.
                     if (held.ctrl() || held.meta())
@@ -1728,11 +1797,20 @@ pub fn App() -> Element {
                         screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
                         return;
                     }
+                    // Home isn't a session: no transport, no which-key; its
+                    // own fields take the typing.
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                        return;
+                    }
                     // Typing, then the focused panel's tools (a key one used
                     // comes with its default prevented), then the bindings in
                     // that panel's context: `Screen::key`.
                     let used = !e.default_action_enabled();
-                    let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
+                    // With Option (Alt) held, macOS types a symbol (Option+V
+                    // is "√"): the key named by where it is on the keyboard.
+                    let typed = e.key().to_string();
+                    let key = if held.alt() { crate::keys::under_alt(&e.code().to_string()).unwrap_or(typed) } else { typed };
+                    let chord = crate::keys::chord(&key, held.ctrl(), held.alt(), held.shift(), held.meta());
                     if let Some(chord) = chord
                         && screen.key(chord, e.is_auto_repeating(), used)
                     {
@@ -1746,6 +1824,9 @@ pub fn App() -> Element {
                 move |e: KeyboardEvent| {
                     // A key a panel used while it was down (the zoom tool
                     // dragged with `z`) comes with its default prevented.
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                        return;
+                    }
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
                         screen.key_up(&key, !e.default_action_enabled());
                     }
@@ -1753,12 +1834,19 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
+                if screen.platform.home.is_some() {
+                    crate::launcher::PlaceRailHere {}
+                }
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
             }
             RefusedLine {}
             KeyLine {}
             PerfLine {}
+            // An open inside the window, over everything while it runs.
+            crate::opening::OpeningOver {}
+            // The lights link's menu, as the mode selector's.
+            crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
             // The mode selector's menu, over everything at the top right
             // (the bar's slot would clip it).
             crate::link_mode::Menu {
@@ -1766,6 +1854,7 @@ pub fn App() -> Element {
                 hearing: screen.hearing,
                 song: screen.link_song,
                 open: screen.link_menu,
+                offset: screen.link_offset,
                 on_choose: {
                     let screen = screen.clone();
                     move |choice| screen.choose_link_mode(choice)
@@ -1815,13 +1904,19 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
                     playhead: screen.playhead,
                     left_at: screen.left_at,
                     navigator: screen.navigator,
-                    width: width - crate::link_mode::FACE_WIDTH,
+                    width: width - crate::link_mode::FACE_WIDTH - if screen.lights_chip.read().is_some() { crate::lights_link::CHIP_WIDTH } else { 0.0 },
                     on_perform,
                 }
             }
+            // Whether phones can drive the lights (the pass, how many are
+            // on): on every screenset, Home and Venue too.
+            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
-            crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+            // Not on Home: the mode is a session's.
+            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) {
+                crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+            }
         }
     }
 }
@@ -1895,48 +1990,124 @@ fn catalog() -> Catalog {
         kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Center, Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
         kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
+        kind("fixture test", "Fixture test", "TEST", Place::Center, Chrome::Bare, |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} }),
         kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
         kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
         kind("surface", "Surface", "SURF", Place::Center, Chrome::Bare, |_| rsx! { crate::surface_pane::SurfacePanel {} }),
+        kind("launcher", "Launcher", "LNCH", Place::Center, Chrome::Bare, |_| rsx! { crate::launcher::LauncherPanel {} }),
     ])
 }
 
 /// Signal Live: on the selected track when its Signal fx holds a profile
-/// (a session's rig, opened from the mixer or the arrangement), else the
-/// rig on this window's engine (started the first time it's shown, unless
-/// `studio signal` started it). Its whole screen, editing through this
-/// window; with no engine here (a window joined to another's), or a rig
-/// that didn't start, why not.
+/// (a session's rig, opened from the mixer or the arrangement), else
+/// Signal on this window's engine: a controller showing the profile
+/// unplugged until Load is pressed (`docs/devices-and-modes.md`, section
+/// 3), then the rig until Unload (`studio signal` presses Load at launch).
+/// Its whole screen, editing through this window; with no engine here (a
+/// window joined to another's), why not.
 #[component]
 fn SignalLivePanel() -> Element {
     let screen: Screen = use_context();
     let selected = screen.timeline.read().presence.tracks.first().copied();
     let track = selected.filter(|track| studio_engine::rig::profile_on(&screen.project.read(), *track).is_some());
-    let key = format!("{track:?}");
-    rsx! { SignalLiveOn { key: "{key}", track } }
+    // Load and Unload count up: the screen made again from the hub.
+    let pressed = use_signal(|| 0_u32);
+    let key = format!("{track:?}-{}", pressed());
+    rsx! { SignalLiveOn { key: "{key}", track, pressed } }
+}
+
+/// What Signal Live shows in a window.
+pub(crate) enum SignalShown {
+    /// A session track's rig, or the rig Load started: played.
+    Rig { live: Rc<Live>, loaded_here: bool },
+    /// No rig on this engine: the profile unplugged, and why the last Load
+    /// failed, if it did.
+    Controller { live: Rc<Live>, failed: Option<String> },
+    Unavailable(String),
+}
+
+impl SignalShown {
+    /// The rig, played or unplugged, if there's one to show.
+    pub(crate) fn live(&self) -> Option<Rc<Live>> {
+        match self {
+            SignalShown::Rig { live, .. } | SignalShown::Controller { live, .. } => Some(live.clone()),
+            SignalShown::Unavailable(_) => None,
+        }
+    }
+
+    /// What the sidebar says of it under the profile, with Load or Unload:
+    /// none for a track's rig (it plays where it is).
+    pub(crate) fn state(&self) -> Option<signal_live_view::RigState> {
+        match self {
+            SignalShown::Rig { loaded_here: true, .. } => Some(signal_live_view::RigState::Loaded),
+            SignalShown::Controller { failed, .. } => Some(signal_live_view::RigState::Controller { failed: failed.clone() }),
+            SignalShown::Rig { loaded_here: false, .. } | SignalShown::Unavailable(_) => None,
+        }
+    }
+}
+
+type Live = signal_live_view::Live;
+
+/// What Signal Live shows on `track` (its rig), or with none: the rig Load
+/// started here, else the profile unplugged (a controller).
+pub(crate) fn signal_shown(screen: &Screen, track: Option<track::TrackId>) -> SignalShown {
+    let Some(hub) = &screen.platform.hub else {
+        return SignalShown::Unavailable("Signal Live plays on this computer's engine: this window has none".to_owned());
+    };
+    let live = |started: crate::signal_live::Started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms));
+    match track {
+        Some(track) => match hub.borrow_mut().signal_live_on(track) {
+            Some(started) => SignalShown::Rig { live: live(started), loaded_here: false },
+            None => SignalShown::Unavailable("that track's rig isn't playing".to_owned()),
+        },
+        None => {
+            let playing = hub.borrow().signal_live_playing();
+            match playing {
+                Some(started) => SignalShown::Rig { live: live(started), loaded_here: true },
+                None => {
+                    let (profile, failed) = hub.borrow().signal_live_unplugged();
+                    SignalShown::Controller { live: Rc::new(Live::unplugged(profile)), failed }
+                }
+            }
+        }
+    }
+}
+
+/// The rig loaded here (true) or unloaded, and `pressed` counted on, so
+/// what shows it is made again. A failed Load is kept by the rig and said
+/// on the screen made again; a failed Unload is refused.
+pub(crate) fn signal_load(screen: &Screen, load: bool, mut pressed: Signal<u32>) {
+    let Some(hub) = &screen.platform.hub else { return };
+    let done = if load { hub.borrow_mut().load_signal_live().map(drop) } else { hub.borrow_mut().unload_signal_live() };
+    if let (Err(why), false) = (done, load) {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+    pressed += 1;
 }
 
 #[component]
-fn SignalLiveOn(track: Option<track::TrackId>) -> Element {
+fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element {
     let screen: Screen = use_context();
-    let started = use_hook(|| {
-        let Some(hub) = &screen.platform.hub else {
-            return Err("Signal Live plays on this computer's engine: this window has none".to_owned());
-        };
-        let started = match track {
-            Some(track) => hub.borrow_mut().signal_live_on(track).ok_or_else(|| "that track's rig isn't playing".to_owned()),
-            None => hub.borrow_mut().signal_live(),
-        };
-        started.map(|started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms)))
-    });
-    match started {
-        Ok(live) => rsx! { signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) } },
-        Err(why) => rsx! {
+    let shown = use_hook(|| Rc::new(signal_shown(&screen, track)));
+    // Load and Unload are the sidebar's, under the profile.
+    if let Some(state) = shown.state() {
+        let screen = screen.clone();
+        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| signal_load(&screen, load, pressed)) });
+    }
+    match (&*shown, shown.live()) {
+        (SignalShown::Unavailable(why), _) => rsx! {
             div { "data-signal-live": "unavailable", style: "flex:1; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center;",
                 "Signal Live didn't start: {why}"
             }
         },
+        (now, Some(live)) => rsx! {
+            div { "data-signal-live": if matches!(now, SignalShown::Controller { .. }) { "controller" } else { "rig" }, style: "flex:1; display:flex; min-width:0; min-height:0;",
+                signal_live_view::SignalLive { live: signal_live_view::LiveRef(live) }
+            }
+        },
+        (SignalShown::Rig { .. } | SignalShown::Controller { .. }, None) => rsx! {},
     }
 }
 
@@ -1964,7 +2135,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 16] = [
+pub const LAYOUTS: [(&str, Holds); 19] = [
     // 1: Performance, old Studio's lighting screen: the lighting surface
     // (`surface_pane`, a screen surface: the desk by hand, its masters, the
     // rig live) under the progress bar.
@@ -1987,6 +2158,18 @@ pub const LAYOUTS: [(&str, Holds); 16] = [
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: None,
             beside: None,
+        },
+    ),
+    // At the venue, one window full screen: the progress bar and the
+    // transport, the arrangement on the left, the 3D stage on the right.
+    (
+        crate::studio::VENUE,
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: None,
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: Some(("3d stage", 0.5)),
         },
     ),
     // 4: the mixer, under the progress bar.
@@ -2089,6 +2272,18 @@ pub const LAYOUTS: [(&str, Holds); 16] = [
             beside: Some(("cue editor", CUE_EDITOR_WIDTH)),
         },
     ),
+    // By name: the fixture tester, the whole window: one fixture of the
+    // rig, close on the stage, channel by channel.
+    (
+        crate::studio::FIXTURE_TEST,
+        Holds {
+            transport: false,
+            centre: "fixture test",
+            under: None,
+            track_panel: None,
+            beside: None,
+        },
+    ),
     // By name: Signal Live, the bass rig on this engine, the whole window
     // (`signal-live`'s screen as it was: the profile, the block view, the
     // switches, the tuner, the macros, the browser).
@@ -2145,6 +2340,18 @@ pub const LAYOUTS: [(&str, Holds); 16] = [
             transport: true,
             centre: "video",
             under: Some(("arrangement", 0.5)),
+            track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: Home (#985), the whole window: New project, the recent
+    // projects, the setlists.
+    (
+        crate::launcher::LAUNCHER,
+        Holds {
+            transport: false,
+            centre: "launcher",
+            under: None,
             track_panel: None,
             beside: None,
         },
@@ -2317,16 +2524,15 @@ pub fn layout(holds: Holds) -> Dockspace {
     space
 }
 
-/// The transport panel: the song's progress bar over the transport's
-/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
-/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
+/// The song's progress bar as the transport panel draws it: the song on
+/// the bar (a part of a show its own stretch and sections, a song of its
+/// own its whole session, setlist_bar's model), the playhead, a tap seeks.
+/// Home's Chart and Lyrics draw the same one.
 #[component]
-fn TransportPanel() -> Element {
+pub fn SongProgress() -> Element {
     let screen: Screen = use_context();
     let seek = use_callback(move |seconds: f64| screen.run_action(TransportAction::Seek { seconds }.into()));
     let screen: Screen = use_context();
-    // The song shown on the bar: a part of a show its own stretch and
-    // sections, a song of its own its whole session (setlist_bar's model).
     let (project, set) = (screen.project, screen.set);
     let bar = use_memo(move || {
         let set = set.read();
@@ -2334,13 +2540,21 @@ fn TransportPanel() -> Element {
         setlist_bar::model::on_the_bar(&project.read(), part.as_ref().map(|(part, title)| (*part, title.as_str())))
     });
     rsx! {
+        ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
+    }
+}
+
+/// The transport panel: the song's progress bar over the transport's
+/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
+/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
+#[component]
+fn TransportPanel() -> Element {
+    rsx! {
         div {
             "data-transport-panel": "",
             style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
                     box-sizing:border-box; overflow:hidden;",
-            div { style: "flex:1 1 auto; min-height:0;",
-                ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
-            }
+            div { style: "flex:1 1 auto; min-height:0;", SongProgress {} }
             if TRANSPORT_BUTTONS {
                 div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
             }
@@ -2410,7 +2624,7 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
 /// selected): its lanes, faces, browser and presets; with the engine here,
 /// what its taps hear between the blocks (`live`).
 #[component]
-fn SignalPanelHere() -> Element {
+pub(crate) fn SignalPanelHere() -> Element {
     let screen: Screen = use_context();
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
@@ -2476,6 +2690,16 @@ const PEAKS_EVERY_MS: f64 = 150.0;
 
 #[component]
 fn ArrangementPanel() -> Element {
+    // This panel's own track panel width, from its state in the dock.
+    let (dock, me) = (use_dock(), use_panel());
+    let tcp = track_panel_width(&dock.state(me));
+    rsx! { ArrangementHere { tcp } }
+}
+
+/// The arrangement with no dock around it (Home's Session tab): `tcp`
+/// is the track panel's width, the look's own when `None`.
+#[component]
+pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
     // Waveforms from the engine's peaks, when it's in this process.
@@ -2495,9 +2719,6 @@ fn ArrangementPanel() -> Element {
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);
     }
-    // This panel's own track panel width, from its state in the dock.
-    let (dock, me) = (use_dock(), use_panel());
-    let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     // The Session and the Collaborate windows leave out the key and chord
@@ -2554,7 +2775,7 @@ fn ArrangementPanel() -> Element {
 }
 
 #[component]
-fn MixerPanelHere() -> Element {
+pub fn MixerPanelHere() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.mixer);
     // What the mixer is drawn from and nothing else, each kept until it
@@ -2596,7 +2817,7 @@ fn MixerPanelHere() -> Element {
 /// actions through the one `execute`, its pointer our presence, and the
 /// pointers of everyone else over the same track drawn in it.
 #[component]
-fn MidiEditorPanel() -> Element {
+pub(crate) fn MidiEditorPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.midi_editor);
     // Everyone else's pointer over this item's track, at its tick: a memo,
@@ -2722,6 +2943,14 @@ fn WhichKeyPopup() -> Element {
     rsx! { which_key::Panel { showing: (screen.which_key)(), look } }
 }
 
+/// The developer's lines at the window's foot (the last key, the frame
+/// rate): kept in the document, shown only with `STUDIO_DEV_LINES=1`.
+fn dev_display() -> &'static str {
+    // layout:allow(static) read once: whether this run shows the developer's lines
+    static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")) { "block" } else { "none" }
+}
+
 /// What the last key did: always one line high, so it showing (or not)
 /// never moves the panels.
 #[component]
@@ -2732,7 +2961,7 @@ fn KeyLine() -> Element {
     rsx! {
         div {
             "data-testid": "key-line",
-            style: "flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+            style: "display:{dev_display()}; flex:0 0 auto; height:15px; line-height:15px; padding:2px 8px; color:#a1a1aa; font-size:11px; \
                     font-family:ui-monospace, monospace; border-top:1px solid #2b2b31; white-space:nowrap; overflow:hidden;",
             "{text}"
         }
@@ -2769,7 +2998,7 @@ fn PerfLine() -> Element {
     };
     rsx! {
         div {
-            style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
+            style: "display:{dev_display()}; flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:{colour}; font-size:11px; \
                     font-family:ui-monospace, monospace;",
             "{text}"
         }
@@ -2793,6 +3022,24 @@ fn ChartPanel() -> Element {
     // Studio's), and the pane's height is its place in the dock's split.
     let stage = screen.screenset().is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
     let height = if stage { "100%".to_owned() } else { format!("{height}px") };
+    rsx! { ChartSheet { width, height: Some(height), stand: stage } }
+}
+
+/// The chart of the song open, as the project holds it, following the
+/// playhead, edited in place, a press on a bar going there: the session's
+/// chart pane and Home's Chart tab alike. `height`: the pane's (a CSS
+/// length), else as tall as the page.
+#[component]
+pub fn ChartSheet(
+    width: f32,
+    height: Option<String>,
+    stand: bool,
+    /// Home's chart: no status line, and the paper edge to edge.
+    #[props(default)]
+    bare: bool,
+) -> Element {
+    let screen: Screen = use_context();
+    let height = height.map(|height| format!(" height:{height};")).unwrap_or_default();
     let reading = screen.clone();
     let naming = screen.clone();
     // The song by its title: the setlist's song open, as its bar names it.
@@ -2810,9 +3057,11 @@ fn ChartPanel() -> Element {
     let seeking = screen.clone();
     let (page, text) = read();
     rsx! {
-        div { style: "width:{width}px; height:{height}; display:flex;",
+        div { style: "width:{width}px;{height} display:flex;",
             notation_view::EngravedPage {
-                stand: stage,
+                stand,
+                quiet: bare,
+                bleed: bare,
                 song: song(),
                 text,
                 page,
@@ -2854,7 +3103,7 @@ pub fn titled(text: &str, song: &str) -> String {
 /// The window's body as it is now, logical px: a native window's as it's
 /// resized or made fullscreen (less the shell's title bar, app-shell's
 /// `TOP_BAR_H`), else the size the host gave (headless), else the default.
-fn use_body() -> (f32, f32) {
+pub(crate) fn use_body() -> (f32, f32) {
     let viewport: Option<Viewport> = try_use_context();
     let given: Option<WindowSize> = try_use_context();
     match (viewport, given) {
@@ -2883,6 +3132,15 @@ fn LyricsPanel() -> Element {
     let under = screen.screenset().and_then(|name| holds(&name)).and_then(|holds| holds.under).filter(|(kind, _)| *kind == dock::builtin::kind::LYRICS);
     let share = under.map_or(1.0, |(_, share)| 1.0 - share);
     let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - screen.setlist_bar_height()) * share).max(80.0));
+    rsx! { LyricsSheet { width, height } }
+}
+
+/// The lyrics of the song open, as its chart has them, lit at the
+/// playhead, a press on a line playing from there: under the session's
+/// chart and on Home's Lyrics tab alike.
+#[component]
+pub fn LyricsSheet(width: f32, height: f32) -> Element {
+    let screen: Screen = use_context();
     let reading = screen.clone();
     // Read again only when the song changes, not each frame it plays.
     let words = use_memo(move || lyrics_of(&chart_editing::page(&reading.project.read(), chart_editing::UNTITLED)));

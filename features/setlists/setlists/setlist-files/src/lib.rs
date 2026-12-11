@@ -20,14 +20,20 @@
 //!   songs' folder is. Old Studio's setlist files (one song a line) still
 //!   load ([`old`]); one is rewritten in this form only when it's changed,
 //!   its old text kept beside it once as `<name>.setlist.v0`.
-//! - **A series** is `<id>.series` in the setlists' folder.
+//! - **An event** is `<name>.event` anywhere under the setlists' folder;
+//!   an old **series** (`<id>.series`) is read as a recurring event and
+//!   written back as `<id>.event`, its text kept as `<id>.series.v0`.
+//! - **A person** is `People/<key>.person`, **a team** `Teams/<id>.team`,
+//!   in the setlists' folder (anywhere under it is read).
 //!
 //! A song whose folder isn't on this disk is a typed "not here" on its
 //! entry ([`setlist::NotHere`]); a file that doesn't read is a
 //! [`setlist::FileProblem`]. Neither stops a setlist loading.
 
+mod files;
 pub mod old;
 mod store;
 pub mod text;
 
-pub use store::{FolderStore, Folders, Loaded, OLD_KEPT, SERIES, SETLIST, SONG, SetlistFile};
+pub use files::{Disk, Files, MemoryFiles};
+pub use store::{EVENT, FolderStore, Folders, Loaded, OLD_KEPT, ORG, PEOPLE_FOLDER, PERSON, SERIES, SERIES_KEPT, SETLIST, SONG, SetlistFile, TEAM, TEAMS_FOLDER};

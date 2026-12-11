@@ -51,7 +51,8 @@ const PIECE: usize = 8;
 type Key = (u64, i32, i32, usize);
 
 /// Set in a [`Key`]'s piece: the piece of a chart engraved as its form.
-const FORM: usize = 1 << 40;
+// The top bit, on any width (wasm32 is 32-bit): a piece number never reaches it.
+const FORM: usize = 1 << (usize::BITS - 1);
 
 /// One piece of an item: the bars engraved (`engraved`, from a bar before
 /// its own after the first) and the bars it draws (`drawn`).

@@ -1,0 +1,26 @@
+[package]
+name = "stage-page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The 3D stage as a page of its own (/studio/stage/): stage-web's stage over Drive's lighting files or the made-up library's, held in a frame by studio-web's Ignition tabs; `dx bundle --platform web`"
+
+[package.metadata.style]
+kind = "app"
+
+# Natively only the tests run: spans and metrics set up as every app's.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+telemetry = { workspace = true, features = ["setup"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+stage-web.workspace = true
+# Drive, with the page's sign-in (the same origin as studio-web's).
+drive-access.workspace = true
+studio-web-assembly.workspace = true
+dioxus = { workspace = true, features = ["web", "launch", "logger"] }
+serde_json.workspace = true
+wasm-bindgen = "0.2.127"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3.104"
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "Headers", "console"] }

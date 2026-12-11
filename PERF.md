@@ -893,3 +893,67 @@ track was soloed. A copy now drops the items and effects of every track
 the mixer's solo rule silences (`mixdown.rs: silent_items`), so it reads
 and hosts only what's heard. In a real session the silent tracks'
 plug-ins, made and loaded per copy, were the rest.
+
+## The graph's workers: hot between depths (2026-12-07, `rw/voyager-audio`)
+
+voyager (a Mac at rehearsal) stuttered at 256 frames with a mean block of
+3.16 ms against 5.33 ms, most of the audio thread's busy time spinning in
+`graph_engine::pool::Pool::run`. Every depth of every block woke every
+worker from park (an `unpark` call each, on the audio thread) and the
+workers parked again straight after; a worker's wake-up latency (tens of
+microseconds on macOS) is longer than most depths, so the audio thread spun
+for a step a late worker had claimed. Now a worker stays hot for 50 µs
+after a job (the gap to the block's next depth) and the audio thread wakes
+only parked workers, only as many as the job needs beyond the hot ones.
+
+thebattleship (Linux, load average 27 to 64 on 32 cores: noisy), release,
+3 workers, 12 depths of 4 steps of 20 µs a block, 400 blocks a period
+apart (the ideal on 4 threads: 240 µs). Three runs each. Command:
+`cargo test -p graph-engine --release --lib pool_cost -- --ignored --nocapture`.
+
+| | Mean block | Worst block | Waiting for workers, a block |
+|---|---|---|---|
+| Before | 472 to 672 µs | 2.4 to 9.2 ms | 140 to 230 µs |
+| After | 435 to 462 µs | 1.9 to 2.7 ms | 124 to 142 µs |
+| Workers never parked (a bound, not shipped) | 462 to 464 µs | 1.9 to 4.1 ms | 128 to 146 µs |
+
+Keeping the workers hot all through a block does no better here, so on
+Linux what remains is the machine's load and steps queued behind one
+another on a claim, not wake-ups; macOS's wake-ups and `unpark` calls cost
+more, so it gains more there. To measure on the Mac: the same command.
+
+## The phone's scroll and menus: frames on the screen's refresh (2026-12-10, `rw/ios-smooth`, Blitz #8)
+
+airlock (M4), studio-ios release, Home's list panned and flung and its
+drawer opened and closed by a scripted finger (Blitz's `FTS_BENCH`: 3 pans
+up and down of 40 frames, 120 frames of fling after each, 3 drawer
+opens and closes). The script, its runners and the interval summary:
+`FTS_BENCH="$(cat bench-script.txt)" FTS_BENCH_OUT=out.csv ./target/release/studio-ios`
+with `bench-script.txt` =
+`wait 150;mark pan;down 200 600;move 0 -12 40;up;mark fling;wait 120;mark pan;down 200 250;move 0 12 40;up;mark fling;wait 120;…;mark menu-open;tapsel .menubtn;wait 50;mark menu-close;tap 380 450;wait 50;…;quit`.
+
+What a frame costs (macOS window, 402x874 at 1x, `FTS_PRESENT=immediate`),
+p50 / p95 ms, the same before and after: style and layout 0.01 / 0.05,
+scene encode 0.2 / 0.4, Dioxus updates 0.01 / 0.05 (1.3 at most, a
+drawer's open), render (GPU submit and the drawable) 2 to 4 / 5. A
+scroll re-renders no component and relays nothing out: the frames were
+never the cost.
+
+When the frames come (iOS 27 Simulator, iPhone 17 Pro, a 60 Hz screen;
+the interval between frame starts, p50 / p95 / max ms, and refreshes
+missed). Before: `FTS_NO_VSYNC=1` (Blitz's old pacing: a sleeping
+thread's timer, and an animation's next frame no sooner than the last
+one's cost after it). After: a `CADisplayLink`.
+
+| | Before | After |
+|---|---|---|
+| Pan | 18.1 / 23.0 / 34.7, 10 missed | 16.7 / 16.8 / 18.3, 0 |
+| Fling | 18.4 / 25.1 / 56.2, 39 | 16.7 / 17.9 / 43.1, 2 |
+| Drawer opening | 19.0 / 38.8 / 49.4, 28 | 16.7 / 16.7 / 17.9, 0 |
+| Drawer closing | 17.3 / 36.4 / 64.6, 21 | 16.7 / 16.7 / 17.7, 0 |
+
+The macOS window was steady before and after (~144 Hz, 6.9 ms p50,
+no refresh missed): the desktop asks winit for frames; only iOS paced
+them itself. Not measured here: the phone's own GPU at 3x (1206x2622),
+and compositing's gain on the stage's page (no layer forms on macOS, and
+the Simulator never composites).

@@ -1,0 +1,13 @@
+[package]
+name = "drive-access-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every Drive access promises, as one check an implementation's test runs over itself"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+drive-access.workspace = true

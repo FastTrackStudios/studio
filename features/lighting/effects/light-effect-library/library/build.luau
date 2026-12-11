@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the wash filling one light at a time over two bars, then resetting — pre-choruses and risers",
+	kind = "build",
+	weight = "medium",
+	tags = { "riser", "fill-up" },
 	recipe = {
 		steps = {
 			{

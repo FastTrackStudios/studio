@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "blinders popping one at a time like camera flashes — bows, walk-ons and last choruses",
+	kind = "fill",
+	weight = "medium",
+	tags = { "blinder", "audience", "camera", "sparkle" },
 	recipe = {
 		steps = {
 			{

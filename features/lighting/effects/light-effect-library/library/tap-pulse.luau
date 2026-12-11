@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the pulse on tap tempo — busking a set with no track running",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "pulse", "tap" },
 	recipe = {
 		steps = {
 			{

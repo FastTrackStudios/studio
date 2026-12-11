@@ -72,7 +72,9 @@ pub fn profile_of(fixture_type: &fixture::FixtureType, mode: &fixture::Mode) -> 
             Some(ColorWheelSlot::xy(&slot.name, slot.value, x, y))
         })
         .collect();
-    FixtureProfile::from_channel_map(mode.channels.clone()).with_wheel(wheel)
+    FixtureProfile::from_channel_map(mode.channels.clone())
+        .with_wheel(wheel)
+        .with_rest(&mode.rest)
 }
 
 impl PatchTable {
@@ -247,7 +249,11 @@ pub fn profile_for(library: &light_fixture::Library, manufacturer: &str, model: 
         .into_iter()
         .map(|slot| ColorWheelSlot::xy(&slot.name, slot.byte, slot.xy.0, slot.xy.1))
         .collect();
-    Some(FixtureProfile::from_channel_map(map).with_wheel(wheel))
+    Some(
+        FixtureProfile::from_channel_map(map)
+            .with_wheel(wheel)
+            .with_rest(&doc.rest_defaults(mode)),
+    )
 }
 
 /// How many channels the room left before the next fixture, per fixture.

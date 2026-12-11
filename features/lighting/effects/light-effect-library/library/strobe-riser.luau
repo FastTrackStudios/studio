@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the beams' strobe climbing from nothing to full over eight bars and holding — under a riser, ended by the drop",
+	kind = "build",
+	weight = "heavy",
+	tags = { "strobe", "riser" },
 	recipe = {
 		steps = {
 			{

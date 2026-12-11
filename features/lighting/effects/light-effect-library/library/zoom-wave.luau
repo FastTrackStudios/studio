@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "beams opening and closing in sequence so a wave of width rolls along the rig every two bars — pre-choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "beam", "zoom", "wave" },
 	recipe = {
 		steps = {
 			{

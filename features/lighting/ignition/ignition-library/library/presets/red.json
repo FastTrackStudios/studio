@@ -1,0 +1,11 @@
+{
+  "name": "Red",
+  "kind": "generic",
+  "about": "deep red and red: silhouettes, drama, rock",
+  "slots": {
+    "back": "Deep Red",
+    "accent": "Red",
+    "front": "Warm White",
+    "hit": "Open White"
+  }
+}

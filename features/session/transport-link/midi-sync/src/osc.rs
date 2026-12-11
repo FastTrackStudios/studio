@@ -260,6 +260,143 @@ pub fn parse_command(packet: &[u8]) -> Option<Command> {
     }
 }
 
+/// The address a Studio says hello to: where the outside player is to send
+/// its transport from now on (`/studio/hello <host> <port>`), kept by it.
+pub const HELLO_ADDRESS: &str = "/studio/hello";
+/// The address a Studio asks who's there to, by broadcast (no arguments).
+pub const PING_ADDRESS: &str = "/studio/ping";
+/// The answer to a ping: `/studio/pong <computer name> <player version>
+/// <sends to host> <sends to port>` (`""` and 0 for nowhere yet).
+pub const PONG_ADDRESS: &str = "/studio/pong";
+
+/// A hello: send the transport to `host`, UDP `port`.
+pub fn encode_hello(host: &str, port: u16) -> Vec<u8> {
+    let mut out = Vec::new();
+    padded(&mut out, HELLO_ADDRESS);
+    padded(&mut out, ",si");
+    padded(&mut out, host);
+    out.extend_from_slice(&i32::from(port).to_be_bytes());
+    out
+}
+
+/// A ping.
+pub fn encode_ping() -> Vec<u8> {
+    let mut out = Vec::new();
+    padded(&mut out, PING_ADDRESS);
+    padded(&mut out, ",");
+    out
+}
+
+/// What a player says to a ping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pong {
+    /// Its computer's name.
+    pub name: String,
+    /// The player and its version ("Live 12.1.5").
+    pub version: String,
+    /// Where it sends its transport now, if anywhere.
+    pub sends_to: Option<(String, u16)>,
+    /// The command port it holds (one of `transport_link::COMMAND_PORTS`);
+    /// none from a Studio Link that doesn't say.
+    pub commands: Option<u16>,
+    /// Why it sends no transport though told where ("Studio Follow is on
+    /// Main": the device on Live's Main track is the source instead).
+    pub quiet: Option<String>,
+}
+
+/// An answer to a ping as OSC bytes (what Studio Link sends; for tests).
+pub fn encode_pong(pong: &Pong) -> Vec<u8> {
+    let mut out = Vec::new();
+    padded(&mut out, PONG_ADDRESS);
+    let tags = match (pong.commands, &pong.quiet) {
+        (_, Some(_)) => ",sssiis",
+        (Some(_), None) => ",sssii",
+        (None, None) => ",sssi",
+    };
+    padded(&mut out, tags);
+    padded(&mut out, &pong.name);
+    padded(&mut out, &pong.version);
+    let (host, port) = pong.sends_to.as_ref().map_or(("", 0), |(host, port)| (host.as_str(), *port));
+    padded(&mut out, host);
+    out.extend_from_slice(&i32::from(port).to_be_bytes());
+    if pong.commands.is_some() || pong.quiet.is_some() {
+        out.extend_from_slice(&i32::from(pong.commands.unwrap_or(0)).to_be_bytes());
+    }
+    if let Some(quiet) = &pong.quiet {
+        padded(&mut out, quiet);
+    }
+    out
+}
+
+/// One argument of a message read for its strings.
+enum Arg<'a> {
+    Text(&'a str),
+    Number(f64),
+}
+
+/// The arguments of a message to `address`, strings and numbers.
+fn arguments<'a>(packet: &'a [u8], address: &str) -> Option<Vec<Arg<'a>>> {
+    let (said, mut at) = string(packet)?;
+    if said != address {
+        return None;
+    }
+    let (tags, skip) = string(packet.get(at..)?)?;
+    at += skip;
+    let mut args = Vec::new();
+    for tag in tags.strip_prefix(',')?.bytes() {
+        let rest = packet.get(at..)?;
+        if tag == b's' {
+            let (text, used) = string(rest)?;
+            args.push(Arg::Text(text));
+            at += used;
+        } else {
+            let (value, used) = number(tag, rest)?;
+            args.push(Arg::Number(value));
+            at += used;
+        }
+    }
+    Some(args)
+}
+
+/// A port, if `value` is one.
+fn port(value: f64) -> Option<u16> {
+    (value.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(&value)).then_some(value as u16)
+}
+
+/// A hello read back (what Studio Link, or a test playing Live, hears):
+/// the host and port. `None` for anything else.
+pub fn parse_hello(packet: &[u8]) -> Option<(String, u16)> {
+    match arguments(packet, HELLO_ADDRESS)?.as_slice() {
+        [Arg::Text(host), Arg::Number(to)] if !host.trim().is_empty() => Some((host.trim().to_string(), port(*to).filter(|to| *to > 0)?)),
+        _ => None,
+    }
+}
+
+/// Whether a packet is a ping.
+pub fn is_ping(packet: &[u8]) -> bool {
+    arguments(packet, PING_ADDRESS).is_some()
+}
+
+/// An answer to a ping read. `None` for anything else.
+pub fn parse_pong(packet: &[u8]) -> Option<Pong> {
+    match arguments(packet, PONG_ADDRESS)?.as_slice() {
+        [Arg::Text(name), Arg::Text(version), Arg::Text(host), Arg::Number(to), rest @ ..] if rest.len() <= 2 => Some(Pong {
+            name: name.to_string(),
+            version: version.to_string(),
+            sends_to: (!host.is_empty()).then(|| port(*to).map(|to| (host.to_string(), to))).flatten(),
+            commands: match rest.first() {
+                Some(Arg::Number(on)) => port(*on),
+                _ => None,
+            },
+            quiet: match rest {
+                [Arg::Number(_), Arg::Text(why)] if !why.is_empty() => Some((*why).to_string()),
+                _ => None,
+            },
+        }),
+        _ => None,
+    }
+}
+
 /// An OSC transport followed.
 #[derive(Debug, Clone, Default)]
 pub struct OscFollower {

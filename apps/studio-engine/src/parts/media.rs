@@ -60,13 +60,19 @@ impl Engine {
     pub(crate) fn media_in(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };
+        let song_folder = std::path::PathBuf::from(&folder);
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
         self.media.set_folder(folder.clone());
         video_decoder::VideoDecoder::set_folder(&*self.video.decoder, &folder);
         video_decoder::writer::VideoEncoder::set_folder(&*self.video_writer, &folder);
         media::PeakStore::set_folder(&*self.peaks, folder);
         self.peak_builder.forget();
-        self.peak_builder.want(&self.project.state());
+        let state = self.project.state();
+        self.peak_builder.want(&state);
+        // What per-frame effects hear: the analysis kept beside this song.
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.song_folder = Some(song_folder);
+        mix.follow(&state);
     }
 }
 

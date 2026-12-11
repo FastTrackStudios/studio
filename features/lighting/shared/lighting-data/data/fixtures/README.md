@@ -26,6 +26,26 @@ Confidence: **manual found** = DMX chart taken from a manufacturer manual/profil
 | ZQ01334 | `uking-zq01334.json` | U`King (UKing) ZQ01334 385W Retro Wash (6x warm-white COB + RGB) | manual found | <https://www.uking-online.com/products/uking-zq01334-wash><br><https://www.uking-online.com/cdn/shop/files/ZQ01334.pdf><br><https://www.youtube.com/watch?v=7-em2lIGWRI> |
 | 150W LED Beam Moving Head Light | `uking-zq02341.json` | U'King (UKING ONLINE / Shenzhen Uking Technology) ZQ02341 (Amazon ZQ02341US; 'Big Steel Gun' / 'BEAM PRO' 150W beam) | manual found | <https://www.uking-online.com/products/zq02341-150w-beam-moving-head-light-stage-light-for-dj-concert-party-weddings-nightclub-dance-hall><br><https://www.uking-online.com/cdn/shop/files/ZQ02341-Beam-Moving-Head-Light.pdf?v=1024286754085817358><br><https://manuals.plus/asin/B0FDL1WML4><br><https://manuals.plus/m/d0365b144119eb959ec207c39033e50568fecd25a94a2bbd8b4e6dfe58ed12d5><br><https://www.amazon.com/dp/B0F8H1RF35> |
 
+## Where a channel rests: `default`
+
+A channel line may carry `"default": <byte>`, the byte it sits at when nothing drives it. It is the floor every attribute falls back to and what cue zero sets. Write one wherever byte 0 is wrong: a shutter that is closed at 0 (the Mini Gobo's channel 7 rests at 255, open), or a wheel whose first slot is not open.
+
+## Measuring a colour wheel
+
+A cheap mover's wheel is often not in the order its manual prints. The TY-30 is marked `"color_order_guess": true` because its byte 87 ("yellow") showed purple at the 2026-12-07 recital. Don't reorder the manual's ranges to fix that. Measure the wheel and write down what you saw:
+
+1. Patch the fixture, open its shutter and bring its dimmer up.
+2. For each slot range in the colour channel, put the channel on the range's centre byte (`(from + to) / 2`, the byte the encoder sends) and look at the beam on a white surface.
+3. On that range, add what the lamp showed:
+
+   ```json
+   {"from": 80, "to": 95, "meaning": "yellow", "measured": {"seen": "purple", "on": "2026-12-12", "by": "unit at 201"}}
+   ```
+
+   `seen` is a colour name (`light-fixture`'s `wheel.rs` lists the names it knows). Add `"xy": [x, y]` if a meter read the colour.
+
+A measured slot is drawn, solved and listed under what was seen, and the manual's word stays in `meaning`. Once every slot of the wheel is measured, the type stops reporting `wheel_guessed`; `color_order_guess` can then be removed.
+
 ## Not found
 
 - LED MINI BEAM WH: no 8ch white-LED mini beam chart exists online; every generic 10W mini beam found is RGBW. Closest is the discontinued Epsilon Pro Mini Beam (no chart retrievable).

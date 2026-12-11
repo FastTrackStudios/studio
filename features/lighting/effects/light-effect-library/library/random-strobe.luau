@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "single lights flashing in a scattered order, chaos rather than a machine — drops and last choruses",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "strobe", "chaos" },
 	recipe = {
 		steps = {
 			{

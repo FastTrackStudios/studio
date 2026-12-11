@@ -1,0 +1,288 @@
+{
+  "name": "Peak Chaos",
+  "kind": "look",
+  "intent": "Controlled madness: sixteenth stutters, crazy beams, strobe on the top step.",
+  "when": "Solos, 'go crazy' moments, the band-in after a cut (DTLA 67–79, WORST PART bridge 2, Hey! double chorus).",
+  "avoid": "More than a few bars at a time, or twice in a row: it stops meaning anything.",
+  "roles": {
+    "key": "per focus, often dark",
+    "wash": "stuttering",
+    "back": "stuttering, scattered",
+    "towers": "scattered halves snapping on eighths",
+    "bars": "strobing",
+    "floor": "pumping",
+    "beams": "ballyhoo, crazy",
+    "movers": "random jumps",
+    "audience": "flashes",
+    "blinders": "top step",
+    "strobe": "top step",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Wild",
+      "at": 0.2,
+      "picture": "stutter and fast beams",
+      "levels": {
+        "back": 0.8,
+        "wash": 0.7,
+        "beams": 0.9,
+        "bars": 0.7
+      }
+    },
+    {
+      "name": "Crazy",
+      "at": 0.6,
+      "picture": "scattered eighths, beams on ballyhoo",
+      "levels": {
+        "back": 1,
+        "wash": 0.9,
+        "beams": 1,
+        "bars": 1,
+        "floor": 0.8
+      }
+    },
+    {
+      "name": "Strobe",
+      "at": 1,
+      "picture": "everything strobing",
+      "levels": {
+        "back": 1,
+        "wash": 1,
+        "beams": 1,
+        "bars": 1,
+        "floor": 1,
+        "strobe": 1
+      }
+    }
+  ],
+  "focus": {
+    "default": "dark",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "white",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "stutter",
+        "chaos"
+      ],
+      "roles": [
+        "back",
+        "towers",
+        "wash"
+      ],
+      "from": "Wild"
+    },
+    {
+      "tags": [
+        "beams",
+        "chaos"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Wild"
+    },
+    {
+      "tags": [
+        "strobe"
+      ],
+      "roles": [
+        "strobe",
+        "bars"
+      ],
+      "from": "Strobe"
+    },
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Crazy"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "medium",
+        "any": [
+          "back-stab",
+          "mover-pop",
+          "flash"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.7
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "include": [
+    "chaos",
+    "strobe",
+    "stutter"
+  ],
+  "exclude": [],
+  "used_by": [
+    "DTLA 67–79",
+    "Not Too Much Longer interludes",
+    "WORST PART OF YOU bridge 2",
+    "Hey!",
+    "Berenstein Refrain",
+    "Figure It Out Band IN",
+    "Better Strangers solo",
+    "No One Knows solo",
+    "Drive To LA 45–52",
+    "Out Of The Black hook"
+  ]
+}

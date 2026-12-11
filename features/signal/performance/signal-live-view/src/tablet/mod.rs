@@ -24,7 +24,7 @@ mod routing;
 mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
-mod sidebar;
+pub mod sidebar;
 #[allow(dead_code)]
 mod switches;
 #[allow(dead_code)]
@@ -43,6 +43,7 @@ use crate::adapter::{Live, Rig};
 /// Where the routing grid looks for its block faces' manifest
 /// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR`, else nowhere (no faces:
 /// every block wears its glyph).
+#[cfg(not(target_arch = "wasm32"))]
 fn faces_dir() -> std::path::PathBuf {
     std::env::var_os("SIGNAL_FRAME_DIR").map_or_else(std::path::PathBuf::new, Into::into)
 }
@@ -66,6 +67,81 @@ pub fn SignalLive(live: LiveRef) -> Element {
     rsx! {
         div { "data-signal-live": "screen", style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
             Root { live }
+        }
+    }
+}
+
+/// The rig's switches alone, for a phone held upright
+/// ([`switches::PhoneSwitches`]), filling what they're put in.
+#[component]
+pub fn SignalSwitches(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live, switches::PhoneSwitches {} }
+    }
+}
+
+/// The macros for a phone held upright ([`macros::PhoneMacros`]), the
+/// switches cut down under them (both rows, in reach while turning).
+#[component]
+pub fn SignalMacros(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live,
+            div { style: "flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px;",
+                macros::PhoneMacros {}
+                switches::MiniSwitches {}
+            }
+        }
+    }
+}
+
+/// The sidebar for a phone held upright: the profile loaded, every stack
+/// and the patch it plays, a tap to play one ([`sidebar::ProfileView`],
+/// Perform's sidebar), filling what it's put in.
+#[component]
+pub fn SignalProfile(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live,
+            div { "data-signal-live": "profile", style: "flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;",
+                sidebar::ProfileView {}
+            }
+        }
+    }
+}
+
+/// The browser for a phone: patches, profiles and captures, searched
+/// across ([`browser::Browser`], Perform's), filling what it's put in.
+#[component]
+pub fn SignalBrowser(live: LiveRef) -> Element {
+    rsx! {
+        PhoneRig { live,
+            div { "data-signal-live": "browser", style: "flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;",
+                browser::Browser { on_close: None }
+            }
+        }
+    }
+}
+
+/// A phone page's rig: the rig as Signal Live's screen has it (its context,
+/// ticking) and the macros' drags forwarded from here.
+#[component]
+fn PhoneRig(live: LiveRef, children: Element) -> Element {
+    let rig = use_context_provider(|| Rig::new(live.0.clone()));
+    use_future(move || {
+        let rig = rig.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(Duration::from_millis(100)).await;
+                rig.tick();
+            }
+        }
+    });
+    let bus = signal_widgets::drag_bus::DragBus::provide();
+    rsx! {
+        div { style: "flex: 1; min-width: 0; min-height: 0; display: flex;",
+            onpointermove: move |e| bus.root_move(&e),
+            onpointerup: move |_| bus.root_up(),
+            onpointercancel: move |_| bus.root_up(),
+            {children}
         }
     }
 }

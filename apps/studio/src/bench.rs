@@ -309,6 +309,7 @@ pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
             presents: false,
             themes: None,
             control: None,
+            home: None,
         };
         let slot = platform.screen.clone();
         let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(options.size.0, options.size.1));

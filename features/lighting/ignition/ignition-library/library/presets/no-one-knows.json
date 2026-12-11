@@ -1,0 +1,18 @@
+{
+  "name": "No One Knows",
+  "kind": "song",
+  "about": "three worlds: deep blue verses, amber and gold riff, white hits",
+  "slots": {
+    "back": "Deep Blue",
+    "accent": "Amber",
+    "front": "Warm White",
+    "hit": "Open White"
+  },
+  "song": "No One Knows",
+  "variants": {
+    "Riff": {
+      "back": "Amber",
+      "accent": "Gold"
+    }
+  }
+}

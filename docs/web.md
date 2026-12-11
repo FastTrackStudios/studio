@@ -1,0 +1,829 @@
+# Studio on the web
+
+Shared notes for the web port's parallel work. Each part keeps its own
+section; the interfaces between parts are written here first. The plan:
+`/run/media/Development/tmp/studio-web-plan.md`.
+
+- **The web app shell** (`apps/studio-web`, branch `rw/web-app`): below.
+- **The web audio engine** (branch `rw/web-audio`): its section.
+- **Signal** (branch `rw/web-signal`): below.
+
+## The web audio engine
+
+**Status:** the web engine plays the fixture multitrack session in
+Chromium, bit for bit against the desktop engine's render (offline), with
+its media from plain range requests or through Drive's signed URLs. Live,
+it streams, seeks, loops and mutes, follows another device's transport over
+a WebSocket (Synced/Follow), and hears the page's sound (a Signal rig, a
+microphone) through armed tracks.
+
+### Serving (what the VPS must send)
+
+Send these on **every** response from the app's origin, including the
+proxied `/studio/api`:
+
+| Header | Value | Why |
+|---|---|---|
+| `Cross-Origin-Opener-Policy` | `same-origin` | `SharedArrayBuffer` (the engine's shared playhead; later, threaded wasm) |
+| `Cross-Origin-Embedder-Policy` | `require-corp` (or `credentialless`) | the same |
+| `Cross-Origin-Resource-Policy` | `same-origin` | same-origin media and modules pass COEP |
+| `Accept-Ranges` | `bytes`, and answer `Range` with `206` | the decoders read media a chunk at a time |
+| `Content-Type` for `.wasm` | `application/wasm` | `WebAssembly.compileStreaming` |
+
+Drive's node sends all of this for `/studio/api` (Drive's `docs/web.md`).
+`web/engine/test/serve.mjs` does it too, and the tests use it. Without isolation, everything still plays. Only
+`engine.playhead()` falls back to the last port report (about every 21 ms).
+
+### Data access (shared: web app + web audio)
+
+Every byte a web Studio reads goes through one small interface. Pages,
+charts and the engine all read through it, and so do the decoders, which
+run in a Worker and need plain data.
+
+```text
+media (JS, on the page)                                → web/engine/js/studio-engine.js
+  prepare(ids)?   async, before load: e.g. sign each file
+  access()        plain data, sent to the decoder workers:
+    { kind: 'http', base }   HttpRangeMedia(base): Range on base + id → 206           (the fixture)
+    { kind: 'urls', urls }   DriveMedia({ api, space, source }): Range on urls[id] → 206   (Drive)
+  a media id = an audio item's `source`
+```
+
+- **Drive:** `DriveMedia` signs each file once with
+  `POST /studio/api/media/sign?space=ORG` (`{hash}` or `{location, path}`:
+  `source(id)` turns an item's `source` into that body, `{hash}` by
+  default), with the page's sign-in (the `drive_token` cookie, or `token`
+  as a bearer). The decoders then range-read `/studio/api/m/{token}` on the
+  app's own origin and need no token. URLs are signed again on a `load`
+  within 5 minutes of expiring. Drive owns S3/R2; Studio never talks to
+  object storage.
+- **An item's `source`** (proposed to Drive, built): the path of its
+  media from the song's folder, as the desktop writes it
+  (`Media/drums.wav`, the proxy the desktop renders there). Loading a
+  session, the page names each item's media by its Drive tree path
+  (`Studio/Songs/<song>/Media/drums.wav`: `engine::media_id`), and
+  `DriveMedia`'s `source(id)` signs `{hash}`: the hash Drive lists for
+  that tree file. With plain ranges (the made-up library) the id is the
+  file's name under the media URL. Not `{location, path}`: that names an
+  original in an indexed folder (tier C), which the web doesn't play.
+- **Fixture:** `HttpRangeMedia(base)`: plain range requests under a base
+  URL, as any static server answers them.
+- **Documents** (setlists, the session's `ProjectState`) are the web app's:
+  the engine takes the project as JSON (`{"load": <ProjectState>}`). Who
+  fetches it, and how edits sync back (session documents), is the app's
+  side of the contract.
+
+### The web engine (web audio)
+
+```text
+page (main thread)                 Workers (2)                    AudioWorklet (audio thread)
+ StudioEngine ── describe/chunk ──▶ decoder-worker.js             engine-processor.js
+   load(project) ◀── described ───   range fetch + WAV decode      studio-web-engine.wasm
+   play/stop/seek/loop/tempo/act      (resample to the engine)     ├ graph-engine (no workers)
+   onReport / playhead() ◀───────────────────── report ─────────── ├ transport, click, faders, sends, meters
+        │◀────────────── wants [id, chunk] ─────────────────────── ├ audio item players (media::Window)
+        └──────── land (chunk, transferred) ──────────────────────▶ └ WebMedia: chunks → windows
+```
+
+- **Crate:** `apps/studio-web-engine` (assembly). It is the desktop's playback
+  path wired the same way:
+  - `project-graph` describes the graph and `graph-engine` runs it;
+  - the transport, the click, each track's trim, pre-FX and fader, its
+    sends, the meters, and an `audio-item-player` per track.
+  - each armed, monitored track's input (`device-input`, as the desktop
+    makes it), fed by the worklet's 8 input channels;
+  - Synced/Follow (`src/follow.rs`): `transport-sync`'s clock estimator and
+    follower, against the engine's own clock (frames rendered).
+  - Effects are passed by (on the web, a rig is Signal's, below). MIDI,
+    lighting and video items are not made yet.
+- **The module:** `web/engine/build.sh` builds `dist/studio-web-engine.wasm`
+  with no imports, so the worklet instantiates it with `{}` and needs no
+  wasm-bindgen glue. The build runs in its own workspace (`web/engine/`),
+  with a copy of architect made wasm-safe by `web/engine/architect-wasm.patch`:
+  - no state-pump thread (state is published in place);
+  - no `Instant` (blocks run untimed);
+  - `web-time` (transport-sync's clock on wasm) shimmed by a clock that never
+    moves (`web/engine/shims/web-time`): the engine never reads it.
+
+  The first two panic on `wasm32-unknown-unknown`. **Asked of architect:** take the
+  patch. Then the `[patch]` and the separate workspace can go.
+- **Media:** every file streams. `WebMedia` keeps decoded chunks of 16,384
+  frames, at most 32 per file. A window's read that misses a chunk asks for
+  it, and every read also asks for the three chunks after it. The page
+  fetches and decodes those, then lands them. A chunk that arrives late
+  plays as silence and counts an underrun, as a slow disk does on the
+  desktop.
+- **Commands:** `{"transport": TransportAction}`, `{"project": ProjectAction}`
+  (any edit the desktop's project takes: mixer, items, tracks, routing,
+  tempo), `{"load": ProjectState}`, `{"clock": {sent, there, answered, received}}`,
+  `{"follow": {seconds, at_micros, playing, rate} | null}`.
+- **Signal's rig in the graph:** the page makes the rig in the engine's
+  context and mounts it where its track would be:
+
+  ```js
+  const rig = await SignalRig.create({ base: '/signal/', context: engine.context, connect: false });
+  await rig.useInput('mic');
+  engine.mountSignal(rig, 2);   // the rig's output into input channel 2
+  ```
+
+  A track whose strip has `input: {audio: {channel: 2}}`, armed, with
+  monitoring on (or auto while stopped), hears the rig through its fader,
+  sends and routing, as on the desktop. `engine.input(ch)` is the same
+  door for any AudioNode. An input channel is one channel, as the desktop's
+  is, so a stereo rig is mixed to mono there. **Left:** stereo inputs (a
+  pair of channels per track).
+- **The show link (Synced/Follow):** `engine.follow(url)` opens a WebSocket
+  (`ShowLink`). `link.close()` lets go. The messages, as JSON text:
+
+  | Direction | Message | Meaning |
+  |---|---|---|
+  | page → show | `{type:'ping', t1}` | 10 a second. `t1`: the engine's clock (the context's time), µs |
+  | show → page | `{type:'pong', t1, t2, t3}` | `t2`, `t3`: the show's clock on receipt and on reply, µs |
+  | show → page | `{type:'position', seconds, at_micros, playing, rate}` | the leader's transport: at `seconds` when the show's clock read `at_micros` |
+
+  The relay (the Tracks holder, through Drive's node or the app's server)
+  answers pings in the show's clock and forwards the leader's position.
+  Who runs it is the web app's and Drive's to settle. `serve.mjs` has a
+  fake one (`/show`, its clock 7 s off) for the test.
+- **Mounting in apps/studio-web:** serve `web/engine/dist/` and
+  `import { StudioEngine, HttpRangeMedia } from '/engine/studio-engine.js'`
+  (or call it through `wasm_bindgen(module = …)` from Rust). Use
+`DriveMedia` in place of `HttpRangeMedia` for Drive. Load it only when
+  the Session's mode needs sound (Synced / Follow / Full). A listener who
+  only reads charts never fetches it.
+
+### The arrangement and the mixer (web audio)
+
+The desktop's own views, the same code: `timeline-view` (the arrangement,
+its editing included) and `mixer-view` build for `wasm32` and run under
+dioxus-web.
+
+- **Where they paint:** each Blitz widget is drawn into a `<canvas>` by
+  `features/ui/kit/web-canvas`, which `arrangement-canvas` and `mixer-canvas`
+  use on wasm32 in place of their `<object>`s (old Studio's `web_canvas`,
+  #701). That means the arrangement's three layers (the lanes, the track
+  panel, what moves) and the mixer's strips. Each is painted every animation
+  frame, at the canvas's size in device pixels, on the CPU (vello_cpu), and
+  only when its scene changed.
+- **Gestures:** the views' gestures are DOM handlers around the canvases
+  (the widgets take no events). dioxus-web runs them as they are, so moving
+  and trimming items, the edit cursor, selection, the wheel and keys work as
+  on the desktop.
+- **To build for wasm32:** what web-canvas brings in. That is uuid `js`,
+  getrandom `wasm_js` (0.3) and `js` (0.2) for Frame's documents, and wgpu
+  `webgl` (Frame reads `wgpu::naga`). A wasm app gets these by depending on
+  `timeline-view` / `mixer-view`, with nothing of its own.
+- **Mounting in apps/studio-web:** render view-shell's `Shell` (or the
+  views' own components) with a `view_shell::Host` in context, as
+  `features/ui/kit/web-canvas/examples/views.rs` does. Its `Source` is the
+  session: a `view_fixtures::Desk` in the example, the app's session
+  document in Studio.
+- **Building the example:** `dx build --platform web -p web-canvas --example views --release`.
+  It needs wasm-bindgen 0.2.127 (the lock's). A newer `wasm-bindgen` on
+  PATH stops dx, so leave it off PATH and dx fetches its own.
+- **Left:** GPU painting (vello_gpu on WebGL2, as old Studio did) where the
+  CPU is too slow for a big session; the instanced items (wgpu) on WebGL2;
+  waveforms from Drive's peaks (`Host::with_peaks`).
+
+#### Tests
+
+```sh
+cargo test -p studio-web-engine     # natively: null against the desktop engine, streaming, mixer, inputs, follow
+web/engine/build.sh                 # the module
+cargo run -p studio-web-engine --example fixture -- web/engine/dist/fixture   # into an empty folder
+cargo build -p signal-web --target wasm32-unknown-unknown --release   # Signal's module, for the rig test
+node web/engine/test/run.mjs        # Chromium headless: offline null (HTTP and Drive), input, Signal's rig, follow, live transport
+node web/engine/test/run.mjs --shot 'views/?view=arrangement' arrangement.png --size 1600x900   # the views page, shot
+node web/engine/test/run.mjs --shot 'views/?view=mixer' mixer.png --size 1600x900
+```
+
+## The web app shell (`apps/studio-web`)
+
+Studio's own pages in a browser: the same Launcher (Home, Sessions,
+Setlists, a setlist's Overview, Teams, Chart and Lyrics, the tab sets
+and the foot) that the phone and the desktop draw, from the same crates,
+in Dioxus on the web. Its files come from Drive. Where the set is playing
+comes from whatever plays it.
+
+```
+ Browser, next.fasttrackstudio.app/studio/  (apps/studio-web, dioxus-web)
+   ├─ Launcher pages ── launcher-view / launcher-model (as on the phone)
+   ├─ the set's files ── setlist-files' store over MemoryFiles
+   │                     └─ DriveAccess ── web-drive-access ── HTTP ──────────┐
+   ├─ Chart, Lyrics, progress ── a ShowPlayer (ClockPlayer · web audio engine │
+   │                             · RemotePlayer: another device)             │
+   ├─ Session, Mixer ── view-shell's Shell (web-canvas) over the song's session│
+   ├─ the engine (Synced/Follow/Full) ── StudioEngine + DriveMedia, /engine/  │
+   ├─ Signal's tab ── signal-live-view over a LinkedRig ── the worklet's port │
+   └─ Ignition's stage ── its own page in a frame (stage/): stage-3d on      │
+                          WebGPU, Ignition's engine, Luau                    │
+                                                                             │
+ Drive (the VPS, same origin, /studio/api) ◄─────────────────────────────────┘
+```
+
+### Building and serving
+
+In the dev shell (dx 0.8.0-alpha.3, wasm-bindgen, wasm-opt and a C
+toolchain for wasm, from devenv-fleet's `dioxus` module):
+
+```sh
+just bundle-web   # Signal's rig and the engine beside the page, then dx bundle --release
+just web-serve    # dx serve: the made-up library, hot reload
+just web-check    # the headless browser check (tests/web/check.mjs)
+just web-check-drive  # the same against a throwaway Drive node (tests/web/drive-fixture.sh)
+```
+
+`dx bundle` writes `target/dx/studio-web/release/web/public/`: the page,
+its wasm (wasm-opt `z`, a brotli copy beside each of its files:
+`apps/studio-web/Dioxus.toml`; `signal/` and `engine/` aren't
+precompressed), `signal/` (Signal's rig, `just web-signal`) and `engine/`
+(the web audio engine, `just web-engine`). The page's `base_path` is `studio`: the deploy serves
+that folder at `/studio/`, every path that isn't a file answered with
+`index.html` (a share link's `/studio/s/<org>/<token>`, the sign-in's
+`/studio/auth/callback`), with a `config.json` beside it:
+
+```json
+{ "drive": "/studio/api", "callback": "/studio/auth/callback" }
+```
+
+(`callback` is that by default.) With no `config.json`, or with
+`?fixture`, the page shows the made-up library: keyflow's own fixture
+charts as three songs, one setlist, a made-up lineup and a share link
+(`/studio/s/made-up/sunday-view?fixture`). It needs no server: that is
+the harness and the headless check.
+
+**Headers**: `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` on every page (the audio
+engine's shared memory), as Drive's `docs/web.md` sets them. Drive's API
+is on the same origin, so its answers need no CORP header.
+
+**Sizes** (2026-12-09, `just bundle-web`): see "The page in chunks"
+below for the split and its numbers. Before the split, one file:
+
+| File | Raw | Brotli | Gzip -9 |
+|---|---|---|---|
+| the page's wasm (everything) | 33.5 MB | 10.2 MB | 14.0 MB |
+| its JS glue | 65 KB | 13 KB | 15 KB |
+| `signal/signal_web.wasm` (the rig; fetched only on Load) | 6.9 MB | | 2.1 MB |
+| `engine/studio-web-engine.wasm` (fetched only in a mode that hears) | 6.6 MB | | 1.9 MB |
+
+### The page in chunks (`src/split.rs`)
+
+`just bundle-web` builds with the `split` feature and `dx bundle
+--wasm-split` (dx makes the release profile `lto = true`, `debug = true`
+for it; wasm-opt strips the names after). The first download is the
+shell, Home, Overview, Teams, Chart, Lyrics and Drive's client. Each tab set
+below is its own `.wasm` under `assets/`, fetched the first time one of
+its tabs opens:
+
+| Chunk | Tabs | Holds |
+|---|---|---|
+| `session` | Session, Mixer, Editor, FX | view-shell, timeline-view, mixer-view, Frame, web-canvas |
+| `signal` | Signal, Switches, Macros, Browser | signal-live-view's pages, the rig's link |
+| `ignition` | every `Tab::is_lights` tab, Realtime | the Lights pages (launcher-view's `LightsView`), the desk and busk, the stage |
+
+The audio engine (`engine/`) and Signal's rig (`signal/signal_web.wasm`)
+were already their own files, fetched only in a mode that hears and on
+Load. `tests/web/check.mjs` checks that Home and Chart fetch no chunk
+and that each tab set's chunk arrives when its tab opens
+(`data-chunk-<name>` on the page's root once it's in).
+
+Sizes (2026-12-09, `just bundle-web`; brotli is the `.br` dx writes):
+
+| File | Raw | Brotli | Gzip -9 |
+|---|---|---|---|
+| **first download** before: the page's wasm, everything | 33.5 MB | 10.2 MB | 14.0 MB |
+| **first download** now: the page's wasm | 21.2 MB | 6.03 MB | 8.42 MB |
+| its JS glue (both) | 70 KB | 14 KB | 16 KB |
+| `session` chunk | 9.20 MB | 2.49 MB | 3.49 MB |
+| `ignition` chunk | 1.58 MB | 328 KB | 442 KB |
+| `LazyIgnitionStage` (the stage's frame: `#[component(lazy)] IgnitionStage` in `lights.rs`) | 7 KB | 4 KB | 4 KB |
+| `signal` chunk | 585 KB | 152 KB | 188 KB |
+| the loader's shared chunk (`chunk_0_split`) and each chunk's stub | < 1 KB | | |
+
+The first download is 41% smaller (brotli). What it still carries is
+mostly the Chart: the engraver with printpdf's layout, usvg and the
+SMuFL font. Ignition's chunk holds the Lights pages and the stage's
+frame; the stage itself (Bevy, Ignition's engine, Luau) is its own page
+(`stage/`, apps/stage-page), fetched by that frame, so it is in neither.
+
+**The pattern, for a tab set's code** (Ignition's desk and busk
+included): wasm-split moves into a chunk every function reachable
+from that chunk's entry and from nowhere else.
+
+1. The tab set has one component the app renders, its props a
+   `#[component]` struct (`LightsTabProps`).
+2. `split.rs` has a `Chunk` variant for it, an entry fn
+   (`ignition_entry(props) -> Element`, which only mounts the component)
+   and a loader: `wasm_split::lazy_loader!(extern "ignition" fn
+   ignition_entry(props: LightsTabProps) -> Element)`.
+3. `app.rs` renders `split::Split { chunk: Chunk::Ignition(props) }`,
+   never the component itself. Anything the component calls (the stage,
+   the busk, Luau) lands in its chunk as long as nothing on Home, Chart
+   or Lyrics calls it too: code shared with the first download stays in
+   it, and code two chunks share goes to a shared chunk fetched with
+   either.
+4. A new chunk: a `Chunk` variant, an entry, a loader with its own
+   module name, a `data-chunk-<name>` check in `check.mjs`.
+
+Without `split` (`dx serve`, native tests) each entry is a plain call.
+
+**What keeps code in the first download** (found with a call-graph dump
+of wasm-split's input): every wasm export is a root. printpdf 0.8.2
+exports its JS API (`Pdf_*`) on every wasm build, and through it the
+HTML layout, usvg and image decoders that Session's views share, so
+`vendor/printpdf` gates that module behind a `wasm-api` feature
+(`FTS-PATCH.md` there). LLVM also merges functions with identical
+bodies: an entry merged with a closure the first download calls is
+itself first-download code, so each entry marks its chunk first, which
+keeps its body unique. A new export (a `#[wasm_bindgen]` fn, an
+`#[export_name]`) in a crate a chunk uses has the same effect: check the
+chunk sizes after adding one.
+
+**dx's splitter, patched** (`nix/wasm-split-type-relocs.patch`, applied by
+`nix/dx.nix`): wasm-split read a `call_indirect`'s type-index relocation as
+a symbol index, so every indirect call of type N "called" symbol N. When a
+chunk's entry export landed among the first symbols (it did, after an
+unrelated change elsewhere), all code reached every chunk and the split
+moved nothing, while every page still worked. `check.mjs` weighs each
+chunk the page's JS names (over 100 KB each) so that shows as a failure.
+
+**Data the first download keeps**: wasm-split zeroes, in the first
+download, every piece of data only a chunk uses. wasm-ld merges string
+sections, Rust's `format!` templates among them, and shares their
+tails, so zeroing a chunk's template can empty the end of one the first
+download uses: its `format!` then writes nothing (seen as "Studio
+couldn't open: " with no reason). `apps/studio-web/build.rs` links the
+split build at `-O0`, where wasm-ld merges no strings (the code is still
+optimised by LTO), for this binary's link only.
+
+### Opening a page
+
+| URL (under `/studio/`) | Opens |
+|---|---|
+| `` | Sign in if nobody is; then Home, the org Drive names as `default` |
+| `?org=<id>` | Home, that org |
+| `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
+| `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
+| `…&place=<Home, Sessions, Setlists, Signal>` | that place |
+| `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none |
+| `…&follow=wss://…` | following the device that plays the set (Players) |
+| `…&fixture` | the made-up library, whatever the deploy says |
+
+The same words as the phone's launch arguments (`studio-ios`'s `opening`).
+
+### Drive (`drive-access`)
+
+The page reads Drive through the `drive-access` contract:
+`DriveAccess`, spoken to Drive's API by `web-drive-access` and held in
+memory by `drive-access-fake`. **The API is Drive's**, proposed in the
+Drive repo's `docs/web.md` (branch `web/drive-server`); the two pages are
+kept in step. What the page uses of it:
+
+| `DriveAccess` | Drive's route (base `/studio/api`) |
+|---|---|
+| `session()` | `GET /orgs`: `{signed_in, who, orgs, default, auth:{issuer, client_id}}` |
+| `list(org, folder)` | `GET /tree?space=ORG&path=FOLDER`: one level, each entry's `logical` path, `dir`, `size`, `hash` |
+| `read`, `range` | `GET /tree/file?space=ORG&path=…`, `Range: bytes=a-b` (416 reads as empty) |
+| `media_url(org, hash)` | `POST /media/sign?space=ORG` `{"hash"}` → `{url: "/m/TOKEN", expires}`; the page gets `/studio/api/m/TOKEN`, streamed by `<audio>` or a worker with no token |
+| `subscribe(org, folder)` | signed in: the org's tree document `{org}/drive:files` over `/sync` (`drive-client`), each change from any device told; a share link: `/tree` listed again every 5 s |
+| `write(org, path, bytes, base)` | `PUT /blobs/{hash}` (BLAKE3), then the file's `size`/`hash` set in `{org}/drive:files` over `/sync` (`web-drive-access::tree`) |
+| `open_share(link)` | `GET /s/{space}/{token}/grant`; the link's files then read by `GET /s/{space}/{token}/file?part=&path=` |
+| `comments(link, path)`, `comment(…)` | `GET`, `POST /s/{space}/{token}/comments` |
+
+**Sign-in** (`web-drive-access::sign_in`, ported from Drive's own web
+app): fts-auth (`auth.fasttrackstudio.app`) with PKCE, the `drive`
+client, back to `https://next.fasttrackstudio.app/studio/auth/callback`.
+The tokens are kept under Drive's app's `localStorage` key and its
+`drive_token` cookie, so one sign-in on the origin serves Drive and
+Studio. Each request carries `Authorization: Bearer`, refreshed a minute
+before it runs out. When `/orgs` says `signed_in: false` the page shows
+Sign in.
+
+**Paths.** Studio's files are under `Studio/` in an org's Drive tree,
+the layout Studio reads on a disk (`setlist-files`):
+`Studio/Songs/<song>/<name>.song|.session|Media/…` and
+`Studio/Setlists/…` (`.setlist`, `.event`, `People/<key>.person`,
+`Teams/<id>.team`, `<name>.org`). On opening the page lists
+`Studio/` a level at a time and reads every file under `Studio/Setlists/`
+and every `.song`, in parallel; a song's `.session` when its setlist
+opens. Signal's files (captures, cabinet IRs) are read from
+`Studio/Signal/<path as the profile names it>` when its rig loads.
+
+**Writes.** The page writes Studio's files as the desktop writes them
+to a disk: a setlist edit through the setlist store, an arrangement or
+mixer edit through the song's `.session` (`session-text`), saved soon
+after each edit (`library::save_soon`). Each changed file is written over
+the version the page read (its hash as listed): Drive's write is the
+blob, then the file's hash set in the tree document. A write made over
+another version is refused (`DriveError::Conflict`): the page reads that
+file again and says so ("changed elsewhere first"); the edit is not
+written over one it didn't see. Two writes that cross on the wire (each
+checked against its own copy of the tree) both reach the node and Loro
+keeps the later; the other page is then told the file changed and reads
+it again. `library::watch` reads again every file another device changes
+under `Studio/Setlists` and each song's folder, and the page shows it.
+A share link writes nothing yet (Drive's "not built yet" 2).
+**Comments** on a link's files (`comments`, `comment`) are in the
+contract and Drive's client; no page shows them yet.
+
+**A share link** opens the setlist among its files (the first
+`.setlist`). **Asked of Drive** (its "not built yet" 1): a link over
+Drive-tree folders whose grant lists each file by its tree path
+(`Studio/Setlists/…`, `Studio/Songs/…`), the setlist and what it
+references; the page then reads them as it reads a signed-in org.
+
+**`drive-client`** (Drive's `/sync` over Loro, a git dependency at
+Drive's `main`) is wasm-only in `web-drive-access`. On wasm it needs
+getrandom 0.3's backend cfg, `--cfg getrandom_backend="wasm_js"`, set in
+`.cargo/config.toml`'s `[target.wasm32-unknown-unknown]` table only (as
+Drive's own config does): native builds' flags, and kache's keys for
+them, are unchanged.
+
+**What every implementation promises** is `drive-access-conformance`: a
+folder lists its files and folders with their sizes; a file reads back
+as listed; a range is exactly those bytes; a missing file or org is
+refused; a change under a subscribed folder is told until the
+subscription is dropped; a share link opens its own files and an unknown
+one is refused. `drive-access-fake` passes it. Drive's node could run it
+against itself through `web-drive-access` natively once that has a
+native `fetch`.
+
+### Players: where the set is (`show-position`)
+
+Chart lights the bar playing and follows it. Lyrics lights the line
+sung. The progress bar shows where the song is. The transport (Play and
+Pause, the round Guide button, the section steps) moves it. All of them
+go through one `ShowPlayer` (the `show-position` contract):
+
+```rust
+pub trait ShowPlayer {
+    fn act(&self, action: &ShowAction) -> Result<(), ShowError>;
+    fn position(&self) -> ShowPosition;
+}
+```
+
+`ShowPosition` is the song (`{setlist id, song index}`), seconds into it,
+playing or not, the rate, the guide, and when that was true (`stamp`, ms
+on the page's clock). The page asks every animation frame and draws
+`position.at(now)`, so it must be cheap. `ShowAction`s are `play_from`,
+`cue`, `play`, `pause`, `seek`, `guide` and `ended` (roll-on to the next
+song); `ShowPosition::apply` is their rule.
+
+| Player | Its position from | Status |
+|---|---|---|
+| `ClockPlayer` | the clock alone: a set read along with, no sound | in, the default |
+| `EnginePlayer` (`src/engine.rs`) | the web audio engine's playhead (`StudioEngine.playhead()`), once open and the song's session loaded | in: Synced, Follow, Full (the switch, or `?mode=`) |
+| `RemotePlayer` | another device holding Tracks, over its show link | in: positions in, actions out (Control with `?follow=`) |
+
+**The engine, mounted** (`EnginePlayer`): only in a mode that hears.
+The first press that plays imports `/studio/engine/studio-engine.js`,
+makes an `AudioContext` (from the press, so the browser lets it start)
+and `StudioEngine.open` with `DriveMedia({api: config.drive, space: org})`
+(the made-up library: `HttpRangeMedia('/studio/engine/media/')`). Each
+song's session (`ProjectState`, as the page read it) is `load`ed as the
+set reaches it, then sought and played; Pause is `stop`, the guide the
+click (`set_metronome`). `position()` is the engine's playhead for the
+song it holds, else the `ClockPlayer` it keeps for the song and the
+guide. With `?follow=` the engine follows that show link
+(`engine.follow(url)`). The views' project edits go to the engine's copy
+too (`engine.act`). The page's root says `data-engine="open"` (or
+`failed: …`, `closed`).
+
+**The mode switch** (`launcher_view::ModeSwitch`, over launcher-model's
+`DeviceMode`; shared with the phone and the desktop): Control · Synced ·
+Follow · Full in the Session tabs' top-right corner; a tap on the mode
+shown opens its settings (Follow's Remote Ableton, Full's Detached, the
+references). `src/players.rs` makes each mode's player and carries the
+set over (song, place, guide, playing on); the engine of a mode left is
+stopped and its context closed. The page's root says `data-mode`.
+`?mode=` picks the first mode.
+
+**Following another device** (`?follow=wss://…`): the device publishes
+its `ShowPosition` as JSON at every change and once a second while
+playing; a follower sends `ShowAction`s as JSON
+(`{"do": "seek", "seconds": 42.0}`). M1 takes a position as of its
+arrival; `transport-sync`'s clock estimate closes the gap when the
+browser plays audio too (M2). The route
+(`WS /studio/api/orgs/{org}/show/{setlist}`, relayed from the device) is
+the session work's (`docs/devices-and-modes.md`).
+
+### The Session tabs: the arrangement and the mixer
+
+Session (and Editor, FX) show the arrangement, Mixer the mixer:
+view-shell's `Shell` with a `Host` (`src/session_view.rs`) whose
+`Source` is the song shown's session as the page read it. Edits apply
+with the project's own rules in memory (and on the engine's copy when
+one plays); the views' transport moves the page's player (Play, Stop,
+Seek), so the arrangement's playhead is where Chart and Lyrics are.
+Not yet: saving edits back to Drive (session documents), waveforms
+(`Host::with_peaks` from Drive's `/sidecar/{key}/waveform`).
+
+### Signal's tab, mounted
+
+Signal, Switches, Macros and Browser show `signal-live-view`'s pages as
+desktop Studio's Home does: the starter profile (the worship guitar)
+unplugged, a controller, with **Load rig** in the sidebar. Load imports
+`/studio/signal/signal_rig.js`, makes the rig (`SignalRig.create`, its own
+context until the audio engine hands one over), takes the audio
+interface (`useInput('mic')`) and loads the profile, each capture read
+from Drive; the pages then play a `LinkedRig` (`Live::held`), its calls
+posted to the node about 30 times a second, the rig's state asked 3
+times a second and its frames (the tuner's) 10. Unload stops it. In a
+mode that hears, Load opens the engine (if it isn't) and makes the rig
+in the engine's context, mounted with `engine.mountSignal(rig, 2)`; a
+track of the page's own ("Signal", input channel 2, armed, monitoring
+on) is added to each session the engine loads, so the rig is heard
+through its fader, sends and routing (`data-signal-mounted` on the
+page's root). In Control the rig plays in its own context, as before.
+Not yet: the profile from the session (a `ProfileDocument` over Drive)
+and saving (`RigFiles` over Drive).
+
+### Ignition's stage, its engine, Luau
+
+The Lights tab draws the venue in 3D under Ignition's pages: **its own
+page** (`apps/stage-page`, bundled by dx into `stage/` beside the app,
+`just web-stage`) in a frame the lazy `IgnitionStage` component
+(`apps/studio-web/src/lights.rs`) makes. The shell downloads none of it
+until a Lights tab opens.
+
+**Why a page of its own.** Bevy forces wgpu's
+`fragile-send-sync-non-atomic-wasm` on wasm, and anyrender_vello (Frame:
+the arrangement and the mixer) doesn't build with it (its
+`WasmNotSendSync` ignores the feature). One wasm can't hold both, so the
+stage is a second wasm, not a wasm-split chunk of the first. (Check them
+one package at a time: `cargo check -p studio-web -p stage-page
+--target wasm32-unknown-unknown` unifies their features and fails.)
+
+**What it reads** (`stage-web`'s `files`): with `?org=` and a Drive,
+`Studio/Lighting/` in that org's tree, laid out as lighting-data's `data/`
+(`venues/<venue>/…`, `profiles/<p>.ig-profile`, `gdtf/…`, the recording);
+the room's model from `/tree/file?space=ORG&path=Studio/Lighting/venues/<venue>/model`.
+Without, the made-up library's copy beside the page (`stage/data/`, Room
+138, its profiles and recording). GDTF archives are held in memory
+(`GdtfLibrary::from_archives`); with none, each fixture draws its
+category's mesh. The stage's own meshes are `stage/meshes/`.
+
+**What lights it** (`stage-web`'s `feed`), first that applies:
+
+1. Ignition's engine in the page (below), once the holding page presses
+   something; or DMX frames the holding page posts: an `ArrayBuffer` of
+   `[u16 LE universe][512 levels]`, repeated, held 2 s;
+2. a remote Studio's frames over a WebSocket (`?lights=wss://…`, the same
+   wire), held 2 s;
+3. the song's show: the recording, at the song's seconds (the holding page
+   posts `{song: seconds}`, `null` when nothing plays); M1's stand-in for
+   the song's cooked show.
+
+The host element says what it's doing: `data-stage` (`starting`, `drawn`,
+`failed: …`), `data-pictures`, `data-lit` (channels up), `data-fed`
+(`engine`, `remote`, `show`, `dark`), `data-ignition`.
+
+**Ignition's engine** (`ignition-engine`, run by `stage-web`'s
+`ignition`): the venue the stage read (`Rig::read` through a reader: the
+same files, no folder), the shipped effect library laid over it
+(`effect_library_folder::show::lay`, the desktop's), a desk made from the
+rig (`desk_items::starting_desk_needing`), what's pressed on it
+(`playback::Live::apply`) and the busk (`launcher_model::busk`), evaluated
+by `show_cook::live_items` at 40 Hz on the page's clock. The holding page
+posts `{busk: <BuskPress>}` or `{press: <PlaybackAction>}` (JSON values);
+opening puts up the walk-in as the desktop does. The busk's drives are
+done as `apps/studio`'s `lights_busk` does them for what reaches the desk:
+holds, looks, release, hits, fills, builds, speed, the Macros page's
+presses, the masters. Not yet: colour presets, lead points, the talking
+light, freeze, song cues, the library looks' energy shaping, the pages
+themselves wired to post (they run on the desktop engine's actions today),
+a song's lighting items under the desk.
+
+**Luau in the browser** (`luau-web`): mlua's Luau built for
+`wasm32-unknown-unknown` with C++ exceptions as wasm exception handling
+(every browser since 2022): libc++abi's runtime (LLVM 18, vendored, one
+cast: `luau-web/cxx/FTS-PATCH.md`) and a wasm unwinder built by its build
+script, libc++ 18 and wasi-libc from the dev shell (`devenv.nix`:
+`CXX`/`CXXFLAGS`/`CXXSTDLIB_wasm32_unknown_unknown`, `LUAU_WEB_LIBCXX`,
+`LUAU_WEB_LIBC`), WASI's calls answered in Rust (the module imports
+nothing), C++'s constructors run once by `luau_web::ready()` (an
+`_initialize` export makes lld build a reactor rather than wrap every
+export). `light-effect-library` takes `web-time`'s clock on wasm. A
+script's errors, `pcall` and errors raised from Rust behave as natively.
+
+**WebGPU only.** Bevy's `webgpu` feature overrides `webgl2`; a WebGL2
+fallback is a second build of the stage page, not done. Chrome, Edge and
+Safari 26 have WebGPU; Firefox on Windows. Without it the tab says so
+(`data-stage="failed: …"`).
+
+**Sizes** (2026-12-09, `just bundle-web`): none of it is in the page's
+wasm (33.5 MB, 10.2 MB brotli, as before); a Lights tab fetches
+
+| File | Raw | Brotli | Gzip -9 |
+|---|---|---|---|
+| `stage/`'s wasm (Bevy, stage-3d, Ignition's engine, Luau, Studio's fixture types) | 50.8 MB | 8.8 MB | 13.7 MB |
+| its JS glue | 184 KB | 26 KB | |
+| `stage/meshes/` (the stage's own) | 3.4 MB | | |
+| `stage/data/` (the made-up library's Room 138, GDTF, profile, recording) | 11 MB | | |
+
+The engine and Luau add 1.0 MB brotli to the stage alone (7.8 MB); the
+wasm is 40.7 MB of code and 9.2 MB of data.
+
+**In the headless check** Chrome needs `--enable-unsafe-webgpu
+--use-angle=swiftshader --enable-features=Vulkan --use-vulkan=swiftshader
+--enable-unsafe-swiftshader`: without SwiftShader's Vulkan, Dawn loses the
+device after a picture or two ("A valid external Instance reference no
+longer exists") and Bevy stops. SwiftShader draws about a picture a
+second at the browser's budget (`Screen::Browser`: the phone's dials at
+0.75 scale, 30 fps).
+
+### Checked in a browser (`tests/web/check.mjs`)
+
+Headless Chrome over the DevTools protocol, no npm: the bundle served
+under `/studio/` by Node's own server, at a phone's width (390) and a
+desktop's (1440): Home lists the set; Overview its songs; Teams its
+people; Chart engraves its pages on screen with its transport; Play
+lights the bar; Lyrics follows the song as it plays, the Guide round
+button toggles, section-forward seeks, Pause holds the place; a share
+link opens its set; Ignition's tab renders, its stage draws and goes on
+drawing, lit by the song's show, by frames the holding page posts and by
+Ignition's engine in the page after a busk press; Signal's tab shows the
+profile, Load starts the rig (a made-up microphone) and Unload stops it;
+Session and Mixer paint the desktop's views into canvases; with
+`?mode=full`, Play opens the web audio engine and Lyrics follows its
+clock (Control fetches no engine); the Session page's mode switch starts
+on Control, Full takes when pressed and its settings sheet opens; in
+Full, Signal's Load mounts the rig on input 2 of an opened engine; Home
+and Chart fetch no split chunk, and Ignition, Session and Signal each
+fetch theirs on first open (`data-chunk-<name>`);
+and with a stub Drive where nobody is signed in, Sign in goes to the
+issuer with an S256 challenge, back to `/studio/auth/callback`.
+Screenshots of each go to a folder it names.
+
+`tests/web/drive-fixture.sh` runs the same check against a real Drive
+node: it starts `drive-node` on a spare port (18196 by default) in a
+temporary folder, puts the made-up library into its tree, serves the
+page with `/studio/api` proxied to it (HTTP and `/sync`'s WebSocket),
+opens the library from it, then puts a new setlist from outside and
+checks that the page shows it without a reload.
+
+### Not built yet
+
+- Ignition's: see "Ignition's stage, its engine, Luau" above.
+- The session's profile for Signal; a page for comments; guest writes
+  through `edit` links (Drive's).
+
+## Signal
+
+Signal on the web is two things, loaded only when Signal's tab is opened
+(a listener never loads it), and a rig only when the user presses Load:
+
+1. **A controller**: Signal's pages (Perform sidebar with profiles and
+   setlists, Switches, Macros, Browser: `signal-live-view`) driving a rig
+   through `LiveRig`. The rig may be in this browser (2) or on the machine
+   holding the Signal role (`docs/devices-and-modes.md`).
+2. **A rig in the browser**: the profile's patches run in an AudioWorklet,
+   the same DSP as the desktop engine.
+
+| Piece | Where |
+|---|---|
+| The rig in wasm: the registry's browser half, the patches run a block at a time, the module's exports | `apps/signal-web` (assembly; `cdylib`) |
+| The worklet processor, the module wrapper, the page side | `apps/signal-web/js/` |
+| The controller: `LiveRig` over messages (`Command`), state mirrored | `features/signal/performance/signal-rig-link` |
+| The pages, building for wasm (the routing grid in the DOM there, the tuner without a thread) | `features/signal/performance/signal-live-view` |
+
+### Signal's processor (the interface the web audio engine mounts)
+
+- **Module**: `signal_web.wasm`, built with
+  `cargo build -p signal-web --target wasm32-unknown-unknown --release`.
+  Plain exports, **no wasm-bindgen glue**: the worklet scope has no `fetch`,
+  `TextDecoder` (Safari) or dynamic `import()`. `js/signal_module.js` wraps
+  it (UTF-8 by hand, its few wasm-bindgen placeholder imports stubbed).
+  About 7 MB (release, no `wasm-opt` yet). wasm32 builds with `+simd128`
+  (`.cargo/config.toml`): every browser since 2023 (Safari 16.4).
+- **Processor name**: `'signal-rig'`, registered by `js/signal_processor.js`
+  (which imports `./signal_module.js` statically: serve both side by side).
+- **Node options**:
+  `{ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 1, channelCountMode: 'explicit', processorOptions: { wasm: <WebAssembly.Module> } }`.
+  The page compiles the module once (`WebAssembly.compile`) and hands it
+  over: no synchronous 7 MB compile on the audio thread.
+- **Audio**: input 0 is the instrument (its first channel, mono, as a
+  guitar or bass comes in); output 0 is the rig, stereo. 128 frames a call,
+  any rate the context runs at. The engine connects it where the rig's
+  track would be: a `MediaStreamAudioSourceNode` (getUserMedia) in, its
+  mixer's input out. The web audio engine owns the context; Signal makes
+  none when it is handed one (`SignalRig.create({ context })`).
+- **Messages** on `node.port`, each answered `{ reply, value | error }`
+  when it carries `reply`:
+  - `{ asset: { path, bytes } }`: a file a block names (a NAM capture, a
+    cabinet IR), fetched from Drive by the page. Transfer the buffer.
+  - `{ command }`: a control call, the JSON of `signal_rig_link::Command`:
+    `{ wanted: { rig } }` (the files to fetch), `{ load: { rig } }` (a
+    profile or patches), `"unload"`, `{ play: "stack/patch" }`,
+    `{ set: { patch, block, parameter, value } }`,
+    `{ bypass: { patch, block, bypass } }`, `{ mute: bool }`,
+    `{ replace: { id, chain } }`, `"state"`, `"heard"`.
+  - `{ stats: true }`: `{ load, quanta, glitches }` (render time over audio
+    time, a 1 s window; quanta skipped).
+- **No SharedArrayBuffer needed**: control and audio share one wasm
+  instance in the worklet's thread. Cross-origin isolation is not required
+  for Signal (it is for the engine's streaming).
+
+### Mounting Signal's pages (for `apps/studio-web`)
+
+On the page (Dioxus on the main thread), when Signal's tab is opened:
+
+1. `SignalRig.create({ base, context })` (`js/signal_rig.js`): compiles the
+   module, adds the worklet, makes the node. Nothing heavier loads until
+   Load.
+2. On Load: `rig.useInput('mic')`, then `rig.load(profile, fetchBytes)`,
+   where `fetchBytes(path)` fetches each capture or IR the profile names
+   from Drive (paths as the profile has them).
+3. Rust side: `signal_rig_link::LinkedRig::new(&profile.rig_patches(), rate,
+   Arc::new(signal_rig_link::builtin_parameters))` is the `LiveRig` handed
+   to `signal_live_view::Live::new`; a ~30 Hz task posts
+   `linked.take_outgoing()` to the node (`{ command }` each) and feeds the
+   replies back (`heard_state` for `"state"`, `heard_frames` for
+   `"heard"`). The main thread never links the DSP: only
+   `signal-rig-link` and the effect contracts.
+4. As a controller of another machine's rig, the same `LinkedRig`, its
+   commands carried to the Signal holder instead (a carrier to that
+   machine: not built yet, `docs/devices-and-modes.md` §6).
+
+`Live::new` also needs a `ProfileDocument` (the session's) and `RigFiles`
+(presets and captures: Drive's, to write for the web).
+
+### Numbers (2026-12-09, Ryzen 9 9950X3D, Chrome 153 headless, node 24)
+
+Per 128-frame quantum at 48 kHz (2667 µs): `node js/test/bench.mjs`,
+a standard WaveNet capture (NAM A1, 16 channels):
+
+| Rig | mean | p99 |
+|---|---|---|
+| the capture alone | 127–142 µs (4.8–5.3%) | 190–272 µs |
+| the starter's scene (gate, comp, capture, EQ, limiter) | 243 µs (9.1%) | 466 µs |
+| the scene with delay and reverb | 442 µs (16.6%) | 615 µs |
+
+Before the fixes the capture alone was 3765 µs (141%: it could not play).
+`valverig-nam` fused with a software `fmaf` on wasm (22× of it), and
+`+simd128` gave another 5×. In the browser's worklet
+(`js/test/browser.html`, offline), the worklet's own load meter read 6.7%
+for the capture and 9.4% for the profile, with no glitches.
+
+**Latency**: the rig adds none of its own (it runs inside the 128-frame
+quantum, 2.7 ms at 48 kHz). What the player hears late by is the browser's:
+`ctx.baseLatency + ctx.outputLatency` plus the input's, which no browser
+reports. **Not measured on hardware yet**: headless Chromium here has only
+a fake audio sink (it reports base 42.7 ms / output 128 ms for
+`interactive`, 10 / 40 ms for `balanced`: the sink's numbers, not a
+device's). `js/demo.html` shows `rig.latency()` live; measure with a
+loopback cable on the owner's interface. Expect tens of ms (**guess**):
+enough for practice, likely too much for monitoring on stage, where a
+native Signal machine with the browser as controller is the setup.
+
+### Open: layout rule 8
+
+`apps/signal-web` is a second assembly over the effect engines
+(`reverb-engine`, `nam-engine`, …): editing one of them now recompiles four
+crates (engine, studio, studio-engine, signal-web), one over
+`impl-recompile-limit` (3). Any browser build of the engines will do this.
+The owner decides: raise the limit, count wasm-only assemblies apart, or
+move the registry into a shared crate both assemblies use.
+
+### Blocks that run in the browser
+
+Every built-in a rig's blocks use, made as `studio-engine`'s registry makes
+them (`apps/signal-web/src/effects.rs` ports it).
+`apps/studio-engine/tests/web_fixtures.rs` renders each through the
+desktop engine's own rig, and `apps/signal-web/scripts/test.sh` holds the
+wasm build to those renders, in node and in headless Chromium's worklet:
+17 of 20 cases bit for bit; the three with NAM within -115 dBFS (fused
+on x86 against unfused in wasm). The ported registry itself was bit for
+bit natively with studio-engine's when it was written.
+
+reverb · delay · eq · comp · gate · limiter · saturation · modulation ·
+pitch · unison · transient · drum-trigger · nam (captures from bytes) ·
+amp-sim (a capture and a cabinet IR, from bytes) · gain · drive · Signal's
+chain blocks (`cab` IR, `sample`, a block with an algorithm, a `signal`
+chain).
+
+Not in a browser: third-party plug-ins (CLAP/VST3/AU), mic-modeling (its
+models are private files in a folder), instruments (synth, sampler, guide;
+a rig's blocks take sound). A rig naming one is refused, the block named.
+A capture the page didn't fetch passes its sound through, as natively.
+
+### Browser limits found
+
+- **Input latency** isn't reported by any browser (`MediaStreamTrack`
+  settings' `latency` at best echoes what was asked). Output latency is
+  `ctx.baseLatency + ctx.outputLatency` (Chrome reports both; Safari has
+  no `outputLatency`; Firefox reports `outputLatency`).
+- **getUserMedia** must turn voice processing off
+  (`echoCancellation`, `noiseSuppression`, `autoGainControl: false`) or a
+  guitar is gated and compressed. Safari ignores `latency` and may still
+  apply its own processing on some inputs (**guess**, check on a Mac).
+- **Worklet scope**: Safari and Firefox have no `performance` there (the
+  load meter falls back to `Date.now`, 1 ms steps); Safari has no
+  `TextEncoder`/`TextDecoder` there (the wrapper needs neither).
+- **One thread**: the whole rig runs on the audio thread. A standard
+  capture fits (5%); a rig of two amps in parallel or a slow phone may not.
+  Old Studio moved NAM models to Web Workers over SharedArrayBuffer when
+  they didn't fit (that needs cross-origin isolation); not ported yet.
+- **Tested in Chromium only.** Firefox and Safari: by reading their worklet
+  scopes; not run.

@@ -25,6 +25,7 @@
 //!    factory_presets "/Applications/Studio.app/Contents/Resources/Presets"
 //!    device_settings "device.styx"
 //!    person "Cody Wright"
+//!    reference true
 //!    ```
 //!
 //!    A relative path is from the file's own folder, `~/` is the home
@@ -32,7 +33,10 @@
 //!    directory. Studio only reads and writes files there.
 //! 3. The environment: `STUDIO_SONGS`, `STUDIO_SETLISTS`, `STUDIO_PRESETS`,
 //!    `STUDIO_ROOMS`, `STUDIO_THEMES`,
-//!    `STUDIO_PERSON`.
+//!    `STUDIO_PERSON`, `STUDIO_REFERENCE`.
+//!
+//! `reference true` starts Studio in reference mode (as `--reference`
+//! does): a machine that only plays back at rehearsal.
 //!
 //! Where CLAP plug-ins are looked for ([`Config::plugin_folders`]) is
 //! every one of these, in order: the file's `plugin_folders` (a path list,
@@ -53,6 +57,8 @@ pub const ENV_CONFIG: &str = "STUDIO_CONFIG";
 pub const ENV_SONGS: &str = "STUDIO_SONGS";
 pub const ENV_SETLISTS: &str = "STUDIO_SETLISTS";
 pub const ENV_PERSON: &str = "STUDIO_PERSON";
+/// Start in reference mode: `1` (or `true`), or `0` to override the file.
+pub const ENV_REFERENCE: &str = "STUDIO_REFERENCE";
 pub const ENV_PRESETS: &str = "STUDIO_PRESETS";
 pub const ENV_ROOMS: &str = "STUDIO_ROOMS";
 pub const ENV_THEMES: &str = "STUDIO_THEMES";
@@ -85,6 +91,10 @@ pub struct Config {
     pub plugin_folders: Vec<PathBuf>,
     /// The config file read, if one was.
     pub file: Option<PathBuf>,
+    /// Start in reference mode (`reference true`, or `STUDIO_REFERENCE=1`):
+    /// a playback session, each song's reference alone with no effect
+    /// loaded. A machine that only plays at rehearsal sets it once.
+    pub reference: bool,
 }
 
 /// The platform's folders, as the app finds them.
@@ -135,6 +145,7 @@ pub fn load(
         person: None,
         plugin_folders: Vec::new(),
         file: None,
+        reference: false,
     };
     let mut configured = Vec::new();
     if let Some(file) = config_file(env, platform) {
@@ -176,6 +187,9 @@ pub fn load(
     }
     if let Some(themes) = env(ENV_THEMES) {
         config.themes = expand(&themes, &base, platform);
+    }
+    if let Some(on) = env(ENV_REFERENCE) {
+        config.reference = matches!(on.trim(), "1" | "true" | "yes" | "on");
     }
     if let Some(person) = env(ENV_PERSON).filter(|name| !name.trim().is_empty()) {
         config.person = Some(person);
@@ -285,11 +299,18 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             "factory_presets" => config.factory_presets = Some(expand(&value, &base, platform)),
             "device_settings" => config.device_settings = Some(expand(&value, &base, platform)),
             "person" => config.person = Some(value).filter(|name| !name.trim().is_empty()),
+            "reference" => {
+                config.reference = match value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err(refused(entry.value.span, format!("`reference` is true or false, not `{value}`"))),
+                };
+            }
             "plugin_folders" => plugin_folders.extend(std::env::split_paths(&value).map(|folder| expand(&folder.to_string_lossy(), &base, platform))),
             other => {
                 return Err(refused(
                     entry.key.span,
-                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, themes, factory_presets, device_settings, person, plugin_folders)"),
+                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, themes, factory_presets, device_settings, person, plugin_folders, reference)"),
                 ));
             }
         }

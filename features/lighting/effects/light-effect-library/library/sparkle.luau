@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "single lights twinkling across the wash in a scattered order — pre-choruses, outros and ballad choruses",
+	kind = "continuous",
+	weight = "light",
+	tags = { "sparkle", "glimmer" },
 	recipe = {
 		steps = {
 			{

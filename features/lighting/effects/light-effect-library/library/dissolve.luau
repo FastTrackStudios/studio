@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the bars' pixels dropping out one by one in a scattered order over two bars and staying dark — outros",
+	kind = "ending",
+	weight = "light",
+	tags = { "fade", "bars", "outro" },
 	recipe = {
 		steps = {
 			{

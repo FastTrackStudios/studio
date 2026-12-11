@@ -142,6 +142,19 @@ pub fn EngravedPage(
     /// Told the time a pressed bar plays at: the song goes there.
     #[props(default)]
     onseek: Option<EventHandler<f64>>,
+    /// Only read, never edited (Home's chart of a song not open): no
+    /// status line, which only says the editing state.
+    #[props(default)]
+    reading: bool,
+    /// No status line at all, editing or not (Home's chart: every pixel
+    /// of height is the page's).
+    #[props(default)]
+    quiet: bool,
+    /// The printed page edge to edge across `width`, no margin around it
+    /// and never reflowed (a phone's chart: the sheet of paper itself,
+    /// as wide as the screen).
+    #[props(default)]
+    bleed: bool,
 ) -> Element {
     let look = ::theme::current::use_look();
     let tools = use_hook(Tools::new);
@@ -183,8 +196,15 @@ pub fn EngravedPage(
         (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: MARGIN }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
-        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)))),
+        (false, _) => Some(Fit::Room(width.map_or(engraving::Room::FULL, |width| if bleed {
+            // The printed page, never reflowed: a phone shows the page's own
+            // four bars a line, the page shrunk to the screen's width.
+            engraving::Room::Page { zoom: engraving::fit_width(f64::from(width) + 2.0 * engraving::FIT_MARGIN, engraving::A4_WIDTH) }
+        } else {
+            engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN)
+        }))),
     };
+    let margin = if bleed { "0 auto".to_owned() } else { format!("{MARGIN}px auto") };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
         asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
     }
@@ -288,7 +308,11 @@ pub fn EngravedPage(
                 }
                 apply(commit);
             },
-            StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
+            // Only while it says something: editing (an input mode, something
+            // selected), or why an edit was refused or the chart doesn't read.
+            if !reading && !quiet && (editing || refused.read().is_some() || problem.is_some()) {
+                StatusLine { text: if song.is_empty() { status.clone() } else { format!("{song} · {status}") } }
+            }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
                 onresize: move |event: ResizeEvent| {
@@ -343,10 +367,10 @@ pub fn EngravedPage(
                     div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
                 }
                 div {
-                    style: "position:relative; margin:{MARGIN}px auto; width:{size.0}px; height:{size.1}px;",
+                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
-                            Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()) }
+                            Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                         }
                     }
                     if let Some(rect) = playing {
@@ -566,30 +590,54 @@ impl Found {
 /// One page's picture, placed: a widget the renderer asks for the page
 /// each frame, handed the finished recording (encoded once, on the thread
 /// that painted it). A new picture is a new page (the view keys it so).
+/// In a browser (no Blitz widgets) page `n` of `engraved` is its own SVG,
+/// on a white sheet.
 #[component]
-fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>) -> Element {
-    let widget = use_hook(|| {
+fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Same<Arc<Engraved>>, n: usize) -> Element {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = picture;
+        let svg = engraved.0.pages.get(n).map(|page| page.svg.clone()).unwrap_or_default();
         PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
-        dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
-    });
-    rsx! {
-        object {
-            "data": widget.clone(),
-            "data-page": "",
-            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none;",
+        rsx! {
+            div {
+                "data-page": "{n}",
+                style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none; background:#fff; line-height:0;",
+                dangerous_inner_html: svg,
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (engraved, n);
+        let widget = use_hook(|| {
+            PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
+            dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
+        });
+        rsx! {
+            object {
+                "data": widget.clone(),
+                "data-page": "",
+                style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; display:block; pointer-events:none;",
+            }
         }
     }
 }
 
 /// A page as Blitz draws it: its recording, by reference.
+#[cfg(not(target_arch = "wasm32"))]
 struct Page(Picture);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl blitz_dom::Widget for Page {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, _scale: f64) -> anyrender::Scene {
+    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, scale: f64) -> anyrender::Scene {
         use anyrender::PaintScene as _;
-        // Drawn in CSS pixels against the page's box; the renderer scales.
+        // Recorded in CSS pixels against the page's box; a widget's scene is
+        // in the device's (its layer's texture is the box's physical
+        // pixels), so it's scaled: at 1 the same, at a phone's 3 not a
+        // third of the width.
         let mut scene = anyrender::Scene::new();
-        scene.append_shared(&self.0, kurbo::Affine::IDENTITY);
+        scene.append_shared(&self.0, kurbo::Affine::scale(scale));
         scene
     }
 }

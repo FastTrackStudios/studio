@@ -1,0 +1,73 @@
+[package]
+name = "studio-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio in a browser: the Launcher's pages (Home, setlists, Overview, Teams, Chart, Lyrics, the tab sets) read from Drive, Chart and Lyrics following where the set is playing; `dx bundle --platform web`"
+
+[package.metadata.style]
+kind = "app"
+
+[features]
+# The page in chunks (`just bundle-web`: `dx bundle --wasm-split`): the
+# Session views, Signal and Ignition each fetched when first opened (src/split.rs).
+split = ["dioxus/wasm-split"]
+
+[dependencies]
+# Home: what it shows and what a press does, and its page.
+launcher-model.workspace = true
+launcher-view.workspace = true
+setlist.workspace = true
+people.workspace = true
+# Drive, and where the set is playing.
+drive-access.workspace = true
+show-position.workspace = true
+studio-web-assembly.workspace = true
+# A song's session read from its file, its chart's page and text.
+project.workspace = true
+session-text.workspace = true
+# The made-up songs' tracks and items, and Signal's track in the engine.
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+mixer.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
+# The made-up library's songs, laid out from their charts.
+chart-apply.workspace = true
+# Chart, Lyrics and the song's progress.
+notation-view.workspace = true
+lyrics-view.workspace = true
+progress-view.workspace = true
+# Signal's tab: its pages over a rig in this page's AudioWorklet.
+signal-live-view.workspace = true
+signal-performance.workspace = true
+# The Session set's views: the desktop's arrangement and mixer over the song's session.
+view-shell.workspace = true
+timeline.workspace = true
+timeline-view-model.workspace = true
+transport.workspace = true
+dioxus.workspace = true
+futures-util.workspace = true
+futures-timer.workspace = true
+futures-channel = "0.3.34"
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+# The page's clock and today: performance and Date in a browser.
+web-time.workspace = true
+
+# Natively only the tests run: spans and metrics set up as every app's.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+telemetry = { workspace = true, features = ["setup"] }
+
+# The page: dioxus-web, and what the page asks of the browser.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dioxus = { workspace = true, features = ["web", "launch", "logger"] }
+wasm-bindgen = "0.2.127"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3.104"
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "HtmlIFrameElement", "console"] }
+
+[dev-dependencies]
+pollster.workspace = true

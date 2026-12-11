@@ -230,6 +230,7 @@ fn render_ahead(pass: &mut AheadPass, start: u64, guard: u32) -> Rendered {
 fn split(blocks: usize, guard: u32, workers: usize, whole_at: &[usize]) -> Vec<f32> {
     let mut m = song(guard, workers);
     let mut pass = m.processor.ahead_pass(workers);
+    assert!(pass.pool.is_none(), "no workers of its own until it renders");
     let mut out = Vec::new();
     m.processor.process(&Block::new(0, FRAMES, RATE)).unwrap();
     take(&m, &mut out);
@@ -256,6 +257,8 @@ fn split(blocks: usize, guard: u32, workers: usize, whole_at: &[usize]) -> Vec<f
         }
         group += 1;
     }
+    // Every split here renders ahead at least once.
+    assert_eq!(pass.pool.is_some(), workers > 0, "its workers made once it rendered with any");
     out.truncate(blocks * FRAMES as usize * 2);
     out
 }

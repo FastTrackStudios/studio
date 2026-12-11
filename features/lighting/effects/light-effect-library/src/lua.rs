@@ -3,7 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use light_show::Recipe;
 use mlua::{FromLua, Function, Lua, LuaSerdeExt, Table, Value, VmState};
@@ -13,6 +17,7 @@ use fixture::Attribute;
 use crate::frame::{Fixture, Frame, FrameValue, attribute, attribute_name};
 use crate::matricks::{Cell, Matricks};
 use crate::phaser::Phaser;
+use crate::places::{Place, key, places};
 use crate::{Effect, EffectError, Limits, MatricksRef, Param};
 
 /// The time one call may run to, read by the interrupt at every call and
@@ -61,11 +66,26 @@ pub(crate) struct Loaded {
 /// stands for. A phaser's attributes by name.
 #[derive(Default)]
 struct Inputs {
-    ctx: Option<(Table, Table, Table)>,
+    ctx: Option<Ctx>,
     params: Option<(BTreeMap<String, f32>, Table)>,
     fixtures: Vec<FixtureTable>,
     attributes: BTreeMap<String, Attribute>,
     written: Vec<(String, Attribute)>,
+    /// The selection's places ([`crate::places`]) and what they were
+    /// worked out from: again only when the selection moves.
+    places: (u64, Vec<Place>),
+}
+
+/// `ctx` and the tables in it, kept: each kit piece's hit table by its
+/// name, made the first time the piece is heard.
+#[derive(Clone)]
+struct Ctx {
+    ctx: Table,
+    audio: Table,
+    tracks: Table,
+    hits: Table,
+    section: Table,
+    pieces: Vec<(String, Table)>,
 }
 
 /// One fixture's table, and who it was made for.
@@ -156,7 +176,11 @@ impl Loaded {
         let ctx = self.ctx(frame)?;
         let params = self.params_kept(params)?;
         let lua = &self.lua;
-        let Inputs { fixtures: tables, attributes, .. } = &mut self.inputs;
+        let Inputs { fixtures: tables, attributes, places: kept_places, .. } = &mut self.inputs;
+        let now = key(fixtures);
+        if kept_places.0 != now || kept_places.1.len() != fixtures.len() {
+            *kept_places = (now, places(fixtures));
+        }
         for (k, (fixture, cell)) in fixtures.iter().zip(cells).enumerate() {
             if tables.get(k).is_none_or(|t| !t.is_for(fixture)) {
                 let made = FixtureTable::new(lua, fixture)?;
@@ -172,6 +196,15 @@ impl Loaded {
             table.raw_set("x", fixture.place[0])?;
             table.raw_set("y", fixture.place[1])?;
             table.raw_set("z", fixture.place[2])?;
+            let place = kept_places.1.get(k).copied().unwrap_or_default();
+            table.raw_set("side", place.side)?;
+            table.raw_set("height", place.height)?;
+            table.raw_set("depth", place.depth)?;
+            table.raw_set("rank", place.rank)?;
+            table.raw_set("column", place.column)?;
+            table.raw_set("columns", place.columns)?;
+            table.raw_set("row", place.row)?;
+            table.raw_set("rows", place.rows)?;
             table.raw_set("unit", cell.unit)?;
             table.raw_set("units", cell.units)?;
             for (i, g) in cell.grid.iter().enumerate() {
@@ -212,31 +245,78 @@ impl Loaded {
 
     /// `ctx` for `frame`: the table kept, its fields set again.
     fn ctx(&mut self, frame: &Frame<'_>) -> mlua::Result<Table> {
-        let (ctx, audio, hits) = match &self.inputs.ctx {
-            Some(kept) => kept.clone(),
-            None => {
-                let made = (self.lua.create_table()?, self.lua.create_table()?, self.lua.create_table()?);
-                made.0.raw_set("audio", &made.1)?;
-                made.0.raw_set("hits", &made.2)?;
-                self.inputs.ctx = Some(made.clone());
-                made
-            }
+        if self.inputs.ctx.is_none() {
+            let lua = &self.lua;
+            let made = Ctx {
+                ctx: lua.create_table()?,
+                audio: lua.create_table()?,
+                tracks: lua.create_table()?,
+                hits: lua.create_table()?,
+                section: lua.create_table()?,
+                pieces: Vec::new(),
+            };
+            made.ctx.raw_set("audio", &made.audio)?;
+            made.ctx.raw_set("hits", &made.hits)?;
+            made.audio.raw_set("tracks", &made.tracks)?;
+            self.inputs.ctx = Some(made);
+        }
+        let Some(kept) = self.inputs.ctx.as_mut() else {
+            return Err(mlua::Error::runtime("ctx was just made"));
         };
+        let Ctx {
+            ctx,
+            audio,
+            tracks,
+            hits,
+            section,
+            pieces,
+        } = kept;
         ctx.raw_set("secs", frame.secs)?;
         ctx.raw_set("beats", frame.beats)?;
         ctx.raw_set("beat_phase", frame.beat_phase)?;
         ctx.raw_set("bar_phase", frame.bar_phase)?;
         ctx.raw_set("tempo", frame.tempo)?;
-        ctx.raw_set("section", frame.section)?;
+        match &frame.section {
+            Some(now) => {
+                section.raw_set("name", now.name)?;
+                section.raw_set("index", now.index)?;
+                section.raw_set("phase", now.phase)?;
+                section.raw_set("beats", now.beats)?;
+                section.raw_set("length", now.length)?;
+                ctx.raw_set("section", &*section)?;
+            }
+            None => ctx.raw_set("section", Value::Nil)?,
+        }
         audio.raw_set("level", frame.audio.level)?;
         audio.raw_set("low", frame.audio.low)?;
         audio.raw_set("mid", frame.audio.mid)?;
         audio.raw_set("high", frame.audio.high)?;
-        hits.clear()?;
-        for (drum, strength) in frame.hits {
-            hits.raw_set(*drum, *strength)?;
+        for (name, level) in frame.audio.tracks {
+            tracks.raw_set(*name, *level)?;
         }
-        Ok(ctx)
+        // A piece heard before and not now is gone from `ctx.hits`.
+        for (name, _) in pieces.iter() {
+            if !frame.hits.iter().any(|hit| hit.piece == name) {
+                hits.raw_set(name.as_str(), Value::Nil)?;
+            }
+        }
+        for hit in frame.hits {
+            let at = match pieces.iter().position(|(name, _)| name == hit.piece) {
+                Some(at) => at,
+                None => {
+                    pieces.push((hit.piece.to_string(), self.lua.create_table()?));
+                    pieces.len() - 1
+                }
+            };
+            let Some((_, table)) = pieces.get(at) else { continue };
+            table.raw_set("level", hit.level)?;
+            table.raw_set("since", hit.since)?;
+            table.raw_set("strength", hit.strength)?;
+            table.raw_set("next", hit.next)?;
+            table.raw_set("next_strength", hit.next_strength)?;
+            hits.raw_set(hit.piece, table)?;
+        }
+        Ok(ctx.clone())
     }
 
     /// The params table for `given`, made again only when they changed.
@@ -299,6 +379,7 @@ impl FixtureTable {
 /// A fresh state: Luau's own library less what reaches outside, `use`
 /// for the library's modules, the budget's interrupt, read-only globals.
 fn sandbox(modules: &BTreeMap<String, String>, budget: &Arc<Budget>, limits: Limits) -> mlua::Result<Lua> {
+    luau_web_ready();
     let lua = Lua::new();
     lua.set_memory_limit(limits.memory)?;
     let watch = budget.clone();
@@ -411,6 +492,15 @@ fn declare(lua: &Lua, name: &str, text: &str) -> mlua::Result<Declared> {
         phaser,
         matricks,
         preset: !plays,
+        kind: table.raw_get::<Option<String>>("kind")?.unwrap_or_default(),
+        weight: table.raw_get::<Option<String>>("weight")?.unwrap_or_default(),
+        tags: match table.raw_get::<Value>("tags")? {
+            Value::Nil => Vec::new(),
+            value => lua.from_value(value)?,
+        },
+        song: table.raw_get::<Option<String>>("song")?,
+        alias: table.raw_get::<Option<String>>("alias")?,
+        not_portable: table.raw_get::<Option<String>>("not_portable")?,
     };
     Ok((effect, recipe, frame))
 }
@@ -448,4 +538,10 @@ fn fault(name: &str, error: &mlua::Error, budget: &Budget) -> EffectError {
         message,
         over_budget,
     }
+}
+
+/// In a browser, Luau's C++ constructors run before the first state.
+fn luau_web_ready() {
+    #[cfg(target_arch = "wasm32")]
+    luau_web::ready();
 }

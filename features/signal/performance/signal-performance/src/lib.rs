@@ -16,11 +16,13 @@ use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
+mod guitar;
 pub mod presets;
 mod rig;
 pub mod setup;
 mod starter;
 pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
+pub use guitar::worship_guitar;
 pub use starter::worship_bass;
 
 /// How many footswitches a row has.

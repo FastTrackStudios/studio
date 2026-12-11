@@ -140,9 +140,9 @@ mod tests {
     use super::*;
 
     fn desk() -> Desk {
-        let red = Entry { id: EntryId(1), name: "Red".into(), content: Content::Palette { palette: PaletteRef { kind: PaletteKind::Colour, name: "Red".into() } }, mode: Mode::Latch, releases_all: false };
+        let red = Entry { id: EntryId(1), name: "Red".into(), content: Content::Palette { palette: PaletteRef { kind: PaletteKind::Colour, name: "Red".into() } }, mode: Mode::Latch, releases_all: false, tags: Vec::new() };
         let stab = Entry { id: EntryId(1), name: "Stab".into(), mode: Mode::Flash, ..red.clone() };
-        let colour = Column { entries: vec![red, Entry { id: EntryId(2), name: "OFF".into(), content: Content::Off, mode: Mode::Latch, releases_all: false }], ..Column::new(ColumnId(1), "Front colour", Some(Target::Group("Front".into())), Family::Colour) };
+        let colour = Column { entries: vec![red, Entry { id: EntryId(2), name: "OFF".into(), content: Content::Off, mode: Mode::Latch, releases_all: false, tags: Vec::new() }], ..Column::new(ColumnId(1), "Front colour", Some(Target::Group("Front".into())), Family::Colour) };
         let hits = Column { exclusive: Exclusive::Any, tier: Tier::Hit, entries: vec![stab], ..Column::new(ColumnId(2), "Hits", None, Family::Hit) };
         let desk = Desk::default().apply(&DeskAction::AddColumn { column: colour, index: 0 }).unwrap();
         desk.apply(&DeskAction::AddColumn { column: hits, index: 1 }).unwrap()

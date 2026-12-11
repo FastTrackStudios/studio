@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the blinders alternating odds and evens at eighths, white — drops, a few bars at most",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "blinder", "audience", "strobe", "chase" },
 	recipe = {
 		steps = {
 			{

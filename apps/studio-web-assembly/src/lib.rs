@@ -1,0 +1,99 @@
+//! Studio on the web, wired: Drive reached over HTTP from the page
+//! (`web-drive-access`) or held in memory (`drive-access-fake`, the made-up
+//! library), the setlist store over files in memory (`setlist-files`),
+//! and Signal's rig in the page's worklet reached by messages
+//! (`signal-rig-link`).
+
+use drive_access::{ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+
+pub use drive_access_fake::FakeDrive;
+pub use setlist_files::{Files, Folders, MemoryFiles};
+pub use signal_rig_link::{Command as RigCommand, LinkedRig, RigState as LinkedRigState, builtin_parameters};
+pub use web_drive_access::{WebDrive, sign_in};
+
+/// The setlist store the page runs: the org's folders, in memory.
+pub type Store = setlist_files::FolderStore<MemoryFiles>;
+
+/// The store over `files`, its folders `folders`.
+pub fn store(folders: Folders, files: MemoryFiles) -> Store {
+    setlist_files::FolderStore::over(folders, files)
+}
+
+/// Drive's API at `base`, through share link `share` if given.
+pub fn web_drive(base: &str, share: Option<ShareLink>) -> WebDrive {
+    WebDrive::new(base, share)
+}
+
+/// The Drive the page reads: the server's, or the one in memory.
+#[derive(Clone)]
+pub enum AnyDrive {
+    Web(WebDrive),
+    Fake(FakeDrive),
+}
+
+/// One call on whichever drive this is.
+macro_rules! either {
+    ($self:ident, $drive:ident => $call:expr) => {
+        match $self {
+            AnyDrive::Web($drive) => $call,
+            AnyDrive::Fake($drive) => $call,
+        }
+    };
+}
+
+impl DriveAccess for AnyDrive {
+    async fn session(&self) -> Result<Session, DriveError> {
+        either!(self, drive => drive.session().await)
+    }
+
+    async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
+        either!(self, drive => drive.list(org, folder).await)
+    }
+
+    async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        either!(self, drive => drive.read(org, path).await)
+    }
+
+    async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
+        either!(self, drive => drive.range(org, path, range).await)
+    }
+
+    async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError> {
+        either!(self, drive => drive.media_url(org, hash).await)
+    }
+
+    fn subscribe(&self, org: &OrgId, folder: &DocPath, changed: OnChange) -> Subscription {
+        either!(self, drive => drive.subscribe(org, folder, changed))
+    }
+
+    async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
+        either!(self, drive => drive.open_share(link).await)
+    }
+
+    async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
+        either!(self, drive => drive.write(org, path, bytes, base).await)
+    }
+
+    async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError> {
+        either!(self, drive => drive.comments(link, path).await)
+    }
+
+    async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
+        either!(self, drive => drive.comment(link, path, name, body, at_ms).await)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn either_drive_is_reached_through_the_one_type() {
+        let fake = FakeDrive::new();
+        fake.add_org(OrgId("o".into()));
+        assert_eq!(pollster::block_on(AnyDrive::Fake(fake).session()).unwrap().orgs.len(), 1);
+        assert!(pollster::block_on(AnyDrive::Web(web_drive("/api", None)).session()).is_err(), "natively there's no fetch");
+        let store = store(Folders { songs: "/d/Songs".into(), setlists: "/d/Setlists".into() }, MemoryFiles::default());
+        assert!(setlist::SetlistStore::setlists(&store).setlists().next().is_none());
+    }
+}

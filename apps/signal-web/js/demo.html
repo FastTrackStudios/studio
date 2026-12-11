@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal rig (browser)</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 16px; background: #111; color: #eee; }
+  button, select, input { font: inherit; margin: 4px 4px 4px 0; }
+  #patches button.on { outline: 2px solid #3b82f6; }
+  pre { background: #1b1b1b; padding: 8px; overflow: auto; }
+</style>
+<h1>Signal rig in the browser</h1>
+<p>
+  A profile (JSON, as Signal saves it) and the captures/IRs it names. Served
+  beside <code>signal_web.wasm</code>, <code>signal_processor.js</code>,
+  <code>signal_module.js</code> and <code>signal_rig.js</code>.
+</p>
+<p>
+  Profile <input type="file" id="profile" accept=".json">
+  Files (captures, IRs) <input type="file" id="files" multiple>
+</p>
+<p>
+  <button id="start">Start (microphone / interface)</button>
+  <button id="load" disabled>Load rig</button>
+  <button id="unload" disabled>Unload</button>
+</p>
+<div id="patches"></div>
+<pre id="stats">—</pre>
+<script type="module">
+import { SignalRig } from './signal_rig.js';
+
+let rig;
+let profile;
+const files = new Map();
+const $ = (id) => document.getElementById(id);
+
+$('profile').onchange = async (e) => { profile = JSON.parse(await e.target.files[0].text()); $('load').disabled = !rig; };
+// A file matches a path a block names by its name (the paths are the owner's machine's).
+$('files').onchange = async (e) => { for (const f of e.target.files) files.set(f.name, await f.arrayBuffer()); };
+
+$('start').onclick = async () => {
+  rig = await SignalRig.create({ base: './' });
+  await rig.useInput('mic');
+  $('load').disabled = !profile;
+  setInterval(show, 500);
+};
+
+$('load').onclick = async () => {
+  const loaded = await rig.load(profile, async (path) => files.get(path.split('/').pop())?.slice(0));
+  $('unload').disabled = false;
+  $('patches').replaceChildren(...loaded.patches.map((id) => {
+    const b = document.createElement('button');
+    b.textContent = id;
+    b.onclick = () => rig.command({ play: id });
+    return b;
+  }));
+};
+$('unload').onclick = () => rig.unload();
+
+async function show() {
+  const [stats, state] = await Promise.all([rig.stats(), rig.command('state').catch(() => null)]);
+  for (const b of $('patches').children) b.classList.toggle('on', b.textContent === state?.playing);
+  $('stats').textContent = JSON.stringify({ ...stats, peak: state?.peak, latency: rig.latency(), rate: rig.ctx.sampleRate }, null, 2);
+}
+</script>

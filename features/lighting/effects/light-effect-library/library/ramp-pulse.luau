@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the wash snapping up on every beat and fading out before the next — drops and last choruses, a kick drum in light",
+	kind = "continuous",
+	weight = "heavy",
+	tags = { "pulse", "beat", "drop", "kick" },
 	recipe = {
 		steps = {
 			{

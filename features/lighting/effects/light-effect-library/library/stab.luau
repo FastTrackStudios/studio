@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the whole stage jumping up for an eighth and straight back — accents on a stop or a stab",
+	kind = "hit",
+	weight = "heavy",
+	tags = { "stab", "all", "blast" },
 	recipe = {
 		steps = {
 			{

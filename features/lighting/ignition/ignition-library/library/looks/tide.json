@@ -1,0 +1,298 @@
+{
+  "name": "Tide",
+  "kind": "look",
+  "intent": "The sea: a soft wave rolling across the back and up it, sparkle on the bars, the floor lifting on the kick; deepens from a swell to a flood without changing what it is.",
+  "when": "Ballads and wide, flowing sections: rolling verses, open choruses, bridges that breathe (Know Me, Not Too Much Longer, For You, Heart Isn't Ready; bridges in Berenstein, Hey!, She's American).",
+  "avoid": "Tight riffs and hard stops: the wave smears them.",
+  "roles": {
+    "key": "on (Front slot), soft",
+    "wash": "Back slot, low",
+    "back": "the tide: a wave across and up",
+    "towers": "as back: the wave",
+    "bars": "Accent slot, sparkling",
+    "floor": "kick lifts, from Tide",
+    "beams": "drifting, from Tide",
+    "movers": "drifting",
+    "audience": "off",
+    "blinders": "never",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Swell",
+      "at": 0.2,
+      "picture": "a slow swell on the back, the band softly lit",
+      "levels": {
+        "back": 0.6,
+        "bars": 0.3,
+        "wash": 0.25,
+        "key": 0.4
+      }
+    },
+    {
+      "name": "Tide",
+      "at": 0.6,
+      "picture": "the wave across the whole back, the floor and beams with it",
+      "levels": {
+        "back": 1,
+        "bars": 0.8,
+        "floor": 0.8,
+        "wash": 0.4,
+        "key": 0.85,
+        "beams": 0.5
+      }
+    },
+    {
+      "name": "Flood",
+      "at": 1,
+      "picture": "everything up and rolling",
+      "levels": {
+        "back": 1,
+        "bars": 1,
+        "floor": 1,
+        "wash": 0.9,
+        "key": 1,
+        "beams": 1
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "sea",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "wave",
+        "tide"
+      ],
+      "roles": [
+        "back",
+        "towers"
+      ],
+      "from": "Swell"
+    },
+    {
+      "tags": [
+        "sparkle",
+        "glimmer",
+        "bars"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Swell"
+    },
+    {
+      "tags": [
+        "drums",
+        "kick",
+        "floor"
+      ],
+      "roles": [
+        "floor"
+      ],
+      "from": "Tide"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Tide"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.48
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.44,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.25
+    ],
+    [
+      1,
+      0.7
+    ]
+  ],
+  "include": [
+    "wave"
+  ],
+  "exclude": [
+    "chaos",
+    "strobe"
+  ],
+  "used_by": [
+    "Know Me",
+    "Not Too Much Longer",
+    "For You",
+    "Heart Isn't Ready"
+  ]
+}

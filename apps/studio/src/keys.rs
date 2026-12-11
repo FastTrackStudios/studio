@@ -84,6 +84,18 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     Some(Chord { key: one.to_string(), modifiers: held(false) })
 }
 
+/// The letter or digit a physical key code names (`KeyV` is `v`,
+/// `Digit1` is `1`): what a key pressed with Option (Alt) is, since macOS
+/// types a symbol for it. `None` for any other key.
+pub fn under_alt(code: &str) -> Option<String> {
+    let one = code.strip_prefix("Key").or_else(|| code.strip_prefix("Digit"))?;
+    let mut chars = one.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphanumeric() => Some(c.to_ascii_lowercase().to_string()),
+        _ => None,
+    }
+}
+
 /// The key a key-up names, as [`chord`] names it when it goes down (a
 /// key-up matches by key, whatever modifiers are still held).
 pub fn released(key: &str) -> Option<String> {
@@ -182,6 +194,15 @@ mod tests {
         assert!(served(&bind("command.play_stop")));
         assert!(served(&bind("transport.play")));
         assert!(!served(&bind("40001")), "a REAPER id no command does yet");
+    }
+
+    #[test]
+    fn option_v_is_v_on_a_mac_whatever_symbol_it_types() {
+        assert_eq!(super::under_alt("KeyV").as_deref(), Some("v"));
+        assert_eq!(super::under_alt("Digit3").as_deref(), Some("3"));
+        assert_eq!(super::under_alt("Space"), None);
+        let chord = super::chord("v", false, true, false, false).expect("a chord");
+        assert_eq!((chord.key.as_str(), chord.modifiers.alt), ("v", true));
     }
 
     #[test]

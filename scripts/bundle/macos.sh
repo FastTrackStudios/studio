@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Studio for macOS (Apple silicon): `dx bundle` (apps/studio/Dioxus.toml)
+# makes, signs and notarizes the .app and the .dmg; this adds what dx
+# doesn't do. `just bundle-macos`.
+#
+#   -> target/desktop/Studio-<version>-macos-arm64.dmg   (signed, notarized, stapled)
+#      target/desktop/Studio-<version>-macos-arm64.zip   (the stapled .app)
+#
+# Runs on airlock: the Developer ID identity is in the build keychain
+# (fts-build.keychain, on the search list; Dioxus.toml names it), and the
+# App Store Connect API key is in ~/.appstoreconnect/config.env, which this
+# hands dx as APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_PATH.
+#
+# What dx doesn't do, and this does:
+#   - build stage-viz, the sidecar dx copies beside `studio` (lib.sh);
+#   - link zlib and libiconv from macOS, not the dev shell's (macos-libs.sh's
+#     config and linker), and refuse a program that links anything from /nix/store;
+#   - write Studio's Info.plist with this build's version and number;
+#   - name the outputs as voyager-build.sh and swap.sh expect, and check
+#     Gatekeeper takes the image.
+#
+# Env (all optional):
+#   VERSION     X.Y.Z for the file names (default: [workspace.package]
+#               version, which is also what dx writes as the app's version)
+#   BUILD_NO    CFBundleVersion (default: unix time)
+#   OUT_DIR     default target/desktop
+#   PROFILE     cargo profile (default release-fast, the justfile's release build)
+#   KEYCHAIN / KEYCHAIN_PW   the build keychain, unlocked when KEYCHAIN_PW is set
+#   NOTARIZE    1 (default) notarize + staple; 0 signs only (NOT distributable)
+set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+enter_dev_shell "$@"
+cd "$ROOT"
+
+triple=aarch64-apple-darwin
+VERSION="${VERSION:-$(workspace_version)}"
+BUILD_NO="${BUILD_NO:-$(date +%s)}"
+OUT_DIR="${OUT_DIR:-$ROOT/target/desktop}"
+PROFILE="${PROFILE:-release-fast}"
+NOTARIZE="${NOTARIZE:-1}"
+KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
+dx="$(find_dx)"
+mkdir -p "$OUT_DIR" "$ROOT/target/bundle"
+
+# ── Signing and notarizing: dx does both, given these ──────────────────────
+if [ -n "${KEYCHAIN_PW:-}" ]; then security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"; fi
+unset APPLE_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_CERTIFICATE
+if [ "$NOTARIZE" = 1 ]; then
+    # shellcheck disable=SC1091
+    [ -f "$HOME/.appstoreconnect/config.env" ] && source "$HOME/.appstoreconnect/config.env"
+    : "${ASC_KEY_ID:?ASC_KEY_ID missing (~/.appstoreconnect/config.env): needed to notarize}"
+    : "${ASC_ISSUER_ID:?ASC_ISSUER_ID missing: needed to notarize}"
+    : "${ASC_KEY_PATH:?ASC_KEY_PATH missing: needed to notarize}"
+    export APPLE_API_KEY="$ASC_KEY_ID" APPLE_API_ISSUER="$ASC_ISSUER_ID" APPLE_API_KEY_PATH="$ASC_KEY_PATH"
+fi
+echo "=== Studio $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==="
+
+# ── What dx bundles but doesn't make ───────────────────────────────────────
+libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
+build_stage_viz "$PROFILE" "$triple" --config "$libs"
+sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/studio/bundle/Info.plist.in > target/bundle/Info.plist
+plutil -lint target/bundle/Info.plist >/dev/null
+
+# ── dx bundle ──────────────────────────────────────────────────────────────
+# DX_NO_RUSTC_WRAPPER: a patched dx then leaves rustc to kache (old Studio's
+# nix/modules/dx-no-rustc-wrapper.patch); others ignore it.
+(cd apps/studio && DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform macos --renderer native \
+    --target "$triple" --profile "$PROFILE" --package-types macos --package-types dmg \
+    --cargo-args="--config $libs")
+made="$ROOT/target/dx/studio/bundle/macos/macos"
+app="$made/Studio.app"
+dmg="$(find "$made" -maxdepth 1 -name 'Studio_*.dmg' | head -1)"
+[ -d "$app" ] && [ -f "$dmg" ] || { echo "ERROR: dx made no Studio.app and .dmg in $made" >&2; exit 1; }
+
+# ── Checks dx doesn't make ─────────────────────────────────────────────────
+for program in studio stage-viz; do
+    [ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/$program")" = arm64 ] \
+        || { echo "ERROR: $program is not an arm64 Mach-O" >&2; exit 1; }
+    otool -L "$app/Contents/MacOS/$program" | awk 'NR>1' | grep '/nix/store/' >&2 \
+        && { echo "ERROR: $program links libraries from /nix/store (see above)" >&2; exit 1; }
+done
+[ -L "$app/Contents/MacOS/studio-mcp" ] || { echo "ERROR: no studio-mcp link in the app" >&2; exit 1; }
+codesign --verify --deep --strict "$app"
+if [ "$NOTARIZE" = 1 ]; then
+    xcrun stapler validate "$dmg"
+    spctl -a -vv -t exec "$app"
+fi
+
+# ── The outputs, where voyager-build.sh and swap.sh look ───────────────────
+DMG="$OUT_DIR/Studio-$VERSION-macos-arm64.dmg"
+ZIP="$OUT_DIR/Studio-$VERSION-macos-arm64.zip"
+rm -f "$DMG" "$ZIP"
+cp "$dmg" "$DMG"
+(cd "$made" && ditto -c -k --keepParent Studio.app "$ZIP")
+[ "$NOTARIZE" = 1 ] || echo "=== NOTARIZE=0: signed only, NOT distributable ==="
+echo "=== done: $DMG ($(du -h "$DMG" | cut -f1)), $ZIP ($(du -h "$ZIP" | cut -f1)) ==="
+echo "dmg=$DMG"
+echo "zip=$ZIP"

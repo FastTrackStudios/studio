@@ -23,6 +23,27 @@ crates. Done and gone from here (round 6 of the showcase work, on
   stays out of the engine until a song's cue list plays by its places as
   well as by hand.
 
+## A fixture under test (the fixture tester)
+
+`playback.test_fixture` / `playback.release_test` (`playback::Tests`, the
+rule; `fixture-test`, the model and the bytes) hold one fixture's channels
+above everything: its whole footprint, each attribute through its mode
+(curves, 16-bit pan and tilt), a byte set by hand over that. The engine
+keeps the tests (never in the document) and hands their bytes to the
+outlet's `Source::hold`, which lays them over every frame the control side
+reads (`Source::lights`): the DMX forwarding, the stage's sACN route, the
+stage picture and `lights_read` all get the same bytes, the transport
+playing or stopped. Nothing is built and nothing runs on the audio thread
+or the lighting tick. A held fixture passes the safety clamp (it's laid
+over after it, as a park of a DMX channel is): it's a technician's test.
+The bytes are worked out when a test is pressed: a fixture moved to a new
+address while held keeps its old one until the next press.
+
+On screen: the Fixture Test screenset (`studio --screenset "Fixture
+Test"`), and on the phone the Address editor's Test (Rig, Addresses), the
+feed then a stage-viz close on it (`stage_pane::CLOSE_KEY`, started with
+`--eye`/`--look`).
+
 ## A session and its venue (#1149, the owner: "pair any session with any venue with minimal adjustments")
 
 A session is a show; a venue is a room with a rig in it. The session is
@@ -120,18 +141,8 @@ way: a command is done on the control side's copy of the hand's player
 and swapped in before the next frame (`show_engine::ShowControl`). What
 the two remaining live inputs need:
 
-- **Busking** (faders, flash and swop buttons, a tap tempo, a grand
-  master): each is a value the tick reads every frame, not a build. Add a
-  small lock-free state the control side writes and the tick reads
-  (`show_cook::tick::Shared` is the pattern: atomics, or a ring of
-  messages for a press), and have `Lights::evaluate` apply it: a fader as
-  a playback master (`light_playback::Playbacks::set_master`), a flash as a
-  playback entry with its own player held by a press, the tap tempo as the
-  `Tap` speed master (`SpeedMasters`), the grand master scaling dimmers
-  before encoding. Actions: one table group (`busk.set_fader`,
-  `busk.flash`, `busk.tap`, `busk.grand_master`) routed by `Engine::run`
-  to the show engine's control. Nothing needs rebuilding, so a fader moves
-  the lights in the next frame (25 ms at 40 Hz).
+- **Busking**: see "Ignition's live busk" below (what's wired now and
+  what's left).
 - **Sound input** (beat, level, onsets driving cues' `sound` triggers and
   effects' speed): the graph routes audio to the player's `sound` port
   (`show_player::SOUND`, declared and not fed). The processor turns each
@@ -142,3 +153,129 @@ the two remaining live inputs need:
   a `Sound` speed master follows the beat. Analysis stays on the audio
   thread and is allocation-free; the graph change is `project-graph`'s
   (connect a chosen track's audio to every lighting player's `sound`).
+
+## Ignition's live busk (the phone's main page, Macros, Looks, FX, Colour Presets)
+
+The model is `launcher_model::busk` (the controls and what each press asks:
+`Drive`), `live_fx` (hits, builds, fills, stops by tags), `gesture`
+(momentary, tap, slide-to-lock), `auto` (the planner), `looks` and `desk`
+(plain values the app makes from the desk). The app's glue is
+`apps/studio/src/lights_busk.rs`: each `Drive` becomes `playback.*`,
+`desk.*` and `palette.*` actions through the engine's existing playback
+path, and a 40 ms clock (only while something runs on time) moves builds,
+the groove's ring, the ending, next-beat landings and AUTO.
+
+**Wired end to end (the lights change):**
+
+- **Looks** are the show's desk data (`playback::Look`): cells over each
+  look's own energy steps × five focus steps, recorded from what's live
+  (`desk.record_look_cell`), recalled by `playback.recall_look` at the
+  energy and focus faders: the recorded cells either side tweened
+  (`playback::tween`, `Look::state`). Per family: the same entry both
+  sides interpolates its level, rate, size and spread; an intensity or an
+  effect on one side only fades with the fader; anything else (another
+  colour, effect, gobo or position) switches at the midpoint. A column
+  plays one entry and the desk evaluator has no blend of two palettes, so
+  a true colour mix or a crossfade of two effects is a switch for now.
+- **Energy is also the intensity**: below a look's first step
+  `Look::state` scales its intensity and FX columns by `energy / first.at`
+  (`playback::intensity`), so 0 is dark and nudging up fades the first
+  step in; a library look's hits fade with it
+  (`library_looks::intensity_at` in `strength_at`), and the Live page's
+  Energy fader reads `Glow 45%` there (`PhoneLook::label`). No look has a
+  black step: black, blue and walk-in are holds.
+- **Library looks**: the Looks page lists Ignition's factory looks
+  (`ignition_library::Library::shared()`); a tap seeds one onto the desk
+  when it has no look of its name (`launcher_model::library_looks::seed`:
+  each step at Dark, Silhouette, Ambient and All, each role's groups,
+  found through the venue's bindings and the library's fallback chains,
+  given the level entry nearest its level with the column's master making
+  it exact, its colour from the role's preset slot (the entry named the
+  colour, else the scheme slot it's written into), and the look's
+  continuous effects from their step on, added to the group's FX column
+  first where it has no entry for them), writes the look's default preset
+  into the `Live` scheme, and lands it at its default focus as a person's
+  press (`lights_busk::from_library`). Tested on Room 138's desk
+  (`show-import` `tests/it/library_looks.rs`).
+- **Walk-in, blue out, black out**: the saved look of that name, else
+  made from the desk by data (`PhoneDesk::hold_presses`: the washes' warmest
+  colour at 35% and a breathing effect where one is named so; the bluest
+  at 20%; every level column out). Walk-in goes up when Ignition opens
+  with nothing playing.
+- **Hits, builds, fills, stops, the ending's swell and final hits**: picked
+  from the effects whose tags the look's palette selects (desk entries'
+  `tags`, library effects' tags kept on the desk, `desk.set_effect_tags`,
+  else their library family); flashed, selected or, for a library effect
+  a column hasn't, added to it (one undo step) and selected. A build's and
+  a swell's strength is their columns' level and size.
+- **AUTO's Plan mode** (a song whose session holds a plan or cues,
+  `desk.plan`/`desk.cues`, written by `studio plan`): the busk's clock
+  reads the transport (the beat and bar at the playhead, the regions in
+  beats) and `launcher_model::plan_player` says what to press; each act is
+  the busk's own press (`plan_player::as_presses`), so a person's press
+  overrides it. A library look is seeded onto the desk first, a preset
+  written into the `Live` scheme; a cue's roles and strength place and size
+  its hit (`drive_with`).
+- **Energy-relative hits** (a library look playing): each action's
+  choices are its palette's band at the energy (`PhoneDesk::choices_at`);
+  the pad shows the next FX and a press fires exactly it
+  (`live_fx::next_fx`, a roll that holds still until something plays);
+  a hit or fill is pressed only on the groups of the roles the energy and
+  focus reach, its columns' level and size set to the look's hit strength
+  at the energy, put back to full when let go (`lights_busk::shaped`).
+  AUTO picks from the same bands.
+- **STOP** (a stop effect, then the stage at 25%) and **STOP GROOVE**
+  (frozen, ringing down): `playback.freeze`, the last sent bytes held over
+  the outlet with intensity scaled; letting go puts back exactly what the
+  desk and the show play (nothing under it changed). A freeze is a moment
+  of the song it was pressed in: the transport starting (Studio's Play, a
+  followed start, a setlist's) lets go of it (`let_freeze_go_on_play`,
+  from the control loop's `link_tick`). Held over a Play, a STOP taken in
+  a dark moment kept the stage dark through every song after it, the
+  programmed show running unseen underneath (the recital, 2026-12-09).
+- **GO MODE** (Immediate, Next-Beat, Queued), **BACK**, **crossfade**
+  (`recall_look`'s fade: each selected column's clip fades in; what's
+  released snaps), **half/double time** (every running effect's rate).
+- **Masters**: `playback.set_masters`. The grand master scales the rig's
+  intensity channels in the outlet on every frame (the timeline too); FX
+  size and speed scale the desk's effect clips (their intensity and speed:
+  the clip has no size of its own).
+- **Focus**: the default front layer (front groups by name: Dark 0,
+  Silhouette 0 with the back up, Ambient 30%, Lead 30% with the groups
+  whose placed fixtures cover a lead point full, All full), unless the look
+  is recorded at that focus. **Lead points**: the venue's focus points;
+  movers aim by selecting their position entry of the point's name.
+- **Colour Presets**: written into a `Live` scheme (the song's own slot
+  names; its scheme kept) and played; looks naming a slot recolour.
+- **Blind**: the stage view taken off the room's route (it keeps what it
+  last drew).
+
+**Left to do:**
+
+- **The preview evaluation (Queued view, auditions, the detail pages'
+  feed in Blind/Queued).** Design: the engine evaluates the desk a second
+  time for the stage view only, with `Live` plus what's pending applied
+  (`PlaybackAction`s replayed on a copy of `Live`, never the engine's), the
+  same `desk_items::lights` and show-cook frame the outlet uses, into
+  universes routed to the stage view instead of the outlet's (never to
+  DMX out). An audition is one more flash on that copy. Until then the
+  Queued view shows the room, and an auditioned hit is only named on the
+  HIT pad (leaving Blind, the next live hit is it).
+- **Every-frame busk state.** The masters and the freeze are already
+  per-frame (outlet). A look's fade, the FX masters and the tween are
+  presses (each a new `Live`), so a fader drag sends a press per step;
+  fine at a thumb's pace. A lock-free state the tick reads would make the
+  fader continuous.
+- **AUTO's inputs.** Now: the tapped tempo and beat, the song's sections at
+  the playhead (while playing), the looks, the tagged palettes, its own
+  history. Later: sound analysis (onsets, level, beat phase) from the
+  player's `sound` port (below), to fire on what's heard, not only on
+  bars and sections.
+- **Talking** is a toggle of its own: the House / Talking overlay laid over
+  whatever plays (`Drive::Talking`, `lights_busk::talking`) by hand presses
+  on its columns, laid again after each stage change. Its level holds
+  because a recall's fade doesn't reach columns pressed after it; an engine
+  layer above the look would make it one action and survive a recall
+  without the re-press.
+- **Realtime** (no set) has no session, so no desk: its Ignition pages show
+  but don't play.

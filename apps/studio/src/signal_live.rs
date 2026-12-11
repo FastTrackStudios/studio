@@ -2,10 +2,13 @@
 //! device, one engine), shown as the "Signal Live" screenset
 //! ([`crate::studio::SIGNAL_LIVE`]).
 //!
-//! `studio signal` starts it at launch, on the rig's interface (the
-//! machine's setup, as `signal-live` chose it); any other Studio starts it
-//! the first time the screenset is shown, on the engine's device as it is.
-//! Either way the profile is the one `signal-live` kept
+//! Signal starts as a controller (`docs/devices-and-modes.md`, section 3,
+//! Products): the screenset shows the profile unplugged, and no rig is
+//! put on the engine until Load is pressed there ([`Rig::load`]), which
+//! Unload undoes ([`Rig::unload`]). `studio signal` is that press at
+//! launch, on the rig's interface (the machine's setup, as `signal-live`
+//! chose it); Load in any other Studio plays on the engine's device as it
+//! is. Either way the profile is the one `signal-live` kept
 //! (`~/Library/Application Support/Signal/Studio/profiles/<name>.json`),
 //! saved where it was, and the rig is a track of its own (named after the
 //! profile) whose Signal fx holds the profile's patches: a session's tracks
@@ -22,7 +25,7 @@ use track::TrackId;
 use crate::studio::Studio;
 
 /// The profile Signal Live opens when none is named.
-pub const PROFILE: &str = "Worship Bass";
+pub const PROFILE: &str = "Worship Guitar";
 
 /// How the rig starts: which profile, which of the engine's inputs it
 /// hears (none: the setup's interface's instrument input), where Signal's
@@ -121,6 +124,9 @@ pub struct Started {
     loaded: Profile,
     starter: Profile,
     autosaves: bool,
+    /// Whether loading it added its track (Unload takes it out again), or
+    /// put it on a track the session had.
+    added: bool,
 }
 
 impl Started {
@@ -194,6 +200,7 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
     let setup = studio_engine::rig::open_setup(&home);
     let channel = plan.channel.unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
     let (path, profile) = studio_engine::rig::open_profile(&home, &plan.profile);
+    let before: Vec<TrackId> = project::Project::state(&*engine.project).tracks.all().iter().map(|track| track.id).collect();
     let (track, rig) = engine.load_profile(&profile, None, channel).map_err(|why| format!("the rig didn't build: {why}"))?;
     let footswitch = setup.controller.clone().filter(|_| plan.foot_controller).and_then(|controller| engine.listen_footswitch(controller));
     tracing::info!(
@@ -210,14 +217,16 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
         footswitch,
         device: engine.device_name(),
         block: engine.device_status().config.map_or(0, |config| config.block_frames),
+        starter: studio_engine::rig::starter_named(&home, &profile.name),
         loaded: profile,
-        starter: studio_engine::rig::starter_in(&home),
         autosaves: plan.autosaves,
+        added: !before.contains(&track),
     })
 }
 
-/// Signal Live on one engine: started once (at launch, or when first
-/// shown), and any track whose Signal fx holds a profile opened on.
+/// Signal Live on one engine: a controller until Load is pressed (or
+/// `studio signal` asked at launch), then the rig until Unload; and any
+/// track whose Signal fx holds a profile opened on.
 #[derive(Default)]
 pub struct Rig {
     plan: Plan,
@@ -231,15 +240,55 @@ impl Rig {
         Rig { plan, started: None }
     }
 
-    /// The rig on `engine`, started now if it wasn't (a failure is kept:
-    /// it's said, not tried again every frame).
+    /// Load pressed: the rig on `engine`, started now if it isn't playing
+    /// (a failure is kept to be said, and tried again on the next press).
     ///
     /// # Errors
     ///
     /// Why it didn't start.
-    pub fn started(&mut self, engine: &Arc<Engine>) -> Result<Started, String> {
-        let plan = &self.plan;
-        self.started.get_or_insert_with(|| start(engine, plan)).clone()
+    pub fn load(&mut self, engine: &Arc<Engine>) -> Result<Started, String> {
+        if let Some(Ok(started)) = &self.started {
+            return Ok(started.clone());
+        }
+        let started = start(engine, &self.plan);
+        self.started = Some(started.clone());
+        started
+    }
+
+    /// Unload pressed: the rig off `engine`, its track taken out when Load
+    /// added it (a session's own rig track stays, only let go of). Back to
+    /// a controller.
+    ///
+    /// # Errors
+    ///
+    /// The project refused the track's removal (the words).
+    pub fn unload(&mut self, engine: &Arc<Engine>) -> Result<(), String> {
+        match self.started.take() {
+            Some(Ok(started)) if started.added => project::Project::execute(&*engine.project, track::TrackAction::RemoveTrack { id: started.track }.into())
+                .map(drop)
+                .map_err(|why| format!("the rig's track stayed: {why:?}")),
+            Some(_) | None => Ok(()),
+        }
+    }
+
+    /// The profile Load would play, read from the library without writing
+    /// to it (the starter when it has none): what the controller shows.
+    #[must_use]
+    pub fn unplugged_profile(&self) -> Profile {
+        let home = self.plan.home.clone().unwrap_or_else(studio_engine::rig::home);
+        std::fs::read(studio_engine::rig::profile_path(&home, &self.plan.profile))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_else(|| studio_engine::rig::starter_named(&home, &self.plan.profile))
+    }
+
+    /// Why the last Load failed, while nothing plays.
+    #[must_use]
+    pub fn failed(&self) -> Option<String> {
+        match &self.started {
+            Some(Err(why)) => Some(why.clone()),
+            _ => None,
+        }
     }
 
     /// Signal Live on `track`, whose Signal fx holds a profile already (a
@@ -266,10 +315,20 @@ impl Rig {
             footswitch,
             device: engine.device_name(),
             block: engine.device_status().config.map_or(0, |config| config.block_frames),
-            starter: studio_engine::rig::starter_in(&home),
+            starter: studio_engine::rig::starter_named(&home, &loaded.name),
             loaded,
             autosaves: false,
+            added: false,
         })
+    }
+
+    /// The rig when it's playing already; never starts it.
+    #[must_use]
+    pub fn playing(&self) -> Option<Started> {
+        match &self.started {
+            Some(Ok(started)) => Some(started.clone()),
+            _ => None,
+        }
     }
 
     /// Whether it has started.

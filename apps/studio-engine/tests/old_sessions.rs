@@ -122,3 +122,35 @@ fn importing_makes_a_new_session_from_it_as_one_step_and_leaves_it_as_it_was() {
     assert!(twice.is_err(), "{twice:?}");
     assert_eq!(contents(&song), before, "the old song is byte for byte as it was");
 }
+
+#[test]
+fn importing_into_its_own_folder_converts_it_there_and_keeps_the_old_in_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = old_song(dir.path());
+    std::fs::write(song.join("Small Song.session-wal"), b"wal").unwrap();
+    let before = contents(&song);
+    let engine = offline();
+    let answer = run(
+        &engine,
+        "project_file.import_old_session",
+        json!({ "from": song.display().to_string(), "to": song.display().to_string() }),
+    )
+    .expect("it converts")
+    .expect("it answers");
+    assert_eq!(answer["done"], "imported");
+
+    // The old files, byte for byte, in Backups/; the new session where they were.
+    let kept: BTreeMap<PathBuf, Vec<u8>> = before.into_iter().map(|(path, bytes)| (Path::new("Backups").join(path), bytes)).collect();
+    let after = contents(&song);
+    assert!(kept.iter().all(|(path, bytes)| after.get(path) == Some(bytes)), "the old song kept in Backups/");
+    assert!(song.join(session_history::HISTORY).is_file());
+    assert!(!std::fs::read(song.join("Small Song.session")).unwrap().starts_with(b"SQLite format 3"), "the session is text now");
+    let built = engine.project.state();
+    let kick = built.items.all().iter().find(|item| item.track == track::TrackId(2)).expect("the kick's item");
+    assert_eq!(kick.data.get("source"), Some(&item::KindValue::Text("Media/Kick.wav".into())), "media paths as they were");
+
+    // It opens again as a session, no longer an old song.
+    let again = offline();
+    again.open(&song).expect("the converted song opens");
+    assert!(again.project.state() == built);
+}

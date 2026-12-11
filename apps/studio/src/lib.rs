@@ -24,7 +24,10 @@ pub mod counts;
 pub mod harness;
 #[cfg(feature = "showcase")]
 pub mod trace;
+#[cfg(feature = "showcase")]
+pub mod loading_film;
 pub mod agent;
+pub mod gallery;
 pub mod scripting;
 pub mod benchrun;
 pub mod control;
@@ -34,6 +37,9 @@ pub mod follow_table;
 pub mod freezes;
 pub mod devices;
 #[cfg(feature = "window")]
+pub mod launcher;
+pub mod lights_busk;
+pub mod lights_link;
 pub mod hosted;
 pub mod hub;
 pub mod keys;
@@ -41,6 +47,7 @@ pub mod library;
 pub mod link_mode;
 pub mod live;
 pub mod meter;
+pub mod opening;
 pub mod presses;
 pub mod rehearse;
 pub mod screen;
@@ -53,6 +60,7 @@ pub mod signal_live;
 pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
+pub mod fixture_test_pane;
 pub mod surface_pane;
 pub mod studio;
 pub mod venue_read;

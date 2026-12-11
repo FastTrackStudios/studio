@@ -28,6 +28,9 @@ theme.workspace = true
 dioxus.workspace = true
 # A stand measures its pane a moment after it mounts (before, it isn't laid out).
 futures-timer.workspace = true
+# How long an engraving took: std's clock natively, `performance` in a
+# browser (std's panics there).
+web-time.workspace = true
 # Each page painted off the window's thread into a recording (Frame's
 # AnyRender canvas), placed as a Blitz widget that hands it to the renderer.
 anyrender.workspace = true

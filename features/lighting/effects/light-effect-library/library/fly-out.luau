@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams rising and opening wide together, then settling back, over four bars — choruses and outros",
+	kind = "move",
+	weight = "medium",
+	tags = { "beams", "fan" },
 	recipe = {
 		steps = {
 			{

@@ -1,0 +1,19 @@
+{
+  "name": "Rainbow",
+  "kind": "generic",
+  "about": "every hue: party choruses; colour effects cycle through the extra slots",
+  "slots": {
+    "back": "Magenta",
+    "accent": "Cyan",
+    "front": "Open White",
+    "hit": "Gold"
+  },
+  "extra": [
+    "Red",
+    "Gold",
+    "Green",
+    "Cyan",
+    "Blue",
+    "Purple"
+  ]
+}

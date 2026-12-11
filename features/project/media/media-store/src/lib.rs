@@ -131,6 +131,16 @@ impl FileStore {
         self.ready.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
+    /// The files loaded whole that nothing plays now (the store alone holds
+    /// them) let go: what a store keeping only the songs in play does when
+    /// one is left. How many.
+    pub fn forget_unplayed(&self) -> usize {
+        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = loaded.len();
+        loaded.retain(|_, decoded| Arc::strong_count(decoded) > 1);
+        before - loaded.len()
+    }
+
     /// `id`'s window opened at `from`, read by the reader from then on.
     fn open_window(&self, id: &MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
         let (streaming, _, mut source) = self.streams(id)?;

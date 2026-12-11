@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a dark hole travelling across a lit wash once a bar — choruses on a full stage, motion without more light",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "chase", "negative" },
 	recipe = {
 		steps = {
 			{

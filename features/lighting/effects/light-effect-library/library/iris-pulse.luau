@@ -2,6 +2,9 @@
 return {
 	family = "beam",
 	about = "every beam's iris pinching in and out together once a bar — choruses, a hit without touching the dimmer",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "beam", "iris", "beat" },
 	recipe = {
 		steps = {
 			{

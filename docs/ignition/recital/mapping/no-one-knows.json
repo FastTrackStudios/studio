@@ -1,0 +1,1968 @@
+{
+ "song": "no-one-knows",
+ "bpm": 167.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Hits",
+   "bars": [
+    2,
+    4
+   ],
+   "start_sec": 2.874,
+   "end_sec": 5.749,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [
+    {
+     "at": "3.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "crash"
+     ]
+    },
+    {
+     "at": "3.1",
+     "action": "stop",
+     "length_beats": 8.0,
+     "settle": 0,
+     "release_hit": false
+    },
+    {
+     "at": "3.2.001",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "3.3.001",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "3.4",
+     "action": "hit",
+     "role": "wash",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "3.4.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "crash"
+     ]
+    },
+    {
+     "at": "4.2.001",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "4.3",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "4.3.999",
+     "action": "hit",
+     "role": "wash",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "4.3.999",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {},
+    "fx": {},
+    "hits_per_bar": 4.5,
+    "black": 1.0
+   }
+  },
+  {
+   "section": "Intro",
+   "bars": [
+    4,
+    12
+   ],
+   "start_sec": 5.749,
+   "end_sec": 16.922,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.65,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "5.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "sa explode"
+    },
+    {
+     "at": "12.3",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "12.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.8,
+     "floor": 0.7,
+     "key": 0.4,
+     "movers": 1.0,
+     "towers": 0.38
+    },
+    "fx": {
+     "sa pump": 1.0,
+     "sa explode": 0.12
+    },
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 1",
+   "bars": [
+    13,
+    25
+   ],
+   "start_sec": 16.922,
+   "end_sec": 33.913,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.45,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "13.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "17.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "21.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "floor": 0.35,
+     "key": 0.85,
+     "movers": 0.4,
+     "towers": 0.45,
+     "wash": 0.4
+    },
+    "fx": {},
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    25,
+    29
+   ],
+   "start_sec": 33.913,
+   "end_sec": 39.462,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "25.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "25.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "25.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "25.4.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "26.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "26.3.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "27.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "27.3.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "28.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "28.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "28.4.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 2.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    29,
+    41
+   ],
+   "start_sec": 39.462,
+   "end_sec": 56.405,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.5,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "29.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "33.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "37.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "floor": 0.35,
+     "key": 0.85,
+     "movers": 0.7,
+     "towers": 0.45,
+     "wash": 0.4
+    },
+    "fx": {},
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    41,
+    45
+   ],
+   "start_sec": 56.405,
+   "end_sec": 61.994,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "41.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "41.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "41.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "41.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "42.2.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "43.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "43.1.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "43.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "43.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "44.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "44.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 2.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    45,
+    49
+   ],
+   "start_sec": 61.994,
+   "end_sec": 67.608,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0
+    },
+    "fx": {
+     "nok fall": 1.0,
+     "sa pump": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    49,
+    53
+   ],
+   "start_sec": 67.608,
+   "end_sec": 73.142,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "49.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "49.1.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "49.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "49.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "50.2.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "50.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "51.2.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "51.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "51.3.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "52.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 2.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    52,
+    68
+   ],
+   "start_sec": 73.142,
+   "end_sec": 95.899,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "53.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "53.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "sa explode"
+    },
+    {
+     "at": "56.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "60.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "64.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "68.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 0.09,
+     "wash": 0.8
+    },
+    "fx": {
+     "sa explode": 0.06,
+     "sa pump": 1.0
+    },
+    "hits_per_bar": 0.31,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    69,
+    73
+   ],
+   "start_sec": 95.899,
+   "end_sec": 101.606,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "69.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "69.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "69.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "69.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "69.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "70.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "70.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "71.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "71.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "71.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "72.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "72.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "72.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "72.3.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "72.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 3.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 3",
+   "bars": [
+    72,
+    84
+   ],
+   "start_sec": 101.606,
+   "end_sec": 118.733,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.45,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "73.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "77.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "81.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "floor": 0.35,
+     "key": 0.85,
+     "movers": 0.4,
+     "towers": 0.45,
+     "wash": 0.4
+    },
+    "fx": {},
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    84,
+    88
+   ],
+   "start_sec": 118.733,
+   "end_sec": 124.331,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "85.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "85.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "85.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "85.4.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "86.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "87.1.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "87.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "87.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "88.2.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "88.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 2.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 4",
+   "bars": [
+    89,
+    101
+   ],
+   "start_sec": 124.331,
+   "end_sec": 141.362,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.5,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "89.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "93.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "97.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "floor": 0.35,
+     "key": 0.85,
+     "movers": 0.7,
+     "towers": 0.45,
+     "wash": 0.4
+    },
+    "fx": {},
+    "hits_per_bar": 0.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    100,
+    104
+   ],
+   "start_sec": 141.362,
+   "end_sec": 146.903,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "101.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "101.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "102.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "102.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "103.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "103.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "103.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "104.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "104.4.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 2.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    104,
+    108
+   ],
+   "start_sec": 146.903,
+   "end_sec": 152.517,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0
+    },
+    "fx": {
+     "nok fall": 1.0,
+     "sa pump": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    108,
+    112
+   ],
+   "start_sec": 152.517,
+   "end_sec": 158.123,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "109.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "109.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "109.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "109.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "110.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "110.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "110.3.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "110.3.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "111.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "111.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "111.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "112.2.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "112.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "112.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 3.25,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus",
+   "bars": [
+    112,
+    128
+   ],
+   "start_sec": 158.123,
+   "end_sec": 180.846,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "113.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "113.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "sa explode"
+    },
+    {
+     "at": "116.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "120.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "124.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "128.4",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 0.09,
+     "wash": 0.8
+    },
+    "fx": {
+     "sa explode": 0.06,
+     "sa pump": 1.0
+    },
+    "hits_per_bar": 0.31,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Instrumental",
+   "bars": [
+    128,
+    139
+   ],
+   "start_sec": 180.846,
+   "end_sec": 196.772,
+   "look": "groove-drive",
+   "look_today": "groove-drive",
+   "energy": 0.7,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "136.1.001",
+     "action": "build",
+     "length_beats": 16.0,
+     "fx": "dtla jitter build"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.95,
+     "floor": 0.76,
+     "key": 0.6,
+     "movers": 0.95,
+     "towers": 0.55
+    },
+    "fx": {
+     "sa pump": 0.64,
+     "sa staccato": 0.64,
+     "dtla jitter build": 0.36
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bass",
+   "bars": [
+    139,
+    143
+   ],
+   "start_sec": 196.772,
+   "end_sec": 202.512,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.35,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "140.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "143.4.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "floor": 1.0,
+     "key": 0.2
+    },
+    "fx": {
+     "nok bass floor": 1.0
+    },
+    "hits_per_bar": 0.5,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Guitar Solo",
+   "bars": [
+    143,
+    155
+   ],
+   "start_sec": 202.512,
+   "end_sec": 219.289,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.85,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "144.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "154.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "dtla jitter build"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.7,
+     "movers": 1.0,
+     "towers": 0.25,
+     "wash": 0.8
+    },
+    "fx": {
+     "sa staccato": 0.83,
+     "dtla strobe": 0.83,
+     "sa pump": 0.83,
+     "dtla jitter build": 0.17
+    },
+    "hits_per_bar": 0.08,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Bass",
+   "bars": [
+    155,
+    159
+   ],
+   "start_sec": 219.289,
+   "end_sec": 225.004,
+   "look": "dramatic-silhouette",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.4,
+   "focus": "dark",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "floor": 1.0,
+     "towers": 0.2
+    },
+    "fx": {
+     "nok bass floor": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 5",
+   "bars": [
+    159,
+    171
+   ],
+   "start_sec": 225.004,
+   "end_sec": 241.889,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.5,
+   "focus": "lead",
+   "triggers": [
+    {
+     "at": "162.4.999",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "162.4.999",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "167.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "171.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "floor": 0.37,
+     "key": 0.85,
+     "movers": 0.7,
+     "towers": 0.45,
+     "wash": 0.4
+    },
+    "fx": {
+     "nok bass floor": 0.25
+    },
+    "hits_per_bar": 0.33,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Turnaround",
+   "bars": [
+    171,
+    175
+   ],
+   "start_sec": 241.889,
+   "end_sec": 247.406,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "172.1",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": [],
+     "fx": "drive tilt drop"
+    },
+    {
+     "at": "172.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "172.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "173.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "173.3.5",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "174.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "174.4",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "175.2",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "175.3",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "song-specific",
+   "signature": "No One Knows' riff figure: tower hits by chart, velocity-scaled",
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.6,
+     "key": 0.5,
+     "movers": 1.0,
+     "towers": 0.5
+    },
+    "fx": {
+     "drive tilt drop": 0.06,
+     "sa staccato": 1.0
+    },
+    "hits_per_bar": 2.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Tag",
+   "bars": [
+    175,
+    179
+   ],
+   "start_sec": 247.406,
+   "end_sec": 253.053,
+   "look": "riff-hammer",
+   "look_today": "riff-hammer",
+   "energy": 0.8,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F3 bass swell on the bars"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.8,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0
+    },
+    "fx": {
+     "nok fall": 1.0,
+     "sa pump": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Hits",
+   "bars": [
+    179,
+    181
+   ],
+   "start_sec": 253.053,
+   "end_sec": 255.894,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [
+    {
+     "at": "180.1",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": [
+      "crash"
+     ]
+    },
+    {
+     "at": "180.1",
+     "action": "stop",
+     "length_beats": 8.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "180.2",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": [
+      "snare"
+     ]
+    },
+    {
+     "at": "180.3.001",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "180.4.001",
+     "action": "hit",
+     "role": "wash",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "181.1.001",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "181.2.001",
+     "action": "hit",
+     "role": "bars",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "181.3.001",
+     "action": "hit",
+     "role": "movers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "181.4.001",
+     "action": "hit",
+     "role": "wash",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "181.4.75",
+     "action": "hit",
+     "role": "towers",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "181.4.75",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {},
+    "fx": {},
+    "hits_per_bar": 5.0,
+    "black": 1.0
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    181,
+    182
+   ],
+   "start_sec": 255.894,
+   "end_sec": 257.314,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [
+    {
+     "at": "182.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.0,
+     "follows": []
+    },
+    {
+     "at": "182.1",
+     "action": "ending",
+     "length_beats": 4.0,
+     "fx": "blackout",
+     "crash": true
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {},
+    "fx": {},
+    "hits_per_bar": 2.0,
+    "black": 1.0
+   }
+  }
+ ],
+ "coverage": {
+  "covered": 0.607,
+  "gap-fix": 0.218,
+  "song-specific": 0.175,
+  "seconds": 254.4
+ }
+}

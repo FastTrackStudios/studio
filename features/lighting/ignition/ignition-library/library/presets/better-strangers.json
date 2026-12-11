@@ -1,0 +1,22 @@
+{
+  "name": "Better Strangers",
+  "kind": "song",
+  "about": "blue all through, the band lit blue; white only in the solo",
+  "slots": {
+    "back": "Deep Blue",
+    "accent": "Blue",
+    "front": "Blue",
+    "hit": "Cyan"
+  },
+  "song": "Better Strangers",
+  "extra": [
+    "Indigo",
+    "Turquoise"
+  ],
+  "variants": {
+    "Solo": {
+      "hit": "Open White",
+      "accent": "Open White"
+    }
+  }
+}

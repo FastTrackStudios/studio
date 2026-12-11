@@ -16,6 +16,7 @@
 //! one it replaces back to be freed on the control side. Until it has one,
 //! its sound passes through dry, as old Studio's plug-in did.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 use amp_sim_dsp::NamProcessor;
@@ -144,9 +145,22 @@ impl NeuralAmpController {
     /// # Errors
     ///
     /// [`NamError::NotACapture`] when it doesn't load; as [`play`](Self::play).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(&self, path: &Path) -> Result<(), NamError> {
         let (rate, max_frames) = *self.format.lock();
         let capture = NamProcessor::load(path, f64::from(rate.hz()), max_frames as usize).map_err(|why| NamError::NotACapture { why })?;
+        self.play(capture)
+    }
+
+    /// Play the capture in a `.nam` file's `bytes` (the browser's way: it
+    /// came over HTTP, not from a disk), known as `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`NamError::NotACapture`] when it doesn't load; as [`play`](Self::play).
+    pub fn load_bytes(&self, bytes: &[u8], name: &str) -> Result<(), NamError> {
+        let (rate, max_frames) = *self.format.lock();
+        let capture = NamProcessor::from_bytes(bytes, name, f64::from(rate.hz()), max_frames as usize).map_err(|why| NamError::NotACapture { why })?;
         self.play(capture)
     }
 

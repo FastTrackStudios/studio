@@ -1,0 +1,15 @@
+{
+  "name": "Not Too Much Longer",
+  "kind": "song",
+  "about": "the sea: turquoise, green, deep green; cool white on the singer",
+  "slots": {
+    "back": "Turquoise",
+    "accent": "Green",
+    "front": "Cool White",
+    "hit": "Open White"
+  },
+  "song": "Not Too Much Longer (Live)",
+  "extra": [
+    "Deep Green"
+  ]
+}

@@ -1,0 +1,27 @@
+[package]
+name = "launcher-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What Home shows and what a press on it does: recent projects, the setlists, a new project's name, a setlist's running order"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The setlists Home lists and the running order a setlist shows.
+setlist.workspace = true
+# Each song's artist, from the library, where its entry names none.
+song.workspace = true
+# The recent projects' file.
+serde.workspace = true
+serde_json.workspace = true
+# Ignition's factory library: the looks a busk seeds its desk from, their
+# palettes by energy, the roles, and a song's plan's format.
+ignition-library.workspace = true
+
+[dev-dependencies]
+# A person's name for Teams' test.
+people.workspace = true
+song-key.workspace = true

@@ -233,6 +233,7 @@ impl Window {
             presents: false,
             themes: None,
             control: None,
+            home: None,
         };
         let slot = platform.screen.clone();
         let mut dom = VirtualDom::new(App).with_root_context(platform);

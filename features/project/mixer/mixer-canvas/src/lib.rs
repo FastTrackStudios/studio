@@ -20,6 +20,7 @@ use std::sync::Arc;
 use anyrender::PaintScene as _;
 use anyrender::recording::RenderCommand;
 use dioxus::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::{Affine, Rect};
 use theme::pages::{Pages, Values};
@@ -521,10 +522,22 @@ pub fn Canvas(
     // New strips reach the widget through the shared cell; it notices and
     // asks for a frame (`needs_redraw`). No attribute changes: an element
     // changing restyles the page, and the window then paints all of it.
+    #[cfg(not(target_arch = "wasm32"))]
     let widget = use_hook({
         let (shared, aim, meters, hover, meter, size, resized) = (strips.0.clone(), aim.clone(), meters.clone(), hover.clone(), meter.clone(), size.clone(), resized.clone());
         move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { strips: shared, aim, meters, hover, meter, painter: Painter::new(), kept: None, size, resized, moved: None }))
     });
+    // In a browser, in a canvas of its own (`web_canvas`), painted on the CPU.
+    #[cfg(target_arch = "wasm32")]
+    let widget = use_hook({
+        let (shared, aim, meters, hover, meter, size, resized) = (strips.0.clone(), aim.clone(), meters.clone(), hover.clone(), meter.clone(), size.clone(), resized.clone());
+        move || web_canvas::Hosted::new(Widget { strips: shared, aim, meters, hover, meter, painter: Painter::new(), kept: None, size, resized, moved: None })
+    });
+    #[cfg(target_arch = "wasm32")]
+    return rsx! {
+        web_canvas::WidgetCanvas { widget, style: "display:block; pointer-events:none; {style}" }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     rsx! {
         object {
             "data-strips-canvas": "",

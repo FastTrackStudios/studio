@@ -26,6 +26,9 @@ impl Host for Fake {
             _ => Ok(Some(json!({ "ran": name }))),
         }
     }
+    fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
+        Ok(Some(json!({ "ran": request.action.name().to_string(), "on": song })))
+    }
     fn windows(&self) -> Value {
         json!([{ "window": 0, "name": "You", "screenset": "Session" }])
     }
@@ -117,4 +120,16 @@ fn files_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
     let mut left: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     left.sort();
     assert_eq!(left, [format!("control-{}.json", std::process::id()), "control-x.sock".into(), "session-1-0.sock".to_owned()]);
+}
+
+#[test]
+fn a_client_pointed_at_a_song_runs_there_until_pointed_back() {
+    let (dir, host, _serving) = serving();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    let play = || Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap() };
+    assert_eq!(client.use_song(Some("She's American".into())), None);
+    assert_eq!(client.run(play()).unwrap(), Some(json!({ "ran": "transport.play", "on": "She's American" })));
+    assert!(host.asked.lock().unwrap().is_empty(), "never a window's");
+    assert_eq!(client.use_song(None), Some("She's American".into()));
+    assert_eq!(client.run(play()).unwrap(), Some(json!({ "ran": "transport.play" })));
 }

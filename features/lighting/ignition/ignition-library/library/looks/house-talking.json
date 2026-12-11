@@ -1,0 +1,56 @@
+{
+  "name": "House / Talking",
+  "kind": "overlay",
+  "level": 1,
+  "intent": "The band talks to the room: a white key on the talking point, the audience and house up, laid over whatever plays at its own level; the Energy fader and the focus don't touch it. The main page's Talking toggle.",
+  "when": "Between songs, thank-yous, Know Me outro.",
+  "avoid": "Music that needs a look; it is a layer, never the look.",
+  "roles": {
+    "key": "full, white, on the talking point (Front slot)",
+    "audience": "up",
+    "house": "up"
+  },
+  "steps": [
+    {
+      "name": "Talk",
+      "at": 0,
+      "picture": "faces at the talking point and the room lit",
+      "levels": {
+        "key": 1,
+        "audience": 0.6,
+        "house": 0.6
+      }
+    }
+  ],
+  "focus": {},
+  "default_preset": "white",
+  "colour_slots": {
+    "key": "front",
+    "audience": "front",
+    "house": "front"
+  },
+  "continuous": [],
+  "palettes": {
+    "hit": [],
+    "fill": [],
+    "build": [],
+    "stop": [],
+    "ending": []
+  },
+  "hit_strength": [
+    [
+      0,
+      0
+    ]
+  ],
+  "include": [],
+  "exclude": [
+    "strobe",
+    "chaos",
+    "blast",
+    "blinder"
+  ],
+  "used_by": [
+    "Know Me outro"
+  ]
+}

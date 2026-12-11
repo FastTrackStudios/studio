@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "single lights blinking out of a lit wash in a scattered order — full-stage choruses that want texture",
+	kind = "continuous",
+	weight = "light",
+	tags = { "sparkle", "negative", "texture" },
 	recipe = {
 		steps = {
 			{

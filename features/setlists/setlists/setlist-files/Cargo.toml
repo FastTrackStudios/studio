@@ -11,6 +11,7 @@ kind = "impl"
 
 [dependencies]
 setlist.workspace = true
+people.workspace = true
 song.workspace = true
 song-key.workspace = true
 thiserror = { workspace = true, features = ["std"] }
@@ -19,6 +20,8 @@ thiserror = { workspace = true, features = ["std"] }
 styx-tree = "5.0.0-rc.5"
 
 [dev-dependencies]
+# The example prints an event's reports from a folder.
+event-report.workspace = true
 setlist-conformance.workspace = true
 # Random valid songs and setlists round-trip (the version the workspace locks).
 proptest = "1"

@@ -1,0 +1,463 @@
+{
+ "song": "heart-isnt-ready",
+ "bpm": 107.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Verse 1",
+   "bars": [
+    3,
+    19
+   ],
+   "start_sec": 4.486,
+   "end_sec": 40.374,
+   "look": "tide",
+   "look_today": "cinematic-hang",
+   "energy": 0.6,
+   "focus": "ambient",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.3,
+     "floor": 0.75,
+     "key": 0.26,
+     "movers": 0.45,
+     "towers": 0.6,
+     "wash": 0.38
+    },
+    "fx": {
+     "hir diagonal": 0.5,
+     "hir ripple": 0.5,
+     "fy drift": 0.5
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 1",
+   "bars": [
+    18,
+    25
+   ],
+   "start_sec": 40.374,
+   "end_sec": 56.075,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.5,
+   "focus": "silhouette",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.86,
+     "floor": 0.1,
+     "towers": 1.0
+    },
+    "fx": {
+     "hir one lamp": 1.0,
+     "hir circle": 0.57
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Break",
+   "bars": [
+    25,
+    26
+   ],
+   "start_sec": 56.075,
+   "end_sec": 58.318,
+   "look": "black-out",
+   "look_today": "black-out",
+   "energy": null,
+   "focus": null,
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {},
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    26,
+    42
+   ],
+   "start_sec": 58.318,
+   "end_sec": 94.206,
+   "look": "tide",
+   "look_today": "dramatic-silhouette",
+   "energy": 0.7,
+   "focus": "ambient",
+   "triggers": [
+    {
+     "at": "42.1",
+     "action": "fill",
+     "length_beats": 4.0,
+     "fx": "hir clock"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.59,
+     "floor": 0.75,
+     "key": 0.3,
+     "movers": 0.66,
+     "towers": 0.66,
+     "wash": 0.46
+    },
+    "fx": {
+     "hir diagonal": 0.5,
+     "fy drift": 0.5,
+     "hir ripple": 0.5,
+     "hir snare": 0.44,
+     "hir clock": 0.06
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 2",
+   "bars": [
+    43,
+    58
+   ],
+   "start_sec": 94.206,
+   "end_sec": 127.85,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "55.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "55.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "hir centre out": 1.0,
+     "fy drift": 1.0,
+     "hir ripple": 1.0
+    },
+    "hits_per_bar": 0.13,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Break",
+   "bars": [
+    57,
+    58
+   ],
+   "start_sec": 127.85,
+   "end_sec": 130.093,
+   "look": "still-picture",
+   "look_today": "still-picture",
+   "energy": 0.2,
+   "focus": "dark",
+   "triggers": [
+    {
+     "at": "58.1",
+     "action": "stop-groove",
+     "length_beats": 4.0,
+     "settle": 0.06
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "towers": 0.06
+    },
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Build",
+   "bars": [
+    58,
+    62
+   ],
+   "start_sec": 130.093,
+   "end_sec": 139.065,
+   "look": "driving-chorus",
+   "look_today": "driving-chorus",
+   "energy": 0.85,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "59.1",
+     "action": "build",
+     "length_beats": 16.0,
+     "fx": "hir eighth build"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.6,
+     "movers": 1.0,
+     "towers": 1.0
+    },
+    "fx": {
+     "hir eighth build": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Guitar Solo",
+   "bars": [
+    63,
+    71
+   ],
+   "start_sec": 139.065,
+   "end_sec": 157.009,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 0.7,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "hir diagonal": 1.0,
+     "hey crazy beams": 1.0,
+     "hir ripple": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 3",
+   "bars": [
+    70,
+    85
+   ],
+   "start_sec": 157.009,
+   "end_sec": 190.654,
+   "look": "payoff-wash",
+   "look_today": "payoff-wash",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "72.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "72.3",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "75.1",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "75.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "83.1",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "83.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "85.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "85.1.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "85.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "85.2.5",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    },
+    {
+     "at": "85.3",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "85.4",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.25,
+     "follows": []
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F10 Payoff Wash keeps the chorus's floor and tower pulses",
+    "F2 snare on the towers in the big looks",
+    "F5 pulse on the back in silhouette and payoff"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "hir centre out": 1.0,
+     "hir snare": 1.0,
+     "hey crazy beams": 1.0,
+     "hir ripple": 1.0
+    },
+    "hits_per_bar": 0.6,
+    "black": 0.05
+   }
+  },
+  {
+   "section": "END",
+   "bars": [
+    85,
+    89
+   ],
+   "start_sec": 190.654,
+   "end_sec": 199.626,
+   "look": "ember-fade",
+   "look_today": "ember-fade",
+   "energy": 0.45,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "85.1",
+     "action": "ending",
+     "fx": "ring out",
+     "ring_beats": 12.0,
+     "note": "the last look fades out (clip fade-outs)"
+    }
+   ],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "floor": 0.6,
+     "towers": 1.0
+    },
+    "fx": {
+     "fy embers": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "gap-fix": 0.805,
+  "covered": 0.195,
+  "seconds": 195.1
+ }
+}

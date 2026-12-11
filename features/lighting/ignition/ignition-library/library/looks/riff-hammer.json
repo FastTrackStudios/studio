@@ -1,0 +1,296 @@
+{
+  "name": "Riff Hammer",
+  "kind": "look",
+  "intent": "The riff made visible: a band of light on each beat by height, pumping with the low end.",
+  "when": "Riff intros, turnarounds, tags (No One Knows, Out Of The Black intro, Seven Nation Army).",
+  "avoid": "Soft sections; anything without a hard riff.",
+  "roles": {
+    "key": "on, Front slot",
+    "wash": "pumping with the bass",
+    "back": "bands of light by height on each beat",
+    "towers": "falling or marching by row",
+    "bars": "throb on the riff",
+    "floor": "kick punches",
+    "beams": "head-bang on the beat",
+    "movers": "head-bang",
+    "audience": "off",
+    "blinders": "top step",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Pump",
+      "at": 0.2,
+      "picture": "the riff on the back",
+      "levels": {
+        "key": 0.6,
+        "back": 0.6,
+        "floor": 0.5
+      }
+    },
+    {
+      "name": "Hammer",
+      "at": 0.6,
+      "picture": "the riff everywhere",
+      "levels": {
+        "key": 0.7,
+        "back": 0.85,
+        "floor": 0.7,
+        "bars": 0.7,
+        "beams": 0.6
+      }
+    },
+    {
+      "name": "Wall",
+      "at": 1,
+      "picture": "a wall of light on the riff",
+      "levels": {
+        "key": 0.8,
+        "back": 1,
+        "floor": 1,
+        "bars": 1,
+        "beams": 1
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "amber",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "riff",
+        "fall",
+        "march"
+      ],
+      "roles": [
+        "back",
+        "towers"
+      ],
+      "from": "Pump"
+    },
+    {
+      "tags": [
+        "bass",
+        "pump"
+      ],
+      "roles": [
+        "wash",
+        "floor"
+      ],
+      "from": "Pump"
+    },
+    {
+      "tags": [
+        "bass",
+        "breathe",
+        "swell-bass"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Pump"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Pump"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.4
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "sparkle",
+          "radio",
+          "bloom"
+        ]
+      },
+      {
+        "energy": [
+          0.36,
+          0.68
+        ],
+        "weight": "medium",
+        "any": [
+          "soft-bump",
+          "colour-bump",
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.64,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "flash",
+          "blast",
+          "blinder"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.5
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "include": [
+    "riff"
+  ],
+  "exclude": [],
+  "used_by": [
+    "No One Knows",
+    "Out Of The Black intro",
+    "Seven Nation Army",
+    "Sleeptalker",
+    "She's American",
+    "Hey!",
+    "Berenstein"
+  ]
+}

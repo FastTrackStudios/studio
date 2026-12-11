@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a slow swell rolling across the wash over two bars — verses, the stage breathing in sequence",
+	kind = "continuous",
+	weight = "light",
+	tags = { "breathe", "wave", "verse" },
 	recipe = {
 		steps = {
 			{

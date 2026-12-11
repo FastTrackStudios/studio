@@ -1,0 +1,325 @@
+{
+ "song": "for-you",
+ "bpm": 105.0,
+ "method": "see /tmp/recital-analysis/mapping.py docstring",
+ "sections": [
+  {
+   "section": "Verse 1",
+   "bars": [
+    3,
+    11
+   ],
+   "start_sec": 4.571,
+   "end_sec": 22.857,
+   "look": "tide",
+   "look_today": "cinematic-hang",
+   "energy": 0.4,
+   "focus": "lead",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.3,
+     "floor": 0.2,
+     "key": 0.55,
+     "towers": 0.4,
+     "wash": 0.3
+    },
+    "fx": {
+     "fy snake": 1.0,
+     "fy breathe": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "PreChorus",
+   "bars": [
+    11,
+    19
+   ],
+   "start_sec": 22.857,
+   "end_sec": 41.143,
+   "look": "tide",
+   "look_today": "intimate-verse",
+   "energy": 0.6,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "floor": 0.4,
+     "key": 0.7,
+     "movers": 0.6,
+     "towers": 0.55,
+     "wash": 0.4
+    },
+    "fx": {
+     "fy snake": 0.88,
+     "fy drift": 0.88,
+     "fy breathe": 0.88
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 1",
+   "bars": [
+    19,
+    35
+   ],
+   "start_sec": 41.143,
+   "end_sec": 77.714,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 0.9,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.9,
+     "floor": 0.8,
+     "key": 0.9,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.7
+    },
+    "fx": {
+     "fy snake": 1.0,
+     "fy drift": 1.0,
+     "fy breathe": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Verse 2",
+   "bars": [
+    35,
+    43
+   ],
+   "start_sec": 77.714,
+   "end_sec": 96.0,
+   "look": "intimate-verse",
+   "look_today": "intimate-verse",
+   "energy": 0.45,
+   "focus": "lead",
+   "triggers": [],
+   "class": "covered",
+   "signature": null,
+   "gap_fixes": [],
+   "show": {
+    "levels": {
+     "bars": 0.3,
+     "key": 1.0,
+     "towers": 0.35,
+     "wash": 0.9
+    },
+    "fx": {},
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "PreChorus",
+   "bars": [
+    43,
+    51
+   ],
+   "start_sec": 96.0,
+   "end_sec": 114.286,
+   "look": "tide",
+   "look_today": "intimate-verse",
+   "energy": 0.6,
+   "focus": "all",
+   "triggers": [],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.5,
+     "key": 0.85,
+     "movers": 0.5,
+     "towers": 0.8,
+     "wash": 0.6
+    },
+    "fx": {
+     "fy drift": 1.0,
+     "fy breathe": 1.0
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Chorus 2",
+   "bars": [
+    51,
+    67
+   ],
+   "start_sec": 114.286,
+   "end_sec": 150.857,
+   "look": "tide",
+   "look_today": "payoff-wash",
+   "energy": 0.95,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "51.1",
+     "action": "stop",
+     "length_beats": 1.0,
+     "settle": 0,
+     "release_hit": true
+    },
+    {
+     "at": "51.2",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 0.75,
+     "follows": [],
+     "ring": true
+    },
+    {
+     "at": "65.1",
+     "action": "build",
+     "length_beats": 8.0,
+     "fx": "fy strobe build"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 0.9,
+     "key": 0.95,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.8
+    },
+    "fx": {
+     "fy sweep": 0.88,
+     "fy snake": 0.88,
+     "fy beam sweep": 0.88,
+     "fy strobe build": 0.12
+    },
+    "hits_per_bar": 0.06,
+    "black": 0.02
+   }
+  },
+  {
+   "section": "Bridge",
+   "bars": [
+    67,
+    75
+   ],
+   "start_sec": 150.857,
+   "end_sec": 169.143,
+   "look": "tide",
+   "look_today": "driving-chorus",
+   "energy": 1.0,
+   "focus": "all",
+   "triggers": [
+    {
+     "at": "67.1",
+     "action": "hit",
+     "role": "all(flash)",
+     "decay_beats": 1.0,
+     "follows": [],
+     "ring": true
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "new look tide"
+   ],
+   "show": {
+    "levels": {
+     "bars": 1.0,
+     "floor": 1.0,
+     "key": 1.0,
+     "movers": 1.0,
+     "towers": 1.0,
+     "wash": 0.9
+    },
+    "fx": {
+     "fy snake": 1.0,
+     "fy drift": 1.0,
+     "fy breathe": 1.0
+    },
+    "hits_per_bar": 0.12,
+    "black": 0.0
+   }
+  },
+  {
+   "section": "Outro",
+   "bars": [
+    75,
+    84
+   ],
+   "start_sec": 169.143,
+   "end_sec": 189.714,
+   "look": "ember-fade",
+   "look_today": "ember-fade",
+   "energy": 0.5,
+   "focus": "silhouette",
+   "triggers": [
+    {
+     "at": "75.1",
+     "action": "ending",
+     "fx": "ring out",
+     "ring_beats": 8.0,
+     "note": "the last look fades out (clip fade-outs)"
+    }
+   ],
+   "class": "gap-fix",
+   "signature": null,
+   "gap_fixes": [
+    "F6 beams drifting in silhouette, riff, hang, ember"
+   ],
+   "show": {
+    "levels": {
+     "bars": 0.45,
+     "movers": 0.4,
+     "towers": 1.0
+    },
+    "fx": {
+     "fy embers": 1.0,
+     "fy breathe": 1.0,
+     "fy drift": 0.78
+    },
+    "hits_per_bar": 0.0,
+    "black": 0.0
+   }
+  }
+ ],
+ "coverage": {
+  "gap-fix": 0.901,
+  "covered": 0.099,
+  "seconds": 185.1
+ }
+}

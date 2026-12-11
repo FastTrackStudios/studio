@@ -1,0 +1,21 @@
+{
+  "name": "Berenstein",
+  "kind": "song",
+  "about": "a rock closer in turquoise, magenta and white",
+  "slots": {
+    "back": "Turquoise",
+    "accent": "Magenta",
+    "front": "Cool White",
+    "hit": "Open White"
+  },
+  "song": "Berenstein",
+  "variants": {
+    "Bridge": {
+      "back": "Indigo"
+    },
+    "Down Chorus": {
+      "back": "Blue",
+      "accent": "Deep Blue"
+    }
+  }
+}

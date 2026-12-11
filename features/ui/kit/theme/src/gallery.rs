@@ -967,7 +967,29 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("setlist.nav.bar", SETLIST),
     ("setlist.nav.edge", SETLIST),
     ("setlist.menu.row", SETLIST),
+    ("home.ground", HOME),
+    ("home.title", HOME),
+    ("home.button", HOME),
+    ("home.heading", HOME),
+    ("home.card", HOME),
+    ("home.empty", HOME),
+    ("home.row", HOME),
+    ("place.rail", HOME),
+    ("place.item", HOME),
+    ("home.place", HOME),
+    ("home.icon", HOME),
+    ("home.round", HOME),
+    ("home.hero", HOME),
+    ("home.pill", HOME),
+    ("home.tab", HOME),
+    ("home.songhead", HOME),
+    ("home.segment", HOME),
+    ("home.sheet", HOME),
+    ("home.scrim", HOME),
 ];
+
+/// Why Home's pages aren't in this gallery.
+const HOME: &str = "Home is its own place, not a view of the golden session: `home-view`'s own tests draw every page, and the showcase's Home shots show it";
 
 /// Why the setlist bar's pages aren't in a gallery shot.
 const SETLIST: &str = "the setlist shows only with a setlist open (in the window's title bar, and its navigator): the gallery's shots are of the golden session alone; `setlist-bar`'s own tests draw it";

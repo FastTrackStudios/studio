@@ -61,6 +61,13 @@ impl Engine {
                     use dmx_out::DmxOut as _;
                     Ok(answer(serde_json::to_value(out.status())))
                 }
+                // The bytes on the wire, so what a fixture receives.
+                (Some(out), dmx_out::OutputRead::SentFrame { universe, from, count }) => {
+                    use dmx_out::DmxOut as _;
+                    let last = out.last_sent(*universe);
+                    let frame = dmx_out::sent_frame(*universe, *from, *count, last.as_ref()).map_err(Refusal::from)?;
+                    Ok(answer(serde_json::to_value(frame)))
+                }
                 (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
             },
             // The lights read back (#1151): from the bytes the outlet last
@@ -72,11 +79,55 @@ impl Engine {
             // A press on the show's desk (#1149): the contract's rule over what's
             // pressed now, by whoever pressed it; the lights have it from
             // the next frame (the desk is played as one more item).
+            // A fixture under test (the fixture tester): held above the show
+            // and the desk, as bytes over the outlet's frame, from the next
+            // frame the outlet hands out; no build.
+            Action::Playback(press) if playback::Tests::tests(press) => {
+                let mut tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner);
+                let next = tests.apply(press).map_err(Refusal::Playback)?;
+                self.hold_output(&next);
+                *tests = next.clone();
+                Ok(answer(serde_json::to_value(next)))
+            }
+            // The stage frozen (STOP, STOP GROOVE): the bytes last sent
+            // held over the outlet, intensity at the level asked; nothing
+            // of the show or the desk changes under it, so letting go puts
+            // back exactly what plays.
+            Action::Playback(playback::PlaybackAction::Freeze { level }) => {
+                if let Some(level) = level
+                    && !(0.0..=1.0).contains(level)
+                {
+                    return Err(Refusal::Playback(playback::PlaybackError::ParamOutOfRange { param: playback::Param::Level, value: *level }));
+                }
+                {
+                    let mut frozen = self.frozen.lock().unwrap_or_else(PoisonError::into_inner);
+                    *frozen = match (level, frozen.take()) {
+                        (None, _) => None,
+                        // Pressed again: the same snapshot at the new
+                        // level; one taken before anything was sent
+                        // holds nothing, so it's taken again now.
+                        (Some(level), Some((bytes, _))) if !bytes.is_empty() => Some((bytes, *level)),
+                        (Some(level), _) => Some((self.freeze_now(), *level)),
+                    };
+                }
+                let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                self.hold_output(&tests);
+                Ok(answer(Ok(serde_json::json!({ "frozen": level }))))
+            }
+            Action::PlaybackRead(playback::PlaybackRead::FixtureTests) => Ok(answer(serde_json::to_value(self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone()))),
             Action::Playback(press) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
                 let desk = self.project.state().show.desk.clone();
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
+                let was = lighting.live().masters.intensity;
                 let next = self.live_now(&lighting).apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
+                // The grand master scales every intensity as it leaves (the
+                // timeline's too), from the next frame; FX size and speed
+                // are the desk's clips' (desk-items).
+                if (next.masters.intensity - was).abs() > f32::EPSILON {
+                    let channels = intensity_channels(&show_import::pairing::rig(&self.project.state()));
+                    self.lights.set_master(next.masters.intensity, channels);
+                }
                 lighting.set_live(next.clone());
                 Ok(answer(serde_json::to_value(next)))
             }
@@ -558,6 +609,131 @@ impl Engine {
     }
 }
 
+/// Every fixture under test as bytes: (universe, channel from 0, byte) at
+/// each of its addresses, every channel of its footprint, through its mode
+/// on `rig` (the paired venue's, else the session's); and its strobe
+/// channels closed, which the outlet lays over them while the safety rules
+/// have strobes off. A fixture not in the rig, or of an unknown mode, holds
+/// nothing.
+fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (Vec<(u16, u16, u8)>, Vec<(u16, u16, u8)>) {
+    let (mut held, mut strobes) = (Vec::new(), Vec::new());
+    for (chan, test) in &tests.fixtures {
+        let Some(patched) = rig.patch.get(*chan) else { continue };
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let bytes = fixture_test::bytes(&mode.channels, &mode.rest, test);
+        let closed = fixture_test::strobes_closed(&mode.channels);
+        for address in &patched.addresses {
+            let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
+            held.extend(bytes.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
+            strobes.extend(closed.iter().map(|(offset, byte)| (address.universe, at(*offset), *byte)));
+        }
+    }
+    (held, strobes)
+}
+
+/// One byte of a frozen stage: where it goes, what it was, whether it's
+/// an intensity (a dimmer, or a colour emitter of a fixture with none) the
+/// freeze's level scales.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Frozen {
+    universe: u16,
+    channel: u16,
+    byte: u8,
+    scales: bool,
+}
+
+/// `bytes` at `level`: each intensity scaled.
+fn frozen_at(bytes: &[Frozen], level: f32) -> Vec<(u16, u16, u8)> {
+    bytes.iter().map(|b| (b.universe, b.channel, if b.scales { (f32::from(b.byte) * level).round().clamp(0.0, 255.0) as u8 } else { b.byte })).collect()
+}
+
+/// Every intensity channel of the rig (universe, channel from 0): a
+/// dimmer, or a colour emitter of a fixture with none.
+fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
+    let mut out = Vec::new();
+    for patched in rig.patch.fixtures() {
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let map = &mode.channels;
+        let dimmed = map.channels.iter().any(|(_, attr)| *attr == fixture::Attribute::Dimmer);
+        for (offset, attr) in &map.channels {
+            let scales = match attr {
+                fixture::Attribute::Dimmer => true,
+                fixture::Attribute::ColorAdd { .. } => !dimmed,
+                _ => false,
+            };
+            if scales {
+                out.extend(patched.addresses.iter().map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset))));
+            }
+        }
+    }
+    out
+}
+
+/// Every patched fixture's footprint in `sent` as bytes to hold: strobes
+/// closed (a frozen stage doesn't flash), each intensity marked.
+fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) -> Vec<Frozen> {
+    let mut out = Vec::new();
+    for patched in rig.patch.fixtures() {
+        let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
+        let map = &mode.channels;
+        let dimmed = map.channels.iter().any(|(_, attr)| *attr == fixture::Attribute::Dimmer);
+        let closed = fixture_test::strobes_closed(map);
+        let footprint = map.footprint.max(map.channels.iter().map(|(o, _)| o + 1).max().unwrap_or(0));
+        for address in &patched.addresses {
+            let Some(universe) = sent.universe(address.universe) else { continue };
+            for offset in 0..footprint {
+                let channel = address.start_channel.saturating_sub(1).saturating_add(offset);
+                let Some(byte) = universe.get(usize::from(channel)) else { continue };
+                let attr = map.channels.iter().find(|(o, _)| *o == offset).map(|(_, attr)| attr);
+                let scales = match attr {
+                    Some(fixture::Attribute::Dimmer) => true,
+                    Some(fixture::Attribute::ColorAdd { .. }) => !dimmed,
+                    _ => false,
+                };
+                let byte = closed.iter().find(|(o, _)| *o == offset).map_or(*byte, |(_, b)| *b);
+                out.push(Frozen { universe: address.universe, channel, byte, scales });
+            }
+        }
+    }
+    out
+}
+
+impl Engine {
+    /// The stage as last sent, frozen.
+    fn freeze_now(&self) -> Vec<Frozen> {
+        let Some(sent) = self.lights() else { return Vec::new() };
+        freeze_bytes(&show_import::pairing::rig(&self.project.state()), &sent)
+    }
+
+    /// A freeze (STOP, STOP GROOVE) is a moment of the song it was
+    /// pressed in: the transport starting (Studio's Play, a followed
+    /// start, a setlist's) lets go of it, so the programmed show plays
+    /// from the next frame. Held over a Play, a freeze taken in a dark
+    /// moment kept the stage dark through every song after it, the show
+    /// running unseen underneath. Called from the control loop
+    /// ([`link_tick`](Self::link_tick)); whether it let go of one.
+    pub(crate) fn let_freeze_go_on_play(&self) -> bool {
+        use transport::Transport as _;
+        let playing = self.transport.sent().playing;
+        let was = self.played_when_looked.swap(playing, std::sync::atomic::Ordering::Relaxed);
+        if !playing || was || self.frozen.lock().unwrap_or_else(PoisonError::into_inner).take().is_none() {
+            return false;
+        }
+        let tests = self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.hold_output(&tests);
+        true
+    }
+
+    /// What's held over the outlet: the frozen stage at its level, then
+    /// the fixtures under test over it.
+    fn hold_output(&self, tests: &playback::Tests) {
+        let (tested, strobes) = held_bytes(&show_import::pairing::rig(&self.project.state()), tests);
+        let mut held = self.frozen.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(bytes, level)| frozen_at(bytes, *level)).unwrap_or_default();
+        held.extend(tested);
+        self.lights.hold(held, strobes);
+    }
+}
+
 /// One step taken through [`Engine::run`]: the document's, or a paired
 /// session's rig edit (the venue's files as they were before it, and the
 /// venue's folder).
@@ -753,5 +929,18 @@ fn watch_effect_library(mix: &std::sync::Weak<Mutex<Mix>>, project: &ProjectRef,
         if !library.0.poll().is_empty() {
             effect_library_changed(&mix, project);
         }
+    }
+}
+
+#[cfg(test)]
+mod freezing {
+    use super::{Frozen, frozen_at};
+
+    #[test]
+    fn a_frozen_stage_scales_its_intensities_and_holds_the_rest() {
+        let bytes = [Frozen { universe: 1, channel: 0, byte: 200, scales: true }, Frozen { universe: 1, channel: 1, byte: 90, scales: false }];
+        assert_eq!(frozen_at(&bytes, 1.0), vec![(1, 0, 200), (1, 1, 90)], "held as it was");
+        assert_eq!(frozen_at(&bytes, 0.5), vec![(1, 0, 100), (1, 1, 90)], "dimmer halved, pan where it was");
+        assert_eq!(frozen_at(&bytes, 0.0), vec![(1, 0, 0), (1, 1, 90)], "dark");
     }
 }

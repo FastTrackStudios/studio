@@ -19,6 +19,8 @@ track.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 lighting-item.workspace = true
+# A look's fields, from the type itself, so lighting.place refuses the rest.
+schemars.workspace = true
 # The desk: its columns and entries read, presses placed and played.
 playback.workspace = true
 palette.workspace = true

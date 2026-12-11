@@ -1,0 +1,20 @@
+{
+  "name": "Know Me",
+  "kind": "song",
+  "about": "the finale in purple: indigo under it when quiet, lavender for the lift",
+  "slots": {
+    "back": "Purple",
+    "accent": "Lavender",
+    "front": "Cool White",
+    "hit": "Open White"
+  },
+  "song": "Know Me (Extended)",
+  "extra": [
+    "Indigo"
+  ],
+  "variants": {
+    "Quiet": {
+      "back": "Indigo"
+    }
+  }
+}

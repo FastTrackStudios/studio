@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "a short-tailed snake at a bar a lap — a last-chorus move, too busy for a verse",
+	kind = "continuous",
+	weight = "heavy",
+	tags = { "matrix", "snake" },
 	recipe = {
 		apply = {
 			Canvas = {

@@ -51,7 +51,7 @@ pub struct StageWindow {
 /// main (middle) one first.
 #[must_use]
 pub fn desk(set: &str, kind: setlist::Kind) -> [StageWindow; 3] {
-    let record = kind == setlist::Kind::Record;
+    let record = kind == setlist::Kind::Studio;
     let window = |name: &str, screenset, monitor| StageWindow {
         title: format!("{name} — {set}"),
         screenset,
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_studio_projects_desk_has_no_lighting_its_right_window_is_the_mixer() {
-        let [middle, left, right] = desk("Days to Praise", setlist::Kind::Record);
+        let [middle, left, right] = desk("Days to Praise", setlist::Kind::Studio);
         assert_eq!((middle.title.as_str(), middle.screenset), ("Studio — Days to Praise", SCORE));
         assert_eq!((left.title.as_str(), left.screenset), ("Chart — Days to Praise", CHART_AND_LYRICS));
         assert_eq!(
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn every_window_of_either_desk_shows_a_screenset_this_window_has() {
-        for kind in [setlist::Kind::Show, setlist::Kind::Record] {
+        for kind in [setlist::Kind::Show, setlist::Kind::Studio] {
             for window in desk("Set", kind) {
                 let _ = shown(window.screenset);
                 assert!(

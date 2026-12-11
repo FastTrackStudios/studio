@@ -37,3 +37,11 @@ facet-json.workspace = true
 thiserror.workspace = true
 # The default look: FastTrackStudio's pack, built in.
 fts-theme.workspace = true
+
+# In a browser, frame's effect passes check WGSL with `wgpu::naga`, which
+# wgpu only re-exports there with its `naga-ir` (natively wgpu-core does).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { workspace = true, features = ["naga-ir"] }
+naga = { workspace = true, features = ["wgsl-in"] }
+# facet's ids (uuid v4) take their randomness from the browser's crypto.
+uuid = { workspace = true, features = ["js"] }

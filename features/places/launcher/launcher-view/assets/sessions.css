@@ -1,0 +1,67 @@
+/* Sessions (pages/sessions.rs): a desktop's table, a phone's two-line rows. */
+.ss { padding-bottom: 24px; }
+.ss .ss-n { color: var(--ink-3); font-weight: 500; font-size: 13px; margin-left: 6px; }
+
+/* Search and order */
+.ss-tools { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; }
+.ss-search { flex: 1 1 0; min-width: 0; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--rule); color: var(--ink-3); }
+.ss-search input { flex: 1 1 0; min-width: 0; background: none; border: 0; color: var(--ink); font: inherit; font-size: 15px; outline: none; }
+
+/* Segmented buttons: order, kind */
+.ss-seg { flex: none; display: flex; padding: 3px; gap: 2px; border-radius: 11px; background: var(--surface); border: 1px solid var(--rule); }
+.ss-segb { height: 32px; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); display: flex; align-items: center; background: transparent; border: 0; }
+.ss-segb[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); }
+.ss-segb .ss-n { font-size: 12px; margin-left: 6px; }
+
+/* Kind and the sets */
+.ss-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.ss-sets { display: flex; gap: 6px; flex-wrap: wrap; }
+.ss-set { height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 16px; background: var(--surface); border: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.ss-set[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.ss-set .ss-n { margin-left: 0; font-size: 12px; }
+.ss-dot { width: 8px; height: 8px; border-radius: 4px; background: oklch(.72 .14 var(--h)); flex: none; }
+
+/* Section heads */
+.ss-head { display: flex; align-items: baseline; margin: 22px 2px 10px; font-size: 13px; font-weight: 650; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.ss-head .ss-n { text-transform: none; letter-spacing: 0; }
+.ss-clear { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--accent); background: none; border: 0; text-transform: none; letter-spacing: 0; }
+
+/* The records' shelf */
+.ss-shelf { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 4px; }
+.ss-rec { flex: none; width: 168px; display: flex; flex-direction: column; gap: 4px; text-align: left; background: none; border: 0; padding: 0; }
+.ss-cover { display: block; width: 168px; height: 168px; border-radius: 12px; overflow: hidden; background: var(--surface); }
+.ss-cover img, .ss-cover .cover { width: 100% !important; height: 100% !important; display: block; object-fit: cover; border-radius: 0; box-shadow: none; }
+.ss-rec .ss-t1 { margin-top: 6px; }
+.ss-stages { display: flex; gap: 2px; height: 4px; margin-top: 4px; border-radius: 2px; overflow: hidden; }
+.ss-stages i { display: block; height: 4px; background: oklch(.7 .14 var(--h)); }
+.ss-stages i.none { background: var(--surface-2); }
+
+/* The list */
+.ss-list { display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
+.ss-row { display: grid; grid-template-columns: 44px minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(0, 1.6fr) 64px 64px 104px; gap: 14px; align-items: center; min-height: 60px; padding: 8px 8px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; color: var(--ink); width: 100%; }
+.ss-row:hover { background: var(--surface); }
+.ss-cols { min-height: 34px; padding-top: 6px; padding-bottom: 6px; font-size: 12px; font-weight: 650; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.ss-cols:hover { background: none; }
+.ss-art { display: block; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: var(--surface); }
+.ss-art img, .ss-art .cover { width: 100% !important; height: 100% !important; display: block; object-fit: cover; border-radius: 0; box-shadow: none; }
+.ss-mid { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.ss-t1 { font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; }
+.ss-t2 { font-size: 14px; color: var(--ink-2); white-space: nowrap; overflow: hidden; }
+.ss-r { text-align: right; }
+.ss-empty { color: var(--ink-3); font-size: 15px; padding: 28px 2px; }
+
+/* A phone: the tools stacked, the shelf smaller, each session two lines. */
+.ss.ss-phone .ss-tools { flex-direction: column; align-items: stretch; }
+.ss.ss-phone .ss-tools .ss-seg { align-self: flex-start; }
+.ss.ss-phone .ss-filters { flex-direction: column; align-items: flex-start; }
+.ss.ss-phone .ss-sets { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+.ss.ss-phone .ss-set { flex: none; }
+.ss.ss-phone .ss-rec { width: 124px; }
+.ss.ss-phone .ss-cover { width: 124px; height: 124px; }
+.ss.ss-phone .ss-list { border-top: 0; }
+.ss.ss-phone .ss-row { grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; padding: 6px 0; min-height: 64px; }
+.ss.ss-phone .ss-art { width: 48px; height: 48px; }
+.ss.ss-phone .ss-mid { flex-direction: column; align-items: flex-start; gap: 2px; }
+.ss.ss-phone .ss-t1 { font-size: 16px; font-weight: 550; max-width: 100%; }
+.ss.ss-phone .ss-t2 { font-size: 13px; color: var(--ink-3); max-width: 100%; }
+.ss-end { display: flex; align-items: center; gap: 6px; }

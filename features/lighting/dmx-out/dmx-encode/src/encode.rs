@@ -61,6 +61,32 @@ pub fn encode_attribute_byte(map: &ChannelMap, attr: &Attribute, value: f32) -> 
     }
 }
 
+/// The value whose wire byte is `byte`: [`encode_attribute_byte`] read
+/// backwards, for a fixture document that says where a channel rests as a
+/// byte (a shutter open at 255) while the cue engine speaks in values.
+///
+/// Pan and tilt invert their degree formula; every other attribute is
+/// searched over its own curve, so a range, a table or a linear curve all
+/// land on the value that writes the nearest byte (an exact one wherever
+/// the curve reaches it).
+// r[impl playback.defaults] - a fixture document's rest byte as a value
+#[must_use]
+pub fn attribute_value_of_byte(map: &ChannelMap, attr: &Attribute, byte: u8) -> f32 {
+    let fraction = f32::from(byte) / 255.0;
+    match attr {
+        Attribute::Pan => (fraction - 0.5) * 540.0,
+        Attribute::Tilt => (fraction - 0.5) * 270.0,
+        _ => {
+            const STEPS: u16 = 1020;
+            let curve = map.curve_of(attr);
+            (0..=STEPS)
+                .map(|i| f32::from(i) / f32::from(STEPS))
+                .min_by_key(|v| (i16::from(curve.apply(*v)) - i16::from(byte)).unsigned_abs())
+                .unwrap_or(fraction)
+        }
+    }
+}
+
 /// Pan or tilt at 16 bits — `[coarse, fine]`, the coarse byte being the
 /// high one, which is how every fixture with a fine channel reads it.
 /// Same formula as the 8-bit case over 65535 steps, so a fixture without

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "an amber look guttering between red and orange, different everywhere — under a warm look in intros and bridges",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "fire", "warm" },
 	recipe = {
 		steps = {
 			{

@@ -157,3 +157,49 @@ fn the_default_profile_ships_the_library() {
         assert!(profile.effects.contains_key(name), "the shipped profile is missing `{name}`");
     }
 }
+
+const KINDS: [&str; 8] = ["hit", "fill", "build", "stop", "ending", "transition", "move", "continuous"];
+const WEIGHTS: [&str; 3] = ["light", "medium", "heavy"];
+
+/// Ignition picks live FX by kind, weight and tags (docs/ignition): every
+/// shipped effect says all three, in the vocabulary the guide documents,
+/// and each kind of live action has light to heavy choices.
+#[test]
+fn every_effect_has_a_kind_a_weight_and_plain_tags() {
+    let library = Library::shipped();
+    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    for effect in library.effects() {
+        assert!(
+            KINDS.contains(&effect.kind.as_str()),
+            "{:?}: kind {:?} isn't one of {KINDS:?}",
+            effect.name,
+            effect.kind
+        );
+        assert!(
+            WEIGHTS.contains(&effect.weight.as_str()),
+            "{:?}: weight {:?} isn't one of {WEIGHTS:?}",
+            effect.name,
+            effect.weight
+        );
+        assert!(!effect.tags.is_empty(), "{:?} has no tags", effect.name);
+        for tag in &effect.tags {
+            assert!(
+                !tag.is_empty() && tag.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                "{:?}: tag {tag:?} is lower-case words joined by -",
+                effect.name
+            );
+        }
+        if let Some(why) = &effect.not_portable {
+            assert!(why.split_whitespace().count() >= 4, "{:?}: say why it isn't portable", effect.name);
+        }
+        seen.insert((effect.kind.clone(), effect.weight.clone()));
+    }
+    for kind in ["hit", "fill", "build"] {
+        for weight in WEIGHTS {
+            assert!(
+                seen.contains(&(kind.to_owned(), weight.to_owned())),
+                "no {weight} {kind} in the library"
+            );
+        }
+    }
+}

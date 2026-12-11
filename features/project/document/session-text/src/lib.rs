@@ -25,6 +25,7 @@
 //! (`timeline`: the playhead, the selection, the zoom) are never saved.
 
 mod diff;
+pub mod light_show;
 mod mirror;
 mod read;
 mod words;
@@ -41,7 +42,7 @@ use track::TrackId;
 
 pub use diff::changes;
 pub use read::{Kind, Place};
-pub use write::to_text;
+pub use write::{quoted, to_text};
 
 /// A contract value written as the session writes one too deep to lay out
 /// by hand (a signal chain, a preset's block or layer): its exact serde

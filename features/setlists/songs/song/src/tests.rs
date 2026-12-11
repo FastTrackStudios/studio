@@ -172,3 +172,35 @@ fn a_titles_colour_is_old_studios() {
     assert_eq!(crate::title_colour("This Christmas"), 0x39d096);
     assert_eq!(crate::title_colour("  joy to the world (unspeakable joy) "), 0x87d039);
 }
+
+#[test]
+fn a_song_is_said_to_be_by_its_artist_and_by_nobody_again() {
+    let song = Song::titled("Drive To LA");
+    let id = song.id.clone();
+    let library = Library::default().apply(&LibraryAction::PutSong { song, folder: None }).unwrap();
+    let by = library
+        .apply(&LibraryAction::SetArtist { id: id.clone(), artist: Some("  Nights Out ".into()) })
+        .unwrap();
+    assert_eq!(by.get(&id).unwrap().song.artist.as_deref(), Some("Nights Out"));
+    let nobody = by.apply(&LibraryAction::SetArtist { id: id.clone(), artist: Some("  ".into()) }).unwrap();
+    assert_eq!(nobody.get(&id).unwrap().song.artist, None);
+    let missing = SongId("nope".into());
+    assert_eq!(
+        library.apply(&LibraryAction::SetArtist { id: missing.clone(), artist: None }),
+        Err(SongError::NoSuchSong { id: missing })
+    );
+}
+
+#[test]
+fn tags_are_kept_lowercase_once_and_a_stage_is_set_and_cleared() {
+    let song = Song::titled("Track 3");
+    let id = song.id.clone();
+    let library = Library::default().apply(&LibraryAction::PutSong { song, folder: Some(path("Crescendum/Track 3")) }).unwrap();
+    let tagged = library.apply(&LibraryAction::SetTags { id: id.clone(), tags: vec![" Studio ".to_string(), "studio".to_string(), String::new(), "Crescendum".to_string()] }).unwrap();
+    assert_eq!(tagged.songs.get(&id).unwrap().song.tags, ["studio", "crescendum"]);
+    let mixing = tagged.apply(&LibraryAction::SetStage { id: id.clone(), stage: Some(Stage::Mixing) }).unwrap();
+    assert_eq!(mixing.songs.get(&id).unwrap().song.stage, Some(Stage::Mixing));
+    let cleared = mixing.apply(&LibraryAction::SetStage { id: id.clone(), stage: None }).unwrap();
+    assert_eq!(cleared.songs.get(&id).unwrap().song.stage, None);
+    assert_eq!(Stage::named(" MIXING "), Some(Stage::Mixing));
+}

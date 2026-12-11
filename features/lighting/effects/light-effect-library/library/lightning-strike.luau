@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "two white flashes, a third, and a dim afterglow fading over a bar — a single strike on a break or a crash",
+	kind = "hit",
+	weight = "heavy",
+	tags = { "flash", "lightning", "strike", "white" },
 	recipe = {
 		steps = {
 			{

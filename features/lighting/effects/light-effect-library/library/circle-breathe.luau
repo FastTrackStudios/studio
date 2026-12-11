@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "a slow circle that dims on the far side of the arc, so the beams seem to go away and come back — verses",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "circle", "verse" },
 	recipe = {
 		steps = {
 			{

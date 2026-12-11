@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the wash dimming toward both edges and evening out again over four bars, the centre held — ballads, a light on the middle",
+	kind = "continuous",
+	weight = "light",
+	tags = { "breathe", "ballad" },
 	recipe = {
 		steps = {
 			{

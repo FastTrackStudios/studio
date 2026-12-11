@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "every light snapping through the palette in a scattered order every two bars — party choruses",
+	kind = "continuous",
+	weight = "heavy",
+	tags = { "colour", "chaos", "party" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Deep" } }, ease = "Linear", transition = 0, width = 1 },

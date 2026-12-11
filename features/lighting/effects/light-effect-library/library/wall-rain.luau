@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "drops falling down each column on its own offset — weather rather than a chase, and the one effect that reads as *down* on a tower wall",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "matrix", "rain" },
 	recipe = {
 		apply = {
 			Canvas = {

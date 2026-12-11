@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "a short dip on every beat with the wash mostly up — choruses that want a click rather than a swell",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "pulse", "beat", "chorus" },
 	recipe = {
 		steps = {
 			{

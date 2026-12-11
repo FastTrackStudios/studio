@@ -28,7 +28,7 @@ pub trait PerFrameEffects: Send + Sync + std::fmt::Debug {
 pub trait PerFramePlayer: Send {
     /// `clip`'s values at `at`, written to `out` (emptied first). A frame
     /// that fails or runs over its budget gives the effect's last good one.
-    fn frame(&mut self, clip: &PerFrameClip, at: PerFrameAt, out: &mut Vec<PerFrameValue>);
+    fn frame(&mut self, clip: &PerFrameClip, at: PerFrameAt<'_>, out: &mut Vec<PerFrameValue>);
 }
 
 /// One clip playing a per-frame effect, made once when the lights are built.
@@ -69,14 +69,174 @@ pub struct PerFrameFixture {
     pub can: Vec<Attribute>,
 }
 
-/// Where a per-frame clip is, this frame.
+/// Where a per-frame clip is, this frame, and what the song plays there.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct PerFrameAt {
+pub struct PerFrameAt<'a> {
     /// Since the clip started.
     pub secs: f32,
     pub beats: f32,
     pub bar_phase: f32,
     pub tempo: f32,
+    /// The song around this frame: its hits, section and levels.
+    pub music: MusicAt<'a>,
+}
+
+/// What a song's per-frame effects hear, worked out once when the song is
+/// loaded or prepared (never per frame): each kit piece's hits, the
+/// sections, and the levels by half beat. All in beats from the start of
+/// the song, on its tempo map. A frame reads it with [`Music::at`], which
+/// allocates nothing.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Music {
+    pub pieces: Vec<Piece>,
+    /// In order, none overlapping.
+    pub sections: Vec<SongSection>,
+    pub levels: Levels,
+}
+
+/// One kit piece and its hits.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Piece {
+    /// `kick`, `snare`…
+    pub name: String,
+    /// Each hit's beat and strength (0 to 1), sorted by beat.
+    pub hits: Vec<(f64, f32)>,
+}
+
+/// One section of the song (a region).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SongSection {
+    pub name: String,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// The song's levels, 0 to 1, one a half beat from beat 0.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Levels {
+    pub level: Vec<f32>,
+    /// The tracks grouped by how bright each is in that half beat.
+    pub low: Vec<f32>,
+    pub mid: Vec<f32>,
+    pub high: Vec<f32>,
+    /// Each track's, by its name.
+    pub tracks: Vec<(String, Vec<f32>)>,
+}
+
+/// One piece's hits around a moment: beats since the last and to the next
+/// (infinite when there is none), and their strengths.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitAt {
+    /// Its index in [`Music::pieces`].
+    pub piece: usize,
+    pub since: f32,
+    pub strength: f32,
+    pub next: f32,
+    pub next_strength: f32,
+}
+
+/// The section playing at a moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SectionAt {
+    /// Its index in [`Music::sections`].
+    pub index: usize,
+    /// Beats since it began, and how many it lasts.
+    pub beats: f32,
+    pub length: f32,
+}
+
+/// The song at one moment ([`Music::at`]): borrowed from the song's
+/// [`Music`] and a frame's scratch.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MusicAt<'a> {
+    pub music: Option<&'a Music>,
+    pub hits: &'a [HitAt],
+    pub section: Option<SectionAt>,
+    pub level: f32,
+    pub low: f32,
+    pub mid: f32,
+    pub high: f32,
+    /// Each track's level, in the order of [`Levels::tracks`].
+    pub tracks: &'a [f32],
+}
+
+/// A frame's room for [`Music::at`], sized once for a song.
+#[derive(Debug, Clone, Default)]
+pub struct MusicScratch {
+    hits: Vec<HitAt>,
+    tracks: Vec<f32>,
+}
+
+impl MusicScratch {
+    /// Room for `music`'s pieces and tracks.
+    #[must_use]
+    pub fn for_music(music: &Music) -> MusicScratch {
+        MusicScratch {
+            hits: Vec::with_capacity(music.pieces.len()),
+            tracks: Vec::with_capacity(music.levels.tracks.len()),
+        }
+    }
+}
+
+impl Music {
+    /// The song at `beat`: each piece's last and next hit, the section, and
+    /// the levels between the half beats either side. Allocates nothing
+    /// when `scratch` was made [`for_music`](MusicScratch::for_music).
+    #[must_use]
+    pub fn at<'a>(&'a self, beat: f64, scratch: &'a mut MusicScratch) -> MusicAt<'a> {
+        scratch.hits.clear();
+        for (piece, Piece { hits, .. }) in self.pieces.iter().enumerate() {
+            let after = hits.partition_point(|(at, _)| *at <= beat);
+            let last = after.checked_sub(1).and_then(|k| hits.get(k));
+            let next = hits.get(after);
+            #[expect(clippy::cast_possible_truncation, reason = "an effect counts in f32")]
+            scratch.hits.push(HitAt {
+                piece,
+                since: last.map_or(f32::INFINITY, |(at, _)| (beat - at) as f32),
+                strength: last.map_or(0.0, |(_, s)| *s),
+                next: next.map_or(f32::INFINITY, |(at, _)| (at - beat) as f32),
+                next_strength: next.map_or(0.0, |(_, s)| *s),
+            });
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "an effect counts in f32")]
+        let section = self
+            .sections
+            .iter()
+            .position(|s| s.from <= beat && beat < s.to)
+            .map(|index| SectionAt {
+                index,
+                beats: (beat - self.sections[index].from) as f32,
+                length: (self.sections[index].to - self.sections[index].from) as f32,
+            });
+        let level = |curve: &[f32]| smoothed(curve, beat);
+        scratch.tracks.clear();
+        scratch.tracks.extend(self.levels.tracks.iter().map(|(_, curve)| level(curve)));
+        MusicAt {
+            music: Some(self),
+            hits: &scratch.hits,
+            section,
+            level: level(&self.levels.level),
+            low: level(&self.levels.low),
+            mid: level(&self.levels.mid),
+            high: level(&self.levels.high),
+            tracks: &scratch.tracks,
+        }
+    }
+}
+
+/// `curve` (one value a half beat) at `beat`, between the half beats'
+/// middles either side.
+fn smoothed(curve: &[f32], beat: f64) -> f32 {
+    if curve.is_empty() || !beat.is_finite() {
+        return 0.0;
+    }
+    let x = (beat * 2.0 - 0.5).max(0.0);
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a half beat of a song")]
+    let k = x.floor() as usize;
+    let at = |k: usize| curve.get(k.min(curve.len() - 1)).copied().unwrap_or(0.0);
+    #[expect(clippy::cast_possible_truncation, reason = "an effect counts in f32")]
+    let t = (x - x.floor()) as f32;
+    at(k) + (at(k + 1) - at(k)) * t
 }
 
 /// One attribute a per-frame effect set.
@@ -95,21 +255,27 @@ pub(crate) struct Playing {
     effects: std::sync::Arc<dyn PerFrameEffects>,
     pub(crate) player: Box<dyn PerFramePlayer>,
     pub(crate) values: Vec<PerFrameValue>,
+    /// The frame's room for the song's music.
+    pub(crate) scratch: MusicScratch,
 }
 
 impl Playing {
-    pub(crate) fn new(effects: std::sync::Arc<dyn PerFrameEffects>) -> Playing {
+    pub(crate) fn new(effects: std::sync::Arc<dyn PerFrameEffects>, music: Option<&Music>) -> Playing {
         let player = effects.player();
         Playing {
             effects,
             player,
             values: Vec::with_capacity(256),
+            scratch: music.map(MusicScratch::for_music).unwrap_or_default(),
         }
     }
 }
 
 impl Clone for Playing {
     fn clone(&self) -> Playing {
-        Playing::new(self.effects.clone())
+        Playing {
+            scratch: self.scratch.clone(),
+            ..Playing::new(self.effects.clone(), None)
+        }
     }
 }

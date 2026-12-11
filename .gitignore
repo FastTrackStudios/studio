@@ -8,3 +8,5 @@ devenv.local.nix
 # Takes and peaks a run recorded with the repository root as its session folder: never committed.
 /*.wav
 /Peaks/
+# The made-up library's stage files (`just web-stage`): copies of lighting-data.
+/apps/studio-web/public/stage/

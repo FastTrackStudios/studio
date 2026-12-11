@@ -3,6 +3,9 @@
 return {
 	family = "intensity",
 	about = "a soft-attack dimmer chase running out from the centre in two wings — choruses, any rig",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "chase", "centre-out" },
 	matricks = "wings 2",
 	phaser = {
 		speed = { beats = 4 },

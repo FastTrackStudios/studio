@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "two points of light leaving the centre for both edges once a bar — choruses, symmetric rigs",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "chase", "symmetric", "centre-out" },
 	recipe = {
 		steps = {
 			{

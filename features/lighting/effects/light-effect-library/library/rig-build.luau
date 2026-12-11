@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "every layer of the rig filling light by light over four bars, then resetting — the riser into a last chorus",
+	kind = "build",
+	weight = "heavy",
+	tags = { "riser", "fill-up", "all" },
 	recipe = {
 		steps = {
 			{

@@ -155,8 +155,18 @@ fn rig_track(state: &project::ProjectState) -> (TrackId, bool) {
 /// alone, as a track's chain makes it.
 fn make_block() -> MakeBlock {
     Arc::new(|block: &signal::Block, making: signal_engine::patches::Making| {
-        let Made { processor, parameters, collect, .. } =
-            effects::make(block, None, Making { rate: making.rate, max_frames: making.max_frames }).map_err(|why| why.to_string())?;
+        let made = effects::make(block, None, Making { rate: making.rate, max_frames: making.max_frames });
+        // A capture not on this machine: the amp passes its input through,
+        // so the rest of the rig still plays.
+        if made.is_err() && missing_capture(block) {
+            tracing::warn!(block = %block.id, capture = block.state.as_deref().unwrap_or(""), "the capture isn't on this machine; the block passes through");
+            return Ok(MadeBlock {
+                processor: effects::unavailable(project_graph::Takes::Audio),
+                parameters: Box::new(|_: &Values| {}),
+                collect: Box::new(|| {}),
+            });
+        }
+        let Made { processor, parameters, collect, .. } = made.map_err(|why| why.to_string())?;
         Ok(MadeBlock {
             processor,
             // The latency a value asks for isn't compensated inside a patch.
@@ -166,6 +176,11 @@ fn make_block() -> MakeBlock {
             collect,
         })
     })
+}
+
+/// Whether `block` is a NAM capture whose file isn't here.
+fn missing_capture(block: &signal::Block) -> bool {
+    block.kind == signal::BlockKind::Signal("nam".into()) && block.state.as_deref().is_none_or(|path| !std::path::Path::new(path).exists())
 }
 
 fn making_of(making: Making) -> signal_engine::patches::Making {
@@ -296,7 +311,7 @@ pub fn files(home: &std::path::Path, profile: std::path::PathBuf) -> Arc<dyn Rig
 #[must_use]
 pub fn open_profile(home: &std::path::Path, name: &str) -> (std::path::PathBuf, signal_performance::Profile) {
     let path = signal_performance_store::profile_path_in(home, name);
-    let profile = signal_performance_store::open_profile(&path, signal_performance_store::starter_in(home));
+    let profile = signal_performance_store::open_profile(&path, signal_performance_store::starter_named(home, name));
     (path, profile)
 }
 
@@ -317,6 +332,13 @@ pub fn starter() -> signal_performance::Profile {
 #[must_use]
 pub fn starter_in(home: &std::path::Path) -> signal_performance::Profile {
     signal_performance_store::starter_in(home)
+}
+
+/// The starter profile called `name` (the bass's or the guitar's), its
+/// captures under Signal's home `home`.
+#[must_use]
+pub fn starter_named(home: &std::path::Path, name: &str) -> signal_performance::Profile {
+    signal_performance_store::starter_named(home, name)
 }
 
 impl crate::Engine {
@@ -528,6 +550,7 @@ pub fn on_interface(config: crate::Config, rig: &signal_performance::setup::RigS
         input: String::new(),
         input_from: rig.input_channel,
         output_at: rig.output_channels.0,
+        buffer: 0,
     }));
     crate::Config {
         block_frames: if rig.buffer == 0 { 128 } else { rig.buffer },

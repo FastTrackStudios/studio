@@ -12,7 +12,7 @@ return {
   params = { size = { default = 0.5, min = 0, max = 1 } },
   frame = function(ctx, fixture, p)
     local phase = ctx.bar_phase + fixture.index / fixture.count
-    return { Dimmer = p.size * (0.5 + 0.5 * math.sin(phase * 2 * math.pi)), ["ColorAdd.Red"] = ctx.hits.kick or 0 }
+    return { Dimmer = p.size * (0.5 + 0.5 * math.sin(phase * 2 * math.pi)), ["ColorAdd.Red"] = ctx.hits.kick and ctx.hits.kick.level or 0 }
   end,
 }
 "#;
@@ -63,7 +63,14 @@ fn a_frame_effect_reads_the_clock_hits_and_params() {
     assert_eq!(library.load("wave", WAVE), Loaded::Ok);
     let can = [Attribute::Dimmer];
     let fixtures = fixtures(&["Wash"], &can);
-    let hits = [("kick", 1.0)];
+    let hits = [Hit {
+        piece: "kick",
+        level: 1.0,
+        since: 0.0,
+        strength: 1.0,
+        next: 1.0,
+        next_strength: 0.5,
+    }];
     let frame = Frame {
         bar_phase: 0.25,
         hits: &hits,
@@ -85,6 +92,86 @@ fn a_frame_effect_reads_the_clock_hits_and_params() {
         }
     );
     assert!((out[1].value - 1.0).abs() < 1e-6);
+}
+
+const HEARS: &str = r#"
+return {
+  family = "intensity",
+  about = "what ctx carries of the song",
+  frame = function(ctx, fixture, p)
+    local s = ctx.section
+    local snare = ctx.hits.snare
+    return {
+      Dimmer = s and s.name == "Chorus 2" and s.index or 0,
+      Pan = s and s.phase or -1,
+      Tilt = snare and snare.next or -1,
+      Zoom = ctx.audio.tracks.Bass or -1,
+      Iris = ctx.hits.kick and 1 or 0,
+    }
+  end,
+}
+"#;
+
+/// `ctx.section` is a table (name, index, phase), a piece no longer heard
+/// is gone from `ctx.hits`, and each track's level is in `ctx.audio.tracks`.
+#[test]
+fn a_frame_effect_reads_the_section_hits_and_tracks() {
+    // A generous budget: what's tested is what ctx carries, not the time.
+    let mut library = Library::new(Limits {
+        frame: Duration::from_secs(1),
+        ..Limits::default()
+    });
+    assert_eq!(library.load("hears", HEARS), Loaded::Ok);
+    let can = [Attribute::Dimmer];
+    let fixtures = fixtures(&["Wash"], &can);
+    let hit = |piece| Hit {
+        piece,
+        level: 0.0,
+        since: 2.0,
+        strength: 1.0,
+        next: 0.25,
+        next_strength: 1.0,
+    };
+    let both = [hit("kick"), hit("snare")];
+    let tracks = [("Bass", 0.75)];
+    let section = Section {
+        name: "Chorus 2",
+        index: 3,
+        phase: 0.5,
+        beats: 8.0,
+        length: 16.0,
+    };
+    let frame = Frame {
+        section: Some(section),
+        hits: &both,
+        audio: Audio {
+            tracks: &tracks,
+            ..Audio::default()
+        },
+        ..Frame::default()
+    };
+    let mut out = Vec::new();
+    let value = |out: &[FrameValue], attr: Attribute| out.iter().find(|v| v.attr == attr).map(|v| v.value);
+    library
+        .frame("hears", &frame, &fixtures, None, &BTreeMap::new(), &mut out)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(value(&out, Attribute::Dimmer), Some(3.0));
+    assert_eq!(value(&out, Attribute::Pan), Some(0.5));
+    assert_eq!(value(&out, Attribute::Tilt), Some(0.25));
+    assert_eq!(value(&out, Attribute::Zoom), Some(0.75));
+    assert_eq!(value(&out, Attribute::Iris), Some(1.0));
+    // Out of the section, and the kick no longer heard.
+    let snare = [hit("snare")];
+    let after = Frame {
+        hits: &snare,
+        ..Frame::default()
+    };
+    library
+        .frame("hears", &after, &fixtures, None, &BTreeMap::new(), &mut out)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(value(&out, Attribute::Dimmer), Some(0.0));
+    assert_eq!(value(&out, Attribute::Pan), Some(-1.0));
+    assert_eq!(value(&out, Attribute::Iris), Some(0.0));
 }
 
 #[test]
@@ -210,5 +297,64 @@ fn attribute_names_round_trip() {
         Attribute::Custom("Prism".into()),
     ] {
         assert_eq!(frame::attribute(&frame::attribute_name(&attr)), attr);
+    }
+}
+
+/// Every shipped per-frame effect plays on rigs of other shapes and
+/// sizes than the one it was written on (docs/ignition/venues.md): four
+/// columns of six, two of eight far wider, one lamp, a flat line.
+#[test]
+fn every_frame_effect_plays_on_any_rig() {
+    // Time isn't what's tested: a loaded test machine mustn't trip the budget.
+    let mut library = Library::new(Limits { frame: Duration::from_secs(1), load: Duration::from_secs(5), ..Limits::default() });
+    assert!(library.load_all(shipped::FILES.iter().copied()).is_empty());
+    let can = [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt];
+    let rig = |columns: &[f32], rows: &[f32]| -> Vec<Fixture<'static>> {
+        let count = columns.len() * rows.len();
+        let mut out = Vec::new();
+        for x in columns {
+            for z in rows {
+                let index = out.len();
+                out.push(Fixture { chan: 1 + u32::try_from(index).unwrap_or(0), index, count, place: [*x, 2.0, *z], groups: &[], can: &[] });
+            }
+        }
+        out
+    };
+    let rigs = [
+        rig(&[-3.6, -2.05, 0.75, 2.59], &[0.46, 0.67, 0.88, 1.1, 1.31, 1.52]),
+        rig(&[-9.0, 9.0], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
+        rig(&[0.0], &[3.0]),
+        rig(&[-4.0, -2.0, 0.0, 2.0, 4.0], &[6.0]),
+    ];
+    let hits = [Hit { piece: "snare", level: 0.8, since: 0.1, strength: 0.8, next: 1.0, next_strength: 0.5 }];
+    let names: Vec<String> = library.effects().filter(|e| e.per_frame && e.phaser.is_none()).map(|e| e.name.clone()).collect();
+    assert!(names.len() > 40, "{} per-frame effects", names.len());
+    let mut out = Vec::new();
+    for fixtures in &rigs {
+        let fixtures: Vec<Fixture<'_>> = fixtures.iter().map(|f| Fixture { can: &can, ..*f }).collect();
+        for name in &names {
+            for beats in [0.0, 1.3, 7.9] {
+                let frame = Frame { beats, bar_phase: (beats / 4.0) % 1.0, beat_phase: beats % 1.0, tempo: 120.0, hits: &hits, ..Frame::default() };
+                library.frame(name, &frame, &fixtures, None, &BTreeMap::new(), &mut out).unwrap_or_else(|e| panic!("{name} on {} fixtures: {e}", fixtures.len()));
+                assert!(out.iter().all(|v| v.value.is_finite()), "{name}: {out:?}");
+            }
+        }
+    }
+}
+
+/// An alias plays the effect it names with its song's settings, and no
+/// live palette picks it.
+#[test]
+fn an_alias_is_the_merged_effect_with_its_song_settings() {
+    let library = Library::shipped();
+    let merged = library.effect("kick floor").unwrap_or_else(|| panic!("no kick floor"));
+    let alias = library.effect("fire kick floor").unwrap_or_else(|| panic!("no fire kick floor"));
+    assert_eq!(alias.alias.as_deref(), Some("kick floor"));
+    assert_eq!(alias.song.as_deref(), Some("Fire"));
+    assert!(alias.selectable_tags().is_empty() && !merged.selectable_tags().is_empty());
+    assert!((alias.params["white"].default - 0.6).abs() < 1e-6 && (merged.params["white"].default - 0.8).abs() < 1e-6);
+    for effect in library.effects().filter(|e| e.alias.is_some()) {
+        let target = effect.alias.as_deref().unwrap_or_default();
+        assert!(library.effect(target).is_some_and(|t| t.alias.is_none()), "{}: alias of {target:?}, which isn't an effect", effect.name);
     }
 }

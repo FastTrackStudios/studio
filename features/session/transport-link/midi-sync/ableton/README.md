@@ -1,4 +1,69 @@
-# Studio Follow: Ableton Live's transport to Studio
+# Studio Link and Studio Follow: Ableton Live's transport to Studio
+
+Two ways to send Live's transport to Studio (and take Studio's commands),
+on the same wire, so Studio can't tell them apart:
+
+- **Studio Link** (`Studio_Link/`, shown in Live as "Studio Link"), a Control Surface: installed once on
+  the Ableton computer, picked once in a Control Surface slot, it works in
+  every set without being added to one. The always-on base.
+- **Studio Follow** (`Studio Follow.amxd`), a Max for Live device on a set's
+  Main track: reads the transport on the audio thread, so its place is the
+  most exact. The precision add-on.
+
+Only one is Studio's source at a time: with Studio Follow on the Main
+track, Studio Link sends nothing; without it, Studio Link sends (it looks
+every second). Commands are done by whichever holds the command port
+(9001); both do them alike. If something else holds 9001, Studio Link takes
+the first free of 47201, 47202, 47203 (`config.py` `COMMANDS`, the same list
+as `transport_link::COMMAND_PORTS`) and logs which.
+
+Measured on voyager (Live 12.4.16, 48 kHz, one recording of both, Studio's
+follower run on each against the device):
+
+| | messages while playing | Studio following it, minus the device |
+|---|---|---|
+| Studio Follow (device) | 200 a second, in audio-buffer bursts | 0.04 ms median, 0.5 ms worst (`tests/follow.rs`) |
+| Studio Link (script) | about 30 a second (gaps median 12 ms, worst 45 ms) | −10.6 ms mean, −14.1 … −2.2 (p5 … p95), 21.5 ms worst |
+
+The script's place is about one audio buffer (512 frames) behind the
+device's: `current_song_time` is read on Live's main thread. Within the
+23 ms goal, without being in a set; the device is the precision add-on.
+
+## Install Studio Link (once)
+
+On the Ableton computer, run **`studio-connect-ableton`**, one download with
+no Python, shell or terminal needed (`apps/studio-connect-ableton`; built by
+`just studio-connect-ableton-mac` on a Mac, `just
+studio-connect-ableton-windows` on Windows, or CI's `studio-connect-ableton`
+workflow for both). It puts `Studio_Link/` into every Live 11+ User Library
+it finds and keeps an earlier install in `Studio Link backups`. A friend's
+one-page setup is [FRIEND-SETUP.md](FRIEND-SETUP.md).
+
+Then restart Live, and in **Settings → Link, Tempo & MIDI**, pick
+**Studio Link** in a free **Control Surface** slot, Input and Output
+**None**.
+
+## Connect from Studio, by Live's address
+
+No address is baked in: Studio Link sends nowhere until a Studio says hello.
+
+```sh
+studio connect-ableton <Live's IP or name> [port]   # = studio do transport_link.connect_ableton host=… [port]
+studio find-ableton                                 # = studio do transport_link.find_ableton
+```
+
+`connect_ableton` sends `/studio/hello <studio's address> 9000` to Live's
+9001, 47201, 47202 and 47203 (just `port` when given) and controls Live on
+the one that answers, using Studio's own address on the interface that reaches Live. It
+follows Live over OSC on 9000 and controls it, and answers only once Live's
+transport is heard (role remote, locked). Otherwise it is refused with what
+came back, and the link is left as it was. Studio Link keeps the address in
+`settings.json` beside the script, so a Live restart keeps sending there.
+It answers a `/studio/ping` broadcast (and each hello) with `/studio/pong
+<name> <Live version> <sends to> <its command port>`, which `find_ableton`
+lists; `find_ableton` pings every command port on 255.255.255.255 and on
+each local network's broadcast, not only the default route's. Live's log
+(`Log.txt`) says `Studio Link: to …` when it starts and on each new hello.
 
 `Studio Follow.amxd` is a Max for Live audio effect. On Live's master track it
 sends Live's transport to Studio over the network as OSC, so Studio follows the
@@ -6,7 +71,7 @@ set: which song, the exact position, play and stop, seeks, tempo and time
 signature. No AbleSet, no MIDI: Live's MIDI song position stops at beat 4,096,
 and this set runs to 10,317.
 
-## Install (once per set)
+## Install Studio Follow (once per set)
 
 1. Copy `Studio Follow.amxd` to the Mac (any folder; the User Library's
    `Presets/Audio Effects/Max Audio Effect` keeps it in Live's browser).

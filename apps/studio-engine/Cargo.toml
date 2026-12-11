@@ -72,6 +72,8 @@ system-video-writer.workspace = true
 video-decoder.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
+# What opening a session is doing, as every front end reads it (`load_feed`).
+loading.workspace = true
 # The project's effects read as signal chains.
 effect-chains.workspace = true
 # Whoever follows the document: the engine's change log, and batches.
@@ -144,6 +146,8 @@ dmx-outlet.workspace = true
 lights.workspace = true
 # The desk's presses (`playback.*`, #1149 step 3).
 playback.workspace = true
+# A fixture under test as bytes (`playback.test_fixture`).
+fixture-test.workspace = true
 stage-picture.workspace = true
 base64.workspace = true
 dmx-out.workspace = true
@@ -216,6 +220,7 @@ history.workspace = true
 project-file.workspace = true
 session-history.workspace = true
 # Setlists: the contract, the files they're kept in, and playing one.
+event-report.workspace = true
 setlist.workspace = true
 account.workspace = true
 # Who one is with no account server, and where the app says the songs are.
@@ -243,6 +248,8 @@ surface-host.workspace = true
 control-surface.workspace = true
 transport-link.workspace = true
 midi-sync.workspace = true
+# Ableton Live's Studio Link on the network: connect by its address, find the Lives.
+ableton-remote.workspace = true
 # The engine's part in its session (and a window's): the one assembly that names it.
 session-host.workspace = true
 # The rooms, as plain files in the configured folder.
@@ -291,6 +298,9 @@ studio-mcp.workspace = true
 # apps join it (tests/served.rs, #1149).
 lighting-lens.workspace = true
 architect-surface.workspace = true
+# The browser rig's changes, as messages (tests/web_fixtures.rs: this engine's
+# renders, which the browser's wasm build is held to).
+signal-rig-link.workspace = true
 # The live rig's promises, kept by the rig started on the engine (tests/signal_live.rs).
 signal-performance-conformance.workspace = true
 # The open bench (`examples/golden_open.rs`): the golden session opened as the app opens a session folder.

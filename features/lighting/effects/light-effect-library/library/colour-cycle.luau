@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "the whole wash drifting round the spectrum together over four bars — outros and ambient verses, over white or a pale look",
+	kind = "continuous",
+	weight = "light",
+	tags = { "colour", "drift", "ambient" },
 	recipe = {
 		steps = {
 			{

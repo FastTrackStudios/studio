@@ -75,6 +75,10 @@ pub fn painted() -> u64 {
 pub fn draw(asked: u64, ask: &Ask, room: Result<Room, String>) -> Drawn {
     let engraved = room.and_then(|room| engrave(&ask.text, ask.revision, room)).map(Arc::new);
     let pictures = match &engraved {
+        // A browser places each page's SVG (the view's `Sheet`): nothing to paint.
+        #[cfg(target_arch = "wasm32")]
+        Ok(engraved) => engraved.pages.iter().map(|_| Picture::default()).collect(),
+        #[cfg(not(target_arch = "wasm32"))]
         Ok(engraved) => engraved.pages.iter().map(|sheet| picture(&ask.look, sheet, engraved.painted.as_deref())).collect(),
         Err(_) => Arc::from([]),
     };
@@ -105,6 +109,7 @@ pub fn room(ask: &Ask, full: &mut Option<(Arc<str>, u64, Arc<Engraved>)>) -> Res
 /// One page: the look's paper (`notation.paper`) with the page's music
 /// painted in its slot `engraving`; a white sheet with the music when no
 /// pack draws the paper.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code, reason = "a browser places the page's SVG"))]
 fn picture(look: &Look, sheet: &engraving::Page, painted: Option<&Scene>) -> Picture {
     PAINTED.fetch_add(1, Ordering::Relaxed);
     let (x, y, w, h) = sheet.area;
@@ -185,6 +190,7 @@ struct Shared {
 }
 
 #[derive(Default)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code, reason = "a browser draws when asked: nothing is queued"))]
 struct Asks {
     next: Option<(u64, Ask)>,
     stop: bool,
@@ -263,6 +269,7 @@ fn finish(shared: &Shared, drawn: Drawn) {
 }
 
 /// What was drawn last: its text, revision, room and look, and the drawing.
+#[cfg(not(target_arch = "wasm32"))]
 type Last = (Arc<str>, u64, Result<Room, String>, Arc<Look>, Drawn);
 
 /// The thread's work: the newest ask drawn, unless it's what was drawn last

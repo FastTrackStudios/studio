@@ -308,7 +308,9 @@ impl SerialPort {
 
 #[cfg(target_os = "linux")]
 const TIOCEXCL: libc::Ioctl = libc::TIOCEXCL;
-#[cfg(target_os = "macos")]
+/// Darwin's `_IO('t', 13)`: iOS's too (it builds; a phone has no serial
+/// port to open, so `configure` refuses there).
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 const TIOCEXCL: libc::c_ulong = 0x2000_740d;
 
 /// Linux: raw, 8 data bits, no parity, 2 stop bits, and 250 000 baud by

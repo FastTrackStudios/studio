@@ -151,6 +151,10 @@ pub const STAGE: &str = "Stage";
 /// over the lighting timeline.
 pub const IGNITION: &str = "Ignition";
 
+/// The window's own screenset for testing a fixture of the rig channel by
+/// channel against the stage (`fixture_test_pane`).
+pub const FIXTURE_TEST: &str = "Fixture Test";
+
 /// The window's own screenset for playing live: Signal Live, the bass rig
 /// on this engine (the profile, the block view, the switches, the tuner).
 pub const SIGNAL_LIVE: &str = "Signal Live";
@@ -167,6 +171,11 @@ pub const MIXER_ALONE: &str = "Mixer";
 /// desk's left-hand window (`crate::stage`).
 pub const CHART_AND_LYRICS: &str = "Chart and Lyrics";
 
+/// The window's own screenset for running a show at the venue, one window
+/// full screen: the progress bar and the transport along the top, the
+/// arrangement on the left and the 3D stage on the right.
+pub const VENUE: &str = "Venue";
+
 /// The screensets a window beside the arrangement shows: no song tabs there.
 pub const BESIDE_THE_ARRANGEMENT: [&str; 4] = [CHART_AND_LYRICS, IGNITION, MUSIC_STAND, MIXER_ALONE];
 
@@ -177,7 +186,7 @@ pub const MIDI: &str = "MIDI";
 /// The window's workspace as it starts: the contract's shipped screensets
 /// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`], [`MIDI`],
 /// [`MUSIC_STAND`], [`STAGE`], [`IGNITION`], [`SIGNAL_LIVE`], [`SCORE`],
-/// [`MIXER_ALONE`] and [`CHART_AND_LYRICS`].
+/// [`MIXER_ALONE`], [`CHART_AND_LYRICS`] and [`VENUE`].
 pub fn starting_workspace() -> workspace::Workspace {
     use workspace::{ScreensetId, WorkspaceAction};
     let shipped = workspace::Workspace::default();
@@ -232,7 +241,22 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 10),
             name: Some(CHART_AND_LYRICS.into()),
         })
-        .expect("Chart and Lyrics is a new name and a new id");
+        .expect("Chart and Lyrics is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 11),
+            name: Some(crate::launcher::LAUNCHER.into()),
+        })
+        .expect("Home is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 12),
+            name: Some(FIXTURE_TEST.into()),
+        })
+        .expect("Fixture Test is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 13),
+            name: Some(VENUE.into()),
+        })
+        .expect("Venue is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours

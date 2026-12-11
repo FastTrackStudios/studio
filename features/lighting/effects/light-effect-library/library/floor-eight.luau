@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "every beam tracing a three metre figure of eight on the floor over four bars — bridges, the eight in the room",
+	kind = "move",
+	weight = "light",
+	tags = { "beams", "figure-eight", "floor" },
 	recipe = {
 		steps = {
 			{

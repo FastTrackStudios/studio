@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams spiralling out from the focus in widening rings, then snapping back — pre-choruses and builds",
+	kind = "build",
+	weight = "medium",
+	tags = { "beams", "riser", "spiral" },
 	recipe = {
 		steps = {
 			{

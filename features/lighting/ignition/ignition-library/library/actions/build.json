@@ -1,0 +1,77 @@
+{
+  "name": "Generic Build",
+  "action": "build",
+  "about": "A riser over two bars (the recital's usual length): beams rising and a staircase climbing low, the rig filling up or surging in the middle, a strobing riser at the top; letting go into the next look.",
+  "palettes": [
+    {
+      "energy": [
+        0,
+        0.45
+      ],
+      "weight": "medium",
+      "any": [
+        "riser",
+        "climb"
+      ]
+    },
+    {
+      "energy": [
+        0.4,
+        0.75
+      ],
+      "weight": "heavy",
+      "any": [
+        "riser",
+        "fill-up"
+      ]
+    },
+    {
+      "energy": [
+        0.7,
+        1
+      ],
+      "weight": "heavy",
+      "any": [
+        "strobe",
+        "riser"
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "energy": [
+        0,
+        0.45
+      ],
+      "weight": "medium",
+      "names": [
+        "beam rise",
+        "staircase"
+      ]
+    },
+    {
+      "energy": [
+        0.4,
+        0.75
+      ],
+      "weight": "heavy",
+      "names": [
+        "rig build",
+        "surge"
+      ]
+    },
+    {
+      "energy": [
+        0.7,
+        1
+      ],
+      "weight": "heavy",
+      "names": [
+        "strobe riser"
+      ]
+    }
+  ],
+  "timing": {
+    "length_bars": 2
+  }
+}

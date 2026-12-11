@@ -14,4 +14,5 @@ mod rig;
 mod tablet;
 
 pub use adapter::Live;
-pub use tablet::{LiveRef, SignalLive};
+pub use tablet::sidebar::{RigHere, RigState};
+pub use tablet::{LiveRef, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};

@@ -61,12 +61,18 @@ impl Engine {
     /// saved. The old song is only read, and left as it was. Refused, before
     /// anything is written, when `from` isn't an old song or `to` holds a
     /// session already. Gives what it came to, and what it holds that the
-    /// project can't yet.
+    /// project can't yet. Imported into its own folder (`to` is the song
+    /// folder), the old files move into the folder's `Backups/` first, so
+    /// the song is converted where it is and its media paths stay as they
+    /// were.
     pub fn import_old_session(&self, from: &Path, to: &Path) -> Result<project_file::ImportReport, OpenError> {
         let opened = old_session::open(from, to).map_err(|why| OpenError::OldSessionUnread {
             path: from.display().to_string(),
             why,
         })?;
+        if same_folder(from, to) {
+            keep_old_in_backups(to)?;
+        }
         self.session.create(to)?;
         self.media_in(to);
         let actions = opened.actions.len();
@@ -101,4 +107,51 @@ impl Engine {
     pub fn import(&self, file: &Path) -> Result<usize, OpenError> {
         Ok(self.session.import(file)?)
     }
+}
+
+/// Whether `a` and `b` are the same folder.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    let folder = |path: &Path| {
+        let path = if path.is_file() { path.parent().unwrap_or(path) } else { path };
+        std::fs::canonicalize(path).ok()
+    };
+    folder(a).is_some_and(|a| Some(a) == folder(b))
+}
+
+/// Move the old song in `folder` (its store and the files SQLite keeps
+/// beside it, the old pair's session file, a Styx folder) into
+/// `folder/Backups/`. Refused before anything moves when one is there
+/// already.
+fn keep_old_in_backups(folder: &Path) -> Result<(), OpenError> {
+    let failed = |path: &Path| {
+        let path = path.display().to_string();
+        move |why| OpenError::KeepingOld { path, why }
+    };
+    let found = old_session::find(folder).ok_or_else(|| OpenError::OldSession {
+        path: folder.display().to_string(),
+        format: "none found".into(),
+    })?;
+    let named: Vec<String> = [&found.store, &found.session, &found.styx]
+        .into_iter()
+        .flatten()
+        .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .collect();
+    let entries = std::fs::read_dir(folder).map_err(failed(folder))?;
+    let old: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            named.iter().any(|kept| name == *kept || (path.is_file() && name.starts_with(kept.as_str())))
+        })
+        .collect();
+    let backups = folder.join("Backups");
+    if let Some(taken) = old.iter().filter_map(|path| path.file_name()).map(|name| backups.join(name)).find(|to| to.exists()) {
+        return Err(failed(&taken)(std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
+    }
+    std::fs::create_dir_all(&backups).map_err(failed(&backups))?;
+    for path in &old {
+        let to = backups.join(path.file_name().unwrap_or_default());
+        std::fs::rename(path, &to).map_err(failed(path))?;
+    }
+    Ok(())
 }

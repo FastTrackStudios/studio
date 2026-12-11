@@ -33,12 +33,15 @@ use std::{
 mod automate;
 pub mod colours;
 mod effects;
+pub mod load_feed;
 mod guard;
 pub use guard::BufferGuard;
 use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod song_analysis;
+mod song_transport;
+mod quiet;
 mod peaks;
 pub mod rig;
 use golden_prepare as prepare;
@@ -60,6 +63,7 @@ pub(crate) use parts::midi::{MidiHost};
 pub(crate) use parts::devices::{Device};
 pub(crate) use parts::setlists::{Setlists};
 pub use parts::setlists::Readiness;
+pub use parts::songs::FoundSong;
 pub(crate) use parts::mix::{Mix, Live, wire};
 
 /// Who asked for an action [`Engine::run`] hands a part: its request's author.
@@ -197,6 +201,12 @@ pub struct Config {
     /// (play's fade-in, [`transport::DECLICK_FRAMES`], is for what's heard
     /// live): a render is the song's samples from its first frame.
     pub transport: Option<TransportState>,
+    /// Whether a setlist opened has every song made ready ahead (its
+    /// session, lights, players and media whole in memory: going to a song
+    /// waits on as little as it can), a desktop's way. `false` holds only
+    /// the song it plays, each loaded when it's gone to: a phone's, which
+    /// iOS stops for its memory long before a set's worth of songs is in it.
+    pub prepare_set: bool,
 }
 
 impl Default for Config {
@@ -217,6 +227,7 @@ impl Default for Config {
             buffer_guard: None,
             sound_card: None,
             transport: None,
+            prepare_set: true,
         }
     }
 }
@@ -276,6 +287,9 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// What opening a session is doing right now (`loading`'s progress):
+    /// what the splash, a window's in-place view and an agent read.
+    pub loading: load_feed::Feed,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
     /// The video kind's player part: its decoder, reader and frame pool.
@@ -312,6 +326,9 @@ pub struct Engine {
     readings: Mutex<(u64, engine_readings::Health)>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
+    /// Renders and listens of songs that aren't open, by folder: each over
+    /// that song's document, made when first asked (`parts::songs`).
+    song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
     /// Where relative media is found now, for the copies.
     media_folder: Arc<Mutex<String>>,
     pub config: Config,
@@ -350,6 +367,16 @@ pub struct Engine {
     /// items (`show_import::drum_markers`; read with
     /// `lighting_item_read.drum_hits`'s `opened`).
     drums_moved: Mutex<Option<show_import::drum_markers::Migration>>,
+    /// The fixtures under test (`playback.test_fixture`): held above the
+    /// show, as bytes laid over the outlet's frame, until released.
+    fixture_tests: Mutex<playback::Tests>,
+    /// The stage frozen (`playback.freeze`): every fixture's bytes as they
+    /// were when it froze and the level its intensity is held at, laid
+    /// over the outlet's frame under the fixtures under test.
+    frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
+    /// Whether the transport was playing when the control loop last
+    /// looked: a start lets go of a freeze (`let_freeze_go_on_play`).
+    played_when_looked: std::sync::atomic::AtomicBool,
     /// The steps taken through `run`, in order, that undo takes back: a
     /// paired session's rig edits are the venue's files, outside the
     /// document's history, so undo reaches them here
@@ -613,7 +640,13 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     };
     let store = Arc::new(Traced(store));
     let streamed = store.clone();
-    let media: MediaStoreRef = store;
+    // Each file loaded is reported to the load going on, by name.
+    let feed = load_feed::Feed::default();
+    let media: MediaStoreRef = Arc::new(load_feed::Reporting {
+        inner: store,
+        feed: feed.clone(),
+        folder: Mutex::new(PathBuf::from(".")),
+    });
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
@@ -641,6 +674,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         nodes,
         master,
         following: false,
+        hearing: setlist::Hearing::Stems,
+        heard: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
         parked_lights: BTreeMap::new(),
@@ -653,6 +688,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         effects_changed: 0,
         cooked_ahead: None,
         lit_at: 0,
+        song_folder: None,
+        kept_analysis: song_analysis::KeptAnalysis::default(),
         metronome,
         faders: BTreeMap::new(),
         pre_faders: BTreeMap::new(),
@@ -662,6 +699,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
+        unheard: std::collections::BTreeSet::new(),
+        quiet: std::collections::BTreeSet::new(),
+        parked_effects: BTreeMap::new(),
         hosting,
         max_frames: format.max_frames,
         channels: config.channels,
@@ -674,11 +714,40 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
         made_effects: 0,
+        loading: feed.clone(),
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
+    // First of the followers: a load's counts, once the project is read,
+    // before the mix makes anything from it.
+    {
+        let feed = feed.clone();
+        session.on_change(move |project| feed.plan(project));
+    }
     let following = mix.clone();
-    session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
+    session.on_change(move |project| {
+        let mut mix = following.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.follow(project);
+        // Effects newly unheard: parked once they've stayed so a while
+        // (the fader's fade and their tails done).
+        if mix.unheard.iter().any(|effect| !mix.quiet.contains(effect)) {
+            let waited = mix.unheard.clone();
+            drop(mix);
+            let later = std::sync::Arc::downgrade(&following);
+            let spawned = std::thread::Builder::new().name("quiet effects".into()).spawn(move || {
+                std::thread::sleep(quiet::QUIET_AFTER);
+                if let Some(mix) = later.upgrade() {
+                    mix.lock().unwrap_or_else(PoisonError::into_inner).quiet_after(&waited);
+                }
+            });
+            if let Err(why) = spawned {
+                tracing::warn!(%why, "no thread to park the effects nobody hears: they run on");
+            }
+        }
+    });
+    // The song's tempo is the transport's; its own click silences the metronome.
+    let song_transport = song_transport::SongTransport::new(transport.clone());
+    session.on_change(move |project| song_transport.follow(project));
 
     let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
     let dmx = dmx_outlet::Target::default();
@@ -704,6 +773,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         session: session.clone(),
         media_folder: media_folder.clone(),
         config,
+        live: true,
     });
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
@@ -746,8 +816,10 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
         mixdown,
+        song_listening: Mutex::default(),
         media_folder,
         media,
+        loading: feed,
         streamed,
         video: video.clone(),
         capture: Mutex::new(Capture {
@@ -793,6 +865,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         recorder,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
+        fixture_tests: Mutex::default(),
+        frozen: Mutex::new(None),
+        played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
@@ -899,6 +974,8 @@ impl Engine {
             | Action::Room(_)
             | Action::Read(
                 ReadAction::GetSetlists
+                | ReadAction::GetEventReport { .. }
+                | ReadAction::GetSetlistChanges { .. }
                 | ReadAction::GetSetlist { .. }
                 | ReadAction::GetLibrary { .. }
                 | ReadAction::GetSetlistProblems
@@ -910,7 +987,7 @@ impl Engine {
             Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
-            | Action::Read(ReadAction::GetSession | ReadAction::ResolveSpan { .. })
+            | Action::Read(ReadAction::GetSession | ReadAction::GetLoad | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::Workspace(_)

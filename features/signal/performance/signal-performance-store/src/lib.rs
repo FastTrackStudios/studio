@@ -70,16 +70,30 @@ pub fn captures_folder() -> PathBuf {
     home().join("captures")
 }
 
-/// The starter profile, its captures in [`captures_folder`].
+/// The starter profile (the worship guitar), its captures in
+/// [`captures_folder`].
 #[must_use]
 pub fn starter() -> Profile {
     starter_in(&home())
 }
 
-/// The starter profile, its captures under Signal's home `home`.
+/// The starter profile (the worship guitar), its captures under Signal's
+/// home `home`.
 #[must_use]
 pub fn starter_in(home: &Path) -> Profile {
-    signal_performance::worship_bass(&home.join("captures").display().to_string())
+    signal_performance::worship_guitar(&captures_in(home))
+}
+
+/// The starter profile called `name`, its captures under Signal's home
+/// `home`: the worship bass for "Worship Bass", else the worship guitar.
+#[must_use]
+pub fn starter_named(home: &Path, name: &str) -> Profile {
+    let bass = signal_performance::worship_bass(&captures_in(home));
+    if bass.name == name { bass } else { starter_in(home) }
+}
+
+fn captures_in(home: &Path) -> String {
+    home.join("captures").display().to_string()
 }
 
 /// Reads and validates the profile at `path`.

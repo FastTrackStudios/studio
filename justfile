@@ -66,6 +66,16 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
+# A plain `cargo run -p studio-ios` finds no Wayland, Vulkan or fontconfig
+# (no window, or one with no fonts): they're the window's libraries
+# (devenv.nix), given only here. `--realtime`, `--setlist <name>`, `--tab <tab>`.
+# The iPhone app on this desktop, at the phone's size, with its fonts
+studio-ios *args="":
+    cargo build -p studio-ios
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/studio-ios {{args}}
+
 # The owner's Merry and Bright setlist made Studio's own (read only from his vault; written to `to`):
 # every song's .rpp a session, its media played where it is, the library's songs and the setlist.
 # `just setlist-import --charts` also lays each song's .kf (and .lrc) into its session.
@@ -153,6 +163,14 @@ studio-fast path="" *args="": helpers
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio {{path}} {{args}}
+
+# Every phone page shot headless by Studio itself (apps/studio/gallery/phone.txt; `--windowed` to check against a real
+# window, `--only <word>`, `--help`), with the window's libraries so the 3D stage draws.
+phone-gallery *args="":
+    cargo build --profile release-fast -p studio -p stage-viz
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/release-fast/studio gallery {{args}}
 
 # The golden bench's script on your screen: the golden session (a fresh copy in
 # target/golden-open/unbreakable) in a real window, playing, its view moved one
@@ -410,3 +428,95 @@ soak-two-processes runs="25" copies="8":
     wait
     if [ -e target/soak/failed ]; then exit 1; fi
     echo "{{runs}} x {{copies}} = $(({{runs}} * {{copies}})) passes in a row"
+
+# studio-connect-ableton (the friend's one download: Studio Link into Live), for this computer.
+# The two that ship: `just studio-connect-ableton-mac` on a Mac (universal), `just studio-connect-ableton-windows`
+# on Windows; or CI's `studio-connect-ableton` workflow, which builds both (.github/workflows/studio-connect-ableton.yml)
+studio-connect-ableton:
+    cargo build --release -p studio-connect-ableton
+    @echo "target/release/studio-connect-ableton"
+
+# The app builds: `dx bundle` on every platform, configured in each app's
+# Dioxus.toml (apps/studio, apps/studio-ios); scripts/bundle/ adds only what
+# dx doesn't do. The Mac's: target/desktop/Studio-<v>-macos-arm64.{dmg,zip},
+# signed, notarized and stapled (NOTARIZE=0 signs only). On airlock.
+bundle-macos:
+    bash scripts/bundle/macos.sh
+
+# target/desktop/Studio-<v>-linux-<arch>.{AppImage,deb}
+bundle-linux:
+    bash scripts/bundle/linux.sh
+
+# The iPhone app: `sim` (debug, for the simulator) or `device` (release,
+# signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
+# bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
+bundle-ios mode="sim":
+    bash scripts/bundle/ios.sh {{mode}}
+
+# On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
+studio-connect-ableton-mac:
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    cargo build --release -p studio-connect-ableton --target aarch64-apple-darwin
+    cargo build --release -p studio-connect-ableton --target x86_64-apple-darwin --config 'target.x86_64-apple-darwin.rustflags=["-C", "target-cpu=x86-64"]'
+    mkdir -p target/studio-connect-ableton
+    lipo -create -output target/studio-connect-ableton/studio-connect-ableton target/aarch64-apple-darwin/release/studio-connect-ableton target/x86_64-apple-darwin/release/studio-connect-ableton
+    # The dev shell's libiconv repointed at macOS's own, then signed ad hoc (a friend's Mac has no /nix/store).
+    bash scripts/desktop/macos-libs.sh guard target/studio-connect-ableton/studio-connect-ableton
+    codesign --force --sign - --identifier app.fasttrackstudio.studio-connect-ableton target/studio-connect-ableton/studio-connect-ableton
+    cd target/studio-connect-ableton && rm -f studio-connect-ableton-macos.zip && ditto -c -k studio-connect-ableton studio-connect-ableton-macos.zip
+    @echo "target/studio-connect-ableton/studio-connect-ableton-macos.zip"
+
+# On Windows: target\x86_64-pc-windows-msvc\release\studio-connect-ableton.exe
+studio-connect-ableton-windows:
+    rustup target add x86_64-pc-windows-msvc
+    cargo build --release -p studio-connect-ableton --target x86_64-pc-windows-msvc
+
+# Studio on the web (docs/web.md): Signal's rig module beside the page,
+# then `dx bundle`; served from target/dx/studio-web/release/web/public.
+bundle-web: web-signal web-engine web-stage
+    cd apps/studio-web && dx bundle --platform web -p studio-web --release --features split --wasm-split
+
+# Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
+web-signal:
+    cargo build -q -p signal-web --target wasm32-unknown-unknown --release
+    mkdir -p apps/studio-web/public/signal
+    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js apps/studio-web/public/signal/
+
+# The web audio engine (apps/studio-web-engine) copied to the page's public/engine/,
+# with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
+web-engine:
+    bash web/engine/build.sh
+    test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
+    mkdir -p apps/studio-web/public/engine/media
+    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js apps/studio-web/public/engine/
+    cp web/engine/dist/fixture/*.wav apps/studio-web/public/engine/media/
+
+# Ignition's stage (apps/stage-page, its own wasm, bundled by dx) beside the
+# page's (stage/), with the stage's own meshes (stage/meshes/) and, for the
+# made-up library, Room 138, its profiles and its recording laid out
+# as lighting-data's data/ (what Drive's Studio/Lighting/ holds), with
+# gdtf/index.json naming the profiles (a folder can't be listed over HTTP).
+web-stage:
+    rm -rf target/dx/stage-page/release/web/public
+    cd apps/stage-page && dx bundle --platform web -p stage-page --release
+    rm -rf apps/studio-web/public/stage && mkdir -p apps/studio-web/public/stage/data/venues apps/studio-web/public/stage/data/profiles apps/studio-web/public/stage/data/goldens
+    cp -r target/dx/stage-page/release/web/public/. apps/studio-web/public/stage/
+    cp -r features/lighting/stage/stage-3d/assets apps/studio-web/public/stage/meshes
+    cp -r features/lighting/shared/lighting-data/data/venues/room138-cbu apps/studio-web/public/stage/data/venues/
+    cp -r features/lighting/shared/lighting-data/data/gdtf apps/studio-web/public/stage/data/gdtf
+    cp features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile apps/studio-web/public/stage/data/profiles/
+    cp features/lighting/shared/lighting-data/data/goldens/out-of-the-black.frames.zz apps/studio-web/public/stage/data/goldens/
+    cd apps/studio-web/public/stage/data/gdtf && find . -name '*.gdtf' | sed 's|^\./||' | sort | jq -R . | jq -s . > index.json
+
+# The page while working on it, the made-up library (`?fixture`).
+web-serve: web-signal web-engine web-stage
+    cd apps/studio-web && dx serve --platform web -p studio-web
+
+# The bundle in headless Chrome: Home, a set, Chart, Lyrics following, a link, sign-in.
+web-check:
+    node tests/web/check.mjs target/dx/studio-web/release/web/public
+
+# The same check against a throwaway Drive node on a spare port (18196):
+# opens from it, then a setlist put from outside shows up live over /sync.
+web-check-drive:
+    tests/web/drive-fixture.sh target/dx/studio-web/release/web/public

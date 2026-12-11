@@ -16,9 +16,19 @@
 //! inputs are merged in its own step, in the order of its connections, so
 //! the output is the one thread's, bit for bit, whatever runs where.
 //!
+//! **Hot workers.** A block is many depths, each a job a few microseconds
+//! long. A worker woken from park for each one costs the real-time thread a
+//! wake-up call per worker per depth, and the depth its wake-up latency (on
+//! macOS tens of microseconds, past the length of most depths), which the
+//! real-time thread spent spinning for a step a late worker claimed. So a
+//! worker done with a job stays hot for [`HOT`], watching for the next one
+//! (the block's next depth), and parks only after that; the real-time thread
+//! wakes only the workers that are parked, and only as many as the job
+//! needs beyond the hot ones. Between blocks every worker is parked.
+//!
 //! Real-time safe on the real-time side: no allocation, no lock, nothing
-//! waited on but the depth's own steps. Workers park between jobs (they
-//! don't spin), are made and joined on the control side.
+//! waited on but the depth's own steps. Workers park between blocks (hot
+//! only for [`HOT`] after a job), are made and joined on the control side.
 //!
 //! **Their priority** ([`Workers::set_priority`]): told the device's block
 //! (and on macOS its audio workgroup), each worker makes itself real-time
@@ -51,6 +61,11 @@ pub(crate) trait Steps: Sync {
 /// a job of more runs on the real-time thread alone.
 const MOST: usize = 0xffff;
 
+/// How long a worker done with a job watches for the next before it parks:
+/// long enough to span the gap between one depth of a block and the next,
+/// far shorter than a block.
+const HOT: Duration = Duration::from_micros(50);
+
 /// A claim word: the job's generation, its number of steps, its next
 /// unclaimed step.
 const fn claim_word(generation: u32, count: usize, next: usize) -> u64 {
@@ -69,6 +84,9 @@ struct Shared {
     /// generation, read by a worker only after it claims a step of it.
     job: UnsafeCell<Option<*const (dyn Steps + 'static)>>,
     quit: AtomicBool,
+    /// The workers parked (bit `n` for worker `n`): the ones a job wakes.
+    /// The rest are hot and take the job without a wake-up.
+    parked: AtomicU64,
     /// The priority the workers are to take, counted up at each change.
     priority: Mutex<Option<WorkerPriority>>,
     priority_changes: AtomicU64,
@@ -186,6 +204,7 @@ impl Pool {
             done: AtomicUsize::new(0),
             job: UnsafeCell::new(None),
             quit: AtomicBool::new(false),
+            parked: AtomicU64::new(0),
             priority: Mutex::new(None),
             priority_changes: AtomicU64::new(0),
             granted: Mutex::new(vec![None; workers]),
@@ -257,9 +276,20 @@ impl Pool {
             *shared.job.get() = Some(core::mem::transmute::<*const (dyn Steps + '_), *const (dyn Steps + 'static)>(erased));
         }
         shared.done.store(0, Ordering::Relaxed);
-        shared.claim.store(claim_word(self.generation, count, 0), Ordering::Release);
-        for thread in self.threads.iter().take(count - 1) {
-            thread.unpark();
+        // Sequentially consistent with the worker's parking (`work`): a
+        // worker either sees this job before it parks, or is seen parked.
+        shared.claim.store(claim_word(self.generation, count, 0), Ordering::SeqCst);
+        let parked = shared.parked.load(Ordering::SeqCst);
+        let hot = self.threads.len() - parked.count_ones() as usize;
+        let mut wake = (count - 1).saturating_sub(hot);
+        for (n, thread) in self.threads.iter().enumerate() {
+            if wake == 0 {
+                break;
+            }
+            if parked & 1 << n != 0 {
+                thread.unpark();
+                wake -= 1;
+            }
         }
         claim_and_run(shared, self.generation);
         if shared.done.load(Ordering::Acquire) < count {
@@ -326,10 +356,11 @@ fn claim_and_run(shared: &Shared, generation: u32) {
     }
 }
 
-/// A worker: parked until a job of a generation it hasn't seen, then claim
-/// its steps; taking the priority asked when it changes; gone when told to
-/// quit.
+/// A worker: claims the steps of a job of a generation it hasn't seen; hot
+/// for [`HOT`] after it, then parked until woken; taking the priority asked
+/// when it changes; gone when told to quit.
 fn work(shared: &Shared, n: usize) {
+    let bit = 1u64 << n;
     let mut seen = 0u32;
     let mut asked = 0u64;
     let mut promoted: Option<Promoted> = None;
@@ -352,12 +383,43 @@ fn work(shared: &Shared, n: usize) {
             }
         }
         let generation = (shared.claim.load(Ordering::Acquire) >> 32) as u32;
-        if generation == seen {
-            std::thread::park();
+        if generation != seen {
+            seen = generation;
+            claim_and_run(shared, generation);
             continue;
         }
-        seen = generation;
-        claim_and_run(shared, generation);
+        if watch(shared, seen, asked) {
+            continue;
+        }
+        // Parked, said before the last look at the job (sequentially
+        // consistent with the real-time thread's publishing): a job
+        // published after this is either seen here or wakes this worker.
+        shared.parked.fetch_or(bit, Ordering::SeqCst);
+        let generation = (shared.claim.load(Ordering::SeqCst) >> 32) as u32;
+        if generation == seen && !shared.quit.load(Ordering::Acquire) && shared.priority_changes.load(Ordering::Acquire) == asked {
+            std::thread::park();
+        }
+        shared.parked.fetch_and(!bit, Ordering::SeqCst);
+    }
+}
+
+/// Hot: watch for a job of a generation after `seen` (or a quit, or a
+/// priority asked after `asked`) for at most [`HOT`]. Whether one came.
+fn watch(shared: &Shared, seen: u32, asked: u64) -> bool {
+    let began = Instant::now();
+    loop {
+        for _ in 0..64 {
+            if (shared.claim.load(Ordering::Acquire) >> 32) as u32 != seen
+                || shared.quit.load(Ordering::Acquire)
+                || shared.priority_changes.load(Ordering::Acquire) != asked
+            {
+                return true;
+            }
+            core::hint::spin_loop();
+        }
+        if began.elapsed() >= HOT {
+            return false;
+        }
     }
 }
 
@@ -405,6 +467,52 @@ mod tests {
         let counts = Counts((0..16).map(|_| AtomicU32::new(0)).collect());
         pool.run(&counts, 16);
         assert!(counts.0.iter().all(|n| n.load(Ordering::Relaxed) == 1), "the pool works on");
+    }
+
+    /// Steps that each keep a thread busy for a while, as a processor does.
+    struct Busy(Duration);
+
+    impl Steps for Busy {
+        fn run(&self, _index: usize) {
+            let began = Instant::now();
+            while began.elapsed() < self.0 {
+                core::hint::spin_loop();
+            }
+        }
+    }
+
+    /// The pool's cost, measured: blocks of `depths` jobs of `width` steps
+    /// of `step` each, a block period apart, as the audio thread runs them.
+    /// What a block takes on the real-time thread, and how much of it is
+    /// spent waiting for workers. Run by hand:
+    /// `cargo test -p graph-engine --release --lib pool_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement, printed"]
+    fn pool_cost() {
+        let (workers, depths, width, step, blocks) = (3, 12, 4, Duration::from_micros(20), 400);
+        let period = Duration::from_micros(5_333);
+        let mut pool = Pool::new(workers);
+        let busy = Busy(step);
+        let (mut total, mut waited, mut worst) = (Duration::ZERO, 0u64, Duration::ZERO);
+        for _ in 0..blocks {
+            let began = Instant::now();
+            for _ in 0..depths {
+                pool.run(&busy, width);
+            }
+            waited += pool.block_wait;
+            pool.end_block();
+            let took = began.elapsed();
+            total += took;
+            worst = worst.max(took);
+            std::thread::sleep(period.saturating_sub(took));
+        }
+        let alone = step * (depths * width) as u32;
+        let mean = total / blocks;
+        println!(
+            "pool_cost: {workers} workers, {depths}x{width} steps of {step:?}: mean block {mean:?} (worst {worst:?}, one thread alone {alone:?}), \
+             waiting {:?} a block",
+            Duration::from_nanos(waited / u64::from(blocks)),
+        );
     }
 
     /// Every step of every job runs exactly once, whatever the workers.

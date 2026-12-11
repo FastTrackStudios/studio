@@ -11,8 +11,8 @@
 //! second window never draws a texture of the first's device). Its
 //! pointer, wheel and keys go to the program, which moves its camera.
 //!
-//! The lights reach it as sACN on a loopback port picked free for this
-//! Studio, every patched universe of the venue routed there from the
+//! The lights reach it as sACN on a loopback port picked free for each
+//! viewer (the wide stage's, the close-up's), every patched universe of the venue routed there from the
 //! engine's DMX output while a pane shows the stage (`Hub::route_stage`).
 //!
 //! Until its first frame, and once it has stopped, the pane draws the 2D
@@ -43,14 +43,37 @@ pub fn program_path() -> PathBuf {
     })
 }
 
-/// The loopback port this Studio's viewers hear sACN on: picked free once
-/// (bound to port 0, the port the system gave read and let go).
+/// The loopback port viewer `key`'s program hears sACN on (and binds):
+/// one of its own, so the wide stage and the fixture tester's close-up run
+/// side by side. Picked free once per viewer (bound to port 0, the port
+/// the system gave read and let go), never one another viewer has.
 #[must_use]
-pub fn sacn_port() -> u16 {
-    // layout:allow(static) one port a Studio process picks for its viewers' sACN
-    static PORT: OnceLock<u16> = OnceLock::new();
-    *PORT.get_or_init(|| std::net::UdpSocket::bind(("127.0.0.1", 0)).and_then(|socket| socket.local_addr()).map_or(15_568, |addr| addr.port()))
+pub fn sacn_port(key: &str) -> u16 {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    // layout:allow(static) the port each of a Studio process's viewers hears its sACN on
+    static PORTS: OnceLock<Mutex<HashMap<String, u16>>> = OnceLock::new();
+    let mut ports = PORTS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(port) = ports.get(key) {
+        return *port;
+    }
+    // Held while the next is picked, so the system can't give one twice.
+    let mut held = Vec::new();
+    let port = loop {
+        let Ok(socket) = std::net::UdpSocket::bind(("127.0.0.1", 0)) else { break FALLBACK_PORT + ports.len() as u16 };
+        let Ok(port) = socket.local_addr().map(|addr| addr.port()) else { break FALLBACK_PORT + ports.len() as u16 };
+        if !ports.values().any(|taken| *taken == port) {
+            break port;
+        }
+        held.push(socket);
+    };
+    drop(held);
+    ports.insert(key.to_owned(), port);
+    port
 }
+
+/// The first port viewers hear on when the system gives none.
+const FALLBACK_PORT: u16 = 15_568;
 
 /// What a session's stage shows: its paired venue's folder and the
 /// universes its patch uses, resolved as the engine resolves it.
@@ -63,21 +86,71 @@ pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
     Some((venue.dir.clone(), universes))
 }
 
+/// Studio's venue `name` (its folder and universes), read with Studio's
+/// own profile: what Realtime's stage shows, with no song to pair one.
+#[must_use]
+pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
+    let venue = show_import::pairing::read(name, "").ok()?;
+    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
+    universes.sort_unstable();
+    universes.dedup();
+    Some((venue.dir.clone(), universes))
+}
+
+/// The venue Realtime lights: the rehearsal room's.
+pub const REALTIME_VENUE: &str = "room138-cbu";
+
 /// The viewer's program for `venue`, lit on `port`.
 #[must_use]
 pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program {
-    let most = universes.iter().max().copied().unwrap_or(1).max(1);
-    Program::new(program_path())
-        .args(["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()])
-        // Another venue is another program: the session starts it again.
-        .stamp(venue.display().to_string())
+    close_program(venue, universes, port, None)
 }
+
+/// The viewer's program for `venue`, lit on `port`, its camera at
+/// `close_up` (eye and the point looked at, metres) when given: the
+/// fixture tester's view of one fixture.
+#[must_use]
+pub fn close_program(venue: &std::path::Path, universes: &[u16], port: u16, close_up: Option<([f32; 3], [f32; 3])>) -> Program {
+    let most = universes.iter().max().copied().unwrap_or(1).max(1);
+    let mut args = vec!["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()];
+    let point = |p: [f32; 3]| format!("{},{},{}", p[0], p[1], p[2]);
+    if let Some((eye, look)) = close_up {
+        args.extend(["--eye".to_owned(), point(eye), "--look".to_owned(), point(look), "--fov".to_owned(), CLOSE_FOV.to_string()]);
+    }
+    // Another venue (or another close-up) is another program: the session
+    // starts it again.
+    let stamp = match close_up {
+        Some((eye, look)) => format!("{} {} {}", venue.display(), point(eye), point(look)),
+        None => venue.display().to_string(),
+    };
+    Program::new(program_path()).args(args).stamp(stamp)
+}
+
+/// The fixture tester's viewer: one of its own, so the stage's wide pane
+/// and a close-up never restart each other.
+pub const CLOSE_KEY: &str = "stage 3d close-up";
+
+/// The close-up's field of view, degrees: one fixture and its beam.
+pub const CLOSE_FOV: f32 = 40.0;
 
 /// The viewer's session: one per Studio, whichever panes show it. A pane
 /// remounted (the window resized or made fullscreen, the layout rebuilt,
 /// the pane moved) finds the same program running; another venue, or
 /// Restart, starts that one again (the old process is killed first).
 pub const KEY: &str = "stage 3d";
+
+/// Start the 3D stage's viewer again, as the pane's Restart button does
+/// (`workspace.restart_stage_3d`).
+///
+/// # Errors
+///
+/// No 3D stage has been shown in this Studio.
+pub fn restart() -> Result<(), String> {
+    let session = host::find(KEY).ok_or_else(|| "no 3D stage is running in this Studio: show the 3D stage first".to_owned())?;
+    session.restart();
+    tracing::info!(viewer.key = KEY, "the 3D stage: restarted");
+    Ok(())
+}
 
 /// How long the viewer outlives the last pane showing it: a pane moving
 /// (unmounted, then mounted again) keeps it; a pane closed stops it.
@@ -136,24 +209,38 @@ pub fn StagePane(instance: String) -> Element {
 /// widget's element always in the same place (its attribute hands the
 /// widget over once: an element made again would be blank).
 #[component]
-fn StageLive(instance: String, venue: PathBuf, universes: Vec<u16>) -> Element {
+pub fn StageLive(
+    instance: String,
+    venue: PathBuf,
+    universes: Vec<u16>,
+    #[props(default)] close_up: Option<([f32; 3], [f32; 3])>,
+    /// BLIND: off the room's route, so the view keeps what it last drew.
+    #[props(default)]
+    blind: bool,
+) -> Element {
     let screen: Screen = use_context();
-    let port = sacn_port();
-    let session = host::session(KEY, &program(&venue, &universes, port));
+    let close = close_up.is_some();
+    let key = if close { CLOSE_KEY } else { KEY };
+    let port = sacn_port(key);
+    let session = host::session(key, &close_program(&venue, &universes, port, close_up));
     if let Some(hub) = &screen.platform.hub {
-        hub.borrow_mut().route_stage(&instance, Some((port, universes.clone())));
+        hub.borrow_mut().route_stage(&instance, (!blind).then(|| (port, universes.clone())));
     }
-    use_hook(|| {
+    use_hook(move || {
         reaper();
-        SHOWN.fetch_add(1, Ordering::SeqCst);
-        host::unpark(KEY);
+        if !close {
+            SHOWN.fetch_add(1, Ordering::SeqCst);
+        }
+        host::unpark(key);
     });
     let dropped = (screen.platform.hub.clone(), instance.clone());
     use_drop(move || {
         if let Some(hub) = &dropped.0 {
             hub.borrow_mut().route_stage(&dropped.1, None);
         }
-        if SHOWN.fetch_sub(1, Ordering::SeqCst) == 1 {
+        if close {
+            host::park(CLOSE_KEY);
+        } else if SHOWN.fetch_sub(1, Ordering::SeqCst) == 1 {
             host::park(KEY);
         }
     });
@@ -338,9 +425,12 @@ impl blitz_dom::Widget for PaneWidget {
         if self.gpu.is_none() {
             self.can_create_surfaces(ctx);
         }
-        let Some((device, queue, adapter)) = &self.gpu else { return scene };
-        #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
-        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (width, height, scale as f32)) else { return scene };
+        let Some((device, queue, adapter)) = &self.gpu else { return offscreen(&self.importer, width, height, scale) };
+        // At most the device's largest texture each way (a Retina pane can
+        // be over the 2048 the window's device allows, and a frame that
+        // size never imports): asked for smaller, drawn stretched below.
+        let (asked_width, asked_height, asked_scale) = within(width, height, scale, device.limits().max_texture_dimension_2d, STAGE_PIXELS);
+        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (asked_width, asked_height, asked_scale)) else { return scene };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
             Some((_, id)) => *id,
             None => {
@@ -356,16 +446,154 @@ impl blitz_dom::Widget for PaneWidget {
                 id
             }
         };
-        // The frame at its own size (physical pixels), in the scene's CSS
-        // pixels: while a resize is under way the old frame stays sharp.
-        let (w, h) = (f64::from(frame.width) / scale, f64::from(frame.height) / scale);
+        // The frame stretched over the whole pane (the scene's CSS pixels),
+        // whatever size it came at: a smaller one asked for above, or the
+        // last one while a resize is under way.
+        // The widget's scene is in device pixels (Blitz paints it unscaled:
+        // drawn in CSS pixels it covered a quarter of a Retina pane).
+        let (w, h) = (f64::from(width), f64::from(height));
+        let brush = kurbo::Affine::scale_non_uniform(w / f64::from(frame.width.max(1)), h / f64::from(frame.height.max(1)));
         scene.fill(
             peniko::Fill::NonZero,
             kurbo::Affine::IDENTITY,
             anyrender::Paint::Resource(peniko::ImageBrush { image: id, sampler: peniko::ImageSampler::default() }),
-            Some(kurbo::Affine::scale(1.0 / scale)),
+            Some(brush),
             &kurbo::Rect::new(0.0, 0.0, w, h),
         );
         scene
+    }
+}
+
+/// The most pixels the stage renders a frame at (a 1280 by 1250 pane):
+/// a Retina pane has four times as many, and rendering them all took the
+/// window to 17 frames a second. Bigger panes get a smaller frame, stretched.
+const STAGE_PIXELS: u32 = 1_600_000;
+
+/// `width` by `height` physical pixels at `scale`, shrunk (keeping its
+/// shape, and the scale with it) to at most `largest` each way and
+/// `pixels` in all.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel counts and a display's scale")]
+fn within(width: u32, height: u32, scale: f64, largest: u32, pixels: u32) -> (u32, u32, f32) {
+    let each_way = f64::from(width.max(height)) / f64::from(largest.max(1));
+    let in_all = (f64::from(width) * f64::from(height) / f64::from(pixels.max(1))).sqrt();
+    let over = each_way.max(in_all);
+    if over <= 1.0 {
+        return (width, height, scale as f32);
+    }
+    let shrink = |pixels: u32| ((f64::from(pixels) / over).floor() as u32).clamp(1, largest);
+    (shrink(width), shrink(height), (scale / over) as f32)
+}
+
+#[cfg(test)]
+mod within_tests {
+    use super::within;
+
+    #[test]
+    fn a_pane_over_the_largest_texture_is_asked_for_smaller_keeping_its_shape() {
+        assert_eq!(within(1280, 1240, 1.0, 2048, 1_600_000), (1280, 1240, 1.0));
+        let (w, h, scale) = within(2100, 2200, 2.0, 2048, u32::MAX);
+        assert_eq!((w, h), (1954, 2048));
+        assert!((scale - 1.861_818_2).abs() < 1e-4);
+        // A Retina pane: about 1.6 million pixels, its shape kept.
+        let (w, h, _) = within(2000, 2200, 2.0, 8192, 1_600_000);
+        assert!(u64::from(w) * u64::from(h) <= 1_600_000 && w.abs_diff(1206) <= 1 && h.abs_diff(1326) <= 1, "{w} x {h}");
+    }
+}
+
+/// A pane painted with no GPU (a window drawn from its state on the CPU,
+/// `studio look` headless): the viewer's frames imported on a device of
+/// this thread's own and read back, drawn as an image. Empty with no GPU
+/// at all, or before the first frame.
+fn offscreen(importer: &std::rc::Rc<std::cell::RefCell<Importer>>, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    use anyrender::PaintScene as _;
+    type Gpu = Option<(wgpu::Device, wgpu::Queue, architect_process_view::wire::Adapter)>;
+    thread_local! {
+        static GPU: std::cell::OnceCell<Gpu> = const { std::cell::OnceCell::new() };
+    }
+    let mut scene = anyrender::Scene::new();
+    let pixels = GPU.with(|gpu| {
+        let (device, queue, adapter) = gpu
+            .get_or_init(|| {
+                let instance = wgpu::Instance::default();
+                let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+                let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+                Some((device, queue, architect_process_view::gpu::adapter_info(&adapter)))
+            })
+            .as_ref()?;
+        #[expect(clippy::cast_possible_truncation, reason = "a display's scale")]
+        let size = (width, height, scale as f32);
+        // The first look at a viewer only says hello: wait for its first
+        // frame (a shot is taken once, not watched as a window is).
+        let until = std::time::Instant::now() + FIRST_FRAME;
+        let frame = loop {
+            let frame = importer.borrow_mut().paint(device, queue, adapter, size);
+            let session = importer.borrow().session().snapshot();
+            if frame.is_some() || session.frames > 0 || matches!(session.status, Status::Stopped(_)) || std::time::Instant::now() >= until {
+                break frame;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }?;
+        read_back(device, queue, &frame.texture, frame.width, frame.height).map(|rgba| (rgba, frame.width, frame.height))
+    });
+    let Some((rgba, w, h)) = pixels else { return scene };
+    let image = peniko::ImageData { data: peniko::Blob::new(Arc::new(rgba)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: w, height: h };
+    let brush = peniko::ImageBrush::new(image);
+    scene.fill(
+        peniko::Fill::NonZero,
+        kurbo::Affine::IDENTITY,
+        anyrender::Paint::Image(brush.as_ref()),
+        Some(kurbo::Affine::scale(1.0 / scale)),
+        &kurbo::Rect::new(0.0, 0.0, f64::from(w) / scale, f64::from(h) / scale),
+    );
+    scene
+}
+
+/// How long a pane drawn headless waits for its viewer's first frame.
+const FIRST_FRAME: Duration = Duration::from_secs(8);
+
+/// `texture`'s RGBA8 pixels, rows packed.
+fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, width: u32, height: u32) -> Option<Vec<u8>> {
+    let row = width * 4;
+    let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("stage read back"), size: u64::from(padded * height), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(height) } },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+    let mapped = slice.get_mapped_range().ok()?;
+    let mut rgba = Vec::with_capacity((row * height) as usize);
+    for line in mapped.chunks(padded as usize) {
+        rgba.extend_from_slice(&line[..row as usize]);
+    }
+    Some(rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wide stage and the fixture tester's close-up, both open: each
+    /// viewer's program is told a port of its own, and both bind theirs at
+    /// once, as `stage-viz --process-view` does (127.0.0.1, that port).
+    #[test]
+    fn the_wide_stage_and_the_close_up_each_hear_on_a_port_of_their_own_and_both_bind_it() {
+        let (wide, close) = (sacn_port(KEY), sacn_port(CLOSE_KEY));
+        assert_ne!(wide, close, "two viewers on one port: the second stops with 'Address already in use'");
+        assert_eq!(sacn_port(KEY), wide, "a viewer keeps its port");
+        let port_of = |program: Program| {
+            let args = program.args;
+            args.iter().position(|arg| arg == "--sacn-port").and_then(|at| args.get(at + 1)).and_then(|port| port.parse::<u16>().ok())
+        };
+        let venue = std::path::Path::new("venue");
+        assert_eq!(port_of(program(venue, &[1], wide)), Some(wide));
+        assert_eq!(port_of(close_program(venue, &[1], close, Some(([0.0, 1.0, 2.0], [0.0, 0.0, 0.0])))), Some(close));
+        let both = (std::net::UdpSocket::bind(("127.0.0.1", wide)), std::net::UdpSocket::bind(("127.0.0.1", close)));
+        assert!(both.0.is_ok() && both.1.is_ok(), "both viewers bind at once: {both:?}");
     }
 }

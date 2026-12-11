@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the beams lifting off the stage and fading out as they rise, staying gone — the end of a section",
+	kind = "ending",
+	weight = "light",
+	tags = { "beams", "fade", "stop-fx" },
 	recipe = {
 		steps = {
 			{

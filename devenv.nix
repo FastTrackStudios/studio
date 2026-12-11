@@ -9,7 +9,7 @@
 # reads STUDIO_WINDOW_LIBRARY_PATH but `just studio`), never as `packages`:
 # a package's dev output would join PKG_CONFIG_PATH, which alsa-sys's
 # build script watches, and every crate above it would miss.
-{ pkgs, lib, ... }:
+{ pkgs, lib, inputs, ... }:
 let
   linux = pkgs.stdenv.isLinux;
   # What the window loads at run time (dlopen), not at build time: winit's
@@ -29,8 +29,19 @@ let
     libxrandr
     libxcb
   ]);
+  pkgsDx = import inputs.nixpkgs-dx { inherit (pkgs.stdenv) system; };
+  # C++ in the browser's wasm (Luau, for the lighting effects on the web):
+  # libc++ 18 (the wasm clang's version) and wasi-libc, built for wasm.
+  # luau-web (features/lighting/effects) links them with its own C++
+  # exception runtime; every variable below is the wasm target's only.
+  wasm = pkgs.pkgsCross.wasi32;
+  wasmClang = pkgs.llvmPackages_18.clang-unwrapped;
 in
 {
+  # The web app is built with `dx bundle --platform web`: dx must be the
+  # version of the dioxus crate in Cargo.lock (nix/dx.nix).
+  fleet.dioxus.package = pkgsDx.callPackage ./nix/dx.nix { };
+
   # The sound card (features/engine/devices/sound-card) is cpal, which links
   # ALSA on Linux and finds it with pkg-config. Today's Studio adds the same.
   packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev ];
@@ -42,6 +53,23 @@ in
     OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
     OPENSSL_NO_VENDOR = "1";
   } // lib.optionalAttrs linux {
+    # The web build runs on Linux hosts only; keeping its wasm C++ toolchain
+    # here spares macOS shells (airlock's iOS/macOS bundles) from building a
+    # wasi cross toolchain they never use.
+    # Read only by the `cc` crate compiling C++ for wasm32 (luau0-src) and by
+    # luau-web's build script, so no other crate's kache key moves.
+    CXX_wasm32_unknown_unknown = "${wasmClang}/bin/clang++";
+    CXXFLAGS_wasm32_unknown_unknown = lib.concatStringsSep " " [
+      "-nostdinc++"
+      "-isystem ${lib.getDev wasm.llvmPackages_18.libcxx}/include/c++/v1"
+      "-isystem ${lib.getDev wasm.wasilibc}/include/wasm32-wasip1"
+      "-isystem ${wasmClang.lib}/lib/clang/${lib.versions.major wasmClang.version}/include"
+      "-fexceptions"
+      "-fwasm-exceptions"
+    ];
+    CXXSTDLIB_wasm32_unknown_unknown = "c++";
+    LUAU_WEB_LIBCXX = "${wasm.llvmPackages_18.libcxx}/lib";
+    LUAU_WEB_LIBC = "${wasm.wasilibc}/lib/wasm32-wasip1";
     # Put on the library path by `just studio` only (never the whole
     # shell's: rustc and the linker would see it too).
     STUDIO_WINDOW_LIBRARY_PATH = lib.makeLibraryPath windowLibraries;

@@ -2,6 +2,9 @@
 return {
 	family = "colour",
 	about = "three palette colours laid along the wash and walking across it every two bars — choruses",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "colour", "chase" },
 	recipe = {
 		steps = {
 			{ apply = { { Color = "Deep" } }, ease = "Linear", transition = 0, width = 1 },

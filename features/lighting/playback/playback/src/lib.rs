@@ -31,13 +31,26 @@
 //! A column no lane of the timeline plays is the hand's until released:
 //! there's nothing to give it back to. A release gives it back at once.
 //! The desk evaluator (`desk-items`) plays the rule.
+//!
+//! **A fixture under test** ([`Tests`], [`PlaybackAction::TestFixture`],
+//! [`PlaybackAction::ReleaseTest`]): one fixture's channels held at raw
+//! values (by attribute, and by byte where a channel is set by hand)
+//! above everything the show and the desk send, until it's released, so
+//! the light and the stage drawn from the same bytes can be compared. The
+//! engine lays them over the frame the outlet hands out; the rule here is
+//! what's held.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
+mod energy;
+mod looks;
 #[cfg(test)]
 mod tests;
+
+pub use energy::{EnergyStep, FIRST_STEP_AT, Span, evenly, intensity, tween};
+pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, ColourPreset};
 
 use alloc::{
     collections::BTreeMap,
@@ -45,6 +58,7 @@ use alloc::{
     vec::Vec,
 };
 
+use fixture::{Attribute, ChanId};
 use palette::{PaletteKind, PaletteRef, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -161,6 +175,10 @@ pub struct Entry {
     /// blackout, walk-in, bows).
     #[serde(default)]
     pub releases_all: bool,
+    /// What it means live (`hit`, `build`, `stop`, `final`, `big`…): the
+    /// live FX palettes select by them ([`Desk::fx_tags`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// One target × one attribute family, holding its entries.
@@ -198,12 +216,38 @@ impl Column {
     }
 }
 
-/// A show's desk: its columns, in order.
+/// A show's desk: its columns, in order, and its saved looks.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Desk {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<Column>,
+    /// Its dynamic looks ([`Look`]), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<Look>,
+    /// Its energy levels, calmest first; none: [`ENERGIES`]
+    /// ([`Desk::energy_levels`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub energies: Vec<String>,
+    /// The live FX palettes, one a kind at most ([`Desk::effective_fx`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_fx: Vec<LiveFx>,
+    /// Library effects' tags, as the show keeps them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effect_tags: Vec<EffectTags>,
+    /// The colour presets, in order; none: made from the palettes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<ColourPreset>,
+    /// The song's Ignition plan (docs/ignition/layers.md, "The plan"): its
+    /// JSON, `ignition_library::Plan`; empty: none. The busk's Plan mode
+    /// plays it: section by section, the same presses a person makes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plan: String,
+    /// The song's intent cues (docs/ignition/layers.md, "Intent cues"): its
+    /// JSON, `ignition_library::Cues`; empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cues: String,
 }
+
 
 /// A column's fields besides its entries, changed together.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -239,6 +283,40 @@ pub enum DeskAction {
     RemoveDeskEntry { column: ColumnId, entry: EntryId },
     /// To `index` among its column's entries.
     MoveDeskEntry { column: ColumnId, entry: EntryId, index: usize },
+    /// A saved look, at `index` among them (its cells as they are).
+    AddLook { look: Look, index: usize },
+    RenameLook { look: LookId, name: String },
+    /// Gone, with its cells.
+    RemoveLook { look: LookId },
+    /// `cell` stored in `look` at its energy and focus, over what was there.
+    RecordLookCell { look: LookId, cell: LookCell },
+    /// Nothing recorded at `energy` and `focus` (it plays the nearest).
+    ClearLookCell { look: LookId, energy: u8, focus: Focus },
+    /// The energy levels, calmest first; none: [`ENERGIES`].
+    SetEnergies { names: Vec<String> },
+    /// The tags the desk's `kind` palette selects.
+    SetLiveFx { kind: FxKind, tags: Vec<String> },
+    /// The tags `look` adds to the `kind` palette, and those whose
+    /// carriers it leaves out.
+    SetLookFx {
+        look: LookId,
+        kind: FxKind,
+        #[serde(default)]
+        include: Vec<String>,
+        #[serde(default)]
+        exclude: Vec<String>,
+    },
+    /// A library effect's tags (none: untagged).
+    SetEffectTags { effect: String, tags: Vec<String> },
+    /// The colour presets, in order (none: made from the palettes).
+    SetColourPresets { presets: Vec<ColourPreset> },
+    /// The song's Ignition plan, its JSON (empty: none).
+    SetIgnitionPlan { plan: String },
+    /// The song's intent cues, their JSON (empty: none).
+    SetIgnitionCues { cues: String },
+    /// `look`'s energy steps (none: the desk's levels, evenly); cells of a
+    /// step gone go with it.
+    SetLookSteps { look: LookId, steps: Vec<EnergyStep> },
 }
 
 /// Why a desk or playback action was refused.
@@ -271,6 +349,18 @@ pub enum PlaybackError {
     PinnedColumn { column: u32 },
     #[error("{param:?} of {value} is outside its range")]
     ParamOutOfRange { param: Param, value: f32 },
+    #[error("there's no look {look}")]
+    UnknownLook { look: u32 },
+    #[error("there's already a look {look}")]
+    LookTaken { look: u32 },
+    #[error("there's already a look named {name}")]
+    DuplicateLook { name: String },
+    #[error("look {look} has nothing recorded")]
+    LookEmpty { look: u32 },
+    #[error("energy step {energy} isn't one of the look's {levels} steps")]
+    EnergyOutOfRange { energy: u8, levels: u32 },
+    #[error("fixture {chan} can't be tested at {what}: a value is a finite number")]
+    TestValue { chan: ChanId, what: String },
 }
 
 impl Desk {
@@ -395,6 +485,22 @@ impl Desk {
                 let index = (*index).min(entries.len());
                 entries.insert(index, moved);
             }
+            DeskAction::AddLook { .. }
+            | DeskAction::RenameLook { .. }
+            | DeskAction::RemoveLook { .. }
+            | DeskAction::RecordLookCell { .. }
+            | DeskAction::ClearLookCell { .. }
+            | DeskAction::SetEnergies { .. }
+            | DeskAction::SetLiveFx { .. }
+            | DeskAction::SetLookFx { .. }
+            | DeskAction::SetEffectTags { .. }
+            | DeskAction::SetColourPresets { .. }
+            | DeskAction::SetLookSteps { .. } => self.apply_look(&mut next, action)?,
+            // Kept as given: what writes it reads it first
+            // (`ignition_library::Plan`, `Cues`), and a player refuses
+            // nothing on reading (a plan that doesn't read plays nothing).
+            DeskAction::SetIgnitionPlan { plan } => next.plan = String::from(plan.trim()),
+            DeskAction::SetIgnitionCues { cues } => next.cues = String::from(cues.trim()),
         }
         Ok(next)
     }
@@ -407,13 +513,20 @@ impl Desk {
 
     /// The actions that take this desk to `to`, each accepted in turn:
     /// columns alike from the first stay; the rest go and `to`'s come, in
-    /// its order, whole.
+    /// its order, whole; then the energy levels and the looks the same way.
     #[must_use]
     pub fn actions_to(&self, to: &Desk) -> Vec<DeskAction> {
         let keep = self.columns.iter().zip(&to.columns).take_while(|(a, b)| a == b).count();
         let mut out: Vec<DeskAction> = self.columns[keep..].iter().map(|c| DeskAction::RemoveColumn { id: c.id }).collect();
         out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn { column: column.clone(), index: keep + n }));
+        out.extend(self.look_actions_to(to));
         out
+    }
+
+    /// Nothing on it: no column, no look, the levels as they come.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.presets.is_empty() && self.plan.is_empty() && self.cues.is_empty()
     }
 }
 
@@ -514,11 +627,46 @@ pub struct ColumnState {
     pub since: Option<f64>,
 }
 
-/// Every column, live: what's selected, by whom, with what.
+/// Every column, live: what's selected, by whom, with what; and the
+/// busk's masters over all of it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Live {
     #[serde(default)]
     pub columns: BTreeMap<ColumnId, ColumnState>,
+    #[serde(default, skip_serializing_if = "Masters::is_full")]
+    pub masters: Masters,
+}
+
+/// The busk's masters: the grand master (every intensity, the timeline's
+/// too, scaled as it leaves), and every desk effect's size and speed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Masters {
+    /// 0 to 1.
+    pub intensity: f32,
+    /// 0 to 1: how much of each effect shows.
+    pub fx_size: f32,
+    /// A quarter to four times its rate.
+    pub fx_speed: f32,
+}
+
+impl Default for Masters {
+    fn default() -> Masters {
+        Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 }
+    }
+}
+
+impl Masters {
+    /// All at full, as nothing set them.
+    #[must_use]
+    pub fn is_full(&self) -> bool {
+        *self == Masters::default()
+    }
+
+    /// Whether each is in its range.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        (0.0..=1.0).contains(&self.intensity) && (0.0..=1.0).contains(&self.fx_size) && (0.25..=4.0).contains(&self.fx_speed)
+    }
 }
 
 /// A press on the desk (the engine's, not the document's): `playback.*`.
@@ -539,6 +687,105 @@ pub enum PlaybackAction {
     LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
+    /// Saved look `look` played at `energy` on its fader (0 to 1) and
+    /// `focus`: every column but the protected released, the recorded
+    /// cells either side tweened ([`tween`]) and played.
+    RecallLook {
+        look: LookId,
+        energy: f32,
+        /// The focus fader, 0 (dark) to 1 (all): [`Focus::at`].
+        #[serde(default = "full")]
+        focus: f32,
+        /// Seconds each of its columns fades in over, over the cell's own.
+        #[serde(default)]
+        fade: Option<f32>,
+    },
+    /// The busk's masters, each that's given ([`Masters`]).
+    SetMasters {
+        #[serde(default)]
+        intensity: Option<f32>,
+        #[serde(default)]
+        fx_size: Option<f32>,
+        #[serde(default)]
+        fx_speed: Option<f32>,
+    },
+    /// The whole stage held as it is now, every fixture's bytes as last
+    /// sent (strobes closed), its intensity scaled by `level` (0: dark, 1:
+    /// as it was); pressed again, the same snapshot at the new level. None:
+    /// let go, everything as the show and the desk have it (nothing under
+    /// it changed). STOP, STOP GROOVE's ringing decay. The engine's, laid
+    /// over the outlet as a fixture under test is.
+    Freeze {
+        #[serde(default)]
+        level: Option<f32>,
+    },
+    /// Fixture `chan` held at `values` (an attribute at its value, as a
+    /// cue writes it: 0 to 1, pan and tilt in degrees) and `raw` (a
+    /// channel's offset from its address at a byte, over its attribute's)
+    /// above the show, until released. Each press says the whole of what's
+    /// held: it replaces the one before.
+    TestFixture {
+        chan: ChanId,
+        #[serde(default)]
+        values: Vec<(Attribute, f32)>,
+        #[serde(default)]
+        raw: Vec<(u16, u8)>,
+    },
+    /// Fixture `chan` given back to the show; none: every fixture under test.
+    ReleaseTest {
+        #[serde(default)]
+        chan: Option<ChanId>,
+    },
+}
+
+/// One fixture under test: what it's held at.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct FixtureTest {
+    /// Each attribute's value, as a cue writes it.
+    #[serde(default)]
+    pub values: Vec<(Attribute, f32)>,
+    /// A channel's byte by its offset from the fixture's address, over
+    /// whatever its attribute's value makes it.
+    #[serde(default)]
+    pub raw: Vec<(u16, u8)>,
+}
+
+/// Every fixture under test, by number: the engine's, never stored.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Tests {
+    #[serde(default)]
+    pub fixtures: BTreeMap<ChanId, FixtureTest>,
+}
+
+impl Tests {
+    /// What `action` makes of the fixtures under test; a desk press leaves
+    /// them as they are.
+    ///
+    /// # Errors
+    /// [`PlaybackError::TestValue`] for a value that isn't a finite number.
+    pub fn apply(&self, action: &PlaybackAction) -> Result<Tests, PlaybackError> {
+        let mut next = self.clone();
+        match action {
+            PlaybackAction::TestFixture { chan, values, raw } => {
+                if let Some((attr, value)) = values.iter().find(|(_, value)| !value.is_finite()) {
+                    return Err(PlaybackError::TestValue { chan: *chan, what: alloc::format!("{attr:?} = {value}") });
+                }
+                next.fixtures.insert(*chan, FixtureTest { values: values.clone(), raw: raw.clone() });
+            }
+            PlaybackAction::ReleaseTest { chan: Some(chan) } => {
+                next.fixtures.remove(chan);
+            }
+            PlaybackAction::ReleaseTest { chan: None } => next.fixtures.clear(),
+            _ => {}
+        }
+        Ok(next)
+    }
+
+    /// Whether `action` is a test's, not a press on the desk.
+    #[must_use]
+    pub const fn tests(action: &PlaybackAction) -> bool {
+        matches!(action, PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. })
+    }
 }
 
 /// A show made presses of a desk (#1149): the engine's, as it reads every
@@ -570,6 +817,49 @@ pub enum DeskConvert {
 pub enum PlaybackRead {
     /// Every column's state ([`Live`]).
     DeskState,
+    /// Every fixture under test ([`Tests`]).
+    FixtureTests,
+}
+
+/// How much of the song's own lighting plays under a busk (the Console's
+/// "Song cues", `docs/ignition/layers.md`). The busk's columns hold their
+/// owner's choice by the override rule; this says whether the song's next
+/// press of a column takes it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SongCues {
+    /// The song's presses take back what the busk holds, column by column,
+    /// at their next press (the override rule); its hits play.
+    #[default]
+    All,
+    /// The busk keeps every column it holds but the hit tier's: the song's
+    /// hits still flash over it, nothing else of the song comes back.
+    Hits,
+    /// The busk keeps every column it holds, hits too, until handed back.
+    Off,
+}
+
+impl Live {
+    /// The locks that make what the busk holds on `desk` follow `cues`:
+    /// each column a hand or the auto mode has something live on, locked
+    /// (the song's next press doesn't take it back) or let be, where it
+    /// isn't so already. Columns the song owns are left alone.
+    #[must_use]
+    pub fn locks_for(&self, desk: &Desk, cues: SongCues) -> Vec<PlaybackAction> {
+        self.columns
+            .iter()
+            .filter(|(_, state)| state.owner != Owner::Timeline && !state.live.is_empty())
+            .filter_map(|(id, state)| {
+                let column = desk.column(*id)?;
+                let want = match cues {
+                    SongCues::All => false,
+                    SongCues::Hits => column.tier != Tier::Hit,
+                    SongCues::Off => true,
+                };
+                (state.locked != want).then_some(PlaybackAction::LockColumn { column: *id, on: want })
+            })
+            .collect()
+    }
 }
 
 impl Live {
@@ -650,6 +940,42 @@ impl Live {
                 next.columns.entry(*id).or_default().locked = *on;
             }
             PlaybackAction::ReleaseAll => next.release_all(desk),
+            PlaybackAction::RecallLook { look, energy, focus, fade } => {
+                let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
+                if let Some(value) = [*energy, *focus].into_iter().find(|v| !v.is_finite()) {
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
+                }
+                let steps = desk.look_steps(saved);
+                let columns = saved.state(&steps, *energy, *focus, desk).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
+                let cell = &LookCell { energy: 0, focus: Focus::All, columns };
+                if let Some(fade) = fade
+                    && !Param::Fade.holds(*fade)
+                {
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Fade, value: *fade });
+                }
+                next.recall(desk, cell, by, since);
+                if let Some(fade) = fade {
+                    for each in &cell.columns {
+                        if let Some(state) = next.columns.get_mut(&each.column) {
+                            state.params.fade = *fade;
+                        }
+                    }
+                }
+            }
+            PlaybackAction::SetMasters { intensity, fx_size, fx_speed } => {
+                let mut masters = next.masters;
+                masters.intensity = intensity.unwrap_or(masters.intensity);
+                masters.fx_size = fx_size.unwrap_or(masters.fx_size);
+                masters.fx_speed = fx_speed.unwrap_or(masters.fx_speed);
+                if !masters.holds() || ![masters.intensity, masters.fx_size, masters.fx_speed].iter().all(|v| v.is_finite()) {
+                    let value = [(*intensity, 0.0, 1.0), (*fx_size, 0.0, 1.0), (*fx_speed, 0.25, 4.0)].into_iter().find_map(|(v, lo, hi)| v.filter(|v| !(lo..=hi).contains(v))).unwrap_or(f32::NAN);
+                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
+                }
+                next.masters = masters;
+            }
+            // A test isn't a press on the desk: `Tests::apply` holds it.
+            // Nor is a freeze: the engine holds it over the outlet.
+            PlaybackAction::TestFixture { .. } | PlaybackAction::ReleaseTest { .. } | PlaybackAction::Freeze { .. } => {}
         }
         next.columns.retain(|_, state| *state != ColumnState::default());
         Ok(next)
@@ -668,6 +994,10 @@ impl Live {
             }
         }
     }
+}
+
+fn full() -> f32 {
+    1.0
 }
 
 /// The JSON Schemas of [`DeskAction`], [`PlaybackAction`] and [`PlaybackRead`].

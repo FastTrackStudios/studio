@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+// `std`'s panics in a browser; the same clock natively.
+use web_time::Instant;
 
 use anyrender::PaintScene as _;
 use anyrender::recording::RenderCommand;

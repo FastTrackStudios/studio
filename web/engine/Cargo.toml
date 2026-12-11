@@ -1,0 +1,29 @@
+# The web engine's wasm build: its own workspace, so the copy of `architect`
+# it patches in (wasm-safe: no state-pump thread, no clock) never touches the
+# main workspace's native builds or their kache keys. `build.sh` makes that
+# copy from the pinned rev and `architect-wasm.patch`, then builds `module`.
+# Once architect ships the patch, the [patch] goes and the module can be
+# built from the main workspace.
+[workspace]
+resolver = "3"
+members = ["module"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[patch."https://github.com/FastTrackStudios/architect"]
+architect = { path = "target/architect-wasm/architect" }
+architect-macros = { path = "target/architect-wasm/architect-macros" }
+
+# transport-sync reads `web-time` on wasm; the worklet can't host its
+# wasm-bindgen imports. See shims/web-time.
+[patch.crates-io]
+web-time = { path = "shims/web-time" }

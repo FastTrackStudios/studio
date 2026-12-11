@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the blinders hitting the room white and fading over two beats — the downbeat of a last chorus, three hits at most",
+	kind = "hit",
+	weight = "heavy",
+	tags = { "blinder", "audience", "blast", "final" },
 	recipe = {
 		steps = {
 			{

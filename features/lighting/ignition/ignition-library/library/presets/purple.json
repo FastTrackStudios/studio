@@ -1,0 +1,11 @@
+{
+  "name": "Purple",
+  "kind": "generic",
+  "about": "purple with lavender: lush and late",
+  "slots": {
+    "back": "Purple",
+    "accent": "Lavender",
+    "front": "Cool White",
+    "hit": "Open White"
+  }
+}

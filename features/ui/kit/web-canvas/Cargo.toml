@@ -1,0 +1,47 @@
+[package]
+name = "web-canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A Blitz widget in a browser page: dioxus-web, the widget painted into a <canvas>"
+
+[package.metadata.style]
+kind = "ui"
+
+# Old Studio's `daw-view-kit::web_canvas` (main, #701), for the rewrite's
+# widgets: they paint and take no events (the views' gestures are DOM
+# handlers around them), so a host paints them and nothing more.
+[dependencies]
+dioxus.workspace = true
+blitz-dom.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The scene rasterised on the CPU (wasm SIMD) and put into the canvas.
+anyrender_vello_cpu.workspace = true
+# The computed styles `paint` takes (the widgets read none): blitz-dom's own Stylo.
+style = { git = "https://github.com/nicoburns/stylo", rev = "78734bf554bb40af9dc11c0eedbe724f6055697c", package = "stylo" }
+wasm-bindgen = "0.2.127"
+web-sys = { version = "0.3.104", features = ["Window", "Element", "DomRect", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData"] }
+# uuid (through accesskit, blitz-dom, facet) reads the browser's random
+# numbers only with `js`; Frame's documents (loro, imbl) through getrandom
+# (0.3's `wasm_js` needs no `--cfg` since 0.3.4).
+uuid = { workspace = true, features = ["js"] }
+getrandom = { workspace = true, features = ["wasm_js"] }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+# Frame validates its shaders with `wgpu::naga`, there only with a wgpu-core
+# backend: WebGL2.
+wgpu = { workspace = true, features = ["webgl", "wgsl"] }
+
+# The example page (examples/views.rs): the views over a fixture desk.
+[dev-dependencies]
+view-shell.workspace = true
+view-fixtures.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+dioxus = { workspace = true, features = ["web", "launch"] }
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Performance", "console"] }

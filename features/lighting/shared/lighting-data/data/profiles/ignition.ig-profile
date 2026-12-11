@@ -329,6 +329,10 @@
       "about": "the back wall swelling gently over four bars under everything else — verses, felt not seen",
       "family": "intensity"
     },
+    "back stab": {
+      "about": "the back and bars snapping up and straight back, the front untouched — a hit that keeps a silhouette a silhouette",
+      "family": "one-shot"
+    },
     "ballyhoo": {
       "about": "beams roaming the room in a loop that never quite repeats — choruses and last choruses",
       "family": "movement"
@@ -341,9 +345,25 @@
       "about": "the bars lifting a little on every beat under the wash — verses that want a pulse without motion",
       "family": "strip"
     },
+    "beam rise": {
+      "about": "a build: the beams rising from the floor to the back of the room over the clip, opening out and shaking faster as they climb — into a chorus",
+      "family": "movement"
+    },
     "beat pulse": {
       "about": "a short dip on every beat with the wash mostly up — choruses that want a click rather than a swell",
       "family": "intensity"
+    },
+    "ber backbeat": {
+      "about": "the snare throwing the odd towers up on 2 and the even towers on 4, falling away over the beat — from Berenstein",
+      "family": "intensity"
+    },
+    "ber searchlights": {
+      "about": "the beams searching the room in long slow arcs, outer pair against inner pair, hanging at each end — from Berenstein",
+      "family": "movement"
+    },
+    "blast": {
+      "about": "every role at full white and falling away over two beats — the biggest hit, for the top of the energy fader and the ending",
+      "family": "one-shot"
     },
     "blinder chase": {
       "about": "the blinders alternating odds and evens at eighths, white — drops, a few bars at most",
@@ -353,12 +373,32 @@
       "about": "the blinders hitting the room white and fading over two beats — the downbeat of a last chorus, three hits at most",
       "family": "one-shot"
     },
+    "bloom": {
+      "about": "the back, bars and floor blooming up in a quarter beat and dying over three — a chord or a swell, never a stab",
+      "family": "one-shot"
+    },
     "bounce": {
       "about": "a wave of light washing to the end of the rig and back every two bars — bridges, never jumps",
       "family": "intensity"
     },
     "breathe": {
       "about": "the whole wash swelling slowly over four bars — verses and bridges, movement without being busy",
+      "family": "intensity"
+    },
+    "bs any": {
+      "about": "follows every played drum hit (ctx.hits): each hit lifts the look from a floor and falls over a beat — a groove that follows the drummer",
+      "family": "intensity"
+    },
+    "bs hits": {
+      "about": "follows the played snare (ctx.hits): each hit lifts one column (a different one each hit) from a floor and falls over a beat, tinted cyan, never white; the lowest lamps take every hit — a snare that follows the drummer",
+      "family": "intensity"
+    },
+    "bs kick": {
+      "about": "follows the played kick (ctx.hits): each kick lifts the look from a floor and falls over a beat — the kick, seen",
+      "family": "intensity"
+    },
+    "bs strobe": {
+      "about": "white strobe on the eighths locked to the beat, each flash longer on a drum hit — the one white moment of a blue song",
       "family": "intensity"
     },
     "build": {
@@ -473,9 +513,69 @@
       "about": "the wash going out light by light over a bar and staying dark — the end of a section, a breakdown arriving",
       "family": "one-shot"
     },
+    "drive bridge pulse": {
+      "about": "a hit on each clap, dim and bright by turns, a glow between — a bridge",
+      "family": "intensity"
+    },
+    "drive clap pulse": {
+      "about": "a dim pulse on every eighth with the claps (2 and 4) standing out — a break or a quiet verse",
+      "family": "intensity"
+    },
+    "drive diagonal eight": {
+      "about": "the beams crossing on the diagonals in a lazy, mirrored figure eight, two bars a cycle — a pre-chorus",
+      "family": "movement"
+    },
+    "drive eighth blink": {
+      "about": "the lamps blinking on the eighths, a different scattered third each eighth, dark between — a down chorus",
+      "family": "intensity"
+    },
+    "drive synth walker": {
+      "about": "one lamp lit at a time, stepping through the columns (down one, up the next) on every eighth — a synth line",
+      "family": "intensity"
+    },
+    "drive tilt down": {
+      "about": "the beams sinking slowly from high to low over the clip — a pre-chorus",
+      "family": "movement"
+    },
+    "drive tilt drop": {
+      "about": "the beams dropping from the top to the bottom in a single beat — a cut",
+      "family": "movement"
+    },
+    "drum follow": {
+      "about": "follows every played drum hit (ctx.hits): each hit lifts the look from a floor and falls over a beat — a groove that follows the drummer",
+      "family": "intensity"
+    },
     "drum ring": {
       "about": "beams circling a metre round the drummer, spread so they chase each other round the kit every two bars — drum breaks",
       "family": "movement"
+    },
+    "dtla bass pump": {
+      "about": "a push on every beat that sags before the next — pulsing with the bass (as hard as the low end once the song is analysed)",
+      "family": "intensity"
+    },
+    "dtla chord swell": {
+      "about": "the light blooming in a quarter beat and dying over three — one chord of the leads, placed on it",
+      "family": "one-shot"
+    },
+    "dtla crazy chase": {
+      "about": "every eighth a scattered half of the lamps snaps on, the rest punched down, the claps whitening the top — a band coming in",
+      "family": "colour"
+    },
+    "dtla glow": {
+      "about": "every lamp breathing on its own slow cycle, so the towers glow like embers rather than pulse together — the pads",
+      "family": "intensity"
+    },
+    "dtla jitter build": {
+      "about": "white flashes on the eighths doubling to sixteenths and thirty-seconds until they read as solid — the run into a still moment",
+      "family": "one-shot"
+    },
+    "dtla radio": {
+      "about": "the light breaking up like a radio signal through static, every fixture on its own pattern, twenty steps a second — the transmissions in the intro",
+      "family": "intensity"
+    },
+    "dtla strobe": {
+      "about": "a hard white strobe on the sixteenths, every fixture together — the band in for the first time",
+      "family": "intensity"
     },
     "dual scanner": {
       "about": "two comets leaving the centre of the bars for both ends and coming back — choruses, symmetric",
@@ -485,17 +585,77 @@
       "about": "the wash dimming toward both edges and evening out again over four bars, the centre held — ballads, a light on the middle",
       "family": "intensity"
     },
+    "figure call": {
+      "about": "the two halves of the towers answering each other every two bars, crossing over a beat — call and response, no drums",
+      "family": "intensity"
+    },
     "figure eight": {
       "about": "every beam tracing a figure of eight over four bars — verses and bridges, lazier than a circle",
       "family": "movement"
+    },
+    "figure kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "figure riff": {
+      "about": "the chorus riff's two-bar rhythm as hits running across the towers, a sixteenth and a half each, the downbeats white — the hits at the choruses",
+      "family": "intensity"
+    },
+    "figure snare crack": {
+      "about": "every snare cracks the lamps white from the top down, as hard as it was hit; a crash whitens all of them (the backbeat until the show feeds it hits) — the backbeat on the back",
+      "family": "colour"
+    },
+    "figure strobe": {
+      "about": "white strobe flashes on the outro riff's sixteenths, each hit on a different quarter of the fixtures — Band IN going crazy, in time",
+      "family": "intensity"
+    },
+    "figure surge": {
+      "about": "from near black to the look over two bars, steepening at the end — the fill into a chorus, a tag or the outro",
+      "family": "one-shot"
     },
     "fill and hold": {
       "about": "the wash filling light by light over a bar and staying full — a chorus that arrives rather than cuts",
       "family": "one-shot"
     },
+    "fire dragons": {
+      "about": "the beams circling wide in two pairs turning against each other, a circle every two bars — two dragons dancing over the room",
+      "family": "movement"
+    },
+    "fire dying": {
+      "about": "a fire slowly dying out: from the look to black over the clip, guttering harder as it goes, the high lamps first — from Fire",
+      "family": "one-shot"
+    },
+    "fire embers": {
+      "about": "embers along the bars, each cell glowing at its own slow rate, the kick blowing on them (the grid's 1 and 3 until the show feeds it hits) — from Fire",
+      "family": "intensity"
+    },
+    "fire flames": {
+      "about": "each tower a flame licking up and down at its own rate, guttering at the top, breathing on the half bar — the fire on the towers",
+      "family": "intensity"
+    },
     "fire flicker": {
       "about": "the wash guttering like firelight, every fixture at its own rate — under an amber look in intros and bridges",
       "family": "intensity"
+    },
+    "fire kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "fire red orange": {
+      "about": "a slow fade of red oranges: red to amber and back over two bars, rolling across the selection — from Fire",
+      "family": "colour"
+    },
+    "fire rise": {
+      "about": "a build: the beams rising from the floor to the back of the room over the clip, opening out and shaking faster as they climb — into a chorus",
+      "family": "movement"
+    },
+    "fire wobble": {
+      "about": "a still look that turns wobbly, then stuttery, then a strobe over eight beats — a band cut under one held guitar note",
+      "family": "intensity"
+    },
+    "flash": {
+      "about": "the wash, back and bars flashing white and falling away over a beat — the everyday big hit, short of a blast",
+      "family": "one-shot"
     },
     "floor eight": {
       "about": "every beam tracing a three metre figure of eight on the floor over four bars — bridges, the eight in the room",
@@ -513,6 +673,42 @@
       "about": "gobos drifting in and out of sharpness together over four bars — intros and bridges, texture rather than motion",
       "family": "beam"
     },
+    "fy beam sweep": {
+      "about": "the beams swinging across the stage on every two-bar chord change, one way then back, eased — from For You",
+      "family": "movement"
+    },
+    "fy breathe": {
+      "about": "a slow swell from low to the look and back over two bars, drifting across the stage like a wave — from For You",
+      "family": "intensity"
+    },
+    "fy colour fade": {
+      "about": "the towers crossfading between amber and pink over four bars, in blocks a quarter apart — slow and flowy",
+      "family": "colour"
+    },
+    "fy drift": {
+      "about": "each beam on a slow wide ellipse a quarter-cycle after the next — floaty, never a jerk",
+      "family": "movement"
+    },
+    "fy embers": {
+      "about": "low warm towers with lamps twinkling up to gold-white one at a time in a scattered order, soft in and out — from For You",
+      "family": "intensity"
+    },
+    "fy snake": {
+      "about": "a warm head of light gliding through the towers in a snake, up one and down the next, a long soft tail — floaty, never staccato",
+      "family": "intensity"
+    },
+    "fy strobe build": {
+      "about": "a strobe that speeds up from quarters to thirty-seconds over the clip, whitening as it goes — the build into the bridge",
+      "family": "intensity"
+    },
+    "fy sweep": {
+      "about": "on every two-bar downbeat a bright front sweeps across the stage, alternating direction, settling behind it — the chord changes",
+      "family": "intensity"
+    },
+    "glimmer": {
+      "about": "a few scattered lamps on the back glinting up a little and away over a beat — the lowest hit there is, for a hanging look at low energy",
+      "family": "one-shot"
+    },
     "gobo shake": {
       "about": "the gobo wheel jittering at the edge of its slot so the pattern shivers — drops and breakdowns",
       "family": "beam"
@@ -529,6 +725,86 @@
       "about": "two quick lifts and a rest every two bars — intros, breakdowns and anything tense",
       "family": "intensity"
     },
+    "hey bounce": {
+      "about": "every beat the light kicks up the towers from the floor and lets go, odd and even towers trading beats, green and gold beats alternating — from Hey!",
+      "family": "intensity"
+    },
+    "hey colour wave": {
+      "about": "a diagonal colour wave bottom-left to top-right across the towers, green to yellow to white, full level — from Hey!",
+      "family": "colour"
+    },
+    "hey crazy beams": {
+      "about": "the four beams on wide figures a quarter-bar apart, crossing and scissoring; every two bars they slam onto the aim on the downbeat and fly apart — from Hey!",
+      "family": "movement"
+    },
+    "hey fill": {
+      "about": "the towers strobing in sixteenths and climbing bottom to top over two beats — the drum fill",
+      "family": "intensity"
+    },
+    "hey glint": {
+      "about": "white glints popping out of a green look cell by cell in a fixed scattered order, each cell once a bar — from Hey!",
+      "family": "colour"
+    },
+    "hey kalimba": {
+      "about": "a soft ripple across the bars on the eighths, left to right, never far from the look — the kalimba",
+      "family": "intensity"
+    },
+    "hey lift": {
+      "about": "from a tenth to the look over one bar, steepening at the end — a one-bar lift",
+      "family": "one-shot"
+    },
+    "hey stutter": {
+      "about": "the whole stage stuttering bright in sixteenths, each fixture on or off by a fixed scatter, three in four on — from Hey!",
+      "family": "intensity"
+    },
+    "hey sway": {
+      "about": "the beams drifting a metre and a half side to side over eight bars, pairs against each other — subtle verse movement",
+      "family": "movement"
+    },
+    "hey tag fall": {
+      "about": "the Tag's five hits stepping down all four towers in sync, one row a hit, the rest dark; with fill, the rows climb back up over the held chord — from Hey!",
+      "family": "intensity"
+    },
+    "hey verse hits": {
+      "about": "the verse hits (beat 1, the a of 1, the and of 2) as gold snaps on the towers: outer pair, inner pair, then all four fading through the tie — from Hey!",
+      "family": "intensity"
+    },
+    "hir centre out": {
+      "about": "eighth-note bumps from the centre out: the top and bottom halves of the inner towers, then the outer — from Heart Isn't Ready",
+      "family": "intensity"
+    },
+    "hir circle": {
+      "about": "a head of light running in a circle round the stage through the wall and floor bars, speeding up over the clip — from Heart Isn't Ready",
+      "family": "intensity"
+    },
+    "hir clock": {
+      "about": "the clock ticking: the far-left tower on one beat, the far-right on the next — from Heart Isn't Ready",
+      "family": "intensity"
+    },
+    "hir diagonal": {
+      "about": "a band of light moving diagonally from bottom left to top right across the towers; depth sets subtle or accentuated — from Heart Isn't Ready",
+      "family": "intensity"
+    },
+    "hir eighth build": {
+      "about": "flashing on the eighths, then speeding up and jittering until it reads as solid — the build into the solo",
+      "family": "intensity"
+    },
+    "hir one lamp": {
+      "about": "one tower lamp at a time, a new one every eighth in a fixed scattered order, the rest dark — from Heart Isn't Ready",
+      "family": "intensity"
+    },
+    "hir purple dip": {
+      "about": "deep blue dipping into purple and back over four bars, in blocks out of step — from Heart Isn't Ready",
+      "family": "colour"
+    },
+    "hir ripple": {
+      "about": "soft waves running along the floor, whitening at the crests — light rippling on the singer's face",
+      "family": "intensity"
+    },
+    "hir snare": {
+      "about": "the snare lifting the look a little and whitening it (the backbeat until live hits arrive) — from Heart Isn't Ready",
+      "family": "intensity"
+    },
     "hue rock": {
       "about": "the look leaning warmer then cooler around its own colour over four bars — verses, felt not seen",
       "family": "colour"
@@ -540,6 +816,34 @@
     "iris pulse": {
       "about": "every beam's iris pinching in and out together once a bar — choruses, a hit without touching the dimmer",
       "family": "beam"
+    },
+    "kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "knowme fade": {
+      "about": "the last chord ringing out: the look fading to black over the clip, the low lamps last, a slow shimmer in it — the end of a song",
+      "family": "one-shot"
+    },
+    "knowme kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "knowme orbit": {
+      "about": "the four beams circling the room together a quarter turn apart, a circle a bar, dipping on every kick — from Know Me",
+      "family": "movement"
+    },
+    "knowme rise": {
+      "about": "a build: the beams rising from the floor to the back of the room over the clip, opening out and shaking faster as they climb — into a chorus",
+      "family": "movement"
+    },
+    "knowme sparkle": {
+      "about": "sparkle: cells glinting on their own over a low glow, the snare whitening them — on bars and the floor under a quiet look",
+      "family": "intensity"
+    },
+    "knowme wave": {
+      "about": "a wave travelling across the towers and up them, able to start flat and grow over the clip — the build into the outro",
+      "family": "intensity"
     },
     "lift off": {
       "about": "the beams lifting off the stage and fading out as they rise, staying gone — the end of a section",
@@ -565,6 +869,10 @@
       "about": "two points of light leaving the centre for both edges once a bar — choruses, symmetric rigs",
       "family": "intensity"
     },
+    "mover pop": {
+      "about": "the beams popping bright and falling back over half a beat — a hit carried by the movers alone, for a stage that should stay put",
+      "family": "one-shot"
+    },
     "negative flash": {
       "about": "the whole stage cut to black for an instant and straight back — accents on a full stage where a bump has nowhere to go",
       "family": "one-shot"
@@ -573,8 +881,100 @@
       "about": "every beam dipping and lifting a little every half bar — choruses, the rig nodding along",
       "family": "movement"
     },
+    "nok bass floor": {
+      "about": "a push on every beat from a glow, as hard as the bass's low end (ctx.audio.low) — a bass break",
+      "family": "intensity"
+    },
+    "nok fall": {
+      "about": "a bright band falling from the top of the towers to the bottom on every beat, dark around it — a riff tag",
+      "family": "intensity"
+    },
+    "ntml foam": {
+      "about": "sparkle: cells glinting on their own over a low glow, the snare whitening them — on bars and the floor under a quiet look",
+      "family": "intensity"
+    },
+    "ntml kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "ntml ring out": {
+      "about": "the last chord ringing out: the look fading to black over the clip, the low lamps last, a slow shimmer in it — the end of a song",
+      "family": "one-shot"
+    },
+    "ntml rise": {
+      "about": "a build: the beams rising from the floor to the back of the room over the clip, opening out and shaking faster as they climb — into a chorus",
+      "family": "movement"
+    },
+    "ntml stutter": {
+      "about": "a crazy stutter: sixteenths, each fixture dropping its own steps, everything landing together on the beat — a fill, or a bridge that goes crazy",
+      "family": "intensity"
+    },
+    "ntml tide": {
+      "about": "a soft sea-foam swell rolling up every tower and across the four, one wave every few bars, the crest lifting on the kick — from Not Too Much Longer",
+      "family": "intensity"
+    },
+    "ntml wolves": {
+      "about": "two packs of beams circling and lunging at each other on every other beat, mirrored — the two wolves",
+      "family": "movement"
+    },
     "offset breathe": {
       "about": "a slow swell rolling across the wash over two bars — verses, the stage breathing in sequence",
+      "family": "intensity"
+    },
+    "ootb bass swell": {
+      "about": "the back wall breathing with the low end, lifted from a quarter of its look by the bass and kick (with the bar until the show feeds it audio) — the fuzz bass felt on the wall",
+      "family": "intensity"
+    },
+    "ootb charge": {
+      "about": "from almost black to the look over eight bars, steepening at the end — the build before a reveal",
+      "family": "one-shot"
+    },
+    "ootb converge": {
+      "about": "every two bars the beams flung out to their own side of the stage and pulled back to their aim over three beats — a crown closing over the singer in a chorus",
+      "family": "movement"
+    },
+    "ootb eclipse": {
+      "about": "a hole of darkness travelling across the selection once a bar, the rest at its look — a verse lit but uneasy",
+      "family": "intensity"
+    },
+    "ootb fan": {
+      "about": "the beams fanning open to the walls and shutting on their aim, mirrored about the centre, two bars a cycle, the outer heads furthest — the chorus beams",
+      "family": "movement"
+    },
+    "ootb floor split": {
+      "about": "the floor splitting from the centre to both sides on every beat, a hard front and a soft tail — the chorus riff along the stage edge",
+      "family": "intensity"
+    },
+    "ootb kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "ootb reveal": {
+      "about": "a white slam that decays into the look over three beats — the first hit out of the black",
+      "family": "one-shot"
+    },
+    "ootb riff throb": {
+      "about": "every half note a hard hit and a fast fall to a fifth — the riff's pulse on whatever it rides",
+      "family": "intensity"
+    },
+    "ootb searchlights": {
+      "about": "the beams sweeping six metres side to side across the room over four bars, half against the other half — searchlights for a riff or a bridge",
+      "family": "movement"
+    },
+    "ootb snare crack": {
+      "about": "every snare cracks the lamps white from the top down, as hard as it was hit; a crash whitens all of them (the backbeat until the show feeds it hits) — the backbeat on the back",
+      "family": "colour"
+    },
+    "ootb sparkle": {
+      "about": "white glints popping out of the colour cell by cell in a fixed scattered order, each cell once a bar — the tower matrix in the last hook",
+      "family": "colour"
+    },
+    "ootb tower climb": {
+      "about": "a band of light climbing each tower, each a step behind the one to its left, a staircase across the back every two bars — the verses, tense and slow",
+      "family": "intensity"
+    },
+    "ootb tower fall": {
+      "about": "on every beat the light hits the top of each tower and falls to the floor before the next — the chorus riff on the tower matrix",
       "family": "intensity"
     },
     "open out": {
@@ -605,6 +1005,10 @@
       "about": "blinders popping one at a time like camera flashes — bows, walk-ons and last choruses",
       "family": "intensity"
     },
+    "phaser chase": {
+      "about": "a soft-attack dimmer chase running out from the centre in two wings — choruses, any rig",
+      "family": "intensity"
+    },
     "pulse": {
       "about": "the whole wash swelling and settling together once a bar — choruses, the rig breathing with the beat",
       "family": "intensity"
@@ -612,6 +1016,10 @@
     "quarter chase": {
       "about": "every fourth light on in turn across the whole width, once a bar — driving choruses, keeps the stage covered",
       "family": "intensity"
+    },
+    "radio hit": {
+      "about": "the back and wash breaking up like a radio signal for a beat, every lamp on its own pattern — a transmission, a glitch, a quiet accent",
+      "family": "one-shot"
     },
     "rainbow": {
       "about": "the spectrum laid along the wash and rolling across it over four bars — outros and party choruses",
@@ -645,6 +1053,10 @@
       "about": "one point of light travelling across every layer of the rig every two bars — last choruses, the biggest chase there is",
       "family": "intensity"
     },
+    "ring out": {
+      "about": "the last chord ringing out: the look fading to black over the clip, the low lamps last, a slow shimmer in it — the end of a song",
+      "family": "one-shot"
+    },
     "room circle": {
       "about": "every beam drawing a two metre circle on the floor round its aim over four bars, the same size at any venue — verses",
       "family": "movement"
@@ -653,12 +1065,56 @@
       "about": "two soft bumps of light gliding along the bars every two bars — verses and outros",
       "family": "strip"
     },
+    "sa explode": {
+      "about": "a white burst blowing outward from the centre over a beat and settling into the look — the song starting",
+      "family": "one-shot"
+    },
+    "sa pump": {
+      "about": "a push on every beat that sags before the next — the chorus pump (as hard as the low end once the song is analysed)",
+      "family": "intensity"
+    },
+    "sa snaps": {
+      "about": "a white crack at the top of each tower on every snap (2 and 4), draining down in half a beat — from She's American",
+      "family": "colour"
+    },
+    "sa staccato": {
+      "about": "the light chopped on every eighth, on for the front of it and dead after — a staccato bar",
+      "family": "intensity"
+    },
+    "sa tempo chase": {
+      "about": "a bright band running across the rig once a beat while everything rises from a glow to full over the clip — a speeding-up instrumental",
+      "family": "intensity"
+    },
+    "sa wash": {
+      "about": "a slow soft swell rolling sideways across the rig, two bars a pass, never to black — an ambient bar",
+      "family": "intensity"
+    },
     "saturation breathe": {
       "about": "the look washing toward pastel and back to full colour over four bars — verses, felt not seen",
       "family": "colour"
     },
     "saw wave": {
       "about": "a ramp of light sliding along the wash and snapping back every two bars — post-choruses, harder than wave",
+      "family": "intensity"
+    },
+    "sbt kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "sbt riff": {
+      "about": "every beat lands like a weight: the towers hit full and sink, the top rows first and the low rows last — a slow heavy riff on the tower matrix",
+      "family": "intensity"
+    },
+    "sbt snare crack": {
+      "about": "every snare cracks the lamps white from the top down, as hard as it was hit; a crash whitens all of them (the backbeat until the show feeds it hits) — the backbeat on the back",
+      "family": "colour"
+    },
+    "sbt storm": {
+      "about": "lightning in the towers: beat-locked white double flickers on one or two towers, a bar in two or so — an angry storm behind a silhouette",
+      "family": "intensity"
+    },
+    "sbt strobe": {
+      "about": "a white strobe locked to the beat (sixteenths by default), 40 ms flashes — big strobing that stays in time with a moving tempo",
       "family": "intensity"
     },
     "scanner": {
@@ -677,13 +1133,69 @@
       "about": "a tiny fast flicker across the wash like light on water — intros and ambient verses, barely there",
       "family": "intensity"
     },
+    "sleeptalker ember": {
+      "about": "embers at the foot of the towers breathing over two bars, drifting tower to tower — light behind a silhouette, never on it",
+      "family": "intensity"
+    },
+    "sleeptalker quarters": {
+      "about": "a pair of towers punching on every quarter, outer pair then inner, decaying between — the chorus's four on the floor on the tower matrix",
+      "family": "intensity"
+    },
+    "sleeptalker surge": {
+      "about": "from near black to the look over two bars, steepening at the end — the fill into a chorus, a tag or the outro",
+      "family": "one-shot"
+    },
+    "sleeptalker swing": {
+      "about": "the beams swinging like a pendulum once every three beats, mirrored about the centre, dipping on the snare — the outro's waltz-heavy swing",
+      "family": "movement"
+    },
+    "sleeptalker three": {
+      "about": "the outro's threes: the light climbing the towers on three kicks and the snare cracking them white, a cycle of three beats — for a riff that leaves 4/4",
+      "family": "intensity"
+    },
+    "sna crowd": {
+      "about": "each beam on its own slow path across the audience, never two together, settling on people — a sing-along moment",
+      "family": "movement"
+    },
+    "sna kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "sna march": {
+      "about": "a band of light stepping up the towers one row on every quarter, bottom to top, a row a beat — the stomp of the march, on the tower matrix",
+      "family": "intensity"
+    },
+    "sna snare crack": {
+      "about": "every snare cracks the lamps white from the top down, as hard as it was hit; a crash whitens all of them (the backbeat until the show feeds it hits) — the backbeat on the back",
+      "family": "colour"
+    },
+    "sna stomp": {
+      "about": "a white flash on every quarter, stage right on 1 and 3, stage left on 2 and 4, over red — the chorus going all out, in time",
+      "family": "intensity"
+    },
     "snake": {
       "about": "a single light running to the end of the wash and back every half bar — breakdowns and intros",
       "family": "intensity"
     },
+    "snare crack": {
+      "about": "every snare cracks the lamps white from the top down, as hard as it was hit; a crash whitens all of them (the backbeat until the show feeds it hits) — the backbeat on the back",
+      "family": "colour"
+    },
+    "snare sparkle": {
+      "about": "sparkle: cells glinting on their own over a low glow, the snare whitening them — on bars and the floor under a quiet look",
+      "family": "intensity"
+    },
+    "soft bump": {
+      "about": "the wash and back lifting a third and settling back over half a beat — a hit at low and middle energy, felt more than seen",
+      "family": "one-shot"
+    },
     "sparkle": {
       "about": "single lights twinkling across the wash in a scattered order — pre-choruses, outros and ballad choruses",
       "family": "intensity"
+    },
+    "sparkle hit": {
+      "about": "a scatter of lamps flicking white across the back and wash and gone within a beat — a light hit that reads as texture, not a bump",
+      "family": "one-shot"
     },
     "spiral": {
       "about": "beams spiralling out from the focus in widening rings, then snapping back — pre-choruses and builds",
@@ -739,6 +1251,14 @@
     },
     "strobe riser": {
       "about": "the beams' strobe climbing from nothing to full over eight bars and holding — under a riser, ended by the drop",
+      "family": "one-shot"
+    },
+    "stutter": {
+      "about": "a crazy stutter: sixteenths, each fixture dropping its own steps, everything landing together on the beat — a fill, or a bridge that goes crazy",
+      "family": "intensity"
+    },
+    "surge": {
+      "about": "from near black to the look over two bars, steepening at the end — the fill into a chorus, a tag or the outro",
       "family": "one-shot"
     },
     "sway": {
@@ -863,6 +1383,42 @@
     },
     "windmill": {
       "about": "circles spread round the rig so the beams turn like spokes of a wheel — choruses and outros",
+      "family": "movement"
+    },
+    "wpoy blinding": {
+      "about": "everything at full on the last hit, held a beat, then falling slowly to black — from WORST PART OF YOU",
+      "family": "one-shot"
+    },
+    "wpoy chaos": {
+      "about": "every beam jumping to a new place every beat, no two alike — movers going all over the place",
+      "family": "movement"
+    },
+    "wpoy eighths": {
+      "about": "an eighth-note build: a hit on every eighth, each brighter than the last over the clip, the gaps dark — from WORST PART OF YOU",
+      "family": "intensity"
+    },
+    "wpoy halftime": {
+      "about": "the towers changing slowly, halftime: one column at a time takes the light, a change every two beats — from WORST PART OF YOU",
+      "family": "intensity"
+    },
+    "wpoy kick floor": {
+      "about": "the floor punched up by every kick from a third of its look and whitened by every snare (on the grid until the show feeds it hits) — the drums, seen, on the stage edge",
+      "family": "intensity"
+    },
+    "wpoy quarters": {
+      "about": "every quarter a hit from a floor, the towers taking turns across the stage, one a beat — from WORST PART OF YOU",
+      "family": "intensity"
+    },
+    "wpoy radio": {
+      "about": "a bad-radio flicker on every fixture, each kick and snare punching through it clean — the intro's radio drums",
+      "family": "intensity"
+    },
+    "wpoy stutter": {
+      "about": "a crazy stutter: sixteenths, each fixture dropping its own steps, everything landing together on the beat — a fill, or a bridge that goes crazy",
+      "family": "intensity"
+    },
+    "wpoy subdrop": {
+      "about": "the beams falling from high over the room down to the stage over the clip, fanning in — a sub drop",
       "family": "movement"
     },
     "zoom pulse": {
@@ -1018,6 +1574,65 @@
         "direction": "Forward",
         "measure": 16.0,
         "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "back stab": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.800000011920929
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 0.5,
+        "once": true,
         "phase_offset_deg": 0.0,
         "phase_spread_deg": 0.0,
         "speed": {
@@ -1537,6 +2152,147 @@
         }
       }
     },
+    "blast": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  1.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 4.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Key"
+          },
+          {
+            "Role": "Wash"
+          },
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          },
+          {
+            "Role": "Movers"
+          },
+          {
+            "Role": "Beams"
+          },
+          {
+            "Role": "Floor"
+          },
+          {
+            "Role": "Audience"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 2.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "blinder chase": {
       "steps": [
         {
@@ -1761,6 +2517,83 @@
       "timing": {
         "direction": "Forward",
         "measure": 2.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "bloom": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 0.009999999776482582
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.5
+                ]
+              ]
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 3.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          },
+          {
+            "Role": "Floor"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 1.0,
         "once": true,
         "phase_offset_deg": 0.0,
         "phase_spread_deg": 0.0,
@@ -5881,8 +6714,8 @@
             },
             {
               "FocusDelta": {
-                "x": 0.3826834559440613,
-                "y": 0.9238795042037964,
+                "x": 0.38268346,
+                "y": 0.9238795,
                 "z": 0.0
               }
             }
@@ -5898,8 +6731,8 @@
             },
             {
               "FocusDelta": {
-                "x": 0.7071067690849304,
-                "y": 0.7071067690849304,
+                "x": 0.70710677,
+                "y": 0.70710677,
                 "z": 0.0
               }
             }
@@ -5915,8 +6748,8 @@
             },
             {
               "FocusDelta": {
-                "x": 0.9238795042037964,
-                "y": 0.38268327713012695,
+                "x": 0.9238795,
+                "y": 0.38268328,
                 "z": 0.0
               }
             }
@@ -5933,7 +6766,7 @@
             {
               "FocusDelta": {
                 "x": 1.0,
-                "y": -8.742277657347586e-8,
+                "y": -8.742278e-8,
                 "z": 0.0
               }
             }
@@ -5949,8 +6782,8 @@
             },
             {
               "FocusDelta": {
-                "x": 0.9238795042037964,
-                "y": -0.3826834261417389,
+                "x": 0.9238795,
+                "y": -0.38268343,
                 "z": 0.0
               }
             }
@@ -5966,8 +6799,8 @@
             },
             {
               "FocusDelta": {
-                "x": 0.7071067690849304,
-                "y": -0.70710688829422,
+                "x": 0.70710677,
+                "y": -0.7071069,
                 "z": 0.0
               }
             }
@@ -5983,8 +6816,8 @@
             },
             {
               "FocusDelta": {
-                "x": 0.38268327713012695,
-                "y": -0.9238796830177307,
+                "x": 0.38268328,
+                "y": -0.9238797,
                 "z": 0.0
               }
             }
@@ -6000,7 +6833,7 @@
             },
             {
               "FocusDelta": {
-                "x": -8.742277657347586e-8,
+                "x": -8.742278e-8,
                 "y": -1.0,
                 "z": 0.0
               }
@@ -6017,8 +6850,8 @@
             },
             {
               "FocusDelta": {
-                "x": -0.3826834261417389,
-                "y": -0.9238794445991516,
+                "x": -0.38268343,
+                "y": -0.92387944,
                 "z": 0.0
               }
             }
@@ -6034,8 +6867,8 @@
             },
             {
               "FocusDelta": {
-                "x": -0.70710688829422,
-                "y": -0.7071065306663513,
+                "x": -0.7071069,
+                "y": -0.70710653,
                 "z": 0.0
               }
             }
@@ -6051,8 +6884,8 @@
             },
             {
               "FocusDelta": {
-                "x": -0.9238796830177307,
-                "y": -0.3826834261417389,
+                "x": -0.9238797,
+                "y": -0.38268343,
                 "z": 0.0
               }
             }
@@ -6069,7 +6902,7 @@
             {
               "FocusDelta": {
                 "x": -1.0,
-                "y": 1.7484555314695172e-7,
+                "y": 1.7484555e-7,
                 "z": 0.0
               }
             }
@@ -6085,8 +6918,8 @@
             },
             {
               "FocusDelta": {
-                "x": -0.9238794445991516,
-                "y": 0.38268375396728516,
+                "x": -0.92387944,
+                "y": 0.38268375,
                 "z": 0.0
               }
             }
@@ -6102,8 +6935,8 @@
             },
             {
               "FocusDelta": {
-                "x": -0.7071065306663513,
-                "y": 0.7071067690849304,
+                "x": -0.70710653,
+                "y": 0.70710677,
                 "z": 0.0
               }
             }
@@ -6119,8 +6952,8 @@
             },
             {
               "FocusDelta": {
-                "x": -0.3826834261417389,
-                "y": 0.9238796234130859,
+                "x": -0.38268343,
+                "y": 0.9238796,
                 "z": 0.0
               }
             }
@@ -6658,6 +7491,98 @@
         }
       }
     },
+    "figure surge": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8999999761581421
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8500000238418579
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.699999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.44999998807907104
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 8.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "fill and hold": {
       "steps": [
         {
@@ -6762,6 +7687,169 @@
         }
       }
     },
+    "fire red orange": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Color": "Red"
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Color": "Amber"
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 8.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 180.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "flash": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.800000011920929
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  0.800000011920929
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  0.800000011920929
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  0.800000011920929
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.800000011920929
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 3.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Wash"
+          },
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 1.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "floor eight": {
       "steps": [
         {
@@ -6782,8 +7870,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.5740251541137695,
-                "y": 0.5303300619125366,
+                "x": 0.57402515,
+                "y": 0.53033006,
                 "z": 0.0
               }
             }
@@ -6796,7 +7884,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.0606601238250732,
+                "x": 1.0606601,
                 "y": 0.75,
                 "z": 0.0
               }
@@ -6810,8 +7898,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.3858191967010498,
-                "y": 0.5303300619125366,
+                "x": 1.3858192,
+                "y": 0.53033006,
                 "z": 0.0
               }
             }
@@ -6825,7 +7913,7 @@
             {
               "FocusDelta": {
                 "x": 1.5,
-                "y": -6.556707887739321e-8,
+                "y": -6.556708e-8,
                 "z": 0.0
               }
             }
@@ -6838,8 +7926,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.3858191967010498,
-                "y": -0.5303301811218262,
+                "x": 1.3858192,
+                "y": -0.5303302,
                 "z": 0.0
               }
             }
@@ -6852,7 +7940,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.0606601238250732,
+                "x": 1.0606601,
                 "y": -0.75,
                 "z": 0.0
               }
@@ -6866,8 +7954,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.5740249156951904,
-                "y": -0.5303298830986023,
+                "x": 0.5740249,
+                "y": -0.5303299,
                 "z": 0.0
               }
             }
@@ -6880,8 +7968,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.3113415775478643e-7,
-                "y": 1.3113415775478643e-7,
+                "x": -1.3113416e-7,
+                "y": 1.3113416e-7,
                 "z": 0.0
               }
             }
@@ -6894,8 +7982,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.5740251541137695,
-                "y": 0.5303300619125366,
+                "x": -0.57402515,
+                "y": 0.53033006,
                 "z": 0.0
               }
             }
@@ -6908,7 +7996,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.0606603622436523,
+                "x": -1.0606604,
                 "y": 0.75,
                 "z": 0.0
               }
@@ -6922,8 +8010,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.3858195543289185,
-                "y": 0.530329704284668,
+                "x": -1.3858196,
+                "y": 0.5303297,
                 "z": 0.0
               }
             }
@@ -6937,7 +8025,7 @@
             {
               "FocusDelta": {
                 "x": -1.5,
-                "y": -1.7887320069576162e-8,
+                "y": -1.788732e-8,
                 "z": 0.0
               }
             }
@@ -6950,8 +8038,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.3858191967010498,
-                "y": -0.530330240726471,
+                "x": -1.3858192,
+                "y": -0.53033024,
                 "z": 0.0
               }
             }
@@ -6964,7 +8052,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.0606597661972046,
+                "x": -1.0606598,
                 "y": -0.75,
                 "z": 0.0
               }
@@ -6978,8 +8066,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.5740251541137695,
-                "y": -0.5303300619125366,
+                "x": -0.57402515,
+                "y": -0.53033006,
                 "z": 0.0
               }
             }
@@ -7350,6 +8438,112 @@
         }
       }
     },
+    "fy colour fade": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Color": "Amber"
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Color": "Pink"
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 16.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 270.0,
+        "speed": {
+          "Master": "Song"
+        }
+      },
+      "tricks": [
+        {
+          "Group": 6
+        }
+      ]
+    },
+    "glimmer": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.25
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 1.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 360.0,
+        "speed": {
+          "Master": "Song"
+        }
+      },
+      "tricks": [
+        {
+          "Shuffle": 2903
+        }
+      ]
+    },
     "gobo shake": {
       "steps": [
         {
@@ -7631,6 +8825,198 @@
           "Master": "Song"
         }
       }
+    },
+    "hey lift": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8999999761581421
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.75
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.5
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 4.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "hey sway": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 1.5,
+                "y": 0.4,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -1.5,
+                "y": -0.4,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Movers"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 32.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 180.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "hir purple dip": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Color": "Deep Blue"
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Color": "Purple"
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 16.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 270.0,
+        "speed": {
+          "Master": "Song"
+        }
+      },
+      "tricks": [
+        {
+          "Group": 6
+        }
+      ]
     },
     "hue rock": {
       "steps": [
@@ -8786,6 +10172,65 @@
         }
       ]
     },
+    "mover pop": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.699999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Beams"
+          },
+          {
+            "Role": "Movers"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 0.5,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "negative flash": {
       "steps": [
         {
@@ -9218,6 +10663,614 @@
         "once": false,
         "phase_offset_deg": 0.0,
         "phase_spread_deg": 360.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "ootb charge": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.949999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.935155987739563
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.890625
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8164060115814209
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.7124999761581421
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.5789059996604919
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.4156250059604645
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.2226559966802597
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 4.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 32.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "ootb eclipse": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.949999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 3.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 4.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 360.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "ootb reveal": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  1.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  1.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 6.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 4.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "ootb riff throb": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.800000011920929
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 3.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 2.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "ootb searchlights": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 1.1481,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 2.1213,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 2.7716,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 3.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 2.7716,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 2.1213,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 1.1481,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -1.1481,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -2.1213,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -2.7716,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -3.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -2.7716,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -2.1213,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "FocusDelta": {
+                "x": -1.1481,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ],
+          "ease": "Sine",
+          "transition": 1.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Role": "Movers"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 16.0,
+        "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 180.0,
         "speed": {
           "Master": "Song"
         }
@@ -10334,6 +12387,125 @@
       "tricks": [
         {
           "Group": 4
+        }
+      ]
+    },
+    "radio hit": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.6000000238418579
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.4000000059604645
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.699999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Wash"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 1.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 360.0,
+        "speed": {
+          "Master": "Song"
+        }
+      },
+      "tricks": [
+        {
+          "Shuffle": 4021
         }
       ]
     },
@@ -11496,8 +13668,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.3826834559440613,
-                "y": 0.9238795042037964,
+                "x": 0.38268346,
+                "y": 0.9238795,
                 "z": 0.0
               }
             }
@@ -11510,8 +13682,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.7071067690849304,
-                "y": 0.7071067690849304,
+                "x": 0.70710677,
+                "y": 0.70710677,
                 "z": 0.0
               }
             }
@@ -11524,8 +13696,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.9238795042037964,
-                "y": 0.38268327713012695,
+                "x": 0.9238795,
+                "y": 0.38268328,
                 "z": 0.0
               }
             }
@@ -11539,7 +13711,7 @@
             {
               "FocusDelta": {
                 "x": 1.0,
-                "y": -8.742277657347586e-8,
+                "y": -8.742278e-8,
                 "z": 0.0
               }
             }
@@ -11552,8 +13724,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.9238795042037964,
-                "y": -0.3826834261417389,
+                "x": 0.9238795,
+                "y": -0.38268343,
                 "z": 0.0
               }
             }
@@ -11566,8 +13738,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.7071067690849304,
-                "y": -0.70710688829422,
+                "x": 0.70710677,
+                "y": -0.7071069,
                 "z": 0.0
               }
             }
@@ -11580,8 +13752,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.38268327713012695,
-                "y": -0.9238796830177307,
+                "x": 0.38268328,
+                "y": -0.9238797,
                 "z": 0.0
               }
             }
@@ -11594,7 +13766,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -8.742277657347586e-8,
+                "x": -8.742278e-8,
                 "y": -1.0,
                 "z": 0.0
               }
@@ -11608,8 +13780,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.3826834261417389,
-                "y": -0.9238794445991516,
+                "x": -0.38268343,
+                "y": -0.92387944,
                 "z": 0.0
               }
             }
@@ -11622,8 +13794,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.70710688829422,
-                "y": -0.7071065306663513,
+                "x": -0.7071069,
+                "y": -0.70710653,
                 "z": 0.0
               }
             }
@@ -11636,8 +13808,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.9238796830177307,
-                "y": -0.3826834261417389,
+                "x": -0.9238797,
+                "y": -0.38268343,
                 "z": 0.0
               }
             }
@@ -11651,7 +13823,7 @@
             {
               "FocusDelta": {
                 "x": -1.0,
-                "y": 1.7484555314695172e-7,
+                "y": 1.7484555e-7,
                 "z": 0.0
               }
             }
@@ -11664,8 +13836,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.9238794445991516,
-                "y": 0.38268375396728516,
+                "x": -0.92387944,
+                "y": 0.38268375,
                 "z": 0.0
               }
             }
@@ -11678,8 +13850,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.7071065306663513,
-                "y": 0.7071067690849304,
+                "x": -0.70710653,
+                "y": 0.70710677,
                 "z": 0.0
               }
             }
@@ -11692,8 +13864,8 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.3826834261417389,
-                "y": 0.9238796234130859,
+                "x": -0.38268343,
+                "y": 0.9238796,
                 "z": 0.0
               }
             }
@@ -12436,6 +14608,98 @@
         }
       ]
     },
+    "sleeptalker surge": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8999999761581421
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8500000238418579
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.699999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.44999998807907104
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 8.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "snake": {
       "steps": [
         {
@@ -12543,6 +14807,65 @@
         }
       }
     },
+    "soft bump": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.30000001192092896
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 3.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Wash"
+          },
+          {
+            "Role": "Back"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 0.5,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
     "sparkle": {
       "steps": [
         {
@@ -12592,6 +14915,89 @@
       "tricks": [
         {
           "Shuffle": 1741
+        }
+      ]
+    },
+    "sparkle hit": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.44999998807907104
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.6000000238418579
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          },
+          {
+            "Role": "Wash"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 0.75,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 360.0,
+        "speed": {
+          "Master": "Song"
+        }
+      },
+      "tricks": [
+        {
+          "Shuffle": 1187
         }
       ]
     },
@@ -13874,6 +16280,98 @@
       "timing": {
         "direction": "Forward",
         "measure": 32.0,
+        "once": true,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "surge": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8999999761581421
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.8500000238418579
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.699999988079071
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  -0.44999998807907104
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 1.0,
+          "width": 2.0
+        }
+      ],
+      "target": {
+        "Role": "Wash"
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 8.0,
         "once": true,
         "phase_offset_deg": 0.0,
         "phase_spread_deg": 0.0,
@@ -16436,7 +18934,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.5740251541137695,
+                "x": 0.57402515,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16450,7 +18948,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.0606601238250732,
+                "x": 1.0606601,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16464,7 +18962,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.3858191967010498,
+                "x": 1.3858192,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16492,7 +18990,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.3858191967010498,
+                "x": 1.3858192,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16506,7 +19004,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 1.0606601238250732,
+                "x": 1.0606601,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16520,7 +19018,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": 0.5740249156951904,
+                "x": 0.5740249,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16534,7 +19032,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.3113415775478643e-7,
+                "x": -1.3113416e-7,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16548,7 +19046,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.5740251541137695,
+                "x": -0.57402515,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16562,7 +19060,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.0606603622436523,
+                "x": -1.0606604,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16576,7 +19074,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.3858195543289185,
+                "x": -1.3858196,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16604,7 +19102,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.3858191967010498,
+                "x": -1.3858192,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16618,7 +19116,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -1.0606597661972046,
+                "x": -1.0606598,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -16632,7 +19130,7 @@
           "apply": [
             {
               "FocusDelta": {
-                "x": -0.5740251541137695,
+                "x": -0.57402515,
                 "y": 0.0,
                 "z": 0.0
               }
@@ -18464,6 +20962,35 @@
       "about": "Blinders and audience wash.",
       "kind": "Group",
       "name": "Audience",
+      "required": false
+    },
+    {
+      "about": "Vertical stacks of lamps upstage, a matrix with height: where falls, climbs and staircases read. Most rigs have none, so whatever is written for towers must also read on Back, which plays it there.",
+      "fallback": [
+        "Back"
+      ],
+      "kind": "Group",
+      "name": "Towers",
+      "required": false
+    },
+    {
+      "about": "Blinders facing the audience: the top of a hit or an ending, never more than a few a song. Where a room has none, its audience wash takes the flash, else its wash in white.",
+      "fallback": [
+        "Audience",
+        "Wash"
+      ],
+      "kind": "Group",
+      "name": "Blinders",
+      "required": false
+    },
+    {
+      "about": "Dedicated strobes, for peaks only, capped by the venue's strobe ceiling. Where a room has none, the wash flashes its dimmer instead, else the back.",
+      "fallback": [
+        "Wash",
+        "Back"
+      ],
+      "kind": "Group",
+      "name": "Strobe",
       "required": false
     },
     {

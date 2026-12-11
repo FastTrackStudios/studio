@@ -1,0 +1,18 @@
+[package]
+name = "ignition-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition's factory library as data: looks, colour presets, the role vocabulary, venue role maps, plans and intent cues, with how a user layer lies over it"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+light-effect-library.workspace = true
+lighting-data.workspace = true

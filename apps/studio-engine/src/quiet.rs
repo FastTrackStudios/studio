@@ -1,0 +1,83 @@
+//! Effects nobody can hear, parked: not run, their state kept.
+//!
+//! A song played reference-only (every music folder muted) still ran every
+//! plug-in on every muted track, a few cores' worth on voyager. A track is
+//! heard when its chain's output reaches the master or a hardware output:
+//! through its fader (not muted, not off under solo) to its parent (or the
+//! master), or through a send that isn't muted, which a pre-fader or pre-FX
+//! send does even with the fader shut. The effects on a track that isn't
+//! heard (its own, and its items') are parked by `Mix` ([`QUIET_AFTER`]
+//! after it goes quiet, so the fader's fade and the effects' tails finish
+//! first), and taken out of the park at once when it's heard again.
+
+use std::collections::BTreeSet;
+
+use effect_chains::Owner;
+use mixer::Pass;
+use project::ProjectState;
+use project_graph::effects::Effect;
+use routing::{Destination, Tap};
+use track::TrackId;
+
+/// How long a track has been unheard before its effects are parked.
+pub(crate) const QUIET_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The tracks whose chain's output reaches nothing heard.
+pub(crate) fn unheard_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
+    let tracks = project.tracks.all();
+    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    let pass = |n: usize| passes.as_ref().map_or(Pass::On, |passes| passes[n]);
+    let mut heard: BTreeSet<TrackId> = BTreeSet::new();
+    // Heard only grows: go round until nothing more is.
+    loop {
+        let before = heard.len();
+        for (n, track) in tracks.iter().enumerate() {
+            if heard.contains(&track.id) {
+                continue;
+            }
+            let fader_open = !project.mixer.strip(track.id).muted && pass(n) != Pass::Off;
+            let through_fader = fader_open
+                && (pass(n) == Pass::Monitor
+                    || (project.routing.parent_send(track.id)
+                        && track.parent.filter(|parent| project.tracks.get(*parent).is_some()).is_none_or(|parent| heard.contains(&parent))));
+            let through_send = project.routing.sends().iter().filter(|send| send.from == track.id && !send.muted && send.audio.is_some()).any(|send| {
+                (fader_open || send.tap != Tap::PostFader)
+                    && match send.to {
+                        Destination::Track { track: to, .. } => heard.contains(&to),
+                        Destination::Hardware { .. } => true,
+                    }
+            });
+            if through_fader || through_send {
+                heard.insert(track.id);
+            }
+        }
+        if heard.len() == before {
+            break;
+        }
+    }
+    tracks.iter().map(|track| track.id).filter(|id| !heard.contains(id)).collect()
+}
+
+/// Of `effects`, the ones on a track nobody hears: its own chain's, and its
+/// items'. Input effects (what's recorded through) and the master's run on.
+pub(crate) fn unheard_effects<'e>(project: &ProjectState, effects: impl Iterator<Item = &'e Effect>) -> BTreeSet<Effect> {
+    let unheard = unheard_tracks(project);
+    if unheard.is_empty() {
+        return BTreeSet::new();
+    }
+    let track_of = |owner: Owner| match owner {
+        Owner::Track(track) => Some(track),
+        Owner::Item(item) => project.items.get(item).map(|item| item.track),
+        _ => None,
+    };
+    effects
+        .filter(|effect| {
+            let owner = match effect {
+                Effect::Block(id) => project.effects.block(*id).map(|(owner, ..)| owner),
+                Effect::Chain(owner) => Some(*owner),
+            };
+            owner.and_then(track_of).is_some_and(|track| unheard.contains(&track))
+        })
+        .copied()
+        .collect()
+}

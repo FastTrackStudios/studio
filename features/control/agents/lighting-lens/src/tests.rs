@@ -5,7 +5,7 @@ use architect_surface::{Class, Surface, Value};
 use project::ProjectState;
 use serde_json::json;
 
-use crate::Lens;
+use crate::{Known, Lens};
 
 /// The project as a document holds it, changed by each action's own rule
 /// (`ProjectState::apply`), read back whole.
@@ -1735,4 +1735,53 @@ fn a_change_nothing_takes_is_refused_pointing_at_the_read() {
     let fault = lens.call("lighting.change", json!({ "section": "Intro", "colour": "Red" })).unwrap_err();
     assert_eq!(fault.class, Class::NotFound);
     assert_eq!(fault.see, ["lighting.show_of_song"]);
+}
+
+/// A look field the look doesn't have was dropped without a word (the
+/// recital: `{"color": …}` and `{"strobe": …}` placed a look that did
+/// nothing). It is refused, naming the fields a look has.
+#[test]
+fn a_look_field_the_look_has_not_got_is_refused_with_the_ones_it_has() {
+    let (_, lens, item) = with_heads();
+    let fault = lens
+        .call(
+            "lighting.place",
+            json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "strobe": 1 } }),
+        )
+        .unwrap_err();
+    assert_eq!(fault.class, Class::BadCall, "{}", fault.message);
+    assert!(fault.message.contains("strobe isn't a look field"), "{}", fault.message);
+    for field in ["colour", "position", "beam", "level", "effects"] {
+        assert!(fault.message.contains(field), "names {field}: {}", fault.message);
+    }
+    let shows = lens.call("lighting.shows", json!({})).unwrap();
+    assert_eq!(shows["items"][0]["clips"].as_array().unwrap().len(), 0, "nothing refused was kept");
+    lens.call(
+        "lighting.place",
+        json!({ "item": item, "lane": 1, "at": { "section": "Verse" }, "look": { "colour": "Red", "level": 1.0 } }),
+    )
+    .expect("the fields it has still place");
+}
+
+/// An effect file in the library's folder that doesn't load is refused
+/// with its error, not as an effect nobody has heard of.
+#[test]
+fn an_effect_that_does_not_load_is_refused_with_its_error() {
+    let mut known = Known::of(&ProjectState::default());
+    known.add_library(&[
+        json!({ "name": "glow", "kind": "frame" }),
+        json!({ "name": "half done", "kind": "recipe", "plays": false, "error": "half done:1: expected ')'" }),
+    ]);
+    assert!(known.effect("glow").is_ok());
+    let fault = known.effect("half done").unwrap_err();
+    assert!(
+        fault.message.contains("doesn't load (half done:1: expected ')')"),
+        "{}",
+        fault.message
+    );
+    assert!(
+        !known.effects.iter().any(|e| e == "half done"),
+        "a file that never loaded isn't an effect to offer"
+    );
+    assert!(known.effect("nope").unwrap_err().message.contains("there's no effect nope"));
 }

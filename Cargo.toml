@@ -9,6 +9,8 @@ resolver = "3"
 # (Cargo reads a glob that matches nothing as a literal path, so each of the
 # three folders must keep at least one crate.)
 members = ["foundation/*", "features/*/*/*", "apps/*", "xtask"]
+# Third-party crates patched for a reason their FTS-PATCH.md gives.
+exclude = ["vendor/printpdf"]
 
 [workspace.package]
 version = "0.1.0"
@@ -32,8 +34,11 @@ assembly-token-limit = 48000
 contract-allow = ["architect", "schemars", "serde", "thiserror"]
 
 [workspace.dependencies]
+# The computer's time zone, for what day it is here.
+jiff = "0.2"
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
+ableton-remote = { path = "features/session/transport-link/ableton-remote" }
 account = { path = "features/session/accounts/account" }
 account-auth = { path = "features/session/accounts/account-auth" }
 account-conformance = { path = "features/session/accounts/account-conformance" }
@@ -101,6 +106,9 @@ delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 desk-items = { path = "features/lighting/playback/desk-items" }
 desk-view = { path = "features/lighting/playback/desk-view" }
+drive-access = { path = "features/session/drive/drive-access" }
+drive-access-conformance = { path = "features/session/drive/drive-access-conformance" }
+drive-access-fake = { path = "features/session/drive/drive-access-fake" }
 drum-hits = { path = "features/lighting/shows/drum-hits" }
 device-input = { path = "features/engine/graph/device-input" }
 device-settings = { path = "features/engine/device-settings/device-settings" }
@@ -133,6 +141,7 @@ effect-chains = { path = "features/project/fx-chain/effect-chains" }
 effect-library = { path = "features/lighting/effects/effect-library" }
 effect-library-conformance = { path = "features/lighting/effects/effect-library-conformance" }
 effect-library-folder = { path = "features/lighting/effects/effect-library-folder" }
+effect-library-show = { path = "features/lighting/effects/effect-library-show" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engine-readings = { path = "features/session/telemetry/engine-readings" }
@@ -143,10 +152,12 @@ eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-engine = { path = "features/dsp/eq/eq-engine" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
+event-report = { path = "features/setlists/events/event-report" }
 face = { path = "features/ui/kit/face" }
 face-form = { path = "features/ui/kit/face-form" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
+fixture-test = { path = "features/lighting/fixtures/fixture-test" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fts-theme = { path = "features/ui/themes/fts" }
 gate = { path = "features/dsp/dynamics/gate" }
@@ -167,6 +178,12 @@ history = { path = "features/project/history/history" }
 history-conformance = { path = "features/project/history/history-conformance" }
 history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
+ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
+ignition-library = { path = "features/lighting/ignition/ignition-library" }
+ignition-link = { path = "features/lighting/ignition/ignition-link" }
+lan-carrier = { path = "features/session/carriers/lan-carrier" }
+launcher-model = { path = "features/places/launcher/launcher-model" }
+launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
 job-board = { path = "features/engine/jobs/job-board" }
@@ -203,9 +220,12 @@ lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 live-tap = { path = "features/engine/graph/live-tap" }
+loading = { path = "features/project/loading/loading" }
+loading-view = { path = "features/project/loading/loading-view" }
 logic = { path = "features/project/import/logic" }
 loopback-carrier = { path = "features/session/carriers/loopback-carrier" }
 loro-project = { path = "features/project/document/loro-project" }
+luau-web = { path = "features/lighting/effects/luau-web" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
@@ -272,6 +292,7 @@ patch-change-conformance = { path = "features/items/patch-changes/patch-change-c
 patch-change-fake = { path = "features/items/patch-changes/patch-change-fake" }
 patch-change-local = { path = "features/items/patch-changes/patch-change-local" }
 peak-store = { path = "features/project/media/peak-store" }
+people = { path = "features/setlists/people/people" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
@@ -360,6 +381,7 @@ show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-import = { path = "features/lighting/shows/show-import" }
 show-player = { path = "features/lighting/shows/show-player" }
+show-position = { path = "features/session/transport-link/show-position" }
 showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }
 signal-conformance = { path = "features/signal/chain/signal-conformance" }
@@ -388,9 +410,11 @@ sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 spelling = { path = "features/music/key/spelling" }
+stage-3d = { path = "features/lighting/stage/stage-3d" }
 stage-link = { path = "features/lighting/stage/stage-link" }
 stage-picture = { path = "features/lighting/stage/stage-picture" }
 stage-view = { path = "features/lighting/stage/stage-view" }
+stage-web = { path = "features/lighting/stage/stage-web" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
@@ -399,8 +423,13 @@ strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
+signal-web = { path = "apps/signal-web" }
+signal-rig-link = { path = "features/signal/performance/signal-rig-link" }
+studio-ios-assembly = { path = "apps/studio-ios-assembly" }
 studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+studio-web-engine = { path = "apps/studio-web-engine" }
+studio-web-assembly = { path = "apps/studio-web-assembly" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }
@@ -466,6 +495,8 @@ view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }
 vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
+web-canvas = { path = "features/ui/kit/web-canvas" }
+web-drive-access = { path = "features/session/drive/web-drive-access" }
 which-key = { path = "features/ui/kit/which-key" }
 workspace = { path = "features/ui/workspace/workspace" }
 
@@ -512,6 +543,10 @@ hound = "3.5.1"
 rubato = "0.16.2"
 # The project document (today's Studio pins 1.18.0; its documents are read by it).
 loro = "=1.18.0"
+# Drive's own client (its /sync over Loro), for the web app's live tree and
+# writes (web-drive-access, wasm only); Drive's content hash for a blob put.
+drive-client = { git = "https://github.com/FastTrackStudios/drive", rev = "034d853b4b4b575f2624f90954c10c985704b29b" }
+blake3 = "1.8"
 serde_json = "1"
 # The lighting evaluator's per-frame arena (light-arena).
 bumpalo = { version = "3.20", features = ["allocator-api2"] }
@@ -659,19 +694,22 @@ dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b7060
 # today's Studio patches it to its vendored copy, which adds wide x86 registers
 # with bit-for-bit the same output (FTS-PATCH.md in that folder).
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
+# printpdf with its JS API behind a feature: its wasm exports kept the
+# Session chunk in the web page's first download (vendor/printpdf/FTS-PATCH.md).
+printpdf = { path = "vendor/printpdf" }
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 # nice-plug-dioxus at `fts-baseview-03` is written against baseview 0.3.3.
 baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }
 # Blitz from the FTS fork, one revision across all blitz crates, and
 # anyrender from the same one.
-# Blitz branch fix/pointer-capture: a default-prevented press holds the pointer, cursor changes reach the window, overlay layers not repainted every frame.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
+# Blitz branch fix/pointer-capture: a default-prevented press holds the pointer, cursor changes reach the window, overlay layers not repainted every frame; iOS draws its frames at the screen's refresh (a CADisplayLink: scroll, fling, page updates, transitions); composited layers clipped right under a safe-area inset; FTS_BENCH plays a scripted finger and records frame costs.
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
 # Vendor branch fix/frame-grab-per-device: the frame grab (a shot is the
 # presented frame) plus a rasterizer per window device, on fts/shared-encodings.
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "2365ad99a4ef4e7520c57f485f7c74ad7f135eb4" }
@@ -681,13 +719,13 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "1c42f3f37bdaa23948d5d8f8204c3de6ec8e6daf" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }

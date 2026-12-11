@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the bars filling from one end over a bar and staying full — the top of a section or a riser",
+	kind = "build",
+	weight = "light",
+	tags = { "bars", "fill-up", "riser" },
 	recipe = {
 		steps = {
 			{

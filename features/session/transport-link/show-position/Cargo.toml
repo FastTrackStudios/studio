@@ -1,0 +1,17 @@
+[package]
+name = "show-position"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Where a set is playing (its song, the seconds into it, playing or not, and when that was) and what a transport does to it: what Chart, Lyrics and the progress bar follow, whoever plays"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

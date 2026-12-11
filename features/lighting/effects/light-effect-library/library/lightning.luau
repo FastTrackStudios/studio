@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "scattered white flashes on the back wall with long dark gaps, each strike falling away — intros and breakdowns",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "lightning", "back", "storm" },
 	recipe = {
 		steps = {
 			{

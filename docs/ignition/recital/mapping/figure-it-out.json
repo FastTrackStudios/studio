@@ -1,0 +1,499 @@
+{
+  "song": "figure-it-out",
+  "bpm": 108.0,
+  "method": "see /tmp/recital-analysis/mapping.py docstring",
+  "sections": [
+    {
+      "section": "Intro",
+      "bars": [
+        2,
+        6
+      ],
+      "start_sec": 4.444,
+      "end_sec": 13.333,
+      "look": "dramatic-silhouette",
+      "look_today": "dramatic-silhouette",
+      "energy": 0.3,
+      "focus": "silhouette",
+      "triggers": [],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 0.15,
+          "towers": 0.45
+        },
+        "fx": {},
+        "hits_per_bar": 0.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Verse 1",
+      "bars": [
+        7,
+        15
+      ],
+      "start_sec": 13.333,
+      "end_sec": 31.111,
+      "look": "dramatic-silhouette",
+      "look_today": "dramatic-silhouette",
+      "energy": 0.4,
+      "focus": "ambient",
+      "triggers": [
+        {
+          "at": "7.1",
+          "action": "fill",
+          "length_beats": 32.0,
+          "fx_tags": [
+            "call-response"
+          ]
+        }
+      ],
+      "class": "gap-fix",
+      "signature": null,
+      "gap_fixes": [
+        "call and response: the promoted `call response` effect, held as a Fill over the section"
+      ],
+      "show": {
+        "levels": {
+          "bars": 0.2,
+          "key": 0.4,
+          "towers": 1.0
+        },
+        "fx": {
+          "figure call": 1.0
+        },
+        "hits_per_bar": 0.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Drums In",
+      "bars": [
+        15,
+        23
+      ],
+      "start_sec": 31.111,
+      "end_sec": 48.889,
+      "look": "groove-drive",
+      "look_today": "groove-drive",
+      "energy": 0.8,
+      "focus": "all",
+      "triggers": [],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 0.5,
+          "floor": 1.0,
+          "key": 0.7,
+          "movers": 0.8,
+          "towers": 0.85,
+          "wash": 0.5
+        },
+        "fx": {
+          "figure snare crack": 1.0,
+          "figure kick floor": 1.0
+        },
+        "hits_per_bar": 0.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "PreChorus",
+      "bars": [
+        22,
+        30
+      ],
+      "start_sec": 48.889,
+      "end_sec": 66.667,
+      "look": "intimate-verse",
+      "look_today": "intimate-verse",
+      "energy": 0.55,
+      "focus": "lead",
+      "triggers": [
+        {
+          "at": "29.1",
+          "action": "fill",
+          "length_beats": 8.0,
+          "fx": "ootb converge"
+        }
+      ],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 0.4,
+          "key": 0.6,
+          "movers": 0.7,
+          "towers": 0.6,
+          "wash": 0.4
+        },
+        "fx": {
+          "ootb converge": 0.25
+        },
+        "hits_per_bar": 0.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Chorus",
+      "bars": [
+        30,
+        39
+      ],
+      "start_sec": 66.667,
+      "end_sec": 86.667,
+      "look": "riff-hammer",
+      "look_today": "riff-hammer",
+      "energy": 0.95,
+      "focus": "all",
+      "triggers": [
+        {
+          "at": "31.1",
+          "action": "hit",
+          "role": "all(flash)",
+          "decay_beats": 0.4,
+          "follows": [
+            "kick"
+          ]
+        },
+        {
+          "at": "31.1",
+          "action": "hit",
+          "role": "movers",
+          "fx": "ootb fan",
+          "length_beats": 8.0,
+          "note": "the beam fan opening a chorus"
+        }
+      ],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 1.0,
+          "floor": 1.0,
+          "key": 0.9,
+          "movers": 1.0,
+          "towers": 1.0,
+          "wash": 0.7
+        },
+        "fx": {
+          "figure riff": 1.0,
+          "ootb fan": 0.22
+        },
+        "hits_per_bar": 0.11,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Instrumental",
+      "bars": [
+        39,
+        43
+      ],
+      "start_sec": 86.667,
+      "end_sec": 95.556,
+      "look": "groove-drive",
+      "look_today": "groove-drive",
+      "energy": 0.6,
+      "focus": "all",
+      "triggers": [
+        {
+          "at": "39.1",
+          "action": "fill",
+          "length_beats": 16.0,
+          "fx_tags": [
+            "call-response"
+          ]
+        },
+        {
+          "at": "43.3",
+          "action": "stop",
+          "length_beats": 2.0,
+          "settle": 0,
+          "release_hit": false
+        }
+      ],
+      "class": "gap-fix",
+      "signature": null,
+      "gap_fixes": [
+        "call and response: the promoted `call response` effect, held as a Fill over the section"
+      ],
+      "show": {
+        "levels": {
+          "bars": 0.6,
+          "key": 0.6,
+          "movers": 0.9,
+          "towers": 1.0
+        },
+        "fx": {
+          "ootb tower fall": 0.25,
+          "figure call": 0.75
+        },
+        "hits_per_bar": 0.0,
+        "black": 0.12
+      }
+    },
+    {
+      "section": "Verse 2",
+      "bars": [
+        44,
+        52
+      ],
+      "start_sec": 95.556,
+      "end_sec": 113.333,
+      "look": "groove-drive",
+      "look_today": "groove-drive",
+      "energy": 0.8,
+      "focus": "all",
+      "triggers": [],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 0.5,
+          "floor": 1.0,
+          "key": 0.7,
+          "movers": 0.8,
+          "towers": 0.85,
+          "wash": 0.5
+        },
+        "fx": {
+          "figure snare crack": 1.0,
+          "figure kick floor": 1.0
+        },
+        "hits_per_bar": 0.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Chorus",
+      "bars": [
+        52,
+        61
+      ],
+      "start_sec": 113.333,
+      "end_sec": 133.333,
+      "look": "riff-hammer",
+      "look_today": "riff-hammer",
+      "energy": 0.95,
+      "focus": "all",
+      "triggers": [
+        {
+          "at": "52.1",
+          "action": "hit",
+          "role": "all(flash)",
+          "decay_beats": 0.4,
+          "follows": [
+            "kick"
+          ]
+        }
+      ],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 1.0,
+          "floor": 1.0,
+          "key": 0.9,
+          "movers": 1.0,
+          "towers": 1.0,
+          "wash": 0.7
+        },
+        "fx": {
+          "figure riff": 1.0
+        },
+        "hits_per_bar": 0.11,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Turn Around",
+      "bars": [
+        61,
+        63
+      ],
+      "start_sec": 133.333,
+      "end_sec": 137.778,
+      "look": "still-picture",
+      "look_today": "still-picture",
+      "energy": 0.4,
+      "focus": "ambient",
+      "triggers": [
+        {
+          "at": "62.1",
+          "action": "hit",
+          "role": "bars+movers+towers",
+          "decay_beats": 0.4,
+          "follows": [
+            "kick",
+            "snare"
+          ]
+        },
+        {
+          "at": "62.2",
+          "action": "hit",
+          "role": "bars+movers+towers",
+          "decay_beats": 0.4,
+          "follows": [
+            "snare"
+          ]
+        }
+      ],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 0.5,
+          "key": 0.4,
+          "towers": 0.2
+        },
+        "fx": {},
+        "hits_per_bar": 1.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Guitar Solo",
+      "bars": [
+        63,
+        73
+      ],
+      "start_sec": 137.778,
+      "end_sec": 160.0,
+      "look": "groove-drive",
+      "look_today": "groove-drive",
+      "energy": 0.55,
+      "focus": "all",
+      "triggers": [],
+      "class": "gap-fix",
+      "signature": null,
+      "gap_fixes": [
+        "F7 bar tick in Groove Drive (its roles say it; its continuous lacks it)"
+      ],
+      "show": {
+        "levels": {
+          "bars": 0.4,
+          "key": 0.5,
+          "movers": 0.9,
+          "towers": 0.55,
+          "wash": 0.4
+        },
+        "fx": {
+          "ootb bass swell": 0.8
+        },
+        "hits_per_bar": 0.0,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "Band IN",
+      "bars": [
+        73,
+        83
+      ],
+      "start_sec": 160.0,
+      "end_sec": 182.222,
+      "look": "driving-chorus",
+      "look_today": "driving-chorus",
+      "energy": 1.0,
+      "focus": "all",
+      "triggers": [
+        {
+          "at": "73.1",
+          "action": "hit",
+          "role": "all(flash)",
+          "decay_beats": 0.4,
+          "follows": []
+        },
+        {
+          "at": "73.1",
+          "action": "hit",
+          "role": "movers",
+          "fx": "ootb fan",
+          "length_beats": 8.0,
+          "note": "the beam fan opening a chorus"
+        }
+      ],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 1.0,
+          "floor": 1.0,
+          "key": 1.0,
+          "movers": 1.0,
+          "towers": 1.0,
+          "wash": 0.9
+        },
+        "fx": {
+          "figure strobe": 1.0,
+          "ootb fan": 0.2
+        },
+        "hits_per_bar": 0.1,
+        "black": 0.0
+      }
+    },
+    {
+      "section": "END",
+      "bars": [
+        82,
+        84
+      ],
+      "start_sec": 182.222,
+      "end_sec": 187.778,
+      "look": "ember-fade",
+      "look_today": "ember-fade",
+      "energy": 0.55,
+      "focus": "all",
+      "triggers": [
+        {
+          "at": "83.1.5",
+          "action": "hit",
+          "role": "bars+movers+towers",
+          "decay_beats": 0.25,
+          "follows": [
+            "kick",
+            "snare"
+          ]
+        },
+        {
+          "at": "84.3",
+          "action": "ending",
+          "length_beats": 6.0,
+          "fx": "blackout"
+        }
+      ],
+      "class": "covered",
+      "signature": null,
+      "gap_fixes": [],
+      "show": {
+        "levels": {
+          "bars": 0.8,
+          "key": 0.8,
+          "movers": 0.8,
+          "towers": 0.7
+        },
+        "fx": {},
+        "hits_per_bar": 0.4,
+        "black": 0.4
+      }
+    }
+  ],
+  "coverage": {
+    "covered": 0.733,
+    "song-specific": 0.0,
+    "gap-fix": 0.267,
+    "seconds": 183.3
+  }
+}

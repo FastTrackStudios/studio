@@ -1,0 +1,145 @@
+//! What each strip's fader plays: its settings and the envelopes that move
+//! them. Ported as is from `apps/studio-engine/src/automate.rs` (the
+//! desktop engine's), less what the web engine doesn't make yet (effects'
+//! lanes, patch changes). The two must stay alike: the null test
+//! (`tests/null.rs`) hears it when they don't.
+
+use automation::{Mode, Target};
+use project::ProjectState;
+use routing::SendId;
+use strip_fader::{Lane, Lanes, Settings, StripFaderController};
+use track::TrackId;
+
+/// A fader and the envelopes last sent to it.
+pub(crate) struct Fader {
+    pub controller: StripFaderController,
+    pub lanes: Lanes,
+}
+
+impl Fader {
+    pub fn new(controller: StripFaderController) -> Fader {
+        Fader { controller, lanes: Lanes::default() }
+    }
+
+    /// Follow `settings` and `lanes`; the lanes are sent only when they
+    /// changed (a busy queue leaves them for the next follow).
+    pub fn follow(&mut self, settings: Settings, lanes: Lanes) {
+        self.controller.follow(settings);
+        self.controller.collect();
+        if lanes != self.lanes && self.controller.play(lanes.clone()).is_ok() {
+            self.lanes = lanes;
+        }
+    }
+}
+
+fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve::Point> {
+    automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo)
+}
+
+fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
+    let envelope = project.automation.on(&target.address())?;
+    if !project.plays(envelope) {
+        return None;
+    }
+    Some((Lane { points: played(project, envelope) }, project.mode_for(&envelope.target) != Mode::TrimRead))
+}
+
+fn lanes(project: &ProjectState, volume: Option<Target>, pan: Option<Target>, mute: Option<Target>) -> Lanes {
+    let get = |target: Option<Target>| target.and_then(|target| lane(project, target));
+    let (volume, pan) = (get(volume), get(pan));
+    Lanes {
+        volume_replaces: volume.as_ref().is_some_and(|(_, replaces)| *replaces),
+        pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
+        volume: volume.map(|(lane, _)| lane),
+        pan: pan.map(|(lane, _)| lane),
+        volume_pre_fx: None,
+        pan_pre_fx: None,
+        mute: get(mute).map(|(lane, _)| lane),
+    }
+}
+
+/// A track's fader: its strip, silent while muted or left out of a solo.
+pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
+    let strip = project.mixer.strip(track);
+    Settings {
+        gain: strip.gain,
+        pan: strip.pan,
+        inverted: strip.inverted,
+        silent: project.tracks.get(track).is_none() || strip.muted || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+    }
+}
+
+/// A track's trim: its gain at the centre, never silent.
+pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
+    Settings { gain: 10f64.powf(project.mixer.strip(track).trim / 20.0), pan: 0.0, inverted: false, silent: false }
+}
+
+pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
+    lanes(project, Some(Target::Volume(track)), Some(Target::Pan(track)), Some(Target::Mute(track)))
+}
+
+/// A track's pre-FX node: unity, its envelopes the only thing it plays.
+pub(crate) const PRE_FX: Settings = Settings { gain: 1.0, pan: 0.0, inverted: false, silent: false };
+
+pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
+    let get = |target: Target| lane(project, target).map(|(lane, _)| lane);
+    Lanes { volume: get(Target::VolumePreFx(track)), pan: get(Target::PanPreFx(track)), ..Lanes::default() }
+}
+
+pub(crate) fn master_settings(project: &ProjectState) -> Settings {
+    let strip = &project.mixer.master;
+    Settings { gain: strip.gain, pan: strip.pan, inverted: strip.inverted, silent: strip.muted }
+}
+
+pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
+    lanes(project, Some(Target::MasterVolume), Some(Target::MasterPan), None)
+}
+
+/// A send's level and pan (the old engine's rule): silent while muted or
+/// while its track plays nothing under a solo.
+pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
+    let Some(send) = project.routing.send(id) else { return Settings::SILENT };
+    Settings {
+        gain: send.gain,
+        pan: send.pan,
+        inverted: send.inverted,
+        silent: send.muted || project.mixer.pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off,
+    }
+}
+
+pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
+    lanes(project, Some(Target::SendVolume(id)), Some(Target::SendPan(id)), Some(Target::SendMute(id)))
+}
+
+/// Every item's envelopes as its player applies them.
+pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
+    let mut out = item::ItemEnvelopes::new();
+    for envelope in project.automation.envelopes() {
+        if !project.plays(envelope) {
+            continue;
+        }
+        let Some(target) = Target::from_address(&envelope.target) else { continue };
+        let id = match &target {
+            Target::ItemVolume(id) | Target::ItemPan(id) | Target::ItemMute(id) | Target::ItemPitch(id) | Target::TakeVolume { item: id, .. } => *id,
+            _ => continue,
+        };
+        let Some(item) = project.items.get(id) else { continue };
+        let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
+        let points = played(project, envelope);
+        match target {
+            Target::ItemVolume(_) => curves.volume = points,
+            Target::ItemPan(_) => curves.pan = points,
+            Target::ItemMute(_) => curves.mute = points,
+            Target::ItemPitch(_) => curves.pitch = points,
+            Target::TakeVolume { lane, .. } => {
+                let Some(comping) = project.compings.get(project::lanes::Owner::Item(id)) else { continue };
+                for segment in comping.segments().iter().filter(|segment| segment.lane == lane) {
+                    let (start, end) = (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0);
+                    curves.takes.push(item::TakeCurve { from: item.timeline_time(start), to: item.timeline_time(end), volume: points.clone() });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}

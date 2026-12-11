@@ -1,0 +1,313 @@
+{
+  "name": "Dramatic Silhouette",
+  "kind": "look",
+  "intent": "The band seen only as shapes: light comes from behind (back, towers, beams through haze), faces stay dark. Drama without exposure.",
+  "when": "Dark, heavy verses and riffs, storms, the opening of an act, any section the band should not be seen (Sleeptalker, Seven Nation Army verses).",
+  "avoid": "Front-lighting hits: every hit stays on the back (back stab, mover pop). Never a blast that lights faces.",
+  "roles": {
+    "key": "off (focus clipped to Silhouette)",
+    "wash": "off or very low",
+    "back": "the picture: Back slot, deep",
+    "towers": "deep, riff effects ride here",
+    "bars": "Accent slot, low",
+    "floor": "off or embers",
+    "beams": "through haze from behind, slow",
+    "movers": "behind the band, low tilt",
+    "audience": "off",
+    "blinders": "only on the top step, from behind",
+    "strobe": "top step only, back only",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Embers",
+      "at": 0.2,
+      "picture": "deep low back light, shapes barely there",
+      "levels": {
+        "back": 0.3,
+        "towers": 0.3,
+        "beams": 0.2
+      }
+    },
+    {
+      "name": "Drive",
+      "at": 0.6,
+      "picture": "back up and moving",
+      "levels": {
+        "back": 0.7,
+        "towers": 0.7,
+        "beams": 0.6,
+        "bars": 0.4
+      }
+    },
+    {
+      "name": "Slam",
+      "at": 1,
+      "picture": "back at full, beams fanned",
+      "levels": {
+        "back": 1,
+        "towers": 1,
+        "beams": 1,
+        "bars": 1
+      }
+    }
+  ],
+  "focus": {
+    "default": "silhouette",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "one narrow key on the lead only; everyone else stays a shape",
+    "all": "refused: this look is clipped to Silhouette (the busker can still override)"
+  },
+  "default_preset": "red",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "lightning",
+        "storm",
+        "back"
+      ],
+      "roles": [
+        "back"
+      ],
+      "from": "Slam"
+    },
+    {
+      "tags": [
+        "drums",
+        "snare"
+      ],
+      "roles": [
+        "back",
+        "towers"
+      ],
+      "from": "Drive"
+    },
+    {
+      "tags": [
+        "pulse",
+        "beat",
+        "chorus"
+      ],
+      "roles": [
+        "back"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "bass",
+        "breathe",
+        "swell-bass"
+      ],
+      "roles": [
+        "bars"
+      ],
+      "from": "Embers"
+    },
+    {
+      "tags": [
+        "beams",
+        "drift"
+      ],
+      "roles": [
+        "beams"
+      ],
+      "from": "Embers"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.48
+        ],
+        "weight": "light",
+        "any": [
+          "glimmer",
+          "radio"
+        ]
+      },
+      {
+        "energy": [
+          0.44,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "back-stab",
+          "mover-pop"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "back-stab",
+          "lightning"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "fill"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "fill",
+          "strobe"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          0.52
+        ],
+        "weight": "light",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.48,
+          0.76
+        ],
+        "weight": "medium",
+        "any": [
+          "build",
+          "riser"
+        ]
+      },
+      {
+        "energy": [
+          0.72,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "build",
+          "riser"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.25
+    ],
+    [
+      0.6,
+      0.6
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "include": [
+    "silhouette-safe",
+    "back-stab",
+    "mover-pop",
+    "lightning"
+  ],
+  "exclude": [
+    "all",
+    "key",
+    "blinder",
+    "flash",
+    "blast"
+  ],
+  "used_by": [
+    "Sleeptalker",
+    "Sad But True storm",
+    "Seven Nation Army verses",
+    "WORST PART OF YOU instrumental and outro",
+    "Fire chorus 1",
+    "Know Me keytar",
+    "Hey! 31",
+    "Heart Isn't Ready chorus 1"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "name": "Generic Ending",
+  "action": "ending",
+  "about": "The end of the song: held, the rig rings out or dissolves low, whites out at the top; let go, the final crash (a flash, then a blast) and the fade over twelve beats, as the recital's songs ended.",
+  "palettes": [
+    {
+      "energy": [
+        0,
+        0.55
+      ],
+      "weight": "light",
+      "any": [
+        "ring-out",
+        "fade"
+      ]
+    },
+    {
+      "energy": [
+        0.5,
+        1
+      ],
+      "weight": "heavy",
+      "any": [
+        "final",
+        "blast"
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "energy": [
+        0,
+        0.55
+      ],
+      "weight": "light",
+      "names": [
+        "ring out",
+        "dissolve"
+      ]
+    },
+    {
+      "energy": [
+        0.5,
+        1
+      ],
+      "weight": "heavy",
+      "names": [
+        "white out"
+      ]
+    }
+  ],
+  "crash": [
+    "flash",
+    "blast"
+  ],
+  "timing": {
+    "ring_beats": 12
+  }
+}

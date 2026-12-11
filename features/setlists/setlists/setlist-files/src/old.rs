@@ -19,7 +19,7 @@
 //! folder it is (found by the caller, relative to the songs' root), else a
 //! song named by the folder (shown as not in the library); `= Title` the
 //! song whose title it is, else one by the title's slug; `@Arrangement`
-//! that arrangement. `# kind: studio` is a [`Kind::Record`]. `# org:`
+//! that arrangement. `# kind: studio` is a [`Kind::Studio`]. `# org:`
 //! isn't kept: where a setlist is decides whose it is now. The file's
 //! first comment lines (its head) become the setlist's notes.
 
@@ -168,11 +168,18 @@ fn looks_like_path(c: &str) -> bool {
     matches!(song(c), Line::Id { .. }) || (!c.contains(' ') && (c.contains('/') || c.contains('-')))
 }
 
-/// A song's title from its folder's name: `Songs/<Title - Artist>/` the
-/// part before the artist; `know-me` → `Know Me` (old `title_of`).
+/// A song's artist from its folder's name: `Songs/<Title - Artist>/` the
+/// part after the last ` - `; none for `know-me`.
+pub fn artist_of(folder: &str) -> Option<String> {
+    let base = folder.rsplit('/').next().unwrap_or(folder);
+    base.rsplit_once(" - ").map(|(_, artist)| artist.trim().to_string()).filter(|artist| !artist.is_empty())
+}
+
+/// A song folder's title: the part before its artist (the last ` - `);
+/// `know-me` → `Know Me` (old `title_of`).
 pub fn title_of(folder: &str) -> String {
     let base = folder.rsplit('/').next().unwrap_or(folder);
-    if let Some((title, _artist)) = base.split_once(" - ") {
+    if let Some((title, _artist)) = base.rsplit_once(" - ") {
         return title.trim().to_string();
     }
     base.split('-')
@@ -232,6 +239,7 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
             push(Piece::Song {
                 song: id,
                 title,
+                artist: None,
                 arrangement: arrangement.map(Into::into),
                 key: None,
                 tempo: None, part: None,
@@ -242,7 +250,7 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
         id: SetlistId(id),
         name: name.into(),
         details: Details {
-            kind: if old.studio { Kind::Record } else { Kind::Show },
+            kind: if old.studio { Kind::Studio } else { Kind::Show },
             notes: old.head.join("\n"),
             ..Details::default()
         },
@@ -331,6 +339,10 @@ sleeptalker
     fn titles_from_folders() {
         assert_eq!(title_of("songs/sleigh-ride"), "Sleigh Ride");
         assert_eq!(title_of("Songs/Drive To LA - JT"), "Drive To LA");
+        assert_eq!(artist_of("Songs/Drive To LA - JT").as_deref(), Some("JT"));
+        assert_eq!(title_of("Go Tell It - Ain't No Mountain - Gregory Porter"), "Go Tell It - Ain't No Mountain");
+        assert_eq!(artist_of("Go Tell It - Ain't No Mountain - Gregory Porter").as_deref(), Some("Gregory Porter"));
+        assert_eq!(artist_of("songs/sleigh-ride"), None);
     }
 
     // ── the mapping ──
@@ -367,6 +379,7 @@ sleeptalker
             &Piece::Song {
                 song: SongId("know-me".into()),
                 title: "Know Me".into(),
+                artist: None,
                 arrangement: Some("Live".into()),
                 key: None,
                 tempo: None, part: None

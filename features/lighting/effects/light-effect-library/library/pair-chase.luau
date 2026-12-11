@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "the chase in pairs, a wider point of light crossing the wash once a bar — choruses on a big wash",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "chase", "chorus" },
 	recipe = {
 		steps = {
 			{

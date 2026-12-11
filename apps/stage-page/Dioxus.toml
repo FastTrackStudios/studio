@@ -1,0 +1,16 @@
+# The stage's page: `dx bundle --platform web -p stage-page --release`
+# (`just web-stage`), copied to studio-web's public/stage/ and served at
+# /studio/stage/ (docs/web.md).
+[application]
+name = "stage-page"
+
+[web.app]
+title = "Stage"
+base_path = "studio/stage"
+
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+# The renderer is the hot path: fast, not smallest.
+level = "3"

@@ -2,6 +2,9 @@
 return {
 	family = "matrix",
 	about = "a head crawling a serpentine path across the wash with a fading tail — the matrix move, for a bridge or a breakdown that needs one thing happening",
+	kind = "continuous",
+	weight = "medium",
+	tags = { "matrix", "snake" },
 	recipe = {
 		apply = {
 			Canvas = {

@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
 
 use crate::model::{Camera, Lanes};
@@ -344,6 +345,8 @@ pub fn Canvas(
     // lanes (where there's a GPU; else into the lanes' scene).
     let instanced = use_hook(|| Rc::new(RefCell::new(crate::instanced::Instanced::new())));
     let in_place = try_consume_context::<FitInPlace>().is_some();
+    #[cfg(target_arch = "wasm32")]
+    let _ = in_place; // no threads to fit on: always in place
     let painter = use_hook({
         let (levels, overlay, edits, instanced) = (levels.clone(), overlay.clone(), edits.clone(), instanced.clone());
         move || {
@@ -367,6 +370,7 @@ pub fn Canvas(
             Rc::new(RefCell::new(painter))
         }
     });
+    #[cfg(not(target_arch = "wasm32"))]
     let widget = use_hook({
         let (shared, aim, size, resized, meter, painter, instanced) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone(), instanced.clone());
         // In a texture of its own: a scroll or a zoom (the aim moved, no
@@ -383,20 +387,57 @@ pub fn Canvas(
             CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None }).with_post_pass(passes))
         }
     });
+    // In a browser, each layer in a canvas of its own (`web_canvas`), painted
+    // on the CPU: no textures, the items drawn into the lanes' scene.
+    #[cfg(target_arch = "wasm32")]
+    let widget = use_hook({
+        let (shared, aim, size, resized, meter, painter) = (shared.clone(), aim.clone(), size.clone(), resized.clone(), meter.clone(), painter.clone());
+        move || web_canvas::Hosted::new(Widget { layer: Layer::Lanes, lanes: shared, aim, painter, kept: None, pending: false, size, resized, meter, moved: None })
+    });
+    #[cfg(target_arch = "wasm32")]
+    let _ = &instanced;
     // The track panel, in a texture of its own beside the lanes': a scroll
     // or zoom across repaints the lanes alone, the panel kept.
+    #[cfg(not(target_arch = "wasm32"))]
     let panel = use_hook({
         let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
         // Its size isn't the view's: nobody is told of it.
         move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None }))
     });
+    #[cfg(target_arch = "wasm32")]
+    let panel = use_hook({
+        let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
+        move || web_canvas::Hosted::new(Widget { layer: Layer::Panel, lanes: shared, aim, painter, kept: None, pending: false, size: Rc::default(), resized: Rc::default(), meter: None, moved: None })
+    });
     let panel_w = shared.borrow().as_ref().map_or(0.0, |lanes| lanes.panel);
     // What moves, in a texture of its own over the lanes': the song playing
     // repaints this small layer alone, never the lanes.
+    #[cfg(not(target_arch = "wasm32"))]
     let moving = use_hook({
         let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
         move || CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits }))
     });
+    #[cfg(target_arch = "wasm32")]
+    let moving = use_hook({
+        let (shared, aim, painter) = (shared.clone(), aim.clone(), painter.clone());
+        move || web_canvas::Hosted::new(Moving { lanes: shared, aim, painter, kept: None, play, levels, overlay, edits })
+    });
+    #[cfg(target_arch = "wasm32")]
+    return rsx! {
+        web_canvas::WidgetCanvas {
+            widget,
+            style: "display:block; pointer-events:none; {style}",
+        }
+        web_canvas::WidgetCanvas {
+            widget: panel,
+            style: "display:block; pointer-events:none; position:absolute; left:0; top:0; width:{panel_w}px; height:100%;",
+        }
+        web_canvas::WidgetCanvas {
+            widget: moving,
+            style: "display:block; pointer-events:none; position:absolute; left:0; top:0; width:100%; height:100%;",
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     rsx! {
         object {
             "data-drawn": "{drawn.get()}",

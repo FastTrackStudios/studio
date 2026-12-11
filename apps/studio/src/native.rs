@@ -5,7 +5,7 @@
 //! `AppShell` (its title bar and window buttons): the screen doesn't know
 //! which shell hosts it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use app_shell::{
     WindowId,
@@ -20,6 +20,10 @@ thread_local! {
     static PLATFORMS: RefCell<Vec<Platform>> = const { RefCell::new(Vec::new()) };
     // layout:allow(static) each window's title, handed from `main` with the platforms
     static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    // layout:allow(static) whether the main window opens maximized, handed from `main`
+    static MAXIMIZED: Cell<bool> = const { Cell::new(false) };
+    // layout:allow(static) what happens at the main window's first frame (the splash closes), handed from `main`
+    static FIRST_FRAME: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
 }
 
 /// A pop-out's id for the `n`th person (from 0).
@@ -29,14 +33,20 @@ fn window_of(n: usize) -> WindowId {
 
 /// Open a window for each platform, titled as `titles` says (the OS
 /// window's title: what the desktop places it by), and run until they're
-/// closed.
-pub fn run(platforms: Vec<Platform>, titles: Vec<String>) {
+/// closed. `maximized`: the main window fills the screen as it opens.
+/// `first_frame` runs as the main window draws its first frame.
+pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first_frame: Box<dyn FnOnce()>) {
+    MAXIMIZED.with(|cell| cell.set(maximized));
+    // A window that opens on Home opens titled as Home: the desktop's rules
+    // place it as a normal window, not a session's full screen.
+    let on_home = platforms.first().is_some_and(|platform| platform.screenset == studio::launcher::LAUNCHER);
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
-    let first = titles.first().cloned().unwrap_or_else(|| "Studio".into());
+    FIRST_FRAME.with(|first| *first.borrow_mut() = Some(first_frame));
+    let first = if on_home { studio::hosted::LAUNCHER_TITLE.to_owned() } else { titles.first().cloned().unwrap_or_else(|| "Studio".into()) };
     TITLES.with(|all| *all.borrow_mut() = titles);
     let config = app_shell_native::Config {
         title: first,
-        size: (1440.0, 900.0),
+        size: window_size(),
         app_id: Some("studio".into()),
         // The main window paints itself to a file when asked (`shot
         // <path.png>`, app-shell's socket, this user's alone): what an
@@ -46,6 +56,18 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>) {
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(main_window, popout, config);
+}
+
+/// The window's size: `STUDIO_WINDOW_SIZE` (`402x874`, a phone's, for
+/// `studio gallery --windowed`), else 1440 by 900.
+fn window_size() -> (f64, f64) {
+    std::env::var("STUDIO_WINDOW_SIZE")
+        .ok()
+        .and_then(|size| {
+            let (width, height) = size.split_once('x')?;
+            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+        })
+        .unwrap_or((1440.0, 900.0))
 }
 
 /// The main window's shot socket's name (app-shell's control).
@@ -71,7 +93,12 @@ fn main_window() -> Element {
     // so a pop-out counts its ticks.)
     platform.presents = true;
     let screen = platform.screen.clone();
+    let (studio, now_ms) = (platform.studio.clone(), platform.now_ms);
+    let mut first = FirstFrames::default();
     dioxus_native::use_window_event(move |event, _| {
+        if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested) {
+            first.drawn(now_ms(), || studio.borrow().project().tracks.len());
+        }
         if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested)
             && let Some(screen) = screen.borrow().as_ref()
         {
@@ -83,6 +110,15 @@ fn main_window() -> Element {
     });
     let title = title_of(0);
     let windows: Option<Windows> = try_use_context();
+    // Maximized as it opens, through the shell's own window button.
+    let controls: Option<app_shell::ui::WindowControls> = try_use_context();
+    use_hook(move || {
+        if MAXIMIZED.with(Cell::get)
+            && let Some(toggle) = controls.and_then(|controls| controls.toggle_maximize)
+        {
+            toggle.call(());
+        }
+    });
     use_hook(move || {
         let others = PLATFORMS.with(|all| all.borrow().len());
         if let Some(windows) = &windows {
@@ -92,6 +128,36 @@ fn main_window() -> Element {
         }
     });
     rsx! { Hosted { platform, title } }
+}
+
+/// When the main window first drew, and first drew the project: said
+/// once each (`studio: first frame …`, and the span event), what the
+/// loading's before and after are measured by.
+#[derive(Default)]
+struct FirstFrames {
+    drawn: bool,
+    with_project: bool,
+}
+
+impl FirstFrames {
+    fn drawn(&mut self, at_ms: f64, tracks: impl FnOnce() -> usize) {
+        if !self.drawn {
+            self.drawn = true;
+            tracing::info!(ui.first_frame_ms = at_ms, "ui.first_frame");
+            eprintln!("studio: first frame at {at_ms:.0} ms");
+            if let Some(first_frame) = FIRST_FRAME.with(|first| first.borrow_mut().take()) {
+                first_frame();
+            }
+        }
+        if !self.with_project {
+            let tracks = tracks();
+            if tracks > 0 {
+                self.with_project = true;
+                tracing::info!(ui.first_content_ms = at_ms, tracks, "ui.first_content");
+                eprintln!("studio: first frame with the project ({tracks} tracks) at {at_ms:.0} ms");
+            }
+        }
+    }
 }
 
 /// The `n`th window's title.

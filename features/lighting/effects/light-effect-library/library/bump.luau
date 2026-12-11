@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "the wash snapping up and falling straight back — every charted hit, snares and stabs",
+	kind = "hit",
+	weight = "medium",
+	tags = { "bump", "wash" },
 	recipe = {
 		steps = {
 			{

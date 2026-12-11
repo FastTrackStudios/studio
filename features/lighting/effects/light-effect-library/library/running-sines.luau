@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "two soft bumps of light gliding along the bars every two bars — verses and outros",
+	kind = "continuous",
+	weight = "light",
+	tags = { "bars", "wave" },
 	recipe = {
 		steps = {
 			{

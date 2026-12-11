@@ -1,0 +1,93 @@
+//! The browser's rig, natively: what it makes, refuses and passes through,
+//! and a profile played and changed through its control calls. Its sound
+//! is held to the desktop engine's by `apps/studio-engine/tests/web_fixtures.rs`
+//! and `scripts/test.sh` (the wasm build, in node and in a browser).
+
+use std::sync::Arc;
+
+use signal::{Block, Chain, Patches};
+use signal_rig_link::Command;
+use signal_web::{Assets, WebRig, command};
+
+const RATE: u32 = 48_000;
+const QUANTUM: u32 = 128;
+
+fn input(frames: usize) -> Vec<f32> {
+    (0..frames).map(|n| 0.5 * (n as f32 * 0.03).sin() * (-((n % 12_000) as f32) / 3_000.0).exp()).collect()
+}
+
+fn play(rig: &mut WebRig, input: &[f32]) -> [Vec<f32>; 2] {
+    let (mut left, mut right) = (vec![0.0; input.len()], vec![0.0; input.len()]);
+    for start in (0..input.len()).step_by(QUANTUM as usize) {
+        let end = (start + QUANTUM as usize).min(input.len());
+        rig.process(&input[start..end], &mut left[start..end], &mut right[start..end]);
+    }
+    [left, right]
+}
+
+fn peak(signal: &[f32]) -> f32 {
+    signal.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+}
+
+fn one(block: Block) -> Patches {
+    Patches {
+        patches: vec![("a/a".into(), Chain::serial("a", vec![block]))],
+        playing: "a/a".into(),
+    }
+}
+
+#[test]
+fn every_engine_a_browser_has_is_made_and_sounds() {
+    for name in signal_web::effects::ENGINES.iter().chain(signal_web::effects::BLOCKS) {
+        // The capture and the amp-sim need files: their own test below.
+        if matches!(*name, "nam" | "amp-sim") {
+            continue;
+        }
+        let mut rig = WebRig::load(&one(Block::signal("x", *name)), Arc::new(Assets::default()), RATE, QUANTUM).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let out = play(&mut rig, &input(24_000));
+        assert!(peak(&out[0]).max(peak(&out[1])) > 1e-4, "{name} put out nothing");
+    }
+}
+
+#[test]
+fn a_block_a_browser_cannot_make_refuses_the_rig_naming_it() {
+    let Err(why) = WebRig::load(&one(Block::signal("mic", "mic-modeling")), Arc::new(Assets::default()), RATE, QUANTUM) else {
+        panic!("mic-modeling made in a browser")
+    };
+    assert!(why.to_string().contains("mic"), "{why}");
+}
+
+#[test]
+fn a_capture_not_fetched_passes_its_sound_through() {
+    let patches = one(Block {
+        state: Some("/nowhere/amp.nam".into()),
+        ..Block::signal("amp", "nam")
+    });
+    assert_eq!(Assets::wanted(&patches), vec!["/nowhere/amp.nam".to_owned()]);
+    let mut rig = WebRig::load(&patches, Arc::new(Assets::default()), RATE, QUANTUM).unwrap();
+    let out = play(&mut rig, &input(4_800));
+    assert!(peak(&out[0]) > 0.1, "the capture's input went through");
+}
+
+#[test]
+fn a_profile_plays_its_patches_switched_and_changed_by_command() {
+    let patches = Patches {
+        patches: vec![
+            ("clean/clean".into(), Chain::serial("clean", vec![Block::signal("eq", "eq"), Block::signal("comp", "comp")])),
+            ("drive/drive".into(), Chain::serial("drive", vec![Block::signal("drive", "drive")])),
+        ],
+        playing: "clean/clean".into(),
+    };
+    let mut rig = WebRig::load(&patches, Arc::new(Assets::default()), RATE, QUANTUM).unwrap();
+    let control = rig.control().clone();
+    assert_eq!(command::loaded(&control)["patches"], serde_json::json!(["clean/clean", "drive/drive"]));
+    command::control(&control, Command::Play("drive/drive".into())).unwrap();
+    assert_eq!(control.playing(), "drive/drive");
+    assert!(command::control(&control, Command::Play("no/such".into())).is_err());
+    command::control(&control, Command::Bypass { patch: "clean/clean".into(), block: "eq".into(), bypass: true }).unwrap();
+    assert_eq!(control.bypassed("clean/clean", "eq"), Some(true));
+    let out = play(&mut rig, &input(12_000));
+    assert!(peak(&out[0]) > 1e-4);
+    let state = command::control(&control, Command::State).unwrap();
+    assert_eq!(state["playing"], "drive/drive");
+}

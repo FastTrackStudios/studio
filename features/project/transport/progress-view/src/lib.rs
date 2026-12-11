@@ -36,7 +36,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use dioxus::prelude::*;
-use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_section, song, strip};
+use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_section, short, song, strip};
 use project::ProjectState;
 
 /// The song bar's height unless given: old Studio's `5rem`.
@@ -234,7 +234,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                 Unplayed { fill, colour: ink.unplayed.clone() }
                 // The names, over everything.
                 for (index, section) in song.sections.iter().enumerate() {
-                    if let Some(name) = label(&section.name, section.width()) {
+                    if let Some(name) = label(&short(&section.name), section.width()).map(str::to_owned) {
                         div {
                             key: "name-{index}",
                             style: "position: absolute; top: 0; height: 100%; pointer-events: none; z-index: 30; overflow: hidden; \
@@ -381,7 +381,10 @@ fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip:
                     key: "bar-{index}",
                     style: "position: absolute; top: 0; height: 100%; z-index: 10; cursor: pointer; left: {percent(from)}%; width: {percent(width)}%;",
                     onclick: move |_| {
-                        if let Some(at) = section.peek().and_then(|section| seek_to_bar(&song.peek(), section, index)) {
+                        // The reads end before the seek: one held over a
+                        // write of the same signal panics (an abort on a phone).
+                        let at = section.peek().and_then(|section| seek_to_bar(&song.peek(), section, index));
+                        if let Some(at) = at {
                             on_seek.call(at);
                         }
                     },

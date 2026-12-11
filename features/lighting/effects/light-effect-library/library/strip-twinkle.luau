@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "single pixels winking out of a lit strip in a scattered order like stars — intros and ballads",
+	kind = "continuous",
+	weight = "light",
+	tags = { "bars", "sparkle", "glimmer" },
 	recipe = {
 		steps = {
 			{

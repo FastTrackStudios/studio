@@ -25,8 +25,11 @@ use amp_sim_dsp::nam::NamProcessor;
 /// 2.9 GB — a patch load building eight more was the app killed for memory.
 #[cfg(not(target_os = "ios"))]
 pub const FX_PREPARE_BLOCK: u32 = 8192;
+/// In the rewrite the phone runs Studio's engine (apps/studio-ios), whose
+/// blocks are its own (512 frames there); old Studio's RemoteIO backend
+/// isn't here, so this is the engine's block with room to spare.
 #[cfg(target_os = "ios")]
-pub const FX_PREPARE_BLOCK: u32 = audio::io::duplex_ios::MAX_PROCESS_FRAMES as u32;
+pub const FX_PREPARE_BLOCK: u32 = 1024;
 
 // ── FX chain (REAPER-style track FX) ────────────────────────────────────────
 

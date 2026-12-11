@@ -2,6 +2,9 @@
 return {
 	family = "intensity",
 	about = "odds rising as evens fall in a smooth see-saw once a bar — verses and bridges, gentler than alternate",
+	kind = "continuous",
+	weight = "light",
+	tags = { "odd-even", "verse" },
 	recipe = {
 		steps = {
 			{

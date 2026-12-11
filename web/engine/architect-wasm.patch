@@ -1,0 +1,146 @@
+diff -ruN a/architect/src/rt.rs b/architect/src/rt.rs
+--- a/architect/src/rt.rs	2026-12-09 15:51:23.277029599 -0800
++++ b/architect/src/rt.rs	2026-12-09 15:57:53.975049293 -0800
+@@ -195,9 +195,52 @@
+     task::{Context, Poll, Wake, Waker},
+     thread::{self, Thread},
+     thread_local,
+-    time::{Duration, Instant},
++    time::Duration,
+ };
+ 
++/// The clock blocks are timed by: the system's, and on `wasm32` (no clock
++/// in `std` there, `Instant::now` panics) a stand-in at which no time
++/// passes, so blocks run untimed and a wait gives up at once. A host there
++/// (an AudioWorklet) times its blocks itself.
++#[cfg(not(target_arch = "wasm32"))]
++#[doc(hidden)]
++pub use std::time::Instant as __Instant;
++#[cfg(target_arch = "wasm32")]
++#[doc(hidden)]
++pub use self::no_clock::Instant as __Instant;
++use self::__Instant as Instant;
++
++#[cfg(target_arch = "wasm32")]
++mod no_clock {
++    use core::time::Duration;
++
++    /// An instant on a clock that doesn't move.
++    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++    pub struct Instant;
++
++    impl Instant {
++        pub fn now() -> Instant {
++            Instant
++        }
++
++        pub fn elapsed(&self) -> Duration {
++            Duration::ZERO
++        }
++
++        pub fn checked_duration_since(&self, _earlier: Instant) -> Option<Duration> {
++            Some(Duration::ZERO)
++        }
++    }
++
++    impl core::ops::Add<Duration> for Instant {
++        type Output = Instant;
++
++        fn add(self, _: Duration) -> Instant {
++            Instant
++        }
++    }
++}
++
+ use tokio::sync::watch;
+ 
+ pub use crate::Processor;
+@@ -361,26 +404,36 @@
+     let alive = Arc::new(());
+     let writer_alive: Weak<()> = Arc::downgrade(&alive);
+ 
+-    let pump_published = Arc::clone(&published);
+-    let pump = thread::Builder::new()
+-        .name("architect-state-pump".into())
+-        .spawn(move || {
+-            let published = pump_published;
+-            loop {
+-                published.catch_up();
+-                // Nobody left to tell, or nothing more to say.
+-                if published.publish.is_closed() || writer_alive.strong_count() == 0 {
++    // No threads on `wasm32`: `set` publishes in place (one thread there,
++    // so the lock it takes is never held by anyone else).
++    #[cfg(target_arch = "wasm32")]
++    let pump = {
++        let _ = writer_alive;
++        Arc::clone(&published)
++    };
++    #[cfg(not(target_arch = "wasm32"))]
++    let pump = {
++        let pump_published = Arc::clone(&published);
++        thread::Builder::new()
++            .name("architect-state-pump".into())
++            .spawn(move || {
++                let published = pump_published;
++                loop {
+                     published.catch_up();
+-                    break;
++                    // Nobody left to tell, or nothing more to say.
++                    if published.publish.is_closed() || writer_alive.strong_count() == 0 {
++                        published.catch_up();
++                        break;
++                    }
++                    // Sleeps until the real-time side unparks it. The timeout
++                    // only notices that one side has gone away.
++                    thread::park_timeout(Duration::from_millis(250));
+                 }
+-                // Sleeps until the real-time side unparks it. The timeout
+-                // only notices that one side has gone away.
+-                thread::park_timeout(Duration::from_millis(250));
+-            }
+-        })
+-        .expect("start the state pump thread")
+-        .thread()
+-        .clone();
++            })
++            .expect("start the state pump thread")
++            .thread()
++            .clone()
++    };
+ 
+     (
+         StateReader { subscribe, published },
+@@ -420,7 +473,10 @@
+ pub struct StateWriter<T: Send> {
+     current: T,
+     latest: triple_buffer::Input<T>,
++    #[cfg(not(target_arch = "wasm32"))]
+     pump: Thread,
++    #[cfg(target_arch = "wasm32")]
++    pump: Arc<Published<T>>,
+     _alive: Arc<()>,
+ }
+ 
+@@ -437,7 +493,10 @@
+         if state != self.current {
+             self.current = state;
+             self.latest.write(state);
++            #[cfg(not(target_arch = "wasm32"))]
+             self.pump.unpark();
++            #[cfg(target_arch = "wasm32")]
++            self.pump.catch_up();
+         }
+     }
+ }
+diff -ruN a/architect-macros/src/processor.rs b/architect-macros/src/processor.rs
+--- a/architect-macros/src/processor.rs	2026-12-09 15:51:23.285534453 -0800
++++ b/architect-macros/src/processor.rs	2026-12-09 15:57:53.975447439 -0800
+@@ -240,7 +240,7 @@
+             /// its cause. Real-time safe: two clock reads and a few atomic adds.
+             #[inline]
+             pub fn timed<R>(&mut self, budget_nanos: u64, work: impl ::core::ops::FnOnce(&mut Self) -> R) -> R {
+-                let __began = ::std::time::Instant::now();
++                let __began = #rt::__Instant::now();
+                 let __result = work(self);
+                 self.__meter.record(__began.elapsed().as_nanos() as u64, budget_nanos);
+                 self.__meter.set_latency(#rt::Processor::latency_frames(self));

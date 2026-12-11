@@ -1,0 +1,167 @@
+//! Opening a session reports what it's doing (`Engine::loading`): the
+//! stages in order, each file and effect by name with its counts, and a
+//! missing file or a plug-in that won't load as a problem while the load
+//! goes on to the end.
+
+use audio_item::AudioItem;
+use effect_chains::{EffectsAction, Owner};
+use item::{ItemAction, ItemId};
+use loading::{ProblemKind, Stage, StageState};
+use project::{Project, ProjectAction};
+use signal::{Block, ChainAction, MAIN};
+use studio_engine::{Config, Engine, Output};
+use track::{Track, TrackAction, TrackId};
+
+fn engine() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+fn tone(path: &std::path::Path, frames: u32) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for n in 0..frames {
+        writer.write_sample(((n as f32 * 0.05).sin() * 8_000.0) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+}
+
+fn effect(id: u64, effect: &str) -> Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = effect.into();
+    block
+}
+
+/// A session in `folder`: "Vocals" playing Tone.wav through a reverb and a
+/// plug-in this engine can't host, "Bass" playing a file that isn't there.
+fn saved_song(folder: &std::path::Path) {
+    std::fs::create_dir_all(folder.join("Media")).unwrap();
+    tone(&folder.join("Media/Tone.wav"), 48_000);
+    let making = engine();
+    making.new_session(folder).unwrap();
+    let mut actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Vocals"),
+        }
+        .into(),
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(2), "Bass"),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: AudioItem::new("Media/Tone.wav").item(ItemId(1), TrackId(1), 0.0, 1.0),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: AudioItem::new("Media/Gone.wav").item(ItemId(2), TrackId(2), 0.0, 1.0),
+        }
+        .into(),
+    ];
+    for block in [effect(10, "fts:reverb"), effect(11, "clap:com.example.not-here")] {
+        actions.push(ProjectAction::Effects(EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::AddBlock {
+                layer: MAIN.into(),
+                block,
+                at: None,
+            },
+        }));
+    }
+    making.project.execute_all(actions).unwrap();
+    making.save().unwrap();
+}
+
+#[test]
+fn opening_a_session_reports_each_file_and_effect_and_its_problems_to_the_end() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("My Song");
+    saved_song(&folder);
+
+    let engine = engine();
+    assert!(engine.loading.progress().is_none(), "nothing loaded yet");
+    engine.open(&folder).unwrap();
+    let progress = engine.loading.progress().expect("the open was a load");
+
+    assert_eq!(progress.name, "My Song");
+    assert!(progress.finished(), "the engine finished a load it began");
+    assert_eq!(progress.fraction(), 1.0);
+    assert_eq!(
+        progress.stage(Stage::Instruments).state,
+        StageState::Skipped,
+        "no instruments in it"
+    );
+    for stage in Stage::ALL.into_iter().filter(|stage| *stage != Stage::Windows) {
+        assert!(progress.stage(stage).state.over(), "{stage:?}");
+    }
+    assert_eq!(
+        progress.stage(Stage::Windows).state,
+        StageState::Waiting,
+        "the windows are an app's"
+    );
+    let reading = progress.stage(Stage::Reading);
+    assert!(reading.done == 1 && reading.bytes > 0, "the history read: {reading:?}");
+    let media = progress.stage(Stage::Media);
+    assert_eq!((media.done, media.total), (2, 2), "each file once: {media:?}");
+    assert_eq!(
+        media.bytes,
+        std::fs::metadata(folder.join("Media/Tone.wav")).unwrap().len(),
+        "the file there, by its size"
+    );
+    let effects = progress.stage(Stage::Effects);
+    assert_eq!((effects.done, effects.total), (2, 2), "{effects:?}");
+
+    let problems: Vec<(Stage, &str, ProblemKind)> = progress
+        .problems
+        .iter()
+        .map(|(stage, problem)| (*stage, problem.item.as_str(), problem.kind))
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            (Stage::Effects, "clap:com.example.not-here on Vocals", ProblemKind::Unavailable),
+            (Stage::Media, "Gone.wav", ProblemKind::Missing)
+        ],
+        "found and kept as they happened (a track's effects are made before its player loads); the load went on"
+    );
+}
+
+#[test]
+fn a_load_the_app_began_is_the_apps_to_finish() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    saved_song(&folder);
+    let engine = engine();
+    engine.loading.begin("Song", loading::Opening::Session);
+    engine.open(&folder).unwrap();
+    let progress = engine.loading.progress().unwrap();
+    assert!(!progress.finished(), "the windows are still the app's to open");
+    assert_eq!(progress.stage(Stage::Media).state, StageState::Done, "the engine's stages are done");
+    engine.loading.finish();
+    assert!(engine.loading.progress().unwrap().finished());
+}
+
+#[test]
+fn anyone_reads_the_load_as_an_action() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Song");
+    saved_song(&folder);
+    let engine = engine();
+    let read = |engine: &Engine| {
+        let action: actions::Action = serde_json::from_value(serde_json::json!({"contract": "read", "action": "get_load"})).expect("read.get_load by name");
+        engine.run(actions::Request { by: session::Author::LOCAL, action }).expect("served").expect("answered")
+    };
+    assert_eq!(read(&engine), serde_json::Value::Null, "nothing opened yet");
+    engine.open(&folder).unwrap();
+    let progress: loading::Progress = serde_json::from_value(read(&engine)).expect("a loading::Progress");
+    assert_eq!(progress, engine.loading.progress().unwrap());
+    assert!(progress.finished() && progress.stage(Stage::Media).done == 2);
+}

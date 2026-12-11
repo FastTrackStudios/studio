@@ -2,6 +2,9 @@
 return {
 	family = "one-shot",
 	about = "one nod running along the line of beams and gone — fills and pickups",
+	kind = "fill",
+	weight = "light",
+	tags = { "beams", "ripple", "pickup", "mover-pop" },
 	recipe = {
 		steps = {
 			{

@@ -2,6 +2,9 @@
 return {
 	family = "strip",
 	about = "the whole strip flashing at eighths in whatever colour it was — peaks only, a few bars",
+	kind = "fill",
+	weight = "heavy",
+	tags = { "bars", "strobe" },
 	recipe = {
 		steps = {
 			{

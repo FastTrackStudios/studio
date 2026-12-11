@@ -1,0 +1,22 @@
+// Home (#985): Studio opened with nothing asked for. New project is one
+// press: an empty project, no tracks, no questions; the places rail gets
+// back to Home, where it's now a recent project; Ctrl+N makes another from
+// anywhere; a setlist shows its running order, and a song pressed loads it
+// with the set. The library (three songs, "Sunday Morning") is made up for
+// the showcase.
+name home
+seconds 11
+opens empty
+clients (
+    {name Cody, theme studio, screenset Launcher, width 1440, height 900}
+)
+steps (
+    {at 0.3, group start, does wait, lasts 1.0, says "Home: New project, recent projects, setlists", quiet true}
+    {at 1.5, group new, does click, on "New project", says "New project: an empty project, at once"}
+    {at 3.0, group back, does click, on "the Home place", says "back to Home: it's a recent project now"}
+    {at 4.2, group new, does key, key "ctrl+n", says "Ctrl+N: another, from anywhere"}
+    {at 5.4, group back, does click, on "the Home place", says "Home"}
+    {at 6.6, group setlist, does click, on "the setlist Sunday Morning", says "a setlist: its running order", quiet true}
+    {at 8.0, group setlist, does click, on "the song Steady Ground", says "a song pressed loads it, with the set"}
+    {at 9.6, group back, does click, on "the Home place", says "and back to Home"}
+)

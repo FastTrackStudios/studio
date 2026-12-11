@@ -2,6 +2,9 @@
 return {
 	family = "movement",
 	about = "beams kicking left and right on the beat while they rise and fall, odds against evens — last choruses",
+	kind = "move",
+	weight = "heavy",
+	tags = { "beams", "beat", "chorus" },
 	recipe = {
 		steps = {
 			{

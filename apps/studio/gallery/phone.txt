@@ -1,0 +1,58 @@
+# The phone's pages, every tab of the pill's four sets and the variations
+# that matter. `studio gallery apps/studio/gallery/phone.txt` with Studio
+# started at phone size with STUDIO_LAUNCHER_FOLLOW set (see the README).
+
+## Home
+Home | place=home
+Setlists | place=setlists
+Setlist | setlist=13a9966d-5745-4ac8-8842-09285f27aafd
+
+## Overview · round button More (Chart and Lyrics: the guide)
+# Every shot shows the foot: the set's four tabs, the round button, the
+# set's dots under the pill.
+Overview | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=overview,song=2
+Teams (+ add people top right) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=teams,song=2
+Chart | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=chart,song=2
+Lyrics | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=lyrics,song=2
+
+## Session · blue, round button More
+Session (the arrangement) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=session,song=2
+Mixer | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=mixer,song=2
+Session FX (the track's chain) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=session,tab=fx,song=2
+Editor (the MIDI item selected) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=editor,song=2
+
+## Signal · green, round button More
+Signal (the profile: stacks and patches) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=signal,song=2
+Switches | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=switches,song=2
+Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=signal,tab=macros,song=2
+Browser (patches, profiles, captures) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=browser,song=2
+
+## Ignition · a song with a show
+# The busk's states (a cell picked on Looks, a fill held, an energy queued,
+# Blind) are made by presses: shoot the page, then press on it (the
+# `data-live-*` attributes name every control) before the next shot.
+# The Console's (the main page): an action's controls `[data-console-sel=BUILD]`
+# (then `[data-console-press=latch]`, `[data-console-act=BUILD]`), Hit's grid
+# `[data-console-sel=HIT]`, Stop `[data-console-sel=STOP]`, Ending
+# `[data-console-sel=ENDING]`, Masters `[data-console-press=masters]`, the
+# badge held `[data-console-press=badge]` (Queued, then Blind).
+Ignition · Synced | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=synced
+Ignition · Cue list | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=cues
+Ignition · Taken over, auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
+Ignition · Taken over, manual | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
+Ignition · Console (main page, walk-in) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=manual
+Ignition · Console, Auto | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=ignition,song=2,ignition=auto
+Macros | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=macros,song=2
+Looks | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=looks,song=2
+Colour Presets | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=colour presets,song=2
+Lights FX (running list on top) | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,set=ignition,tab=fx,song=2
+Cues | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=cues,song=2
+Rig | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2
+Rig · Addresses | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2,rig=addresses
+Fixture test | setlist=13a9966d-5745-4ac8-8842-09285f27aafd,tab=rig,song=2,test=1
+
+## Realtime · nothing planned
+Realtime · Auto | realtime,tab=ignition,ignition=auto
+Realtime · Manual | realtime,tab=ignition,ignition=manual
+Realtime · Looks | realtime,tab=looks
+Realtime · Macros | realtime,set=ignition,tab=macros

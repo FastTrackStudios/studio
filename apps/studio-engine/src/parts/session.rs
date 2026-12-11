@@ -30,6 +30,8 @@ impl Engine {
                 .map(|()| answer(serde_json::to_value(self.session_service.status())))
                 .map_err(Refusal::Connection),
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
+            // The load going on or the last one (`loading::Progress`).
+            Action::Read(ReadAction::GetLoad) => Ok(answer(serde_json::to_value(self.loading.progress()))),
             // A person's presence in the arrangement (edit cursor, time
             // selection, loop range, selection, razor areas), asked by a
             // front end with no window: kept for them and sent to everyone.
@@ -63,6 +65,26 @@ impl Engine {
                 self.record_change(request.by, vec![action.name().to_string()], None);
                 Ok(answer(serde_json::to_value(project_file::FileDone::Imported(report))))
             }
+            // The song's light shows are files in its folder (`Ignition/`):
+            // chosen here, where the open session is.
+            Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name }) => {
+                let refused = |why: session_history::SessionError| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: self.session.folder().map(|folder| folder.display().to_string()).unwrap_or_default(),
+                        why: why.to_string(),
+                    })
+                };
+                let actions = match name {
+                    Some(name) => {
+                        let actions = self.session.choose_light_show(name).map_err(refused)?;
+                        self.record_change(request.by, vec![action.name().to_string()], None);
+                        actions
+                    }
+                    None => 0,
+                };
+                let (show, shows) = self.session.light_shows().ok_or_else(|| refused(session_history::SessionError::NoFolder))?;
+                Ok(Some(serde_json::json!({ "show": show, "shows": shows, "actions": actions })))
+            }
             Action::ProjectFile(
                 project_file::ProjectFileAction::OpenSession { path: Some(path), .. } | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
             ) if old_session::find(Path::new(path)).is_some() => {
@@ -95,9 +117,27 @@ impl Engine {
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         refuse_old(path)?;
+        // A load of its own, unless the caller began one (and finishes it).
+        let name = path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let opening = if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) { loading::Opening::Session } else { loading::Opening::Import };
+        let own = self.loading.begin_unless_loading(&name, opening);
+        let opened = self.open_reported(path);
+        if let Err(why) = &opened {
+            self.loading.problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
+        }
+        self.loading.engine_done();
+        if own {
+            self.loading.finish();
+        }
+        opened
+    }
+
+    /// [`open`](Self::open)'s work, reported into the load going on.
+    fn open_reported(&self, path: &Path) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
+            self.loading.reading_folder(folder);
             self.media_in(folder);
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
             // Its on-open steps: the venue paired, the drums' markers made
@@ -106,6 +146,7 @@ impl Engine {
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
+        self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(shown.clone())), std::fs::metadata(path).map_or(0, |found| found.len()));
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
         let (building, not_carried) = if is("rpp") {
             let file = rpp::parse_project_text(&text).map_err(|why| OpenError::NotAReaperProject {
@@ -279,6 +320,10 @@ pub enum OpenError {
     OldSession { path: String, format: String },
     #[error("importing {path}: {why}")]
     OldSessionUnread { path: String, why: old_session::OpenError },
+    /// Importing a song into its own folder moves the old files into its
+    /// `Backups/` first; that move failed (or one was there already).
+    #[error("keeping the old song's {path} in Backups/: {why}")]
+    KeepingOld { path: String, why: std::io::Error },
 }
 
 /// Every action there is, as the command line and MCP list them: its

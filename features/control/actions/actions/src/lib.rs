@@ -68,6 +68,10 @@ pub mod read {
         GetTransport,
         /// Who is here and what each is doing (`session::Session`).
         GetSession,
+        /// The session or song opening now, or the last one opened: its
+        /// stages, the thing in hand, counts, bytes, problems and how far
+        /// along (`loading::Progress`), or null before anything opened.
+        GetLoad,
         /// Every action there is, with its name, effect and schema.
         ListActions,
         /// The organization's rooms (`room::Rooms`), from the rooms store.
@@ -95,8 +99,27 @@ pub mod read {
             #[serde(default)]
             tracks: alloc::vec::Vec<alloc::string::String>,
         },
-        /// Every setlist and series (`setlist::Setlists`), from the setlist store.
+        /// Every setlist, event, person and team (`setlist::Setlists`), from
+        /// the setlist store.
         GetSetlists,
+        /// A view of an event: its show order, tech sheet, teams, or one
+        /// person's schedule, as data and as printable text
+        /// (`{"report": event_report::Report, "text": "…"}`).
+        GetEventReport {
+            event: setlist::EventId,
+            report: setlist::EventReport,
+        },
+        /// What changed in a setlist from revision `from` (the last
+        /// published when none) to revision `to` (as it is now when none),
+        /// as data and as printable text
+        /// (`{"changes": event_report::Changes, "text": "…"}`).
+        GetSetlistChanges {
+            setlist: setlist::SetlistId,
+            #[serde(default)]
+            from: Option<u32>,
+            #[serde(default)]
+            to: Option<u32>,
+        },
         /// One setlist with each entry's song here or not (`setlist::Resolved`).
         GetSetlist { setlist: setlist::SetlistId },
         /// The song library (`song::Library`), or the songs whose title or
@@ -1212,7 +1235,7 @@ actions! {
         SetLabel "set_label" Changes,
         SetGel "set_gel" Changes,
         SetCell "set_cell" Changes,
-        SetTags "set_tags" Changes,
+        SetTags "set_song_tags" Changes,
         SetPlacement "set_placement" Changes,
         AddFixtureGroup "add_fixture_group" Changes,
         SetFixtureGroup "set_fixture_group" Changes,
@@ -1481,8 +1504,11 @@ actions! {
         SetArrangement "set_arrangement" Changes,
         ControlRemote "control_remote" Changes,
         SetRole "set_link_role" Changes,
+        SetMode "set_link_mode" Changes,
         Detach "detach" Changes,
         Attach "attach" Changes,
+        ConnectAbleton "connect_ableton" Changes,
+        FindAbleton "find_ableton" Reads,
     }
     KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
         AddProfile "add_profile" Changes,
@@ -1536,12 +1562,27 @@ actions! {
         SetEntryNotes "set_entry_notes" Changes,
         SetEntryColour "set_entry_colour" Changes,
         SetEntryTransition "set_entry_transition" Changes,
-        PutSeries "put_series" Changes,
-        RemoveSeries "remove_series" Destroys,
+        SetLineup "set_lineup" Changes,
+        PutEvent "put_event" Changes,
+        CreateOccurrence "create_occurrence" Changes,
+        RemoveEvent "remove_event" Destroys,
+        AddSlot "add_slot" Changes,
+        RemoveSlot "remove_slot" Destroys,
+        PlaceSetlist "place_setlist" Changes,
+        UnplaceSetlist "unplace_setlist" Changes,
+        SetCrew "set_crew" Changes,
+        PutPerson "put_person" Changes,
+        RemovePerson "remove_person" Destroys,
+        PutTeam "put_team" Changes,
+        RemoveTeam "remove_team" Destroys,
+        PublishSetlist "publish_setlist" Changes,
     }
     Library("library", song::LibraryAction, song::LibraryAction) {
         PutSong "put_song" Changes,
         RemoveSong "remove_song" Destroys,
+        SetArtist "set_artist" Changes,
+        SetTags "set_tags" Changes,
+        SetStage "set_song_stage" Changes,
     }
     Perform("perform", setlist::PerformAction, setlist::PerformAction) {
         OpenSetlist "open_setlist" Changes,
@@ -1648,6 +1689,19 @@ actions! {
         SetDeskEntry "set_desk_entry" Changes,
         RemoveDeskEntry "remove_desk_entry" Destroys,
         MoveDeskEntry "move_desk_entry" Changes,
+        AddLook "add_look" Changes,
+        RenameLook "rename_look" Changes,
+        RemoveLook "remove_look" Destroys,
+        RecordLookCell "record_look_cell" Changes,
+        ClearLookCell "clear_look_cell" Destroys,
+        SetEnergies "set_energies" Changes,
+        SetLiveFx "set_live_fx" Changes,
+        SetLookFx "set_look_fx" Changes,
+        SetEffectTags "set_effect_tags" Changes,
+        SetColourPresets "set_colour_presets" Changes,
+        SetLookSteps "set_look_steps" Changes,
+        SetIgnitionPlan "set_ignition_plan" Changes,
+        SetIgnitionCues "set_ignition_cues" Changes,
     }
     VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
         SetLeveledItem "set_leveled_item" Changes,
@@ -1807,6 +1861,7 @@ actions! {
         RecallScreenset "recall_screenset" Changes,
         SaveScreenset "save_screenset" Changes,
         SaveScreensetAs "save_screenset_as" Changes,
+        RestartStage3d "restart_stage_3d" Changes,
     }
     Dock("dock", workspace::DockAction, workspace::DockAction) {
         MovePanel "move_panel" Changes,
@@ -1854,6 +1909,7 @@ actions! {
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
         ImportOldSession "import_old_session" Changes,
+        ChooseLightShow "choose_light_show" Changes,
     }
     ProjectFileRead("project_file_read", project_file::ProjectFileQuery, project_file::ProjectFileQuery) {
         ListVersions "list_versions" Reads,
@@ -1895,6 +1951,7 @@ actions! {
     DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
         ListOutputs "list_outputs" Reads,
         OutputStatus "output_status" Reads,
+        SentFrame "sent_frame" Reads,
     }
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
@@ -1907,6 +1964,11 @@ actions! {
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
+        RecallLook "recall_look" Changes,
+        SetMasters "set_masters" Changes,
+        Freeze "freeze" Changes,
+        TestFixture "test_fixture" Changes,
+        ReleaseTest "release_test" Changes,
     }
     ShowImport("show_import", show::ShowImportStep, show::ShowImportStep) {
         PairVenue "pair_venue" Changes,
@@ -1928,6 +1990,7 @@ actions! {
     }
     PlaybackRead("playback_read", playback::PlaybackRead, playback::PlaybackRead) {
         DeskState "desk_state" Reads,
+        FixtureTests "fixture_tests" Reads,
     }
     LightingItemRead("lighting_item_read", lighting_item::LightingItemRead, lighting_item::LightingItemRead) {
         Unreachable "unreachable" Reads,
@@ -1949,8 +2012,11 @@ actions! {
         GetChartAt "get_chart_at" Reads,
         GetPerformance "get_performance" Reads,
         GetAudioHealth "get_audio_health" Reads,
+        GetLoad "get_load" Reads,
         ResolveSpan "resolve_span" Reads,
         GetSetlists "get_setlists" Reads,
+        GetEventReport "get_event_report" Reads,
+        GetSetlistChanges "get_setlist_changes" Reads,
         GetSetlist "get_setlist" Reads,
         GetLibrary "get_library" Reads,
         GetSetlistProblems "get_setlist_problems" Reads,

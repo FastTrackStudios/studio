@@ -361,7 +361,7 @@ studio	STUDIO_SEEK	covered: transport.seek
 studio	STUDIO_SETS	covered: read.get_setlists	setlists and series
 studio	STUDIO_SET_CREATE	covered: setlist.create_setlist	a series' meeting by details.series and a date: id <series>_<date>, the rest from the series; already made is refused (SetlistTaken) rather than answered `already`
 studio	STUDIO_SET_UPDATE	covered: setlist.set_details, setlist.rename_setlist
-studio	STUDIO_SERIES_PUT	covered: setlist.put_series	removing: setlist.remove_series
+studio	STUDIO_SERIES_PUT	covered: setlist.put_event	removing: setlist.remove_event (a series is a recurring event)
 studio	STUDIO_LIBRARY	covered: read.get_library	query: Library::search
 studio	STUDIO_LIBRARY_SONG_PUT	covered: library.put_song	by id (a title's slug, SongId::from_title), into a folder named for the title
 studio	STUDIO_SET_SONGS	covered: read.get_setlist

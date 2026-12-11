@@ -24,6 +24,9 @@ pub const PREFIX: &str = "command.";
 /// The mixer's kind of panel, as the window's dock names it.
 pub const MIXER: &str = "mixer";
 
+/// The 3D stage's panel kind, which [`Command::ToggleStage3d`] shows or hides.
+pub const STAGE_3D: &str = "3d stage";
+
 /// What a key asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -122,6 +125,10 @@ pub enum Command {
     /// The mixer shown in the window it was pressed in, or hidden: the
     /// arrangement takes its room (40078).
     ToggleMixer,
+    /// The 3D stage shown in the window it was pressed in, or hidden: the
+    /// arrangement takes its room (Alt+V).
+    #[serde(rename = "toggle_stage_3d")]
+    ToggleStage3d,
 }
 
 impl Command {
@@ -174,6 +181,7 @@ impl Command {
             Command::ToggleSnap => "command.toggle_snap",
             Command::RecallScreenset { .. } => "command.recall_screenset",
             Command::ToggleMixer => "command.toggle_mixer",
+            Command::ToggleStage3d => "command.toggle_stage_3d",
         }
     }
 
@@ -225,7 +233,8 @@ impl Command {
             | Command::ZoomBack
             | Command::ZoomForward
             | Command::ToggleSnap
-            | Command::ToggleMixer => call,
+            | Command::ToggleMixer
+            | Command::ToggleStage3d => call,
         }
     }
 
@@ -256,6 +265,7 @@ impl Command {
     pub fn panel(&self) -> Option<&'static str> {
         match self {
             Command::ToggleMixer => Some(MIXER),
+            Command::ToggleStage3d => Some(STAGE_3D),
             _ => None,
         }
     }

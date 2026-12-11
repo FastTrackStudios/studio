@@ -1,0 +1,11 @@
+{
+  "name": "Song",
+  "kind": "generic",
+  "about": "the song's own preset: a look whose default is Song takes whatever preset the song (or its plan) names",
+  "slots": {
+    "back": "Deep Blue",
+    "accent": "Amber",
+    "front": "Warm White",
+    "hit": "Open White"
+  }
+}

@@ -167,3 +167,55 @@ fn the_place_is_the_line_through_the_rounded_beats() {
     let heard = follower.heard(2_000_300).position.unwrap();
     assert!((heard - exact(2_000.0) - 16.0).abs() * 60.0 / bpm < 0.000_5, "{heard}");
 }
+
+#[test]
+fn a_hello_reads_back_as_sent() {
+    let hello = encode_hello("192.168.1.128", 9000);
+    // As Studio Link's osc.py reads it: the address, ",si", the host, a 32-bit int.
+    assert_eq!(&hello[..20], b"/studio/hello\0\0\0,si\0");
+    assert_eq!(parse_hello(&hello), Some(("192.168.1.128".to_string(), 9000)));
+    assert_eq!(parse_hello(&encode_hello("battleship.local", 65_535)), Some(("battleship.local".to_string(), 65_535)));
+    assert_eq!(parse_hello(&encode_hello(" ", 9000)), None, "no host");
+    assert_eq!(parse_hello(&encode_hello("battleship", 0)), None, "no port");
+    assert_eq!(parse_hello(&encode_ping()), None);
+    assert_eq!(parse_hello(&hello[..hello.len() - 2]), None, "cut off");
+}
+
+#[test]
+fn a_ping_and_its_answer() {
+    assert!(is_ping(&encode_ping()));
+    assert!(!is_ping(&encode_hello("battleship", 9000)));
+    let pong = Pong {
+        name: "voyager".into(),
+        version: "Live 12.1.5".into(),
+        sends_to: Some(("192.168.1.128".into(), 9000)),
+        commands: Some(47201),
+        quiet: None,
+    };
+    assert_eq!(parse_pong(&encode_pong(&pong)), Some(pong.clone()));
+    let quiet = Pong {
+        quiet: Some("Studio Follow is on Main".into()),
+        ..pong.clone()
+    };
+    assert_eq!(parse_pong(&encode_pong(&quiet)), Some(quiet), "quiet, and why");
+    // Studio Link's own bytes (osc.pong("voyager", "Live 12", None, 47201, "Studio Follow is on Main")).
+    let mut python = b"/studio/pong\0\0\0\0,sssiis\0voyager\0Live 12\0\0\0\0\0\0\0\0\0".to_vec();
+    python.extend_from_slice(&47201_i32.to_be_bytes());
+    python.extend_from_slice(b"Studio Follow is on Main\0\0\0\0");
+    assert_eq!(parse_pong(&python).and_then(|p| p.quiet), Some("Studio Follow is on Main".into()));
+    let fresh = Pong { sends_to: None, ..pong };
+    assert_eq!(parse_pong(&encode_pong(&fresh)), Some(fresh), "nowhere yet");
+    // Studio Link's own bytes (osc.pong("voyager", "Live 12", None)).
+    let python = b"/studio/pong\0\0\0\0,sssi\0\0\0voyager\0Live 12\0\0\0\0\0\0\0\0\0";
+    assert_eq!(
+        parse_pong(python),
+        Some(Pong {
+            name: "voyager".into(),
+            version: "Live 12".into(),
+            sends_to: None,
+            commands: None,
+            quiet: None
+        })
+    );
+    assert_eq!(parse_pong(&encode_ping()), None);
+}
