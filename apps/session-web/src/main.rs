@@ -7,7 +7,7 @@
 fn main() {
     studio_web::launch(studio_web::Product {
         app: launcher_model::navigation::App::Session,
-        base: "/session",
+        base: "",
         package: env!("CARGO_PKG_NAME"),
     });
 }

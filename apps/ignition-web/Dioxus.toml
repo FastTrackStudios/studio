@@ -7,9 +7,9 @@ name = "ignition-web"
 
 [web.app]
 title = "Ignition"
-# Served under /ignition/, beside Studio's /studio/ on the same origin
-# (Drive's API at /studio/api, named by config.json).
-base_path = "ignition"
+# Served at the root of its own subdomain (ignition.fasttrackstudio.app), so no
+# base_path. Drive's API is proxied at /studio/api on that origin, named by
+# config.json (docs/apps.md, "Deploying").
 
 [web]
 pre_compress = true
