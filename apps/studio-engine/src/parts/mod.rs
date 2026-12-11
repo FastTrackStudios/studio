@@ -13,7 +13,7 @@ pub(crate) mod health;
 pub(crate) mod midi;
 pub(crate) mod devices;
 pub(crate) mod lighting;
-pub(crate) mod chart;
+pub(crate) mod registered;
 pub(crate) mod setlists;
 pub(crate) mod session;
 pub(crate) mod import_export;

@@ -99,7 +99,7 @@ fn a_session_over_the_socket_carrier_never_touches_the_audio_thread() {
     // guest's knows no pass but the ticket's.
     let network = |_: ()| -> Arc<dyn carrier::Network> { studio_assembly::local_network_in(runtime.path()).network() };
 
-    let host = studio_engine::start(Config {
+    let host = studio::start_engine(Config {
         output: Output::Null,
         on_audio_thread: Some(watch_this_thread),
         ..Config::default()
@@ -117,7 +117,7 @@ fn a_session_over_the_socket_carrier_never_touches_the_audio_thread() {
     let invite = shared["invite"].as_str().expect("an invite").to_owned();
     assert!(invite.starts_with("unix:/"), "a socket, no port: {invite}");
 
-    let guest = studio_engine::start(Config {
+    let guest = studio::start_engine(Config {
         output: Output::Offline,
         ..Config::default()
     })

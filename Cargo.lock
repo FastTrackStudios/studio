@@ -4411,6 +4411,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-part"
+version = "26.12.2"
+dependencies = [
+ "actions",
+ "chart-editing",
+ "chart-heard",
+ "chart-reader",
+ "engine-part",
+ "midi-conventions",
+ "midi-item",
+ "project",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "chart-reader"
 version = "26.12.2"
 dependencies = [
@@ -7539,6 +7555,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde_json",
  "session",
+ "studio-assembly",
  "studio-engine",
  "studio-mcp",
  "telemetry",
@@ -7547,6 +7564,15 @@ dependencies = [
  "tokio",
  "tracing",
  "transport",
+]
+
+[[package]]
+name = "engine-part"
+version = "26.12.2"
+dependencies = [
+ "actions",
+ "project",
+ "serde_json",
 ]
 
 [[package]]
@@ -20708,6 +20734,8 @@ dependencies = [
  "audio-session-ios",
  "audio-session-none",
  "carrier",
+ "chart-part",
+ "engine-part",
  "item",
  "lan-carrier",
  "lighting-pictures",
@@ -20767,8 +20795,7 @@ dependencies = [
  "changes-conformance",
  "chart",
  "chart-editing",
- "chart-heard",
- "chart-reader",
+ "chart-part",
  "clap-host",
  "click-instrument",
  "comp",
@@ -20799,6 +20826,7 @@ dependencies = [
  "effect-library",
  "effect-library-folder",
  "effect-slot",
+ "engine-part",
  "engine-readings",
  "eq",
  "eq-engine",

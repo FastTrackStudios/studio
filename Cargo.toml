@@ -84,6 +84,7 @@ chart-apply = { path = "features/music/chord-charts/chart-apply" }
 chart-editing = { path = "features/music/chord-charts/chart-editing" }
 chart-heard = { path = "features/music/chord-charts/chart-heard" }
 chart-midi = { path = "features/music/chord-charts/chart-midi" }
+chart-part = { path = "features/music/chord-charts/chart-part" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
@@ -144,6 +145,7 @@ effect-library-folder = { path = "features/lighting/effects/effect-library-folde
 effect-library-show = { path = "features/lighting/effects/effect-library-show" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
+engine-part = { path = "features/engine/parts/engine-part" }
 engine-readings = { path = "features/session/telemetry/engine-readings" }
 engraver = { path = "features/music/engraving/engraver" }
 engraving-canvas = { path = "features/music/engraving/engraving-canvas" }

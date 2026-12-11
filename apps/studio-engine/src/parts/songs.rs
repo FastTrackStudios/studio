@@ -149,7 +149,7 @@ impl Engine {
             Some(_) if matches!(request.action, Action::Jobs(_)) => self.run(request),
             Some(doc) => match &request.action {
                 Action::Listen(listen) => self.listen_on_song(&doc, &target.folder, listen.clone()),
-                _ => run_document(&doc, &target.folder, request),
+                _ => run_document(&self.parts(), &doc, &target.folder, request),
             },
             // Opened here while it was looked for.
             None => self.run(request),
@@ -214,6 +214,7 @@ impl Engine {
 /// `request` on `doc`, the document of the song in `folder`, alone: what
 /// reads or edits the document, its history and its files.
 fn run_document(
+    parts: &crate::parts::registered::Parts<'_>,
     doc: &session_history::SessionHistory,
     folder: &Path,
     request: actions::Request,
@@ -270,7 +271,7 @@ fn run_document(
             let Some(engine_action) = engine_action_of(other) else {
                 return Err(needs_the_song_open(other, folder));
             };
-            let edits = document_actions(&doc.state(), &engine_action).map_err(Refusal::from)?;
+            let edits = document_actions(parts, &doc.state(), &engine_action).map_err(Refusal::from)?;
             project::Project::execute_all(doc, edits).map_err(Refusal::from)?;
             let name = other.name().to_string();
             doc.record(history::NewStep {

@@ -247,7 +247,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
         }
     }
     let engine = Arc::new(
-        studio_engine::start(studio_engine::Config {
+        crate::start_engine(studio_engine::Config {
             output: studio_engine::Output::Offline,
             ..studio_engine::Config::default()
         })

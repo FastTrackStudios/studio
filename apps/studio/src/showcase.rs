@@ -98,7 +98,7 @@ const SETTLE_AFTER_A_LOSS: std::time::Duration = std::time::Duration::from_milli
 /// An offline engine with the metronome off, holding `opens`'s project.
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     // Offline, its input hearing what it plays (a take records the mix).
-    let engine = studio_engine::start(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
+    let engine = crate::start_engine(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
         .map_err(|why| format!("the engine didn't start: {why}"))?;
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
     // The golden media the project reads, in a session folder of its own, so
@@ -208,7 +208,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
     std::fs::create_dir_all(&setlists).map_err(|why| why.to_string())?;
-    let maker = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    let maker = crate::start_engine(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
     for (song, chart) in HOME_SONGS {
         maker.new_session(&songs.join(song)).map_err(|why| format!("{song}: {why}"))?;
         let text = chart::ChartAction::SetChartText { text: chart.to_owned() };

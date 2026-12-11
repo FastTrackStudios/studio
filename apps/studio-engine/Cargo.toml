@@ -10,6 +10,8 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+# The features an app's assembly registers (chart, …).
+engine-part.workspace = true
 effect-library.workspace = true
 effect-library-folder.workspace = true
 light-effect-library.workspace = true
@@ -17,8 +19,6 @@ light-effect-library.workspace = true
 fixture.workspace = true
 # A song prepared by the golden template (moved out of the engine).
 golden-prepare.workspace = true
-# The notes a song sounds, for the chart derived from its MIDI (moved out of the engine).
-chart-heard.workspace = true
 # Each track coloured by its name, by the template's rules (moved out of the engine).
 track-colours.workspace = true
 track-template.workspace = true
@@ -234,13 +234,10 @@ jobs.workspace = true
 job-board.workspace = true
 performance-meter.workspace = true
 engine-readings.workspace = true
-chart-reader.workspace = true
 chart.workspace = true
-chart-editing.workspace = true
 # The cue list by hand: its rule (which cue GO takes).
 show.workspace = true
-# The chart beside a song, laid over it when it is prepared.
-# Which MIDI items are music, for the chart derived from the song's notes.
+# Which MIDI items are music.
 midi-conventions.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
@@ -289,6 +286,9 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# The chart part, registered in the chart's tests as Studio registers it.
+chart-part.workspace = true
+chart-editing.workspace = true
 # Who a lane or a clip plays on (`palette::Target`).
 palette.workspace = true
 # Every action called as an MCP tool against the engine (tests/served.rs, #1017).

@@ -127,7 +127,7 @@ pub fn film(folder: &Path, output: Output) -> Result<Film, String> {
         .file_name()
         .map_or_else(|| "Session".to_owned(), |name| name.to_string_lossy().into_owned());
     let engine = Arc::new(
-        studio_engine::start(Config {
+        crate::start_engine(Config {
             output,
             capacity: 8192,
             ..Config::default()

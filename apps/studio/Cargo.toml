@@ -64,7 +64,7 @@ window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fon
 # iOS (scripts/bundle/ios.sh); `just studio-phone` on a desktop.
 phone = ["window", "dep:stage-feed-inprocess", "dep:library-bundle", "dep:crash-report"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:tracing-subscriber"]
+showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
 [dependencies]
 # Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
@@ -96,8 +96,8 @@ tracing-subscriber = { workspace = true, optional = true }
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }
 audio-item.workspace = true
-# The offline engine's loopback: a recording hears what plays.
-audio-device = { workspace = true, optional = true }
+# The engine's start error, and the offline engine's loopback.
+audio-device.workspace = true
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 # The window thread's own CPU time: a late frame it was busy for is a freeze.

@@ -205,6 +205,10 @@ pub enum ActionError {
     BadArguments { name: String, why: String },
     #[error("this engine doesn't run {name}")]
     NotServed { name: String },
+    /// An action of a feature (a part of the engine's) this app doesn't
+    /// have: Ignition has no chart, Session no stage.
+    #[error("{name} is {part}'s, and this app doesn't have {part}")]
+    NotInThisApp { name: String, part: String },
     /// One window's own (its view, its docks, its screensets): run in that
     /// window, and never sent to anyone, the engine included.
     #[error("{name} is a window's own: run it in the window (it never leaves it)")]

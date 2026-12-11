@@ -390,3 +390,10 @@ pub fn new_lights_pass(pass_file: &Path) -> io::Result<String> {
     pass.keep(pass_file)?;
     Ok(pass.reveal())
 }
+
+/// The engine's features Studio has ([`engine_part::Part`]): each app
+/// registers them on every engine it makes.
+#[must_use]
+pub fn engine_parts() -> Vec<Arc<dyn engine_part::Part>> {
+    vec![Arc::new(chart_part::ChartPart)]
+}

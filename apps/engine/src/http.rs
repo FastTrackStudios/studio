@@ -83,7 +83,11 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         .build()
         .map_err(|why| why.to_string())?;
     runtime.block_on(async move {
-        let engine = Arc::new(studio_engine::start(options.config).map_err(|why| why.to_string())?);
+        let engine = studio_engine::start(options.config).map_err(|why| why.to_string())?;
+        for part in studio_assembly::engine_parts() {
+            engine.register(part);
+        }
+        let engine = Arc::new(engine);
         let listener = tokio::net::TcpListener::bind(&options.addr)
             .await
             .map_err(|why| format!("listening on {}: {why}", options.addr))?;

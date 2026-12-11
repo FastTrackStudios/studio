@@ -97,7 +97,7 @@ fn zooming_is_this_windows_view_only() {
 /// An offline engine whose inputs hear its output 400 frames late (no
 /// sound card), a session in `folder`, the metronome off.
 fn recording_engine(folder: &std::path::Path) -> std::sync::Arc<studio_engine::Engine> {
-    let engine = studio_engine::start(studio_engine::Config {
+    let engine = studio::start_engine(studio_engine::Config {
         output: studio_engine::Output::Offline,
         loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }),
         ..studio_engine::Config::default()

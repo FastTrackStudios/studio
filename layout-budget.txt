@@ -52,6 +52,7 @@
   19 chart-editing
    3 chart-heard
   26 chart-midi
+   7 chart-part
   22 chart-reader
   43 chord-chart
    0 chord-chart-view
@@ -110,6 +111,7 @@
    3 effect-slot
   23 effect-stack
    0 engine
+   9 engine-part
    3 engine-readings
   25 engraver
   20 engraving-canvas
@@ -387,7 +389,7 @@
    3 strip-fader
    3 strip-meter
    0 studio
-   2 studio-assembly
+   5 studio-assembly
    3 studio-config
    2 studio-engine
    3 studio-mcp

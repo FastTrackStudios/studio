@@ -12,7 +12,7 @@ use studio_config::Platform;
 use studio_engine::{Config, Engine, Output};
 
 fn engine() -> Engine {
-    studio_engine::start(Config {
+    studio::start_engine(Config {
         output: Output::Offline,
         ..Config::default()
     })

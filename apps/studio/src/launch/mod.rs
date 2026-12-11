@@ -433,7 +433,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         let [rpp, folder] = paths.as_slice() else { return Err(USAGE.into()) };
         let rate = time::SampleRate::constant(rate);
-        let engine = studio_engine::start(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
+        let engine = crate::start_engine(Config { output: Output::Offline, rate, ..Config::default() }).map_err(|why| why.to_string())?;
         print!("{}", crate::sync_check::run(&engine, Path::new(rpp), Path::new(folder), playing_on)?);
         return Ok(());
     }
@@ -995,7 +995,7 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         }
         _ => config,
     };
-    let started = studio_engine::start(config);
+    let started = crate::start_engine(config);
     match (started, output) {
         (Ok(engine), _) => Ok(engine),
         (Err(why), Output::SoundCard) => {

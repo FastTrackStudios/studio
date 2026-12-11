@@ -10,6 +10,9 @@ description = "Names what the app is made of: each person's copy of the project,
 kind = "assembly"
 
 [dependencies]
+# The engine's features Studio registers.
+engine-part.workspace = true
+chart-part.workspace = true
 project.workspace = true
 sync.workspace = true
 carrier.workspace = true

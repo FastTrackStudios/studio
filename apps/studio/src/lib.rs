@@ -22,6 +22,16 @@
 /// gigabytes and iOS stopped it (TestFlight 1796931749).
 pub const PREPARE_SET: bool = !cfg!(feature = "phone");
 
+/// Start an engine with Studio's features registered on it
+/// (`studio_assembly::engine_parts`): every engine Studio makes.
+pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engine, audio_device::DeviceError> {
+    let engine = studio_engine::start(config)?;
+    for part in studio_assembly::engine_parts() {
+        engine.register(part);
+    }
+    Ok(engine)
+}
+
 #[cfg(feature = "showcase")]
 pub mod bench;
 #[cfg(feature = "showcase")]

@@ -36,7 +36,6 @@ mod effects;
 pub mod load_feed;
 mod guard;
 pub use guard::BufferGuard;
-use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod song_analysis;
@@ -261,8 +260,9 @@ pub enum EngineError {
     AudioItem(#[from] AudioItemError),
     #[error(transparent)]
     MidiItem(#[from] MidiItemError),
+    /// Refused by a part (a registered feature), or for want of one.
     #[error(transparent)]
-    Chart(#[from] chart::ChartRefusal),
+    Refused(Box<actions::Refusal>),
     #[error(transparent)]
     VideoItem(#[from] VideoItemError),
     #[error(transparent)]
@@ -429,6 +429,9 @@ pub struct Engine {
     recorder: Arc<recorder::Recorder>,
     /// The clock `midi_now_us` reads before any MIDI ports are open.
     midi_clock: midi_ports::Clock,
+    /// The features the app's assembly registered ([`Engine::register`]):
+    /// their actions run there, and are refused by name without them.
+    parts: std::sync::RwLock<BTreeMap<engine_part::PartName, Arc<dyn engine_part::Part>>>,
 }
 
 /// Buffer Guard's control side: what it shares with the block and the
@@ -873,6 +876,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
+        parts: std::sync::RwLock::new(BTreeMap::new()),
     })
 }
 
@@ -966,7 +970,7 @@ impl Engine {
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),
             Action::Hand(_) | Action::EffectLibrary(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::ShowImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
-            Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_chart(&action, asked),
+            Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_part(engine_part::CHART, &action),
             Action::Setlist(_)
             | Action::Library(_)
             | Action::SetlistLighting(_)

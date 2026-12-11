@@ -250,7 +250,7 @@ pub fn fault_of(refusal: &Refusal) -> Fault {
     let (class, see): (Class, &[&str]) = match refusal {
         Refusal::Action(ActionError::UnknownAction { .. }) => (Class::NotFound, &[]),
         Refusal::Action(ActionError::Ambiguous { .. } | ActionError::BadArguments { .. } | ActionError::NotAnObject | ActionError::NoName) => (Class::BadCall, &[]),
-        Refusal::Action(ActionError::NotServed { .. }) => (Class::NotServed, &[]),
+        Refusal::Action(ActionError::NotServed { .. } | ActionError::NotInThisApp { .. }) => (Class::NotServed, &[]),
         Refusal::Action(ActionError::WindowsOwn { .. }) => (Class::Unavailable, &[]),
         Refusal::Session(_) => (Class::NotAllowed, &["read.get_session"]),
         Refusal::Transport(_) | Refusal::TransportLink(_) => (Class::Refused, &["read.get_transport"]),

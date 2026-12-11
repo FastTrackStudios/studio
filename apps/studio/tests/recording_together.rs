@@ -28,7 +28,7 @@ struct Process {
 
 impl Process {
     fn start(at: std::net::SocketAddr, traffic: &studio_assembly::Traffic, seed: u64, name: &str, folder: &std::path::Path) -> Process {
-        let engine = studio_engine::start(Config {
+        let engine = studio::start_engine(Config {
             output: Output::Offline,
             loopback: Some(audio_device::Latency {
                 input_frames: 100,

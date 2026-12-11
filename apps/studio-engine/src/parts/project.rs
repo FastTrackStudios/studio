@@ -4,6 +4,7 @@
 //! README for what goes where).
 
 #[allow(unused_imports)]
+use crate::parts::registered::Parts;
 use crate::*;
 #[allow(unused_imports)]
 use room::RoomStore as _;
@@ -154,7 +155,7 @@ impl Engine {
         if let EngineAction::Transport(action) = action {
             return Ok(self.move_transport(action)?);
         }
-        let mut actions = document_actions(&self.project.state(), &action)?;
+        let mut actions = document_actions(&self.parts(), &self.project.state(), &action)?;
         match actions.len() {
             1 => Ok(self.project.execute(actions.remove(0))?),
             _ => Ok(self.project.execute_all(actions)?),
@@ -182,7 +183,7 @@ impl Engine {
                 step,
                 name: action.name().to_string(),
             })?;
-            let mine = document_actions(&state, &engine_action).map_err(|why| refused(step, why.into()))?;
+            let mine = document_actions(&self.parts(), &state, &engine_action).map_err(|why| refused(step, why.into()))?;
             state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
             all.extend(mine);
         }
@@ -271,7 +272,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::Project(why) => why.into(),
             EngineError::AudioItem(why) => why.into(),
             EngineError::MidiItem(why) => why.into(),
-            EngineError::Chart(why) => why.into(),
+            EngineError::Refused(why) => *why,
             EngineError::VideoItem(why) => why.into(),
             EngineError::LightingItem(why) => why.into(),
         }
@@ -295,7 +296,7 @@ pub(crate) fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
 /// The document actions an engine action is, against `state`: an item
 /// linked to another takes it along; an item kind's edit is the item
 /// actions its contract says. (A transport action isn't one.)
-pub(crate) fn document_actions(state: &ProjectState, action: &EngineAction) -> Result<Vec<ProjectAction>, EngineError> {
+pub(crate) fn document_actions(parts: &Parts<'_>, state: &ProjectState, action: &EngineAction) -> Result<Vec<ProjectAction>, EngineError> {
     Ok(match action {
         EngineAction::Transport(_) => Vec::new(),
         // An item linked to another (a picture and its sound) takes it along.
@@ -305,9 +306,12 @@ pub(crate) fn document_actions(state: &ProjectState, action: &EngineAction) -> R
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
-        // A chart edit is its chart item's MIDI written again, the song laid
-        // out by the chart (`chart_editing`).
-        EngineAction::Chart(action) => chart_editing::edit_song(state, action)?,
+        // A chart edit is the chart part's to lay out (`chart-part`).
+        EngineAction::Chart(edit) => {
+            let edit = actions::Action::Chart(edit.clone());
+            let part = parts.get(engine_part::CHART).ok_or_else(|| EngineError::Refused(Box::new(engine_part::not_in_this_app(&edit, engine_part::CHART))))?;
+            part.document_actions(state, &edit).map_err(|why| EngineError::Refused(Box::new(why)))?
+        }
         EngineAction::VideoItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),
         // A lighting item's edit is its item's data, as its contract says.
         EngineAction::LightingItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),

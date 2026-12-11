@@ -22,13 +22,23 @@ use studio_engine::{ChartNote, Config, Engine, EngineAction, Output, PrepareOpti
 use time::{SampleRate, Seconds};
 use track::{Track, TrackId};
 
+/// An offline engine with the chart part registered, as Studio's is.
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
     })
-    .expect("the offline output always opens")
+    .expect("the offline output always opens");
+    engine.register(std::sync::Arc::new(chart_part::ChartPart));
+    engine
+}
+
+#[test]
+fn without_the_chart_part_the_charts_actions_are_refused_by_name() {
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("offline");
+    let why = run(&engine, "read.get_chart", json!({})).expect_err("no chart part here").to_string();
+    assert!(why.contains("chart") && why.contains("this app doesn't have"), "{why}");
 }
 
 fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
@@ -112,6 +122,7 @@ fn opened(file: &Path) -> Engine {
         ..Config::default()
     })
     .expect("an offline engine");
+    engine.register(std::sync::Arc::new(chart_part::ChartPart));
     engine.open(file).expect("the song opens");
     engine
 }
@@ -282,6 +293,7 @@ fn a_session_moved_elsewhere_keeps_its_chart_and_shows_it() {
         ..Config::default()
     })
     .unwrap();
+    moved.register(std::sync::Arc::new(chart_part::ChartPart));
     moved.open(&elsewhere.path().join("Song")).unwrap();
     assert_eq!(moved.project.state().chart.text.as_deref(), Some(REPEATS));
     let chart = run(&moved, "read.get_chart", json!({})).unwrap().unwrap();

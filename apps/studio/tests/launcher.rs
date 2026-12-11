@@ -29,7 +29,7 @@ fn places(root: &std::path::Path) -> Places {
 }
 
 fn hub() -> Hub {
-    let engine = studio_engine::start(Config {
+    let engine = studio::start_engine(Config {
         output: Output::Offline,
         ..Config::default()
     })
