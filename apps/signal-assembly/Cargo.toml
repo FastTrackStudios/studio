@@ -39,7 +39,6 @@ signal-engine.workspace = true
 signal-dsp.workspace = true
 processor.workspace = true
 parameters.workspace = true
-project-graph.workspace = true
 plugin-host.workspace = true
 effect-slot.workspace = true
 reverb-engine.workspace = true

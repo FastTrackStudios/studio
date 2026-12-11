@@ -161,12 +161,19 @@ pub fn parameters_of(block: &Block) -> Option<Vec<parameters::Parameter>> {
 fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> + '_ {
     values
         .iter()
-        .filter_map(|(key, value)| Some((project_graph::effects::numbered(key)?, Normalized::new(*value))))
+        .filter_map(|(key, value)| Some((numbered(key)?, Normalized::new(*value))))
+}
+
+/// The parameter number `key` is, when it's a plain number
+/// (`project_graph::effects::numbered`'s rule, kept here so a rig needs
+/// no project graph: the desktop Signal builds this file too).
+fn numbered(key: &str) -> Option<u32> {
+    key.parse::<u32>().ok().filter(|n| n.to_string() == key)
 }
 
 /// Where value `key` goes in `contract`: its number and position.
 fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u32, f64)> {
-    if let Some(number) = project_graph::effects::numbered(key) {
+    if let Some(number) = numbered(key) {
         return Some((number, value));
     }
     let at = contract.iter().position(|parameter| signal::parameter_key(&parameter.id) == key)?;
