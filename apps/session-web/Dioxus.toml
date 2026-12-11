@@ -7,9 +7,10 @@ name = "session-web"
 
 [web.app]
 title = "Session"
-# Served at the root of its own subdomain (session.fasttrackstudio.app), so no
-# base_path. Drive's API is proxied at /studio/api on that origin, named by
-# config.json (docs/apps.md, "Deploying").
+# Served at /app/ of its own subdomain (session.fasttrackstudio.app): the site's
+# `/` is its landing page. Drive's API is proxied at /studio/api on that origin,
+# named by config.json (docs/apps.md, "Deploying").
+base_path = "app"
 
 [web]
 pre_compress = true

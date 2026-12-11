@@ -10,8 +10,8 @@ use launcher_model::navigation::App;
 pub struct Product {
     /// Its pill's sets, its Overview, its view.
     pub app: App,
-    /// Where it's served: its `Dioxus.toml`'s `base_path`, with its `/` (`/studio`),
-    /// or empty when it has a subdomain to itself (Session, Ignition, Signal).
+    /// Where it's served: its `Dioxus.toml`'s `base_path`, with its `/` (`/studio` on
+    /// Studio's origin, `/app` on Session's, Ignition's and Signal's own subdomains).
     pub base: &'static str,
     /// Its package, as panics and telemetry name it.
     pub package: &'static str,

@@ -284,9 +284,9 @@ is a thin `main` naming its app and the pages it has.
 | app | binary | served at | pages (studio-web features) | beside the page |
 |---|---|---|---|---|
 | Studio | `apps/studio-web` | `/studio/` | every page (default), wasm-split | `signal/`, `engine/`, `stage/` |
-| Session | `apps/session-web` | `session.fasttrackstudio.app` | `chart-pages`, `session-pages` | `engine/` (the web audio engine: Synced · Follow · Full) |
-| Ignition | `apps/ignition-web` | `ignition.fasttrackstudio.app` | `lights-pages` | `stage/` (`apps/stage-page`, base path `stage`) |
-| Signal | `apps/signal-web-app` (`signal-web` is the rig's module) | `signal.fasttrackstudio.app` | `signal-pages` | `signal/` (`apps/signal-web`'s rig) |
+| Session | `apps/session-web` | `session.fasttrackstudio.app/app/` | `chart-pages`, `session-pages` | `engine/` (the web audio engine: Synced · Follow · Full) |
+| Ignition | `apps/ignition-web` | `ignition.fasttrackstudio.app/app/` | `lights-pages` | `stage/` (`apps/stage-page`, base path `app/stage`) |
+| Signal | `apps/signal-web-app` (`signal-web` is the rig's module) | `signal.fasttrackstudio.app/app/` | `signal-pages` | `signal/` (`apps/signal-web`'s rig) |
 
 - Each lands on a set's Overview (the `?setlist=` asked for, else the next
   one Home lists); Open goes into its view (Session · Mixer · FX · Editor,
@@ -330,39 +330,56 @@ Frame (vello, through crates the Launcher shares). Session isn't split
 yet: its Session views as a chunk (as Studio's) would bring its first
 download near Studio's split one.
 
-**Deploying** (the owner's decision, 2026-12-11: each app on a subdomain of
-its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`). Each
-app is built for the root of its origin (no `base_path`; the stage is
-`/stage/`, Signal's rig `/signal/`, the engine `/engine/`), so a site is the
-output folder served as it is:
+**Deploying** (the owner's decisions, 2026-12-11: each app on a subdomain of
+its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; each
+domain's landing page at `/`, always reachable, the web app at `/app/`).
+Each app is built with `base_path = "app"` (the stage `/app/stage/`,
+Signal's rig `/app/signal/`, the engine `/app/engine/`), so a site is a
+landing at `/` and the output folder at `app/`:
 
-1. Every path that isn't a file answered with `index.html` (`/auth/callback`,
-   and for Ignition `/stage/…` with `stage/index.html`); the headers Studio
-   needs for its shared memory and worklet, on every page
-   (`Cross-Origin-Opener-Policy: same-origin`,
-   `Cross-Origin-Embedder-Policy: require-corp`), `.wasm` as
+1. `/`: the landing page (until it ships, a placeholder with an "Open app"
+   link to `/app/`, not a redirect). Any path under `/app/` that isn't a file
+   answered with `/app/index.html` (`/app/auth/callback`, a share link;
+   `/app/stage/…` with `/app/stage/index.html`); any other path is a 404, so a
+   mistyped one is not the app. The headers Studio needs for its shared
+   memory and worklet, on every page (`Cross-Origin-Opener-Policy:
+   same-origin`, `Cross-Origin-Embedder-Policy: require-corp`), `.wasm` as
    `application/wasm`, ranges, the `.br` files sent as they are.
 2. Drive's API on the same origin, at `/studio/api` (HTTP and the sync's
    WebSocket), proxied to the Drive node as Studio's site does
    (infra `modules/services/studio-web.nix`): a call to another origin
    would need CORP/CORS answers under COEP.
-3. Beside `index.html`, a `config.json`:
-   `{"drive": "/studio/api", "callback": "/auth/callback"}`. Without one the
-   page shows the made-up library.
-4. **Asked of fts-auth**: `https://<app>.fasttrackstudio.app/auth/callback`
-   in the `drive` client's redirect URIs, and the three origins in
-   `AUTH_CORS_ORIGINS` (infra `hosts/architect-vps/_data/`). The sign-in
-   is per origin now: the tokens' `localStorage` key and `drive_token`
-   cookie are the subdomain's own, so signing in to one app does not sign
-   in to the others (the issuer's own session makes the next one a click).
+3. Beside `app/index.html`, a `config.json`:
+   `{"drive": "/studio/api", "callback": "/app/auth/callback"}`. Without one
+   the page shows the made-up library.
+4. **fts-auth**: `https://<app>.fasttrackstudio.app/app/auth/callback` in
+   the `drive` client's redirect URIs, and the three origins in
+   `AUTH_CORS_ORIGINS` (infra `hosts/architect-vps/_data/`). The callback
+   is under `/app/` because the app's router is mounted there and a sign-in
+   that began on the callback goes back to the app (`home_of`), not to the
+   landing. The sign-in is per origin: the tokens' `localStorage` key and
+   `drive_token` cookie are the subdomain's own, so signing in to one app
+   does not sign in to the others (the issuer's own session makes the next
+   one a click).
 5. Ignition's `stage/` with the venue's data: from Drive (`?org=`) when
    the org's `Studio/Lighting/` has it, else the copy beside it.
 
+**A landing in front.** The landing at `/` is its own folder in the site and
+is never the app's: it links to `/app/` (and may link to `/app/s/<org>/<token>`
+share links, or to a download). Nothing in the app assumes it owns `/`; the
+only link back out is the sign-in's return to `/app/`. A landing that wants to
+know whether someone is signed in can read the `drive_token` cookie (host-only,
+`Path=/`, `SameSite=Strict`): it is sent on a top-level navigation to the same
+site, so a server rule (signed in: show "Open app"; signed out: "Sign in") needs
+no change to the app.
+
 `APPS_LIVE='https://{app}.fasttrackstudio.app' node tests/web/apps-check.mjs - <shots>`
 walks the deployed sites: the same pass as `just web-apps-check`, plus the
-headers, the fallback, `config.json`, Drive's API and Sign in going to the
-issuer with the app's own callback (that the issuer has it registered is
-read from its config: signed out, it checks `redirect_uri` only after login).
+landing and its link, the headers, the fallback (and the 404 outside `/app/`),
+`config.json`, Drive's API, Sign in going to the issuer with the app's callback,
+and the issuer's answer coming back to the same app (that the issuer has the
+callback registered is read from its config: signed out, it checks
+`redirect_uri` only after login).
 
 **Not yet**: wasm-split for Session; the stage's WebGL2 fallback (WebGPU
 only, as in Studio); the transition to crates of their own (an assembly

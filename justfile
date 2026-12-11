@@ -527,14 +527,14 @@ web-app-session:
     cd apps/session-web && dx bundle --platform web -p session-web --release
     just engine-into target/dx/session-web/release/web/public/engine
 
-# Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
+# Ignition: the stage's page beside it (stage/, at /app/stage/ of its subdomain). No
 # track audio, so no engine.
 web-app-ignition:
     rm -rf target/dx/ignition-web/release/web/public
     cd apps/ignition-web && dx bundle --platform web -p ignition-web --release
-    just stage-into target/dx/ignition-web/release/web/public/stage stage
+    just stage-into target/dx/ignition-web/release/web/public/stage app/stage
 
-# Signal: its browser rig beside it (signal/, at /signal/ of its subdomain).
+# Signal: its browser rig beside it (signal/, at /app/signal/ of its subdomain).
 web-app-signal:
     rm -rf target/dx/signal-web-app/release/web/public
     cd apps/signal-web-app && dx bundle --platform web -p signal-web-app --release

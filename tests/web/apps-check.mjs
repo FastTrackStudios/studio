@@ -1,6 +1,6 @@
 // The three apps' web builds in headless Chrome (docs/apps.md, "Web"): each
-// bundle served at the root of an origin of its own (as the deploy's
-// subdomains are), opened on the made-up library at a
+// bundle served at /app/ of an origin of its own (as the deploy's subdomains
+// are; the origin's `/` is its landing page), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
 // Overview. The console must stay free of errors. Screenshots of the
@@ -12,9 +12,11 @@
 //
 // With APPS_LIVE the apps are the deployed sites, not local bundles: the same
 // walk through the made-up library (`?fixture`), plus what only a deploy has:
-// the headers (COOP/COEP, `.wasm`), the SPA fallback, config.json, and Sign in
-// going to the issuer with this app's own `/auth/callback` (which the issuer
-// must have registered: that is read from its config, not seen signed out).
+// the landing at `/` (and its Open app link), the headers (COOP/COEP,
+// `.wasm`), the SPA fallback inside /app/ only, config.json, and Sign in going
+// to the issuer with this app's own `/app/auth/callback` and the issuer's
+// answer coming back to the same app (the issuer's registration of that
+// callback is read from its config, not seen signed out).
 //
 // Chrome: $CHROME, else Playwright's headless shell in ~/.cache.
 import { spawn } from "node:child_process";
@@ -76,29 +78,30 @@ const types = {
   ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf",
 };
 
-// One app's bundle at the root of an origin of its own, as the deploy serves
-// each on its subdomain; any path that isn't a file is its page.
+// One app's bundle at /app/ of an origin of its own, as the deploy serves each
+// on its subdomain: `/` is a placeholder landing with an Open app link; any
+// path under /app/ that isn't a file is the app's page; anything else is a 404.
+const landing = `<!doctype html><title>landing</title><a href="/app/">Open app</a>`;
 function serve(root) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
-    const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
+    const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
+    if (url.pathname === "/") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end(landing);
+    if (!url.pathname.startsWith("/app/")) return res.writeHead(404, headers).end();
+    const path = normalize(decodeURIComponent(url.pathname).slice("/app".length)).replace(/^(\.\.[/\\])+/, "");
     let file = join(root, path);
     if (!existsSync(file) || path.endsWith("/")) {
       // A missing file under a folder of files (stage/, signal/) is missing,
       // not the page: the made-up library has no config.json.
-      if (/\.[a-z0-9]+$/i.test(path)) return res.writeHead(404).end();
+      if (/\.[a-z0-9]+$/i.test(path)) return res.writeHead(404, headers).end();
       file = join(root, path.startsWith("/stage/") ? "stage/index.html" : "index.html");
     }
     try {
       const body = await readFile(file);
-      res.writeHead(200, {
-        "content-type": types[extname(file)] ?? "application/octet-stream",
-        "cross-origin-opener-policy": "same-origin",
-        "cross-origin-embedder-policy": "require-corp",
-      });
+      res.writeHead(200, { ...headers, "content-type": types[extname(file)] ?? "application/octet-stream" });
       res.end(body);
     } catch {
-      res.writeHead(404).end();
+      res.writeHead(404, headers).end();
     }
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
@@ -241,27 +244,40 @@ async function run() {
   // and Sign in going to the issuer with this app's own callback.
   const deployed = async (app, origin) => {
     const tag = `${app.name} live`;
-    const home = await fetch(origin + "/");
-    check(`${tag}: / is the page (200, html)`, home.status === 200 && /text\/html/.test(home.headers.get("content-type") ?? ""), `${home.status} ${home.headers.get("content-type")}`);
-    check(`${tag}: COOP/COEP set`, home.headers.get("cross-origin-opener-policy") === "same-origin" && home.headers.get("cross-origin-embedder-policy") === "require-corp",
-      `${home.headers.get("cross-origin-opener-policy")} / ${home.headers.get("cross-origin-embedder-policy")}`);
-    const callback = await fetch(origin + "/auth/callback?code=x&state=y");
-    check(`${tag}: /auth/callback is the page (SPA fallback)`, callback.status === 200 && /text\/html/.test(callback.headers.get("content-type") ?? ""), String(callback.status));
-    const config = await fetch(origin + "/config.json");
+    const html = (response) => /text\/html/.test(response.headers.get("content-type") ?? "");
+    const isolated = (response) => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp";
+    // The landing: always at /, with a link (not a redirect) into the app.
+    const root = await fetch(origin + "/", { redirect: "manual" });
+    const rootText = await root.text();
+    check(`${tag}: / is the landing (200, html, not a redirect)`, root.status === 200 && html(root), `${root.status} ${root.headers.get("content-type")}`);
+    check(`${tag}: the landing has an Open app link to /app/`, /href=["']\/app\/["']/.test(rootText) && /open app/i.test(rootText));
+    const missing = await fetch(origin + "/no-such-page", { redirect: "manual" });
+    check(`${tag}: an unknown path outside /app/ is a 404 (not the app)`, missing.status === 404, String(missing.status));
+    // The app: its page, headers, fallback inside /app/, config, wasm, Drive.
+    const home = await fetch(origin + "/app/");
+    const homeText = await home.text();
+    check(`${tag}: /app/ is the app (200, html)`, home.status === 200 && html(home) && /<title>/.test(homeText), `${home.status} ${home.headers.get("content-type")}`);
+    check(`${tag}: COOP/COEP on / and /app/`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
+    const callback = await fetch(origin + "/app/auth/callback?code=x&state=y");
+    check(`${tag}: /app/auth/callback is the app (SPA fallback)`, callback.status === 200 && html(callback), String(callback.status));
+    const deep = await fetch(origin + "/app/s/some-org/some-token");
+    check(`${tag}: a deep link under /app/ is the app`, deep.status === 200 && html(deep), String(deep.status));
+    const config = await fetch(origin + "/app/config.json");
     const settings = config.ok ? await config.json().catch(() => null) : null;
     check(`${tag}: config.json names Drive`, settings?.drive === "/studio/api", config.ok ? JSON.stringify(settings) : String(config.status));
-    check(`${tag}: config.json's callback is /auth/callback`, (settings?.callback ?? "/auth/callback") === "/auth/callback", settings?.callback ?? "(default)");
-    const html = await home.clone().text();
-    const wasm = html.match(/["'(]([^"'()\s]+\.wasm)/)?.[1] ?? [...html.matchAll(/href="([^"]+_bg[^"]*\.wasm)"/g)][0]?.[1];
+    check(`${tag}: config.json's callback is /app/auth/callback`, (settings?.callback ?? "/app/auth/callback") === "/app/auth/callback", settings?.callback ?? "(default)");
+    const wasm = [...homeText.matchAll(/["'(]([^"'()\s]+\.wasm)/g)].map((m) => m[1])[0] ?? homeText.match(/href="([^"]+\.wasm)"/)?.[1];
     if (wasm) {
-      const response = await fetch(new URL(wasm, origin + "/"), { method: "HEAD" });
-      check(`${tag}: .wasm is application/wasm`, response.headers.get("content-type") === "application/wasm", `${response.status} ${response.headers.get("content-type")}`);
-    }
+      const response = await fetch(new URL(wasm, origin + "/app/"), { method: "HEAD" });
+      check(`${tag}: .wasm is application/wasm`, response.headers.get("content-type") === "application/wasm", `${response.status} ${response.headers.get("content-type")} ${wasm}`);
+      const br = await fetch(new URL(wasm, origin + "/app/"), { method: "HEAD", headers: { "accept-encoding": "br" } });
+      check(`${tag}: .wasm is sent brotli-compressed as it is`, br.headers.get("content-encoding") === "br", String(br.headers.get("content-encoding")));
+    } else check(`${tag}: found a .wasm to check`, false, "none in /app/'s html");
     const drive = await fetch(origin + "/studio/api/orgs");
-    check(`${tag}: Drive's API answers at /studio/api`, drive.status < 500 && drive.status !== 404 && !/text\/html/.test(drive.headers.get("content-type") ?? ""), String(drive.status));
-    // Sign in (nobody is): to the issuer, with this origin's callback, accepted.
+    check(`${tag}: Drive's API answers at /studio/api`, drive.status < 500 && drive.status !== 404 && !html(drive), String(drive.status));
+    // Sign in (nobody is): to the issuer, with this app's callback.
     await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await page("Page.navigate", { url: origin + "/" });
+    await page("Page.navigate", { url: origin + "/app/" });
     const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 60000);
     check(`${tag}: signed out shows Sign in`, button === "Sign in", button ?? "none");
     if (button) {
@@ -269,12 +285,19 @@ async function run() {
       const at = await until(`location.origin !== ${JSON.stringify(origin)} && location.href`, 20000);
       const wanted = at ? new URL(at) : null;
       const back = wanted?.searchParams.get("redirect_uri");
-      check(`${tag}: Sign in goes to the issuer, back to ${origin}/auth/callback`, back === origin + "/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${wanted.origin}${wanted.pathname} redirect_uri=${back}` : "stayed");
-      // Whether the issuer accepts the callback can't be seen signed out: it
-      // sends everyone to /login first and checks `redirect_uri` after. The
-      // registration is read from its config (infra's _data/auth-oidc-clients.json).
-      await wait(1500);
+      check(`${tag}: Sign in goes to the issuer, back to ${origin}/app/auth/callback`, back === origin + "/app/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${wanted.origin}${wanted.pathname} redirect_uri=${back}` : "stayed");
       await shot(`${app.name}-live-signin`);
+      // The way back, as far as it goes without a login: the issuer sends the
+      // browser to the callback with the state it was given. Here it declines
+      // (`error=access_denied`): the app on this origin takes the state it
+      // stored, reads the refusal and says so (a real code is traded the same way).
+      const state = wanted?.searchParams.get("state");
+      if (state) {
+        await page("Page.navigate", { url: `${origin}/app/auth/callback?error=access_denied&state=${encodeURIComponent(state)}` });
+        const failed = await until(`document.querySelector("[data-opening-failed]")?.textContent`, 60000);
+        check(`${tag}: the callback comes back to this app (reads the issuer's answer)`, !!failed && /declin/i.test(failed), String(failed ?? "no app page").slice(0, 120));
+        await shot(`${app.name}-live-callback`);
+      }
     }
   };
 
@@ -287,7 +310,7 @@ async function run() {
         const before = errors.length;
         await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
         const t0 = Date.now();
-        await page("Page.navigate", { url: `${origin}/?fixture` });
+        await page("Page.navigate", { url: `${origin}/app/?fixture` });
         await until(`document.querySelector("[data-studio-web]") || document.querySelector("[data-opening-failed]")`, 60000);
         const failed = await js(`document.querySelector("[data-opening-failed]")?.textContent ?? ""`);
         check(`${tag}: opens`, !failed && !!(await js(`!!document.querySelector("[data-studio-web]")`)), failed || `${Date.now() - t0} ms`);

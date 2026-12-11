@@ -142,6 +142,17 @@ fn tokens_from(issuer: &str, client_id: &str, answer: &serde_json::Value, old_re
     })
 }
 
+/// Where the app is, from its callback's path: `/app/auth/callback` is the
+/// app at `/app/`; a callback at the root is the app at `/`. A page that began
+/// on the callback itself goes back here, not to the site's `/` (which on a
+/// subdomain of its own is its landing page).
+fn home_of(callback: &str) -> String {
+    match callback.strip_suffix("auth/callback") {
+        Some(base) if !base.is_empty() => base.to_owned(),
+        _ => "/".to_owned(),
+    }
+}
+
 fn base64_url(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::new();
@@ -287,7 +298,7 @@ mod page {
         let tokens = super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
         save(&tokens);
         remove(PENDING);
-        let back = if pending.return_to.contains(callback) { "/".to_owned() } else { pending.return_to };
+        let back = if pending.return_to.contains(callback) { super::home_of(callback) } else { pending.return_to };
         if let Some(window) = window() {
             let _ = window.location().replace(&back);
         }
@@ -362,6 +373,13 @@ mod tests {
         assert!(url.starts_with("https://auth.fasttrackstudio.app/oauth2/authorize?response_type=code&client_id=drive&redirect_uri=https%3A%2F%2Fnext.fasttrackstudio.app%2Fstudio%2Fauth%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256") && url.contains(&format!("state={}", "b".repeat(64))));
         assert!(Attempt::new(|| None).is_none(), "no randomness, no sign-in");
+    }
+
+    #[test]
+    fn a_sign_in_that_began_on_the_callback_goes_to_the_app_not_the_sites_root() {
+        assert_eq!(home_of("/app/auth/callback"), "/app/");
+        assert_eq!(home_of("/studio/auth/callback"), "/studio/");
+        assert_eq!(home_of("/auth/callback"), "/");
     }
 
     #[test]

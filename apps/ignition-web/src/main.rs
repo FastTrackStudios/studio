@@ -9,7 +9,7 @@
 fn main() {
     studio_web::launch(studio_web::Product {
         app: launcher_model::navigation::App::Ignition,
-        base: "",
+        base: "/app",
         package: env!("CARGO_PKG_NAME"),
     });
 }

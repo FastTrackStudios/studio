@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-/// Where the page is served: its `Dioxus.toml`'s `base_path` (`/studio`), or "" at the root of a subdomain of its own.
+/// Where the page is served: its `Dioxus.toml`'s `base_path` (`/studio`, `/app`).
 pub fn app() -> &'static str {
     crate::product::get().base
 }
