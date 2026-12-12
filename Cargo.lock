@@ -19791,6 +19791,7 @@ dependencies = [
  "signal-cues",
  "signal-live-view",
  "signal-performance",
+ "signal-widgets",
  "tracing",
 ]
 

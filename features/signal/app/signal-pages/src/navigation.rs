@@ -42,6 +42,24 @@ pub fn following(at: &Where, order: &RunningOrder, entry: EntryId) -> Where {
     }
 }
 
+/// Set `set` picked from the setlist sidebar's sets: `at` with it in the
+/// open set's place, on its first song (Home, with no set open, opens it).
+#[must_use]
+pub fn switch_set(at: &Where, set: SetlistId) -> Where {
+    if !at.stack.iter().any(|opened| matches!(opened, Opened::Setlist(_))) {
+        return opening(Some(set));
+    }
+    let stack = at
+        .stack
+        .iter()
+        .map(|opened| match opened {
+            Opened::Setlist(_) => Opened::Setlist(set.clone()),
+            other => other.clone(),
+        })
+        .collect();
+    Where { stack, song: 0, ..at.clone() }
+}
+
 /// Signal's page for a tab of its view; none for the Overview's.
 #[must_use]
 pub fn rig_page(tab: Option<Tab>) -> Option<RigPage> {
@@ -84,6 +102,19 @@ mod tests {
         assert_eq!(arrive(switches.swipe_set(-1)), switches, "no sideways swipe");
         let back = arrive(switches.pop());
         assert_eq!(back.tab(), Some(Tab::Overview), "Back is the Overview");
+    }
+
+    #[test]
+    fn a_set_switched_to_takes_the_open_sets_place_on_its_first_song() {
+        let view = arrive(opening(Some(set())).open_view());
+        let view = Where { song: 3, ..view };
+        let other = SetlistId("friday".into());
+        let switched = switch_set(&view, other.clone());
+        assert_eq!(switched.tab(), view.tab(), "still in Signal's view");
+        assert_eq!(switched.song, 0);
+        assert!(switched.stack.contains(&Opened::Setlist(other.clone())));
+        assert!(!switched.stack.contains(&Opened::Setlist(set())));
+        assert_eq!(switch_set(&opening(None), other.clone()), opening(Some(other)), "from Home: opened");
     }
 
     #[test]

@@ -17,7 +17,7 @@ mod fx_row;
 mod macros;
 mod marks;
 #[allow(dead_code)]
-mod menu;
+pub mod menu;
 mod preset_bar;
 mod routing;
 #[allow(dead_code)]
@@ -25,6 +25,7 @@ mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
 pub mod sidebar;
+pub mod song_stacks;
 #[allow(dead_code)]
 mod switches;
 #[allow(dead_code)]
@@ -179,10 +180,27 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     });
     // The drags the macro bar starts, forwarded from the root.
     let bus = signal_widgets::drag_bus::DragBus::provide();
-    // The menus' popup layer (the preset bar's ⋯).
+    // The menus' popup layer (the preset bar's ⋯, the setlist's menus).
     signal_widgets::PopupHost::provide();
+    // The window's size, which menus keep inside (old Signal's host gave
+    // it): the screen's own, measured when it's laid out and on a resize.
+    let mut size = use_signal(|| (0.0_f64, 0.0_f64));
+    use_context_provider(|| shell::WindowSize(size));
     rsx! {
         div { style: "position: relative; flex: 1; width: 100%; height: 100%; display: flex;",
+            onmounted: move |e| {
+                let el = e.data();
+                spawn(async move {
+                    if let Ok(rect) = el.get_client_rect().await {
+                        size.set((rect.max_x(), rect.max_y()));
+                    }
+                });
+            },
+            onresize: move |e| {
+                if let Ok(rect) = e.get_border_box_size() {
+                    size.set((rect.width, rect.height));
+                }
+            },
             onpointermove: move |e| bus.root_move(&e),
             onpointerup: move |_| bus.root_up(),
             onpointercancel: move |_| bus.root_up(),

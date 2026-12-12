@@ -15,5 +15,5 @@ mod tablet;
 
 pub use adapter::Live;
 pub use tablet::sidebar::{RigHere, RigState};
-pub use tablet::{colors, tokens};
+pub use tablet::{colors, menu, song_stacks, tokens};
 pub use tablet::{Around, LiveRef, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
