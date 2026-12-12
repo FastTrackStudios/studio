@@ -19706,8 +19706,10 @@ dependencies = [
 name = "signal-cues"
 version = "26.12.3"
 dependencies = [
+ "dsp-core",
  "serde",
  "serde_json",
+ "signal",
  "signal-performance",
 ]
 

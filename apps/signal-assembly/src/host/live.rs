@@ -164,6 +164,14 @@ fn settle(profile: &mut Profile) {
     }
 }
 
+/// The tempo the synced delays play at, and where it came from.
+fn tempo_words(tempo: Option<&super::TempoNow>) -> Value {
+    match tempo {
+        Some(tempo) => json!({ "bpm": (tempo.bpm * 100.0).round() / 100.0, "source": tempo.source }),
+        None => json!({ "bpm": Value::Null, "source": "no song placed yet: the delays play their own times" }),
+    }
+}
+
 fn own_alternate(rule: signal_live::Alternate) -> signal_cues::Alternate {
     signal_cues::Alternate { every: rule.every, with: rule.with }
 }
@@ -270,6 +278,7 @@ impl Desktop {
             }
             Checked::Cues(song) => return Ok(self.cues_answer(song)),
             Checked::Changes(song) => return Ok(self.changes_answer(song)),
+            Checked::Tempo => return Ok(self.tempo_answer()),
             Checked::Song(song) => self.go(Place { song, cue: 0 }),
             Checked::Section(at) => self.go(Place { song: at.song, cue: at.cue }),
             Checked::Step { back } => {
@@ -504,7 +513,34 @@ impl Desktop {
             "profile": profile.name,
             "playing": Self::playing_answer(&state, &patches),
             "auto_patches": auto_words(&state.auto),
+            "tempo": tempo_words(state.tempo.as_ref()),
         })
+    }
+
+    /// The tempo, its source, and the synced delays of the patch playing
+    /// with their note values and times.
+    fn tempo_answer(&self) -> Value {
+        let state = self.state.borrow();
+        let delays: Vec<Value> = match (&state.tempo, &state.playing) {
+            (Some(tempo), Some(playing)) => {
+                let id = playing.rig.playing();
+                playing
+                    .profile
+                    .stacks
+                    .iter()
+                    .flat_map(|stack| stack.patches.iter().map(move |patch| (patch_id(&stack.id.0, &patch.id.0), patch)))
+                    .find(|(each, _)| *each == id)
+                    .map(|(_, patch)| {
+                        signal_cues::synced_times(&patch.chain, tempo.bpm)
+                            .into_iter()
+                            .map(|each| json!({ "block": each.block, "parameter": each.parameter, "note": each.note, "ms": (each.ms * 100.0).round() / 100.0 }))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        json!({ "tempo": tempo_words(state.tempo.as_ref()), "synced_delays": delays })
     }
 
     /// Auto patches, as an agent reads them.

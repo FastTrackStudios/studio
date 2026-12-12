@@ -39,20 +39,15 @@ fn split_key(name: &str) -> (&str, u32) {
         .unwrap_or((name, 1))
 }
 
-/// The cue of `cues` for section `name`'s `nth`: its own (`"Tag (2)"`), else,
-/// where the sheet numbers none of that name, the name's one cue.
+/// The cue of `cues` for section `name`'s `nth`: its own (`"Tag"` for the
+/// first, `"Tag (2)"` for the second) and nothing else. A section with no
+/// cue of its own holds the patch playing: no change is ever derived from
+/// another section's name.
 fn cue_of(cues: &[Cue], name: &str, nth: u32) -> Option<usize> {
     let name = name.trim();
-    let same = |cue: &Cue, nth: u32| {
+    cues.iter().position(|cue| {
         let (base, each) = split_key(&cue.section);
         base.eq_ignore_ascii_case(name) && each == nth
-    };
-    cues.iter().position(|cue| same(cue, nth)).or_else(|| {
-        let numbered = cues.iter().any(|cue| {
-            let (base, each) = split_key(&cue.section);
-            each > 1 && base.eq_ignore_ascii_case(name)
-        });
-        (!numbered).then(|| cues.iter().position(|cue| same(cue, 1))).flatten()
     })
 }
 
@@ -324,7 +319,7 @@ mod tests {
         assert_eq!(at("Tag", 3), None, "numbered repeats, and no third: the patch stays");
         assert_eq!(at("Bridge", 1), None);
         let plain = [cue("Verse", "v"), cue("Chorus", "c")];
-        assert_eq!(change_point(&plain, &spot("Verse", 2, 0)).map(|point| point.cue), Some(0), "a sheet that numbers none: the name's cue");
+        assert_eq!(change_point(&plain, &spot("Verse", 2, 0)), None, "a second Verse with no cue of its own holds: nothing from the name");
         assert_eq!(section_key("Tag", 1), "Tag");
         assert_eq!(section_key(" Tag ", 3), "Tag (3)");
     }

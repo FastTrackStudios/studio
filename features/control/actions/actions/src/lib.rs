@@ -1823,6 +1823,7 @@ actions! {
         SetSongCues "set_song_cues" Changes,
         AutoPatches "auto_patches" Changes,
         GetChanges "get_changes" Reads,
+        GetTempo "get_tempo" Reads,
         ProfilePutPatch "profile_put_patch" Changes,
         ProfileSetSwitches "profile_set_switches" Changes,
         ProfileRemove "profile_remove" Destroys,
