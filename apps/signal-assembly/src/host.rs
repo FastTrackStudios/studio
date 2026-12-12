@@ -21,6 +21,12 @@ use signal_performance::{Profile, ProfileDocument, RigError, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
 use crate::card::{Made, MakeRig};
+use crate::pedal::Pedal;
+use signal_cues::{CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
+
+/// The cue sheet's file in Signal's home: each song's sections and the
+/// patch each plays, stepped through from the pedal.
+pub const CUE_SHEET: &str = "cues.json";
 
 /// The port a Signal device serves its rig on unless told another.
 pub const RIG_PORT: u16 = 47_712;
@@ -49,6 +55,8 @@ pub struct Plan {
     pub rig_pass: Option<String>,
     /// The port a Remote device serves its rig on.
     pub rig_port: u16,
+    /// Load the rig straight away, as if Load were pressed.
+    pub load: bool,
 }
 
 /// The rig playing here.
@@ -97,6 +105,14 @@ struct State {
     /// The songs of the set open: each entry's session folder.
     folders: Vec<(EntryId, Option<String>)>,
     following: Option<(EntryId, bool)>,
+    /// The set's songs, in order: each entry's title.
+    songs: Vec<(EntryId, String)>,
+    /// Where the pedal has the set (none till a set is open).
+    place: Option<Place>,
+    /// The section and patch there, in words.
+    cue: Option<String>,
+    gestures: Gestures,
+    sheet: CueSheet,
 }
 
 /// Signal on a desktop.
@@ -109,6 +125,7 @@ pub struct Desktop {
     make_rig: MakeRig,
     started: Instant,
     state: RefCell<State>,
+    pedal: Arc<Pedal>,
 }
 
 /// A peer id for this process on someone else's link: its pid, past the
@@ -189,7 +206,13 @@ impl Desktop {
                 }
             }
         };
-        Ok(Desktop {
+        let sheet = read_sheet(&plan.home);
+        let pedal = match &links {
+            Links::Controller { .. } => Pedal::new(None),
+            Links::None | Links::Device { .. } => Pedal::new(Some(sheet.pedal.as_str()).filter(|port| !port.is_empty())),
+        };
+        let load = plan.load;
+        let desktop = Desktop {
             mode: plan.mode,
             store: FolderStore::new(setlist_files::Folders {
                 songs: plan.songs,
@@ -208,8 +231,66 @@ impl Desktop {
                 links,
                 folders: Vec::new(),
                 following: None,
+                songs: Vec::new(),
+                place: None,
+                cue: None,
+                gestures: Gestures::default(),
+                sheet,
             }),
-        })
+            pedal: Arc::new(pedal),
+        };
+        if load {
+            desktop.load(true);
+        }
+        Ok(desktop)
+    }
+
+    /// The pedal's edges since the last tick, done: the step switch moves
+    /// through the set (tap on, hold back), the others go to the rig's
+    /// pages as presses.
+    fn foot(&self, state: &mut State) {
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let mut done: Vec<Gesture> = self.pedal.take_edges().into_iter().filter_map(|edge| state.gestures.feed(edge, now)).collect();
+        done.extend(state.gestures.due(now));
+        for gesture in done {
+            tracing::info!(?gesture, "signal: the pedal");
+            match gesture {
+                Gesture::Tap(STEP_SWITCH) if state.place.is_some() => self.step(state, true),
+                Gesture::Hold(STEP_SWITCH) if state.place.is_some() => self.step(state, false),
+                Gesture::Tap(switch) => self.pedal.press(switch, false),
+                Gesture::Hold(switch) => self.pedal.press(switch, true),
+            }
+        }
+    }
+
+    /// One section on or back.
+    fn step(&self, state: &mut State, forward: bool) {
+        let sections: Vec<usize> = state.songs.iter().map(|(_, title)| state.sheet.cues(title).len()).collect();
+        let at = signal_cues::step(&sections, state.place.unwrap_or_default(), forward);
+        state.place = Some(at);
+        self.cue(state);
+    }
+
+    /// The place's patch played (handed to the rig's pages), its song
+    /// shown as the one on.
+    fn cue(&self, state: &mut State) {
+        let Some(at) = state.place else { return };
+        let Some((entry, title)) = state.songs.get(at.song).cloned() else { return };
+        state.following = Some((entry, true));
+        let cues = state.sheet.cues(&title);
+        let Some(cue) = cues.get(at.cue) else {
+            state.cue = None;
+            return;
+        };
+        let profile = state.playing.as_ref().map_or_else(|| self.library_profile(), |playing| playing.profile.clone());
+        match signal_cues::play(&profile, &cue.patch) {
+            Some(action) => {
+                tracing::info!(song = %title, section = %cue.section, patch = %cue.patch, "signal: cue");
+                self.pedal.act(action);
+            }
+            None => tracing::warn!(song = %title, patch = %cue.patch, "signal: the cue's patch isn't in the profile"),
+        }
+        state.cue = Some(format!("{} · {} ({}/{})", cue.section, cue.patch, at.cue + 1, cues.len()));
     }
 
     fn now_ms(&self) -> f64 {
@@ -314,6 +395,19 @@ fn session_file(folder: &Path) -> Option<PathBuf> {
         .find(|path| path.extension().is_some_and(|ext| ext == "session"))
 }
 
+/// The cue sheet in Signal's home `home` (an empty one when there's none
+/// or it doesn't read: the pedal still steps song to song).
+fn read_sheet(home: &Path) -> CueSheet {
+    let path = home.join(CUE_SHEET);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => CueSheet::parse(&text).unwrap_or_else(|why| {
+            tracing::warn!(path = %path.display(), %why, "signal: the cue sheet doesn't read");
+            CueSheet::default()
+        }),
+        Err(_) => CueSheet::default(),
+    }
+}
+
 /// The profile kept by Signal's library: every edit saved there.
 struct LibraryProfile {
     profile: RefCell<Profile>,
@@ -363,10 +457,12 @@ impl SignalHost for Desktop {
         let resolved = self.store.resolve(set.clone()).ok()?;
         let mut order = launcher_model::running_order(&resolved, &self.store.library());
         let mut folders = Vec::new();
+        let mut titles = Vec::new();
         let mut rigs = Vec::new();
         for row in order.songs() {
             let RowKind::Song { folder, .. } = &row.what else { continue };
             folders.push((row.entry, folder.clone()));
+            titles.push((row.entry, row.title.clone()));
             let rig = folder
                 .as_deref()
                 .and_then(|folder| session_file(Path::new(folder)))
@@ -375,7 +471,13 @@ impl SignalHost for Desktop {
             rigs.push((row.entry, rig));
         }
         order.rigs = rigs;
-        self.state.borrow_mut().folders = folders;
+        let mut state = self.state.borrow_mut();
+        state.folders = folders;
+        if state.songs != titles {
+            state.songs = titles;
+            state.place = Some(Place::default());
+            self.cue(&mut state);
+        }
         Some(order)
     }
 
@@ -399,6 +501,9 @@ impl SignalHost for Desktop {
                 starter,
             );
             live.autosaves = true;
+            live.footswitch = Some(self.pedal.clone());
+            drop(state);
+            self.cue(&mut self.state.borrow_mut());
             return Rc::new(live);
         }
         if let Links::Controller { dial, device, .. } = &state.links
@@ -407,7 +512,24 @@ impl SignalHost for Desktop {
             let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
             return Rc::new(Live::held(linked, device.clone(), profile));
         }
-        Rc::new(Live::unplugged(self.library_profile()))
+        drop(state);
+        let mut live = Live::unplugged(self.library_profile());
+        if !matches!(self.mode, Mode::Controller { .. }) {
+            live.footswitch = Some(self.pedal.clone());
+            self.cue(&mut self.state.borrow_mut());
+        }
+        Rc::new(live)
+    }
+
+    fn choose(&self, entry: EntryId) {
+        let mut state = self.state.borrow_mut();
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        if state.place.is_some_and(|at| at.song == song) {
+            return;
+        }
+        state.sheet = read_sheet(&self.home);
+        state.place = Some(Place { song, cue: 0 });
+        self.cue(&mut state);
     }
 
     fn rig(&self) -> RigNow {
@@ -465,6 +587,7 @@ impl SignalHost for Desktop {
     fn tick(&self) -> Tick {
         let now = self.now_ms();
         let mut state = self.state.borrow_mut();
+        self.foot(&mut state);
         let mut link = Link::None;
         let mut asked = Vec::new();
         let mut wanted = None;
@@ -515,8 +638,10 @@ impl SignalHost for Desktop {
                 Asked::Unload => Self::stop(&mut state),
             }
         }
-        let following = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
-        if following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
+        let followed = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
+        let following = followed.or(state.following);
+        if followed.is_some()
+            && following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
             && let Some((entry, _)) = following
             && let Some(profile) = rig_to_play(
                 state.playing.as_ref().map(|playing| &playing.profile),
@@ -530,6 +655,7 @@ impl SignalHost for Desktop {
             rig_changed: std::mem::take(&mut state.changed),
             link,
             following,
+            cue: state.cue.clone(),
         }
     }
 }

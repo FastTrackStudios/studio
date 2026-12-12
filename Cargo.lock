@@ -19588,6 +19588,8 @@ dependencies = [
  "lan-carrier",
  "launcher-model",
  "limiter-engine",
+ "midi-device",
+ "midi-ports",
  "modulation-engine",
  "nam-engine",
  "parameters",
@@ -19601,6 +19603,7 @@ dependencies = [
  "setlist-files",
  "show-link",
  "signal",
+ "signal-cues",
  "signal-dsp",
  "signal-engine",
  "signal-live-view",
@@ -19622,6 +19625,15 @@ name = "signal-conformance"
 version = "26.12.3"
 dependencies = [
  "signal",
+]
+
+[[package]]
+name = "signal-cues"
+version = "26.12.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "signal-performance",
 ]
 
 [[package]]

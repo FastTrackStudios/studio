@@ -117,6 +117,7 @@ pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<
         rig_pass_file: root.join("rig-link.pass"),
         rig_pass: None,
         rig_port: 0,
+        load: false,
     })
     .expect("Signal opens");
     (HostRef(Rc::new(host)), made)

@@ -47,6 +47,9 @@ pub struct Tick {
     /// The song Session plays (its set's entry) and whether it plays,
     /// when following.
     pub following: Option<(EntryId, bool)>,
+    /// The section on and its patch, in words, when the set is stepped
+    /// through from the foot.
+    pub cue: Option<String>,
 }
 
 /// The machine under Signal's pages. Used on the screen's thread only.
@@ -68,6 +71,11 @@ pub trait SignalHost {
     fn load(&self, load: bool);
     /// The links polled.
     fn tick(&self) -> Tick;
+    /// Song `entry` of the set open chosen on the screen: its first
+    /// section's patch played, where the host has cues.
+    fn choose(&self, entry: EntryId) {
+        let _ = entry;
+    }
 }
 
 /// A host, as a prop.

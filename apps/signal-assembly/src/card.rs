@@ -47,17 +47,18 @@ pub fn on_sound_card(profile: &Profile, setup: &RigSetup) -> Result<Made, RigErr
     }
     let mut played = WebRig::load(&patches, Arc::new(assets), rate, block)?;
     let control = played.control().clone();
+    let outputs = Outputs::of(setup);
     let mut card = SoundCard::choosing(Choice {
         output: setup.device.clone(),
         input: String::new(),
         input_from: setup.input_channel,
-        output_at: setup.output_channels.0,
+        output_at: outputs.first,
         buffer: 0,
     });
     let config = Config {
         rate: SampleRate::new(rate).map_err(|why| not_started(why.to_string()))?,
         block_frames: block,
-        channels: 2,
+        channels: outputs.channels,
         inputs: 1,
     };
     card.open(
@@ -65,8 +66,19 @@ pub fn on_sound_card(profile: &Profile, setup: &RigSetup) -> Result<Made, RigErr
         Box::new(move |block: &Block, _late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
             let frames = block.frames as usize;
             let mut channels = out.channels_mut();
-            if let (Some(left), Some(right)) = (channels.next(), channels.next()) {
-                played.process(&input.channel(0)[..frames], &mut left[..frames], &mut right[..frames]);
+            let (Some(left), Some(right)) = (channels.next(), channels.next()) else { return };
+            let (left, right) = (&mut left[..frames], &mut right[..frames]);
+            played.process(&input.channel(0)[..frames], left, right);
+            // The second pair plays the same; the channels between, nothing.
+            let Some(gap) = outputs.mirror_at else { return };
+            for _ in 2..gap {
+                if let Some(between) = channels.next() {
+                    between.fill(0.0);
+                }
+            }
+            if let (Some(mirror_left), Some(mirror_right)) = (channels.next(), channels.next()) {
+                mirror_left[..frames].copy_from_slice(left);
+                mirror_right[..frames].copy_from_slice(right);
             }
         }),
     )
@@ -81,6 +93,38 @@ pub fn on_sound_card(profile: &Profile, setup: &RigSetup) -> Result<Made, RigErr
         device,
         block,
     })
+}
+
+/// The device's channels a rig plays on: from `first`, `channels` of them,
+/// the lower pair first and the mirrored pair (if any) `mirror_at` on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Outputs {
+    first: u16,
+    channels: u16,
+    mirror_at: Option<u16>,
+}
+
+impl Outputs {
+    /// `setup`'s pair, and its mirror when it has one (each pair played
+    /// as two neighbouring channels from its first).
+    fn of(setup: &RigSetup) -> Outputs {
+        let main = setup.output_channels.0;
+        match setup.mirror.map(|(left, _)| left).filter(|mirror| mirror.abs_diff(main) >= 2) {
+            Some(mirror) => {
+                let (first, last) = (main.min(mirror), main.max(mirror));
+                Outputs {
+                    first,
+                    channels: last - first + 2,
+                    mirror_at: Some(last - first),
+                }
+            }
+            None => Outputs {
+                first: main,
+                channels: 2,
+                mirror_at: None,
+            },
+        }
+    }
 }
 
 /// The rig playing on a sound card: its patches' control, and the card,
@@ -174,4 +218,20 @@ mod tests {
     }
 
     signal_performance_conformance::suite!(rig, unplugged);
+
+    #[test]
+    fn a_mirrored_pair_plays_beside_the_main_one() {
+        let setup = |main, mirror| RigSetup {
+            output_channels: (main, main + 1),
+            mirror,
+            ..RigSetup::default()
+        };
+        let plain = Outputs { first: 2, channels: 2, mirror_at: None };
+        assert_eq!(Outputs::of(&setup(2, None)), plain);
+        let phones_and_mains = Outputs { first: 0, channels: 4, mirror_at: Some(2) };
+        assert_eq!(Outputs::of(&setup(0, Some((2, 3)))), phones_and_mains);
+        assert_eq!(Outputs::of(&setup(2, Some((0, 1)))), phones_and_mains, "either pair named first");
+        assert_eq!(Outputs::of(&setup(0, Some((6, 7)))), Outputs { first: 0, channels: 8, mirror_at: Some(6) });
+        assert_eq!(Outputs::of(&setup(2, Some((3, 4)))), plain, "an overlapping mirror is none");
+    }
 }

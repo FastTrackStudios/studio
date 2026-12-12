@@ -58,6 +58,10 @@ amp-sim-engine.workspace = true
 amp-sim.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+# The foot controller: its MIDI port, its gestures and the set's cues.
+signal-cues.workspace = true
+midi-ports.workspace = true
+midi-device.workspace = true
 
 [dev-dependencies]
 signal-performance-conformance.workspace = true
