@@ -87,6 +87,18 @@ pub fn Main(children: Element) -> Element {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowButtons(pub u32);
 
+/// What a press on an empty stretch of the top bar does in a window whose
+/// title bar is drawn through: moves the window (none on an iPad or a page).
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowDrag(pub EventHandler<()>);
+
+/// A press on the bar's empty stretch: the window moved, when it can be.
+pub fn drag_window() {
+    if let Some(WindowDrag(drag)) = try_consume_context::<WindowDrag>() {
+        drag.call(());
+    }
+}
+
 /// The window's buttons' room ([`WindowButtons`]), 0 when none was given.
 #[must_use]
 pub fn window_buttons() -> u32 {

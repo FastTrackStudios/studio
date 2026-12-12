@@ -31,6 +31,10 @@ use signal_pages::{HostRef, Mode, SignalApp};
 
 /// The window's first size, logical px.
 const SIZE: (u32, u32) = (1280, 820);
+/// The room a Mac's close / minimise / zoom buttons take at the top left,
+/// in points.
+#[cfg(target_os = "macos")]
+const MAC_BUTTONS: u32 = 76;
 /// The profile Load plays when none is named.
 const PROFILE: &str = "Worship Guitar";
 
@@ -257,6 +261,15 @@ fn window(host: HostRef, size: (u32, u32)) {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title("Signal")
         .with_surface_size(dioxus_native::LogicalSize::new(f64::from(size.0), f64::from(size.1)));
+    // A Mac's title bar drawn through: the app's own top bar under the
+    // window's buttons (old Studio's window, `engine-host`'s `native`).
+    #[cfg(target_os = "macos")]
+    let attributes = attributes.with_platform_attributes(Box::new(
+        dioxus_native::winit::platform::macos::WindowAttributesMacOS::default()
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true),
+    ));
     dioxus_native::launch_cfg_with_props(
         Window,
         WindowProps {
@@ -278,6 +291,21 @@ fn Window(host: HostRef, width: f64) -> Element {
         if size > 0 { f64::from(size) } else { width }
     });
     let mut scale = use_signal(|| window.scale_factor().max(1.0));
+    // The title bar is drawn through on a Mac: the top bars leave the
+    // window's buttons their room, and a press on their empty stretch moves
+    // the window.
+    #[cfg(target_os = "macos")]
+    {
+        use_context_provider(|| signal_pages::WindowButtons(MAC_BUTTONS));
+        let dragged = window.clone();
+        use_context_provider(move || {
+            signal_pages::WindowDrag(EventHandler::new(move |()| {
+                if let Err(why) = dragged.drag_window() {
+                    tracing::debug!(%why, "signal: the window didn't move");
+                }
+            }))
+        });
+    }
     // iOS: winit's window handed to the app's scene, or it is never shown.
     #[cfg(target_os = "ios")]
     {

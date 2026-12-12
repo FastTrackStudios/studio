@@ -258,11 +258,13 @@ fn ModeBar(
         RigNow::Playing { profile, device } => (format!("{profile} · {device}"), "unload", "Unload"),
     };
     let load = press == "load";
+    // A Mac's window buttons sit over the bar's left end.
+    let buttons = signal_live_view::window_buttons();
     rsx! {
         div {
-            style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
+            style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px 0 {12 + buttons}px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
             Status { mode, kind, words, link, following, cue, on_step }
-            span { style: "flex:1;" }
+            span { style: "flex:1; align-self:stretch;", onmousedown: move |_| signal_live_view::drag_window() }
             span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
             button {
                 "data-signal-press": press,
