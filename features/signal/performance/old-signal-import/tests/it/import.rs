@@ -39,9 +39,11 @@ fn block<'a>(imported: &'a Imported, patch: &str, id: &str) -> &'a signal::Block
         .flat_map(|s| &s.patches)
         .find(|p| p.id.0 == patch)
         .unwrap_or_else(|| panic!("patch {patch}"));
-    patch.chain.lanes[0]
-        .blocks
+    patch
+        .chain
+        .lanes
         .iter()
+        .flat_map(|lane| &lane.blocks)
         .find(|b| b.id == id)
         .unwrap_or_else(|| panic!("block {id} in {}", patch.id.0))
 }
@@ -109,6 +111,48 @@ fn a_patch_plays_its_core_and_its_own_edits_on_the_new_blocks() {
     assert!(block(&imported, "clean", "boost").bypass);
     assert!(block(&imported, "clean", "pitch").bypass);
     assert_eq!(block(&imported, "clean", "limit").kind, signal::BlockKind::Signal("limiter".into()));
+}
+
+fn patch<'a>(imported: &'a Imported, id: &str) -> &'a signal_performance::Patch {
+    imported.profiles[0]
+        .stacks
+        .iter()
+        .flat_map(|s| &s.patches)
+        .find(|p| p.id.0 == id)
+        .unwrap_or_else(|| panic!("patch {id}"))
+}
+
+#[test]
+fn a_second_amp_in_parallel_is_two_lanes_summed_at_half() {
+    let imported = imported();
+    // Clean plays "Deluxe + AC30": the Deluxe and the AC30 side by side.
+    let chain = &patch(&imported, "clean").chain;
+    let names: Vec<&str> = chain.lanes.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Main", "Amp L", "Amp R", "Post"]);
+    let ids = |lane: usize| chain.lanes[lane].blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>();
+    assert_eq!(ids(1), ["amp", "cab"]);
+    assert_eq!(ids(2), ["amp-r"], "the AC30 capture has its cab in it");
+    assert!(!ids(0).iter().any(|id| id.starts_with("amp") || id.starts_with("cab")), "{:?}", ids(0));
+    assert!(ids(3).contains(&"limit") && ids(3).contains(&"verb"));
+    let main = &chain.lanes[0];
+    assert_eq!((main.input.as_slice(), main.to.as_deref()), (&[0, 1][..], Some("Amp L")));
+    assert_eq!(main.sends, [signal::LayerSend::to("Amp R", 0.0)]);
+    for amp in &chain.lanes[1..3] {
+        assert_eq!(amp.to.as_deref(), Some("Post"));
+        assert!((amp.gain_db - -6.0206).abs() < 1e-3, "{}", amp.gain_db);
+        assert!(amp.input.is_empty());
+    }
+    assert!(chain.lanes[3].to.is_none() && chain.lanes[3].input.is_empty());
+    // The AC30: its capture, its level, its drive knob as the input trim.
+    let ac30 = block(&imported, "clean", "amp-r");
+    assert!(!ac30.bypass);
+    assert_eq!(
+        ac30.state.as_deref(),
+        Some("/home/Signal/captures/Deluxe + AC30/_65 AC30_6 - The Iconic Cleanish.nam")
+    );
+    assert!((ac30.params["output_db"] - -1.452_892).abs() < 1e-3, "{:?}", ac30.params);
+    assert!((ac30.params["input_db"] - old_signal_import::convert::drive_input_db(0.167)).abs() < 1e-3);
+    assert!(!imported.report.mentions("Amp R (second amp in parallel)"));
 }
 
 #[test]
@@ -230,8 +274,6 @@ fn block_presets_are_on_the_new_blocks_in_their_units() {
 #[test]
 fn whatever_has_no_equivalent_is_reported_never_dropped() {
     let report = imported().report;
-    // The Core's second amp in parallel.
-    assert!(report.mentions("Amp R"), "{}", report.text());
     // The empty Special stack.
     assert!(report.mentions("\"Special\""));
     // Every key binding.

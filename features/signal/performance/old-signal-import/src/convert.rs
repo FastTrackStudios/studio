@@ -371,9 +371,76 @@ fn nam(id: &str, name: &str, path: String, input_db: f64, output_db: f64, bypass
     block
 }
 
+/// The lanes of a chain with two amps in parallel: what comes before the
+/// amps, each amp, and what comes after.
+const MAIN: &str = "Main";
+const AMP_L: &str = "Amp L";
+const AMP_R: &str = "Amp R";
+const POST: &str = "Post";
+
+/// Each amp's level in the blend: old Signal summed the two at half
+/// (`amp_blend`), so two amps as loud as one play as loud as one.
+const BLEND_DB: f32 = -6.020_6;
+
+/// Whether the patch plays its second amp: one is loaded and no edit
+/// switched it off (old Studio's `settle_amp_stage`).
+fn second_amp_on(flat: &Flat) -> bool {
+    flat.amp2.is_some()
+        && !flat
+            .overrides
+            .iter()
+            .rev()
+            .find(|o| o.op.eq_ignore_ascii_case("bypass") && o.block.eq_ignore_ascii_case("Amp R"))
+            .is_some_and(|o| o.value >= 0.5)
+}
+
+/// A patch's new chain as lanes, from its old chain's state; the captures
+/// it plays are added to `captures`. One lane, `Main`, front to back; or,
+/// with the second amp on, four: `Main` (up to the amps) into `Amp L`
+/// and, by a send, `Amp R`, each at half, both into `Post` (the rest),
+/// which goes to the outputs.
+pub fn lanes(
+    flat: &Flat,
+    chain: &[OldBlock],
+    captures_root: &str,
+    captures: &mut Vec<Capture>,
+    report: &mut Report,
+    place: &str,
+) -> Vec<signal::Layer> {
+    let blocks = blocks(flat, chain, captures_root, captures, report, place);
+    let lane = |name: &str, input: Vec<u16>, blocks: Vec<Block>| signal::Layer {
+        name: name.into(),
+        input,
+        output: 0,
+        blocks,
+        ..signal::Layer::default()
+    };
+    let is = |b: &Block, ids: &[&str]| ids.contains(&b.id.as_str());
+    let amp_r_at = blocks.iter().position(|b| b.id == "amp-r");
+    let amp_l_at = blocks.iter().position(|b| b.id == "amp");
+    let (Some(r), Some(l)) = (amp_r_at, amp_l_at) else {
+        return vec![lane(MAIN, vec![0, 1], blocks)];
+    };
+    let mut pre = blocks;
+    let mut post = pre.split_off(l);
+    let rest = post.split_off(r - l);
+    let amp_l: Vec<Block> = post.into_iter().filter(|b| is(b, &["amp", "cab"])).collect();
+    let (amp_r, post): (Vec<Block>, Vec<Block>) = rest.into_iter().partition(|b| is(b, &["amp-r", "cab-r"]));
+    let mut main = lane(MAIN, vec![0, 1], pre);
+    main.to = Some(AMP_L.into());
+    main.sends = vec![signal::LayerSend::to(AMP_R, 0.0)];
+    let mut left = lane(AMP_L, Vec::new(), amp_l);
+    left.to = Some(POST.into());
+    left.gain_db = BLEND_DB;
+    let mut right = lane(AMP_R, Vec::new(), amp_r);
+    right.to = Some(POST.into());
+    right.gain_db = BLEND_DB;
+    vec![main, left, right, lane(POST, Vec::new(), post)]
+}
+
 /// A patch's new chain, front to back, from its old chain's state; the
 /// captures it plays are added to `captures`.
-pub fn blocks(
+fn blocks(
     flat: &Flat,
     chain: &[OldBlock],
     captures_root: &str,
@@ -411,19 +478,26 @@ pub fn blocks(
                 None => report.add(place, "Amp L with no capture", "the patch names no amp: it has none"),
             },
             "Cab L" | "Cab R" => {}
-            "Amp R" => {
-                if let Some(amp) = &flat.amp2 {
+            "Amp R" => match &flat.amp2 {
+                Some(amp) if second_amp_on(flat) && flat.amp.is_some() => {
+                    let mut on = old.clone();
+                    on.bypass = false;
+                    out.extend(amp_blocks(amp, &on, "amp-r", "cab-r", &mut take));
+                }
+                Some(amp) => {
                     let _ = take(Capture::of(&amp.nam, &amp.family));
                     if !amp.cab.is_empty() {
                         let _ = take(Capture::of(&amp.cab, &amp.family));
                     }
-                    report.add(
-                        place,
-                        format!("Amp R (second amp in parallel) {:?}", amp.nam),
-                        "a parallel second amp has no equivalent in a one-lane chain: left out (its capture is copied, in the Browser)",
-                    );
+                    let why = if flat.amp.is_none() {
+                        "a second amp with no first: left out (its capture is copied, in the Browser)"
+                    } else {
+                        "switched off in the patch: left out, the first amp plays alone (its capture is copied, in the Browser)"
+                    };
+                    report.add(place, format!("Amp R (second amp, off) {:?}", amp.nam), why);
                 }
-            }
+                None => {}
+            },
             "Patch Trim" => {
                 if let Some(pan) = old.params.get("pan").filter(|p| p.abs() > 1e-3) {
                     report.add(place, format!("Patch Trim pan = {pan}"), "a patch's pan has no equivalent: centred");
