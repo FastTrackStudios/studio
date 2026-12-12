@@ -27,7 +27,7 @@ const WIDE_STYLE: &str = "
 .ln-lights-wide { position:absolute; inset:0; display:flex; flex-direction:row; gap:10px; padding:10px; box-sizing:border-box; background:#0b0b0c; --sa-ground:#121213; --sa-button:#1c1c1e; --sa-line:#2c2c2f; --sa-ink:#ece6da; --sa-dim:#9b958a; --sa-accent:#ffb02e; --sa-on-accent:#161208; }
 .ln-lw-controls { position:relative; flex:1 1 0px; min-width:380px; min-height:0; overflow:hidden; border-radius:8px; }
 .ln-lw-controls > .cn, .ln-lw-controls > .bk-surface { position:absolute; inset:0; }
-.ln-lw-controls.busk { flex:1.15 1 0px; min-width:720px; overflow:visible; }
+.ln-lw-controls.busk { flex:0 0 460px; min-width:404px; overflow:visible; }
 .ln-lw-right { flex:1.45 1 0px; min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px; }
 .ln-lw-feed { position:relative; width:100%; aspect-ratio:16 / 9; flex:none; border-radius:8px; overflow:hidden; background:#000; }
 .ln-lw-arrangement { position:relative; flex:1 1 0px; min-height:140px; }
@@ -153,11 +153,6 @@ pub fn LightsView(
         }
     });
     let lit = on_light.is_some();
-    let desk_press = use_callback(move |press: DeskPress| {
-        if let Some(on_desk) = on_desk {
-            on_desk.call(press);
-        }
-    });
     let mut shown = visualizer.unwrap_or(own);
     let toggle = move |()| {
         let now = !shown();
@@ -183,8 +178,7 @@ pub fn LightsView(
         // top bar and the arrangement say where the song is).
         let busk_side = tab == Tab::Ignition && lit;
         let controls = if busk_side {
-            let mode = ig.read().mode();
-            rsx! { crate::pages::busk_side::BuskSide { desk: desk.clone().unwrap_or_default(), on_light: light, desk_press, venue, shows, on_press: press, mode } }
+            rsx! { crate::pages::busk_side::BuskSide { desk: desk.clone().unwrap_or_default(), on_light: light, venue, shows, on_press: press } }
         } else {
             rsx! { LightControls { tab, status, feed_shown: false, on_toggle_feed: move |()| {}, shows, at, on_ask, on_light, start, desk, on_desk, patch, on_address, tested, on_test, ig: Some(ig) } }
         };

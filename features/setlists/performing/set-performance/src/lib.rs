@@ -206,7 +206,14 @@ pub struct Performer<E: Engine> {
     engine: E,
     store: SetlistStoreRef,
     inner: Mutex<Inner>,
+    /// The loaded song's end and when it was read: [`rolls_into`] is asked
+    /// every few milliseconds while playing, and reading the end reads the
+    /// whole project, so it's read again only after [`END_KEPT`].
+    end: Mutex<Option<(std::time::Instant, f64)>>,
 }
+
+/// How long the loaded song's end is kept before it's read again.
+const END_KEPT: std::time::Duration = std::time::Duration::from_millis(500);
 
 fn stage_error(folder: &str) -> impl Fn(String) -> PerformError + '_ {
     move |why| PerformError::Stage {
@@ -227,6 +234,7 @@ impl<E: Engine> Performer<E> {
         Performer {
             engine,
             store,
+            end: Mutex::new(None),
             inner: Mutex::new(Inner {
                 loaded: None,
                 stage: Stage::default(),
@@ -277,8 +285,23 @@ impl<E: Engine> Performer<E> {
         }
         Ok(match part {
             Some(part) => Span { start: part.start, end: part.end },
-            None => Span { start: 0.0, end: self.engine.project().end() },
+            None => Span { start: 0.0, end: self.song_end(true) },
         })
+    }
+
+    /// The loaded song's end: read now if `fresh` (or not read lately),
+    /// else as kept.
+    fn song_end(&self, fresh: bool) -> f64 {
+        let mut kept = self.end.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !fresh
+            && let Some((at, end)) = *kept
+            && at.elapsed() < END_KEPT
+        {
+            return end;
+        }
+        let end = self.engine.project().end();
+        *kept = Some((std::time::Instant::now(), end));
+        end
     }
 
     /// Where the song now loaded starts and ends, without loading it.
@@ -289,7 +312,7 @@ impl<E: Engine> Performer<E> {
         });
         match part {
             Some(part) => Span { start: part.start, end: part.end },
-            None => Span { start: 0.0, end: self.engine.project().end() },
+            None => Span { start: 0.0, end: self.song_end(false) },
         }
     }
 
