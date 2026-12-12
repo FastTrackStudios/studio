@@ -293,6 +293,10 @@ impl Rig {
                     profile.write().tempo_bpm = bpm;
                 }
             }
+            Ok(Outcome::Song) => match crate::tablet::song_now() {
+                Some(song) => song.next.call(()),
+                None => tracing::info!("a Song switch with no set open"),
+            },
             Ok(Outcome::Tuner | Outcome::Nothing) => {}
             Err(why) => tracing::warn!(%why, ?action, "refused"),
         }

@@ -10,7 +10,7 @@ use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::status::EngineStatus;
-use signal_live_view::{Around, LiveRef, RigHere, RigState};
+use signal_live_view::{Around, LiveRef, RigHere, RigState, SongSwitch};
 
 use signal_arrangement_view::{SignalArrangement, SongRef};
 use signal_cues::Cue;
@@ -308,6 +308,21 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             arrangement: Some(match arranged.clone() {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
+            }),
+            // A Song switch, while a set is open: the next song, as ⏭.
+            song: order.read().is_some().then(|| SongSwitch {
+                title: up().map(|(_, row)| row.title),
+                next: EventHandler::new({
+                    let host = host.clone();
+                    move |()| {
+                        let order = order.peek();
+                        let Some(songs) = order.as_ref().map(RunningOrder::songs) else { return };
+                        let next = up.peek().as_ref().map_or(0, |(at, _)| at + 1);
+                        if let Some(row) = songs.get(next) {
+                            host.0.choose(row.entry);
+                        }
+                    }
+                }),
             }),
             engine: Some(EngineStatus {
                 mode: mode.name().to_owned(),

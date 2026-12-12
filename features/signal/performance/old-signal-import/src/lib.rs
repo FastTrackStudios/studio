@@ -392,14 +392,12 @@ fn profile(
     let mut profile = Profile {
         name: def.name.clone(),
         switches: SwitchBank {
-            main: [on(0), on(1), on(2), on(3), on(4)],
-            hold: [
-                toggle("Boost", "boost"),
-                Switch::Tuner,
-                toggle("Octave", "pitch"),
-                toggle("Delay", "delay"),
-                Switch::TapTempo,
-            ],
+            // Old Signal's bank (its iPad's TouchSwitches): four stacks and
+            // Tap Tempo under the feet; held, the fifth stack, the time FX
+            // (the delay: a toggle is one block), the set's next song, the
+            // boost and the tuner.
+            main: [on(0), on(1), on(2), on(3), Switch::TapTempo],
+            hold: [on(4), toggle("FX Toggle", "delay"), Switch::Song, toggle("Boost", "boost"), Switch::Tuner],
         },
         stacks,
         playing,

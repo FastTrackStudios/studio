@@ -87,6 +87,17 @@ fn tap_tempo_and_tuner() {
 }
 
 #[test]
+fn a_song_switch_asks_for_the_next_song_and_changes_nothing() {
+    let mut profile = worship_bass(CAPTURES);
+    profile.switches.hold[2] = Switch::Song;
+    profile.switches.main[3] = Switch::Song;
+    let before = profile.clone();
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 2 }), Ok(Outcome::Song));
+    assert_eq!(profile.apply(PerformAction::Press { switch: 3, hold: false }), Ok(Outcome::Song));
+    assert_eq!(profile, before, "the rig only says so: the app steps the set");
+}
+
+#[test]
 fn unknown_stack_patch_or_switch_is_refused() {
     let mut profile = worship_bass(CAPTURES);
     assert_eq!(
