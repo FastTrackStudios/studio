@@ -36,10 +36,13 @@ pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props
     let org = matches!(library.drive, studio_web_assembly::AnyDrive::Web(_)).then(|| library.org.0.clone());
     // The show the song names, when its file is in the library: played on the stage at the song's seconds.
     let show = folder.as_deref().and_then(|folder| crate::library::song_show(&library, std::path::Path::new(folder)));
+    let shows = show.as_ref().map_or_else(Default::default, |show| launcher_model::ignition::Shows { names: vec![show.name.clone()], loaded: Some(show.name.clone()), ..Default::default() });
     rsx! {
         launcher_view::LightsView {
             tab,
             status,
+            shows,
+            at: seconds.unwrap_or(0.0),
             feed: rsx! { IgnitionStage { org, seconds, show, library: library.clone() } },
         }
     }
@@ -54,7 +57,7 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
         None => format!("{}?fixture{}", stage(), lights_query()),
     };
     // Where the song is, told to the stage as it moves.
-    use_effect(move || post_song(seconds));
+    use_effect(use_reactive!(|(seconds,)| post_song(seconds)));
     // The song's show, read from Drive, and posted to the stage once it listens (it says so).
     let texts = use_resource(use_reactive!(|(show, library)| async move {
         use drive_access::DriveAccess as _;

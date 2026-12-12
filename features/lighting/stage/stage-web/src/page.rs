@@ -117,6 +117,8 @@ fn step() -> String {
     let pictures = PICTURES.load(Ordering::Relaxed);
     mark("data-pictures", &pictures.to_string());
     mark("data-lit", &channels.to_string());
+    // Where the holding page says the song is, to a tenth of a second.
+    mark("data-song", &SONG.get().map_or_else(|| "none".to_owned(), |seconds| format!("{seconds:.1}")));
     mark("data-fed", lit.key());
     if pictures > 0 {
         mark("data-stage", "drawn");

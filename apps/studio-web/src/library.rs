@@ -404,7 +404,42 @@ pub fn read_session(store: &Store, folder: &Path) -> Result<ProjectState, String
 /// Setlist `id`'s running order, its teams, each song given the key, tempo
 /// and length its chart says where the set doesn't (`launcher_home`'s).
 pub fn running_order(store: &Store, id: &SetlistId) -> Option<RunningOrder> {
-    launcher_home::running_order(&InMemory(store), store, id, None, true)
+    let mut order = launcher_home::running_order(&InMemory(store), store, id, None, true)?;
+    order.lights = lights_of(store, &order);
+    Some(order)
+}
+
+/// Ignition's Overview: each song's show. A song's session is read when it is
+/// opened, not with the listing, so most are not here to name their show on its
+/// `light-show` line: those go by their `Ignition/` folder, as listed (the show
+/// there, the first when there are several), else dark.
+fn lights_of(store: &Store, order: &RunningOrder) -> Vec<(setlist::EntryId, launcher_model::SongLights)> {
+    use launcher_model::SongLights;
+    let named = launcher_home::song_lights(&InMemory(store), order);
+    order
+        .songs()
+        .into_iter()
+        .filter_map(|row| {
+            let RowKind::Song { folder: Some(folder), .. } = &row.what else { return None };
+            let lights = named.iter().find(|(entry, _)| *entry == row.entry).map(|(_, lights)| lights.clone());
+            let lights = lights.unwrap_or_else(|| listed_show(store, Path::new(folder)).map_or(SongLights::Dark, |name| SongLights::Show { name }));
+            Some((row.entry, lights))
+        })
+        .collect()
+}
+
+/// The name of the show in a song folder's `Ignition/` (the first, sorted), as listed.
+fn listed_show(store: &Store, folder: &Path) -> Option<String> {
+    let mut names: Vec<String> = store
+        .files()
+        .entries(&folder.join(session_text::light_show::FOLDER))
+        .unwrap_or_default()
+        .iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == session_text::light_show::EXTENSION))
+        .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    names.into_iter().next()
 }
 
 /// What a song's session names to play on the stage: the show on its
@@ -412,10 +447,9 @@ pub fn running_order(store: &Store, id: &SetlistId) -> Option<RunningOrder> {
 /// the show's file was listed.
 pub fn song_show(library: &Library, folder: &Path) -> Option<SongShow> {
     let session = session_file(&library.store, folder)?;
-    let text = library.store.files().read(&session).ok()?;
-    let head: Vec<&str> = text.lines().take(16).collect();
-    let (name, _) = session_text::light_show::chosen(&head.join("\n"));
-    let name = name?;
+    // The session's own word when it is here, else the show listed in the song's `Ignition/`.
+    let named = library.store.files().read(&session).ok().and_then(|text| session_text::light_show::chosen(&text.lines().take(16).collect::<Vec<_>>().join("\n")).0);
+    let name = named.or_else(|| listed_show(&library.store, folder))?;
     let file = session_text::light_show::file(folder, &name);
     library.store.files().is_file(&file).then_some(())?;
     Some(SongShow { name, session: doc_path(&session)?, file: doc_path(&file)? })
