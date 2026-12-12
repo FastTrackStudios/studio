@@ -567,7 +567,7 @@ category's mesh. The stage's own meshes are `stage/meshes/`.
 **What lights it** (`stage-web`'s `feed`), first that applies:
 
 1. Ignition's engine in the page (below), once the holding page presses
-   something; or DMX frames the holding page posts: an `ArrayBuffer` of
+   something or sends the song's show; or DMX frames the holding page posts: an `ArrayBuffer` of
    `[u16 LE universe][512 levels]`, repeated, held 2 s;
 2. a remote Studio's frames over a WebSocket (`?lights=wss://…`, the same
    wire), held 2 s;
@@ -592,8 +592,21 @@ done as `apps/studio`'s `lights_busk` does them for what reaches the desk:
 holds, looks, release, hits, fills, builds, speed, the Macros page's
 presses, the masters. Not yet: colour presets, lead points, the talking
 light, freeze, song cues, the library looks' energy shaping, the pages
-themselves wired to post (they run on the desktop engine's actions today),
-a song's lighting items under the desk.
+themselves wired to post (they run on the desktop engine's actions today).
+
+**A song's show.** A song's session names its show on its `light-show` line
+(`<song>/Ignition/<name>.ignition`, session text). The Lights tab reads the
+session and that file from Drive and posts `{show: {song, show}}` once the
+stage's page says it listens (`{stage: "ready"}`: a post before that is
+lost); `{show: null}` lets it go. The engine joins the two texts
+(`session_text::light_show::join`), lays the venue's palettes over the show's
+and builds the lighting items against the venue's rig (`Ignition::play_song`),
+then evaluates them at the song's seconds (`{song: seconds}`, held while
+nothing plays): play, pause and seeks follow the transport. The host element
+says `data-show` (`playing · N items · built in M ms`, or `failed: …`) and
+`data-song`. DMX output is not touched. Not yet: per-frame effects that hear
+the song's hits and levels (`Stage::music`), the venue's role fallbacks, the
+show's own safety beyond the project's.
 
 **Luau in the browser** (`luau-web`): mlua's Luau built for
 `wasm32-unknown-unknown` with C++ exceptions as wasm exception handling

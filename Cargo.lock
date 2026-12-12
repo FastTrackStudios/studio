@@ -20286,6 +20286,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-arrangement"
+version = "26.12.3"
+dependencies = [
+ "arrangement-canvas",
+ "dioxus",
+ "media",
+ "reference-lane",
+ "song-base",
+ "tempo-map",
+ "theme",
+ "timeline",
+ "timeline-lanes",
+ "web-time",
+]
+
+[[package]]
 name = "song-base"
 version = "26.12.3"
 dependencies = [
