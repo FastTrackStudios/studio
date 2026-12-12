@@ -1,0 +1,5 @@
+profile Worship
+
+master_trim_db -6
+
+phones_mix 0.75

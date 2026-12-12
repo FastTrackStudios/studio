@@ -14918,6 +14918,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "old-signal-import"
+version = "26.12.3"
+dependencies = [
+ "delay",
+ "facet",
+ "facet-styx",
+ "modulation",
+ "reverb",
+ "serde",
+ "serde_json",
+ "setlist",
+ "signal",
+ "signal-cues",
+ "signal-performance",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19555,6 +19575,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "old-signal-import",
  "serde",
  "serde_json",
  "setlist",
@@ -19562,9 +19583,11 @@ dependencies = [
  "show-link",
  "show-position",
  "signal-assembly",
+ "signal-cues",
  "signal-pages",
  "signal-performance",
  "signal-performance-fake",
+ "song",
  "studio",
  "studio-config",
  "telemetry",

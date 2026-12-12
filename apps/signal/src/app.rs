@@ -12,6 +12,8 @@
 //!                                               # --load: the rig loaded at once
 //! signal shot OUT.png [flags] [--click SELECTOR]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
+//! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
+//!                                               # old Signal's rig into a Signal home (`import_old`)
 //! ```
 //!
 //! The library is Studio's (`studio-config`: `STUDIO_SONGS`,
@@ -44,6 +46,9 @@ pub fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|first| first == "import-old") {
+        return crate::import_old::run(&args[1..]);
+    }
     let (shot_to, args) = match args.split_first() {
         Some((first, rest)) if first == "shot" => match rest.split_first() {
             Some((out, rest)) => (Some(PathBuf::from(out)), rest.to_vec()),

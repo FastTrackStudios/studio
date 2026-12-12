@@ -1,0 +1,9 @@
+tap_ccs (101 102 103 104 105)
+
+// Note pedals (e.g. AIRSTEP: Note On on press, Note Off on release): switch i = tap_notes[i].
+tap_notes (1 2 3 4 5)
+
+direct ({cc 106, slot 0} {cc 107, slot 1} {cc 108, slot 2} {cc 109, slot 3} {cc 110, slot 4})
+
+// The pedal whose LEDs follow the rig (name contains this).
+led_output AIRSTEP
