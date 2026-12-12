@@ -13,9 +13,9 @@ use signal_live_view::status::EngineStatus;
 use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwitch};
 
 use signal_arrangement_view::{SignalArrangement, SongRef};
-use signal_cues::Cue;
+use signal_cues::{Cue, CueEdit};
 
-use crate::host::{Began, HostRef, RigNow, SongSection};
+use crate::host::{Began, HostRef, RigNow};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::setlist_side::{SetlistActions, SetlistSide};
@@ -306,7 +306,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 rsx! { ChartFoot { place: chart_place } },
             )),
             arrangement: Some(match arranged.clone() {
-                Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on } },
+                Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
             }),
             // Program mode: a patch pressed while following goes into the
@@ -575,13 +575,26 @@ fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Ar
 }
 
 /// Song `entry`'s arrangement, read from its session through the host,
-/// its patch changes the cue sheet's: `on` the cue playing. A click plays
-/// the cue in force there; an edit is written to the cue sheet.
+/// its patch changes the cue sheet's: `on` the cue playing. While the
+/// followed show plays this song (`playing`), the cursor is its place
+/// (`position`, the ticks' seconds, on the song's own timeline). A click
+/// plays the cue in force there; a patch edit goes to the cue sheet.
 #[component]
-fn ArrangementNow(host: HostRef, entry: setlist::EntryId, title: String, on: Option<usize>) -> Element {
+fn ArrangementNow(
+    host: HostRef,
+    entry: setlist::EntryId,
+    title: String,
+    on: Option<usize>,
+    position: ReadSignal<Option<f64>>,
+    playing: ReadSignal<Option<(setlist::EntryId, bool)>>,
+) -> Element {
     let song = use_hook({
         let host = host.clone();
         move || host.0.song(entry).map(|song| SongRef(std::rc::Rc::new(song)))
+    });
+    let start = use_hook({
+        let host = host.clone();
+        move || host.0.entry_start(entry)
     });
     let mut edits = use_signal(|| 0_u32);
     let mut trouble = use_signal(|| None::<String>);
@@ -596,6 +609,9 @@ fn ArrangementNow(host: HostRef, entry: setlist::EntryId, title: String, on: Opt
         let host = host.clone();
         move || host.0.patches()
     });
+    // The show's place, when it's this song the show plays.
+    let followed = use_memo(move || playing().filter(|(on, _)| *on == entry).and(position()));
+    let following = playing().is_some_and(|(on, plays)| on == entry && plays);
     let Some(song) = song else {
         return rsx! { NoArrangement { why: "This song has no session to read its sections from." } };
     };
@@ -606,17 +622,23 @@ fn ArrangementNow(host: HostRef, entry: setlist::EntryId, title: String, on: Opt
             cues: cues(),
             patches,
             on,
+            followed,
+            following,
+            start,
             trouble: trouble(),
             on_cue: {
                 let host = host.clone();
                 move |cue: usize| host.0.go_to(entry, cue)
             },
-            on_cues: move |next: Vec<Cue>| {
-                let sections = next.into_iter().map(|cue| SongSection { name: cue.section, patch: cue.patch }).collect();
-                match host.0.set_sections(entry, sections) {
-                    Ok(()) => trouble.set(None),
-                    Err(why) => trouble.set(Some(why)),
+            on_edit: move |made: Vec<CueEdit>| {
+                let mut refused = None;
+                for edit in made {
+                    if let Err(why) = host.0.edit_cues(entry, edit) {
+                        refused = Some(why);
+                        break;
+                    }
                 }
+                trouble.set(refused);
                 edits += 1;
             },
         }

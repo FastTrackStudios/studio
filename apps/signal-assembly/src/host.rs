@@ -149,6 +149,8 @@ struct State {
     read: Vec<(PathBuf, SongOnDisk)>,
     /// The cue sheet backed up once this run, before its first edit.
     backed_up: bool,
+    /// The set open (its id), for its follow table and its entries' parts.
+    set: Option<SetlistId>,
 }
 
 /// Signal on a desktop.
@@ -287,6 +289,7 @@ impl Desktop {
                 sheet,
                 read: Vec::new(),
                 backed_up: false,
+                set: None,
             }),
             pedal: Arc::new(pedal),
             agents,
@@ -666,6 +669,7 @@ impl SignalHost for Desktop {
         order.rigs = rigs;
         let mut state = self.state.borrow_mut();
         state.folders = folders;
+        state.set = Some(set.clone());
         if state.songs != titles {
             state.songs = titles;
             state.place = Some(Place::default());
@@ -825,6 +829,23 @@ impl SignalHost for Desktop {
                 None
             }
         }
+    }
+
+    fn entry_start(&self, entry: EntryId) -> f64 {
+        let set = self.state.borrow().set.clone();
+        let part = set.as_ref().and_then(|set| {
+            let all = self.store.setlists();
+            let setlist = all.get(set)?;
+            match &setlist.entries.iter().find(|each| each.id == entry)?.piece {
+                setlist::Piece::Song { part, .. } => part.map(|part| part.start),
+                setlist::Piece::Section { .. } | setlist::Piece::Item { .. } => None,
+            }
+        });
+        let table = set.as_ref().and_then(|set| crate::song::table_start(&self.store.folders().setlists, &set.0, entry.0));
+        let song_start = || self.song(entry).and_then(|song| song.markers.iter().find(|marker| marker.name == "SONGSTART").map(|marker| marker.at));
+        let start = signal_arrangement_view::timeline::entry_start(part, table, if part.or(table).is_some() { None } else { song_start() });
+        tracing::debug!(entry = entry.0, ?part, ?table, start, "signal: where the entry starts its song");
+        start
     }
 
     fn patches(&self) -> Vec<String> {

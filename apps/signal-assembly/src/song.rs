@@ -102,6 +102,16 @@ fn made(media: &Path, kept: &Path) -> Option<ReaPeaks> {
     Some(peaks)
 }
 
+/// Where set `set`'s follow table (`<setlists>/<set>.arrangement.json`,
+/// as `studio follow-table` writes it) starts entry `entry`'s song in its
+/// session, seconds; none without a table, or the entry not in it.
+#[must_use]
+pub fn table_start(setlists: &Path, set: &str, entry: u64) -> Option<f64> {
+    let text = std::fs::read_to_string(setlists.join(format!("{set}.arrangement.json"))).ok()?;
+    let table: transport_link::Arrangement = serde_json::from_str(&text).ok()?;
+    table.songs.iter().find(|song| song.entry == entry).map(|song| song.session_start)
+}
+
 /// `sheet` with song `title`'s cues `cues` (under the title it has there,
 /// any case; else `title`).
 #[must_use]

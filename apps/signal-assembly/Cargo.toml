@@ -17,6 +17,8 @@ launcher-model.workspace = true
 # The set and its songs, from their folders.
 setlist.workspace = true
 setlist-files.workspace = true
+# The set's follow table: where each entry starts its song.
+transport-link.workspace = true
 # The rig: the contract, its files (Signal's home), and the link to a device.
 signal-performance.workspace = true
 signal-performance-store.workspace = true

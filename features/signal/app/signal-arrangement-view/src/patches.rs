@@ -3,10 +3,11 @@
 //! regions in order, `END` dropped, a name met again numbered (`Chorus`,
 //! `Chorus (2)`). [`parts`] names a song's sections so, a cue is on the
 //! part of its name ([`placed`]), and an edit is the cue sheet it makes:
-//! [`add`], [`move_to`], [`delete`], [`set_patch`]. A refused edit is
-//! `None`; the sheet stays as it is.
+//! [`add`], [`move_to`], [`delete`], [`set_patch`]; or, for the host's one
+//! way of editing the sheet, the [`CueEdit`]s that make it ([`edits`]). A
+//! refused edit is `None`; the sheet stays as it is.
 
-use signal_cues::Cue;
+use signal_cues::{Cue, CueEdit};
 use song_base::Section;
 use timeline_lanes::{Item, Lane};
 
@@ -14,6 +15,8 @@ use timeline_lanes::{Item, Lane};
 pub const HEIGHT: f64 = 40.0;
 /// The page a patch change is drawn with.
 pub const PAGE: &str = "item.lighting";
+/// The lane's name.
+pub const LANE: &str = "Patch";
 
 /// One of a song's sections as the cue sheet names it.
 #[derive(Debug, Clone, PartialEq)]
@@ -112,7 +115,7 @@ pub fn lane(cues: &[Cue], parts: &[Part], colour: &dyn Fn(&str) -> Option<u32>) 
             })
         })
         .collect();
-    Lane { name: "Patches".into(), height: HEIGHT, colour: None, items }
+    Lane { name: LANE.into(), height: HEIGHT, colour: None, items }
 }
 
 /// A patch change of `patch` added on part `part`. Placed before the first
@@ -124,14 +127,58 @@ pub fn add(cues: &[Cue], parts: &[Part], part: usize, patch: &str) -> Option<Vec
     if cue_on(cues, parts, part).is_some() || patch.trim().is_empty() {
         return None;
     }
-    let on = placed(cues, parts);
-    let at = on
-        .iter()
-        .position(|each| each.is_some_and(|each| each > part))
-        .unwrap_or_else(|| on.iter().rposition(Option::is_some).map_or(cues.len(), |last| last + 1));
+    let at = insertion(cues, parts, part);
     let mut next = cues.to_vec();
     next.insert(at, Cue { section: named.name.clone(), patch: patch.trim().to_owned() });
     Some(next)
+}
+
+/// Where a cue on part `part` goes in `cues`: before the first cue on a
+/// later part, else after the last placed one.
+fn insertion(cues: &[Cue], parts: &[Part], part: usize) -> usize {
+    let on = placed(cues, parts);
+    on.iter()
+        .position(|each| each.is_some_and(|each| each > part))
+        .unwrap_or_else(|| on.iter().rposition(Option::is_some).map_or(cues.len(), |last| last + 1))
+}
+
+/// A gesture on the lane, as the edit asks it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Gesture {
+    /// A change of `patch` added on part `part`.
+    Add { part: usize, patch: String },
+    /// Cue `cue` playing `patch`.
+    Patch { cue: usize, patch: String },
+    /// Cue `cue` moved to part `part`.
+    Move { cue: usize, part: usize },
+    /// Cue `cue` gone.
+    Delete { cue: usize },
+}
+
+/// The cue sheet edits that make `gesture` (applied in order, they give
+/// what [`add`], [`set_patch`], [`move_to`] and [`delete`] give), or `None`
+/// when it's refused.
+#[must_use]
+pub fn edits(cues: &[Cue], parts: &[Part], gesture: &Gesture) -> Option<Vec<CueEdit>> {
+    match gesture {
+        Gesture::Add { part, patch } => {
+            add(cues, parts, *part, patch)?;
+            Some(vec![CueEdit::Add { at: insertion(cues, parts, *part), section: parts[*part].name.clone(), patch: patch.trim().to_owned() }])
+        }
+        Gesture::Patch { cue, patch } => {
+            set_patch(cues, *cue, patch)?;
+            Some(vec![CueEdit::SetPatch { section: *cue, patch: patch.trim().to_owned() }])
+        }
+        Gesture::Delete { cue } => {
+            delete(cues, *cue)?;
+            Some(vec![CueEdit::Delete { section: *cue }])
+        }
+        Gesture::Move { cue, part } => {
+            move_to(cues, parts, *cue, *part)?;
+            let to = insertion(&delete(cues, *cue)?, parts, *part);
+            Some(vec![CueEdit::Rename { section: *cue, name: parts[*part].name.clone() }, CueEdit::Move { from: *cue, to }])
+        }
+    }
 }
 
 /// Cue `cue` taken out. Refused when there's no such cue.
