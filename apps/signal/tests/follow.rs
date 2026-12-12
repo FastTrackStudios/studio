@@ -124,6 +124,31 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
 }
 
 /// Whether the mode bar says song `title` is on, at `cue`.
+/// Song `entry`'s sections as its session has them (name, start): the
+/// first, then two more each the first of its name, both named apart
+/// from the others: what the show says it is in.
+fn three_sections(host: &signal_pages::HostRef, entry: setlist::EntryId) -> [(String, f64); 3] {
+    // The set's order read first: it names each song's folder.
+    let set = host.0.opens_on().expect("a set");
+    host.0.order(&set).expect("its order");
+    let song = host.0.song(entry).expect("the song's session reads");
+    let mut seen: Vec<String> = Vec::new();
+    let mut picked: Vec<(String, f64)> = Vec::new();
+    for section in &song.base.sections {
+        let name = section.name.trim().to_owned();
+        let fresh = !seen.iter().any(|each| each.eq_ignore_ascii_case(&name));
+        seen.push(name.clone());
+        if fresh && (picked.is_empty() || section.end - section.start > 1.0) {
+            picked.push((name, section.start));
+        }
+        if picked.len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(picked.len(), 3, "the made-up song has three sections of their own names: {seen:?}");
+    [picked[0].clone(), picked[1].clone(), picked[2].clone()]
+}
+
 fn shows(run: &common::Run, title: &str, cue: &str) -> bool {
     run.values("data-signal-following").iter().any(|(on, text)| on == title && text.contains(cue))
 }
@@ -139,14 +164,6 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
     let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
     let home = root.path().join("signal-home");
     std::fs::create_dir_all(&home).expect("Signal's home");
-    let sheet = serde_json::json!({
-        "pedal": "",
-        "songs": {
-            one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}],
-            two.1.clone(): [{"section": "Verse", "patch": "crunch"}],
-        }
-    });
-    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let mut session = session();
     let mode = Mode::Device {
         session: Some(session.address.clone()),
@@ -157,6 +174,23 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
     // No rig remembered: Signal opens on the rig chooser; on without one.
     run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
     run.tap("[data-signal-rigs-back]");
+    // The songs' own sections (a show's place is resolved through them).
+    let [(intro, _), (chorus, chorus_at), (bridge, bridge_at)] = three_sections(&programmer, one.0);
+    // Song two has no session: its cue is by the sheet's name alone.
+    let verse = "Verse".to_owned();
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": {
+            one.1.clone(): [{"section": intro, "patch": "Clean Verb"}, {"section": chorus, "patch": "Drive"}],
+            two.1.clone(): [{"section": verse, "patch": "crunch"}],
+        }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    programmer.0.set_sections(one.0, vec![
+        signal_pages::SongSection { name: intro.clone(), patch: "Clean Verb".into() },
+        signal_pages::SongSection { name: chorus.clone(), patch: "Drive".into() },
+    ]).expect("the sheet read");
+    programmer.0.set_sections(two.0, vec![signal_pages::SongSection { name: verse.clone(), patch: "crunch".into() }]).expect("the sheet read");
     let mut publish = |run: &mut Run, cue: &Cue| {
         let now = run.now();
         session.host.poll(now);
@@ -168,32 +202,32 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
     };
 
     run.step = "the show in song one's chorus";
-    let mut playing = at(one.0, 40.0, 0.0, "Chorus");
+    let mut playing = at(one.0, chorus_at + 0.5, 0.0, &chorus);
     run.until_with(
         "song one's chorus patch",
         Duration::from_secs(20),
         |run| publish(run, &playing),
-        |run| run.has("[data-signal-link=up]") && shows(run, &one.1, "Chorus · Drive (2/2)"),
+        |run| run.has("[data-signal-link=up]") && shows(run, &one.1, &format!("{chorus} · Drive (2/2)")),
     );
     assert!(run.text("[data-signal-link]").contains("Following Studio @ "), "the bar names what's followed: {}", run.text("[data-signal-link]"));
 
     run.step = "a section not on the sheet";
-    playing = at(one.0, 60.0, run.now(), "Bridge");
+    playing = at(one.0, bridge_at + 0.5, run.now(), &bridge);
     // Long enough for the host to send it (no closer than 20 ms) and a tick to take it.
     let until = std::time::Instant::now() + Duration::from_millis(600);
     while std::time::Instant::now() < until {
         publish(&mut run, &playing);
         run.frame();
     }
-    assert!(shows(&run, &one.1, "Chorus · Drive (2/2)"), "the patch stays");
+    assert!(shows(&run, &one.1, &format!("{chorus} · Drive (2/2)")), "the patch stays");
 
     run.step = "program mode: a patch pressed in the bridge";
     programmer.0.program("crunch").expect("programmed");
-    run.until("the bridge's new cue", Duration::from_secs(10), |run| shows(run, &one.1, "Bridge · crunch (3/3)"));
+    run.until("the bridge's new cue", Duration::from_secs(10), |run| shows(run, &one.1, &format!("{bridge} · crunch (3/3)")));
     let sheet = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
-    assert!(sheet.contains("Bridge"), "kept in cues.json: {sheet}");
+    assert!(sheet.contains(&bridge), "kept in cues.json: {sheet}");
     programmer.0.program("Clean Verb").expect("programmed again");
-    run.until("the bridge changed, not added", Duration::from_secs(10), |run| shows(run, &one.1, "Bridge · Clean Verb (3/3)"));
+    run.until("the bridge changed, not added", Duration::from_secs(10), |run| shows(run, &one.1, &format!("{bridge} · Clean Verb (3/3)")));
 
     run.step = "song two, no section said";
     playing = cue(two.0, 0.0, run.now());
@@ -201,16 +235,16 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
         "song two's first patch",
         Duration::from_secs(10),
         |run| publish(run, &playing),
-        |run| shows(run, &two.1, "Verse · crunch (1/1)"),
+        |run| shows(run, &two.1, &format!("{verse} · crunch (1/1)")),
     );
 
     run.step = "back to song one's intro (three cues now, the bridge programmed)";
-    playing = at(one.0, 1.0, run.now(), "intro");
+    playing = at(one.0, 0.0, run.now(), &intro.to_lowercase());
     run.until_with(
         "song one's intro patch",
         Duration::from_secs(10),
         |run| publish(run, &playing),
-        |run| shows(run, &one.1, "Intro · Clean Verb (1/3)"),
+        |run| shows(run, &one.1, &format!("{intro} · Clean Verb (1/3)")),
     );
 }
 
@@ -256,19 +290,20 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     let one = library.entries[0].clone();
     let home = root.path().join("signal-home");
     std::fs::create_dir_all(&home).expect("Signal's home");
-    let sheet = serde_json::json!({
-        "pedal": "",
-        "songs": { one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}] }
-    });
-    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let mut session = session();
     let mode = Mode::Device {
         session: Some(session.address.clone()),
     };
     let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let editor = host.clone();
     let mut run = Run::open(host, DESKTOP);
     run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
     run.tap("[data-signal-rigs-back]");
+    let [(intro, _), (chorus, chorus_at), (bridge, bridge_at)] = three_sections(&editor, one.0);
+    editor.0.set_sections(one.0, vec![
+        signal_pages::SongSection { name: intro.clone(), patch: "Clean Verb".into() },
+        signal_pages::SongSection { name: chorus.clone(), patch: "Drive".into() },
+    ]).expect("the sheet written");
     run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
     run.tap("[data-home-press=open-view]");
     run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-program]"));
@@ -284,9 +319,9 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     };
 
     run.step = "following, in a section not on the sheet";
-    let mut playing = at(40.0, 0.0, "Chorus");
-    run.until_with("the chorus", Duration::from_secs(20), |run| publish(run, &playing), |run| on_root(run, &one.1, "Chorus · Drive (2/2)"));
-    playing = at(60.0, run.now(), "Bridge");
+    let mut playing = at(chorus_at + 0.5, 0.0, &chorus);
+    run.until_with("the chorus", Duration::from_secs(20), |run| publish(run, &playing), |run| on_root(run, &one.1, &format!("{chorus} · Drive (2/2)")));
+    playing = at(bridge_at + 0.5, run.now(), &bridge);
     let until = std::time::Instant::now() + Duration::from_millis(600);
     while std::time::Instant::now() < until {
         publish(&mut run, &playing);
@@ -303,7 +338,7 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     run.tap(&format!("[data-signal-stack={name}]"));
     run.until("it plays", Duration::from_secs(10), |run| run.values("data-signal-stack-on").get(off).is_some_and(|(on, _)| on == "on"));
     assert_eq!(std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet"), before, "nothing written");
-    assert!(on_root(&run, &one.1, "Chorus · Drive (2/2)"), "the cue stays");
+    assert!(on_root(&run, &one.1, &format!("{chorus} · Drive (2/2)")), "the cue stays");
 
     run.step = "Program on: the patch pressed goes into the bridge";
     run.tap("[data-signal-program=off]");
@@ -311,9 +346,9 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     let other = run.values("data-signal-stack-on").into_iter().position(|(on, _)| on == "off").expect("another stack");
     let name = run.values("data-signal-stack")[other].0.clone();
     run.tap(&format!("[data-signal-stack={name}]"));
-    run.until("the bridge's cue", Duration::from_secs(10), |run| on_root(run, &one.1, "Bridge · "));
+    run.until("the bridge's cue", Duration::from_secs(10), |run| on_root(run, &one.1, &format!("{bridge} · ")));
     let sheet = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
-    assert!(sheet.contains("Bridge"), "kept in cues.json: {sheet}");
+    assert!(sheet.contains(&bridge), "kept in cues.json: {sheet}");
 
     run.step = "Program off again";
     run.tap("[data-signal-program=on]");

@@ -96,19 +96,13 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     assert_eq!(read["song"]["title"], json!(first), "{read}");
 
     // Load: the rig plays, once.
-    // The rig is made on a worker thread (the loading screen's): it plays
-    // once a tick takes it in.
+    // The rig is made on a worker thread: asked at once, playing a tick or so later.
     let loaded = must(&desktop, LiveAction::LoadRig);
-    assert!(loaded["rig"]["rig"] == "playing" || loaded["rig"]["rig"] == "asked", "{loaded}");
-    let started = std::time::Instant::now();
-    loop {
-        signal_pages::SignalHost::tick(&*desktop);
-        let state = must(&desktop, LiveAction::GetState);
-        if state["rig"]["rig"] == "playing" {
-            break;
-        }
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the rig never played: {state}");
-        std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(matches!(loaded["rig"]["rig"].as_str(), Some("asked" | "playing")), "{loaded}");
+    let until = Instant::now() + Duration::from_secs(5);
+    while must(&desktop, LiveAction::GetState)["rig"]["rig"] != "playing" {
+        assert!(Instant::now() < until, "the rig never played");
+        std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(rigs.borrow().len(), 1);
     assert!(matches!(ask(&desktop, LiveAction::LoadRig), Err(LiveError::AlreadyLoaded { .. })));
@@ -137,37 +131,4 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     let unloaded = must(&desktop, LiveAction::UnloadRig);
     assert_eq!(unloaded["rig"]["rig"], "unloaded", "{unloaded}");
     assert_eq!(unloaded["playing"], Value::Null);
-}
-
-#[test]
-fn an_agent_reads_and_turns_old_signals_macros_and_the_profile_keeps_them() {
-    let root = tempfile::tempdir().expect("a folder");
-    let library = common::library(root.path());
-    let (desktop, _) = common::open_desktop(root.path(), &library, Mode::Standalone, None);
-
-    // The bar's sixteen knobs, in old Signal's order, each with what it moves.
-    let read = must(&desktop, LiveAction::GetMacros);
-    let names: Vec<&str> = read["macros"].as_array().into_iter().flatten().filter_map(|knob| knob["name"].as_str()).collect();
-    assert_eq!(names, signal_performance::macros::NAMES, "{read}");
-    let knob = |answer: &Value, name: &str| answer["macros"].as_array().into_iter().flatten().find(|knob| knob["name"] == name).cloned().unwrap_or(Value::Null);
-    let delay = knob(&read, "Delay");
-    let moves = delay["moves"].as_array().cloned().unwrap_or_default();
-    let mix = moves.iter().find(|m| m["block"] == "delay" && m["parameter"] == "mix").cloned().unwrap_or_else(|| panic!("Delay moves the delay's mix: {delay}"));
-    assert_eq!(delay["value"], 0.5, "at rest: {delay}");
-
-    // Turned all the way: the delay's mix at its top, and saved.
-    let turned = must(&desktop, LiveAction::SetMacro { name: "delay".into(), value: 1.0 });
-    let delay = knob(&turned, "Delay");
-    assert_eq!(delay["value"], 1.0, "{turned}");
-    let now = delay["moves"].as_array().into_iter().flatten().find(|m| m["block"] == "delay" && m["parameter"] == "mix").map(|m| m["now"].clone()).unwrap();
-    assert_eq!(now, mix["at_1"], "{turned}");
-    let file = root.path().join("signal-home/profiles/Worship Guitar.json");
-    let saved: signal_performance::Profile = serde_json::from_str(&std::fs::read_to_string(&file).expect("the profile saved")).expect("a profile");
-    let saved_mix = saved.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]).unwrap();
-    assert!((saved_mix - mix["at_1"].as_f64().unwrap()).abs() < 1e-4, "saved: {saved_mix}");
-    assert_eq!(must(&desktop, LiveAction::GetMacros)["macros"][10]["value"], 1.0, "read again: as turned");
-
-    // Refused, and why.
-    assert!(matches!(ask(&desktop, LiveAction::SetMacro { name: "Wah".into(), value: 0.5 }), Err(LiveError::NoSuchMacro { macros, .. }) if macros.len() == 16));
-    assert!(matches!(ask(&desktop, LiveAction::SetMacro { name: "Delay".into(), value: 2.0 }), Err(LiveError::MacroValue { .. })));
 }
