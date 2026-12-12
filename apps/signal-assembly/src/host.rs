@@ -580,7 +580,18 @@ impl SignalHost for Desktop {
             return Rc::new(Live::held(linked, device.clone(), profile));
         }
         drop(state);
-        let mut live = Live::unplugged(self.library_profile());
+        let mut live = if matches!(self.mode, Mode::Controller { .. }) {
+            Live::unplugged(self.library_profile())
+        } else {
+            // Not loaded yet: the library's profile, edited and saved there
+            // all the same (the Browser builds patches before Load).
+            let profile = self.library_profile();
+            let files = self.files(&profile);
+            let document = Rc::new(LibraryProfile { profile: RefCell::new(profile.clone()), files: files.clone() });
+            let mut live = Live::unplugged_with(profile, document, files);
+            live.autosaves = true;
+            live
+        };
         if !matches!(self.mode, Mode::Controller { .. }) {
             live.footswitch = Some(self.pedal.clone());
             self.cue(&mut self.state.borrow_mut());
