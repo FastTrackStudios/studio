@@ -1,0 +1,557 @@
+[
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Clean",
+   "patch": "Clean Slight Verb",
+   "from": {
+    "profile": "Worship",
+    "patch": "Clean Verb"
+   },
+   "modules": [],
+   "colour": "#3b82f6"
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Clean",
+   "patch": "Clean Chorus",
+   "from": {
+    "profile": "Worship",
+    "patch": "Dry Chorus Clean"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Clean",
+   "patch": "Funk 1975",
+   "from": {
+    "profile": "Worship",
+    "patch": "Dry Chorus Clean L"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Clean",
+   "patch": "Clean Solo",
+   "from": {
+    "profile": "Worship",
+    "patch": "Clean Verb"
+   },
+   "modules": [
+    "Drive/King of Tone · Light",
+    "Time/Lead · Warm Analog"
+   ]
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Crunch",
+   "patch": "Crunch 8th",
+   "from": {
+    "profile": "Worship",
+    "patch": "Crunch"
+   },
+   "modules": [
+    "Time/Rhythmic · Eighth"
+   ],
+   "colour": "#f59e0b"
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Crunch",
+   "patch": "Edge Dotted",
+   "from": {
+    "profile": "Worship",
+    "patch": "Crunch Dotted"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Crunch",
+   "patch": "Verbed Crunch",
+   "from": {
+    "profile": "Worship",
+    "patch": "Verbed Crunch"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Crunch",
+   "patch": "Rhythm",
+   "from": {
+    "profile": "Worship",
+    "patch": "Crunch"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Drive",
+   "patch": "Big Drive Verbed",
+   "from": {
+    "profile": "Worship",
+    "patch": "Verbed Drive"
+   },
+   "modules": [],
+   "colour": "#ef4444"
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Drive",
+   "patch": "Bigger Drive",
+   "from": {
+    "profile": "Worship",
+    "patch": "Drive"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Lead",
+   "patch": "Big Lead",
+   "from": {
+    "profile": "Worship",
+    "patch": "Verbed Lead"
+   },
+   "modules": [],
+   "colour": "#a855f7"
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Lead",
+   "patch": "80s Mega Lead",
+   "from": {
+    "profile": "Worship",
+    "patch": "Rainbow Road"
+   },
+   "modules": []
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Ambient",
+   "patch": "Ambient",
+   "from": {
+    "profile": "Worship",
+    "patch": "Ambient"
+   },
+   "modules": [],
+   "colour": "#14b8a6"
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Heavy",
+   "patch": "Metal Rhythm",
+   "from": {
+    "profile": "Metal",
+    "patch": "Chug"
+   },
+   "modules": [
+    "Time/Metal · Rhythm"
+   ],
+   "colour": "#64748b"
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Heavy",
+   "patch": "Metal Lead",
+   "from": {
+    "profile": "Metal",
+    "patch": "Lead Wide"
+   },
+   "modules": [
+    "Time/Metal · Lead"
+   ]
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Heavy",
+   "patch": "NOK Main",
+   "from": {
+    "profile": "Rock",
+    "patch": "Rhythm"
+   },
+   "modules": [
+    "Time/Dry · Dry"
+   ]
+  }
+ },
+ {
+  "name": "signal_live.profile_put_patch",
+  "args": {
+   "profile": "Gig",
+   "stack": "Heavy",
+   "patch": "NOK Solo",
+   "from": {
+    "profile": "Rock",
+    "patch": "Lead"
+   },
+   "modules": [
+    "Time/Lead · Rock"
+   ]
+  }
+ },
+ {
+  "name": "signal_live.profile_set_switches",
+  "args": {
+   "profile": "Gig",
+   "main": [
+    "Clean",
+    "Crunch",
+    "Drive",
+    "Lead",
+    "tap"
+   ],
+   "hold": [
+    "Ambient",
+    "Heavy",
+    "song",
+    "toggle Boost=boost",
+    "tuner"
+   ]
+  }
+ },
+ {
+  "name": "signal_live.choose_rig",
+  "args": {
+   "profile": "Gig"
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "DTLA Cinematic Intro",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Big Lead"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Drive To LA",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Crunch 8th"
+    },
+    {
+     "section": "Interlude",
+     "patch": "Big Lead"
+    },
+    {
+     "section": "Verse 2",
+     "patch": "Crunch 8th"
+    },
+    {
+     "section": "Interlude (2)",
+     "patch": "Big Lead"
+    },
+    {
+     "section": "Bridge",
+     "patch": "Rhythm"
+    },
+    {
+     "section": "Chorus 3",
+     "patch": "Crunch 8th"
+    },
+    {
+     "section": "Outro",
+     "patch": "Big Lead"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "For You",
+   "cues": [
+    {
+     "section": "Verse 1",
+     "patch": "Big Drive Verbed"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Heart Isn't Ready",
+   "cues": [
+    {
+     "section": "Verse 1",
+     "patch": "Edge Dotted"
+    },
+    {
+     "section": "Build",
+     "patch": "Bigger Drive"
+    },
+    {
+     "section": "Guitar Solo",
+     "patch": "Edge Dotted"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Hey!",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Clean Chorus"
+    },
+    {
+     "section": "Chorus",
+     "patch": "Big Lead"
+    },
+    {
+     "section": "Verse 2",
+     "patch": "Clean Chorus"
+    },
+    {
+     "section": "Chorus 2",
+     "patch": "Big Lead"
+    },
+    {
+     "section": "Verse 3",
+     "patch": "Clean Chorus"
+    },
+    {
+     "section": "Double Chorus",
+     "patch": "Big Lead"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "She's American",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Funk 1975"
+    },
+    {
+     "section": "Verse 1",
+     "patch": "Ambient",
+     "alternate": {
+      "every": 2,
+      "with": [
+       "Funk 1975"
+      ]
+     }
+    },
+    {
+     "section": "Verse 2",
+     "patch": "Ambient",
+     "alternate": {
+      "every": 2,
+      "with": [
+       "Funk 1975"
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "WORST PART OF YOU",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Metal Lead"
+    },
+    {
+     "section": "Verse 1",
+     "patch": "Metal Rhythm"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Fire",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Edge Dotted"
+    },
+    {
+     "section": "Chorus 2",
+     "patch": "Bigger Drive"
+    },
+    {
+     "section": "Bridge 1",
+     "patch": "Edge Dotted"
+    },
+    {
+     "section": "Chorus 3",
+     "patch": "Bigger Drive"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Not Too Much Longer (Live)",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Clean Slight Verb"
+    },
+    {
+     "section": "Interlude",
+     "patch": "Clean Solo"
+    },
+    {
+     "section": "Verse 2",
+     "patch": "Clean Slight Verb"
+    },
+    {
+     "section": "Interlude 2",
+     "patch": "80s Mega Lead"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Know Me (Extended)",
+   "cues": [
+    {
+     "section": "Intro",
+     "patch": "Verbed Crunch"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "No One Knows",
+   "cues": [
+    {
+     "section": "Hits",
+     "patch": "NOK Main"
+    },
+    {
+     "section": "Guitar Solo",
+     "patch": "NOK Solo"
+    },
+    {
+     "section": "Bass (2)",
+     "patch": "NOK Main"
+    }
+   ]
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Sleeptalker",
+   "cues": []
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Figure It Out",
+   "cues": []
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Seven Nation Army",
+   "cues": []
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Sad But True",
+   "cues": []
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Out Of The Black",
+   "cues": []
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Better Strangers",
+   "cues": []
+  }
+ },
+ {
+  "name": "signal_live.set_song_cues",
+  "args": {
+   "song": "Berenstein",
+   "cues": []
+  }
+ }
+]

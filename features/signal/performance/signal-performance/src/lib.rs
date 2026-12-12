@@ -67,12 +67,15 @@ pub struct Stack {
     pub playing_patch: usize,
 }
 
-/// One sound: a Signal chain.
+/// One sound: a Signal chain, and the module presets it links (laid on
+/// the chain each time the profile is read: [`presets::compose`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub id: PatchId,
     pub name: String,
     pub chain: signal::Chain,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<presets::ModuleLink>,
 }
 
 /// The footswitches: tapped (`main`) and held (`hold`).
