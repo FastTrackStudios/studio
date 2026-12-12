@@ -19573,6 +19573,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-arrangement-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "media",
+ "signal-cues",
+ "signal-live-view",
+ "song-arrangement",
+ "song-base",
+ "timeline-lanes",
+]
+
+[[package]]
 name = "signal-assembly"
 version = "26.12.3"
 dependencies = [
