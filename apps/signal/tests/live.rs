@@ -74,8 +74,8 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
         LiveAction::SetSongCues {
             song: Pick::Number(1),
             cues: vec![
-                signal_live::Cue { section: "Intro".into(), patch: first_name.clone() },
-                signal_live::Cue { section: "Verse".into(), patch: second_name.clone() },
+                signal_live::Cue { section: "Intro".into(), patch: first_name.clone(), alternate: None },
+                signal_live::Cue { section: "Verse".into(), patch: second_name.clone(), alternate: None },
             ],
         },
     );

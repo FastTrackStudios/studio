@@ -665,6 +665,7 @@ fn cues(
             list.push(Cue {
                 section: part.clone(),
                 patch,
+                alternate: None,
             });
         }
         // A song with nothing recalled has no cues worth writing.

@@ -234,7 +234,8 @@ fn each_part_cues_the_patch_it_recalls() {
         washed[0],
         Cue {
             section: "Verse 1".into(),
-            patch: "washed--dry-chorus-clean".into()
+            patch: "washed--dry-chorus-clean".into(),
+            alternate: None,
         }
     );
     // A repeat with no patch of its own plays the part it repeats.
@@ -309,6 +310,7 @@ fn merging_cues_never_clobbers_a_song_set_by_hand() {
     let cue = |section: &str, patch: &str| Cue {
         section: section.into(),
         patch: patch.into(),
+        alternate: None,
     };
     let sheet = |songs: &[(&str, Vec<Cue>)]| CueSheet {
         pedal: "AIRSTEP".into(),
