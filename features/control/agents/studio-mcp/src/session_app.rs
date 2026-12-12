@@ -18,7 +18,7 @@ Workflow for a song: \
 1. `read_get_setlist` lists the set's songs; `studio_use_song {song: \"<title>\"}` points every later call at that song, open or not (none: the open one): its tracks, items, sends, fader and chain edits and renders work on it as it is. What needs the live engine (the chart reads, edit events, the transport) needs the song open: `perform_open_setlist {setlist, from: <entry>}` opens the song at an entry (the first playable without `from`); `perform_go_to_song {entry}` moves a window on to another. `read_get_project` is the song (large: read one part at a time). \
 2. Take a way back before you change the sound: `mix_snapshot_take_snapshot {id, name}` for faders, pans, sends and plug-in state (`mix_snapshot_recall_snapshot` puts it back); `project_history_mark_history {name}` for items and edits. \
 3. Measure before and after: `listen_measure_mix {span, tracks}` (loudness and spectrum per track), `listen_listen` (a point of the chain, quicker over a section). A volume is a gain (1 unchanged; 0.5 is -6 dB), a trim is dB. \
-4. `project_file_save_session` writes the song; `history_undo` takes a step back. \
+4. Notes on a song (\"Bridge: drums too loud in the monitors\") are `song_notes_write {text, at?: {section, nth} | {bar, beat} | {seconds}, song?}` and `song_notes_read {song?}`: the same two tools in every app. Anchored notes are the session's points of interest, the song's own text is in its song file; `studio_use_song` points them at a song. `project_file_save_session` writes the song; `history_undo` takes a step back. \
 A refusal says `class`, `detail` (the contract's own error) and `see` (what to read first).";
 
 /// Session: the multitrack app. Its own start and second sets; the mixer,
@@ -70,7 +70,8 @@ pub fn prompts() -> Vec<Prompt> {
 3. Gain stage first, the order that makes the rest easier: pick the loudness each group should hit and measure it, listen_measure_mix {span: {from, to}, tracks: [ids]} (a section, not the whole song, unless it is the last check), then set the group's fader with mixer_set_volume {id, gain} (a gain: 1 is unchanged, 0.5 is -6 dB) or the input with mixer_set_trim {id, db}. Leave the processing as it is; move the fader after it.\n\
 4. Balance on the folders and buses with mixer_set_volume and mixer_set_pan, mixer_set_mute and mixer_set_solo to listen to a part. Sends: routing_set_send_level {id, gain}, routing_add_send {send}. Measure again with listen_measure_mix.\n\
 5. Tone, after the balance: plug-ins and Signal chains on a track are the `effects` actions (plugin_query_list_effects {track} lists what is there, effects_read_list_chains the chains by owner; a chain's layers are addressed by name, `Main` first: effects_add_layer {owner: {track}, layer: {id, name, blocks: []}} for another, effects_add_block {owner, layer: \"<layer name>\", block: {id: \"<a decimal number>\", kind: {signal: \"eq\"}, name}}, effects_set_block_parameter {owner, layer, block, parameter, value}, effects_bypass_block); check a block with effects_read_get_block_analysis, and a point of the chain with listen_listen. Variants to compare: mix_variants_create_mix_variant_group, mix_variants_add_mix_variant.\n\
-6. mix_snapshot_compare_snapshot against \"before-mix\", mix_read_compare_mixes for the numbers. Wrong? mix_snapshot_recall_snapshot. Then project_file_save_session. Report what moved, in dB, and what you measured.\n\
+6. What you heard and left for later goes in the song's notes: song_notes_write {text, at: {section: \"<section>\"}} (read them first with song_notes_read: they are the owner's and your earlier ones; `id` changes or removes one, `done` ticks it off).\n\
+7. mix_snapshot_compare_snapshot against \"before-mix\", mix_read_compare_mixes for the numbers. Wrong? mix_snapshot_recall_snapshot. Then project_file_save_session. Report what moved, in dB, and what you measured.\n\
 A drum kit is its own job: the mix-drums prompt.".into(),
         },
         Prompt {
@@ -85,7 +86,7 @@ A drum kit is its own job: the mix-drums prompt.".into(),
 4. Balance inside the kit on the pieces' folder faders (mixer_set_volume), against the reference balance in the skill; check the -23 lock after.\n\
 5. Gates: each piece folder's gate is keyed by its trigger; read effects_read_get_chain per folder and check the key. A piece hit rarely must not fail open. effects_set_block_parameter, effects_set_block_key.\n\
 6. Tone, then polish: compression and EQ per piece and on the bus as `effects` blocks, measured with effects_read_get_block_analysis and listen_listen over a chorus, level-matched; the mix_variants actions to keep an A and a B for the owner.\n\
-Then mix_snapshot_take_snapshot {name: \"drum-mix-v1\"}, project_file_save_session, and note what you found in the skill's log.".into(),
+Before you start, song_notes_read for what is already known about the kit; leave what you found with song_notes_write {text, at}. Then mix_snapshot_take_snapshot {name: \"drum-mix-v1\"}, project_file_save_session, and note what you found in the skill's log.".into(),
         },
         Prompt {
             name: "edit-and-comp".into(),
@@ -107,7 +108,7 @@ Then mix_snapshot_take_snapshot {name: \"drum-mix-v1\"}, project_file_save_sessi
 2. The order and the songs: setlist_add_entry {setlist, piece, at}, setlist_remove_entry, setlist_move_entry {setlist, entry, to}; a song not in the library is library_put_song first. Each entry's key: setlist_set_entry_key {setlist, entry, key: {root, minor, sharps}} (the song's own key is in read_get_setlist's `availability`); its arrangement and notes: setlist_set_entry_arrangement, setlist_set_entry_notes.\n\
 3. Transitions: setlist_set_entry_transition {setlist, entry, transition: \"segue\" | \"stop\"} (segue: the next starts on the sample this one ends).\n\
 4. Each song's click and cues (the guide): studio_use_song {song}, read_get_project for the Guide, Click and Cues tracks, the tempo (`tempo`) and the sections (`marks`); read_get_chart_at for a bar. Fix what is wrong with the tempo and marker actions, transport_set_metronome {on}, and the guide's items (item_move_item, item_set_item_mute). A song's key change: song_key_change_song_key.\n\
-5. Check the set plays through: perform_open_setlist {setlist} opens at `from` or its first playable song (read_get_followed_song says which), perform_next_song moves on. project_file_save_session for each song changed (the setlist file itself is written by the setlist actions). Report the order, keys and transitions as they are now.\n\
+5. A song's notes for the gig are song_notes_read / song_notes_write {text, at?, song?}; read them for each song as you go. Check the set plays through: perform_open_setlist {setlist} opens at `from` or its first playable song (read_get_followed_song says which), perform_next_song moves on. project_file_save_session for each song changed (the setlist file itself is written by the setlist actions). Report the order, keys and transitions as they are now.\n\
 The people, events and lineups of a set are FastTrackStudio's, not here.".into(),
         },
         Prompt {
@@ -116,7 +117,7 @@ The people, events and lineups of a set are FastTrackStudio's, not here.".into()
             arguments: vec![song(), ("setlist".into(), "The setlist the song is in (read_get_setlists lists them).".into(), true), ("change".into(), "What to change, in words (a chord, a section's name, a line of lyrics, the key).".into(), true)],
             text: "In {{song}} (setlist {{setlist}}), change: {{change}}.\n\n\
 1. Open the song: perform_open_setlist {setlist, from: <entry>} (the chart reads need it open). read_get_chart: the chart summed up (sections, and its Keyflow `text` with the lyrics); read_get_chart_at {at} the bar at a time. project_history_mark_history {name: \"before-chart\"}.\n\
-2. Small changes by bar: chart_set_chord, chart_set_rest, chart_set_push, chart_add_bar, chart_remove_bar, chart_name_section {section, name} (a section's number from 1), chart_move_section, chart_set_key {bar, key}, chart_set_lyric {bar, words} (blank: none). A key change of the whole song: song_key_change_song_key {root, sharps}.\n\
+2. Notes about the chart are the song's notes: song_notes_read, song_notes_write {text, at: {bar, beat} | {section, nth}}. Small changes by bar: chart_set_chord, chart_set_rest, chart_set_push, chart_add_bar, chart_remove_bar, chart_name_section {section, name} (a section's number from 1), chart_move_section, chart_set_key {bar, key}, chart_set_lyric {bar, words} (blank: none). A key change of the whole song: song_key_change_song_key {root, sharps}.\n\
 3. A larger change: the chart is Keyflow text (`.kf`): read it back (read_get_chart) and write all of it with chart_set_chart_text {text} (or song_chart_set_chart {text}, which also takes the tempo and sections); the `keyflow` skill has the syntax.\n\
 4. Conform the chart to the song: its sections and bars against the session's markers and tempo map (read_get_project `marks`, `tempo`); read_get_chart_at over each section's first bar.\n\
 5. project_file_save_session. Report what changed.".into(),

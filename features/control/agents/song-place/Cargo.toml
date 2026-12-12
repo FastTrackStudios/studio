@@ -1,0 +1,18 @@
+[package]
+name = "song-place"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Where a song's sections, bars and beats are, for the agents' lenses: a place asked for as a section (and its nth), a bar and beat or seconds, in seconds; and any second read back as its section, bar and beat"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+architect-surface.workspace = true
+serde_json.workspace = true
+project.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+marker.workspace = true

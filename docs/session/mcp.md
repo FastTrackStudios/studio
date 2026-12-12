@@ -38,7 +38,7 @@ claude mcp add session -- session mcp
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
+| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
 | `songs` | the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
 | `edit`, `comp`, `midi`, `chart` | items, tempo, markers, computed edits, takes, lanes and comps, MIDI notes, the chart and its lyrics | no |
@@ -114,6 +114,29 @@ The skill was written against old Studio's MCP; each name is a Session tool now
 | `SESSION_HISTORY_RESTORE` | `project_history_restore_history` |
 | `listen_ab` | not carried (`listen_render_mix` twice and `mix_read_compare_mixes`) |
 
+## Notes on a song (shared)
+
+`song_notes_write` and `song_notes_read` are the same two tools in every app's
+MCP (`song-notes-lens`, joined into each app's surface; Signal's, docs/signal/mcp.md).
+"Bridge: drums too loud in the monitors" is `song_notes_write {text: "drums too
+loud in the monitors", at: {section: "Bridge"}}`. They store nothing of their
+own: the song's own text is `Song.notes` in its song file (`library_put_song`),
+and notes anchored to a place are the session's points of interest, so they are
+saved with the session and every app reads them.
+
+- `song_notes_read {song?}` → `{song: {title, id, text}, anchored: [{id, text,
+  done, at: {seconds, bar, beat, section, nth}}]}` in time order.
+- `song_notes_write {text, at?, id?, done?, remove?, replace?, song?}`: with
+  `at` (`{section, nth}`, `{bar, beat}` or `{seconds}`) a note anchored there;
+  with `id` that note's text, place or `done` changed, `remove: true` takes it
+  away; without `at`, `text` is a new line of the song's own notes (`replace:
+  true` makes it all of them).
+- `song` is a title, for the song's own text (name it: with none, the song's own
+  text reads `null`); the anchored notes are the open or pointed-at song's.
+  Open the song first: for one only pointed at, the song's own text answers
+  `unavailable` (its library read needs the live engine); the anchored notes
+  read and write either way.
+
 ## Plug-ins and Signal on tracks
 
 A track's chain is `effects_*`, owned by `{track: <id>}` (or `{input}`, `{item}`,
@@ -152,10 +175,12 @@ so and pass.
 - **update-chart-and-lyrics**: Fire's chart read (`source: chart`), a lyric and
   a section's name changed, the name undone, the lyric kept; saved to the
   session; found again.
+- **song notes**: written on a section, a bar and as the song's own, read back in time order, one ticked off, changed and removed, the song's own text in `Fire.song` and the anchored note in the saved session, found again by a fresh server.
 - `session mcp` with none running says `no Session is running`; with one, it
   attaches to it and leaves it running.
 
 ## Known gaps
+- **A song's own notes need the song open** (`song_notes_read`'s `song.text` is `unavailable` for a song only pointed at with `studio_use_song`); open it with `perform_open_setlist {from}`. Anchored notes don't need it.
 
 - **The copy has no media.** The recital's sessions name audio on the owner's
   other drives, so a track that plays recorded audio measures silence (-200

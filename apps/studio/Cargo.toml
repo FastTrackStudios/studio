@@ -139,6 +139,7 @@ studio-mcp.workspace = true
 architect-luau.workspace = true
 architect-mcp.workspace = true
 lighting-lens.workspace = true
+song-notes-lens.workspace = true
 # The effect library the lens lays over its offline check (agent.rs `effects`).
 light-effect-library.workspace = true
 architect-surface.workspace = true

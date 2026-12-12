@@ -20276,6 +20276,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-notes-lens"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "marker",
+ "project",
+ "serde_json",
+ "song-place",
+]
+
+[[package]]
+name = "song-place"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "marker",
+ "project",
+ "serde_json",
+ "tempo-map",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "song-template"
 version = "26.12.3"
 dependencies = [
@@ -20899,6 +20922,7 @@ dependencies = [
  "signal-view-model",
  "song",
  "song-base",
+ "song-notes-lens",
  "song-template",
  "stage-feed-inprocess",
  "stage-link",
@@ -21318,6 +21342,7 @@ dependencies = [
  "lighting-lens",
  "serde_json",
  "session",
+ "song-notes-lens",
 ]
 
 [[package]]

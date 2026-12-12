@@ -236,6 +236,8 @@ lighting-item-document = { path = "features/items/lighting-cues/lighting-item-do
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 lighting-item-view = { path = "features/items/lighting-cues/lighting-item-view" }
 lighting-lens = { path = "features/control/agents/lighting-lens" }
+song-notes-lens = { path = "features/control/agents/song-notes-lens" }
+song-place = { path = "features/control/agents/song-place" }
 lighting-pictures = { path = "features/lighting/stage/lighting-pictures" }
 lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }

@@ -188,8 +188,13 @@ fn architect_mcp_images() -> &'static str {
 pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(client.clone(), session::Author::LOCAL));
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
+    // The song's notes (the same two tools in every app's MCP); the lens sees `studio.use_song` too, so
+    // the song pointed at is the song asked about.
+    let pointed: Arc<dyn Surface> = Arc::new(Joined::new(vec![actions.clone(), windows.clone()]));
+    let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(pointed));
     let mut surfaces = vec![actions.clone(), windows];
     surfaces.extend(lights(&actions));
+    surfaces.push(notes);
     crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
@@ -475,8 +480,10 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
         engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
+    let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
     let mut surfaces = vec![actions.clone()];
     surfaces.extend(lights(&actions));
+    surfaces.push(notes);
     Ok(crate::scripting::with_scripting(Arc::new(Joined::new(surfaces))))
 }
 

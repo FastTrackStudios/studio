@@ -217,7 +217,8 @@ fn ignition_has_a_prompt_for_each_of_its_four_jobs() {
 /// app serves it.
 fn session() -> architect_mcp::Server {
     let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(true), session::Author::LOCAL));
-    crate::server_as(&crate::SESSION, actions, None)
+    let notes: Arc<dyn architect_surface::Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
+    crate::server_as(&crate::SESSION, Arc::new(architect_surface::Joined::new(vec![actions, notes])), None)
 }
 
 /// Session starts with what every multitrack task needs and its tool list
@@ -251,6 +252,7 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     for needed in [
         "read_get_setlist", "read_get_project", "transport_play", "mixer_set_volume", "mixer_set_trim", "mixer_set_polarity", "routing_set_send_level", "mix_snapshot_take_snapshot",
         "mix_snapshot_recall_snapshot", "listen_measure_mix", "listen_listen", "listen_align_mics", "project_file_save_session", "history_undo", "project_history_mark_history",
+        "song_notes_read", "song_notes_write",
     ] {
         assert!(listed.contains(&needed.to_owned()), "{needed} isn't a start tool");
     }
