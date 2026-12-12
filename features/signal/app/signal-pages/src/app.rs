@@ -45,6 +45,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut link = use_signal(|| Link::None);
     let mut playing = use_signal(|| None::<(setlist::EntryId, bool)>);
     let mut cue = use_signal(|| None::<String>);
+    let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
     {
         let host = host.clone();
         use_future(move || {
@@ -54,6 +55,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let tick = host.0.tick();
                     if tick.rig_changed {
                         made += 1;
+                    }
+                    if *place.peek() != tick.place {
+                        place.set(tick.place);
                     }
                     if *cue.peek() != tick.cue {
                         cue.set(tick.cue);
@@ -126,6 +130,17 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             host.0.rig()
         }
     });
+    // Each song's sections (the cue sheet's), read with the set.
+    let sections = use_memo({
+        let host = host.clone();
+        move || {
+            order
+                .read()
+                .as_ref()
+                .map(|order| order.songs().iter().map(|row| (row.entry, host.0.sections(row.entry))).collect::<Vec<_>>())
+                .unwrap_or_default()
+        }
+    });
     let mode = host.0.mode();
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
@@ -139,10 +154,16 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 }),
             )),
             narrow,
-            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), on_pick: {
-                let host = host.clone();
-                move |entry| host.0.choose(entry)
-            } } }),
+            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(),
+                on_pick: {
+                    let host = host.clone();
+                    move |entry| host.0.choose(entry)
+                },
+                on_section: {
+                    let host = host.clone();
+                    move |(entry, section)| host.0.go_to(entry, section)
+                },
+            } }),
             status: rsx! {
                 Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
             },

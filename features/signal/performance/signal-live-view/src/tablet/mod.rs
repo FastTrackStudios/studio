@@ -12,7 +12,7 @@
 
 mod browser;
 #[allow(dead_code)]
-mod colors;
+pub mod colors;
 mod fx_row;
 mod macros;
 mod marks;
