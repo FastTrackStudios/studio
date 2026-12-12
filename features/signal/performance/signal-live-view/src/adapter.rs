@@ -297,6 +297,8 @@ impl Rig {
                 Some(song) => song.next.call(()),
                 None => tracing::info!("a Song switch with no set open"),
             },
+            // An agent's turn of a macro: as the bar's.
+            Ok(Outcome::Moved(moved)) => self.send_moved(&moved),
             Ok(Outcome::Tuner | Outcome::Nothing) => {}
             Err(why) => tracing::warn!(%why, ?action, "refused"),
         }
@@ -341,9 +343,21 @@ impl Rig {
         let mut signal = self.profile;
         let moved = signal.write().set_macro(name, value);
         match moved {
-            Ok(_) => self.say_refused(self.edit()),
+            Ok(moved) => self.send_moved(&moved),
             Err(why) => tracing::warn!(%why, %name, "macro not turned"),
         }
+    }
+
+    /// What a macro moved, on the rig now (a standalone rig hears only what
+    /// it's sent: the document only saves) and saved with the profile.
+    fn send_moved(&self, moved: &[(String, String, f64)]) {
+        let id = self.profile.peek().playing_id();
+        for (block, parameter, value) in moved {
+            if !self.live.rig.set(&id, block, parameter, *value) {
+                tracing::debug!(%id, %block, %parameter, "the rig has no such parameter");
+            }
+        }
+        self.say_refused(self.edit());
     }
 
     /// Where macro `name` rests in the playing scene: its value in the
@@ -660,6 +674,11 @@ mod tests {
     /// The screen's rig on fakes, `gesture` run on it inside a screen; the
     /// document and the rig after.
     fn after(gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+        after_on(profile, gesture)
+    }
+
+    /// [`after`] on the profile `profile` makes.
+    fn after_on(profile: fn() -> Profile, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
         let document = Rc::new(FakeDocument::holding(profile()));
         let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
         let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
@@ -694,6 +713,36 @@ mod tests {
         assert_eq!(edits.len(), 1, "one edit");
         assert!(edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass), "the session's profile has it");
         assert_eq!(document.profile(), Some(shown));
+    }
+
+    fn guitar() -> Profile {
+        signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    /// The delay's values as the rig has them, and as the profile does.
+    fn delay(rig: &FakeRig, shown: &Profile) -> (std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, f64>) {
+        let told = rig.told();
+        let on_rig = told.values.get(&(shown.playing_id(), "delay".to_owned())).cloned().unwrap_or_default();
+        let saved = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params.into_iter().collect()).unwrap_or_default();
+        (on_rig, saved)
+    }
+
+    #[test]
+    fn turning_delay_on_the_bar_moves_the_delay_on_the_rig_and_in_the_profile() {
+        let (document, rig, shown) = after_on(guitar, |rig, _| rig.set_macro("Delay", 1.0));
+        let (on_rig, saved) = delay(&rig, &shown);
+        let before = guitar().blocks().into_iter().find(|b| b.id == "delay").unwrap().params;
+        assert!(on_rig["mix"] > before["mix"] && on_rig["feedback"] > before["feedback"], "the rig hears more delay: {on_rig:?} from {before:?}");
+        assert_eq!(on_rig["mix"], saved["mix"], "the profile keeps what the rig plays");
+        assert_eq!(document.edits().len(), 1, "saved");
+    }
+
+    #[test]
+    fn an_agents_macro_turn_is_the_bars() {
+        let (_, rig, shown) = after_on(guitar, |rig, _| rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 }));
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
+        assert_eq!(saved["mix"], 0.0);
     }
 
     #[test]

@@ -1821,6 +1821,8 @@ actions! {
         UnloadRig "unload_rig" Changes,
         EditCues "edit_cues" Changes,
         SetSongCues "set_song_cues" Changes,
+        GetMacros "get_macros" Reads,
+        SetMacro "set_macro" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

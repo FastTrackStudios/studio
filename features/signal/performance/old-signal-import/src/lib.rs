@@ -26,7 +26,6 @@ use signal_performance::{Patch, PatchId, Playing, Profile, Stack, StackId, Switc
 
 pub mod compose;
 pub mod convert;
-pub mod macros;
 pub mod old;
 mod report;
 
@@ -229,19 +228,17 @@ fn patch(
     let flat = compose::flatten(libs, def, p, report, place);
     let chain_state = compose::chain_state(&flat, report, place);
     let lanes = convert::lanes(&flat, &chain_state, captures_root, captures, report, place);
-    Patch {
-        id: PatchId(id),
-        name: p.name.clone(),
-        chain: signal::Chain {
-            name: p.name.clone(),
-            inputs: 2,
-            outputs: 2,
-            // Old Signal's macro bar, on the blocks it moves (every lane's).
-            macros: macros::macros(&lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect::<Vec<_>>()),
-            lanes,
-            bypass: false,
-        },
+    let mut chain = signal::Chain { name: p.name.clone(), inputs: 2, outputs: 2, macros: Vec::new(), lanes, bypass: false };
+    // Old Signal's macro bar (`signal_performance::macros`), each knob then
+    // where the patch kept it: old Signal's saved offsets from rest.
+    chain.macros = signal_performance::macros::chain_macros(&chain);
+    for at in &flat.macros {
+        let moves = chain.macros.iter().any(|m| m.name.eq_ignore_ascii_case(&at.id) && !m.targets.is_empty());
+        if !moves || !signal_performance::macros::set_offset(&mut chain, &at.id, f64::from(at.value)) {
+            report.add(place, format!("macro position {} {:+.2}", at.id, at.value), "no knob of that name moves anything in this patch: left at rest");
+        }
     }
+    Patch { id: PatchId(id), name: p.name.clone(), chain }
 }
 
 /// Profile `def` with `song_patches` (each in a stack of its song's own),

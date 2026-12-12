@@ -401,21 +401,6 @@ fn amp_items(cells: Vec<CanvasCell>) -> Vec<CanvasItem> {
     items
 }
 
-/// A module's colour on the grid: drives orange, amps yellow, modulation
-/// cyan, delays blue, reverbs violet; everything else grey.
-fn module_colour(name: &str) -> &'static str {
-    match name {
-        "Drive" => "#f97316",
-        "Amp" => "#eab308",
-        "Modulation" => "#22d3ee",
-        "Motion" => MOTION,
-        "Delay" => "#3b82f6",
-        "Time" => "#6366f1",
-        "Reverb" => "#8b5cf6",
-        _ => GREY,
-    }
-}
-
 /// A block type's colour (old `type_colour`, by its lower-case name).
 fn type_colour(t: &str) -> &'static str {
     match t {

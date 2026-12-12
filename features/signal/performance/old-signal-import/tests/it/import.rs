@@ -441,3 +441,28 @@ fn the_profile_carries_old_signals_rig_layout_and_its_slots_name_the_imported_bl
         assert!(slotted.contains(&block.id.as_str()) || ["cab", "cab-r", "transpose"].contains(&block.id.as_str()), "{} has no slot", block.id);
     }
 }
+
+#[test]
+fn every_patch_has_old_signals_sixteen_knobs_and_its_saved_positions() {
+    let imported = imported();
+    let profile = &imported.profiles[0];
+    for patch in profile.stacks.iter().flat_map(|s| &s.patches) {
+        let names: Vec<&str> = patch.chain.macros.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, signal_performance::macros::NAMES, "{}", patch.name);
+        for knob in &patch.chain.macros {
+            for target in &knob.targets {
+                let lane = patch.chain.lanes.iter().find(|l| l.name == target.lane).unwrap_or_else(|| panic!("{} {}: lane {}", patch.name, knob.name, target.lane));
+                let block = lane.blocks.iter().find(|b| b.id == target.block).unwrap_or_else(|| panic!("{} {}: {}", patch.name, knob.name, target.block));
+                assert!(block.params.contains_key(&target.param), "{} {}: {}.{}", patch.name, knob.name, target.block, target.param);
+            }
+        }
+    }
+    // A saved Output offset turns the knob off its middle.
+    let moved = profile
+        .stacks
+        .iter()
+        .flat_map(|s| &s.patches)
+        .flat_map(|p| &p.chain.macros)
+        .any(|m| m.name == "Output" && (m.value.get() - 0.5).abs() > 1e-6);
+    assert!(moved, "some patch keeps its Output where old Signal had it");
+}

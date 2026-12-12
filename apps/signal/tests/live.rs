@@ -126,3 +126,36 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     assert_eq!(unloaded["rig"]["rig"], "unloaded", "{unloaded}");
     assert_eq!(unloaded["playing"], Value::Null);
 }
+
+#[test]
+fn an_agent_reads_and_turns_old_signals_macros_and_the_profile_keeps_them() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = common::library(root.path());
+    let (desktop, _) = common::open_desktop(root.path(), &library, Mode::Standalone, None);
+
+    // The bar's sixteen knobs, in old Signal's order, each with what it moves.
+    let read = must(&desktop, LiveAction::GetMacros);
+    let names: Vec<&str> = read["macros"].as_array().into_iter().flatten().filter_map(|knob| knob["name"].as_str()).collect();
+    assert_eq!(names, signal_performance::macros::NAMES, "{read}");
+    let knob = |answer: &Value, name: &str| answer["macros"].as_array().into_iter().flatten().find(|knob| knob["name"] == name).cloned().unwrap_or(Value::Null);
+    let delay = knob(&read, "Delay");
+    let moves = delay["moves"].as_array().cloned().unwrap_or_default();
+    let mix = moves.iter().find(|m| m["block"] == "delay" && m["parameter"] == "mix").cloned().unwrap_or_else(|| panic!("Delay moves the delay's mix: {delay}"));
+    assert_eq!(delay["value"], 0.5, "at rest: {delay}");
+
+    // Turned all the way: the delay's mix at its top, and saved.
+    let turned = must(&desktop, LiveAction::SetMacro { name: "delay".into(), value: 1.0 });
+    let delay = knob(&turned, "Delay");
+    assert_eq!(delay["value"], 1.0, "{turned}");
+    let now = delay["moves"].as_array().into_iter().flatten().find(|m| m["block"] == "delay" && m["parameter"] == "mix").map(|m| m["now"].clone()).unwrap();
+    assert_eq!(now, mix["at_1"], "{turned}");
+    let file = root.path().join("signal-home/profiles/Worship Guitar.json");
+    let saved: signal_performance::Profile = serde_json::from_str(&std::fs::read_to_string(&file).expect("the profile saved")).expect("a profile");
+    let saved_mix = saved.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]).unwrap();
+    assert!((saved_mix - mix["at_1"].as_f64().unwrap()).abs() < 1e-4, "saved: {saved_mix}");
+    assert_eq!(must(&desktop, LiveAction::GetMacros)["macros"][10]["value"], 1.0, "read again: as turned");
+
+    // Refused, and why.
+    assert!(matches!(ask(&desktop, LiveAction::SetMacro { name: "Wah".into(), value: 0.5 }), Err(LiveError::NoSuchMacro { macros, .. }) if macros.len() == 16));
+    assert!(matches!(ask(&desktop, LiveAction::SetMacro { name: "Delay".into(), value: 2.0 }), Err(LiveError::MacroValue { .. })));
+}

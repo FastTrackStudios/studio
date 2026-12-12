@@ -1,7 +1,7 @@
 //! The guitar starter: old Studio's Worship guitar profile, on the
 //! rewrite's blocks.
 
-use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
+use alloc::{borrow::ToOwned, format, vec, vec::Vec};
 
 use signal::{Block, Chain, Layer};
 
@@ -379,7 +379,8 @@ fn blocks(captures: &str, scene: &Scene) -> Vec<Block> {
 
 /// A stereo chain of `blocks` in one layer, its macro bar.
 fn chain(name: &str, blocks: Vec<Block>) -> Chain {
-    let macros = guitar_macros(&blocks);
+    // Old Signal's sixteen knobs, at rest: the sound as the scene has it.
+    let macros = crate::macros::old_macros(&blocks);
     Chain {
         name: name.into(),
         inputs: 2,
@@ -396,72 +397,3 @@ fn chain(name: &str, blocks: Vec<Block>) -> Chain {
     }
 }
 
-/// How a target's range sits on where its parameter is now.
-#[derive(Clone, Copy)]
-enum Range {
-    /// From one plain value to another.
-    Span(f32, f32),
-    /// Around where it is: `now + lo` to `now + hi`.
-    Around(f32, f32),
-    /// A wet level: none to twice where it is (the bar's middle is now).
-    Wet,
-}
-
-/// The guitar macro bar, old Studio's order and names: one knob for each
-/// part the chain has, set where its parameters already are.
-fn guitar_macros(blocks: &[Block]) -> Vec<signal::Macro> {
-    use Range::{Around, Span, Wet};
-    // (knob, its targets: block, parameter, range)
-    let knobs: [(&str, &[(&str, &str, Range)]); 15] = [
-        ("Input", &[("input", "output_gain", Around(-12.0, 12.0))]),
-        ("Gate", &[("gate", "threshold", Span(-70.0, -30.0))]),
-        ("Pre-Comp", &[("precomp", "threshold", Span(0.0, -40.0))]),
-        ("Pitch", &[("pitch", "mix", Span(0.0, 1.0))]),
-        ("Drive", &[("drive", "drive", Span(0.0, 1.0))]),
-        ("Gain", &[("amp", "input_db", Around(-12.0, 12.0))]),
-        // Dark to bright: the low shelf down as the high shelf comes up.
-        ("Tone", &[("ampeq", "gain_2", Around(-6.0, 6.0)), ("ampeq", "gain_1", Around(4.0, -4.0))]),
-        ("Comp", &[("comp", "threshold", Span(0.0, -40.0))]),
-        ("Mod", &[("chorus", "mix", Wet)]),
-        ("Motion", &[("trem", "depth", Span(0.0, 1.0))]),
-        ("Boost", &[("boost", "output_gain", Span(0.0, 10.0))]),
-        ("Delay", &[("delay", "mix", Wet)]),
-        // The whole wash: the reverb's level, and a little of its decay.
-        ("Space", &[("verb", "mix", Wet), ("verb", "decay", Around(-0.15, 0.15))]),
-        ("Width", &[("verb", "width", Span(0.0, 2.0))]),
-        ("Output", &[("limit", "in_gain", Around(-12.0, 12.0))]),
-    ];
-    knobs
-        .iter()
-        .filter_map(|&(name, targets)| {
-            let mut value = None;
-            let targets = targets
-                .iter()
-                .map(|&(block, param, range)| {
-                    let found = blocks.iter().find(|b| b.id == block)?;
-                    #[allow(clippy::cast_possible_truncation)]
-                    let now = found.params.get(param).copied()? as f32;
-                    let (min, max) = match range {
-                        Span(min, max) => (min, max),
-                        Around(lo, hi) => (now + lo, now + hi),
-                        Wet => (0.0, 2.0 * now),
-                    };
-                    value.get_or_insert_with(|| if max == min { 0.5 } else { f64::from(((now - min) / (max - min)).clamp(0.0, 1.0)) });
-                    Some(signal::MacroTarget {
-                        lane: "Main".into(),
-                        block: block.into(),
-                        param: param.into(),
-                        mode: signal::MacroMode::Set,
-                        min,
-                        max,
-                    })
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some(signal::Macro {
-                name: String::from(name),
-                targets,
-                value: parameters::Normalized::new(value?),
-            })
-        })
-        .collect()
-}

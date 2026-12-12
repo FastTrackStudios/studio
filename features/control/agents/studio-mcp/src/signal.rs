@@ -62,6 +62,7 @@ Offered now: `signal_live`. Every call acts on the running window at once: what 
 2. Move through the set: `signal_live_choose_song {song: <number | title>}` goes to its first section and plays its patch; `signal_live_step_section` (`back: true` to go back) is the pedal's step; `signal_live_go_to_section {song?, section: <number | name>, nth?}` jumps. \
 3. Sound: `signal_live_play_patch {patch: <name | id>}` plays a patch now; `signal_live_load_rig` / `signal_live_unload_rig` are Load and Unload (unloading stops the sound: only when asked). \
 4. Cues: `signal_live_edit_cues {song, edit}` changes one section (`set_patch`, `rename`, `add`, `delete`, `move`); `signal_live_set_song_cues {song, cues: [{section, patch}]}` rewrites a song's whole (Signal's cues.json, the file before kept as a backup); a patch the profile lacks is refused. \
+5. Macros (old Signal's bar: Gate, Pre-Comp, Pitch, Drive, Gain, Tone, Comp, Mod, Motion, Boost, Delay, Reverb, Space, Clarity, Width, Output): `signal_live_get_macros` (each one's value 0–1 and the block parameters it moves); `signal_live_set_macro {name, value: 0..1}` turns one as the bar does, heard and saved. \
 A song's session (its tracks' rigs, patch changes on the timeline, presets) isn't the window's: `signal mcp --start` serves those from a headless Signal. A refusal says `class`, `detail` and `see` (what to read first).";
 
 /// Signal attached to its window: the window's live tools alone at the start.

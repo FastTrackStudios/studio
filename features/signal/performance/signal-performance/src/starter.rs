@@ -135,6 +135,11 @@ fn chain(name: &str, blocks: Vec<Block>) -> Chain {
     }
 }
 
+/// The bass starter's own blocks: a chain with one is the bass's.
+pub(crate) const BASS_BLOCKS: [&str; 3] = ["synth", "kilt", "hammer"];
+/// The knobs [`macros_for`] makes.
+pub(crate) const BASS_KNOBS: [&str; 6] = ["Gate", "Comp", "Pitch", "Drive", "Boost", "Output"];
+
 /// The macro bar's knobs for a chain of `blocks`: one for each that it has
 /// (old Signal's names), each on one parameter between two plain values,
 /// set where that parameter already is so the first touch doesn't jump.
