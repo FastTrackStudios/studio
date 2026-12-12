@@ -202,3 +202,28 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
         |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"),
     );
 }
+
+/// What can be followed is Session's show link and Signal's own; choosing
+/// Signal's own stops following (the link says none), choosing Session
+/// again follows it.
+#[test]
+fn signals_own_stops_following_and_session_follows_again() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let session = session();
+    let mode = Mode::Device {
+        session: Some(session.address.clone()),
+    };
+    let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let sources = host.0.sources();
+    assert_eq!(sources.len(), 2, "{sources:?}");
+    assert!(sources[0].starts_with("Studio @ "), "Session's show link: {sources:?}");
+    assert_eq!(sources[1], signal_live_view::status::OWN);
+    assert!(host.0.tick().link != signal_pages::Link::None, "following from the start");
+    host.0.follow(None);
+    assert_eq!(host.0.tick().link, signal_pages::Link::None, "Signal's own: no link");
+    host.0.follow(Some(sources[0].clone()));
+    assert!(host.0.tick().link != signal_pages::Link::None, "following again");
+    let standalone = desktop(root.path(), &library, Mode::Standalone, None).0;
+    assert_eq!(standalone.0.sources(), [signal_live_view::status::OWN], "standalone: its own alone");
+}

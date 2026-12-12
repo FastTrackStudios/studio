@@ -270,3 +270,64 @@ fn the_song_strip_steps_the_set_and_its_bar_plays_a_section() {
     run.frame();
     run.until("the section there on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
 }
+
+/// The top bar's status icons at its right: Engine Status (what it
+/// follows), the engine warning, MIDI and audio, each a press that says
+/// what's wrong.
+#[test]
+fn the_status_icons_say_what_runs_and_what_is_wrong() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the icons", Duration::from_secs(10), |run| run.has("[data-signal-icon=audio]"));
+    for icon in ["engine", "warning", "midi", "audio"] {
+        assert!(run.has(&format!("[data-signal-icon={icon}]")), "the {icon} icon");
+    }
+    assert!(run.has("[data-signal-icon=audio][data-signal-icon-state=down]"), "no rig runs: audio down");
+    assert!(run.has("[data-signal-icon=engine][data-signal-icon-state=own]"), "standalone: Signal's own");
+
+    run.step = "the audio light pressed";
+    run.tap("[data-signal-icon=audio]");
+    run.until("its panel", Duration::from_secs(10), |run| run.has("[data-signal-status-panel=Audio]"));
+    let notes = run.values("data-signal-status-note");
+    assert!(notes.iter().any(|(label, text)| label == "AUDIO" && text.contains("No rig is running")), "says no rig runs: {notes:?}");
+}
+
+/// Old Signal's foot bar: Perform · Build · Edit | Chart · Routing ·
+/// Browser · Arrangement · Macros | the chart's controls | Switches · FX ·
+/// Setup. The middle opens on the song's chart; each of its four views
+/// takes it in turn.
+#[test]
+fn the_foot_bar_has_old_signals_views_and_the_chart_holds_the_middle() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    // A desktop's width: the chart's controls whole beside the views.
+    let mut run = Run::open(host, (1440, 900));
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the foot bar", Duration::from_secs(10), |run| run.has("[data-foot=perform]"));
+    for foot in ["perform", "build", "edit", "chart", "routing", "browser", "arrangement", "macros", "switches", "fx"] {
+        assert!(run.has(&format!("[data-foot={foot}]")), "the {foot} button");
+    }
+    run.until("the chart in the middle", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
+    assert!(run.has("[data-signal-chart-foot]"), "the chart's controls in the foot bar");
+    run.tap("[data-signal-chart-zoom=in]");
+    run.until("zoomed", Duration::from_secs(10), |run| run.has("[data-signal-chart-zoomed=110]"));
+    run.tap("[data-signal-chart-fit]");
+    run.until("fitted", Duration::from_secs(10), |run| run.has("[data-signal-chart-zoomed=100]"));
+    run.tap("[data-foot=routing]");
+    run.until("the routing", Duration::from_secs(10), |run| run.has("[data-signal-middle=routing]"));
+    assert!(!run.has("[data-signal-chart-foot]"), "the chart's controls go with it");
+    run.tap("[data-foot=arrangement]");
+    run.until("the arrangement's place", Duration::from_secs(10), |run| run.has("[data-signal-middle=arrangement]"));
+    run.tap("[data-foot=chart]");
+    run.until("the chart again", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
+}

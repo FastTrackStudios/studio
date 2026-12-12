@@ -18,6 +18,7 @@
 
 mod app;
 mod host;
+pub mod chart_pane;
 mod setlist_side;
 pub mod song_strip;
 pub mod mode;

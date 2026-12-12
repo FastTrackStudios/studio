@@ -424,12 +424,14 @@ pub fn FootButton(
     } else {
         pick(pin, PIN_MARGIN, TAB_MARGIN)
     };
+    // `box-sizing: border-box`: what WebKit gives a button, where old
+    // Signal drew it (64 wide); Blitz's buttons are content-box (84).
     rsx! {
         button {
             title: "{label}",
             "aria-pressed": "{on}",
             "data-foot": mark,
-            style: "position: relative; min-width: 64px; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
+            style: "position: relative; min-width: 64px; box-sizing: border-box; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
             if !pin && on {
                 span { style: "position: absolute; top: 0; left: 12px; right: 12px; height: 3px; border-radius: 0 0 3px 3px; background: {INK};" }
