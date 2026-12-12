@@ -27,6 +27,10 @@ progress-view.workspace = true
 progress-view-model.workspace = true
 project.workspace = true
 marker.workspace = true
+# The Chart: the song's session's chart, drawn as Session draws it.
+notation-view.workspace = true
+chart-editing.workspace = true
+chart.workspace = true
 setlist.workspace = true
 serde_json.workspace = true
 # The links' poll.

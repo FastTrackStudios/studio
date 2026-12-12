@@ -19819,11 +19819,14 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "chart",
+ "chart-editing",
  "dioxus",
  "futures-timer",
  "launcher-model",
  "launcher-view",
  "marker",
+ "notation-view",
  "progress-view",
  "progress-view-model",
  "project",

@@ -16,6 +16,7 @@ use crate::host::{HostRef, RigNow};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::setlist_side::{SetlistActions, SetlistSide};
+use crate::chart_pane::{ChartFoot, ChartPlace, ChartView};
 use crate::song_strip::{BarSong, SongStrip, bar_song, playhead, section_at, tempo_text};
 
 /// A section step button's look.
@@ -175,6 +176,12 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         let at = songs.iter().position(|row| row.entry == entry)?;
         Some((at, songs[at].clone()))
     });
+    // The song's session, read once a song: the strip's sections and the
+    // chart.
+    let session_now = use_memo({
+        let host = host.clone();
+        move || up().and_then(|(_, row)| host.0.song_project(row.entry))
+    });
     let bar = use_memo({
         let host = host.clone();
         move || {
@@ -184,11 +191,12 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 RowKind::Song { length, .. } => *length,
                 RowKind::Section | RowKind::Item { .. } => None,
             };
-            let session = host.0.song_project(row.entry);
+            let session = session_now.read();
             let length = length.or_else(|| session.as_ref().map(project::ProjectState::end).filter(|end| *end > 0.0));
             bar_song(session.as_ref(), &host.0.sections(row.entry), length)
         }
     });
+    let chart_place = use_signal(ChartPlace::default);
     let bar_project = use_memo(move || bar.read().project.clone());
     let bar_head = use_memo(move || {
         let on = place().map(|(_, section)| section);
@@ -262,6 +270,30 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 },
             } }),
             strip: Some(strip),
+            chart: Some((
+                rsx! {
+                    ChartView {
+                        project: session_now,
+                        title: up().map(|(_, row)| row.title),
+                        width: (shown_width() as f32 - signal_live_view::tokens::SIDEBAR_W as f32 - 20.0).max(240.0),
+                        place: chart_place(),
+                        playhead: f64::from(bar_head()),
+                        on_seek: {
+                            let host = host.clone();
+                            move |seconds: f64| {
+                                let entry = up.peek().as_ref().map(|(_, row)| row.entry);
+                                if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
+                                    host.0.go_to(entry, section);
+                                }
+                            }
+                        },
+                    }
+                },
+                rsx! { ChartFoot { place: chart_place } },
+            )),
+            // The shared arrangement (song-arrangement) is built on another
+            // branch: the screen shows its placeholder till it lands.
+            arrangement: None,
             engine: Some(EngineStatus {
                 mode: mode.name().to_owned(),
                 mode_words: mode.words(),
