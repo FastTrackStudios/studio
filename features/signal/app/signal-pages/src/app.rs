@@ -8,16 +8,20 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{Opened, Where};
 use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
-use signal_live_view::{LiveRef, RigHere, RigState};
+use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET};
+use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
 use crate::host::{HostRef, RigNow};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page};
+use crate::setlist_side::SetlistSide;
 
 /// How often the links are polled.
 const TICK: Duration = Duration::from_millis(50);
 /// The mode bar's height, logical px.
 pub const MODE_BAR: f64 = 44.0;
+/// Under this width (logical px) the rig's top bar is cut down.
+const UPRIGHT: f64 = 1000.0;
 
 /// Signal's window, `width` logical px wide, on `host`.
 #[component]
@@ -83,11 +87,20 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             other => tracing::debug!(?other, "not Signal's"),
         }
     };
-    let page = match rig_page(at.read().tab()) {
-        Some(page) => rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made } },
-        None => rsx! {},
+    // Past a phone's width, Signal's view is the rig's whole screen (top
+    // row, sidebar, foot bar), the way old Signal's iPad layout had it; on a
+    // phone it is the launcher's pages under the mode bar.
+    let wide = shown_width() > launcher_view::PHONE_WIDTH;
+    // Upright (an iPad's 820), the sidebar leaves the top bar little room.
+    let narrow = shown_width() < UPRIGHT;
+    let rig_tab = rig_page(at.read().tab());
+    let screen = wide.then_some(rig_tab).flatten();
+    let page = match rig_tab {
+        Some(page) if !wide => rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: None } },
+        _ => rsx! {},
     };
     let title = playing().and_then(|(entry, _)| title_of(order.read().as_ref(), entry));
+    let following = title.map(|title| (title, playing().is_some_and(|(_, on)| on)));
     let rig = use_memo({
         let host = host.clone();
         move || {
@@ -96,27 +109,50 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         }
     });
     let mode = host.0.mode();
+    // The rig's whole screen: the mode, the link and the song Session plays
+    // in its top bar, the way back to the Overview at the foot bar's left.
+    let screen = screen.map(|page| {
+        let around = Around {
+            way_out: Some((
+                "Overview",
+                EventHandler::new(move |()| {
+                    let back = arrive(at.peek().pop());
+                    at.set(back);
+                }),
+            )),
+            narrow,
+            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing() } }),
+            status: rsx! {
+                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), bar: true, narrow }
+            },
+        };
+        rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
+    });
     rsx! {
         div {
             "data-signal": "",
-            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#000; color:#e8e8ea; font:400 14px/1.3 system-ui, sans-serif;",
-            ModeBar {
-                mode: mode.name(),
-                kind: mode.kind(),
-                words: mode.words(),
-                link: link(),
-                following: title.map(|title| (title, playing().is_some_and(|(_, on)| on))),
-                rig: rig(),
-                on_load: {
-                    let host = host.clone();
-                    move |load: bool| {
-                        host.0.load(load);
-                        made += 1;
-                    }
-                },
-            }
-            div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
-                launcher_view::LauncherPage { home, at, order, session, song, width: shown_width, page, on_does }
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
+            if let Some(screen) = screen {
+                {screen}
+            } else {
+                ModeBar {
+                    mode: mode.name(),
+                    kind: mode.kind(),
+                    words: mode.words(),
+                    link: link(),
+                    following,
+                    rig: rig(),
+                    on_load: {
+                        let host = host.clone();
+                        move |load: bool| {
+                            host.0.load(load);
+                            made += 1;
+                        }
+                    },
+                }
+                div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
+                    launcher_view::LauncherPage { home, at, order, session, song, width: shown_width, page, on_does }
+                }
             }
         }
     }
@@ -127,8 +163,40 @@ fn title_of(order: Option<&RunningOrder>, entry: setlist::EntryId) -> Option<Str
     order?.songs().iter().find(|row| row.entry == entry).map(|row| row.title.clone())
 }
 
+/// What the mode, the link and the song Session plays say: along the top of
+/// every page on a phone and the Overview, in the rig screen's top bar
+/// (`bar`) past a phone's width.
+#[component]
+fn Status(mode: &'static str, kind: &'static str, words: String, link: Link, following: Option<(String, bool)>, #[props(default)] bar: bool, #[props(default)] narrow: bool) -> Element {
+    let edge = match (bar, narrow) {
+        (true, true) => "padding:0 8px; align-self:center; flex:none;",
+        (true, false) => "padding:0 12px; align-self:center; flex:none;",
+        (false, _) => "",
+    };
+    rsx! {
+        div {
+            "data-signal-mode": kind,
+            title: "{words}",
+            style: "display:flex; align-items:center; gap:12px; min-width:0; overflow:hidden; white-space:nowrap; {edge}",
+            if !narrow {
+                b { style: "color:{LIVE}; font-weight:700;", "Signal" }
+            }
+            span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:{LIVE_BG}; color:{LIVE};", "{mode}" }
+            if link != Link::None && !narrow {
+                span { "data-signal-link": link.kind(), style: "color:{INK_3};", "{link.words()}" }
+            }
+            if let Some((title, on)) = following.filter(|_| !narrow) {
+                span { "data-signal-following": "{title}", style: "color:{INK}; overflow:hidden; text-overflow:ellipsis;",
+                    if on { "Session plays " } else { "Session is on " }
+                    b { "{title}" }
+                }
+            }
+        }
+    }
+}
+
 /// The mode, the link, the song Session plays, and the rig with Load or
-/// Unload: along the top of every page.
+/// Unload: along the top of every page on a phone, and of the Overview.
 #[component]
 fn ModeBar(
     mode: &'static str,
@@ -148,25 +216,13 @@ fn ModeBar(
     let load = press == "load";
     rsx! {
         div {
-            "data-signal-mode": kind,
-            title: "{words}",
-            style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px; border-bottom:1px solid #1d1f24; background:#0b0c0f; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
-            b { style: "color:#5fd38d; font-weight:700;", "Signal" }
-            span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:#16261c; color:#8fe0ad;", "{mode}" }
-            if link != Link::None {
-                span { "data-signal-link": link.kind(), style: "color:#9aa0aa;", "{link.words()}" }
-            }
-            if let Some((title, on)) = following {
-                span { "data-signal-following": "{title}", style: "color:#e8e8ea; overflow:hidden; text-overflow:ellipsis;",
-                    if on { "Session plays " } else { "Session is on " }
-                    b { "{title}" }
-                }
-            }
+            style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
+            Status { mode, kind, words, link, following }
             span { style: "flex:1;" }
-            span { "data-signal-rig": rig.kind(), style: "color:#9aa0aa; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
+            span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
             button {
                 "data-signal-press": press,
-                style: "flex:none; padding:6px 12px; border-radius:8px; border:1px solid #2b5d3d; background:#143021; color:#bff0d0; font:600 13px system-ui, sans-serif;",
+                style: "flex:none; padding:6px 12px; border-radius:{R_MD}; border:1px solid {RULE_STRONG}; background:{FILL}; color:{INK_2}; font:600 13px {FONT};",
                 onclick: move |_| on_load.call(load),
                 "{label}"
             }
@@ -175,9 +231,11 @@ fn ModeBar(
 }
 
 /// A rig page as the rig is now: the host's `live` (the rig playing, else
-/// the profile unplugged), with Load and Unload in its sidebar too.
+/// the profile unplugged), with Load and Unload in its sidebar too. With
+/// `around` (a window wide enough) it is the rig's whole screen, the
+/// pages in one; else the page alone, for the launcher.
 #[component]
-fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>) -> Element {
+fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Around>) -> Element {
     let live = use_hook(|| host.0.live());
     let state = match host.0.rig() {
         RigNow::Playing { .. } | RigNow::Asked => RigState::Loaded,
@@ -194,6 +252,13 @@ fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>) -> Element {
         });
     }
     let live = LiveRef(live);
+    if let Some(around) = around {
+        return rsx! {
+            div { "data-signal-page": "signal", style: "position:absolute; inset:0; display:flex;",
+                signal_live_view::SignalLive { live, around }
+            }
+        };
+    }
     rsx! {
         div { "data-home-switches": "", "data-signal-page": page_name(page), style: "position:absolute; inset:0; display:flex; padding:12px 12px 96px; box-sizing:border-box;",
             match page {
