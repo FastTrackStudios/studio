@@ -19,12 +19,13 @@
 mod app;
 mod host;
 mod setlist_side;
+mod splash;
 pub mod mode;
 pub mod navigation;
 pub mod song_rig;
 
 pub use app::{MODE_BAR, SignalApp, SignalAppProps, starts_at};
-pub use host::{HostRef, RigNow, SignalHost, SongSection, Tick};
+pub use host::{Began, HostRef, RigNow, SignalHost, SongSection, Tick};
 pub use mode::{Link, Mode};
 /// A Mac window's buttons' room and its drag, given by the app.
 pub use signal_live_view::{WindowButtons, WindowDrag};

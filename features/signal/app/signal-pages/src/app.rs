@@ -11,7 +11,7 @@ use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET};
 use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
-use crate::host::{HostRef, RigNow};
+use crate::host::{Began, HostRef, RigNow};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page};
 use crate::setlist_side::SetlistSide;
@@ -137,6 +137,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             host.0.rig()
         }
     });
+    // Old Signal's opening screen over the window while a rig loads (the
+    // remembered one at the start, one chosen in the chooser): a fresh one
+    // (`round`) each time, lifting by itself once the rig is in.
+    let mut round = use_signal(|| rig.peek().loading_round(Began::Opening, 0));
     // Each song's sections (the cue sheet's), read with the set.
     let sections = use_memo({
         let host = host.clone();
@@ -183,6 +187,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                         let host = host.clone();
                         move |name: String| {
                             host.0.load_rig(&name);
+                            let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
+                            round.set(next);
                             made += 1;
                             choosing.set(false);
                             if rig_page(at.peek().tab()).is_none() && order.peek().is_some() {
@@ -216,6 +222,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                     launcher_view::LauncherPage { home, at, order, session, song, width: shown_width, page, on_does }
                 }
+            }
+            if round() > 0 {
+                crate::splash::Splash { key: "{round}", ready: !rig().loading() }
             }
         }
     }
@@ -295,6 +304,7 @@ fn ModeBar(
         RigNow::None { failed: Some(why) } => (format!("No rig loaded: {why}"), "load", "Load rig"),
         RigNow::None { failed: None } => ("No rig loaded".to_owned(), "load", "Load rig"),
         RigNow::Asked => ("Loading on the device…".to_owned(), "unload", "Unload"),
+        RigNow::Loading { profile } => (format!("Loading {profile}…"), "unload", "Unload"),
         RigNow::Playing { profile, device } => (format!("{profile} · {device}"), "unload", "Unload"),
     };
     let load = press == "load";
@@ -326,6 +336,7 @@ fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Ar
     let state = match host.0.rig() {
         RigNow::Playing { .. } | RigNow::Asked => RigState::Loaded,
         RigNow::None { failed } => RigState::Controller { failed },
+        RigNow::Loading { .. } => RigState::Controller { failed: None },
     };
     {
         let host = host.clone();
@@ -390,7 +401,7 @@ impl SignalAppProps {
 fn RigChooser(rigs: Vec<String>, rig: RigNow, on_choose: EventHandler<String>, on_back: EventHandler<()>) -> Element {
     let playing = match &rig {
         RigNow::Playing { profile, .. } => Some(profile.clone()),
-        RigNow::None { .. } | RigNow::Asked => None,
+        RigNow::None { .. } | RigNow::Asked | RigNow::Loading { .. } => None,
     };
     rsx! {
         div { "data-signal-rigs": "", style: "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:{DESK}; color:{INK}; font-family:{FONT};",

@@ -5,10 +5,9 @@
 
 #![allow(dead_code, reason = "each test uses part of it")]
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
@@ -90,13 +89,27 @@ fn signal_chains(profile: &Profile) -> String {
     )
 }
 
-/// The rigs made, by profile name, in order.
-pub type Rigs = Rc<RefCell<Vec<String>>>;
+/// The rigs made, by profile name, in order (made on Signal's loading
+/// thread, so shared through a lock).
+#[derive(Clone, Default)]
+pub struct Rigs(Arc<Mutex<Vec<String>>>);
+
+impl Rigs {
+    pub fn borrow(&self) -> MutexGuard<'_, Vec<String>> {
+        self.0.lock().expect("the rigs made")
+    }
+}
 
 /// Signal's desktop on `library` in `mode`, its rigs made with no sound
 /// card (each one's profile name kept in what it returns).
 pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>) -> (HostRef, Rigs) {
-    let made: Rigs = Rc::default();
+    desktop_with(root, library, mode, session_pass, false, Duration::ZERO)
+}
+
+/// [`desktop`], loading its rig at the start (`load`, as a remembered rig
+/// does), each rig taking `slow` to make (captures read, a device opened).
+pub fn desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, slow: Duration) -> (HostRef, Rigs) {
+    let made = Rigs::default();
     let kept = made.clone();
     let host = Desktop::open(Plan {
         mode,
@@ -105,8 +118,9 @@ pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<
         home: root.join("signal-home"),
         profile: "Worship Guitar".to_owned(),
         setlist: Some(library_bundle::MADE_UP_SET.to_owned()),
-        make_rig: Box::new(move |profile: &Profile| {
-            kept.borrow_mut().push(profile.name.clone());
+        make_rig: Arc::new(move |profile: &Profile| {
+            std::thread::sleep(slow);
+            kept.borrow().push(profile.name.clone());
             Ok(Made {
                 rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())),
                 device: "Test rig".to_owned(),
@@ -117,7 +131,7 @@ pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<
         rig_pass_file: root.join("rig-link.pass"),
         rig_pass: None,
         rig_port: 0,
-        load: false,
+        load,
     })
     .expect("Signal opens");
     (HostRef(Rc::new(host)), made)
