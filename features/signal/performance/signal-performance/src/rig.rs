@@ -211,6 +211,28 @@ pub trait RigFiles: Send + Sync {
     ///
     /// The file couldn't be moved aside.
     fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError>;
+    /// The kinds of block that have presets, in order.
+    fn preset_kinds(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The modules that have presets (`Time`, `Drive`…), in order.
+    fn modules(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The names of module `module`'s presets, in order.
+    fn module_presets(&self, module: &str) -> Vec<String> {
+        let _ = module;
+        Vec::new()
+    }
+    /// Module `module`'s preset `name`.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be read (these files keep none).
+    fn load_module_preset(&self, module: &str, name: &str) -> Result<crate::presets::ModulePreset, PresetError> {
+        let _ = module;
+        Err(PresetError::Files { why: alloc::format!("no module preset {name}") })
+    }
 }
 
 impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {

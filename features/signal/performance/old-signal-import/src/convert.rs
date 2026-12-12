@@ -532,3 +532,46 @@ fn amp_blocks(amp: &Amp, old: &OldBlock, amp_id: &str, cab_id: &str, take: &mut 
     }
     blocks
 }
+
+/// The blocks a module preset (or a Core, a tone) sets, from its old
+/// chain's state: only those it touched, its amp and cab, its pedals.
+pub fn module_blocks(
+    flat: &Flat,
+    chain: &[OldBlock],
+    captures_root: &str,
+    captures: &mut Vec<Capture>,
+    report: &mut Report,
+    place: &str,
+) -> Vec<Block> {
+    let mut kept: Vec<String> = chain
+        .iter()
+        .filter(|old| old.touched)
+        .filter_map(|old| match old.name {
+            "Boost" => Some("boost-pedal".to_owned()),
+            "Drive 1" | "Drive 2" | "Drive 3" => Some(old.name.to_lowercase().replace(' ', "-")),
+            name => new_id(name).map(str::to_owned),
+        })
+        .collect();
+    for p in &flat.pedals {
+        kept.push(if p.slot.eq_ignore_ascii_case("Boost") {
+            "boost-pedal".to_owned()
+        } else {
+            p.slot.to_lowercase().replace(' ', "-")
+        });
+    }
+    if flat.amp.is_some() {
+        kept.extend(["amp".to_owned(), "cab".to_owned()]);
+    }
+    // What a whole patch's chain would say that a module's doesn't: no amp,
+    // the patch's own level and macros.
+    let mut scratch = Report::default();
+    let blocks = blocks(flat, chain, captures_root, captures, &mut scratch, place);
+    for u in scratch
+        .unmapped
+        .into_iter()
+        .filter(|u| !u.what.starts_with("Amp L with no capture"))
+    {
+        report.add(u.place, u.what, u.why);
+    }
+    blocks.into_iter().filter(|b| kept.contains(&b.id)).collect()
+}

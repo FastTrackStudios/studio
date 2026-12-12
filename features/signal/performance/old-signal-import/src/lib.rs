@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use signal_cues::{Cue, CueSheet};
-use signal_performance::presets::BlockPreset;
+use signal_performance::presets::{BlockPreset, ModulePreset};
 use signal_performance::setup::{Binding, Controller, Trigger};
 use signal_performance::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch, SwitchBank};
 
@@ -64,11 +64,21 @@ pub struct NamedPreset {
     pub preset: BlockPreset,
 }
 
+/// A module preset to save: its module (`Time`, `Core`…), its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NamedModulePreset {
+    pub module: String,
+    pub name: String,
+    pub preset: ModulePreset,
+}
+
 /// Everything the old rig becomes.
 #[derive(Clone, Debug)]
 pub struct Imported {
     pub profiles: Vec<Profile>,
     pub presets: Vec<NamedPreset>,
+    /// Every module preset's snapshots, Core and tone, as module presets.
+    pub module_presets: Vec<NamedModulePreset>,
     /// Every capture and IR the profiles and presets name, and where each
     /// goes under Signal's captures folder.
     pub captures: Vec<Capture>,
@@ -132,6 +142,7 @@ pub fn import(old: &OldRig, captures: &str) -> Result<Imported, ParseError> {
         profiles.push(profile);
     }
     let presets = presets(&libs, &mut found, &mut report);
+    let module_presets = module_presets(&libs, captures_root(captures), &mut found, &mut report);
     for (song, _) in songs.iter().filter(|s| !s.patches.is_empty()).map(|s| (s, ())) {
         if !defs.iter().any(|d| d.name.eq_ignore_ascii_case(&profile_of(song))) {
             report.add(
@@ -162,6 +173,7 @@ pub fn import(old: &OldRig, captures: &str) -> Result<Imported, ParseError> {
     Ok(Imported {
         profiles,
         presets,
+        module_presets,
         captures: kept_captures,
         songs: songs_out,
         setlists,
@@ -477,11 +489,6 @@ fn presets(libs: &Libraries, captures: &mut Vec<Capture>, report: &mut Report) -
                 );
             }
         }
-        report.add(
-            format!("modules.styx · Amp {:?}", m.name),
-            "an amp module preset's capture and cab",
-            "a block preset can't hold a capture: its captures are in the Browser under the amp's folder, its level a `nam` preset of the same name",
-        );
     }
     for d in &libs.drives {
         for o in &d.options {
@@ -499,26 +506,69 @@ fn presets(libs: &Libraries, captures: &mut Vec<Capture>, report: &mut Report) -
             );
         }
     }
-    for m in libs.modules.iter().filter(|m| !m.module.eq_ignore_ascii_case("Amp")) {
-        report.add(
-            format!("modules.styx · {} {:?}", m.module, m.name),
-            format!("{} module preset ({} snapshots)", m.module, m.snapshots.len()),
-            "module presets (compositions of block presets) have no equivalent: resolved into the patches that play them",
-        );
+    out
+}
+
+/// Every module preset's snapshots, every Core's and every tone, as
+/// module presets (`Time`, `Drive`, `Amp`…, `Core`, `Tone`): the blocks
+/// each sets, named `<preset> · <snapshot>` (a tone by its own name).
+fn module_presets(libs: &Libraries, captures_root: &str, captures: &mut Vec<Capture>, report: &mut Report) -> Vec<NamedModulePreset> {
+    let mut out: Vec<NamedModulePreset> = Vec::new();
+    let mut put = |module: &str, name: &str, flat: &compose::Flat, report: &mut Report, place: &str| {
+        let chain = compose::chain_state(flat, report, place);
+        let blocks = convert::module_blocks(flat, &chain, captures_root, captures, report, place);
+        if blocks.is_empty() {
+            report.add(
+                place,
+                format!("{module} preset {name:?}"),
+                "it sets nothing a new block has: not written",
+            );
+            return;
+        }
+        let base = convert::folder_name(name);
+        let taken: Vec<String> = out.iter().filter(|p| p.module == module).map(|p| p.name.clone()).collect();
+        let mut name = base.clone();
+        let mut n = 2;
+        while taken.contains(&name) {
+            name = format!("{base} ({n})");
+            n += 1;
+        }
+        out.push(NamedModulePreset {
+            module: convert::folder_name(module),
+            name,
+            preset: ModulePreset { blocks },
+        });
+    };
+    for m in &libs.modules {
+        for s in &m.snapshots {
+            let place = format!("modules.styx · {} {:?} · {:?}", m.module, m.name, s.name);
+            let flat = compose::module_flat(libs, &m.module, &m.name, &s.name, report, &place);
+            put(&m.module, &format!("{} · {}", m.name, s.name), &flat, report, &place);
+        }
     }
+    let none = ProfileDef::default();
     for c in &libs.cores {
-        report.add(
-            format!("presets.styx · Core {:?}", c.name),
-            format!("Core ({} snapshots)", c.snapshots.len()),
-            "Cores have no equivalent: resolved into the patches that play them",
-        );
+        for s in &c.snapshots {
+            let place = format!("presets.styx · Core {:?} · {:?}", c.name, s.name);
+            let patch = PatchDef {
+                name: s.name.clone(),
+                rig_preset: c.name.clone(),
+                snapshot: s.name.clone(),
+                ..PatchDef::default()
+            };
+            let flat = compose::flatten(libs, &none, &patch, report, &place);
+            put("Core", &format!("{} · {}", c.name, s.name), &flat, report, &place);
+        }
     }
     for t in &libs.tones {
-        report.add(
-            format!("tones.styx · tone {:?}", t.name),
-            "tone",
-            "tones have no equivalent: resolved into the patches that name them",
-        );
+        let place = format!("tones.styx · tone {:?}", t.name);
+        let patch = PatchDef {
+            name: t.name.clone(),
+            tone: t.name.clone(),
+            ..PatchDef::default()
+        };
+        let flat = compose::flatten(libs, &none, &patch, report, &place);
+        put("Tone", &t.name, &flat, report, &place);
     }
     out
 }

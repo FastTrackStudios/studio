@@ -8,6 +8,9 @@
 //! What goes where (Signal's home, as `signal-performance-store` lays it out):
 //! - `profiles/<name>.json`: each old profile, its songs' own patches in a
 //!   stack per song;
+//! - `presets/modules/<module>/<preset> · <snapshot>.json`: every module
+//!   preset's snapshots (Time, Delay, Reverb, Drive, Amp…), every Core's
+//!   (`Core`) and every tone (`Tone`), the blocks each sets;
 //! - `presets/blocks/<kind>/<name>.json`: the block presets, the amps' and
 //!   pedals' levels as `nam` presets;
 //! - `captures/<amp or pedal>/<file>`: every capture and cab IR named;
@@ -188,6 +191,7 @@ fn import(args: &Args) -> Result<String, String> {
     let Imported {
         profiles,
         presets,
+        module_presets,
         captures: wanted,
         songs,
         setlists,
@@ -202,6 +206,9 @@ fn import(args: &Args) -> Result<String, String> {
     }
     for p in &presets {
         w.json(&format!("presets/blocks/{}/{}.json", p.kind, p.name), &p.preset)?;
+    }
+    for p in &module_presets {
+        w.json(&format!("presets/modules/{}/{}.json", p.module, p.name), &p.preset)?;
     }
     let (mut copied, mut missing) = (0, 0);
     for c in &wanted {
@@ -256,7 +263,7 @@ fn import(args: &Args) -> Result<String, String> {
     Ok(summary(
         &profiles,
         args,
-        presets.len(),
+        presets.len() + module_presets.len(),
         wanted.len(),
         copied,
         missing,
@@ -290,7 +297,7 @@ fn summary(
         out.push_str(&format!("profile {:?}: {} stacks, {patches} patches\n", p.name, p.stacks.len()));
     }
     out.push_str(&format!(
-        "{presets} block presets; {captures} captures named ({copied} copied, {missing} not found)\n"
+        "{presets} block and module presets; {captures} captures named ({copied} copied, {missing} not found)\n"
     ));
     out.push_str(&format!(
         "{songs} songs and {} setlists in {} ({sets_same} already as imported)\n",
@@ -422,6 +429,10 @@ mod tests {
         );
         assert!(profile.is_ok());
         assert!(home.path().join("presets/blocks/comp/Live Glue.json").is_file());
+        let time: signal_performance::presets::ModulePreset =
+            serde_json::from_slice(&std::fs::read(home.path().join("presets/modules/Time/Ambience · Hall.json")).expect("a Time preset"))
+                .expect("a module preset");
+        assert!(time.blocks.iter().any(|b| b.id == "verb" && !b.bypass));
         assert!(home.path().join("library/Setlists/Recital.setlist").is_file());
         let cues = CueSheet::parse(&std::fs::read_to_string(home.path().join("cues.json")).expect("cues")).expect("a sheet");
         assert_eq!(cues.cues("Hey!")[0].patch, "clean", "a song cued by hand is kept");

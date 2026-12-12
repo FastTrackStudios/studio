@@ -613,3 +613,68 @@ pub fn chain_state(flat: &Flat, report: &mut Report, place: &str) -> Vec<OldBloc
     }
     chain
 }
+
+/// Module `module` preset `preset`'s snapshot `snapshot` on its own, as a
+/// patch would play it: the edits it makes (its block presets and
+/// overrides, after those of the modules it plays, as a Time snapshot its
+/// Delay and Reverb), its amps and its pedals (old `module_overrides`).
+#[must_use]
+pub fn module_flat(libs: &Libraries, module: &str, preset: &str, snapshot_name: &str, report: &mut Report, place: &str) -> Flat {
+    fn walk(libs: &Libraries, m: &str, p: &str, s: &str, depth: u8, b: &mut Building<'_>) {
+        if depth > 4 {
+            return;
+        }
+        let Some(snap) = libs.module(m, p).and_then(|mp| snapshot(&mp.snapshots, s, |x| &x.name)) else {
+            if depth > 0 {
+                b.report.add(
+                    &b.place,
+                    format!("{m} module preset {p:?}"),
+                    "no such module preset in modules.styx: skipped",
+                );
+            }
+            return;
+        };
+        for sub in &snap.modules {
+            walk(libs, &sub.module, &sub.preset, &sub.snapshot, depth + 1, b);
+        }
+        b.pick(&ModuleChoiceDef {
+            module: m.to_owned(),
+            preset: p.to_owned(),
+            snapshot: snap.name.clone(),
+        });
+    }
+    let mut b = Building {
+        libs,
+        report,
+        place: place.to_owned(),
+        overrides: Vec::new(),
+        drives: Vec::new(),
+        amp: None,
+        amp2: None,
+    };
+    walk(libs, module, preset, snapshot_name, 0, &mut b);
+    let mut overrides = b.overrides;
+    overrides.iter_mut().for_each(pin_parallel_mix);
+    let pedals = b
+        .drives
+        .iter()
+        .filter_map(|slot| {
+            let pedal = libs.drives.iter().find(|d| same(&d.name, &slot.preset))?;
+            let option = pedal.options.get(slot.option).or_else(|| pedal.options.first())?;
+            Some(Pedal {
+                slot: slot.block.clone(),
+                pedal: pedal.name.clone(),
+                option: option.name.clone(),
+                nam: option.nam.clone(),
+                level_db: option.level_db,
+            })
+        })
+        .collect();
+    Flat {
+        amp: b.amp,
+        amp2: b.amp2,
+        pedals,
+        overrides,
+        ..Flat::default()
+    }
+}
