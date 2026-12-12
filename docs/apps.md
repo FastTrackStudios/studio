@@ -432,6 +432,55 @@ and the issuer's answer coming back to the same app (that the issuer has the
 callback registered is read from its config: signed out, it checks
 `redirect_uri` only after login).
 
+**The public demo** (owner, 2026-12-11; `/demo` on every app, no sign-in).
+A **live sandbox session**: everyone who opens `/demo`, on any of the three
+apps, joins the same session over Drive's `/sync` (the one the apps use between
+devices), so a press of play, a moved playhead, an edit to a chart, a lighting
+item or a patch is seen by all the others as it happens, and Session and Ignition
+follow each other's transport. Nothing is built into the apps: the demo is pulled
+live from Drive like any library, and the only thing a site holds is **one value**
+in its `config.json`: `"demo": {"space": "<space>", "api": "/demo/api"}` (or the bare
+space name, the deploy's own API then), the Drive space of the sandbox and where its
+API is. `/demo/api` is the Drive node on the VPS that holds the sandbox (infra:
+`services.drive.sandbox`, `services.web-apps.demo`), whichever node `/studio/api` goes
+to; a visitor's own sign-in is never sent to it (`WebDrive::anonymous`).
+
+- **No second copy.** The sandbox space (Drive node: `--sandbox`, `sandbox.json`:
+  `space`, `from`, `setlist`) is a *volatile fork in the node's memory* of the real
+  documents of one setlist and its songs: the same tree entries, the same
+  content-addressed blobs (audio and media are never edited, so they are read
+  where they are). Edits, and the few blobs an edit uploads, live in that layer
+  only and are **never written back to the stored documents or the persistent
+  blob store**; the owner's files stay byte-identical. Every 5 minutes the layer is
+  thrown away and re-seeded from the stored original (the node's own schedule, and
+  a systemd timer in infra calling the node's local `POST /sandbox/reset`); every page
+  sees the epoch change in `GET /studio/api/sandbox/status` and reloads cleanly.
+- **On the page** (`apps/studio-web/src/demo.rs`): `opening::parse` reads the path
+  `/demo` and ignores every word that would point elsewhere (`share`, `org`,
+  `fixture`, `follow`, `device`, the stage's `lights=`); `open()` joins the space with
+  no sign-in; the transport is shared as **presence** in the sandbox's tree (never
+  stored): whoever presses moves everyone, each page's own player (the clock, or
+  the web audio engine in Session's modes) follows; a banner reads "Demo — live,
+  shared with everyone here · 3 here · resets in 3:12 · Changes aren't kept", its
+  countdown on the **node's** clock (offset taken from each status), so it matches the
+  timer. Ignition has no DMX or other output on the web, demo or not.
+- **Guardrails** (in Drive's node, `docs/` there): a guest is a member of the
+  sandbox space only, with an allowlist (tree, files, signed media for the space,
+  its `/sync` documents except the registry); no share or grant can be made, no other
+  org is reachable, uploads are capped per blob and in total and held in memory,
+  per-IP rate and connection limits. Abuse is bounded by the reset.
+- **Off in one step**: `touch <drive data dir>/sandbox.off` on the VPS ends it at
+  once (guests are refused, open pages reload to "The demo is switched off right
+  now"); `rm` turns it back on. To remove it for good, delete `"demo"` from each
+  site's `config.json` (infra) and drop `--sandbox`.
+- **Swapping the content**: change `setlist` (and `from`) in `sandbox.json`, or
+  update the stored documents themselves, then reset: no rebuild of any app.
+- **Temporary content**: the demo currently shows the owner's own recital
+  (its songs, charts, light shows and the audio they play). That is placeholder
+  content for now and **must be replaced with proper demo content before any public
+  launch**; the audio is the recital's reference and multitrack audio, third-party
+  recordings included.
+
 **Not yet**: wasm-split for Session; the stage's WebGL2 fallback (WebGPU
 only, as in Studio); the transition to crates of their own (an assembly
 and a ui crate per app, not studio-web's shell), which also takes away

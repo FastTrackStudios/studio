@@ -39,6 +39,10 @@ pub struct Opening {
     /// How much engine this page starts with (`?mode=synced|follow|full`;
     /// Control: none), until the Session page's switch says otherwise.
     pub mode: launcher_model::device_mode::Mode,
+    /// `/demo`: the public demo, a live sandbox with no sign-in (src/demo.rs).
+    /// It takes nothing from the address that names another library, another
+    /// machine or a way out: no share, org, fixture, follow or device.
+    pub demo: bool,
 }
 
 impl Default for Opening {
@@ -56,8 +60,14 @@ impl Default for Opening {
             device: None,
             // A page opens hearing nothing: listening is a choice.
             mode: launcher_model::device_mode::Mode::Control,
+            demo: false,
         }
     }
+}
+
+/// Whether `path` is the public demo's (`/demo`, `/demo/…`): only the apps on a domain of their own have one.
+pub fn is_demo_path(path: &str) -> bool {
+    path.split('/').find(|segment| !segment.is_empty()).is_some_and(|segment| segment.eq_ignore_ascii_case("demo"))
 }
 
 /// A place by the name the pill says, any case.
@@ -107,7 +117,7 @@ fn share_named(link: &str) -> Option<(String, String)> {
 ///
 /// A word that names nothing (the words).
 pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
-    let mut opening = Opening::default();
+    let mut opening = Opening { demo: is_demo_path(path), ..Opening::default() };
     if let Some((_, link)) = path.trim_end_matches('/').rsplit_once("/s/") {
         opening.share = share_named(link);
     }
@@ -145,6 +155,10 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}
         }
+    }
+    if opening.demo {
+        // The demo is one sandbox: nothing in the address points it elsewhere.
+        opening = Opening { share: None, org: None, fixture: false, follow: None, device: None, ..opening };
     }
     Ok(opening)
 }
@@ -232,6 +246,17 @@ mod tests {
         assert_eq!(parse("/songs/x", "").unwrap().share, None);
         assert_eq!(parse("/s/tok", "").unwrap().share, None, "a link names its org");
         assert!(parse("/", "share=tok").is_err());
+    }
+
+    #[test]
+    fn the_demo_is_its_path_and_takes_nothing_that_points_elsewhere() {
+        for path in ["/demo", "/demo/", "/Demo/setlists"] {
+            assert!(parse(path, "").unwrap().demo, "{path}");
+        }
+        assert!(!parse("/studio/demo", "").unwrap().demo && !parse("/home", "").unwrap().demo && !parse("/s/demo/tok", "").unwrap().demo && !parse("/", "demo=1").unwrap().demo);
+        let opening = parse("/demo", "share=cbu/tok&org=cbu&fixture&follow=wss://x&device=ws://y&setlist=Show&tab=lyrics").unwrap();
+        assert_eq!((opening.share, opening.org, opening.fixture, opening.follow, opening.device), (None, None, false, None, None));
+        assert_eq!((opening.setlist.as_deref(), opening.tab), (Some("Show"), Some(Tab::Lyrics)), "where in the set is still the visitor's");
     }
 
     #[test]

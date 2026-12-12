@@ -42,6 +42,28 @@ const FRESH_MS: f64 = 60_000.0;
 /// milliseconds (a signed-in page is told over `/sync` instead).
 pub const POLL_MS: u32 = 5000;
 
+/// What someone in an org's tree said of themselves (presence), or, with no
+/// `json`, that they left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heard {
+    pub peer: u64,
+    pub json: Option<String>,
+}
+
+/// This page among everyone else in an org's tree ([`WebDrive::crowd`]).
+/// Dropping it stops listening.
+pub struct Crowd {
+    say: Rc<dyn Fn(String)>,
+    _listening: Subscription,
+}
+
+impl Crowd {
+    /// Say `json` of this page to the others (replacing what it said before).
+    pub fn say(&self, json: String) {
+        (self.say)(json);
+    }
+}
+
 /// Drive's API, and how this page reaches it.
 #[derive(Debug, Clone)]
 pub struct WebDrive {
@@ -49,6 +71,8 @@ pub struct WebDrive {
     base: String,
     /// The share link this page was opened with, and each of its files' part.
     share: Option<(ShareLink, Rc<RefCell<BTreeMap<DocPath, String>>>)>,
+    /// Never sends the page's sign-in (the public demo: everyone is a guest, whoever is signed in here).
+    anonymous: bool,
     /// Drive's `/sync`, once something needs it.
     #[cfg(target_arch = "wasm32")]
     live: Rc<RefCell<Option<live::Live>>>,
@@ -60,16 +84,28 @@ impl WebDrive {
         WebDrive {
             base: base.trim_end_matches('/').to_owned(),
             share: share.map(|link| (link, Rc::default())),
+            anonymous: false,
             #[cfg(target_arch = "wasm32")]
             live: Rc::default(),
         }
+    }
+
+    /// Drive's API at `base` as a guest: no sign-in is sent, whoever is signed in
+    /// on this page (the public demo's sandbox takes anyone).
+    pub fn anonymous(base: &str) -> WebDrive {
+        WebDrive { anonymous: true, ..WebDrive::new(base, None) }
+    }
+
+    /// The page's token, unless this drive is a guest's.
+    async fn token(&self) -> Option<String> {
+        if self.anonymous { None } else { sign_in::fresh_token(FRESH_MS).await }
     }
 
     /// Drive's `/sync`, connected the first time it's asked for, with the
     /// page's token (the newest, each time).
     #[cfg(target_arch = "wasm32")]
     async fn live(&self) -> live::Live {
-        let token = sign_in::fresh_token(FRESH_MS).await;
+        let token = self.token().await;
         if let Some(live) = self.live.borrow().clone() {
             live.set_token(token);
             return live;
@@ -93,6 +129,40 @@ impl WebDrive {
         format!("{}{route}", self.base)
     }
 
+    /// Everyone else in `org`'s tree, live: each thing one says of themselves
+    /// (or that they left) is `heard`; what this page says goes through the
+    /// [`Crowd`]. Presence only: never stored (the demo's shared transport).
+    pub fn crowd(&self, org: &OrgId, heard: impl FnMut(Heard) + 'static) -> Crowd {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let (drive, org) = (self.clone(), org.clone());
+            let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
+            let (holding, stopped) = (held.clone(), Rc::new(std::cell::Cell::new(false)));
+            let stopping = stopped.clone();
+            let mut heard = Some(Box::new(heard) as Box<dyn FnMut(Heard)>);
+            let (saying, said_org) = (drive.clone(), org.clone());
+            wasm_bindgen_futures::spawn_local(async move {
+                let live = drive.live().await;
+                if let (false, Some(heard)) = (stopping.get(), heard.take()) {
+                    *holding.borrow_mut() = Some(live.listen(&org, heard));
+                }
+            });
+            let say: Rc<dyn Fn(String)> = Rc::new(move |json| {
+                let (drive, org) = (saying.clone(), said_org.clone());
+                wasm_bindgen_futures::spawn_local(async move { drive.live().await.say(&org, json) });
+            });
+            Crowd { say, _listening: Subscription::new(move || {
+                stopped.set(true);
+                held.borrow_mut().take();
+            }) }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (org, heard);
+            Crowd { say: Rc::new(|_| {}), _listening: Subscription::new(|| {}) }
+        }
+    }
+
     /// Where a file is read: the tree's, or the share link's.
     fn file_route(&self, org: &OrgId, path: &DocPath) -> String {
         match &self.share {
@@ -105,14 +175,14 @@ impl WebDrive {
     }
 
     fn get(&self, route: &str, range: Option<ByteRange>, what: &str) -> impl Future<Output = Result<Vec<u8>, DriveError>> + 'static {
-        let (url, what) = (self.url(route), what.to_owned());
-        async move { net::fetch("GET", url, None, range, sign_in::fresh_token(FRESH_MS).await, what).await }
+        let (url, what, drive) = (self.url(route), what.to_owned(), self.clone());
+        async move { net::fetch("GET", url, None, range, drive.token().await, what).await }
     }
 
     /// `method` `route` with a JSON `body`, its answer's bytes.
     fn send_json(&self, method: &'static str, route: &str, body: String, what: &str) -> impl Future<Output = Result<Vec<u8>, DriveError>> + 'static {
-        let (url, what) = (self.url(route), what.to_owned());
-        async move { net::fetch(method, url, Some((body.into_bytes(), "application/json")), None, sign_in::fresh_token(FRESH_MS).await, what).await }
+        let (url, what, drive) = (self.url(route), what.to_owned(), self.clone());
+        async move { net::fetch(method, url, Some((body.into_bytes(), "application/json")), None, drive.token().await, what).await }
     }
 }
 
@@ -306,7 +376,7 @@ impl DriveAccess for WebDrive {
     async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError> {
         let body = serde_json::json!({ "hash": hash }).to_string();
         let url = self.url(&format!("/media/sign?space={}", encode(&org.0)));
-        let signed: SignedUrl = parsed(&net::fetch("POST", url, Some((body.into_bytes(), "application/json")), None, sign_in::fresh_token(FRESH_MS).await, hash.to_owned()).await?)?;
+        let signed: SignedUrl = parsed(&net::fetch("POST", url, Some((body.into_bytes(), "application/json")), None, self.token().await, hash.to_owned()).await?)?;
         // Drive's URL is relative to its API's base.
         let url = if signed.url.starts_with('/') { self.url(&signed.url) } else { signed.url };
         Ok(SignedUrl { url, ..signed })
@@ -346,7 +416,7 @@ impl DriveAccess for WebDrive {
         let hash = tree::hash_of(&bytes);
         let size = bytes.len() as u64;
         // The bytes first: the tree only ever names a blob Drive holds.
-        net::fetch("PUT", self.url(&format!("/blobs/{hash}")), Some((bytes, "application/octet-stream")), None, sign_in::fresh_token(FRESH_MS).await, path.0.clone()).await?;
+        net::fetch("PUT", self.url(&format!("/blobs/{hash}")), Some((bytes, "application/octet-stream")), None, self.token().await, path.0.clone()).await?;
         #[cfg(target_arch = "wasm32")]
         {
             self.live().await.put(org, path, size, &hash, base).await?;

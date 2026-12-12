@@ -24,6 +24,7 @@
 
 mod app;
 mod browser;
+mod demo;
 mod device;
 mod engine;
 mod fixture;
