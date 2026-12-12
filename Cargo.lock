@@ -10660,6 +10660,7 @@ dependencies = [
  "project",
  "serde_json",
  "setlist",
+ "show-follow",
  "studio",
  "studio-assembly",
  "studio-config",

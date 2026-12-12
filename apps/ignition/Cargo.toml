@@ -61,6 +61,7 @@ lan-carrier.workspace = true
 carrier.workspace = true
 # tests/signal_follows.rs: Signal's follower dialling Ignition's show link.
 follower.workspace = true
+show-follow.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 tempfile = "3"

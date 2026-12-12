@@ -115,7 +115,10 @@ pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Res
                         tracing::info!(?ask, "show host: a follower's press, not done (Live leads)");
                     }
                 }
-                host.publish(cue_of(&engine, now, &mut sections), now);
+                // Nobody following: nothing read (the sections copy the project).
+                if host.followers() > 0 {
+                    host.publish(cue_of(&engine, now, &mut sections), now);
+                }
                 std::thread::sleep(TICK);
             }
         })
