@@ -210,7 +210,7 @@ fn signals_follower_hears_the_song_the_place_and_the_section_ignition_follows_fr
         let (beats, stop) = (beats.clone(), stop.clone());
         std::thread::spawn(move || fake_live(&live, &beats, &stop))
     };
-    let mut show = Show::start(&recital, &["--follow-ableton", &format!("127.0.0.1:{live_port}")]);
+    let mut show = Show::start(&recital, &["--null", "--follow-ableton", &format!("127.0.0.1:{live_port}")]);
     show.heard_playing(Duration::from_secs(90), |_| {});
     stop.store(true, Ordering::Release);
     let _ = playing.join();

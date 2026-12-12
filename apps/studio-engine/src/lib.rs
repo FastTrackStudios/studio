@@ -672,6 +672,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         lead: Lead::default(),
         kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch),
         keep_pitch,
+        monitor: audio_device::ReferenceMonitor::default(),
+        chasing: false,
         lighting,
         lights: lights.clone(),
         pictures: pictures.clone(),

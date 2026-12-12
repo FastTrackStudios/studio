@@ -299,5 +299,85 @@ impl FollowClock {
     }
 }
 
+/// A move an engine makes to chase the followed show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Move {
+    GoToSong { entry: u64 },
+    Seek { seconds: f64 },
+    Play,
+    Stop,
+    /// Play at this rate (the show's, bent toward it).
+    Rate { rate: f64 },
+}
+
+/// A rate isn't sent again sooner than this, ms (a transport takes it on a
+/// block; the followed clock's own lock sends no oftener).
+pub const RATE_EVERY_MS: f64 = 50.0;
+/// A rate this close to the last sent isn't sent.
+pub const RATE_STEP: f64 = 0.000_2;
+
+/// An engine chasing the followed show by its [`FollowClock`]: another
+/// song asked for once while it opens ([`Steering`]), then a jump seeked
+/// no oftener than [`SEEK_AGAIN_MS`], a bend sent as a rate no oftener
+/// than [`RATE_EVERY_MS`].
+#[derive(Debug)]
+pub struct Chaser {
+    clock: FollowClock,
+    steering: Steering,
+    /// The rate last sent, and when.
+    rate: (f64, f64),
+    seeked: Option<f64>,
+}
+
+impl Chaser {
+    #[must_use]
+    pub fn new(rules: ChaseRules) -> Chaser {
+        Chaser { clock: FollowClock::new(rules), steering: Steering::default(), rate: (1.0, f64::NEG_INFINITY), seeked: None }
+    }
+
+    /// The moves the engine at `here` makes at `now` (ms) to be where
+    /// `show` is.
+    pub fn moves(&mut self, show: &Followed, here: Here, now: f64) -> Vec<Move> {
+        if show.entry != here.entry {
+            // Another song: opened first, as the steering does.
+            return self
+                .steering
+                .steps(here, show.wanted(), now)
+                .into_iter()
+                .filter_map(|step| match step {
+                    Step::GoToSong { entry } => Some(Move::GoToSong { entry }),
+                    _ => None,
+                })
+                .collect();
+        }
+        let mut moves = Vec::new();
+        match self.clock.chase(show, here) {
+            Chase::Hold => {}
+            Chase::Play { rate } => self.rate_to(rate, now, false, &mut moves),
+            Chase::Jump { seconds, playing, rate, .. } => {
+                if self.seeked.is_none_or(|at| now - at >= SEEK_AGAIN_MS) {
+                    self.seeked = Some(now);
+                    moves.push(Move::Seek { seconds });
+                }
+                self.rate_to(rate, now, true, &mut moves);
+                match (playing, here.playing) {
+                    (true, false) => moves.push(Move::Play),
+                    (false, true) => moves.push(Move::Stop),
+                    _ => {}
+                }
+            }
+        }
+        moves
+    }
+
+    fn rate_to(&mut self, rate: f64, now: f64, now_anyway: bool, moves: &mut Vec<Move>) {
+        let (sent, at) = self.rate;
+        if (rate - sent).abs() > RATE_STEP && (now_anyway || now - at >= RATE_EVERY_MS) {
+            self.rate = (rate, now);
+            moves.push(Move::Rate { rate });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
