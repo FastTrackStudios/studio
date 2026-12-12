@@ -189,7 +189,7 @@ pub fn LauncherPage(
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
     // A laptop's Ignition tab: the song's progress bar across the top,
     // under the window's bar, not over the transport.
-    let progress_on_top = !phone && matches!(here.top(), Some(Opened::Setlist(_))) && here.tab().is_some_and(Tab::is_lights) && here.drives_the_engine();
+    let progress_on_top = !phone && matches!(here.top(), Some(Opened::Setlist(_))) && here.tab().is_some_and(Tab::is_lights);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
