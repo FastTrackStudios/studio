@@ -238,15 +238,14 @@ screen and the pedal do it:
 
 Moving through the set plays the section's patch on the rig at once and
 hands it to the pages as the pedal does (the same patch played twice is no
-change). Cue changes go to Signal's `cues.json`, the file before kept as
-`cues.json.bak`, other songs' cues left.
+change). Cue changes go through the sheet's one write path (the one the sidebar
+uses): `edit_cues` by `SignalHost::edit_cues` (`signal_cues::apply`), a
+whole song by the desktop's `save_sheet`; Signal's `cues.json`, the file
+before kept as `cues.json.bak-<seconds>` (the last few), other songs' cues
+left.
 
 ## Known gaps
 
-- **The window's cue writes** go through an adapter in `signal-assembly`
-  (`host/live.rs`, `save_sheet_for_agents`) until the shared write path
-  (`signal_cues::CueEdit`, `SignalHost::edit_cues`, the desktop's
-  `save_sheet`, branch `signal/old-setlist-sidebar`) lands: a TODO there.
 - **No picture of the window**: its `look` is refused.
 - **The window's switches, blocks and tuner** aren't actions: patches,
   sections, songs and Load are.

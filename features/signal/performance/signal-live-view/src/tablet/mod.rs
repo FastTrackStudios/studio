@@ -12,7 +12,7 @@
 
 mod browser;
 #[allow(dead_code)]
-mod colors;
+pub mod colors;
 mod fx_row;
 mod macros;
 mod marks;
@@ -222,8 +222,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
         None => (rsx! {}, None, false, None),
     };
     // The sidebar's tab: the profile (the switches' own), or the set.
-    let mut side_mode = use_signal(|| 1_u32);
+    // On the set when there is one: a show is played from it.
     let has_setlist = setlist.is_some();
+    let mut side_mode = use_signal(|| if has_setlist { 2_u32 } else { 1 });
     let setlist_shown = has_setlist && side_mode() == 2;
     rsx! {
         Frame {

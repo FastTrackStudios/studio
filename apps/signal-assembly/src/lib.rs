@@ -36,7 +36,7 @@ mod served;
 
 pub use agents::{ANSWER_WITHIN, Agents};
 pub use card::{Made, MakeRig, choose_interface, on_sound_card};
-pub use host::{CUE_SHEET, Desktop, Plan, RIG_PORT, SHOW_PORT};
+pub use host::{CUE_SHEET, Desktop, LAST_RIG, Plan, RIG_PORT, SHOW_PORT};
 pub use relay::ShowRelay;
 #[cfg(unix)]
 pub use served::{WindowHost, serve_agents};

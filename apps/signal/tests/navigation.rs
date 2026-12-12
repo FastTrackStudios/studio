@@ -23,6 +23,11 @@ fn walk(size: (u32, u32), wide: bool) {
     let (host, rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, size);
 
+    run.step = "the rig chooser";
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    assert!(run.has("[data-signal-rig-choice=\"Worship Guitar\"]") || run.values("data-signal-rig-choice").iter().any(|(name, _)| name == "Worship Guitar"), "the starters are offered");
+    run.tap("[data-signal-rigs-back]");
+
     run.step = "the set's Overview";
     run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
     assert!(run.has("[data-signal-mode=standalone]"), "the mode bar says Standalone");
@@ -63,25 +68,37 @@ fn walk(size: (u32, u32), wide: bool) {
         assert!(run.has("[data-signal-live=screen]"), "the rig's screen");
         assert!(run.has("[data-signal-mode=standalone]"), "the top bar says the mode");
         assert!(!run.has("[data-home-tab=Switches]"), "no pill: the foot bar has the switches");
-        assert!(run.has("[data-signal-rig-row=controller]"), "Load is in the sidebar");
 
-        run.step = "the sidebar's Setlist tab";
-        run.tap("[data-side-tab=Setlist]");
+        run.step = "the sidebar opens on the set";
         run.until("the set in the sidebar", Duration::from_secs(10), |run| run.has("[data-signal-setlist=set]"));
         for (_, title, _) in &library.entries {
             assert!(run.has_value("data-signal-setlist-song", title), "the set's song {title} is listed");
         }
         run.tap("[data-side-tab=Profile]");
-        run.until("the profile again", Duration::from_secs(10), |run| !run.has("[data-signal-setlist=set]"));
+        run.until("the profile", Duration::from_secs(10), |run| !run.has("[data-signal-setlist=set]"));
+        assert!(run.has("[data-signal-rig-row=controller]"), "Load is in the sidebar");
 
         run.step = "Load";
         run.tap("[data-signal-load-badge]");
+        // The rig's pages are made again on the rig, on the set's tab.
+        run.until("the pages made again", Duration::from_secs(10), |run| run.has("[data-signal-setlist=set]"));
+        run.tap("[data-side-tab=Profile]");
         run.until("the rig playing", Duration::from_secs(10), |run| run.has("[data-signal-rig-row=loaded]"));
         assert_eq!(*rigs.borrow(), ["Worship Guitar"], "Load made the library's rig, once");
         assert!(run.has("[data-signal-page=signal]"), "the page made again on the rig");
 
-        run.step = "Back";
+        run.step = "Rigs";
         run.tap("[data-foot=way-out]");
+        run.until("the rig chooser", Duration::from_secs(10), |run| run.has("[data-signal-rigs]"));
+        assert!(run.values("data-signal-rig-choice").iter().any(|(name, text)| name == "Worship Guitar" && text.contains("LOADED")), "the rig playing is marked");
+        run.tap("[data-signal-rigs-back]");
+        run.until("back in the rig", Duration::from_secs(10), |run| run.has("[data-signal-page=signal]"));
+        run.step = "Unload";
+        run.tap("[data-side-tab=Profile]");
+        run.until("the profile", Duration::from_secs(10), |run| run.has("[data-signal-unload]"));
+        run.tap("[data-signal-unload]");
+        run.until("no rig", Duration::from_secs(10), |run| run.has("[data-signal-load-badge]"));
+        return;
     } else {
         assert!(run.showing("Signal"));
         for tab in ["Switches", "Macros", "Browser"] {

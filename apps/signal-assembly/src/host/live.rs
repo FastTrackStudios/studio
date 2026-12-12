@@ -10,7 +10,9 @@ use signal_live::{At, Checked, LiveAction, LiveError, PatchName, Rig, Window};
 use signal_pages::{RigNow, SignalHost};
 use signal_performance::{LiveRig, PatchId, PerformAction, Profile, StackId, patch_id};
 
-use super::{CUE_SHEET, Desktop, Links, Place, State, read_sheet};
+use signal_cues::CueEdit;
+
+use super::{Desktop, Links, Place, State, read_sheet, save_sheet};
 use crate::agents::{Agents, Ask};
 
 /// A patch of the profile: as an agent names it, and as the rig plays it.
@@ -183,20 +185,32 @@ impl Desktop {
         }
     }
 
-    /// Song `song`'s cues changed by `edit` (none: replaced whole) to
-    /// `cues`, as the rule worked them out, saved to the cue sheet.
-    ///
-    /// TODO(signal/old-setlist-sidebar): the sheet has one write path there
-    /// (`signal_cues::CueEdit` and `apply`, `SignalHost::edit_cues`, the
-    /// desktop's `save_sheet` with its backups). When it lands, send `edit`
-    /// through `edit_cues` (as a `signal_cues::CueEdit`) and a whole-song
-    /// replace through `save_sheet`, and drop [`Desktop::save_sheet_for_agents`].
+    /// Song `song`'s cues changed, through the sheet's one write path: an
+    /// edit by [`SignalHost::edit_cues`] (`signal_cues::apply`, the shared
+    /// `save_sheet` and its backups), a whole song replaced (`edit` none,
+    /// `cues` as the rule checked them) by `save_sheet` too.
     fn save_song_cues(&self, song: usize, edit: Option<&signal_live::CueEdit>, cues: Vec<signal_live::Cue>) -> Result<(), LiveError> {
-        let _ = edit;
-        let mut state = self.state.borrow_mut();
-        let Some((_, title)) = state.songs.get(song).cloned() else {
+        let not_saved = |why: String| LiveError::NotSaved { why };
+        let Some((entry, title)) = self.state.borrow().songs.get(song).cloned() else {
             return Err(LiveError::NoSetOpen);
         };
+        if let Some(edit) = edit {
+            // Sections from 1 on the wire, from 0 on the sheet.
+            let from = |section: u32| (section as usize).saturating_sub(1);
+            let edit = match edit.clone() {
+                signal_live::CueEdit::SetPatch { section, patch } => CueEdit::SetPatch { section: from(section), patch },
+                signal_live::CueEdit::Rename { section, name } => CueEdit::Rename { section: from(section), name },
+                signal_live::CueEdit::Add { at, section, patch } => CueEdit::Add {
+                    at: at.map_or(cues.len().saturating_sub(1), from),
+                    section,
+                    patch,
+                },
+                signal_live::CueEdit::Delete { section } => CueEdit::Delete { section: from(section) },
+                signal_live::CueEdit::Move { section, to } => CueEdit::Move { from: from(section), to: from(to) },
+            };
+            return SignalHost::edit_cues(self, entry, edit).map_err(not_saved);
+        }
+        let mut state = self.state.borrow_mut();
         // From the file, so an edit made there by hand since is kept.
         let mut sheet = read_sheet(&self.home);
         sheet.songs.retain(|name, _| !name.eq_ignore_ascii_case(&title));
@@ -207,31 +221,13 @@ impl Desktop {
             });
             sheet.songs.insert(title, cues.collect());
         }
-        self.save_sheet_for_agents(&sheet)?;
+        save_sheet(&self.home, &sheet).map_err(not_saved)?;
         state.sheet = sheet;
         if let Some(at) = state.place.filter(|at| at.song == song) {
             let last = state.songs.get(song).map_or(0, |(_, title)| state.sheet.cues(title).len().saturating_sub(1));
             state.place = Some(Place { cue: at.cue.min(last), ..at });
             self.cue(&mut state);
         }
-        Ok(())
-    }
-
-    /// The adapter until the shared `save_sheet` lands (see
-    /// [`Desktop::save_song_cues`]): `sheet` written to Signal's
-    /// `cues.json`, the file before kept as `cues.json.bak`.
-    fn save_sheet_for_agents(&self, sheet: &signal_cues::CueSheet) -> Result<(), LiveError> {
-        let not_saved = |why: std::io::Error| LiveError::NotSaved { why: why.to_string() };
-        let text = serde_json::to_string_pretty(sheet).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
-        let path = self.home.join(CUE_SHEET);
-        std::fs::create_dir_all(&self.home).map_err(not_saved)?;
-        if path.is_file() {
-            std::fs::copy(&path, path.with_extension("json.bak")).map_err(not_saved)?;
-        }
-        let written = path.with_extension("json.new");
-        std::fs::write(&written, text).map_err(not_saved)?;
-        std::fs::rename(&written, &path).map_err(not_saved)?;
-        tracing::info!(path = %path.display(), "signal: an agent changed the cue sheet");
         Ok(())
     }
 

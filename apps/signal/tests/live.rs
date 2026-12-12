@@ -85,7 +85,8 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     let sheet: Value = serde_json::from_str(&std::fs::read_to_string(home.join("cues.json")).expect("the sheet")).expect("JSON");
     assert_eq!(sheet["songs"]["Elsewhere"][0]["patch"], "Swells", "{sheet}");
     assert_eq!(sheet["songs"][&first].as_array().map(Vec::len), Some(3), "{sheet}");
-    assert!(home.join("cues.json.bak").is_file(), "the sheet before is kept");
+    let backups = std::fs::read_dir(&home).expect("home").filter_map(Result::ok).filter(|entry| entry.file_name().to_string_lossy().starts_with("cues.json.bak-")).count();
+    assert!(backups >= 1, "the sheet before is kept");
     assert!(matches!(
         ask(&desktop, LiveAction::EditCues { song: Pick::Number(1), edit: CueEdit::SetPatch { section: 1, patch: "No Such".into() } }),
         Err(LiveError::NoSuchPatch { .. })
