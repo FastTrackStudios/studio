@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use launcher_model::{Launcher, RunningOrder};
 use setlist::{EntryId, SetlistId};
+use signal_arrangement_view::SongOnDisk;
 use signal_live_view::Live;
 
 use crate::mode::{Link, Mode};
@@ -101,6 +102,27 @@ pub trait SignalHost {
     /// One section on (`forward`) or back, as the pedal's step switch does.
     fn step(&self, forward: bool) {
         let _ = forward;
+    }
+    /// Song `entry` as its session on disk has it (sections, markers, the
+    /// reference's waveform), for the Arrangement view; none where the host
+    /// reads no sessions or the song has none.
+    fn song(&self, entry: EntryId) -> Option<SongOnDisk> {
+        let _ = entry;
+        None
+    }
+    /// The patches the profile has, by name: what a patch change can play.
+    fn patches(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Song `entry`'s sections replaced by `sections` (the Arrangement
+    /// view's edits), kept in the cue sheet.
+    ///
+    /// # Errors
+    ///
+    /// The host keeps no cue sheet, or it couldn't be written.
+    fn set_sections(&self, entry: EntryId, sections: Vec<SongSection>) -> Result<(), String> {
+        let _ = (entry, sections);
+        Err("this Signal keeps no cue sheet".to_owned())
     }
 }
 

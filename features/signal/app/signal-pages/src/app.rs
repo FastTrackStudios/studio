@@ -11,7 +11,10 @@ use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET};
 use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
-use crate::host::{HostRef, RigNow};
+use signal_arrangement_view::{SignalArrangement, SongRef};
+use signal_cues::Cue;
+
+use crate::host::{HostRef, RigNow, SongSection};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page};
 use crate::setlist_side::SetlistSide;
@@ -142,6 +145,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         }
     });
     let mode = host.0.mode();
+    // The song the Arrangement view shows: where the set is stepped to,
+    // else the one Session plays, else the set's first.
+    let arranged = place()
+        .map(|(entry, _)| entry)
+        .or(playing().map(|(entry, _)| entry))
+        .or_else(|| order.read().as_ref().and_then(|order| order.songs().first().map(|row| row.entry)));
+    let arranged = arranged.map(|entry| (entry, title_of(order.read().as_ref(), entry).unwrap_or_default(), place().filter(|(at, _)| *at == entry).map(|(_, cue)| cue)));
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
     let screen = screen.map(|page| {
@@ -167,6 +177,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             status: rsx! {
                 Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
             },
+            arrangement: Some(match arranged.clone() {
+                Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on } },
+                None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
+            }),
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
     });
@@ -335,6 +349,63 @@ fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Ar
                 RigPage::Browser => rsx! { signal_live_view::SignalBrowser { live } },
             }
         }
+    }
+}
+
+/// Song `entry`'s arrangement, read from its session through the host,
+/// its patch changes the cue sheet's: `on` the cue playing. A click plays
+/// the cue in force there; an edit is written to the cue sheet.
+#[component]
+fn ArrangementNow(host: HostRef, entry: setlist::EntryId, title: String, on: Option<usize>) -> Element {
+    let song = use_hook({
+        let host = host.clone();
+        move || host.0.song(entry).map(|song| SongRef(std::rc::Rc::new(song)))
+    });
+    let mut edits = use_signal(|| 0_u32);
+    let mut trouble = use_signal(|| None::<String>);
+    let cues = use_memo({
+        let host = host.clone();
+        move || {
+            edits();
+            host.0.sections(entry).into_iter().map(|section| Cue { section: section.name, patch: section.patch }).collect::<Vec<_>>()
+        }
+    });
+    let patches = use_hook({
+        let host = host.clone();
+        move || host.0.patches()
+    });
+    let Some(song) = song else {
+        return rsx! { NoArrangement { why: "This song has no session to read its sections from." } };
+    };
+    rsx! {
+        SignalArrangement {
+            title,
+            song,
+            cues: cues(),
+            patches,
+            on,
+            trouble: trouble(),
+            on_cue: {
+                let host = host.clone();
+                move |cue: usize| host.0.go_to(entry, cue)
+            },
+            on_cues: move |next: Vec<Cue>| {
+                let sections = next.into_iter().map(|cue| SongSection { name: cue.section, patch: cue.patch }).collect();
+                match host.0.set_sections(entry, sections) {
+                    Ok(()) => trouble.set(None),
+                    Err(why) => trouble.set(Some(why)),
+                }
+                edits += 1;
+            },
+        }
+    }
+}
+
+/// The Arrangement view with nothing to show, and why.
+#[component]
+fn NoArrangement(why: &'static str) -> Element {
+    rsx! {
+        div { "data-signal-arrangement": "", style: "flex:1; display:flex; align-items:center; justify-content:center; color:{INK_3}; font:600 15px {FONT};", "{why}" }
     }
 }
 

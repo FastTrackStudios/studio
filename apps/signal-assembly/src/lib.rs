@@ -27,6 +27,7 @@ mod card;
 mod host;
 mod pedal;
 mod relay;
+pub mod song;
 
 pub use card::{Made, MakeRig, choose_interface, on_sound_card};
 pub use host::{CUE_SHEET, Desktop, Plan, RIG_PORT, SHOW_PORT};

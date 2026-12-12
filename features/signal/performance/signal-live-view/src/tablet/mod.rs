@@ -75,6 +75,10 @@ pub struct Around {
     /// The app's status, in the top bar beside the mode tabs: where it runs,
     /// the link, the song Session plays.
     pub status: Element,
+    /// The main area's Arrangement view, the app's: the song on, its
+    /// sections and its patch changes. Without it the foot bar has no
+    /// Arrangement button.
+    pub arrangement: Option<Element>,
 }
 
 /// Signal Live's whole screen, filling what it's put in: the top bar, the
@@ -217,10 +221,13 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist) = match around {
-        Some(Around { way_out, narrow, setlist, status }) => (status, way_out, narrow, setlist),
-        None => (rsx! {}, None, false, None),
+    let (status, way_out, narrow, setlist, arrangement) = match around {
+        Some(Around { way_out, narrow, setlist, status, arrangement }) => (status, way_out, narrow, setlist, arrangement),
+        None => (rsx! {}, None, false, None, None),
     };
+    // The main area's third view, the app's arrangement, when it gives one.
+    let mut arranged = use_signal(|| false);
+    let has_arrangement = arrangement.is_some();
     // The sidebar's tab: the profile (the switches' own), or the set.
     let mut side_mode = use_signal(|| 1_u32);
     let has_setlist = setlist.is_some();
@@ -259,7 +266,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         }
                     }
                     div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                        if browser() {
+                        if let (true, Some(arrangement)) = (arranged(), arrangement.clone()) {
+                            div { "data-main-view": "arrangement", style: "flex: 1; min-height: 0; display: flex;", {arrangement} }
+                        } else if browser() {
                             div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| browser.set(false) } }
                         } else {
                             div { style: "flex: 1; min-height: 0;", routing::Routing {} }
@@ -277,9 +286,17 @@ fn TabletRemote(around: Option<Around>) -> Element {
             }
             TabletFoot {
                 way_out,
-                browser: browser(),
-                on_routing: move |()| browser.set(false),
-                on_browser: move |()| browser.toggle(),
+                browser: browser() && !arranged(),
+                on_routing: move |()| {
+                    browser.set(false);
+                    arranged.set(false);
+                },
+                on_browser: move |()| {
+                    browser.set(!browser() || arranged());
+                    arranged.set(false);
+                },
+                arrangement: has_arrangement.then_some(arranged()),
+                on_arrangement: move |()| arranged.toggle(),
                 macros: macros(),
                 on_macros: move |()| macros.toggle(),
                 switches: docked(),
@@ -314,8 +331,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
 /// middle holds, the routing or the browser; and the dock's two toggles
 /// (the switches or the FX row, one at a time).
 #[component]
-fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, arrangement: Option<bool>, on_arrangement: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
     let perform = true;
+    let routing = !browser && arrangement != Some(true);
     rsx! {
         FootBar {
             // The app's way out (Signal's Overview), a view's tab to the left
@@ -331,14 +349,19 @@ fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, 
             }
             Rule {}
             Group {
-                FootButton { label: "Routing", on: !browser, pin: true, grouped: true, onclick: move |_| on_routing.call(()),
-                    circle { cx: "3.5", cy: "9", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
-                    circle { cx: "14.5", cy: "4.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
-                    circle { cx: "14.5", cy: "13.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
-                    path { d: "M5.3 9H8m0 0c2 0 2-4.5 4.7-4.5M8 9c2 0 2 4.5 4.7 4.5", fill: "none", stroke: ink(!browser), stroke_width: "1.4", stroke_linecap: "round" }
+                FootButton { label: "Routing", on: routing, pin: true, grouped: true, onclick: move |_| on_routing.call(()),
+                    circle { cx: "3.5", cy: "9", r: "1.8", fill: "none", stroke: ink(routing), stroke_width: "1.4" }
+                    circle { cx: "14.5", cy: "4.5", r: "1.8", fill: "none", stroke: ink(routing), stroke_width: "1.4" }
+                    circle { cx: "14.5", cy: "13.5", r: "1.8", fill: "none", stroke: ink(routing), stroke_width: "1.4" }
+                    path { d: "M5.3 9H8m0 0c2 0 2-4.5 4.7-4.5M8 9c2 0 2 4.5 4.7 4.5", fill: "none", stroke: ink(routing), stroke_width: "1.4", stroke_linecap: "round" }
                 }
                 FootButton { label: "Browser", on: browser, pin: true, grouped: true, onclick: move |_| on_browser.call(()),
                     path { d: "M3 3.5h3v11H3ZM7.5 3.5h3v11h-3ZM12 4l2.8-.8 2 10.6-2.8.8Z", fill: "none", stroke: ink(browser), stroke_width: "1.4", stroke_linejoin: "round" }
+                }
+                if let Some(on) = arrangement {
+                    FootButton { label: "Arrangement", on, pin: true, grouped: true, mark: "arrangement", onclick: move |_| on_arrangement.call(()),
+                        path { d: "M2 4.5h5M8.5 4.5h7.5M2 9h9M12.5 9h3.5M2 13.5h3M6.5 13.5h9.5", stroke: ink(on), stroke_width: "2.2", stroke_linecap: "round" }
+                    }
                 }
             }
             FootButton { label: "Macros", on: macros, pin: true, onclick: move |_| on_macros.call(()),
