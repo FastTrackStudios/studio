@@ -11,14 +11,17 @@ use theme::current::use_look;
 use timeline::View;
 use timeline_lanes::{Layout, Timeline};
 
-use crate::{Arrangement, Ask, ZOOM_STEP, clock, followed, loop_press, zoomed};
+use crate::{Arrangement, Ask, NUDGE_FIRST, ZOOM_STEP, clock, followed, loop_press, next_nudge, section_step, zoomed};
 
 const STYLE: &str = "
 .sa { display:flex; flex-direction:column; min-height:0; height:100%; background:var(--sa-ground, #101010); color:var(--sa-ink, #e8e2d6); border-radius:8px; overflow:hidden; }
 .sa-bar { display:flex; align-items:center; gap:6px; padding:6px 8px; flex:none; border-bottom:1px solid var(--sa-line, #2a2a2a); font:600 12px/1 system-ui, sans-serif; }
-.sa-bar button { min-width:30px; height:28px; padding:0 9px; border-radius:6px; border:1px solid var(--sa-line, #2a2a2a); background:var(--sa-button, #1b1b1b); color:inherit; font:inherit; cursor:pointer; }
+.sa-bar button { display:inline-flex; align-items:center; justify-content:center; min-width:30px; height:28px; padding:0 9px; border-radius:6px; border:1px solid var(--sa-line, #2a2a2a); background:var(--sa-button, #1b1b1b); color:inherit; font:inherit; cursor:pointer; }
 .sa-bar button.on { background:var(--sa-accent, #f0a020); color:var(--sa-on-accent, #111); border-color:transparent; }
 .sa-bar .sa-gap { flex:1; }
+.sa-bar .sa-sep { width:1px; height:18px; background:var(--sa-line, #2a2a2a); margin:0 4px; }
+.sa-bar .sa-word { color:var(--sa-dim, #9a9488); font-weight:600; }
+.sa-bar button.sa-amount { min-width:56px; font-variant-numeric:tabular-nums; }
 .sa-bar .sa-clock { font-variant-numeric:tabular-nums; color:var(--sa-dim, #9a9488); min-width:56px; text-align:right; }
 .sa-lanes { position:relative; flex:1; min-height:0; }
 ";
@@ -31,12 +34,16 @@ pub fn SongArrangement(
     arrangement: ReadSignal<Rc<Arrangement>>,
     position: ReadSignal<f64>,
     playing: bool,
-    #[props(default)] looping: Option<(f64, f64)>,
+    #[props(default)] looping: bool,
     on_ask: EventHandler<Ask>,
     /// The lanes' name panel width, pixels.
     #[props(default = 112.0)]
     panel: f64,
+    /// Where the nudges have put it, in words (`+40 ms`), when the app keeps one.
+    #[props(default)]
+    nudged: Option<String>,
 ) -> Element {
+    let mut nudge = use_signal(|| NUDGE_FIRST);
     let look = use_look();
     // What the canvas paints, made again when the arrangement changes (a
     // signal, not a memo: what's painted has no equality). Never read here:
@@ -70,17 +77,33 @@ pub fn SongArrangement(
         let next = zoomed(view.peek().as_ref(), end, *width.peek(), factor, *position.peek());
         view.set(Some(next));
     };
-    let looped = looping.is_some();
+    let looped = looping;
     rsx! {
         style { {STYLE} }
         div { class: "sa", "data-song-arrangement": "",
             div { class: "sa-bar",
+                button { title: "The section before", "data-arrangement-press": "section-back",
+                    onclick: move |_| {
+                        if let Some(at) = section_step(&arrangement.peek().song, *position.peek(), -1) {
+                            on_ask.call(Ask::Seek(at));
+                        }
+                    },
+                    svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "currentColor", path { d: "M6 5h2.5v14H6zM20 5v14L9.5 12z" } }
+                }
                 button {
                     class: if playing { "on" } else { "" },
                     title: if playing { "Pause" } else { "Play" },
                     "data-arrangement-press": "play",
                     onclick: move |_| on_ask.call(if playing { Ask::Pause } else { Ask::Play }),
                     if playing { "❚❚" } else { "▶" }
+                }
+                button { title: "The section after", "data-arrangement-press": "section-forward",
+                    onclick: move |_| {
+                        if let Some(at) = section_step(&arrangement.peek().song, *position.peek(), 1) {
+                            on_ask.call(Ask::Seek(at));
+                        }
+                    },
+                    svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "currentColor", path { d: "M15.5 5H18v14h-2.5zM4 5l10.5 7L4 19z" } }
                 }
                 button {
                     class: if looped { "on" } else { "" },
@@ -92,6 +115,14 @@ pub fn SongArrangement(
                         }
                     },
                     "Loop"
+                }
+                span { class: "sa-sep" }
+                span { class: "sa-word", "Nudge" }
+                button { title: "The lights earlier by the nudge", "data-arrangement-press": "nudge-earlier", onclick: move |_| on_ask.call(Ask::Nudge { ms: -nudge() }), "◀" }
+                button { class: "sa-amount", title: "The nudge's size (press for the next)", "data-arrangement-press": "nudge-amount", onclick: move |_| nudge.set(next_nudge(nudge())), "{nudge:.0} ms" }
+                button { title: "The lights later by the nudge", "data-arrangement-press": "nudge-later", onclick: move |_| on_ask.call(Ask::Nudge { ms: nudge() }), "▶" }
+                if let Some(nudged) = nudged {
+                    span { class: "sa-word", "data-arrangement-nudged": "", "{nudged}" }
                 }
                 span { class: "sa-gap" }
                 button { title: "Zoom out", "data-arrangement-press": "zoom-out", onclick: move |_| zoom(1.0 / ZOOM_STEP), "−" }

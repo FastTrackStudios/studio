@@ -46,6 +46,7 @@ mod pages {
     pub mod sessions;
     pub mod set;
     pub mod shows;
+    pub mod starting;
 }
 mod pieces;
 pub mod theme;
@@ -73,6 +74,7 @@ pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, no
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
+pub use pages::starting::IgnitionStarting;
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill
@@ -175,6 +177,9 @@ pub fn LauncherPage(
     now: Option<NowPlaying>,
     #[props(default)]
     on_now: Option<EventHandler<NowPress>>,
+    /// Laid over the whole page (Ignition starting: [`IgnitionStarting`]).
+    #[props(default)]
+    over: Option<Element>,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -187,6 +192,9 @@ pub fn LauncherPage(
     let form = if phone { "phone" } else { "desktop" };
     // The now-playing bar over the pill: the pages leave it room.
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
+    // A laptop's Ignition tab: the song's progress bar across the top,
+    // under the window's bar, not over the transport.
+    let progress_on_top = !phone && matches!(here.top(), Some(Opened::Setlist(_))) && here.tab().is_some_and(Tab::is_lights);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
@@ -252,12 +260,16 @@ pub fn LauncherPage(
             "data-home-width": form,
             "data-home-now": if with_now { "on" } else { "" },
             "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
-            if !phone {
+            // A laptop's Ignition tab is the whole window: no places beside it.
+            if !phone && !progress_on_top {
                 nav { class: "ln-side", "data-home-sidebar": "",
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }
                 }
             }
-            div { class: "ln-main",
+            div { class: if progress_on_top { "ln-main laptop" } else { "ln-main" },
+                if progress_on_top && let Some(progress) = progress.clone() {
+                    div { class: "ln-top-progress", "data-home-progress": "top", {progress} }
+                }
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
@@ -269,7 +281,7 @@ pub fn LauncherPage(
                     guide,
                     now,
                     on_now,
-                    progress: progress.clone().filter(|_| here.drives_the_engine()),
+                    progress: progress.clone().filter(|_| here.drives_the_engine() && !progress_on_top),
                     on_press,
                 }
             }
@@ -282,6 +294,7 @@ pub fn LauncherPage(
             if here.sheet {
                 MoreSheet { app: here.app, on_press }
             }
+            {over}
         }
     }
 }
