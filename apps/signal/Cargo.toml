@@ -40,6 +40,8 @@ telemetry = { workspace = true, features = ["setup"] }
 # The pages, and the desktop they run on.
 signal-pages.workspace = true
 signal-assembly.workspace = true
+# A Mac window's buttons' room and its drag, given to the rig screen.
+signal-live-view.workspace = true
 # Where the library is: Studio's configuration.
 studio-config.workspace = true
 dirs = "7"
@@ -53,6 +55,13 @@ dioxus-native.workspace = true
 headless-window.workspace = true
 # The phone's first library (the made-up set).
 library-bundle = { workspace = true, optional = true }
+# `signal import-old`: old Signal's rig as the new one's profiles, presets,
+# captures, songs, setlists and cues.
+old-signal-import.workspace = true
+signal-performance.workspace = true
+signal-cues.workspace = true
+setlist.workspace = true
+song.workspace = true
 
 # iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -66,8 +75,9 @@ library-bundle.workspace = true
 setlist.workspace = true
 launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.
-signal-performance.workspace = true
 signal-performance-fake.workspace = true
+# tests/cues.rs: the cue sheet's edits.
+signal-cues.workspace = true
 show-link.workspace = true
 show-follow.workspace = true
 show-position.workspace = true

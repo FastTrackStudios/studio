@@ -22,7 +22,7 @@ use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
 use crate::card::{Made, MakeRig};
 use crate::pedal::Pedal;
-use signal_cues::{CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
+use signal_cues::{CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
 
 /// The cue sheet's file in Signal's home: each song's sections and the
 /// patch each plays, stepped through from the pedal.
@@ -57,6 +57,8 @@ pub struct Plan {
     pub rig_port: u16,
     /// Load the rig straight away, as if Load were pressed.
     pub load: bool,
+    /// Open into the rig (one is loading or remembered), not on the chooser.
+    pub into_rig: bool,
 }
 
 /// The rig playing here.
@@ -123,9 +125,11 @@ pub struct Desktop {
     mode: Mode,
     store: FolderStore,
     home: PathBuf,
-    profile: String,
+    profile: RefCell<String>,
     setlist: Option<String>,
     make_rig: MakeRig,
+    /// The plan loaded a rig at the start: the window opens into it.
+    into_rig: bool,
     started: Instant,
     state: RefCell<State>,
     pedal: Arc<Pedal>,
@@ -222,7 +226,8 @@ impl Desktop {
                 setlists: plan.setlists,
             }),
             home: plan.home,
-            profile: plan.profile,
+            profile: RefCell::new(plan.profile),
+            into_rig: plan.load || plan.into_rig,
             setlist: plan.setlist,
             make_rig: plan.make_rig,
             started: Instant::now(),
@@ -330,8 +335,9 @@ impl Desktop {
     /// The profile Load plays, read from the library without writing to
     /// it (the starter when there's none).
     fn library_profile(&self) -> Profile {
-        let path = signal_performance_store::profile_path_in(&self.home, &self.profile);
-        signal_performance_store::load_profile(&path).unwrap_or_else(|_| signal_performance_store::starter_named(&self.home, &self.profile))
+        let name = self.profile.borrow().clone();
+        let path = signal_performance_store::profile_path_in(&self.home, &name);
+        signal_performance_store::load_profile(&path).unwrap_or_else(|_| signal_performance_store::starter_named(&self.home, &name))
     }
 
     fn files(&self, profile: &Profile) -> Arc<dyn RigFiles> {
@@ -348,6 +354,7 @@ impl Desktop {
         match (self.make_rig)(&profile) {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
+                remember_rig(&self.home, &profile.name);
                 state.playing = Some(Playing {
                     rig,
                     profile,
@@ -425,6 +432,21 @@ fn session_file(folder: &Path) -> Option<PathBuf> {
         .find(|path| path.extension().is_some_and(|ext| ext == "session"))
 }
 
+/// The last rig chosen, kept in Signal's home: what a plain start loads.
+pub const LAST_RIG: &str = "last-rig.json";
+
+/// `name` remembered as the last rig chosen (Signal's own file).
+fn remember_rig(home: &Path, name: &str) {
+    let path = home.join(LAST_RIG);
+    let text = serde_json::json!({ "profile": name }).to_string();
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+        return;
+    }
+    if let Err(why) = std::fs::create_dir_all(home).and_then(|()| std::fs::write(&path, text)) {
+        tracing::warn!(path = %path.display(), %why, "signal: the last rig wasn't remembered");
+    }
+}
+
 /// The cue sheet in Signal's home `home` (an empty one when there's none
 /// or it doesn't read: the pedal still steps song to song).
 fn read_sheet(home: &Path) -> CueSheet {
@@ -435,6 +457,51 @@ fn read_sheet(home: &Path) -> CueSheet {
             CueSheet::default()
         }),
         Err(_) => CueSheet::default(),
+    }
+}
+
+/// How many backups of the cue sheet are kept.
+const SHEET_BACKUPS: usize = 10;
+
+/// `sheet` saved as the cue sheet in Signal's home `home`: the one it
+/// replaces kept as `cues.json.bak-<unix-secs>` (the last
+/// [`SHEET_BACKUPS`] of them), written through a temporary file so a crash
+/// never leaves half a sheet. The one way the sheet is written.
+fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
+    let path = home.join(CUE_SHEET);
+    std::fs::create_dir_all(home).map_err(|why| format!("Signal's home: {why}"))?;
+    if path.exists() {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
+        prune_backups(home);
+    }
+    let text = serde_json::to_string_pretty(sheet).map_err(|why| why.to_string())?;
+    let temporary = home.join(format!("{CUE_SHEET}.tmp"));
+    std::fs::write(&temporary, text).map_err(|why| format!("the cue sheet: {why}"))?;
+    std::fs::rename(&temporary, &path).map_err(|why| format!("the cue sheet: {why}"))?;
+    tracing::info!(path = %path.display(), "signal: the cue sheet saved");
+    Ok(())
+}
+
+/// The cue sheet's backups in `home` past the last [`SHEET_BACKUPS`],
+/// oldest first, removed.
+fn prune_backups(home: &Path) {
+    let prefix = format!("{CUE_SHEET}.bak-");
+    let Ok(entries) = std::fs::read_dir(home) else { return };
+    let mut backups: Vec<(u64, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let secs = name.strip_prefix(&prefix)?.parse::<u64>().ok()?;
+            Some((secs, entry.path()))
+        })
+        .collect();
+    backups.sort();
+    let extra = backups.len().saturating_sub(SHEET_BACKUPS);
+    for (_, path) in backups.into_iter().take(extra) {
+        if let Err(why) = std::fs::remove_file(&path) {
+            tracing::warn!(path = %path.display(), %why, "signal: an old cue sheet backup stays");
+        }
     }
 }
 
@@ -551,6 +618,42 @@ impl SignalHost for Desktop {
         Rc::new(live)
     }
 
+    fn opens_into_rig(&self) -> bool {
+        self.into_rig || self.state.borrow().playing.is_some()
+    }
+
+    fn rigs(&self) -> Vec<String> {
+        // The profiles saved in Signal's home, then the starters it can make.
+        let mut rigs: Vec<String> = std::fs::read_dir(self.home.join("profiles"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+            .collect();
+        rigs.sort();
+        for starter in ["Worship Guitar", "Worship Bass"] {
+            if !rigs.iter().any(|rig| rig == starter) {
+                rigs.push(starter.to_owned());
+            }
+        }
+        rigs
+    }
+
+    fn load_rig(&self, name: &str) {
+        *self.profile.borrow_mut() = name.to_owned();
+        if matches!(self.state.borrow().links, Links::Controller { .. }) {
+            self.load(true);
+            return;
+        }
+        let profile = self.library_profile();
+        let mut state = self.state.borrow_mut();
+        self.start(&mut state, profile);
+        drop(state);
+        self.cue(&mut self.state.borrow_mut());
+    }
+
     fn step(&self, forward: bool) {
         let mut state = self.state.borrow_mut();
         if state.place.is_some() {
@@ -590,6 +693,33 @@ impl SignalHost for Desktop {
         let cue = section.min(state.sheet.cues(title).len().saturating_sub(1));
         state.place = Some(Place { song, cue });
         self.cue(&mut state);
+    }
+
+    fn edit_cues(&self, entry: EntryId, edit: CueEdit) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return Err("that song isn't in the set open".to_owned());
+        };
+        let title = state.songs[song].1.clone();
+        let mut sheet = read_sheet(&self.home);
+        signal_cues::apply(&mut sheet, &title, &edit).map_err(|why| why.to_string())?;
+        save_sheet(&self.home, &sheet)?;
+        let on = |state: &State| state.place.filter(|at| at.song == song).and_then(|at| state.sheet.cues(&title).get(at.cue).cloned());
+        let before = on(&state);
+        state.sheet = sheet;
+        if let Some(at) = state.place
+            && at.song == song
+        {
+            let count = state.sheet.cues(&title).len();
+            state.place = Some(Place {
+                song,
+                cue: at.cue.min(count.saturating_sub(1)),
+            });
+            if on(&state) != before {
+                self.cue(&mut state);
+            }
+        }
+        Ok(())
     }
 
     fn rig(&self) -> RigNow {

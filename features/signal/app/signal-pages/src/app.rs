@@ -35,7 +35,14 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     }
     let home = use_signal(|| host.0.launcher());
     let opens_on = use_hook(|| host.0.opens_on());
-    let mut at = use_signal(|| opening(opens_on.clone()));
+    // With a rig loaded (or remembered) the window opens straight into it,
+    // the set in its sidebar; with none, on the rig chooser.
+    let into_rig = use_hook(|| host.0.opens_into_rig());
+    let mut choosing = use_signal(|| !into_rig);
+    let mut at = use_signal(|| {
+        let at = opening(opens_on.clone());
+        if into_rig && opens_on.is_some() { arrive(at.open_view()) } else { at }
+    });
     let mut order = use_signal(|| opens_on.as_ref().and_then(|set| host.0.order(set)));
     let session = use_signal(|| None::<SessionFacts>);
     let song = use_signal(|| None::<SongSheet>);
@@ -150,13 +157,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // in its top bar, the way back to the Overview at the foot bar's left.
     let screen = screen.map(|page| {
         let around = Around {
-            way_out: Some((
-                "Overview",
-                EventHandler::new(move |()| {
-                    let back = arrive(at.peek().pop());
-                    at.set(back);
-                }),
-            )),
+            way_out: Some(("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
             setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(),
                 on_pick: {
@@ -178,7 +179,25 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         div {
             "data-signal": "",
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
-            if let Some(screen) = screen {
+            if choosing() {
+                RigChooser {
+                    rigs: host.0.rigs(),
+                    rig: rig(),
+                    on_choose: {
+                        let host = host.clone();
+                        move |name: String| {
+                            host.0.load_rig(&name);
+                            made += 1;
+                            choosing.set(false);
+                            if rig_page(at.peek().tab()).is_none() && order.peek().is_some() {
+                                let into = arrive(at.peek().open_view());
+                                at.set(into);
+                            }
+                        }
+                    },
+                    on_back: move |()| choosing.set(false),
+                }
+            } else if let Some(screen) = screen {
                 {screen}
             } else {
                 ModeBar {
@@ -375,5 +394,48 @@ impl SignalAppProps {
     #[must_use]
     pub fn new(host: HostRef, width: f64) -> SignalAppProps {
         SignalAppProps { host, width }
+    }
+}
+
+/// The rig chooser: the rigs there are, the one playing marked, each one a
+/// press from loading. Where the rig screen's way out goes, and where a
+/// first start with no rig remembered opens.
+#[component]
+fn RigChooser(rigs: Vec<String>, rig: RigNow, on_choose: EventHandler<String>, on_back: EventHandler<()>) -> Element {
+    let playing = match &rig {
+        RigNow::Playing { profile, .. } => Some(profile.clone()),
+        RigNow::None { .. } | RigNow::Asked => None,
+    };
+    rsx! {
+        div { "data-signal-rigs": "", style: "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:{DESK}; color:{INK}; font-family:{FONT};",
+            div { style: "width:min(560px, 100% - 32px); padding:56px 0 32px; display:flex; flex-direction:column; gap:12px;",
+                div { style: "display:flex; align-items:baseline; gap:12px;",
+                    span { style: "flex:1; font-size:28px; font-weight:750;", "Choose a rig" }
+                    button { "data-signal-rigs-back": "", style: "padding:6px 12px; border-radius:{R_MD}; border:1px solid {RULE_STRONG}; background:{FILL}; color:{INK_2}; font:600 13px {FONT};",
+                        onclick: move |_| on_back.call(()),
+                        if playing.is_some() { "Back to the rig" } else { "No rig for now" }
+                    }
+                }
+                span { style: "font-size:14px; color:{INK_3}; margin-bottom:8px;", "The rig you choose loads now, and again when Signal next starts." }
+                for name in rigs {
+                    {
+                        let on = playing.as_deref() == Some(name.as_str());
+                        let chosen = name.clone();
+                        rsx! {
+                            button { key: "{name}", "data-signal-rig-choice": "{name}",
+                                style: "display:flex; align-items:center; gap:12px; padding:16px 18px; border-radius:12px; border:1px solid {RULE}; background:{SHEET}; color:{INK}; font:650 17px {FONT}; text-align:left; cursor:pointer;",
+                                onclick: move |_| on_choose.call(chosen.clone()),
+                                span { style: "flex:1;", "{name}" }
+                                if on {
+                                    span { style: "padding:2px 8px; border-radius:6px; background:{LIVE_BG}; color:{LIVE}; font-size:12px; font-weight:800; letter-spacing:0.06em;", "LOADED" }
+                                } else {
+                                    span { style: "color:{INK_3}; font-size:13px;", "Load" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

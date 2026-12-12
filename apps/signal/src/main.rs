@@ -2,6 +2,7 @@
 //! agents' side: `signal mcp` (docs/signal/mcp.md).
 
 mod app;
+mod import_old;
 #[cfg(target_os = "ios")]
 mod ios_scene;
 

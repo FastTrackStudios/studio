@@ -1,0 +1,32 @@
+[package]
+name = "old-signal-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Old Signal's rig files (profiles, block presets, captures, songs, setlists, pedal map) as the new Signal's values, with a report of what has no equivalent"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The new side: the profile and its presets, the chain's blocks, the cue sheet.
+signal-performance.workspace = true
+signal.workspace = true
+signal-cues.workspace = true
+# The library side: songs and setlists.
+song.workspace = true
+song-key.workspace = true
+setlist.workspace = true
+# The new blocks' profile lists, to put an old algorithm on its new profile by name.
+reverb.workspace = true
+delay.workspace = true
+modulation.workspace = true
+# The old files: styx, read as old Studio wrote them.
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+facet-styx = "5.0.0-rc.7"
+serde = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+serde_json.workspace = true
