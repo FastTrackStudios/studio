@@ -246,6 +246,38 @@ async function run() {
       check(`${app.name}: the countdown matches the node's reset time`, Math.abs(said - left) <= 3, `banner ${shown?.[0] ?? text}, node ${left.toFixed(1)} s (epoch ${before.epoch})`);
     }
 
+    // 2b. The audio: a guest can have each song's reference proxy signed and read it by range
+    //     (the Ogg's first bytes), and nothing the demo does not hold: not a made-up hash, not a
+    //     file by location and path (a device's original, a multitrack).
+    if (only !== "edit") {
+      const base = origins[apps[0].name] + "/demo/api";
+      const guest = async (path, options) => fetch(base + path, { cache: "no-store", ...options });
+      const songs = (await (await guest(`/tree?space=${space}&path=Studio/Songs`)).json()).entries.filter((e) => e.dir);
+      let proxies = 0;
+      let heard = 0;
+      let big = 0;
+      for (const song of songs) {
+        const at = `Studio/Songs/${song.name}/Media/Proxies`;
+        const listed = await guest(`/tree?space=${space}&path=${encodeURIComponent(at)}`);
+        if (!listed.ok) continue;
+        for (const file of (await listed.json()).entries.filter((e) => !e.dir)) {
+          if (file.name !== "Reference.ogg") continue;
+          proxies += 1;
+          big = Math.max(big, file.size);
+          const signed = await guest(`/media/sign?space=${space}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: file.hash }) });
+          if (!signed.ok) continue;
+          const read = await guest((await signed.json()).url, { headers: { range: "bytes=0-1023" } });
+          const head = new Uint8Array(await read.arrayBuffer());
+          if (read.status === 206 && head.length === 1024 && String.fromCharCode(...head.slice(0, 4)) === "OggS") heard += 1;
+        }
+      }
+      check(`every song's reference proxy is signed and read by a guest`, proxies > 0 && heard === proxies, `${heard} of ${proxies} songs`);
+      check(`no file in the demo's tree is a multitrack's size`, big > 0 && big < 64 * 1048576, `largest proxy ${(big / 1e6).toFixed(1)} MB`);
+      const post = (body) => guest(`/media/sign?space=${space}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      check(`a guest cannot sign a hash the demo does not hold`, (await post({ hash: "0".repeat(64) })).status === 403);
+      check(`a guest cannot sign a device's file by location and path`, (await post({ location: "THEBATTLESHIP", path: "Media/Reference.wav" })).status === 403);
+    }
+
     // 3. One presses play, the others follow (Session → Ignition, Signal): each page's banner says where its transport is.
     const [first, ...others] = only === "edit" ? [apps[0]] : apps;
     const lead = clients[first.name];

@@ -475,11 +475,16 @@ to; a visitor's own sign-in is never sent to it (`WebDrive::anonymous`).
   site's `config.json` (infra) and drop `--sandbox`.
 - **Swapping the content**: change `setlist` (and `from`) in `sandbox.json`, or
   update the stored documents themselves, then reset: no rebuild of any app.
-- **Temporary content**: the demo currently shows the owner's own recital
-  (its songs, charts, light shows and the audio they play). That is placeholder
-  content for now and **must be replaced with proper demo content before any public
-  launch**; the audio is the recital's reference and multitrack audio, third-party
-  recordings included.
+- **The content** is a small library of its own, never the owner's: a recital's setlist and
+  eighteen songs (sessions and charts, a few MB each), each with its **reference proxy**
+  (`Media/Proxies/Reference.ogg`, the compressed reference Studio makes), about 100 MB in
+  all, made by `tests/web/demo-library.py` from a read-only copy and put into a space of
+  its own on the Drive node (`from` in `sandbox.json`) with `drive put`. The session's
+  reference track plays that proxy; the stems and multitracks are not copied (the sessions
+  still name them, from the song's Media folder), and the fork leaves out any file over
+  `max_file_bytes`, so a guest can have a proxy signed and read it by range and nothing else.
+  The audio is third-party recordings' reference: **replace it with proper demo content before
+  any public launch.**
 
 **Not yet**: wasm-split for Session; the stage's WebGL2 fallback (WebGPU
 only, as in Studio); the transition to crates of their own (an assembly
