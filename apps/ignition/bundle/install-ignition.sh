@@ -33,7 +33,7 @@ if [ -f "$here/SHA256SUMS" ]; then
 else
     echo "WARNING: no SHA256SUMS to check against"
 fi
-pgrep -f '/Ignition.app/Contents/MacOS/ignition( |$)' >/dev/null && stop "Ignition is running: quit it first"
+pgrep -f '/Ignition.app/Contents/MacOS/ignition( --|$)' >/dev/null && stop "Ignition is running: quit it first"
 
 # Unpacked and checked aside, so a bad zip changes nothing.
 work="$(mktemp -d)"

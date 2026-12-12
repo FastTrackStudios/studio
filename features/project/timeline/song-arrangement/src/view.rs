@@ -14,7 +14,7 @@ use timeline_lanes::{Layout, Timeline};
 use crate::{Arrangement, Ask, NUDGE_FIRST, ZOOM_STEP, clock, followed, loop_press, next_nudge, section_step, zoomed};
 
 const STYLE: &str = "
-.sa { display:flex; flex-direction:column; min-height:0; height:100%; background:var(--sa-ground, #101010); color:var(--sa-ink, #e8e2d6); border-radius:8px; overflow:hidden; }
+.sa { outline:none; display:flex; flex-direction:column; min-height:0; height:100%; background:var(--sa-ground, #101010); color:var(--sa-ink, #e8e2d6); border-radius:8px; overflow:hidden; }
 .sa-bar { display:flex; align-items:center; gap:6px; padding:6px 8px; flex:none; border-bottom:1px solid var(--sa-line, #2a2a2a); font:600 12px/1 system-ui, sans-serif; }
 .sa-bar button { display:inline-flex; align-items:center; justify-content:center; min-width:30px; height:28px; padding:0 9px; border-radius:6px; border:1px solid var(--sa-line, #2a2a2a); background:var(--sa-button, #1b1b1b); color:inherit; font:inherit; cursor:pointer; }
 .sa-bar button.on { background:var(--sa-accent, #f0a020); color:var(--sa-on-accent, #111); border-color:transparent; }
@@ -78,9 +78,22 @@ pub fn SongArrangement(
         view.set(Some(next));
     };
     let looped = looping;
+    // Keys land here once it's pressed anywhere (a bar button included,
+    // so Space isn't that button's): the app's keymap takes them as they
+    // bubble on (Space plays and stops, the arrows, markers, undo).
+    let mut root = use_signal(|| None::<Rc<MountedData>>);
+    let take_focus = move || {
+        if let Some(mounted) = root.peek().clone() {
+            spawn(async move {
+                let _ = mounted.set_focus(true).await; // A host that can't focus leaves keys where they were.
+            });
+        }
+    };
     rsx! {
         style { {STYLE} }
-        div { class: "sa", "data-song-arrangement": "",
+        div { class: "sa", "data-song-arrangement": "", tabindex: "0",
+            onmounted: move |event: MountedEvent| root.set(Some(event.data())),
+            onpointerup: move |_| take_focus(),
             div { class: "sa-bar",
                 button { title: "The section before", "data-arrangement-press": "section-back",
                     onclick: move |_| {

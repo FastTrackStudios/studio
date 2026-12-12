@@ -437,7 +437,10 @@ fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<Ent
     let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
     let hearing = hub.engine().hearing();
     let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
-    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))
+    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))?;
+    // Ignition's next plain start opens this one (`launch::last_set`).
+    crate::launch::last_set::remember(&setlist.0);
+    Ok(())
 }
 
 /// Listen to `setlist` from `from`: heard by its references; the song
