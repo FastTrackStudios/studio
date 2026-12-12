@@ -119,6 +119,9 @@ where
             for entry in entries {
                 match (entry.dir, song) {
                     (true, false) => level.push(entry.path),
+                    // A song's Ignition folder holds its light shows: listed, so Ignition's Overview
+                    // can say a song's show is there; its files are read when the stage plays one.
+                    (true, true) if entry.path.as_str().ends_with("/Ignition") => level.push(entry.path),
                     (true, true) => {}
                     (false, _) => files.push(entry),
                 }
@@ -404,6 +407,28 @@ pub fn running_order(store: &Store, id: &SetlistId) -> Option<RunningOrder> {
     launcher_home::running_order(&InMemory(store), store, id, None, true)
 }
 
+/// What a song's session names to play on the stage: the show on its
+/// `light-show` line, its session's place in Drive and its show file's, when
+/// the show's file was listed.
+pub fn song_show(library: &Library, folder: &Path) -> Option<SongShow> {
+    let session = session_file(&library.store, folder)?;
+    let text = library.store.files().read(&session).ok()?;
+    let head: Vec<&str> = text.lines().take(16).collect();
+    let (name, _) = session_text::light_show::chosen(&head.join("\n"));
+    let name = name?;
+    let file = session_text::light_show::file(folder, &name);
+    library.store.files().is_file(&file).then_some(())?;
+    Some(SongShow { name, session: doc_path(&session)?, file: doc_path(&file)? })
+}
+
+/// A song's show: its name, and where its session and its show file are in Drive.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SongShow {
+    pub name: String,
+    pub session: DocPath,
+    pub file: DocPath,
+}
+
 /// A song folder's session file, as the library holds it.
 pub fn session_file(store: &Store, folder: &Path) -> Option<PathBuf> {
     launcher_home::session_file(&InMemory(store), folder)
@@ -532,8 +557,11 @@ mod tests {
             "Studio/Songs" => (1..=33).map(|n| entry(format!("Studio/Songs/Song {n:02}"), true)).chain([entry("Studio/Songs/Album".into(), true)]).collect(),
             "Studio/Songs/Album" => ["One", "Two"].iter().map(|song| entry(format!("Studio/Songs/Album/{song}"), true)).collect(),
             "Studio/Libraries" => (0..libraries).map(|n| entry(format!("Studio/Libraries/L{n}"), true)).collect(),
+            // Song 01 has a light show: its Ignition folder is listed, nothing else of a song's is.
+            "Studio/Songs/Song 01/Ignition" => vec![entry("Studio/Songs/Song 01/Ignition/Recital.ignition".into(), false)],
             song if song.starts_with("Studio/Songs/") && song.matches('/').count() <= 3 && !song.ends_with("Album") => {
-                ["Media", "Backups", "Peaks"].iter().map(|sub| entry(format!("{song}/{sub}"), true)).chain([entry(format!("{song}/{}.session", song.rsplit('/').next().unwrap()), false)]).collect()
+                let shows = (song == "Studio/Songs/Song 01").then(|| entry(format!("{song}/Ignition"), true));
+                ["Media", "Backups", "Peaks"].iter().map(|sub| entry(format!("{song}/{sub}"), true)).chain(shows).chain([entry(format!("{song}/{}.session", song.rsplit('/').next().unwrap()), false)]).collect()
             }
             _ => panic!("the walk asked for {at}: a song's Media, Backups, Peaks or a library are not its to list"),
         };
@@ -548,10 +576,11 @@ mod tests {
         let setlists = pollster::block_on(walk(&list, DocPath::new("Studio/Setlists").unwrap(), false, |_| {})).unwrap();
         let songs = pollster::block_on(walk(&list, DocPath::new("Studio/Songs").unwrap(), true, |_| {})).unwrap();
         assert_eq!(setlists.len(), 2, "the setlist and the person");
-        // Every song's own files, and no folder's: 33 songs + Album's two, a session each.
-        assert_eq!(songs.len(), 35, "{songs:?}");
-        // Studio/Setlists, its People, Studio/Songs, 33 songs, Album and its two songs.
-        assert_eq!(asked.borrow().len(), 2 + 1 + 33 + 1 + 2, "{:?}", asked.borrow());
+        // Every song's own files, and no folder's: 33 songs + Album's two, a session each, and Song 01's show.
+        assert_eq!(songs.len(), 36, "{songs:?}");
+        assert!(songs.iter().any(|entry| entry.path.as_str() == "Studio/Songs/Song 01/Ignition/Recital.ignition"));
+        // Studio/Setlists, its People, Studio/Songs, 33 songs, Album and its two songs, Song 01's Ignition.
+        assert_eq!(asked.borrow().len(), 2 + 1 + 33 + 1 + 2 + 1, "{:?}", asked.borrow());
     }
 
     #[test]

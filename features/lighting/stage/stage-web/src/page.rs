@@ -43,6 +43,11 @@ thread_local! {
     static LIT: Cell<Lit> = const { Cell::new(Lit::Dark) };
 }
 
+/// Where the song playing is, as the holding page last said (none: nothing plays).
+pub(crate) fn song() -> Option<f64> {
+    SONG.get()
+}
+
 /// The universes the page's own lighting engine writes, once the stage
 /// runs: handing them over makes the engine the stage's source.
 pub fn use_engine(universes: stage_3d::DmxUniverses) {
@@ -284,6 +289,12 @@ fn listen_to_host() {
     });
     if let Some(window) = web_sys::window() {
         let _ = window.add_event_listener_with_callback("message", heard.as_ref().unchecked_ref());
+        // Listening now: what was posted before this is lost, so the holding page is told to post again.
+        if let Ok(Some(parent)) = window.parent() {
+            let message = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(&message, &"stage".into(), &"ready".into());
+            let _ = parent.post_message(&message, "*");
+        }
     }
     heard.forget();
 }

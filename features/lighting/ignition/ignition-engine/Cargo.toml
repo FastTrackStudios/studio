@@ -32,6 +32,9 @@ track.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 serde_json.workspace = true
+# A song's show: its text joined to the song's, read, and its lighting items.
+session-text.workspace = true
+lighting-item.workspace = true
 patch.workspace = true
 fixture.workspace = true
 thiserror = "2"

@@ -19,6 +19,7 @@
 
 pub mod library;
 pub mod phone;
+mod song;
 pub mod venue;
 
 use std::sync::Arc;
@@ -65,6 +66,11 @@ pub struct Ignition {
     /// what the busk's palettes and a library look's continuous layer pick
     /// from (apps/studio's `list_effect_files` read).
     effects: Vec<(String, Vec<String>)>,
+    /// The venue's palettes as read, under any the desk added: what a
+    /// song's show has laid over its own.
+    venue_palettes: palette::Palettes,
+    /// A song's show, played in place of the desk when there is one.
+    song: Option<song::Song>,
     /// Presses are being batched (a drive's many column presses): the
     /// lights are built again once at the end, not after each.
     batching: bool,
@@ -77,6 +83,7 @@ impl Ignition {
     #[must_use]
     pub fn new(rig: Rig, library: &light_effect_library::Library) -> Ignition {
         let Rig { mut stage, patch, fixtures, mut palettes, scenes } = rig;
+        let venue_palettes = palettes.clone();
         effect_library_show::lay(&mut stage, library, &effect_library_show::LastGood::default());
         let desk = make_desk(&mut stage, &patch, &fixtures, &mut palettes, &scenes, None);
         let rate = SampleRate::constant(48_000);
@@ -101,6 +108,8 @@ impl Ignition {
             last: 0.0,
             by: Owner::Hand { by: "this page".to_owned() },
             effects,
+            venue_palettes,
+            song: None,
             batching: false,
             dirty: false,
         };

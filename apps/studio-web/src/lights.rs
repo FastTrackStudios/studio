@@ -26,7 +26,7 @@ pub fn stage() -> String {
 }
 
 #[component]
-pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props(default)] seconds: Option<f64>) -> Element {
+pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props(default)] seconds: Option<f64>, #[props(default)] folder: Option<String>) -> Element {
     let _ = width;
     let status = match (realtime, seconds) {
         (true, _) => "Realtime · the stage".to_owned(),
@@ -34,11 +34,13 @@ pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props
         (false, None) => "The stage".to_owned(),
     };
     let org = matches!(library.drive, studio_web_assembly::AnyDrive::Web(_)).then(|| library.org.0.clone());
+    // The show the song names, when its file is in the library: played on the stage at the song's seconds.
+    let show = folder.as_deref().and_then(|folder| crate::library::song_show(&library, std::path::Path::new(folder)));
     rsx! {
         launcher_view::LightsView {
             tab,
             status,
-            feed: rsx! { IgnitionStage { org, seconds } },
+            feed: rsx! { IgnitionStage { org, seconds, show, library: library.clone() } },
         }
     }
 }
@@ -46,13 +48,36 @@ pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props
 /// The stage's frame: the page's one way into Ignition's code (see the
 /// module's note on the split).
 #[component(lazy)]
-pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>) -> Element {
+pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<crate::library::SongShow>, library: Library) -> Element {
     let src = match &org {
         Some(org) => format!("{}?org={org}{}", stage(), lights_query()),
         None => format!("{}?fixture{}", stage(), lights_query()),
     };
     // Where the song is, told to the stage as it moves.
     use_effect(move || post_song(seconds));
+    // The song's show, read from Drive, and posted to the stage once it listens (it says so).
+    let texts = use_resource(use_reactive!(|(show, library)| async move {
+        use drive_access::DriveAccess as _;
+        let Some(show) = show else { return None };
+        let read = |doc: drive_access::DocPath| {
+            let library = library.clone();
+            async move { library.drive.read(&library.org, &doc).await.ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()) }
+        };
+        Some((read(show.session).await?, read(show.file).await?))
+    }));
+    let mut ready = use_signal(|| 0_u32);
+    use_hook(|| {
+        listen_for_stage(move || {
+            let mut ready = ready;
+            ready += 1;
+        })
+    });
+    use_effect(move || {
+        let _ = ready();
+        if let Some(texts) = texts.read().as_ref() {
+            post_show(texts.as_ref());
+        }
+    });
     rsx! {
         iframe {
             id: "ignition-stage-frame",
@@ -62,6 +87,58 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>) -> Element {
             style: "position:absolute; inset:0; width:100%; height:100%; border:0; background:#000;",
         }
     }
+}
+
+/// `then` called each time the stage's page says it listens (`{stage: "ready"}`).
+fn listen_for_stage(then: impl Fn() + 'static) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        let heard = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+            let said = js_sys::Reflect::get(&event.data(), &"stage".into()).ok().and_then(|word| word.as_string());
+            if said.as_deref() == Some("ready") {
+                then();
+            }
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback("message", heard.as_ref().unchecked_ref());
+        }
+        // Listened to for the page's life.
+        heard.forget();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = then;
+}
+
+/// `{"show": {song, show}}` (the song's session text and its show file's) posted to
+/// the stage's frame, or `{"show": null}` when the song has none.
+fn post_show(texts: Option<&(String, String)>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        let Some(frame) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id("ignition-stage-frame"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlIFrameElement>().ok())
+            .and_then(|frame| frame.content_window())
+        else {
+            return;
+        };
+        let show = match texts {
+            Some((song, file)) => {
+                let both = js_sys::Object::new();
+                let _ = js_sys::Reflect::set(&both, &"song".into(), &song.as_str().into());
+                let _ = js_sys::Reflect::set(&both, &"show".into(), &file.as_str().into());
+                both.into()
+            }
+            None => wasm_bindgen::JsValue::NULL,
+        };
+        let message = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&message, &"show".into(), &show);
+        let _ = frame.post_message(&message, "*");
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = texts;
 }
 
 /// `&lights=…` passed on, when this page was opened with one.
