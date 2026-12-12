@@ -252,11 +252,23 @@ app, has no palette and keeps the shell as it was.
   the ink on an accent fill ≥ 4.5:1 at rest, hover and pressed, the focus
   ring ≥ 3:1, every token a theme sets exists in `style.css`, the accents
   are the ones written in `landing.md`.
+- The rig's whole screen (`signal-live-view`, past a phone's width on the
+  desktop and iPad) draws with inline styles, and Blitz drops an SVG paint
+  that uses `var()`, so its colours (`tablet/tokens.rs`) are values: Signal's
+  palette written out, each token named for its role (desk, sheet, rule,
+  ink, accent as `LIVE`, hover as the focus ring, warn, err). The crate
+  cannot depend on `launcher-view` (the layout gate: every crate under it
+  would recompile this one), so `signal-pages/tests/theme.rs` holds each token
+  to `theme::SIGNAL`. Change a Signal colour in both places and that test
+  says if one was missed. The web build draws the launcher's pages, not this
+  screen.
 - Not themed, on purpose: meters, track and key colours, the lighting
   colours, the Console, the stage feed, the arrangement and mixer (theme
-  packs), and the Signal page's own panels (`signal-widgets`).
+  packs), the rig's routing-canvas block faces, the tuner, and the Signal
+  page's own panels (`signal-widgets`).
 - To change one: edit its `Palette` in `theme.rs`, then the same numbers in
-  `docs/web/landing-comps/src/gen.mjs` (`APPS`) and the table above.
+  `docs/web/landing-comps/src/gen.mjs` (`APPS`) and the table above (and,
+  for Signal, `tokens.rs`).
 
 ## The layout: 3 apps × 3 platforms
 
