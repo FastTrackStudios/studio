@@ -21,8 +21,8 @@ setlist-files.workspace = true
 signal-performance.workspace = true
 signal-performance-store.workspace = true
 signal-rig-link.workspace = true
-# Following Session: the show link over the network.
-show-link.workspace = true
+# Following the show (Studio, Session, Ignition following Live): every app's one follower.
+follower.workspace = true
 carrier.workspace = true
 lan-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }

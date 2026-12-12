@@ -162,6 +162,7 @@ face-form = { path = "features/ui/kit/face-form" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
 fixture-test = { path = "features/lighting/fixtures/fixture-test" }
+follower = { path = "features/session/transport-link/follower" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fts-theme = { path = "features/ui/themes/fts" }
 gate = { path = "features/dsp/dynamics/gate" }
@@ -196,6 +197,7 @@ crash-report = { path = "features/platform/crash-report/crash-report" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
+old-signal-import = { path = "features/signal/performance/old-signal-import" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }

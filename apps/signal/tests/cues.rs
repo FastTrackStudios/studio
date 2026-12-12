@@ -15,6 +15,7 @@ const DESKTOP: (u32, u32) = (1280, 820);
 /// Whether the mode bar says song `title` is on, at `cue`.
 fn shows(run: &Run, title: &str, cue: &str) -> bool {
     run.values("data-signal-following").iter().any(|(on, text)| on == title && text.contains(cue))
+        || run.values("data-signal-on").iter().any(|(on, _)| on.starts_with(title) && on.contains(cue))
 }
 
 #[test]
@@ -35,6 +36,9 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
     let (host, rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let chooser = host.clone();
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
 
     run.step = "opened";
     run.until("song one's first cue", Duration::from_secs(20), |run| {
@@ -57,4 +61,164 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
     run.until("song two's cue", Duration::from_secs(10), |run| {
         shows(run, &two.1, "Verse · crunch (1/1)")
     });
+}
+
+/// The sidebar's marks, in order: each element's `name` value.
+fn marks(run: &Run, name: &str) -> Vec<String> {
+    run.values(name).into_iter().map(|(mark, _)| mark).collect()
+}
+
+/// The rig screen's Setlist tab is old Signal's setlist sidebar: the song
+/// up open on its sections, the one on lit and the next marked; a section
+/// tapped plays it, a song tapped plays its first.
+#[test]
+fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": {
+            one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}],
+            two.1.clone(): [{"section": "Verse", "patch": "crunch"}],
+        }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+
+    run.step = "the sidebar's Setlist tab";
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
+    run.tap("[data-side-tab=Setlist]");
+    run.until("song one's sections", Duration::from_secs(10), |run| run.has("[data-signal-section=Chorus]"));
+    let songs = marks(&run, "data-signal-setlist-mark");
+    assert_eq!(&songs[..2], ["now", "next"], "song one up, song two next: {songs:?}");
+    assert_eq!(marks(&run, "data-signal-section-mark"), ["now", "next"], "Intro on, Chorus next");
+    assert!(run.has_value("data-signal-patch", "Clean Verb"), "each section's patch beside it");
+    assert!(run.has("[data-signal-section=Intro]"), "the sections listed");
+
+    run.step = "a section tapped";
+    run.tap("[data-signal-section=Chorus] button");
+    run.until("Chorus on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
+    run.until("Chorus marked", Duration::from_secs(10), |run| marks(run, "data-signal-section-mark") == ["done", "now"]);
+
+    run.step = "the next song tapped";
+    run.tap("[data-signal-setlist-mark=next] button");
+    run.until("song two's cue", Duration::from_secs(10), |run| shows(run, &two.1, "Verse · crunch (1/1)"));
+    run.until("song two open", Duration::from_secs(10), |run| run.has("[data-signal-section=Verse]"));
+    let songs = marks(&run, "data-signal-setlist-mark");
+    assert_eq!(&songs[..2], ["done", "now"], "song one played, song two up: {songs:?}");
+    assert_eq!(marks(&run, "data-signal-section-mark"), ["now"], "Verse on");
+    assert!(!run.has("[data-signal-section=Chorus]"), "song one folded");
+}
+
+/// `edit_cues`, the one way the cue sheet is edited: the sheet saved in
+/// Signal's home with the one it replaces kept, and the section on played
+/// again when its patch changed.
+#[test]
+fn an_edit_of_the_cues_is_saved_with_a_backup_and_replays_the_section_on() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let one = library.entries[0].clone();
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": { one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}] }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let editor = host.clone();
+    let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("song one's first cue", Duration::from_secs(20), |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"));
+
+    run.step = "the section on given another patch";
+    editor.0.edit_cues(one.0, signal_cues::CueEdit::SetPatch { section: 0, patch: "crunch".into() }).expect("the edit");
+    run.until("the new patch on", Duration::from_secs(10), |run| shows(run, &one.1, "Intro · crunch (1/2)"));
+    let saved = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    assert!(saved.contains("crunch"), "saved: {saved}");
+    let backups: Vec<String> = std::fs::read_dir(&home)
+        .expect("the home")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("cues.json.bak-"))
+        .collect();
+    assert_eq!(backups.len(), 1, "the sheet it replaced kept: {backups:?}");
+    let backup = std::fs::read_to_string(home.join(&backups[0])).expect("the backup");
+    assert!(backup.contains("Clean Verb"), "the backup is the old sheet");
+
+    run.step = "a refused edit";
+    let why = editor.0.edit_cues(one.0, signal_cues::CueEdit::Delete { section: 9 }).expect_err("refused");
+    assert!(why.contains("no section 10"), "{why}");
+}
+
+/// Old Signal's sidebar, the rest of it: the stacks under the section on
+/// (a tap plays one), a section's ⋯ (Play from here, Patch… opening the
+/// patch sheet), and the set's name opening the library's sets.
+#[test]
+fn the_sidebar_has_the_stacks_the_section_menus_and_the_sets() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let one = library.entries[0].clone();
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": { one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}] }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
+    run.tap("[data-side-tab=Setlist]");
+
+    run.step = "the stacks under the section on";
+    run.until("the stacks", Duration::from_secs(10), |run| run.has("[data-signal-stacks] [data-signal-stack]"));
+    let stacks = run.values("data-signal-stack");
+    assert!(stacks.len() >= 2, "the profile's stacks: {stacks:?}");
+    let off = run.values("data-signal-stack-on").into_iter().position(|(on, _)| on == "off").expect("a stack not playing");
+    let name = stacks[off].0.clone();
+    run.tap(&format!("[data-signal-stack={name}]"));
+    run.until("that stack playing", Duration::from_secs(10), |run| {
+        run.values("data-signal-stack-on").get(off).is_some_and(|(on, _)| on == "on")
+    });
+
+    run.step = "a section's ⋯: Play from here";
+    run.tap("[data-signal-section-menu=next]");
+    run.until("its menu", Duration::from_secs(10), |run| run.has("[data-menu-item=go]"));
+    run.tap("[data-menu-item=go]");
+    run.until("Chorus on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
+
+    run.step = "a section's ⋯: Patch… opens the patch sheet";
+    run.tap("[data-signal-section-menu=now]");
+    run.until("its menu", Duration::from_secs(10), |run| run.has("[data-menu-item=patch]"));
+    run.tap("[data-menu-item=patch]");
+    run.until("the patch sheet", Duration::from_secs(10), |run| run.has("[data-signal-sheet] [data-signal-patch-cell]"));
+    assert!(run.values("data-signal-patch-cell").len() > stacks.len(), "keep, then every stack's patches");
+    // Its first cell: Keep what plays (the section's patch emptied).
+    run.tap("[data-signal-patch-cell]");
+    run.until("the sheet closed", Duration::from_secs(10), |run| !run.has("[data-signal-sheet]"));
+    let saved = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    assert!(!saved.contains("\"Drive\""), "Chorus keeps what plays now: {saved}");
+    assert!(run.has("[data-signal-section=Chorus]"), "still listed");
+
+    run.step = "the set's name opens the sets";
+    run.tap("[data-signal-setlist-sets]");
+    run.until("the sets", Duration::from_secs(10), |run| run.has("[data-signal-sheet=Sets]"));
+    assert!(run.has_value("data-signal-set", library_bundle::MADE_UP_SET), "the library's set listed");
 }

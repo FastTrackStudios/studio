@@ -189,6 +189,9 @@ pub struct Rig {
     /// The block preset last applied to each block (by block id): what the
     /// preset bar names, and what its dot compares against.
     pub applied: Signal<std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)>>,
+    /// The module preset last applied, by module (`Time` → `Ambience · Hall`):
+    /// what the browser marks as playing.
+    pub modules_applied: Signal<std::collections::BTreeMap<String, String>>,
 }
 
 impl PartialEq for Rig {
@@ -211,6 +214,7 @@ impl Rig {
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
             applied: Signal::new(std::collections::BTreeMap::new()),
+            modules_applied: Signal::new(std::collections::BTreeMap::new()),
         }
     }
 
@@ -369,6 +373,68 @@ impl Rig {
         self.set_bypass(block, Some(preset.bypass));
         let mut applied = self.applied;
         applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+    }
+
+    /// Module preset `name` of module `module` on the playing patch: each of
+    /// its blocks takes its values, one the patch hasn't is added
+    /// ([`crate::library::apply_module`]); the profile edited and saved, the
+    /// rig given the patch.
+    pub fn apply_module_preset(&self, module: &str, name: &str) {
+        let preset = match self.live.files.load_module_preset(module, name) {
+            Ok(preset) => preset,
+            Err(why) => return self.say(format!("{module} {name} didn't load: {why}")),
+        };
+        let changed = self.change_playing(|chain| Ok(crate::library::apply_module(chain, &preset)));
+        if let Ok(ids) = changed {
+            tracing::info!(%module, %name, blocks = ?ids, "module preset applied");
+            let mut applied = self.modules_applied;
+            applied.write().insert(module.to_owned(), name.to_owned());
+            self.say(format!("{module}: {name}"));
+        }
+    }
+
+    /// Block preset `name` of kind `kind` on the playing patch: the picked
+    /// block when it's of that kind, else its first of that kind, else a
+    /// new one added ([`crate::library::apply_block`]); the profile edited
+    /// and saved, the rig given the patch.
+    pub fn apply_block_preset_to_patch(&self, kind: &str, name: &str) {
+        let preset = match self.live.files.load_preset(kind, name) {
+            Ok(preset) => preset,
+            Err(why) => return self.say(format!("Preset {name} didn't load: {why}")),
+        };
+        let target = self.selected.peek().clone();
+        if let Ok(id) = self.change_playing(|chain| crate::library::apply_block(chain, kind, &preset, target.as_deref())) {
+            let mut applied = self.applied;
+            applied.write().insert(id.clone(), (name.to_owned(), preset));
+            self.say(format!("{name} on {id}"));
+        }
+    }
+
+    /// The playing patch's chain changed by `change`: in the profile (saved
+    /// through the document), and on the rig (`replace_patch`, its blocks
+    /// rebuilt). What `change` says, or why it was refused (said too).
+    fn change_playing<T>(&self, change: impl FnOnce(&mut signal::Chain) -> Result<T, String>) -> Result<T, ()> {
+        let (id, mut chain) = {
+            let profile = self.profile.peek();
+            (profile.playing_id(), profile.playing_patch().chain.clone())
+        };
+        let out = match change(&mut chain) {
+            Ok(out) => out,
+            Err(why) => {
+                self.say(why);
+                return Err(());
+            }
+        };
+        let mut signal = self.profile;
+        if let Some(patch) = signal.write().playing_patch_mut() {
+            patch.chain = chain.clone();
+        }
+        if let Err(why) = self.live.rig.replace_patch(&id, &chain) {
+            tracing::warn!(%why, %id, "the rig didn't take the patch");
+            self.say(format!("Not on the rig: {why}"));
+        }
+        self.say_refused(self.edit());
+        Ok(out)
     }
 
     /// The playing patch's block `block` as a preset: its values and on/off.
@@ -754,6 +820,13 @@ impl Live {
         let playing = Mutex::new(patches.first().cloned().unwrap_or_default());
         let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
         Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, "Not running".to_owned(), 0, profile.clone(), profile)
+    }
+    /// `profile` with no engine under it, its edits in `document` and its
+    /// presets and captures in `files`: a rig not loaded yet, its patches
+    /// built from the library all the same.
+    #[must_use]
+    pub fn unplugged_with(profile: Profile, document: Rc<dyn ProfileDocument>, files: Arc<dyn RigFiles>) -> Live {
+        Live { document, files, ..Live::unplugged(profile) }
     }
     /// `profile` playing on `rig` (a browser's worklet, through a link),
     /// kept in memory: no session holds it, no files are saved.

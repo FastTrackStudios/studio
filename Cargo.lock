@@ -8405,6 +8405,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "follower"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "show-follow",
+ "show-link",
+ "show-position",
+]
+
+[[package]]
 name = "font-types"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10636,6 +10647,7 @@ dependencies = [
  "carrier",
  "device-link",
  "dioxus",
+ "follower",
  "headless-window",
  "ignition-link",
  "lan-carrier",
@@ -10648,6 +10660,7 @@ dependencies = [
  "project",
  "serde_json",
  "setlist",
+ "show-follow",
  "studio",
  "studio-assembly",
  "studio-config",
@@ -14915,6 +14928,26 @@ dependencies = [
  "tracing",
  "track",
  "video-item",
+]
+
+[[package]]
+name = "old-signal-import"
+version = "26.12.3"
+dependencies = [
+ "delay",
+ "facet",
+ "facet-styx",
+ "modulation",
+ "reverb",
+ "serde",
+ "serde_json",
+ "setlist",
+ "signal",
+ "signal-cues",
+ "signal-performance",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -19555,15 +19588,21 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "old-signal-import",
+ "serde",
  "serde_json",
  "setlist",
  "show-follow",
  "show-link",
  "show-position",
+ "signal",
  "signal-assembly",
+ "signal-cues",
+ "signal-live-view",
  "signal-pages",
  "signal-performance",
  "signal-performance-fake",
+ "song",
  "studio",
  "studio-config",
  "telemetry",
@@ -19586,6 +19625,7 @@ dependencies = [
  "drum-trigger-engine",
  "effect-slot",
  "eq-engine",
+ "follower",
  "gate-engine",
  "lan-carrier",
  "launcher-model",
@@ -19603,7 +19643,6 @@ dependencies = [
  "serde_json",
  "setlist",
  "setlist-files",
- "show-link",
  "signal",
  "signal-cues",
  "signal-dsp",
@@ -19786,8 +19825,10 @@ dependencies = [
  "launcher-view",
  "serde_json",
  "setlist",
+ "signal-cues",
  "signal-live-view",
  "signal-performance",
+ "signal-widgets",
  "tracing",
 ]
 
@@ -19826,6 +19867,7 @@ version = "26.12.3"
 dependencies = [
  "serde",
  "serde_json",
+ "signal",
  "signal-performance",
  "signal-performance-conformance",
  "tempfile",
@@ -20914,6 +20956,7 @@ dependencies = [
  "fixture",
  "fixture-test",
  "flate2",
+ "follower",
  "fontique 0.12.0",
  "fts-audio-ui",
  "fts-theme",

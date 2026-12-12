@@ -582,14 +582,29 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     } else if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
         follow_ableton(engine.clone(), host);
     }
-    // The Session app hosts the show link: where its set plays, for the
-    // apps that follow it.
-    if product() == Product::Session
+    // The show link: where this app's set plays, for the apps that follow
+    // it (Signal, on this machine or a phone). Session hosts it; so do
+    // Ignition and Studio unless they follow another's (`--follow-session`).
+    // Following Live, Live leads: the followers' presses aren't done here.
+    // On its own clock this app leads, and does them.
+    let follows_live = options.follow_ableton.is_some() && options.follow_session.is_none();
+    let hosts = match product() {
+        Product::Session => true,
+        Product::Ignition | Product::Studio => options.follow_session.is_none(),
+        Product::Signal => false,
+    };
+    if hosts
         && joining.is_none()
         && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
         && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
     {
-        crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env))?;
+        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), !follows_live);
+        match hosted {
+            // Session's is its job; anyone else's is for Signal, and the
+            // lights never wait on it (another app may hold the port).
+            Err(why) if product() != Product::Session => eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase()),
+            hosted => hosted?,
+        }
     }
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.

@@ -47,9 +47,25 @@ pub struct Tick {
     /// The song Session plays (its set's entry) and whether it plays,
     /// when following.
     pub following: Option<(EntryId, bool)>,
+    /// What's followed, as a person reads it ("Studio @ voyager:47711"),
+    /// when following.
+    pub source: Option<String>,
+    /// Seconds into the followed song now (the chart's cursor), once heard.
+    pub seconds: Option<f64>,
     /// The section on and its patch, in words, when the set is stepped
     /// through from the foot.
     pub cue: Option<String>,
+    /// Where the set is stepped to: the song (its entry) and its section
+    /// (an index into [`SignalHost::sections`]), when the host has cues.
+    pub place: Option<(EntryId, usize)>,
+}
+
+/// One of a song's sections, as the cue sheet has it: its name and the
+/// patch it plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongSection {
+    pub name: String,
+    pub patch: String,
 }
 
 /// The machine under Signal's pages. Used on the screen's thread only.
@@ -71,10 +87,59 @@ pub trait SignalHost {
     fn load(&self, load: bool);
     /// The links polled.
     fn tick(&self) -> Tick;
+    /// Whether the window opens straight into the rig (a rig is loaded or
+    /// remembered), rather than on the rig chooser.
+    fn opens_into_rig(&self) -> bool {
+        false
+    }
+    /// The rigs (profiles) there are to choose from.
+    fn rigs(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The rig `name` chosen: loaded (in place of the one playing) and
+    /// remembered for the next start.
+    fn load_rig(&self, name: &str) {
+        let _ = name;
+    }
     /// Song `entry` of the set open chosen on the screen: its first
     /// section's patch played, where the host has cues.
     fn choose(&self, entry: EntryId) {
         let _ = entry;
+    }
+    /// Song `entry`'s sections, in order (none where the host has no cues).
+    fn sections(&self, entry: EntryId) -> Vec<SongSection> {
+        let _ = entry;
+        Vec::new()
+    }
+    /// Section `section` of song `entry` chosen on the screen: its patch
+    /// played, the way a step of the pedal plays it.
+    fn go_to(&self, entry: EntryId, section: usize) {
+        let _ = section;
+        self.choose(entry);
+    }
+    /// Song `entry`'s sections changed (a patch, a name, one added,
+    /// deleted or moved), kept in the cue sheet. The one way the sheet is
+    /// edited.
+    ///
+    /// # Errors
+    ///
+    /// The host keeps no cue sheet ("not here"), or refuses the edit (why,
+    /// in words).
+    fn edit_cues(&self, entry: EntryId, edit: signal_cues::CueEdit) -> Result<(), String> {
+        let _ = (entry, edit);
+        Err("not here".to_owned())
+    }
+    /// Program mode: patch `patch` (its id or name) recorded for the
+    /// section the followed show is in (that section's cue, or a new one
+    /// after the cue it was in), and played now.
+    ///
+    /// # Errors
+    ///
+    /// Not following, the show in no section, or the edit refused (why, in
+    /// words).
+    fn program(&self, patch: &str) -> Result<(), String> {
+        let _ = patch;
+        Err("not here".to_owned())
     }
     /// One section on (`forward`) or back, as the pedal's step switch does.
     fn step(&self, forward: bool) {
