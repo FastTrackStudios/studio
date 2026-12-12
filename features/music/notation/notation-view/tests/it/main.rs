@@ -3,3 +3,4 @@
 
 mod geometry;
 mod modes;
+mod playing;

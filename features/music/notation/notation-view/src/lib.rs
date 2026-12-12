@@ -11,7 +11,8 @@
 //! What draws what (#945, the decision): the engraver owns the music's
 //! geometry; the look's pages draw everything else. The paper is the
 //! page `notation.paper` (its slot `engraving` the engraver's page); the
-//! bar playing and the status line are `notation.playing` and
+//! bar playing, the beat sounding in it (the playback cursor, [`playing`])
+//! and the status line are `notation.playing`, `notation.beat` and
 //! `notation.status`; the selection, the caret and what is typed are the
 //! chart tool's marks (`notation.selection`, `notation.caret`,
 //! `notation.typing`), drawn by the tool host on the published geometry.
@@ -32,6 +33,7 @@ pub mod gesture;
 pub mod keys;
 pub mod modes;
 pub mod pictures;
+pub mod playing;
 pub mod tools;
 
 use std::cell::RefCell;
@@ -65,6 +67,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
     ("the {name} heading", "[data-kind=section][data-name={name}]"),
     ("the bar playing", "[data-overlay=notation-playing]"),
+    ("the beat playing", "[data-overlay=notation-beat]"),
 ];
 
 /// The status line's height, pixels.
@@ -273,9 +276,10 @@ pub fn EngravedPage(
     let pressing = (tools.clone(), geometry.clone(), page.clone());
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
-    // The bar playing, lit, and where the page scrolls to keep it in view.
-    let playing = page.playing(playhead).and_then(|bar| geometry.get(&format!("bar:{}", bar.number))).map(|a| a.rect);
-    let follow = playing.map(|rect| (rect.y - 120.0).max(0.0) as i64);
+    // The bar playing and the beat sounding in it, lit in the playback
+    // blue, and where the page scrolls to keep them in view.
+    let now = playing::playing(&page, &geometry, playhead);
+    let follow = now.map(|now| (now.bar_rect.y - 120.0).max(0.0) as i64);
     use_effect(use_reactive!(|follow| {
         let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
         spawn(async move {
@@ -373,8 +377,11 @@ pub fn EngravedPage(
                             Sheet { key: "{n}-{Arc::as_ptr(picture) as usize}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                         }
                     }
-                    if let Some(rect) = playing {
-                        Lit { rect }
+                    if let Some(now) = now {
+                        Lit { rect: now.bar_rect }
+                        if let Some(beat) = now.beat {
+                            Cursor { rect: beat.rect }
+                        }
                     }
                     tool_host::Marks { marks }
                     // What scripts find a thing by; the pointer passes through.
@@ -647,7 +654,39 @@ impl blitz_dom::Widget for Page {
 #[component]
 fn Lit(rect: Rect) -> Element {
     let look = ::theme::current::use_look();
-    overlay(&look, "notation.playing", rect, &Values::new(), "playing")
+    lit(&look, "notation.playing", rect, "playing", BAR_ALPHA)
+}
+
+/// The beat sounding, the playback cursor (`notation.beat`): drawn again
+/// only when it steps to the next slot.
+#[component]
+fn Cursor(rect: Rect) -> Element {
+    let look = ::theme::current::use_look();
+    lit(&look, "notation.beat", rect, "beat", BEAT_ALPHA)
+}
+
+/// The playback blue (old Studio's chart cursor), for a look that draws
+/// no page for the bar playing or the beat: the paper is white whatever
+/// the look, so never the arrangement's play line colour.
+const PLAYBACK_BLUE: (u8, u8, u8) = (59, 130, 246);
+/// How strongly the bar playing and the beat sounding are washed.
+const BAR_ALPHA: f64 = 0.12;
+const BEAT_ALPHA: f64 = 0.38;
+
+/// `role` over `rect` as the look draws it, else a plain wash of the
+/// playback blue at `alpha` (the same marker scripts find it by).
+fn lit(look: &Look, role: &str, rect: Rect, key: &str, alpha: f64) -> Element {
+    if look.pages.has(role) {
+        return overlay(look, role, rect, &Values::new(), key);
+    }
+    let (r, g, b) = PLAYBACK_BLUE;
+    rsx! {
+        div {
+            key: "{role}-{key}",
+            "data-overlay": role.replace('.', "-"),
+            style: "position:absolute; left:{rect.x}px; top:{rect.y}px; width:{rect.w}px; height:{rect.h}px; pointer-events:none; background:rgba({r},{g},{b},{alpha});",
+        }
+    }
 }
 
 /// The status line, drawn again only when what it says changes.
