@@ -1830,6 +1830,11 @@ actions! {
         ChooseRig "choose_rig" Changes,
         GetMacros "get_macros" Reads,
         SetMacro "set_macro" Changes,
+        ProfileSimplify "profile_simplify" Changes,
+        ProfileSetLevel "profile_set_level" Changes,
+        ProfileCheck "profile_check" Reads,
+        ModulePresetSave "module_preset_save" Changes,
+        ModulePresetSet "module_preset_set" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

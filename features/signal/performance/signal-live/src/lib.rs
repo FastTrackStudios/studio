@@ -171,6 +171,12 @@ pub enum LiveAction {
     /// (`"<module>/<preset>"`, Signal's library: `"Time/Rhythmic ·
     /// Eighth"`) laid on it. A patch of that name on the stack is replaced.
     /// A profile the rig plays is loaded again.
+    ///
+    /// The module presets are kept as links: laid on the patch again each
+    /// time the profile is read, so a better preset improves every patch
+    /// that links it. `simple`: gate → captures → reverb → delay → chorus,
+    /// compressors and limiters bypassed. `bypass`: these blocks (ids)
+    /// bypassed too.
     ProfilePutPatch {
         profile: String,
         stack: String,
@@ -180,6 +186,46 @@ pub enum LiveAction {
         modules: Vec<String>,
         #[serde(default)]
         colour: Option<String>,
+        #[serde(default)]
+        simple: bool,
+        #[serde(default)]
+        bypass: Vec<String>,
+    },
+    /// Every patch of profile `profile` made simple: gate → captures →
+    /// reverb → delay → chorus, every compressor and limiter bypassed.
+    ProfileSimplify { profile: String },
+    /// Profile `profile`'s patch `patch` played `gain_db` louder or quieter
+    /// at its output (its last lane's gain): matching patches' levels.
+    ProfileSetLevel { profile: String, patch: String, gain_db: f64 },
+    /// Profile `profile` checked for a show, every patch: a delay, reverb
+    /// or chorus all wet, feedback near runaway, a compressor or limiter
+    /// on, a delay in ms that isn't a slap, two amps at once; each patch's
+    /// links and captures.
+    ProfileCheck { profile: String },
+    /// A module preset saved to Signal's library (`presets/modules/<module>/
+    /// <preset>.json`, over one of that name): blocks `blocks` (ids) of
+    /// profile `from.profile`'s patch `from.patch`, each with `set`'s values
+    /// (`{block: {param: value}}`) and `on` (`{block: true|false}`) laid on.
+    ModulePresetSave {
+        module: String,
+        preset: String,
+        from: PatchFrom,
+        blocks: Vec<String>,
+        #[serde(default)]
+        set: alloc::collections::BTreeMap<String, alloc::collections::BTreeMap<String, f64>>,
+        #[serde(default)]
+        on: alloc::collections::BTreeMap<String, bool>,
+    },
+    /// A module preset of the library changed: block `block`'s values
+    /// `params` laid on, and on or off (`on`); saved over itself.
+    ModulePresetSet {
+        module: String,
+        preset: String,
+        block: String,
+        #[serde(default)]
+        params: alloc::collections::BTreeMap<String, f64>,
+        #[serde(default)]
+        on: Option<bool>,
     },
     /// Profile `profile`'s footswitches: up to five on the main row (tapped)
     /// and five on the hold row, each a stack's name, `tap`, `tuner`,
@@ -430,6 +476,36 @@ impl LiveAction {
                 for each in main.iter().chain(hold) {
                     switch_says(each)?;
                 }
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ProfileSimplify { profile } | LiveAction::ProfileCheck { profile } => {
+                named("a profile", profile)?;
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ProfileSetLevel { profile, patch, gain_db } => {
+                named("a profile", profile)?;
+                named("a patch", patch)?;
+                if !gain_db.is_finite() || gain_db.abs() > 24.0 {
+                    return Err(LiveError::BadProfile {
+                        why: format!("{gain_db} dB: a level is within ±24 dB"),
+                    });
+                }
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ModulePresetSave { module, preset, from, blocks, .. } => {
+                named("a module", module)?;
+                named("a preset", preset)?;
+                named("the profile it's from", &from.profile)?;
+                named("the patch it's from", &from.patch)?;
+                if blocks.is_empty() {
+                    return Err(LiveError::BadProfile { why: "a module preset needs a block".to_string() });
+                }
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ModulePresetSet { module, preset, block, .. } => {
+                named("a module", module)?;
+                named("a preset", preset)?;
+                named("a block", block)?;
                 Ok(Checked::EditProfile(self.clone()))
             }
             LiveAction::ProfileRemove { profile, stack, .. } => {
