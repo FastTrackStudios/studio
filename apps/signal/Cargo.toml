@@ -40,6 +40,8 @@ telemetry = { workspace = true, features = ["setup"] }
 # The pages, and the desktop they run on.
 signal-pages.workspace = true
 signal-assembly.workspace = true
+# A Mac window's buttons' room and its drag, given to the rig screen.
+signal-live-view.workspace = true
 # Where the library is: Studio's configuration.
 studio-config.workspace = true
 dirs = "7"

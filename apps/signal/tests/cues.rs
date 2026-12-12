@@ -136,6 +136,9 @@ fn an_edit_of_the_cues_is_saved_with_a_backup_and_replays_the_section_on() {
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let editor = host.clone();
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
     run.until("song one's first cue", Duration::from_secs(20), |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"));
 
     run.step = "the section on given another patch";

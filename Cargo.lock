@@ -19563,6 +19563,7 @@ dependencies = [
  "show-position",
  "signal-assembly",
  "signal-cues",
+ "signal-live-view",
  "signal-pages",
  "signal-performance",
  "signal-performance-fake",

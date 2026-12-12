@@ -334,10 +334,10 @@ fn Window(host: HostRef, width: f64) -> Element {
     // the window.
     #[cfg(target_os = "macos")]
     {
-        use_context_provider(|| signal_pages::WindowButtons(MAC_BUTTONS));
+        use_context_provider(|| signal_live_view::WindowButtons(MAC_BUTTONS));
         let dragged = window.clone();
         use_context_provider(move || {
-            signal_pages::WindowDrag(EventHandler::new(move |()| {
+            signal_live_view::WindowDrag(EventHandler::new(move |()| {
                 if let Err(why) = dragged.drag_window() {
                     tracing::debug!(%why, "signal: the window didn't move");
                 }
