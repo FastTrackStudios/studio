@@ -32,6 +32,7 @@ mod icons;
 mod look;
 mod pages {
     pub mod address;
+    pub mod busk_side;
     pub mod colours;
     pub mod console;
     pub mod desk;
