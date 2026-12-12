@@ -237,7 +237,7 @@ fn PatchMenu(parts: Vec<Part>, cues: Vec<Cue>, offered: Vec<String>, open: Menu,
                 b { style: "color:{INK}; font-size:14px;", "{name}" }
                 span { style: "color:{INK_3};", if here.is_some() { "plays" } else { "no patch change · add one" } }
                 span { style: "flex:1;" }
-                button { "data-arrangement-edit": "close", title: "Close", style: "{chip(false)}", onclick: move |_| on_close.call(()), "✕" }
+                button { "data-arrangement-edit": "close", title: "Close", style: "{chip(false)}", onclick: move |_| on_close.call(()), "Close" }
             }
             div { style: "display:flex; flex-wrap:wrap; gap:6px;",
                 for (at, patch) in offered.iter().cloned().enumerate() {

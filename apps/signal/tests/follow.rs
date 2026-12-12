@@ -319,3 +319,136 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     run.tap("[data-signal-program=on]");
     run.until("off", Duration::from_secs(10), |run| run.has("[data-signal-program=off]"));
 }
+
+/// The arrangement's clock (`m:ss.t`) as seconds.
+fn clock_seconds(run: &Run) -> Option<f64> {
+    let text = run.text("[data-arrangement-clock]");
+    let (minutes, seconds) = text.trim().split_once(':')?;
+    Some(minutes.parse::<f64>().ok()? * 60.0 + seconds.parse::<f64>().ok()?)
+}
+
+/// Following, the Arrangement's cursor is the show's place in the song as
+/// the ticks carry it, between section boundaries (never snapped to the
+/// section's start), moving on as the show plays; the Patch lane under the
+/// reference. `ARRANGEMENT_PROOF=<dir>` saves the window, mid-song.
+#[test]
+fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let one = library.entries[0].clone();
+    let session_file = library_bundle::session_file(&one.2).expect("song one's session");
+    let song = signal_assembly::song::song_on_disk(&session_file, &root.path().join("peaks")).expect("song one reads");
+    let starts: Vec<f64> = song.base.sections.iter().map(|section| section.start).collect();
+    let second = song.base.sections.get(1).expect("song one has two sections or more");
+    // A place well inside the second section: 40% through it.
+    let mid = second.start + (second.end - second.start) * 0.4;
+    // The first three sections' patch changes, for the Patch lane.
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let patches = ["Clean", "Crunch", "Drive"];
+    let cues: Vec<serde_json::Value> = song.base.sections.iter().zip(patches).map(|(section, patch)| serde_json::json!({"section": section.name, "patch": patch})).collect();
+    let sheet = serde_json::json!({"pedal": "", "songs": {one.1.clone(): cues}});
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let mut session = session();
+    let mode = Mode::Device {
+        session: Some(session.address.clone()),
+    };
+    let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    let mut publish = |run: &mut Run, cue: &Cue| {
+        let now = run.now();
+        session.host.poll(now);
+        session.host.publish(cue.clone(), now);
+    };
+    // Session plays song one from `mid`, the clock running from now.
+    let started = run.now();
+    let playing = cue(one.0, mid, started);
+    run.until_with(
+        "the link up, on song one",
+        Duration::from_secs(20),
+        |run| publish(run, &playing),
+        |run| run.has("[data-signal-link=up]") && run.has_value("data-signal-following", &one.1),
+    );
+
+    run.step = "the rig screen's Arrangement";
+    run.tap("[data-home-press=open-the-set]");
+    run.until_with("the arrangement", Duration::from_secs(10), |run| publish(run, &playing), |run| run.has("[data-foot=arrangement]"));
+    run.tap("[data-foot=arrangement]");
+    run.until_with(
+        "the arrangement's clock",
+        Duration::from_secs(10),
+        |run| publish(run, &playing),
+        |run| run.has("[data-song-arrangement]") && clock_seconds(run).is_some(),
+    );
+    let first = clock_seconds(&run).expect("a clock");
+    let expected = mid + (run.now() - started) / 1e3;
+    assert!((first - expected).abs() < 0.5, "the cursor is the show's place ({expected:.2} s), not {first:.2} s");
+    assert!(starts.iter().all(|start| (first - start).abs() > 0.5), "between section boundaries, not snapped to one: {first} vs {starts:?}");
+
+    run.step = "the show plays on";
+    let until = std::time::Instant::now() + Duration::from_millis(700);
+    while std::time::Instant::now() < until {
+        publish(&mut run, &playing);
+        run.frame();
+    }
+    let later = clock_seconds(&run).expect("a clock");
+    assert!(later > first + 0.3, "the cursor moved on with the show: {first} → {later}");
+    assert!(starts.iter().all(|start| (later - start).abs() > 0.2), "still between boundaries: {later}");
+    assert!(run.values("data-signal-arrangement").iter().any(|(title, _)| title == &one.1), "song one's arrangement");
+    if let Ok(dir) = std::env::var("ARRANGEMENT_PROOF") {
+        let _ = run.window.pixels();
+        run.frame();
+        let out = std::path::Path::new(&dir).join("follow-mid-song.png");
+        headless_window::write_png(&out, &run.window.pixels()).expect("the proof written");
+        eprintln!("proof: {} at {later:.1} s (sections start {starts:?})", out.display());
+    }
+
+    run.step = "a press on the Patch lane";
+    // Painted first, as a window paints every frame: the canvas learns its size.
+    let _ = run.window.pixels();
+    run.frame();
+    // The Patch lane's middle, over CH 1's change (this window's layout).
+    let at = (760.0, 405.0);
+    let now = run.now();
+    run.window.move_to(at, false, now);
+    run.window.down(at, now);
+    run.window.up(at, now + 16.0);
+    run.until_with("the patch menu", Duration::from_secs(5), |run| publish(run, &playing), |run| run.has("[data-arrangement-menu]"));
+    assert!(run.has_value("data-arrangement-menu", "CH 1"), "CH 1's patch menu:\n{}", run.marks());
+    assert!(run.has("[data-arrangement-edit=delete]"));
+    if let Ok(dir) = std::env::var("ARRANGEMENT_PROOF") {
+        let out = std::path::Path::new(&dir).join("follow-patch-menu.png");
+        headless_window::write_png(&out, &run.window.pixels()).expect("the proof written");
+    }
+    run.tap("[data-arrangement-patch=Lead]");
+    let sheet = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    assert!(sheet.contains("\"Lead\""), "CH 1 now plays Lead, kept in cues.json: {sheet}");
+}
+
+/// Where a set entry starts its song: the follow table's `session_start`
+/// beside the setlist (a set that skips a count-in), else the session's
+/// SONGSTART, else 0.
+#[test]
+fn an_entry_starts_its_song_where_the_follow_table_says() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let set = host.0.opens_on().expect("the made-up set");
+    host.0.order(&set).expect("its order");
+    let none = host.0.entry_start(two.0);
+    let table = serde_json::json!({
+        "tempo": [{"beats": 0.0, "seconds": 0.0, "bpm": 120.0}],
+        "songs": [
+            {"entry": one.0.0, "title": one.1, "start_beats": 0.0, "end_beats": 100.0, "session_start": 0.0},
+            {"entry": two.0.0, "title": two.1, "start_beats": 100.0, "end_beats": 200.0, "session_start": 4.137_928_038_052_109_5},
+        ],
+    });
+    std::fs::write(library.setlists.join(format!("{}.arrangement.json", set.0)), table.to_string()).expect("the table");
+    assert_eq!(host.0.entry_start(one.0), 0.0, "a song played from its top (Drive To LA)");
+    assert_eq!(host.0.entry_start(two.0), 4.137_928_038_052_109_5, "a count-in skipped (She's American)");
+    assert!(none.is_finite() && none >= 0.0, "with no table: its SONGSTART or 0 ({none})");
+}
