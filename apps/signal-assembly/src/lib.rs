@@ -48,7 +48,7 @@ pub fn setlist_store(songs: &Path, setlists: &Path) -> Box<dyn setlist::SetlistS
 /// setup in Signal's home `home` chooses.
 pub fn sound_card_rig(home: &Path) -> MakeRig {
     let home = home.to_owned();
-    Box::new(move |profile| {
+    std::sync::Arc::new(move |profile: &signal_performance::Profile| {
         let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(&home));
         on_sound_card(profile, &choose_interface(&setup))
     })

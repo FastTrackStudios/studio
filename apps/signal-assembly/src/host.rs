@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use architect::Traced;
@@ -69,6 +70,13 @@ struct Playing {
     block: u32,
 }
 
+/// A rig being made on a worker thread: its profile, and where the made
+/// rig (or why not) arrives.
+struct Loading {
+    profile: Profile,
+    made: Receiver<Result<Made, RigError>>,
+}
+
 /// What the links are.
 enum Links {
     None,
@@ -110,6 +118,10 @@ struct Served {
 
 struct State {
     playing: Option<Playing>,
+    /// The rig being made, while it is.
+    loading: Option<Loading>,
+    /// Asked for while another was being made: made after it.
+    queued: Option<Profile>,
     failed: Option<String>,
     /// A controller's Load, sent and not answered yet.
     asked: bool,
@@ -246,6 +258,8 @@ impl Desktop {
             started: Instant::now(),
             state: RefCell::new(State {
                 playing: None,
+                loading: None,
+                queued: None,
                 failed: None,
                 asked: false,
                 changed: false,
@@ -360,11 +374,55 @@ impl Desktop {
         ))
     }
 
-    /// `profile` played here, replacing the rig playing; the device's
-    /// controllers told.
+    /// `profile` played here, replacing the rig playing: the rig playing
+    /// stopped (its device freed), the new one made on a worker thread and
+    /// taken in by [`Desktop::loaded`] on a tick. Asked for while another is
+    /// being made, it is made after that one.
     fn start(&self, state: &mut State, profile: Profile) {
+        if state.loading.is_some() {
+            state.queued = Some(profile);
+            return;
+        }
         state.playing = None;
-        match (self.make_rig)(&profile) {
+        state.failed = None;
+        let (made, receiver) = std::sync::mpsc::channel();
+        let make = self.make_rig.clone();
+        let asked = profile.clone();
+        let spawned = std::thread::Builder::new().name("signal-rig-load".to_owned()).spawn(move || {
+            let _ = made.send(make(&asked));
+        });
+        match spawned {
+            Ok(_) => {
+                tracing::info!(profile = %profile.name, "signal: the rig loads");
+                state.loading = Some(Loading { profile, made: receiver });
+            }
+            Err(why) => state.failed = Some(format!("the rig couldn't start loading: {why}")),
+        }
+        state.changed = true;
+        tell_controllers(state);
+    }
+
+    /// The rig being made taken in once it is (or why it isn't), and the
+    /// one asked for meanwhile started.
+    fn loaded(&self, state: &mut State) {
+        let Some(loading) = &state.loading else { return };
+        let made = match loading.made.try_recv() {
+            Ok(made) => made,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(RigError::NotStarted {
+                why: "the rig's loading stopped".to_owned(),
+            }),
+        };
+        let Some(Loading { profile, .. }) = state.loading.take() else { return };
+        self.played(state, profile, made);
+        if let Some(next) = state.queued.take() {
+            self.start(state, next);
+        }
+    }
+
+    /// `profile`'s rig, made (or not), played; the device's controllers told.
+    fn played(&self, state: &mut State, profile: Profile, made: Result<Made, RigError>) {
+        match made {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
                 remember_rig(&self.home, &profile.name);
@@ -387,6 +445,9 @@ impl Desktop {
 
     fn stop(state: &mut State) {
         state.playing = None;
+        // A rig still being made is dropped when it arrives.
+        state.loading = None;
+        state.queued = None;
         state.changed = true;
         tell_controllers(state);
     }
@@ -643,7 +704,8 @@ impl SignalHost for Desktop {
     }
 
     fn opens_into_rig(&self) -> bool {
-        self.into_rig || self.state.borrow().playing.is_some()
+        let state = self.state.borrow();
+        self.into_rig || state.playing.is_some() || state.loading.is_some()
     }
 
     fn rigs(&self) -> Vec<String> {
@@ -807,6 +869,11 @@ impl SignalHost for Desktop {
 
     fn rig(&self) -> RigNow {
         let state = self.state.borrow();
+        if let Some(loading) = &state.loading {
+            return RigNow::Loading {
+                profile: loading.profile.name.clone(),
+            };
+        }
         if let Some(playing) = &state.playing {
             return RigNow::Playing {
                 profile: playing.profile.name.clone(),
@@ -860,6 +927,7 @@ impl SignalHost for Desktop {
     fn tick(&self) -> Tick {
         let now = self.now_ms();
         let mut state = self.state.borrow_mut();
+        self.loaded(&mut state);
         self.foot(&mut state);
         let mut link = Link::None;
         let mut asked = Vec::new();
@@ -919,7 +987,11 @@ impl SignalHost for Desktop {
             && following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
             && let Some((entry, _)) = following
             && let Some(profile) = rig_to_play(
-                state.playing.as_ref().map(|playing| &playing.profile),
+                state
+                    .playing
+                    .as_ref()
+                    .map(|playing| &playing.profile)
+                    .or(state.loading.as_ref().map(|loading| &loading.profile)),
                 self.song_profile(&state, entry),
             )
         {

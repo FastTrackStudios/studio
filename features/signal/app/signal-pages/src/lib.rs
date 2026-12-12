@@ -21,10 +21,11 @@ mod host;
 pub mod chart_pane;
 mod setlist_side;
 pub mod song_strip;
+mod splash;
 pub mod mode;
 pub mod navigation;
 pub mod song_rig;
 
 pub use app::{MODE_BAR, SignalApp, SignalAppProps, starts_at};
-pub use host::{HostRef, RigNow, SignalHost, SongSection, Tick};
+pub use host::{Began, HostRef, RigNow, SignalHost, SongSection, Tick};
 pub use mode::{Link, Mode};
