@@ -260,6 +260,14 @@ pub trait SignalHost {
     fn set_auto_patches(&self, on: bool, now: bool) {
         let _ = (on, now);
     }
+    /// Where set entry `entry` starts its song, on the song's own timeline
+    /// (seconds): its part of a show, else the follow table's start for
+    /// it, else its session's SONGSTART, else 0
+    /// (`signal_arrangement_view::timeline::entry_start`).
+    fn entry_start(&self, entry: EntryId) -> f64 {
+        let _ = entry;
+        0.0
+    }
     /// The patches the profile has, by name: what a patch change can play.
     fn patches(&self) -> Vec<String> {
         Vec::new()

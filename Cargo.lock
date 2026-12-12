@@ -19618,12 +19618,14 @@ name = "signal-arrangement-view"
 version = "26.12.3"
 dependencies = [
  "dioxus",
+ "futures-timer",
  "media",
  "signal-cues",
  "signal-live-view",
  "song-arrangement",
  "song-base",
  "timeline-lanes",
+ "web-time",
 ]
 
 [[package]]
@@ -19689,6 +19691,7 @@ dependencies = [
  "timeline-lanes",
  "tracing",
  "transient-engine",
+ "transport-link",
  "unison-engine",
 ]
 
@@ -20383,6 +20386,8 @@ version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
  "dioxus",
+ "key-bindings",
+ "key-profiles",
  "media",
  "reference-lane",
  "song-base",

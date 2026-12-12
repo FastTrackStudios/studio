@@ -13,6 +13,7 @@
 //! - [`SongOnDisk`]: what the host reads of a song from its session.
 
 pub mod patches;
+pub mod timeline;
 mod view;
 
 use std::collections::HashMap;
@@ -23,7 +24,7 @@ use media::MediaPeaks;
 use song_base::SongBase;
 use timeline_lanes::bands::Marker;
 
-pub use self::view::SignalArrangement;
+pub use self::view::{COLOURS, SignalArrangement};
 
 /// A song as its session on disk has it: its base (sections, tempo, the
 /// reference's clips), its markers, and the reference's peaks by source.

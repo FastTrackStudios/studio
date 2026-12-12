@@ -21,3 +21,6 @@ media.workspace = true
 signal-cues.workspace = true
 # Signal's look.
 signal-live-view.workspace = true
+# Signal's own clock: the cursor moved on each frame.
+futures-timer.workspace = true
+web-time.workspace = true

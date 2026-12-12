@@ -17,6 +17,18 @@ pub fn seconds_at(camera: &Camera, x: f64) -> f64 {
     (camera.scroll + x / camera.zoom.max(f64::EPSILON)).max(0.0)
 }
 
+/// The row (its index in `lanes.rows`) under `y`, pixels from the
+/// timeline's top, the rows scrolled down `scrolled`: none over the ruler
+/// and the bands, or under the last row.
+#[must_use]
+pub fn row_at(lanes: &arrangement_canvas::Lanes, scrolled: f64, y: f64) -> Option<usize> {
+    if y < lanes.top {
+        return None;
+    }
+    let inside = y - lanes.top + scrolled;
+    lanes.rows.iter().position(|row| row.top <= inside && inside < row.top + row.height)
+}
+
 /// A wheel turned at `x` pixels into the lanes: `lines` notches down
 /// (negative: up), `across` notches right. With `zoom` held (Ctrl), it
 /// zooms about the second under the pointer; else down and right scroll
@@ -56,6 +68,19 @@ mod tests {
 
     fn view(scroll: f64, zoom: f64) -> View {
         View { scroll, zoom, ..View::default() }
+    }
+
+    #[test]
+    fn a_click_is_on_the_lane_under_it_and_on_none_over_the_bands() {
+        let lane = |name: &str, height: f64| crate::Lane { name: name.into(), height, colour: None, items: Vec::new() };
+        let layout = crate::Layout { ruler: 20.0, band: 10.0, panel: 100.0 };
+        let made = crate::lanes(&theme::look::Look::fts(), &crate::Song::default(), &[lane("Reference", 60.0), lane("Patches", 40.0)], layout);
+        let top = made.top;
+        assert_eq!(row_at(&made, 0.0, top - 1.0), None, "the ruler and the bands");
+        assert_eq!(row_at(&made, 0.0, top + 10.0), Some(0));
+        assert_eq!(row_at(&made, 0.0, top + 70.0), Some(1));
+        assert_eq!(row_at(&made, 0.0, top + 101.0), None, "under the last");
+        assert_eq!(row_at(&made, 50.0, top + 20.0), Some(1), "scrolled down");
     }
 
     #[test]
