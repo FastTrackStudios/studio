@@ -107,7 +107,11 @@ pub fn IgnitionArrangement() -> Element {
     let offset = *screen.link_offset.read();
     let words = following.then(|| if offset.abs() < 0.05 { "in sync".to_owned() } else { format!("{offset:+.0} ms") });
     let asking = screen.clone();
+    let keyed = screen.clone();
     rsx! {
+        // A key on its way to the window: the arrangement's bindings (Space
+        // plays and stops, the arrows, markers, undo), as Session's has them.
+        div { style: "display:contents;", onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
         SongArrangement {
             arrangement,
             position,
@@ -126,6 +130,7 @@ pub fn IgnitionArrangement() -> Element {
                     asking.run_action(action.into());
                 }
             },
+        }
         }
     }
 }

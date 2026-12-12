@@ -1,0 +1,130 @@
+//! Ignition's last open setlist (as Signal's `last-rig.json`): written
+//! each time a set opens, with the library folders it came from; a plain
+//! start (no `--setlist`, no session named) opens it again, those folders
+//! the library's unless the environment names others. Nothing remembered:
+//! Home, the main area. `--setlist` always wins.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// The file, in Studio's config folder beside `device.styx`.
+pub const FILE: &str = "ignition-last-setlist.json";
+
+/// A set remembered: its id and the library it was opened from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LastSet {
+    pub setlist: String,
+    #[serde(default)]
+    pub songs: Option<PathBuf>,
+    #[serde(default)]
+    pub setlists: Option<PathBuf>,
+}
+
+impl LastSet {
+    /// What it says for one of the library's variables, when it knows.
+    #[must_use]
+    pub fn env(&self, name: &str) -> Option<String> {
+        let path = match name {
+            studio_config::ENV_SONGS => self.songs.as_ref(),
+            studio_config::ENV_SETLISTS => self.setlists.as_ref(),
+            _ => None,
+        };
+        path.map(|path| path.to_string_lossy().into_owned())
+    }
+}
+
+/// Where the file is on this machine.
+#[must_use]
+pub fn file() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("studio").join(FILE))
+}
+
+/// The set remembered in `text`, if it reads and names one.
+#[must_use]
+pub fn parse(text: &str) -> Option<LastSet> {
+    serde_json::from_str::<LastSet>(text).ok().filter(|last| !last.setlist.trim().is_empty())
+}
+
+/// Whether `given` (the launch's own arguments) is a plain start: no set
+/// and no session or project named.
+#[must_use]
+pub fn bare(given: &[String]) -> bool {
+    !given.iter().any(|arg| arg == "--setlist" || arg.ends_with(".rpp") || arg.ends_with(".session") || Path::new(arg).is_dir())
+}
+
+/// The launch arguments with the remembered set opened, when `given` is a
+/// plain start and one is remembered; else as they were, and none used.
+#[must_use]
+pub fn opened(args: Vec<String>, given: &[String], last: Option<LastSet>) -> (Vec<String>, Option<LastSet>) {
+    match last.filter(|_| bare(given)) {
+        Some(last) => {
+            let mut args = args;
+            args.push("--setlist".to_owned());
+            args.push(last.setlist.clone());
+            (args, Some(last))
+        }
+        None => (args, None),
+    }
+}
+
+// layout:allow(static) the library folders this Ignition opened, set once at launch, read each time a set opens to remember it with them
+static FOLDERS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+
+/// This process remembers sets from now on, with these library folders
+/// (Ignition's launch, once its configuration is read).
+pub fn keep_folders(songs: PathBuf, setlists: PathBuf) {
+    let _ = FOLDERS.set((songs, setlists)); // Once: the library doesn't change under a running app.
+}
+
+/// Set `setlist` remembered as the last open, when this process keeps
+/// them ([`keep_folders`]); unchanged text isn't written again. A write
+/// that fails is said in the log and changes nothing else.
+pub fn remember(setlist: &str) {
+    let (Some((songs, setlists)), Some(path)) = (FOLDERS.get(), file()) else { return };
+    let last = LastSet { setlist: setlist.to_owned(), songs: Some(songs.clone()), setlists: Some(setlists.clone()) };
+    let Ok(text) = serde_json::to_string_pretty(&last) else { return };
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+        return;
+    }
+    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text));
+    if let Err(why) = written {
+        tracing::warn!(%why, path = %path.display(), "the last open setlist wasn't remembered");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    fn recital() -> LastSet {
+        LastSet { setlist: "recital".into(), songs: Some("/data/Songs".into()), setlists: Some("/data/Setlists".into()) }
+    }
+
+    #[test]
+    fn a_plain_start_opens_the_set_remembered() {
+        let given = strings(&["--dmx-usb", "/dev/cu.usbserial-X"]);
+        let (args, used) = opened(strings(&["--reference"]), &given, Some(recital()));
+        assert_eq!(args, strings(&["--reference", "--setlist", "recital"]));
+        assert_eq!(used, Some(recital()));
+    }
+
+    #[test]
+    fn a_set_named_wins_and_nothing_remembered_opens_home() {
+        let given = strings(&["--setlist", "other"]);
+        assert_eq!(opened(given.clone(), &given, Some(recital())), (given, None));
+        assert_eq!(opened(Vec::new(), &[], None), (Vec::new(), None));
+    }
+
+    #[test]
+    fn the_remembered_folders_fill_the_library_and_a_bad_file_is_none() {
+        let last = parse(r#"{"setlist":"recital","songs":"/data/Songs","setlists":"/data/Setlists"}"#).expect("reads");
+        assert_eq!(last.env(studio_config::ENV_SONGS).as_deref(), Some("/data/Songs"));
+        assert_eq!(last.env("STUDIO_PERSON"), None);
+        assert_eq!(parse(r#"{"setlist":" "}"#), None);
+        assert_eq!(parse("not json"), None);
+    }
+}

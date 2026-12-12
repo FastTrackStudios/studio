@@ -21,10 +21,11 @@ DATA="/Volumes/dev-drive/studio-data/recital"
 DMX="/dev/cu.usbserial-B003M6ML"
 stop() { echo "$1"; read -r -p "Press Return to close." _; exit 1; }
 
-# By exact program path, never by name alone (a `studio` elsewhere isn't it).
+# By exact program path, never by name alone (a `studio` elsewhere isn't it),
+# and Ignition only as the app runs (`ignition --…` or bare), never an `ignition mcp` client.
 pgrep -f '^/Applications/Studio.app/Contents/MacOS/studio( |$)' >/dev/null \
     && stop "Studio is running. Quit Studio first: Ignition and Studio share Live's follow, the DMX USB port and the lights' link."
-pgrep -f '/Ignition.app/Contents/MacOS/ignition( |$)' >/dev/null && stop "Ignition is already running."
+pgrep -f '/Ignition.app/Contents/MacOS/ignition( --|$)' >/dev/null && stop "Ignition is already running."
 [ -x "$APP/Contents/MacOS/ignition" ] || stop "No Ignition at /Applications/Ignition.app or $here/Ignition.app"
 [ -d "$DATA/Songs" ] || stop "The recital's songs aren't at $DATA/Songs (is dev-drive mounted?)"
 # Always asked for: a port that isn't there is looked for again every second
