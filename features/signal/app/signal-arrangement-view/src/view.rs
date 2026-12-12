@@ -17,7 +17,8 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use signal_cues::{Cue, CueEdit};
 use signal_live_view::tokens::{FILL, FONT, INK, INK_2, INK_3, LIVE, ON_LIVE, RULE, RULE_STRONG, SHEET_2, WELL};
-use song_arrangement::{Arrangement, Ask, Press, SongArrangement};
+use song_arrangement::{Arrangement, Ask, SongArrangement};
+use timeline_lanes::Press;
 use web_time::Instant;
 
 use crate::SongRef;

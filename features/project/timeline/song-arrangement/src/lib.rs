@@ -25,7 +25,6 @@ use timeline_lanes::bands::Marker;
 use timeline_lanes::{Lane, Song};
 
 pub use self::view::SongArrangement;
-pub use timeline_lanes::Press;
 
 /// One zoom button's step.
 pub const ZOOM_STEP: f64 = 1.5;
