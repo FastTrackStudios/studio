@@ -1,6 +1,6 @@
 //! The places that aren't Sessions: Home (the prototype's: the set next
-//! up, the others coming, then a shelf of covers to open), Setlists and
-//! Signal. No titles, dates or headings: the sidebar or the foot says
+//! up, the others coming, then a shelf of covers to open), Ignition's
+//! Shows and Signal's Rig. No titles, dates or headings: the sidebar or the foot says
 //! where this is, and the covers say what they are.
 
 use dioxus::prelude::*;
@@ -18,7 +18,7 @@ const COMING: usize = 3;
 
 /// Home.
 #[component]
-pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> Element {
+pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandler<Press>) -> Element {
     let next = home.next_up();
     // The dated sets still to come, after the next, soonest first.
     let mut coming: Vec<(usize, &SetlistCard, setlist::Date)> = home
@@ -39,7 +39,10 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
     let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
     let nothing = next.is_none() && home.recent.is_empty() && home.setlists.is_empty() && home.shows.is_empty() && home.records.is_empty();
     let tools = Some(rsx! {
-        OpenRealtime { on_press }
+        // Realtime is the lights': only an app with them offers it.
+        if lights {
+            OpenRealtime { on_press }
+        }
         if !phone {
             NewProject { on_press }
         }
@@ -169,7 +172,45 @@ pub fn HomeView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> E
     }
 }
 
-/// Signal: the rigs, then the other presets.
+/// Ignition's Shows: Realtime for busking, then each setlist, which opens
+/// on its Overview, every song with its light show.
+#[component]
+pub fn LightShowsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> Element {
+    let sets: Vec<(usize, &SetlistCard)> = home.setlists.iter().enumerate().filter(|(_, card)| !card.studio && home.setlist_here(card)).collect();
+    let tools = Some(rsx! {
+        OpenRealtime { on_press }
+    });
+    rsx! {
+        Page {
+            PlaceBar { phone, on_press, tools }
+            div { class: "body",
+                if sets.is_empty() {
+                    div { class: "ln-empty",
+                        p { "No setlists with light shows yet." }
+                    }
+                }
+                div { class: "agenda", "data-home-list": "light-shows",
+                    for (n , card) in sets {
+                        button {
+                            key: "{card.id.0}",
+                            class: "ag",
+                            "data-home-setlist": "{card.name}",
+                            onclick: move |_| on_press.call(Press::Setlist(n)),
+                            span { class: "sc", Art { name: card.name.clone(), art: card.art.clone() } }
+                            span { class: "mid",
+                                span { class: "t1", "{card.name}" }
+                                span { class: "s1", "{songs_words(card.songs)}" }
+                            }
+                            span { class: "chev", Icon { name: I::ChevRight, size: 16 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Signal's Rig: the rigs, then the other presets.
 #[component]
 pub fn SignalView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> Element {
     let signal = &home.signal;

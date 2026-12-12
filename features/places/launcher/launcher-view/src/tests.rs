@@ -148,6 +148,26 @@ mod foot {
         (pill, window.find("[data-home-sets]"))
     }
 
+    /// Whether the phone's pill at Home draws a button for `place`.
+    fn pill_has(app: launcher_model::navigation::App, place: launcher_model::navigation::Place) -> bool {
+        let at = launcher_model::navigation::Where { app, ..launcher_model::navigation::Where::default() };
+        let vdom = VirtualDom::new_with_props(FootAt, FootAtProps { at, low: None });
+        let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
+        window.settle(0.0);
+        window.settle(500.0);
+        window.find(&format!("[data-home-pill] [data-home-place={}]", place.name())).is_some()
+    }
+
+    #[test]
+    fn each_apps_pill_draws_its_places_and_no_other() {
+        use launcher_model::navigation::{App, PLACES};
+        for app in [App::Studio, App::Session, App::Ignition, App::Signal] {
+            for place in PLACES {
+                assert_eq!(pill_has(app, place), app.has_place(place), "{app:?} / {place:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_pill_sits_where_it_would_with_no_dots() {
         use launcher_model::navigation::{Opened, Place, Tab, Where};

@@ -171,7 +171,13 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (None, Some(_), None) if !opening.realtime => first_setlist(&library, browser::today_days()),
         (setlist, ..) => setlist,
     };
-    let start = Where { app: product.app, ..opening.at(setlist) };
+    // As this app has it: another app's place (`/signal` on Session) opens Home, and
+    // the page says where it lives.
+    if let Some(place) = opening.elsewhere(product.app) {
+        let lives = place.owner().map_or("another app", |app| app.name());
+        note = Some(format!("{} is in {lives}, not {}", place.name(), product.app.name()));
+    }
+    let start = opening.in_app(product.app, setlist);
     let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone()));
     Ok(Ready { start, library, players, note, writes, relay })
 }
@@ -204,7 +210,7 @@ pub fn Studio(ready: Ready) -> Element {
         let store = store.clone();
         move || library::home(&store, today)
     });
-    let mut at = use_signal(Where::default);
+    let mut at = use_signal(|| Where { app: crate::product::get().app, ..Where::default() });
     let mut order = use_signal(|| None::<RunningOrder>);
     let session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -226,6 +232,8 @@ pub fn Studio(ready: Ready) -> Element {
         let read_shown = read_shown.clone();
         move |next: Where| {
             let was = at.peek().clone();
+            // Whatever moved keeps this app's places and tabs.
+            let next = next.within(was.app);
             match library::setlist_of(&next.stack) {
                 Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {
                     let opened = library::running_order(&store, &id);

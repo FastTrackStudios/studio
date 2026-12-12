@@ -18,7 +18,8 @@ pub fn place_icon(place: Place) -> I {
         Place::Home => I::Home,
         Place::Sessions => I::Disc,
         Place::Setlists => I::Setlist,
-        Place::Signal => I::Rig,
+        Place::LightShows => I::Bulb,
+        Place::Rig => I::Rig,
     }
 }
 
@@ -167,7 +168,7 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
                 }
             }
             div { class: "sidetabs",
-                for place in at.app.places() {
+                for place in at.app.places().iter().copied() {
                     {
                         let count = home.count(place).map(|n| n.to_string()).unwrap_or_default();
                         let on = at.place == place;
@@ -441,7 +442,8 @@ pub fn Foot(
             let tabs = at
                 .app
                 .places()
-                .into_iter()
+                .iter()
+                .copied()
                 .map(|place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
                 .collect();
             (tabs, at.app.makes_projects().then(|| ("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))

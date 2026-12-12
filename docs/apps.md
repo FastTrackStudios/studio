@@ -279,6 +279,24 @@ ships the references encoded as Studio's does (`ios.sh` `PROXIES=1`, the
 default for Ignition too). The Home screen's clock choice comes with its
 design.
 
+**Top-level navigation is the app's (owner, 2026-12-11).** Every app shows its
+own places and no other's, on the desktop's sidebar, the phone's pill and the
+web alike, chosen in one place, `App::places` (`launcher_model::navigation`):
+
+| app | places | its view's tabs |
+|---|---|---|
+| Session | Home · Setlists · **Sessions** | Session · Mixer · FX · Editor |
+| Ignition | Home · Setlists · **Shows** | Ignition · Looks · FX · Rig (+ More) |
+| Signal | Home · Setlists · **Rig** | Signal · Switches · Macros · Browser |
+| Studio | Home · Sessions · Setlists · Shows · Rig | every set (swiped) |
+
+Session has no Signal tab and no Ignition tabs (Signal still loads inside a
+Session track like a plugin: an insert, not a tab); Realtime, the busk, is
+Ignition's, so Home offers it only there. `Where::within(app)` is where every
+opening (a launch argument, a link, a move) ends, so a place or tab of another
+app's is Home or the set's first tab on every platform; `Where` keeps its app
+across every move. `tests_apps.rs` in launcher-model checks each app's set.
+
 **Phone navigation in the split apps (owner, 2026-12-10).** No pill
 swipe and no set dots. Each app lands on the Overview (Session and the
 combined Studio: Overview, Teams, Chart, Lyrics; Ignition: Overview and
@@ -408,7 +426,10 @@ landing in front of it:
 
 **The app's routes.** The page never rewrites its own address; it reads it once
 when it opens (`opening::parse`): `/home` is the app's home, named (so is every
-place: `/sessions`, `/setlists`, `/signal`), `/setlists/<id>` opens a setlist by
+place the app has: `/setlists`, and its own: Session's `/sessions`, Ignition's
+`/shows`, Signal's `/rig`, the old `/signal` still naming the rig; a place of
+another app's opens Home, with a line saying which app has it),
+`/setlists/<id>` opens a setlist by
 id or name, `/setlists/<id>/<tab>` one of its tabs, `/s/<org>/<token>` a share
 link, and the query's words (`?tab=lyrics&song=2`) have the last word. Any other
 path opens Home. Wherever the app sends someone "home" (the sign-in's return

@@ -23,7 +23,7 @@ pub struct Opening {
 
 /// A place by the name the pill says, any case.
 fn place_named(name: &str) -> Option<Place> {
-    launcher_model::navigation::PLACES.into_iter().find(|place| place.name().eq_ignore_ascii_case(name))
+    Place::named(name)
 }
 
 /// A setlist's tab by the name its pill says, any case.
@@ -45,7 +45,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Opening, String> 
         match flag.as_str() {
             "--place" => {
                 let name = value()?;
-                opening.place = Some(place_named(&name).ok_or_else(|| format!("no place {name}: Home, Sessions, Setlists or Signal"))?);
+                opening.place = Some(place_named(&name).ok_or_else(|| format!("no place {name}: Home, Sessions, Setlists, Shows or Rig"))?);
             }
             "--setlist" => opening.setlist = Some(value()?),
             "--realtime" => opening.realtime = true,
