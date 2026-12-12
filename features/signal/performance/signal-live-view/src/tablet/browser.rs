@@ -773,8 +773,6 @@ fn SearchResults(disk: Disk, kinds: Vec<Kind>, q: String, raw: String) -> Elemen
     }
 }
 
-/// The rail's right-hand rule.
-const RULE_LINE: &str = "1px solid #222228"; // RULE
 
 #[cfg(test)]
 mod tests {

@@ -19594,6 +19594,7 @@ dependencies = [
  "show-follow",
  "show-link",
  "show-position",
+ "signal",
  "signal-assembly",
  "signal-cues",
  "signal-live-view",
