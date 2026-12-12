@@ -151,3 +151,14 @@ fn a_server_without_devices_offers_no_device_tools() {
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     assert!(!reply[0]["result"]["tools"].to_string().contains("studio_devices"));
 }
+
+#[test]
+fn an_op_only_the_chosen_device_serves_reaches_it() -> Result<(), Fault> {
+    let surface = targeted(true);
+    assert_eq!(surface.call("signal.play_patch", json!({})).expect_err("unknown here").class, Class::NotFound, "no device chosen: the server's own table");
+    surface.call(USE_DEVICE, json!({ "device": "web" }))?;
+    let fault = surface.call("signal.play_patch", json!({ "patch": "Lead" })).expect_err("the tab serves no patches");
+    assert_eq!(fault.class, Class::NotServed);
+    assert!(fault.message.contains("the tab"), "the device answered, not the server: {}", fault.message);
+    Ok(())
+}
