@@ -1630,6 +1630,22 @@ impl Screen {
 
     /// The follow offset set to `ms` (a nudge's), as the mode menu's
     /// offset buttons set it: saved with the setlist's follow table.
+    /// Where this engine's sound goes now: its output, the master's
+    /// outputs, the reference monitor, whether it follows (Ignition's
+    /// audio face).
+    pub fn audio_now(&self) -> crate::audio_face::Audio {
+        let Some(hub) = &self.platform.hub else { return crate::audio_face::Audio::default() };
+        let hub = hub.borrow();
+        let engine = hub.engine();
+        let outputs = self.project.peek().mixer.settings().master_outputs.first().map(|out| (out.outputs.start + 1, out.outputs.start + out.outputs.count.max(1)));
+        crate::audio_face::Audio {
+            device: engine.device_name(),
+            outputs,
+            monitor: engine.device_settings().output.reference_monitor.on,
+            following: !matches!(crate::link_mode::mode(&self.link.peek()), crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached),
+        }
+    }
+
     pub fn set_follow_offset(&self, ms: f64) {
         let Some(hub) = &self.platform.hub else { return };
         let by = self.platform.studio.borrow().who().author;
@@ -1913,6 +1929,13 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
     };
     let performing = screen.clone();
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
+    // Ignition says where its sound goes, beside the link.
+    let ignition = crate::launch::product() == crate::launch::Product::Ignition;
+    let audio_width = if ignition { crate::audio_face::WIDTH } else { 0.0 };
+    let reading = screen.clone();
+    let read_audio = use_callback(move |()| reading.audio_now());
+    let monitoring = screen.clone();
+    let on_monitor = move |on: bool| monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
     rsx! {
         div {
             style: "width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
@@ -1926,13 +1949,16 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
                     playhead: screen.playhead,
                     left_at: screen.left_at,
                     navigator: screen.navigator,
-                    width: width - crate::link_mode::FACE_WIDTH - if screen.lights_chip.read().is_some() { crate::lights_link::CHIP_WIDTH } else { 0.0 },
+                    width: width - crate::link_mode::FACE_WIDTH - audio_width - if screen.lights_chip.read().is_some() { crate::lights_link::CHIP_WIDTH } else { 0.0 },
                     on_perform,
                 }
             }
             // Whether phones can drive the lights (the pass, how many are
             // on): on every screenset, Home and Venue too.
             crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+            if ignition {
+                crate::audio_face::AudioFace { read: read_audio, on_monitor }
+            }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
             // Not on Home: the mode is a session's. Ignition's whole window

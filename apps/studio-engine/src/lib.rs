@@ -114,6 +114,7 @@ use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
+pub use sound_card::output_rate;
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
 use automate::Fader;

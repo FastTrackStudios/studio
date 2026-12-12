@@ -292,6 +292,15 @@ impl Drop for Handback {
     }
 }
 
+/// The rate the output device `output` names runs at now (part of its
+/// name; empty: the default output), Hz: what an engine opened on it must
+/// run at when the device won't change (a Mac's built-in speakers held at
+/// 44.1 kHz run no blocks for a 48 kHz stream). None: no such device.
+pub fn output_rate(output: &str) -> Option<u32> {
+    let choice = Choice { output: output.to_owned(), ..Choice::default() };
+    output_device(&choice)?.default_output_config().ok().map(|config| config.sample_rate())
+}
+
 /// The names of the devices with outputs, then of those with inputs.
 pub fn device_names() -> (Vec<String>, Vec<String>) {
     let host = cpal::default_host();
