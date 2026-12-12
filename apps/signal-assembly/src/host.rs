@@ -22,7 +22,7 @@ use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
 use crate::card::{Made, MakeRig};
 use crate::pedal::Pedal;
-use signal_cues::{CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
+use signal_cues::{CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
 
 /// The cue sheet's file in Signal's home: each song's sections and the
 /// patch each plays, stepped through from the pedal.
@@ -428,6 +428,51 @@ fn read_sheet(home: &Path) -> CueSheet {
     }
 }
 
+/// How many backups of the cue sheet are kept.
+const SHEET_BACKUPS: usize = 10;
+
+/// `sheet` saved as the cue sheet in Signal's home `home`: the one it
+/// replaces kept as `cues.json.bak-<unix-secs>` (the last
+/// [`SHEET_BACKUPS`] of them), written through a temporary file so a crash
+/// never leaves half a sheet. The one way the sheet is written.
+fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
+    let path = home.join(CUE_SHEET);
+    std::fs::create_dir_all(home).map_err(|why| format!("Signal's home: {why}"))?;
+    if path.exists() {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
+        prune_backups(home);
+    }
+    let text = serde_json::to_string_pretty(sheet).map_err(|why| why.to_string())?;
+    let temporary = home.join(format!("{CUE_SHEET}.tmp"));
+    std::fs::write(&temporary, text).map_err(|why| format!("the cue sheet: {why}"))?;
+    std::fs::rename(&temporary, &path).map_err(|why| format!("the cue sheet: {why}"))?;
+    tracing::info!(path = %path.display(), "signal: the cue sheet saved");
+    Ok(())
+}
+
+/// The cue sheet's backups in `home` past the last [`SHEET_BACKUPS`],
+/// oldest first, removed.
+fn prune_backups(home: &Path) {
+    let prefix = format!("{CUE_SHEET}.bak-");
+    let Ok(entries) = std::fs::read_dir(home) else { return };
+    let mut backups: Vec<(u64, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let secs = name.strip_prefix(&prefix)?.parse::<u64>().ok()?;
+            Some((secs, entry.path()))
+        })
+        .collect();
+    backups.sort();
+    let extra = backups.len().saturating_sub(SHEET_BACKUPS);
+    for (_, path) in backups.into_iter().take(extra) {
+        if let Err(why) = std::fs::remove_file(&path) {
+            tracing::warn!(path = %path.display(), %why, "signal: an old cue sheet backup stays");
+        }
+    }
+}
+
 /// The profile kept by Signal's library: every edit saved there.
 struct LibraryProfile {
     profile: RefCell<Profile>,
@@ -616,6 +661,33 @@ impl SignalHost for Desktop {
         let cue = section.min(state.sheet.cues(title).len().saturating_sub(1));
         state.place = Some(Place { song, cue });
         self.cue(&mut state);
+    }
+
+    fn edit_cues(&self, entry: EntryId, edit: CueEdit) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return Err("that song isn't in the set open".to_owned());
+        };
+        let title = state.songs[song].1.clone();
+        let mut sheet = read_sheet(&self.home);
+        signal_cues::apply(&mut sheet, &title, &edit).map_err(|why| why.to_string())?;
+        save_sheet(&self.home, &sheet)?;
+        let on = |state: &State| state.place.filter(|at| at.song == song).and_then(|at| state.sheet.cues(&title).get(at.cue).cloned());
+        let before = on(&state);
+        state.sheet = sheet;
+        if let Some(at) = state.place
+            && at.song == song
+        {
+            let count = state.sheet.cues(&title).len();
+            state.place = Some(Place {
+                song,
+                cue: at.cue.min(count.saturating_sub(1)),
+            });
+            if on(&state) != before {
+                self.cue(&mut state);
+            }
+        }
+        Ok(())
     }
 
     fn rig(&self) -> RigNow {
