@@ -41,6 +41,8 @@ use serde_json::{Value, json};
 pub mod client;
 #[cfg(feature = "native")]
 pub mod link;
+#[cfg(feature = "native")]
+pub mod queued;
 #[cfg(feature = "relay")]
 pub mod relay;
 

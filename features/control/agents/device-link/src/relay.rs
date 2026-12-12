@@ -355,3 +355,17 @@ async fn route(relay: &Relay, user: &str, to: &str, request: &Value, effect: &st
         }
     }
 }
+
+/// A relay for one owner's devices on a network of their own (a venue's
+/// LAN, no internet): every device and agent bringing `token` is that
+/// owner, nobody else is let in. The relay an app hosts itself (Signal on
+/// the stage computer, `--hub`).
+///
+/// # Errors
+/// An empty token, or the port won't open.
+pub fn hub(listen: &str, token: &str) -> Result<Running, String> {
+    if token.trim().is_empty() {
+        return Err("a hub needs a pass to let devices in".to_owned());
+    }
+    spawn(listen, Config::new(Arc::new(Tokens::new([("owner", token.trim())]))))
+}

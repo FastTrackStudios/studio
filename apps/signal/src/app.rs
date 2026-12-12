@@ -114,6 +114,23 @@ pub fn main() -> ExitCode {
                 .map_err(|why| tracing::warn!(%why, "signal: the window serves no control socket"))
                 .ok()
         });
+    // The owner's agents, through the hub on the stage computer (the iPad,
+    // docs/mcp/devices.md): only when the owner said so on this device.
+    #[cfg(unix)]
+    let _linked = if shot_to.is_none() { link_agents(&options, &desktop) } else { None };
+    // The hub the owner's devices link to (the stage computer, `--hub`).
+    #[cfg(all(unix, not(target_os = "ios")))]
+    let _hub = (options.hub && shot_to.is_none())
+        .then(|| match options.session_pass.as_deref() {
+            Some(pass) => signal_assembly::device::hub(&format!("0.0.0.0:{}", signal_assembly::device::HUB_PORT), pass)
+                .map_err(|why| tracing::warn!(%why, "signal: no hub"))
+                .ok(),
+            None => {
+                tracing::warn!("signal: --hub needs the show's pass (--session-pass) to let devices in");
+                None
+            }
+        })
+        .flatten();
     let host = HostRef(desktop);
     match shot_to {
         Some(out) => shot(host, &out, options.size, &options.clicks),
@@ -122,6 +139,32 @@ pub fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// This window linked to the hub, as `options` say (`--agents`, the hub
+/// being `--relay` or else the computer followed, behind the show's pass).
+#[cfg(unix)]
+fn link_agents(options: &Options, desktop: &Desktop) -> Option<device_link::link::Linked> {
+    let access = device_link::Access::named(options.agents.as_deref()?)?;
+    if access == device_link::Access::Off {
+        return None;
+    }
+    let followed = match &options.mode {
+        Mode::Device { session } => session.clone(),
+        _ => None,
+    };
+    let Some(relay) = options.relay.clone().or_else(|| followed.map(|host| host.split(':').next().unwrap_or_default().to_owned())) else {
+        tracing::warn!("signal: --agents needs a hub to link to (--relay, or the computer followed)");
+        return None;
+    };
+    let Some(pass) = options.session_pass.clone() else {
+        tracing::warn!("signal: --agents needs the show's pass (--session-pass)");
+        return None;
+    };
+    let name = options.device_name.clone().unwrap_or_else(|| if cfg!(target_os = "ios") { "Signal on the iPad".to_owned() } else { "Signal on the desktop".to_owned() });
+    signal_assembly::device::link(desktop.agents(), signal_assembly::device::Linking { relay, pass, access, name })
+        .map_err(|why| tracing::warn!(%why, "signal: agents can't reach this window"))
+        .ok()
 }
 
 /// How Signal opens when it's started with nothing said (from the Dock or
@@ -137,6 +180,20 @@ struct Launch {
     setlist: Option<String>,
     /// Load the rig at once.
     load: bool,
+    /// Follow the show on this computer (`stage.local`, `host:port`): the
+    /// iPad's way to `--follow-session`, which it can't be given.
+    follow: Option<String>,
+    /// The show's pass (`--session-pass`): following it, and the hub's.
+    session_pass: Option<String>,
+    /// Agents may reach this Signal through the hub: `off` (the default),
+    /// `read` or `control` (`--agents`).
+    agents: Option<String>,
+    /// The hub to link to, when not the computer followed (`--relay`).
+    relay: Option<String>,
+    /// What agents see this Signal as (`--device-name`).
+    device_name: Option<String>,
+    /// Host the hub the owner's devices link to (`--hub`).
+    hub: bool,
     /// The last rig chosen (`last-rig.json`, written as a rig starts): a
     /// plain start loads it and opens into it.
     #[serde(skip)]
@@ -185,6 +242,12 @@ struct Options {
     profile: String,
     session_pass: Option<String>,
     rig_pass: Option<String>,
+    /// Agents reach this Signal through a hub (`--agents read|control`).
+    agents: Option<String>,
+    relay: Option<String>,
+    device_name: Option<String>,
+    /// Host the hub (`--hub`).
+    hub: bool,
     load: bool,
     /// `--profile` was given.
     profile_named: bool,
@@ -206,6 +269,10 @@ impl Options {
             profile: PROFILE.to_owned(),
             session_pass: None,
             rig_pass: None,
+            agents: None,
+            relay: None,
+            device_name: None,
+            hub: false,
             load: false,
             profile_named: false,
             into_rig: false,
@@ -224,6 +291,10 @@ impl Options {
                     options.profile_named = true;
                 }
                 "--session-pass" => options.session_pass = Some(value()?),
+                "--agents" => options.agents = Some(value()?),
+                "--relay" => options.relay = Some(value()?),
+                "--device-name" => options.device_name = Some(value()?),
+                "--hub" => options.hub = true,
                 "--rig-pass" => options.rig_pass = Some(value()?),
                 "--click" => options.clicks.push(value()?),
                 "--load" => options.load = true,
@@ -245,12 +316,24 @@ impl Options {
     fn with_launch(self, launch: &Launch) -> Options {
         let bare = self.setlist.is_none() && !self.load && matches!(self.mode, Mode::Standalone);
         let remembered = launch.last_rig.clone().filter(|_| bare && !self.profile_named);
+        // A plain start follows the computer launch.json names (the iPad's
+        // only way to); a mode given by flag wins.
+        let mode = match (&self.mode, &launch.follow) {
+            (Mode::Standalone, Some(host)) if !host.trim().is_empty() => Mode::Device { session: Some(host.trim().to_owned()) },
+            _ => self.mode.clone(),
+        };
         Options {
             setlist: self.setlist.or_else(|| launch.setlist.clone().filter(|_| bare)),
             load: self.load || (bare && (launch.load || remembered.is_some())),
             profile: remembered.unwrap_or(self.profile),
             songs: launch.songs.clone(),
             setlists: launch.setlists.clone(),
+            mode,
+            session_pass: self.session_pass.or_else(|| launch.session_pass.clone()),
+            agents: self.agents.or_else(|| launch.agents.clone()),
+            relay: self.relay.or_else(|| launch.relay.clone()),
+            device_name: self.device_name.or_else(|| launch.device_name.clone()),
+            hub: self.hub || launch.hub,
             ..self
         }
     }

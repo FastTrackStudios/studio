@@ -186,7 +186,13 @@ impl Surface for Targeted {
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
-        let name = self.op(op)?.name.clone();
+        let name = match self.op(op) {
+            Ok(found) => found.name.clone(),
+            // An op only the chosen device serves (Signal's own on an
+            // iPad): the device knows it, and says so when it doesn't.
+            Err(_) if self.current().is_some() && op.contains('.') => return self.target()?.call(op, args),
+            Err(fault) => return Err(fault),
+        };
         match name.as_str() {
             DEVICES => Ok(self.list()),
             USE_DEVICE => self.choose(&args),

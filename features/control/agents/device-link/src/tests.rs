@@ -218,4 +218,61 @@ mod linked {
         let answer = socket.read().unwrap().into_text().unwrap();
         assert!(answer.contains("refused"), "{answer}");
     }
+
+    /// The iPad's case: an app hosting the hub behind its pass, a device
+    /// linked from inside an app (a thread of its own) answering on the
+    /// app's thread (the queue), an agent with the pass reaching it; a
+    /// wrong pass let in nowhere.
+    #[test]
+    fn a_hub_behind_a_pass_reaches_an_apps_own_link_answered_on_the_apps_thread() {
+        let hub = relay::hub("127.0.0.1:0", "J71D-ZD9M-CTB7").unwrap();
+        assert!(relay::hub("127.0.0.1:0", " ").is_err(), "no hub without a pass");
+        let (surface, inbox) = crate::queued::Queued::new(vec![
+            Op::new("signal.play_patch", Effect::Changes, "Play a patch.", json!({ "type": "object" })),
+            Op::new("signal.state", Effect::Reads, "What plays.", json!({ "type": "object" })),
+        ]);
+        let mut ipad = device("ipad-signal", Access::Control);
+        ipad.platform = Platform::Ios;
+        ipad.app = "Signal".into();
+        let linked = link::spawn(url(&hub), "J71D-ZD9M-CTB7".into(), ipad, link::surface_answer(surface.clone(), Access::Control, None), Arc::new(|| json!({ "song": "Fire" }))).unwrap();
+        // The app's screen: answers what's waiting on each tick.
+        let playing = Arc::new(Mutex::new(String::from("Clean")));
+        let screen_stop = Arc::new(AtomicBool::new(false));
+        let screen = std::thread::spawn({
+            let (playing, stop) = (playing.clone(), screen_stop.clone());
+            move || {
+                while !stop.load(Ordering::Relaxed) {
+                    for call in inbox.waiting() {
+                        let answer = match call.op.as_str() {
+                            "signal.play_patch" => {
+                                *playing.lock().unwrap() = call.args["patch"].as_str().unwrap_or_default().to_owned();
+                                Ok(Value::Null)
+                            }
+                            _ => Ok(json!({ "patch": *playing.lock().unwrap() })),
+                        };
+                        call.answer(answer);
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
+        let client = Arc::new(RelayClient::connect(&url(&hub), "J71D-ZD9M-CTB7", "signal mcp on voyager").unwrap());
+        let end = Instant::now() + Duration::from_secs(5);
+        while client.devices().unwrap().is_empty() {
+            assert!(Instant::now() < end, "the iPad never registered: {:?}", linked.last());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(matches!(linked.last(), Some(Event::Registered { .. })));
+        let devices = client.devices().unwrap();
+        assert_eq!((devices[0].platform, devices[0].app.as_str(), devices[0].online), (Platform::Ios, "Signal", true));
+        let remote = RemoteSurface::new(client.clone(), "ipad-signal", Vec::new());
+        assert_eq!(remote.served().unwrap().as_array().map(Vec::len), Some(2), "the device says the ops it serves");
+        remote.call("signal.play_patch", json!({ "patch": "Lead" })).unwrap();
+        assert_eq!(remote.call("signal.state", json!({})).unwrap(), json!({ "patch": "Lead" }));
+        assert_eq!(*playing.lock().unwrap(), "Lead");
+        assert!(RelayClient::connect(&url(&hub), "a-guess", "stranger").is_err(), "a wrong pass is let in nowhere");
+        screen_stop.store(true, Ordering::Relaxed);
+        screen.join().unwrap();
+        drop(linked);
+    }
 }

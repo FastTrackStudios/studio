@@ -149,8 +149,24 @@ impl Directory for Devices {
         }
         let relay = self.relays.iter().find(|relay| Some(&relay.url) == device.via.as_ref()).ok_or_else(|| Fault::new(Class::NotFound, format!("no relay for {}", device.id)))?;
         let client = self.client(relay).map_err(|why| Fault::new(Class::Unavailable, why))?;
-        Ok(Arc::new(RemoteSurface::new(client, device.id.clone(), self.ops.clone())))
+        // The ops the device serves of its own (Signal's on an iPad) beside
+        // the server's table: they can be described and run by name.
+        let mut ops = self.ops.clone();
+        let served = RemoteSurface::new(client.clone(), device.id.clone(), Vec::new()).served().ok();
+        for op in served.as_ref().and_then(Value::as_array).into_iter().flatten() {
+            if let Some(op) = served_op(op).filter(|op| !ops.iter().any(|known| known.name == op.name)) {
+                ops.push(op);
+            }
+        }
+        Ok(Arc::new(RemoteSurface::new(client, device.id.clone(), ops)))
     }
+}
+
+/// An op a device says it serves, read back from its JSON.
+fn served_op(op: &Value) -> Option<Op> {
+    let effect = serde_json::from_value(op["effect"].clone()).unwrap_or(architect_surface::Effect::Changes);
+    let description = op["description"].as_str().or_else(|| op["summary"].as_str()).unwrap_or_default();
+    Some(Op::new(op["name"].as_str()?, effect, description, op.get("input").cloned().unwrap_or_else(|| serde_json::json!({ "type": "object" }))))
 }
 
 /// The surface `ignition mcp` runs on: the local app (if attached) and

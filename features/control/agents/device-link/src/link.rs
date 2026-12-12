@@ -123,3 +123,44 @@ fn once(url: &str, token: &str, device: &Device, answer: &Answer, open: &Open, s
     let _ = socket.close(None);
     Ok(())
 }
+
+/// A device kept linked on a thread of its own ([`spawn`]); dropped, it
+/// stops (the thread ends on its next look, within [`OPEN_EVERY`]).
+pub struct Linked {
+    stop: Arc<AtomicBool>,
+    state: Arc<std::sync::Mutex<Option<Event>>>,
+}
+
+impl Linked {
+    /// What the link last told: registered, or lost and why (none yet).
+    #[must_use]
+    pub fn last(&self) -> Option<Event> {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+}
+
+impl Drop for Linked {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// [`run`] on a thread of its own: an app linking itself while it runs
+/// (the iPad's Signal, a desktop's own setting), not a command that waits.
+///
+/// # Errors
+/// When the thread can't be started.
+pub fn spawn(url: String, token: String, device: Device, answer: Answer, open: Open) -> Result<Linked, String> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(std::sync::Mutex::new(None));
+    let (stopped, told) = (stop.clone(), state.clone());
+    std::thread::Builder::new()
+        .name("device link".into())
+        .spawn(move || {
+            run(&url, &token, device, answer, open, stopped, |event| {
+                *told.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(event);
+            });
+        })
+        .map_err(|why| why.to_string())?;
+    Ok(Linked { stop, state })
+}
