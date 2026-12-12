@@ -116,6 +116,24 @@ pub fn followed_place(cues: &[Cue], song: usize, section: Option<&str>) -> Optio
     cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)).map(|cue| Place { song, cue })
 }
 
+/// Patch `patch` recorded for `section` of song `title` (program mode:
+/// the show at that section, a patch pressed): the section's cue changed
+/// when the song has it (its name any case), else a new cue put after
+/// cue `after` (the one the show was in; none: first). Which cue it is
+/// now comes back.
+pub fn record(sheet: &mut CueSheet, title: &str, section: &str, patch: &str, after: Option<usize>) -> usize {
+    let key = sheet.songs.keys().find(|name| name.eq_ignore_ascii_case(title)).cloned().unwrap_or_else(|| title.to_owned());
+    let cues = sheet.songs.entry(key).or_default();
+    let section = section.trim();
+    if let Some(at) = cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)) {
+        cues[at].patch = patch.to_owned();
+        return at;
+    }
+    let at = after.map_or(0, |after| (after + 1).min(cues.len()));
+    cues.insert(at, Cue { section: section.to_owned(), patch: patch.to_owned() });
+    at
+}
+
 /// The patch named `patch` (its id or its name, any case) in `profile`:
 /// what playing it is.
 #[must_use]
@@ -245,6 +263,18 @@ impl Gestures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorded_patch_changes_the_sections_cue_or_puts_a_new_one_after_where_the_show_was() {
+        let mut sheet = CueSheet::default();
+        assert_eq!(record(&mut sheet, "Fire", "Intro", "Clean", None), 0, "a song not on the sheet: its first");
+        assert_eq!(record(&mut sheet, "fire", "Chorus", "Drive", Some(0)), 1, "after the intro, the song's own title kept");
+        assert_eq!(record(&mut sheet, "Fire", "Verse", "Crunch", Some(0)), 1, "between");
+        assert_eq!(record(&mut sheet, "Fire", " chorus ", "Lead", Some(0)), 2, "the chorus changed, not added");
+        let order: Vec<(&str, &str)> = sheet.cues("Fire").iter().map(|cue| (cue.section.as_str(), cue.patch.as_str())).collect();
+        assert_eq!(order, [("Intro", "Clean"), ("Verse", "Crunch"), ("Chorus", "Lead")]);
+        assert_eq!(sheet.songs.len(), 1);
+    }
 
     #[test]
     fn a_followed_section_finds_its_cue_and_an_unknown_one_keeps_the_patch() {
