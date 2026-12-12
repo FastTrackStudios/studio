@@ -1827,6 +1827,8 @@ actions! {
         ProfileSetSwitches "profile_set_switches" Changes,
         ProfileRemove "profile_remove" Destroys,
         ChooseRig "choose_rig" Changes,
+        GetMacros "get_macros" Reads,
+        SetMacro "set_macro" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

@@ -70,6 +70,7 @@ fn empty_profile(name: &str) -> Profile {
             patch: PatchId(String::new()),
         },
         tempo_bpm: 120.0,
+        layout: Vec::new(),
     }
 }
 
@@ -242,6 +243,7 @@ impl Desktop {
         let patches = named(&profile);
         let names: Vec<PatchName> = patches.iter().map(|each| each.name.clone()).collect();
         let rig = self.rig_now();
+        let macros: Vec<String> = profile.playing_patch().chain.macros.iter().map(|knob| knob.name.clone()).collect();
         let checked = {
             let state = self.state.borrow();
             let songs: Vec<String> = state.songs.iter().map(|(_, title)| title.clone()).collect();
@@ -250,6 +252,7 @@ impl Desktop {
                 at: state.place.map(|at| At { song: at.song, cue: at.cue }),
                 rig: &rig,
                 patches: &names,
+                macros: &macros,
             };
             action.check(window, &|title| cues_of(&state.sheet, title))?
         };
@@ -303,6 +306,8 @@ impl Desktop {
                 self.save_song_cues(song, edit.as_ref(), cues)?;
                 return Ok(self.cues_answer(song));
             }
+            Checked::Macros => return Ok(Self::macros_answer(&profile)),
+            Checked::Macro(at, value) => return Ok(Self::macros_answer(&self.turn_macro(profile, &macros[at], value))),
         }
         Ok(self.state_answer())
     }
@@ -548,6 +553,51 @@ impl Desktop {
             .map(|span| signal_cues::section_key(&span.name, span.nth))
             .collect();
         json!({ "song": { "number": song + 1, "title": title }, "changes": changes, "sections_with_no_cue": uncued })
+    }
+
+    /// Macro `name` of the playing patch turned to `value`, as the bar turns
+    /// it: what it moves sent to the rig playing (here or on the device),
+    /// the profile saved (a controller's is the device's to save), and the
+    /// screen told, so its profile follows. The profile after.
+    fn turn_macro(&self, mut profile: Profile, name: &str, value: f64) -> Profile {
+        let Ok(moved) = profile.set_macro(name, value) else { return profile };
+        let id = profile.playing_id();
+        let mut state = self.state.borrow_mut();
+        if let Some(rig) = Self::live_rig(&state) {
+            for (block, parameter, plain) in &moved {
+                rig.set(&id, block, parameter, *plain);
+            }
+        }
+        if let Some(playing) = state.playing.as_mut() {
+            playing.profile = profile.clone();
+        }
+        let controller = matches!(state.links, Links::Controller { .. });
+        drop(state);
+        if !controller {
+            self.files(&profile).save_profile(&profile);
+        }
+        self.pedal.act(PerformAction::SetMacro { name: name.to_owned(), value });
+        profile
+    }
+
+    /// The playing patch's macros: each one's name, where it is and what it
+    /// moves.
+    fn macros_answer(profile: &Profile) -> Value {
+        let patch = profile.playing_patch();
+        let macros: Vec<Value> = patch
+            .chain
+            .macros
+            .iter()
+            .map(|knob| {
+                let targets: Vec<Value> = knob
+                    .targets
+                    .iter()
+                    .map(|t| json!({ "block": t.block, "parameter": t.param, "at_0": t.min, "at_1": t.max, "now": t.at(knob.value) }))
+                    .collect();
+                json!({ "name": knob.name, "value": knob.value.get(), "moves": targets })
+            })
+            .collect();
+        json!({ "profile": profile.name, "patch": { "id": profile.playing_id(), "name": patch.name }, "macros": macros })
     }
 
     /// Song `song`'s cues, and which the set is at.

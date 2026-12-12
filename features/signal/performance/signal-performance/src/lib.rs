@@ -17,6 +17,9 @@ use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 
 mod guitar;
+pub mod layout;
+pub mod macros;
+pub use macros::{give_old_macros, old_macros};
 pub mod presets;
 mod rig;
 pub mod setup;
@@ -45,6 +48,10 @@ pub struct Profile {
     pub playing: Playing,
     #[serde(default)]
     pub tempo_bpm: f64,
+    /// How the rig is laid out on the routing grid, module by module (none:
+    /// [`layout::guitar`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layout: Vec<layout::Module>,
 }
 
 /// A sound family on one switch: its patches, one playing at a time.
@@ -120,6 +127,12 @@ pub enum PerformAction {
     Hold {
         switch: usize,
     },
+    /// Macro `name` of the playing patch to `value` (0 to 1): an agent's
+    /// turn of the macro bar.
+    SetMacro {
+        name: String,
+        value: f64,
+    },
 }
 
 /// What the rig does after an action.
@@ -135,6 +148,9 @@ pub enum Outcome {
     Tuner,
     /// The next song of the set open: the app's (the profile is unchanged).
     Song,
+    /// A macro turned: what it moved, `(block, parameter, plain value)`, to
+    /// send to the rig (the profile has them already).
+    Moved(Vec<(String, String, f64)>),
     Nothing,
 }
 
@@ -165,6 +181,7 @@ impl Profile {
             PerformAction::PlayStack { stack } => self.play_stack(stack),
             PerformAction::Press { switch, hold } => self.press(switch, hold),
             PerformAction::Hold { switch } => self.press(switch, true),
+            PerformAction::SetMacro { name, value } => self.set_macro(&name, value).map(Outcome::Moved),
         }
     }
 
@@ -192,7 +209,16 @@ impl Profile {
                     changed = true;
                 }
             }
-            if chain.macros.is_empty() {
+            // A guitar chain (none of the bass starter's own blocks) with no
+            // macros, or with what an earlier build filled in from the
+            // bass's (its Gate, Comp, Boost and Output, all of the bass's
+            // knobs a guitar chain had): old Signal's sixteen, at rest.
+            let bass = chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|b| starter::BASS_BLOCKS.contains(&b.id.as_str()));
+            let starters = !chain.macros.is_empty() && chain.macros.iter().all(|m| starter::BASS_KNOBS.contains(&m.name.as_str()));
+            if !bass && (chain.macros.is_empty() || starters) {
+                chain.macros = macros::chain_macros(chain);
+                changed = true;
+            } else if chain.macros.is_empty() {
                 let blocks: Vec<signal::Block> = chain.lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect();
                 chain.macros = starter::macros_for(&blocks);
                 changed |= !chain.macros.is_empty();

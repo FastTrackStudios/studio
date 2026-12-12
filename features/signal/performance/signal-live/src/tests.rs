@@ -50,6 +50,7 @@ fn check(action: LiveAction, rig: &Rig, at: Option<At>) -> Result<Checked, LiveE
             at,
             rig,
             patches: &patches,
+            macros: &MACROS,
         },
         &cues_of,
     )
@@ -75,6 +76,7 @@ fn reads_need_nothing_and_cues_default_to_the_song_the_set_is_on() {
             at: None,
             rig: &unloaded(),
             patches: &[],
+            macros: &MACROS,
         },
         &cues_of,
     );
@@ -108,6 +110,7 @@ fn a_step_needs_a_set_and_says_which_way() {
             at: None,
             rig: &unloaded(),
             patches: &[],
+            macros: &MACROS,
         },
         &cues_of,
     );
@@ -306,4 +309,17 @@ fn a_section_alternates_patches_every_n_bars_and_a_bad_alternation_is_refused() 
     assert!(matches!(check(edit(Some(0), &["Lead"]), &playing(), None), Err(LiveError::BadCues { .. })), "every bar at least");
     assert!(matches!(check(edit(Some(2), &[]), &playing(), None), Err(LiveError::BadCues { .. })), "another patch");
     assert!(matches!(check(edit(Some(2), &["Nope"]), &playing(), None), Err(LiveError::NoSuchPatch { .. })), "a patch the profile has");
+const MACROS: [String; 0] = [];
+
+#[test]
+fn a_macro_is_turned_by_its_name_from_0_to_1() {
+    let macros = ["Gate".to_string(), "Delay".to_string()];
+    let window = Window { songs: &[], at: None, rig: &unloaded(), patches: &[], macros: &macros };
+    let none = |_: &str| Vec::new();
+    assert_eq!(LiveAction::GetMacros.check(window, &none), Ok(Checked::Macros));
+    assert_eq!(LiveAction::SetMacro { name: "delay".into(), value: 0.75 }.check(window, &none), Ok(Checked::Macro(1, 0.75)));
+    assert!(matches!(LiveAction::SetMacro { name: "Width".into(), value: 0.5 }.check(window, &none), Err(LiveError::NoSuchMacro { macros, .. }) if macros == ["Gate", "Delay"]));
+    assert!(matches!(LiveAction::SetMacro { name: "Gate".into(), value: 1.5 }.check(window, &none), Err(LiveError::MacroValue { .. })));
+    let asked: LiveAction = serde_json::from_str(r#"{"action": "set_macro", "name": "Delay", "value": 0.25}"#).unwrap();
+    assert_eq!(asked, LiveAction::SetMacro { name: "Delay".into(), value: 0.25 });
 }

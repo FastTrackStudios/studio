@@ -629,14 +629,6 @@ fn blocks(
             }
         }
     }
-    if !flat.macros.is_empty() {
-        let knobs: Vec<String> = flat.macros.iter().map(|m| format!("{} {:+.2}", m.id, m.value)).collect();
-        report.add(
-            place,
-            format!("macro positions {}", knobs.join(", ")),
-            "old macro offsets have no equivalent: the patch plays as its values say, the new macro bar starts at them",
-        );
-    }
     out
 }
 

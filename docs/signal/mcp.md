@@ -82,7 +82,7 @@ claude mcp add signal -- signal mcp --start
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `signal_live` | the window, live: `signal_live_get_state`, `_get_profile`, `_get_cues`, `_choose_song`, `_step_section`, `_go_to_section`, `_play_patch`, `_load_rig`, `_unload_rig`, `_edit_cues`, `_set_song_cues` | yes, attached to the window (alone); no, attached to a headless Signal |
+| `signal_live` | the window, live: `signal_live_get_state`, `_get_profile`, `_get_cues`, `_choose_song`, `_step_section`, `_go_to_section`, `_play_patch`, `_load_rig`, `_unload_rig`, `_edit_cues`, `_set_song_cues`, `_get_macros`, `_set_macro` | yes, attached to the window (alone); no, attached to a headless Signal |
 | `signal` | `studio_use_song`; **the lens**: `signal_song`, `signal_rigs`, `signal_set_rig`, `signal_changes`, `signal_change`, `signal_clear`, `signal_check`; **notes**: `song_notes_read`, `song_notes_write`; `read_get_rigs`; the transport (`transport_play`, `_stop`, `_seek`); the set, project and chart reads; `effects_read_*`; a block's common edits (`effects_add_block`, `_remove_block`, `_move_block`, `_bypass_block`, `_set_block_wet`, `_set_block_parameter`, `_set_block_unloaded`); chain and block presets (`presets_*`); the scenes (`mix_snapshot_*`); `routing_set_send_level`; undo, redo, save | yes |
 | `signal_chain` | replacing a chain (`effects_replace_chain`) or a block whole, renaming, resetting, macros, `effects_move_block_to_chain`, analysis, module and layer presets | no: `tools {sets: ["signal_chain"]}` adds it |
 | `signal_layers` | layers, modules, mix phases, layer sends and trigger | no |
@@ -235,6 +235,8 @@ screen and the pedal do it:
 | `load_rig` / `unload_rig` | Load and Unload | loaded already / nothing loaded; `rig_failed` with why |
 | `edit_cues {song, edit}` | one section: `set_patch`, `rename`, `add`, `delete`, `move` (sections numbered from 1) | no such section, a place past the end, a patch the profile lacks, a blank name |
 | `set_song_cues {song, cues}` | a song's cues whole (one with none yet) | as above; more than 64 |
+| `get_macros` | the playing patch's macros in the bar's order: each one's name, `value` (0–1) and what it `moves` (block, parameter, the value at 0, at 1, and now) | |
+| `set_macro {name, value}` | a macro (any case) to `value`, as the bar turns it: the parameters it moves sent to the rig, the profile saved, the screen following | a macro the patch lacks (its macros named), a value outside 0–1 |
 
 Moving through the set plays the section's patch on the rig at once and
 hands it to the pages as the pedal does (the same patch played twice is no

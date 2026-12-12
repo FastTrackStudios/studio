@@ -102,7 +102,7 @@ pub enum CueEdit {
 }
 
 /// What an agent does with Signal's window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum LiveAction {
     /// The window now: the set's songs (number, title, sections), where the
@@ -201,6 +201,14 @@ pub enum LiveAction {
     /// The rig plays profile `profile` (loaded in place of the one playing,
     /// and remembered for the next start), as the rig chooser does.
     ChooseRig { profile: String },
+    /// The playing patch's macros (the macro bar's knobs, in its order):
+    /// each one's name, where it is (0 to 1) and the block parameters it
+    /// moves, each between the values it takes at 0 and at 1.
+    GetMacros,
+    /// Turn macro `name` (any case) of the playing patch to `value` (0 to
+    /// 1), as the macro bar does: every parameter it moves, on the rig and
+    /// saved in the profile.
+    SetMacro { name: String, value: f64 },
     /// Automated patch changes on or off (none: read them), as the top
     /// bar's switch. Off, no programmed change fires; back on, nothing
     /// plays until the next change point, unless `now`: the current
@@ -301,10 +309,12 @@ pub struct Window<'a> {
     pub rig: &'a Rig,
     /// The profile's patches (the one playing, else the one Load plays).
     pub patches: &'a [PatchName],
+    /// The playing patch's macros, by name, in the bar's order.
+    pub macros: &'a [String],
 }
 
 /// What an action, checked, is to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Checked {
     /// A read of the window (state or profile): nothing changes.
     Read,
@@ -334,6 +344,10 @@ pub enum Checked {
     EditProfile(LiveAction),
     /// The rig to play this profile.
     Rig(String),
+    /// The playing patch's macros read.
+    Macros,
+    /// Macro `0` of [`Window::macros`] to `1`.
+    Macro(usize, f64),
 }
 
 /// Why an action of the window's isn't done.
@@ -364,6 +378,10 @@ pub enum LiveError {
     NotSaved { why: String },
     #[error("the profile can't be changed so: {why}")]
     BadProfile { why: String },
+    #[error("the playing patch has no macro {name}; its macros: {}", macros.join(", "))]
+    NoSuchMacro { name: String, macros: Vec<String> },
+    #[error("a macro goes from 0 to 1, not {value}")]
+    MacroValue { value: String },
     #[error("Signal's window didn't answer in time (is it frozen, or closing?)")]
     WindowBusy,
 }
@@ -456,6 +474,17 @@ impl LiveAction {
                     edit: None,
                     cues: check_cues(cues, window.patches)?,
                 })
+            }
+            LiveAction::GetMacros => Ok(Checked::Macros),
+            LiveAction::SetMacro { name, value } => {
+                if !(0.0..=1.0).contains(value) {
+                    return Err(LiveError::MacroValue { value: value.to_string() });
+                }
+                let at = window.macros.iter().position(|each| each.trim().eq_ignore_ascii_case(name.trim())).ok_or_else(|| LiveError::NoSuchMacro {
+                    name: name.clone(),
+                    macros: window.macros.to_vec(),
+                })?;
+                Ok(Checked::Macro(at, *value))
             }
         }
     }
