@@ -9,11 +9,13 @@ vm.runInContext(logicSrc + ';this.FTS=FTS;this.ftsCell=ftsCell;this.ftsMB=ftsMB;
 const { FTS, ftsCell, ftsMB } = ctx;
 
 // ---------- the family ----------
+// The dark neutrals and the accents are the apps' own (features/places/launcher/launcher-view/src/theme.rs):
+// `tint` is the chroma of the surfaces, `onDark` the text on an accent fill. Change both together.
 const APPS = {
-  fasttrackstudio: { name: 'FastTrackStudio', hue: 190, dark: '#2dd4c4', deep: '#0b6e63', ink: 'teal', host: 'https://fasttrackstudio.app' },
-  session: { name: 'Session', hue: 255, dark: '#2e9bff', deep: '#0a56c0', ink: 'blue', host: 'https://session.fasttrackstudio.app' },
-  ignition: { name: 'Ignition', hue: 60, dark: '#ff8a2b', deep: '#b24a08', ink: 'amber', host: 'https://ignition.fasttrackstudio.app' },
-  signal: { name: 'Signal', hue: 150, dark: '#2fd673', deep: '#0e7c42', ink: 'green', host: 'https://signal.fasttrackstudio.app' },
+  fasttrackstudio: { name: 'FastTrackStudio', hue: 190, tint: 0.014, onDark: '#0a0a0c', dark: '#2dd4c4', deep: '#0b6e63', ink: 'teal', host: 'https://fasttrackstudio.app' },
+  session: { name: 'Session', hue: 255, tint: 0.02, onDark: '#06101c', dark: '#2e9bff', deep: '#0a56c0', ink: 'blue', host: 'https://session.fasttrackstudio.app' },
+  ignition: { name: 'Ignition', hue: 60, tint: 0.006, onDark: '#190b04', dark: '#ff8a2b', deep: '#b24a08', ink: 'amber', host: 'https://ignition.fasttrackstudio.app' },
+  signal: { name: 'Signal', hue: 150, tint: 0.017, onDark: '#051309', dark: '#2fd673', deep: '#0e7c42', ink: 'green', host: 'https://signal.fasttrackstudio.app' },
 };
 
 // ---------- a real screenshot, cropped (the apps' demo-library banner and sidebar are cropped away) ----------
@@ -162,7 +164,7 @@ const downloadBlock = (rows, id = 'download') => `
 
 // ---------- shared CSS ----------
 const css = (A) => `
-:root{color-scheme:light dark;--H:${A.hue};
+:root{color-scheme:light dark;--H:${A.hue};--T:${A.tint};
   --c-fasttrackstudio:${APPS.fasttrackstudio.dark};--c-session:${APPS.session.dark};--c-ignition:${APPS.ignition.dark};--c-signal:${APPS.signal.dark};
   --acc-bright:${A.dark};--acc-deep:${A.deep};
   --ground:oklch(0.972 0.007 var(--H));--panel:oklch(0.995 0.003 var(--H));--panel2:oklch(0.94 0.011 var(--H));--hair:oklch(0.86 0.011 var(--H));
@@ -171,11 +173,11 @@ const css = (A) => `
   --shadow:0 30px 60px -28px rgb(20 20 30 / .35),0 2px 6px rgb(20 20 30 / .08);
   --display:"Archivo","Noto Sans",system-ui,sans-serif;--body:"Noto Sans",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
   --ease:cubic-bezier(.16,1,.3,1)}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--ground:oklch(0.145 0.012 var(--H));--panel:oklch(0.19 0.014 var(--H));--panel2:oklch(0.235 0.015 var(--H));--hair:oklch(0.3 0.014 var(--H));
-  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.69 0.012 var(--H));--accent:var(--acc-bright);--on-accent:#0a0a0c;
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--ground:oklch(0.135 calc(var(--T)*.8) var(--H));--panel:oklch(0.19 var(--T) var(--H));--panel2:oklch(0.235 calc(var(--T)*1.05) var(--H));--hair:oklch(0.3 calc(var(--T)*1.05) var(--H));
+  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.7 0.012 var(--H));--accent:var(--acc-bright);--on-accent:${A.onDark};
   --wash:color-mix(in oklab,var(--acc-bright) 14%,var(--ground));--shadow:0 36px 70px -30px rgb(0 0 0 / .8),0 2px 8px rgb(0 0 0 / .4)}}
-:root[data-theme=dark]{--ground:oklch(0.145 0.012 var(--H));--panel:oklch(0.19 0.014 var(--H));--panel2:oklch(0.235 0.015 var(--H));--hair:oklch(0.3 0.014 var(--H));
-  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.69 0.012 var(--H));--accent:var(--acc-bright);--on-accent:#0a0a0c;
+:root[data-theme=dark]{--ground:oklch(0.135 calc(var(--T)*.8) var(--H));--panel:oklch(0.19 var(--T) var(--H));--panel2:oklch(0.235 calc(var(--T)*1.05) var(--H));--hair:oklch(0.3 calc(var(--T)*1.05) var(--H));
+  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.7 0.012 var(--H));--accent:var(--acc-bright);--on-accent:${A.onDark};
   --wash:color-mix(in oklab,var(--acc-bright) 14%,var(--ground));--shadow:0 36px 70px -30px rgb(0 0 0 / .8),0 2px 8px rgb(0 0 0 / .4)}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:104px;-webkit-text-size-adjust:100%}

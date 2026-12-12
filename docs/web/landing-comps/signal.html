@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..900&family=JetBrains+Mono:wght@400..700&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--H:150;
+:root{color-scheme:light dark;--H:150;--T:0.017;
   --c-fasttrackstudio:#2dd4c4;--c-session:#2e9bff;--c-ignition:#ff8a2b;--c-signal:#2fd673;
   --acc-bright:#2fd673;--acc-deep:#0e7c42;
   --ground:oklch(0.972 0.007 var(--H));--panel:oklch(0.995 0.003 var(--H));--panel2:oklch(0.94 0.011 var(--H));--hair:oklch(0.86 0.011 var(--H));
@@ -23,11 +23,11 @@
   --shadow:0 30px 60px -28px rgb(20 20 30 / .35),0 2px 6px rgb(20 20 30 / .08);
   --display:"Archivo","Noto Sans",system-ui,sans-serif;--body:"Noto Sans",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
   --ease:cubic-bezier(.16,1,.3,1)}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--ground:oklch(0.145 0.012 var(--H));--panel:oklch(0.19 0.014 var(--H));--panel2:oklch(0.235 0.015 var(--H));--hair:oklch(0.3 0.014 var(--H));
-  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.69 0.012 var(--H));--accent:var(--acc-bright);--on-accent:#0a0a0c;
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--ground:oklch(0.135 calc(var(--T)*.8) var(--H));--panel:oklch(0.19 var(--T) var(--H));--panel2:oklch(0.235 calc(var(--T)*1.05) var(--H));--hair:oklch(0.3 calc(var(--T)*1.05) var(--H));
+  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.7 0.012 var(--H));--accent:var(--acc-bright);--on-accent:#051309;
   --wash:color-mix(in oklab,var(--acc-bright) 14%,var(--ground));--shadow:0 36px 70px -30px rgb(0 0 0 / .8),0 2px 8px rgb(0 0 0 / .4)}}
-:root[data-theme=dark]{--ground:oklch(0.145 0.012 var(--H));--panel:oklch(0.19 0.014 var(--H));--panel2:oklch(0.235 0.015 var(--H));--hair:oklch(0.3 0.014 var(--H));
-  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.69 0.012 var(--H));--accent:var(--acc-bright);--on-accent:#0a0a0c;
+:root[data-theme=dark]{--ground:oklch(0.135 calc(var(--T)*.8) var(--H));--panel:oklch(0.19 var(--T) var(--H));--panel2:oklch(0.235 calc(var(--T)*1.05) var(--H));--hair:oklch(0.3 calc(var(--T)*1.05) var(--H));
+  --fg:oklch(0.955 0.006 var(--H));--mid:oklch(0.8 0.01 var(--H));--dim:oklch(0.7 0.012 var(--H));--accent:var(--acc-bright);--on-accent:#051309;
   --wash:color-mix(in oklab,var(--acc-bright) 14%,var(--ground));--shadow:0 36px 70px -30px rgb(0 0 0 / .8),0 2px 8px rgb(0 0 0 / .4)}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:104px;-webkit-text-size-adjust:100%}

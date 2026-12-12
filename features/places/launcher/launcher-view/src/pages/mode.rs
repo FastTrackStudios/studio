@@ -10,12 +10,14 @@ use launcher_model::device_mode::{DeviceMode, Mode};
 
 const STYLE: &str = "
 .ln-mode { position:absolute; top:10px; right:12px; z-index:5; display:flex; flex-direction:column; align-items:flex-end; gap:6px; font:12px system-ui, sans-serif; }
-.ln-mode-row { display:flex; gap:2px; padding:3px; border-radius:999px; background:#16181dcc; border:1px solid #2a2d34; }
-.ln-mode-row button { border:0; border-radius:999px; padding:5px 11px; background:transparent; color:#9aa0aa; font:600 12px system-ui, sans-serif; cursor:pointer; }
-.ln-mode-row button[aria-pressed=true] { background:#2563eb; color:#fff; }
-.ln-mode-sheet { min-width:220px; padding:10px 12px; border-radius:12px; background:#1b1d22f2; border:1px solid #2a2d34; color:#dfe2e8; display:flex; flex-direction:column; gap:8px; }
-.ln-mode-sheet .runs { color:#9aa0aa; }
+.ln-mode-row { display:flex; gap:2px; padding:3px; border-radius:999px; background:var(--pill, #16181d); border:1px solid var(--rule, #2a2d34); }
+.ln-mode-row button { border:0; border-radius:999px; padding:5px 11px; background:transparent; color:var(--ink-3, #9aa0aa); font:600 12px system-ui, sans-serif; cursor:pointer; }
+.ln-mode-row button:hover { color:var(--ink, #dfe2e8); }
+.ln-mode-row button[aria-pressed=true] { background:var(--mode-on, #2563eb); color:var(--mode-on-ink, #fff); }
+.ln-mode-sheet { min-width:220px; padding:10px 12px; border-radius:12px; background:var(--surface, #1b1d22); border:1px solid var(--rule, #2a2d34); color:var(--ink, #dfe2e8); display:flex; flex-direction:column; gap:8px; }
+.ln-mode-sheet .runs { color:var(--ink-3, #9aa0aa); }
 .ln-mode-sheet label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+.ln-mode-sheet input { accent-color:var(--mode-on, #2563eb); }
 ";
 
 /// The settings a mode carries, by the names the sheet gives them.

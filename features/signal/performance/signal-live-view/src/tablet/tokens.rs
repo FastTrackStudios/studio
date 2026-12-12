@@ -4,43 +4,50 @@
 //! nowhere. Pure constants and helpers: this iPad rig frame and the
 //! desktop frame (`app_shell::ui`, which re-exports them as
 //! `app_shell::tokens`) draw from the same set.
+//!
+//! The colours are Signal's greens: each is a role of
+//! `launcher_view::theme::SIGNAL`, written out as a value here because Blitz
+//! drops an SVG paint that uses `var()` (the icons vanish), so the frame
+//! cannot take the launcher's CSS variables, and this crate may not depend
+//! on `launcher-view` (every crate under it would recompile this one).
+//! `signal-pages`' `tests/theme.rs` holds each token to its role.
 
 // ── Grounds ────────────────────────────────────────────────────────────────
 
-pub const DESK: &str = "#0c0c0f";
-pub const SHEET: &str = "#0e0e11";
-pub const SHEET_2: &str = "#141418";
+pub const DESK: &str = "#050a06";
+pub const SHEET: &str = "#0a100b";
+pub const SHEET_2: &str = "#0e1610";
 /// The browser's and the main area's ground.
-pub const MAIN: &str = "#0f0f12";
+pub const MAIN: &str = "#0a100b";
 /// The well a meter or fader sits in.
-pub const WELL: &str = "#08080a";
+pub const WELL: &str = "#050a06";
 
 // ── Lines ──────────────────────────────────────────────────────────────────
 
-pub const RULE: &str = "#222228";
-pub const RULE_STRONG: &str = "#2b2b31";
+pub const RULE: &str = "#1d251f";
+pub const RULE_STRONG: &str = "#283029";
 
 // ── Ink ────────────────────────────────────────────────────────────────────
 
-pub const INK: &str = "#e4e4e7";
-pub const INK_2: &str = "#a1a1aa";
-/// 4.6:1 on a lifted row, 6:1 on the desk.
-pub const INK_3: &str = "#8e8e98";
+pub const INK: &str = "#edf1ee";
+pub const INK_2: &str = "#b9c0ba";
+/// The palette's third ink: 4.5:1 or more on every ground.
+pub const INK_3: &str = "#99a19a";
 /// A disabled glyph or an idle dot — never text.
 pub const DIM: &str = "#3f3f46";
 
 // ── States ─────────────────────────────────────────────────────────────────
 
-pub const LIVE: &str = "#22c55e";
-pub const LIVE_BG: &str = "rgba(34,197,94,0.12)";
+pub const LIVE: &str = "#2fd673";
+pub const LIVE_BG: &str = "rgba(47,214,115,0.12)";
 /// Text on the playing green.
-pub const ON_LIVE: &str = "#04210f";
+pub const ON_LIVE: &str = "#051309";
 /// Unsaved edits.
-pub const MODIFIED: &str = "#f59e0b";
-pub const VOID: &str = "#f87171";
-/// A picked row, lifted (not blue).
-pub const UP: &str = "#26262b";
-pub const FOCUS_FG: &str = "#d4d4d8";
+pub const MODIFIED: &str = "#fac053";
+pub const VOID: &str = "#fd7273";
+/// A picked row, lifted (not blue): the palette's rule, one step above a card.
+pub const UP: &str = "#283029";
+pub const FOCUS_FG: &str = "#61eb8f";
 /// A control's plain fill, and its fill when set.
 pub const FILL: &str = "rgba(255,255,255,0.06)";
 pub const FILL_ON: &str = "rgba(255,255,255,0.1)";
@@ -164,4 +171,4 @@ pub fn tape_ink(tape: &str) -> &str {
 }
 
 /// The audio light struggling (old tablet `topbar.rs`).
-pub const WARN: &str = "#eab308";
+pub const WARN: &str = "#fac053";

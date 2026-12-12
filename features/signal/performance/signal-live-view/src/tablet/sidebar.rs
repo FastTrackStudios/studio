@@ -203,7 +203,7 @@ fn RigRow(here: RigHere) -> Element {
                 }
             }
             if let Some(why) = failed {
-                span { "data-signal-live": "unavailable", style: "font-size: 12px; color: #f59e0b;", "Signal Live didn't start: {why}" }
+                span { "data-signal-live": "unavailable", style: "font-size: 12px; color: {WARN};", "Signal Live didn't start: {why}" }
             }
         }
     }

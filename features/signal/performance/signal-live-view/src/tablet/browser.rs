@@ -335,7 +335,7 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
                 }
             }
             div { style: "flex: 1; min-height: 0; display: flex;",
-                nav { style: "width: 188px; flex-shrink: 0; overflow-y: scroll; border-right: {RULE_LINE}; padding-bottom: 12px; box-sizing: border-box;",
+                nav { style: "width: 188px; flex-shrink: 0; overflow-y: scroll; border-right: 1px solid {RULE}; padding-bottom: 12px; box-sizing: border-box;",
                     for (gi, group) in ["Sounds", "Modules"].iter().enumerate() {
                         div { key: "{gi}",
                             div { style: "padding: 14px 16px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "{group}" }
@@ -507,9 +507,6 @@ fn SearchResults(disk: Disk, q: String, raw: String) -> Element {
         }
     }
 }
-
-/// The rail's right-hand rule.
-const RULE_LINE: &str = "1px solid #222228"; // RULE
 
 #[cfg(test)]
 mod tests {
