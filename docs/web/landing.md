@@ -427,6 +427,10 @@ lamp colour.
 | Ignition | `#FF8A2B` amber | `#B24A08` | the icon and the Console (`#FF9A1F`) |
 | Signal | `#2FD673` green | `#0E7C42` | `apps/signal/bundle/ios/icon.svg` |
 
+The apps themselves use the same accents and hues, dark first, as
+`launcher_view::theme` (docs/apps.md, "Each app its own look"): the comps'
+dark neutrals are the apps' (same lightness steps, chroma per app).
+
 Each page commits to one accent as a saturated **field** the product
 overlaps (not a sprinkling), tinted neutrals toward that hue, Archivo at
 wide settings for display, mono for versions, sizes and timecodes. The three

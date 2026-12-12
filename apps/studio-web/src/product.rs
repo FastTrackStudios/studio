@@ -30,6 +30,13 @@ impl Product {
         self.app.name()
     }
 
+    /// Its own look: the tokens the shell draws from, as a stylesheet (empty
+    /// for Studio, which keeps the shell's). The same palette the desktop and
+    /// iOS apps get from the Launcher (`launcher_view::theme`).
+    pub fn theme_css(self) -> String {
+        launcher_view::theme::css(self.app)
+    }
+
     /// Whether it may play the set's tracks (Synced, Follow, Full): Studio
     /// and Session. Ignition and Signal load no track audio (docs/apps.md).
     pub fn plays_tracks(self) -> bool {
@@ -53,6 +60,15 @@ pub fn get() -> Product {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_app_of_the_family_has_its_own_theme_and_studio_keeps_the_shells() {
+        let as_app = |app| Product { app, ..Product::STUDIO };
+        assert!(as_app(App::Studio).theme_css().is_empty());
+        let themes = [App::Session, App::Ignition, App::Signal].map(|app| as_app(app).theme_css());
+        assert!(themes.iter().all(|css| css.contains("--accent:")));
+        assert!(themes[0] != themes[1] && themes[1] != themes[2] && themes[0] != themes[2]);
+    }
 
     #[test]
     fn only_studio_and_session_play_tracks() {

@@ -48,6 +48,7 @@ mod pages {
     pub mod shows;
 }
 mod pieces;
+pub mod theme;
 
 pub use chrome::PlaceRail;
 
@@ -238,6 +239,8 @@ pub fn LauncherPage(
         style { {HOME_STYLE} }
         style { {LAUNCHER_STYLE} }
         style { {SESSIONS_STYLE} }
+        // The app's own tokens over the shell's (theme.rs): the same on every platform.
+        style { {theme::css(here.app)} }
         // Drawn still (a look drawn from state): every way in at its end,
         // as the window shows it once it's settled.
         if try_use_context::<Still>().is_some() {
