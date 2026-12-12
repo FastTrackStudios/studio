@@ -221,6 +221,55 @@ its engine (`signal-engine`) runs as a processor on Session's audio graph
 Signal app; on another machine, Session reaches it over `signal-rig-link`.
 Dynamic loading would buy nothing iOS and the web could use.
 
+## Each app its own look (owner, 2026-12-11)
+
+Session, Signal and Ignition looked the same; each now has its own theme,
+dark first (performance screens), set **once, by the app the page is**:
+`launcher_view::theme` holds one `Palette` per app and `theme::css(App)`
+turns it into the tokens `style.css`'s `:root` already draws from. Web
+(`Product::theme_css`, under every screen of the page, the opening and
+sign-in too), desktop and iOS all mount `LauncherPage`, which injects the
+same sheet from `Where.app`, so there is one copy. Studio, the combined
+app, has no palette and keeps the shell as it was.
+
+| app | accent | hover · pressed | ground (desk · surface · rule) | success · warning · error |
+|---|---|---|---|---|
+| Session, modern blues | `#2E9BFF` | `#55B2FF` · `#0385E7` | `#05080F` · `#0E141D` · `#272E38` | `#4AD496` · `#F4C352` · `#FD7273` |
+| Ignition, warm amber | `#FF8A2B` | `#FFA456` · `#E67400` | `#0A0807` · `#161311` · `#302D2B` | `#5FD37F` · `#EFD956` · `#FE626C` |
+| Signal, modern greens | `#2FD673` | `#61EB8F` · `#00BF5D` | `#050A06` · `#0E1610` · `#283029` | `#43D5DC` · `#FAC053` · `#FD7273` |
+
+- Surfaces are tinted toward the app's hue (Ignition's barely, so the shell
+  and the Console read as one: `console.css` keeps its own amber on
+  `#08080A` and is not touched); text is tinted the same way. The accents
+  are the landing pages' (`docs/web/landing.md`, "Look"); the comps use the
+  same hues and numbers.
+- Roles: the accent is links, the current tab (accent over a soft accent
+  fill), the primary button and the transport's play; its hover, pressed
+  and the focus ring (the hover colour) come with it; `accent_ink` is the
+  text on an accent fill. A status is never the accent: Signal's success is
+  cyan-green.
+- Held by tests (`theme.rs`): every text colour ≥ 4.5:1 on every surface,
+  the ink on an accent fill ≥ 4.5:1 at rest, hover and pressed, the focus
+  ring ≥ 3:1, every token a theme sets exists in `style.css`, the accents
+  are the ones written in `landing.md`.
+- The rig's whole screen (`signal-live-view`, past a phone's width on the
+  desktop and iPad) draws with inline styles, and Blitz drops an SVG paint
+  that uses `var()`, so its colours (`tablet/tokens.rs`) are values: Signal's
+  palette written out, each token named for its role (desk, sheet, rule,
+  ink, accent as `LIVE`, hover as the focus ring, warn, err). The crate
+  cannot depend on `launcher-view` (the layout gate: every crate under it
+  would recompile this one), so `signal-pages/tests/theme.rs` holds each token
+  to `theme::SIGNAL`. Change a Signal colour in both places and that test
+  says if one was missed. The web build draws the launcher's pages, not this
+  screen.
+- Not themed, on purpose: meters, track and key colours, the lighting
+  colours, the Console, the stage feed, the arrangement and mixer (theme
+  packs), the rig's routing-canvas block faces, the tuner, and the Signal
+  page's own panels (`signal-widgets`).
+- To change one: edit its `Palette` in `theme.rs`, then the same numbers in
+  `docs/web/landing-comps/src/gen.mjs` (`APPS`) and the table above (and,
+  for Signal, `tokens.rs`).
+
 ## The layout: 3 apps × 3 platforms
 
 Nothing is desktop-only by structure: every app is a ui crate (its pages and

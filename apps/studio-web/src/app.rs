@@ -508,16 +508,16 @@ pub fn Studio(ready: Ready) -> Element {
         div {
             "data-studio-web": "",
             "data-mode": mode().mode.name().to_lowercase(),
-            style: "position:fixed; inset:0; background:#000; display:flex; flex-direction:column;",
+            style: "position:fixed; inset:0; background:var(--desk, #000); display:flex; flex-direction:column;",
             style { {WEB_CSS} }
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                 launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
             }
             if let Some(words) = said() {
-                div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:#24262c; color:#dfe2e8; font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
+                div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
             if let Some(note) = note {
-                div { "data-note": "", style: "position:absolute; right:12px; top:8px; padding:4px 10px; border-radius:10px; background:#1b1d22cc; color:#9aa0aa; font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
+                div { "data-note": "", style: "position:absolute; right:12px; top:8px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
             }
         }
     }
@@ -556,13 +556,14 @@ pub fn App() -> Element {
             }
         }
     });
-    match &*ready.read() {
+    let theme = crate::product::get().theme_css();
+    let screen = match &*ready.read() {
         None => rsx! {
             div {
                 "data-opening": "",
                 role: "status",
                 "aria-live": "polite",
-                style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; flex-direction:column; gap:8px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                style: "position:fixed; inset:0; background:var(--desk, #000); color:var(--ink-3, #9aa0aa); display:flex; flex-direction:column; gap:8px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
                 div { "Opening {name}…" }
                 div { "data-opening-progress": "", style: "font-size:13px; opacity:.75;", "{progress}" }
                 if slow() {
@@ -573,11 +574,11 @@ pub fn App() -> Element {
         Some(Err(Refused::SignIn { issuer, callback })) => {
             let (issuer, callback) = (issuer.clone(), callback.clone());
             rsx! {
-                div { "data-sign-in": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                div { "data-sign-in": "", style: "position:fixed; inset:0; background:var(--desk, #000); color:var(--ink, #dfe2e8); display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
                     div { style: "font-size:22px; font-weight:700;", "{name}" }
-                    div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
+                    div { style: "color:var(--ink-3, #9aa0aa);", "Sign in to open your setlists." }
                     button {
-                        style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
+                        style: "padding:12px 28px; border-radius:999px; border:0; background:var(--accent, #2dd4bf); color:var(--accent-ink, #04211d); font:600 15px system-ui, sans-serif; cursor:pointer;",
                         onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback, &browser::home()),
                         "Sign in"
                     }
@@ -585,9 +586,14 @@ pub fn App() -> Element {
             }
         }
         Some(Err(Refused::Said(why))) => rsx! {
-            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
+            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:var(--desk, #000); color:var(--ink, #dfe2e8); display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
         },
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
+    };
+    rsx! {
+        // This app's own tokens (launcher-view's theme), under every screen of it.
+        style { {theme} }
+        {screen}
     }
 }
 
