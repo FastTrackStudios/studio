@@ -695,6 +695,29 @@ impl SignalHost for Desktop {
         self.cue(&mut state);
     }
 
+    fn program(&self, patch: &str) -> Result<(), String> {
+        let (entry, edit) = {
+            let state = self.state.borrow();
+            let Some((entry, Some(section))) = state.heard.clone() else {
+                return Err("program mode needs the show followed, in a section".to_owned());
+            };
+            let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+                return Err("the song followed isn't in the set open".to_owned());
+            };
+            let after = state.place.filter(|at| at.song == song).map(|at| at.cue);
+            (entry, signal_cues::programmed(state.sheet.cues(&state.songs[song].1), &section, patch, after))
+        };
+        let cue = match &edit {
+            CueEdit::SetPatch { section, .. } => *section,
+            CueEdit::Add { at, .. } => *at,
+            CueEdit::Rename { .. } | CueEdit::Delete { .. } | CueEdit::Move { .. } => 0,
+        };
+        tracing::info!(?edit, "signal: programmed");
+        self.edit_cues(entry, edit)?;
+        self.go_to(entry, cue);
+        Ok(())
+    }
+
     fn edit_cues(&self, entry: EntryId, edit: CueEdit) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
