@@ -38,10 +38,12 @@ pub fn FxRow() -> Element {
     let kind = rig::block_kind(&block);
     let parameters = rig.live.rig.parameters_of(&block).unwrap_or_default();
     let editor = face_editor(&rig, &block, &parameters);
+    // What the block holds, for a script to read (`data-fx-values`).
+    let shown = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect::<Vec<_>>().join(";");
     let flip = rig.clone();
     let id = block.id.clone();
     rsx! {
-        div { style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
+        div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
             div { style: "width: 220px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                 span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                 span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
@@ -78,17 +80,15 @@ pub fn FxRow() -> Element {
 fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
     use super::{face_binding, faces, frame_face::FrameFace};
 
-    let face = faces::editor_face(&super::routing::kind(block), block.algorithm.as_deref())?;
-    // What each parameter holds now (its default when the block says nothing),
-    // as the face's leaves, and `on`.
-    let held: Vec<(String, f64)> = parameters
-        .iter()
-        .map(|p| {
-            let key = signal::parameter_key(&p.id);
-            let value = block.params.get(&key).copied().unwrap_or(p.default);
-            (key, value)
-        })
-        .collect();
+    let kind = super::routing::kind(block);
+    let machine = face_binding::machine(&kind, block.algorithm.as_deref(), block.params.get("profile").copied());
+    let face = faces::editor_face(&kind, machine.as_deref())?;
+    // What each parameter holds now: the block's own value, else the
+    // parameter's default (a rig that is not running has no parameters to
+    // ask: the block's values stand alone).
+    let mut held: std::collections::BTreeMap<String, f64> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.default)).collect();
+    held.extend(block.params.iter().map(|(key, value)| (key.clone(), *value)));
+    let held: Vec<(String, f64)> = held.into_iter().collect();
     let namespace = face.namespace.clone();
     let values: Vec<(String, f64)> = face_binding::leaves(&namespace, &held)
         .into_iter()

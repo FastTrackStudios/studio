@@ -78,6 +78,8 @@ launcher-model.workspace = true
 signal-performance-fake.workspace = true
 # tests/cues.rs: the cue sheet's edits.
 signal-cues.workspace = true
+# tests/faces.rs: the few block faces it draws, written to a folder of its own.
+plugin-faces.workspace = true
 show-link.workspace = true
 show-follow.workspace = true
 show-position.workspace = true

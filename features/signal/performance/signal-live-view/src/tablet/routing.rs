@@ -9,8 +9,9 @@
 //!   Amp            the Tone Hammer (a NAM capture)
 //!   Core           the EQ, the boost and the limiter
 //!
-//! No block faces or cover art (no face manifest here): every cell wears
-//! its type's glyph.
+//! Blocks wear their frame faces (`faces`: `rig-faces/faces.json`, from
+//! `SIGNAL_FRAME_DIR` or the app's bundle); with none installed, and for a
+//! block no face matches, a cell wears its type's glyph. No cover art.
 
 use dioxus::prelude::*;
 use signal::{Block, BlockKind};
@@ -85,9 +86,10 @@ fn block_type(block: &Block) -> &'static str {
 /// What picks a block's face, most particular first: a delay machine's or
 /// a reverb algorithm's own (`delay:tape`), then its type's.
 fn keys_of(block_type: &str, block: &Block) -> Vec<String> {
-    match &block.algorithm {
-        Some(algorithm) if matches!(block_type, "delay" | "reverb") => vec![format!("{block_type}:{}", algorithm.to_lowercase()), block_type.to_string()],
-        _ => vec![block_type.to_string()],
+    let profile = block.params.get("profile").copied();
+    match face_binding::machine(block_type, block.algorithm.as_deref(), profile) {
+        Some(machine) => vec![format!("{block_type}:{machine}"), block_type.to_string()],
+        None => vec![block_type.to_string()],
     }
 }
 

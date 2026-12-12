@@ -97,8 +97,72 @@ fn rows(namespace: &str) -> &'static [Row] {
     }
 }
 
+/// A delay machine, by the name its `profile` has in the delay contract, and
+/// the word its face's manifest entry matches. A machine with no face of its
+/// own (the pitch delay, the diffuse one) is not here: it wears the default.
+const DELAY_MACHINES: &[(&str, &str)] = &[
+    ("Digital", "digital"),
+    ("Filtered", "filter"),
+    ("Tape", "tape"),
+    ("Oil Can", "oil can"),
+    ("Bucket Brigade", "analog"),
+    ("Lo-Fi", "lo-fi"),
+    ("Shimmer", "shimmer"),
+    ("Multi-Tap", "multitap"),
+    ("Rhythmic", "rhythm"),
+    ("Drum", "drum"),
+    ("Reverse", "reverse"),
+    ("Spectral", "spectral"),
+];
+
+/// A reverb algorithm, likewise.
+const REVERB_ALGORITHMS: &[(&str, &str)] = &[
+    ("Impulse Response", "convolution"),
+    ("Concert Hall", "hall"),
+    ("Cathedral", "hall"),
+    ("Arena", "hall"),
+    ("Plate", "plate"),
+    ("Digital Plate", "plate"),
+    ("Modern Plate", "plate"),
+    ("Room", "room"),
+    ("Chamber", "room"),
+    ("Studio", "room"),
+    ("Spring", "spring"),
+    ("Vintage Spring", "spring"),
+    ("Cloud", "cloud"),
+    ("Bloom", "bloom"),
+    ("Swell", "swell"),
+    ("Velvet", "velvet"),
+    ("Shimmer", "shimmer"),
+    ("Chorale", "chorale"),
+    ("Magneto", "magneto"),
+    ("Non-Linear", "nonlinear"),
+    ("Reflections", "reflections"),
+    ("Freeverb", "freeverb"),
+    ("Random", "random"),
+];
+
+/// The word that picks a delay's or reverb's face: the block's `algorithm`
+/// when it names one, else its `profile` parameter's machine (an index in
+/// the contract's list; the block holds a choice as its index). `None`: the
+/// kind's default face.
+#[must_use]
+pub fn machine(kind: &str, algorithm: Option<&str>, profile: Option<f64>) -> Option<String> {
+    if let Some(named) = algorithm.filter(|named| !named.is_empty()) {
+        return Some(named.to_lowercase());
+    }
+    let index = profile.filter(|p| p.is_finite() && *p >= 0.0)?.round() as usize;
+    let (name, table) = match kind {
+        "delay" => (delay::profiles::PROFILES.get(index)?.name, DELAY_MACHINES),
+        "reverb" => (reverb::profiles::PROFILES.get(index)?.name, REVERB_ALGORITHMS),
+        _ => return None,
+    };
+    table.iter().find(|(known, _)| *known == name).map(|(_, word)| (*word).to_string())
+}
+
 /// A block's parameter as the face's leaf has it: `(leaf, value)`, or
 /// `None` when no face control is this parameter.
+#[cfg(test)]
 #[must_use]
 pub fn to_face(namespace: &str, key: &str, value: f64) -> Option<(&'static str, f64)> {
     rows(namespace).iter().find(|r| r.key == key).map(|r| (r.leaf, r.scale.to_face(value)))
@@ -138,6 +202,32 @@ pub fn namespace_of(kind: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_picks_its_machines_face() {
+        assert_eq!(machine("delay", None, Some(2.0)).as_deref(), Some("tape"));
+        assert_eq!(machine("delay", None, Some(0.0)).as_deref(), Some("digital"));
+        assert_eq!(machine("reverb", None, Some(1.0)).as_deref(), Some("hall"));
+        assert_eq!(machine("reverb", None, Some(4.0)).as_deref(), Some("plate"));
+    }
+
+    #[test]
+    fn a_named_algorithm_wins_and_an_unknown_one_is_the_default() {
+        assert_eq!(machine("delay", Some("Tape"), Some(0.0)).as_deref(), Some("tape"));
+        assert_eq!(machine("delay", None, None), None);
+        assert_eq!(machine("delay", None, Some(1000.0)), None);
+        assert_eq!(machine("gate", None, Some(1.0)), None);
+    }
+
+    #[test]
+    fn every_machine_named_is_in_the_contract() {
+        for (name, _) in DELAY_MACHINES {
+            assert!(delay::profiles::PROFILES.iter().any(|p| p.name == *name), "{name}");
+        }
+        for (name, _) in REVERB_ALGORITHMS {
+            assert!(reverb::profiles::PROFILES.iter().any(|p| p.name == *name), "{name}");
+        }
+    }
 
     #[test]
     fn a_leaf_goes_to_its_parameter_and_back() {
