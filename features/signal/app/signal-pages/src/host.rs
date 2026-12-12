@@ -130,6 +130,17 @@ pub struct Tick {
     pub place: Option<(EntryId, usize)>,
 }
 
+/// Automated patch changes, as the top bar shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoNow {
+    /// Programmed changes fire (else the owner drives every patch).
+    pub on: bool,
+    /// The patch played by hand that holds until the next change point.
+    pub manual: Option<String>,
+    /// Back on, waiting for the next change point.
+    pub waiting: bool,
+}
+
 /// One of a song's sections, as the cue sheet has it: its name and the
 /// patch it plays.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,6 +249,16 @@ pub trait SignalHost {
     fn song(&self, entry: EntryId) -> Option<SongOnDisk> {
         let _ = entry;
         None
+    }
+    /// Automated patch changes, where the host has them.
+    fn auto_patches(&self) -> Option<AutoNow> {
+        None
+    }
+    /// Automated patch changes on or off (the top bar's switch). Back on,
+    /// nothing plays until the next change point unless `now`: the current
+    /// section's patch at once.
+    fn set_auto_patches(&self, on: bool, now: bool) {
+        let _ = (on, now);
     }
     /// The patches the profile has, by name: what a patch change can play.
     fn patches(&self) -> Vec<String> {

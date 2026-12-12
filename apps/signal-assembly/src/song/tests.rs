@@ -21,7 +21,7 @@ regions (
 "#;
 
 fn cue(section: &str, patch: &str) -> Cue {
-    Cue { section: section.into(), patch: patch.into() }
+    Cue { section: section.into(), patch: patch.into(), alternate: None }
 }
 
 fn song_folder() -> (tempfile::TempDir, PathBuf) {

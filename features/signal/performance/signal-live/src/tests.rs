@@ -21,6 +21,7 @@ fn patches() -> Vec<PatchName> {
 
 fn cue(section: &str, patch: &str) -> Cue {
     Cue {
+        alternate: None,
         section: section.to_string(),
         patch: patch.to_string(),
     }
@@ -65,7 +66,7 @@ fn name(text: &str) -> Pick {
 #[test]
 fn reads_need_nothing_and_cues_default_to_the_song_the_set_is_on() {
     assert_eq!(check(LiveAction::GetState, &unloaded(), None), Ok(Checked::Read));
-    assert_eq!(check(LiveAction::GetProfile, &unloaded(), None), Ok(Checked::Read));
+    assert_eq!(check(LiveAction::GetProfile { profile: None }, &unloaded(), None), Ok(Checked::Profile(None)));
     assert_eq!(check(LiveAction::GetCues { song: None }, &unloaded(), Some(At { song: 2, cue: 0 })), Ok(Checked::Cues(2)));
     assert_eq!(check(LiveAction::GetCues { song: Some(name("gloria")) }, &unloaded(), None), Ok(Checked::Cues(2)));
     let empty = LiveAction::GetCues { song: None }.check(
@@ -269,4 +270,40 @@ fn an_edit_changes_one_section_and_is_checked_like_a_whole_song() {
         None,
     );
     assert!(matches!(added, Ok(Checked::SetCues { song: 2, .. })), "{added:?}");
+}
+
+#[test]
+fn auto_patches_are_read_or_switched_with_no_rig_or_set() {
+    let auto = |on, now| check(LiveAction::AutoPatches { on, now }, &unloaded(), None);
+    assert_eq!(auto(None, false), Ok(Checked::Auto { on: None, now: false }));
+    assert_eq!(auto(Some(false), false), Ok(Checked::Auto { on: Some(false), now: false }));
+    assert_eq!(auto(Some(true), true), Ok(Checked::Auto { on: Some(true), now: true }));
+    let parsed: LiveAction = serde_json::from_str(r#"{"action":"auto_patches","on":false}"#).expect("parses");
+    assert_eq!(parsed, LiveAction::AutoPatches { on: Some(false), now: false });
+}
+
+#[test]
+fn a_songs_changes_are_read_for_it_or_the_song_the_set_is_on() {
+    assert_eq!(check(LiveAction::GetChanges { song: None }, &unloaded(), Some(At { song: 1, cue: 0 })), Ok(Checked::Changes(1)));
+    assert_eq!(check(LiveAction::GetChanges { song: Some(name("fire")) }, &unloaded(), None), Ok(Checked::Changes(0)));
+}
+
+#[test]
+fn a_section_alternates_patches_every_n_bars_and_a_bad_alternation_is_refused() {
+    let edit = |every, with: &[&str]| LiveAction::EditCues {
+        song: name("Fire"),
+        edit: CueEdit::Alternate {
+            section: 2,
+            every,
+            with: with.iter().map(|each| each.to_string()).collect(),
+        },
+    };
+    let Ok(Checked::SetCues { cues, .. }) = check(edit(Some(2), &["Clean Verb"]), &playing(), None) else { panic!("an alternation") };
+    assert_eq!(cues[1].alternate, Some(Alternate { every: 2, with: vec!["Clean Verb".to_string()] }));
+    assert!(cues[0].alternate.is_none());
+    let Ok(Checked::SetCues { cues, .. }) = check(edit(None, &[]), &playing(), None) else { panic!("cleared") };
+    assert!(cues[1].alternate.is_none());
+    assert!(matches!(check(edit(Some(0), &["Lead"]), &playing(), None), Err(LiveError::BadCues { .. })), "every bar at least");
+    assert!(matches!(check(edit(Some(2), &[]), &playing(), None), Err(LiveError::BadCues { .. })), "another patch");
+    assert!(matches!(check(edit(Some(2), &["Nope"]), &playing(), None), Err(LiveError::NoSuchPatch { .. })), "a patch the profile has");
 }

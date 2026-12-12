@@ -44,10 +44,27 @@ pub enum Pick {
 
 /// A section of a song and the patch it plays (a patch's name or id, any
 /// case): a line of the cue sheet.
+///
+/// A section's name is the song document's; its second, third… of that
+/// name is `"<name> (2)"`. Patch changes fire as the followed show plays
+/// into each section (and each turn of an alternation).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Cue {
     pub section: String,
     pub patch: String,
+    /// Inside the section, every `every` bars the next of `patch` and
+    /// `with` plays, round and round from `patch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<Alternate>,
+}
+
+/// Patches taking turns inside a section, every so many bars.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Alternate {
+    /// Bars each plays (at least 1).
+    pub every: u32,
+    /// The patches after the cue's own, in turn (names or ids).
+    pub with: Vec<String>,
 }
 
 /// One change to a song's cues, its sections numbered from 1 (as
@@ -71,6 +88,17 @@ pub enum CueEdit {
     Delete { section: u32 },
     /// Section `section` moved to be number `to`.
     Move { section: u32, to: u32 },
+    /// Inside section `section`, its patch and `with` take turns every
+    /// `every` bars, starting with its own (`every` none: its one patch
+    /// throughout again). She's American's verses: `{every: 2, with:
+    /// ["Funk"]}` on a verse playing Ambient.
+    Alternate {
+        section: u32,
+        #[serde(default)]
+        every: Option<u32>,
+        #[serde(default)]
+        with: Vec<String>,
+    },
 }
 
 /// What an agent does with Signal's window.
@@ -81,9 +109,13 @@ pub enum LiveAction {
     /// set is (song, section and its patch), the rig (loaded or not, its
     /// profile and device) and the patch playing.
     GetState,
-    /// The profile the rig plays (or will on Load): its stacks and their
-    /// patches (each one's name and id), and the patch playing.
-    GetProfile,
+    /// A profile's stacks and their patches (each one's name and id) and
+    /// switches (none: the one the rig plays, or will on Load, and the
+    /// patch playing).
+    GetProfile {
+        #[serde(default)]
+        profile: Option<String>,
+    },
     /// A song's cues: its sections in order and the patch each plays (none:
     /// the song the set is on).
     GetCues {
@@ -124,6 +156,108 @@ pub enum LiveAction {
     /// at once): every section in order and the patch it plays, saved as
     /// an edit is. Other songs' are left.
     SetSongCues { song: Pick, cues: Vec<Cue> },
+    /// A song's patch changes as the followed show plays them (none: the
+    /// song the set is on): each change point in time order, its section
+    /// (and which of that name), its bar and second in the song, and the
+    /// patch, from the song document's sections and the cue sheet.
+    GetChanges {
+        #[serde(default)]
+        song: Option<Pick>,
+    },
+    /// Profile `profile` (made when there's none) gets patch `patch` on
+    /// stack `stack` (made when there's none, coloured `colour`): profile
+    /// `from.profile`'s patch `from.patch` (name or id), copied whole with
+    /// its blocks and macros, then each module preset of `modules`
+    /// (`"<module>/<preset>"`, Signal's library: `"Time/Rhythmic ·
+    /// Eighth"`) laid on it. A patch of that name on the stack is replaced.
+    /// A profile the rig plays is loaded again.
+    ProfilePutPatch {
+        profile: String,
+        stack: String,
+        patch: String,
+        from: PatchFrom,
+        #[serde(default)]
+        modules: Vec<String>,
+        #[serde(default)]
+        colour: Option<String>,
+    },
+    /// Profile `profile`'s footswitches: up to five on the main row (tapped)
+    /// and five on the hold row, each a stack's name, `tap`, `tuner`,
+    /// `song`, `toggle <name>=<block>` or `` (none).
+    ProfileSetSwitches {
+        profile: String,
+        main: Vec<String>,
+        #[serde(default)]
+        hold: Vec<String>,
+    },
+    /// Profile `profile`'s stack `stack` taken away, or only its patch
+    /// `patch`.
+    ProfileRemove {
+        profile: String,
+        stack: String,
+        #[serde(default)]
+        patch: Option<String>,
+    },
+    /// The rig plays profile `profile` (loaded in place of the one playing,
+    /// and remembered for the next start), as the rig chooser does.
+    ChooseRig { profile: String },
+    /// Automated patch changes on or off (none: read them), as the top
+    /// bar's switch. Off, no programmed change fires; back on, nothing
+    /// plays until the next change point, unless `now`: the current
+    /// section's patch at once. A patch played by hand holds until the
+    /// next change point either way.
+    AutoPatches {
+        #[serde(default)]
+        on: Option<bool>,
+        #[serde(default)]
+        now: bool,
+    },
+}
+
+/// Where a profile's new patch comes from: a profile and its patch (name
+/// or id).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PatchFrom {
+    pub profile: String,
+    pub patch: String,
+}
+
+/// What a footswitch does, as [`LiveAction::ProfileSetSwitches`] says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SwitchSays {
+    Empty,
+    Stack(String),
+    Tap,
+    Tuner,
+    Song,
+    Toggle { name: String, block: String },
+}
+
+/// A footswitch as words say it: a stack's name, `tap`, `tuner`, `song`,
+/// `toggle <name>=<block>` or blank.
+///
+/// # Errors
+///
+/// A toggle with no block.
+pub fn switch_says(words: &str) -> Result<SwitchSays, LiveError> {
+    let words = words.trim();
+    let lower = words.to_ascii_lowercase();
+    Ok(match lower.as_str() {
+        "" | "empty" | "none" => SwitchSays::Empty,
+        "tap" | "tap tempo" => SwitchSays::Tap,
+        "tuner" => SwitchSays::Tuner,
+        "song" => SwitchSays::Song,
+        _ if lower.starts_with("toggle ") => {
+            let (name, block) = words["toggle ".len()..].split_once('=').ok_or_else(|| LiveError::BadProfile {
+                why: format!("{words:?}: a toggle is `toggle <name>=<block>`"),
+            })?;
+            SwitchSays::Toggle {
+                name: name.trim().to_string(),
+                block: block.trim().to_string(),
+            }
+        }
+        _ => SwitchSays::Stack(words.to_string()),
+    })
 }
 
 /// The rig, as the window has it.
@@ -176,6 +310,8 @@ pub enum Checked {
     Read,
     /// Song `0`'s cues read.
     Cues(usize),
+    /// Song `0`'s patch changes read.
+    Changes(usize),
     /// Go to song `0`'s first section.
     Song(usize),
     /// Go to this place.
@@ -189,6 +325,15 @@ pub enum Checked {
     /// Song `song`'s cues changed by `edit` (none: replaced whole), to
     /// `cues`, checked.
     SetCues { song: usize, edit: Option<CueEdit>, cues: Vec<Cue> },
+    /// Auto patches turned `on` (none: read), the current section's patch
+    /// played `now`.
+    Auto { on: Option<bool>, now: bool },
+    /// A profile read (none: the one playing).
+    Profile(Option<String>),
+    /// A profile changed, its names checked (the switches read).
+    EditProfile(LiveAction),
+    /// The rig to play this profile.
+    Rig(String),
 }
 
 /// Why an action of the window's isn't done.
@@ -217,6 +362,8 @@ pub enum LiveError {
     BadCues { why: String },
     #[error("the cue sheet wasn't saved: {why}")]
     NotSaved { why: String },
+    #[error("the profile can't be changed so: {why}")]
+    BadProfile { why: String },
     #[error("Signal's window didn't answer in time (is it frozen, or closing?)")]
     WindowBusy,
 }
@@ -232,8 +379,41 @@ impl LiveAction {
     /// rig (or one already loaded), or cues that won't do.
     pub fn check(&self, window: Window<'_>, cues_of: &dyn Fn(&str) -> Vec<Cue>) -> Result<Checked, LiveError> {
         match self {
-            LiveAction::GetState | LiveAction::GetProfile => Ok(Checked::Read),
+            LiveAction::GetState => Ok(Checked::Read),
+            LiveAction::GetProfile { profile } => Ok(Checked::Profile(profile.as_ref().map(|name| name.trim().to_string()).filter(|name| !name.is_empty()))),
+            LiveAction::ProfilePutPatch { profile, stack, patch, from, modules, .. } => {
+                named("a profile", profile)?;
+                named("a stack", stack)?;
+                named("a patch", patch)?;
+                named("the profile it's from", &from.profile)?;
+                named("the patch it's from", &from.patch)?;
+                if let Some(bad) = modules.iter().find(|each| !each.contains('/')) {
+                    return Err(LiveError::BadProfile {
+                        why: format!("{bad:?}: a module preset is `<module>/<preset>`"),
+                    });
+                }
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ProfileSetSwitches { profile, main, hold } => {
+                named("a profile", profile)?;
+                if main.len() > 5 || hold.len() > 5 {
+                    return Err(LiveError::BadProfile {
+                        why: "a row has five switches".to_string(),
+                    });
+                }
+                for each in main.iter().chain(hold) {
+                    switch_says(each)?;
+                }
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ProfileRemove { profile, stack, .. } => {
+                named("a profile", profile)?;
+                named("a stack", stack)?;
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ChooseRig { profile } => named("a profile", profile).map(|name| Checked::Rig(name.to_string())),
             LiveAction::GetCues { song } => song_or_here(window, song.as_ref()).map(Checked::Cues),
+            LiveAction::GetChanges { song } => song_or_here(window, song.as_ref()).map(Checked::Changes),
             LiveAction::ChooseSong { song } => find_song(window.songs, song).map(Checked::Song),
             LiveAction::StepSection { back } => match window.songs.is_empty() {
                 true => Err(LiveError::NoSetOpen),
@@ -268,6 +448,7 @@ impl LiveAction {
                     cues: check_cues(&edited, window.patches)?,
                 })
             }
+            LiveAction::AutoPatches { on, now } => Ok(Checked::Auto { on: *on, now: *now }),
             LiveAction::SetSongCues { song, cues } => {
                 let song = find_song(window.songs, song)?;
                 Ok(Checked::SetCues {
@@ -278,6 +459,15 @@ impl LiveAction {
             }
         }
     }
+}
+
+/// `name`, trimmed, when it isn't blank.
+fn named<'a>(what: &str, name: &'a str) -> Result<&'a str, LiveError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(LiveError::BadProfile { why: format!("{what} needs a name") });
+    }
+    Ok(name)
 }
 
 /// The song `pick` names, else the one the set is on.
@@ -370,9 +560,27 @@ pub fn check_cues(cues: &[Cue], patches: &[PatchName]) -> Result<Vec<Cue>, LiveE
             if !patches.is_empty() {
                 find_patch(patches, patch)?;
             }
+            let alternate = match &cue.alternate {
+                Some(rule) => {
+                    let with: Vec<String> = rule.with.iter().map(|each| each.trim().to_string()).filter(|each| !each.is_empty()).collect();
+                    if rule.every == 0 || with.is_empty() {
+                        return Err(LiveError::BadCues {
+                            why: format!("cue {}'s alternation needs every ≥ 1 bar and another patch", at + 1),
+                        });
+                    }
+                    if !patches.is_empty() {
+                        for each in &with {
+                            find_patch(patches, each)?;
+                        }
+                    }
+                    Some(Alternate { every: rule.every, with })
+                }
+                None => None,
+            };
             Ok(Cue {
                 section: section.to_string(),
                 patch: patch.to_string(),
+                alternate,
             })
         })
         .collect()
@@ -417,12 +625,17 @@ pub fn edit_cues(song: &str, cues: &[Cue], edit: &CueEdit) -> Result<Vec<Cue>, L
                 Cue {
                     section: section.clone(),
                     patch: patch.clone(),
+                    alternate: None,
                 },
             );
         }
         CueEdit::Delete { section } => {
             let at = at(*section, &cues)?;
             cues.remove(at);
+        }
+        CueEdit::Alternate { section, every, with } => {
+            let at = at(*section, &cues)?;
+            cues[at].alternate = every.map(|every| Alternate { every, with: with.clone() });
         }
         CueEdit::Move { section, to } => {
             let from = at(*section, &cues)?;

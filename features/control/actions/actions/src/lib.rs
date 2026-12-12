@@ -1821,6 +1821,12 @@ actions! {
         UnloadRig "unload_rig" Changes,
         EditCues "edit_cues" Changes,
         SetSongCues "set_song_cues" Changes,
+        AutoPatches "auto_patches" Changes,
+        GetChanges "get_changes" Reads,
+        ProfilePutPatch "profile_put_patch" Changes,
+        ProfileSetSwitches "profile_set_switches" Changes,
+        ProfileRemove "profile_remove" Destroys,
+        ChooseRig "choose_rig" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

@@ -68,15 +68,21 @@ fn lane(chain: &mut Chain) -> Option<&mut Vec<Block>> {
 /// the chain's block of the same id (that block's id and place kept), and
 /// one the chain hasn't is added where it goes. The ids changed, in order.
 pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
-    let Some(blocks) = lane(chain) else { return Vec::new() };
     let mut changed = Vec::new();
     for from in &preset.blocks {
-        match blocks.iter_mut().find(|b| b.id == from.id) {
+        // The block of that id in whichever lane holds it (an imported
+        // patch keeps its delays and reverbs in a lane of their own), else
+        // a new one in the first.
+        let here = chain.lanes.iter_mut().find_map(|lane| lane.blocks.iter_mut().find(|b| b.id == from.id));
+        match here {
             Some(here) => {
                 let id = here.id.clone();
                 *here = Block { id, ..from.clone() };
             }
-            None => insert(blocks, from.clone()),
+            None => match lane(chain) {
+                Some(blocks) => insert(blocks, from.clone()),
+                None => continue,
+            },
         }
         changed.push(from.id.clone());
     }

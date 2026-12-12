@@ -25,9 +25,12 @@ use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 use crate::agents::{Agents, Ask};
 use crate::card::{Made, MakeRig};
 use crate::pedal::Pedal;
-use signal_cues::{CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
+use signal_cues::{AutoPatches, Change, ChangePoint, CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH, Spot};
+use song_base::SongBase;
 
 mod live;
+#[cfg(test)]
+mod auto_tests;
 
 /// The cue sheet's file in Signal's home: each song's sections and the
 /// patch each plays, stepped through from the pedal.
@@ -149,6 +152,11 @@ struct State {
     read: Vec<(PathBuf, SongOnDisk)>,
     /// The cue sheet backed up once this run, before its first edit.
     backed_up: bool,
+    /// The followed show's patch changes: on or off, the owner's hold.
+    auto: AutoPatches,
+    /// Each followed song's base (sections, tempo), read once from its
+    /// session (none: it doesn't read).
+    bases: Vec<(EntryId, Option<SongBase>)>,
 }
 
 /// Signal on a desktop.
@@ -287,6 +295,8 @@ impl Desktop {
                 sheet,
                 read: Vec::new(),
                 backed_up: false,
+                auto: AutoPatches::default(),
+                bases: Vec::new(),
             }),
             pedal: Arc::new(pedal),
             agents,
@@ -324,30 +334,73 @@ impl Desktop {
         self.cue(state);
     }
 
-    /// The followed show's song and section (`said`), its patch played
-    /// when either changed: the song's first section's when it came with
-    /// none said, nothing when the section isn't on the sheet. The pedal
-    /// still steps between.
-    fn follow_section(&self, state: &mut State, said: (EntryId, Option<String>)) {
-        if state.heard.as_ref() == Some(&said) {
-            return;
+    /// Song `entry`'s base, read from its session once.
+    fn base(state: &mut State, entry: EntryId) -> Option<SongBase> {
+        if let Some((_, base)) = state.bases.iter().find(|(each, _)| *each == entry) {
+            return base.clone();
         }
-        let song_came = state.heard.as_ref().map(|(entry, _)| *entry) != Some(said.0);
-        let (entry, section) = said.clone();
-        state.heard = Some(said);
-        if section.is_none() && !song_came {
-            return;
+        let base = state
+            .folders
+            .iter()
+            .find(|(each, _)| *each == entry)
+            .and_then(|(_, folder)| session_file(Path::new(folder.as_deref()?)))
+            .and_then(|file| std::fs::read_to_string(&file).inspect_err(|why| tracing::warn!(file = %file.display(), %why, "signal: the song's session doesn't read")).ok())
+            .and_then(|text| session_text::from_text(&text).inspect_err(|why| tracing::warn!(%why, "signal: the song's session doesn't parse")).ok())
+            .map(|project| song_base_project::base_of(&project));
+        state.bases.push((entry, base.clone()));
+        base
+    }
+
+    /// The followed show at `seconds` into song `entry` (`section`: the
+    /// section it says, for a song whose session doesn't read): the set's
+    /// place moved to the section's cue, and the change point there
+    /// played when [`AutoPatches`] says to.
+    fn follow_auto(&self, state: &mut State, entry: EntryId, seconds: f64, playing: bool, section: Option<String>, now_ms: f64) {
+        if let Some(rig) = Self::live_rig(state) {
+            state.auto.rig_plays(&rig.playing());
         }
         let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let spot = match Self::base(state, entry) {
+            Some(base) if !base.sections.is_empty() => spot_at(&base, seconds),
+            _ => match section {
+                Some(section) => Spot { section, nth: 1, bar: 0 },
+                None => return,
+            },
+        };
         let title = state.songs[song].1.clone();
-        let Some(place) = signal_cues::followed_place(state.sheet.cues(&title), song, section.as_deref()) else {
-            tracing::info!(song = %title, section = ?section, "signal: following, a section not on the sheet: the patch stays");
+        let Some(point) = signal_cues::change_point(state.sheet.cues(&title), &spot) else { return };
+        let profile = state.playing.as_ref().map_or_else(|| self.library_profile(), |playing| playing.profile.clone());
+        let Some(action) = signal_cues::play(&profile, &point.patch) else {
+            tracing::warn!(song = %title, patch = %point.patch, "signal: the cue's patch isn't in the profile");
             return;
         };
+        let signal_performance::PerformAction::PlayPatch { stack, patch } = &action else { return };
+        let id = signal_performance::patch_id(&stack.0, &patch.0);
+        let at = ChangePoint { patch: id, ..point.clone() };
+        let place = Place { song, cue: point.cue };
         if state.place != Some(place) {
             state.place = Some(place);
-            self.cue(state);
+            self.mark(state);
         }
+        match state.auto.at(entry.0, &at, seconds, playing, now_ms) {
+            Change::Fire(_) => {
+                tracing::info!(song = %title, section = %spot.section, nth = spot.nth, bar = spot.bar, patch = %point.patch, "signal: a patch change");
+                self.pedal.act(action);
+            }
+            Change::Held => tracing::info!(song = %title, section = %spot.section, held = ?state.auto.held(), "signal: a patch change held by hand"),
+            Change::Off => tracing::info!(song = %title, section = %spot.section, "signal: auto patches off: no change"),
+            Change::Nothing => {}
+        }
+    }
+
+    /// The place's song shown as the one on, its cue in words (nothing
+    /// played).
+    fn mark(&self, state: &mut State) {
+        let Some(at) = state.place else { return };
+        let Some((entry, title)) = state.songs.get(at.song).cloned() else { return };
+        state.following = Some((entry, true));
+        let cues = state.sheet.cues(&title);
+        state.cue = cues.get(at.cue).map(|cue| cue_words(cue, at.cue, cues.len()));
     }
 
     /// The place's patch played (handed to the rig's pages), its song
@@ -443,6 +496,7 @@ impl Desktop {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
                 remember_rig(&self.home, &profile.name);
+                state.auto.rig_reloaded();
                 state.playing = Some(Playing {
                     rig,
                     profile,
@@ -473,6 +527,63 @@ impl Desktop {
     fn song_profile(&self, state: &State, entry: EntryId) -> Option<Profile> {
         let (_, folder) = state.folders.iter().find(|(each, _)| *each == entry)?;
         profile_in_session(&std::fs::read_to_string(session_file(Path::new(folder.as_deref()?))?).ok()?)
+    }
+}
+
+/// The name of the patch whose rig id is `id` in `profile` (the id where
+/// it has none).
+fn patch_name(profile: Option<&Profile>, id: &str) -> String {
+    profile
+        .and_then(|profile| {
+            profile.stacks.iter().find_map(|stack| {
+                stack
+                    .patches
+                    .iter()
+                    .find(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == id)
+                    .map(|patch| patch.name.clone())
+            })
+        })
+        .unwrap_or_else(|| id.to_owned())
+}
+
+/// `base`'s sections as the cue sheet reads them: each one's name, which of
+/// that name, its first bar and how many bars.
+fn spans_of(base: &SongBase) -> Vec<signal_cues::SectionSpan> {
+    let bar_of = |seconds: f64| base.tempo.bar_at(time::Seconds(seconds)).bar;
+    base.sections
+        .iter()
+        .enumerate()
+        .map(|(at, section)| {
+            let name = section.name.trim();
+            let nth = base.sections[..=at].iter().filter(|each| each.name.trim().eq_ignore_ascii_case(name)).count();
+            let bar = bar_of(section.start);
+            signal_cues::SectionSpan {
+                name: name.to_owned(),
+                nth: u32::try_from(nth).unwrap_or(1),
+                bar,
+                bars: u32::try_from(bar_of(section.end) - bar).unwrap_or(0),
+            }
+        })
+        .collect()
+}
+
+/// Where `seconds` is in `base` (one section at least): the section
+/// playing (before the first, the first; past the last, the last), which of
+/// its name it is, and the bar inside it.
+fn spot_at(base: &SongBase, seconds: f64) -> Spot {
+    let sections = &base.sections;
+    let at = base
+        .section_at(seconds)
+        .or_else(|| sections.iter().rposition(|section| section.start <= seconds))
+        .unwrap_or(0);
+    let name = sections[at].name.trim();
+    let nth = sections[..=at].iter().filter(|section| section.name.trim().eq_ignore_ascii_case(name)).count();
+    let bar_of = |seconds: f64| base.tempo.bar_at(time::Seconds(seconds)).bar;
+    let bar = (bar_of(seconds.max(sections[at].start)) - bar_of(sections[at].start)).max(0);
+    Spot {
+        section: name.to_owned(),
+        nth: u32::try_from(nth).unwrap_or(1),
+        bar: u32::try_from(bar).unwrap_or(0),
     }
 }
 
@@ -832,10 +943,49 @@ impl SignalHost for Desktop {
         profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(|patch| patch.name.clone())).collect()
     }
 
+    fn auto_patches(&self) -> Option<signal_pages::AutoNow> {
+        let state = self.state.borrow();
+        let auto = &state.auto;
+        Some(signal_pages::AutoNow {
+            on: auto.on(),
+            manual: match auto.held() {
+                Some(signal_cues::Hold::Manual(id)) => Some(patch_name(state.playing.as_ref().map(|playing| &playing.profile), id)),
+                _ => None,
+            },
+            waiting: matches!(auto.held(), Some(signal_cues::Hold::Resumed)),
+        })
+    }
+
+    fn set_auto_patches(&self, on: bool, now: bool) {
+        let mut state = self.state.borrow_mut();
+        tracing::info!(on, now, "signal: auto patches");
+        if !(on && now) {
+            state.auto.set(on);
+            return;
+        }
+        let Some(id) = state.auto.resume_now() else { return };
+        if let Some((stack, patch)) = id.split_once('/') {
+            self.pedal.act(signal_performance::PerformAction::PlayPatch {
+                stack: signal_performance::StackId(stack.to_owned()),
+                patch: signal_performance::PatchId(patch.to_owned()),
+            });
+        }
+    }
+
     fn set_sections(&self, entry: EntryId, sections: Vec<SongSection>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         let title = state.songs.iter().find(|(each, _)| *each == entry).map(|(_, title)| title.clone()).ok_or("the song isn't in the set open")?;
-        let cues = sections.into_iter().map(|section| signal_cues::Cue { section: section.name, patch: section.patch }).collect();
+        // A section's alternation is the sheet's alone: kept by its name.
+        let before = state.sheet.cues(&title).to_vec();
+        let kept = |name: &str| before.iter().find(|cue| cue.section.eq_ignore_ascii_case(name)).and_then(|cue| cue.alternate.clone());
+        let cues = sections
+            .into_iter()
+            .map(|section| signal_cues::Cue {
+                alternate: kept(&section.name),
+                section: section.name,
+                patch: section.patch,
+            })
+            .collect();
         // The sheet as it is on disk now, this song's cues replaced.
         let next = crate::song::with_cues(&read_sheet(&self.home), &title, cues);
         let backed = crate::song::write_sheet(&self.home.join(CUE_SHEET), &next, !state.backed_up)?;
@@ -929,7 +1079,7 @@ impl SignalHost for Desktop {
         let cue = match &edit {
             CueEdit::SetPatch { section, .. } => *section,
             CueEdit::Add { at, .. } => *at,
-            CueEdit::Rename { .. } | CueEdit::Delete { .. } | CueEdit::Move { .. } => 0,
+            CueEdit::Rename { .. } | CueEdit::Delete { .. } | CueEdit::Move { .. } | CueEdit::Alternate { .. } => 0,
         };
         tracing::info!(?edit, "signal: programmed");
         self.edit_cues(entry, edit)?;
@@ -1096,9 +1246,12 @@ impl SignalHost for Desktop {
             self.start(&mut state, profile);
         }
         state.following = following;
-        // After the song's rig: the section's patch plays on the rig it's for.
-        if let Some(said) = said {
-            self.follow_section(&mut state, said);
+        // After the song's rig: the change point's patch plays on the rig
+        // it's for.
+        if let Some((entry, section)) = said {
+            state.heard = Some((entry, section.clone()));
+            let playing = followed.is_some_and(|(_, playing)| playing);
+            self.follow_auto(&mut state, entry, seconds.unwrap_or(0.0), playing, section, now);
         }
         Tick {
             rig_changed: std::mem::take(&mut state.changed),

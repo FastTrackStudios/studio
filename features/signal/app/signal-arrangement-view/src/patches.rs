@@ -130,7 +130,7 @@ pub fn add(cues: &[Cue], parts: &[Part], part: usize, patch: &str) -> Option<Vec
         .position(|each| each.is_some_and(|each| each > part))
         .unwrap_or_else(|| on.iter().rposition(Option::is_some).map_or(cues.len(), |last| last + 1));
     let mut next = cues.to_vec();
-    next.insert(at, Cue { section: named.name.clone(), patch: patch.trim().to_owned() });
+    next.insert(at, Cue { section: named.name.clone(), patch: patch.trim().to_owned(), alternate: None });
     Some(next)
 }
 

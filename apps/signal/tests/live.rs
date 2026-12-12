@@ -52,7 +52,7 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     assert_eq!(state["at"]["song"]["number"], 1, "{state}");
     assert_eq!(state["rig"]["rig"], "unloaded", "{state}");
     assert_eq!(state["playing"], Value::Null);
-    let profile = must(&desktop, LiveAction::GetProfile);
+    let profile = must(&desktop, LiveAction::GetProfile { profile: None });
     let patches: Vec<(String, String)> = profile["stacks"]
         .as_array()
         .into_iter()

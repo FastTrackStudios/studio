@@ -13,6 +13,7 @@ use signal_performance::{LiveRig, PatchId, PerformAction, Profile, StackId, patc
 use signal_cues::CueEdit;
 
 use super::{Desktop, Links, Place, State, read_sheet, save_sheet};
+use signal_cues::Spot;
 use crate::agents::{Agents, Ask};
 
 /// A patch of the profile: as an agent names it, and as the rig plays it.
@@ -47,8 +48,135 @@ fn cues_of(sheet: &signal_cues::CueSheet, title: &str) -> Vec<signal_live::Cue> 
         .map(|cue| signal_live::Cue {
             section: cue.section.clone(),
             patch: cue.patch.clone(),
+            alternate: cue.alternate.as_ref().map(|rule| signal_live::Alternate {
+                every: rule.every,
+                with: rule.with.clone(),
+            }),
         })
         .collect()
+}
+
+/// A profile with nothing in it yet, named `name`.
+fn empty_profile(name: &str) -> Profile {
+    Profile {
+        name: name.to_owned(),
+        stacks: Vec::new(),
+        switches: signal_performance::SwitchBank {
+            main: Default::default(),
+            hold: Default::default(),
+        },
+        playing: signal_performance::Playing {
+            stack: StackId(String::new()),
+            patch: PatchId(String::new()),
+        },
+        tempo_bpm: 120.0,
+    }
+}
+
+/// Patch `wanted` (its name, own id or `stack/patch`) of `profile`'s, its chain.
+fn find_in(profile: &Profile, wanted: &str) -> Option<signal::Chain> {
+    let wanted = wanted.trim();
+    profile.stacks.iter().find_map(|stack| {
+        stack
+            .patches
+            .iter()
+            .find(|patch| patch.name.eq_ignore_ascii_case(wanted) || patch.id.0.eq_ignore_ascii_case(wanted) || patch_id(&stack.id.0, &patch.id.0).eq_ignore_ascii_case(wanted))
+            .map(|patch| patch.chain.clone())
+    })
+}
+
+/// `text` as an id: lower case, runs of anything else a dash.
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.trim().chars() {
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').to_owned()
+}
+
+/// Patch `name` playing `chain` on stack `stack` of `profile` (the stack
+/// made when there's none, a patch of that name replaced).
+fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>) {
+    let at = match profile.stacks.iter().position(|each| each.name.eq_ignore_ascii_case(stack) || each.id.0.eq_ignore_ascii_case(stack)) {
+        Some(at) => at,
+        None => {
+            profile.stacks.push(signal_performance::Stack {
+                id: StackId(slug(stack)),
+                name: stack.to_owned(),
+                colour: colour.unwrap_or("#64748b").to_owned(),
+                patches: Vec::new(),
+                playing_patch: 0,
+            });
+            profile.stacks.len() - 1
+        }
+    };
+    let own = &mut profile.stacks[at];
+    if let Some(colour) = colour {
+        own.colour = colour.to_owned();
+    }
+    let patch = signal_performance::Patch {
+        id: PatchId(slug(name)),
+        name: name.to_owned(),
+        chain: signal::Chain { name: name.to_owned(), ..chain },
+    };
+    match own.patches.iter().position(|each| each.name.eq_ignore_ascii_case(name)) {
+        Some(at) => own.patches[at] = patch,
+        None => own.patches.push(patch),
+    }
+}
+
+/// A footswitch of `profile` as words say it.
+fn switch_of(profile: &Profile, words: &str) -> Result<signal_performance::Switch, LiveError> {
+    use signal_live::SwitchSays;
+    use signal_performance::Switch;
+    Ok(match signal_live::switch_says(words)? {
+        SwitchSays::Empty => Switch::Empty,
+        SwitchSays::Tap => Switch::TapTempo,
+        SwitchSays::Tuner => Switch::Tuner,
+        SwitchSays::Song => Switch::Song,
+        SwitchSays::Toggle { name, block } => Switch::Toggle { name, patch_block: block },
+        SwitchSays::Stack(name) => {
+            let stack = profile
+                .stacks
+                .iter()
+                .find(|each| each.name.eq_ignore_ascii_case(&name) || each.id.0.eq_ignore_ascii_case(&name))
+                .ok_or_else(|| LiveError::BadProfile {
+                    why: format!("no stack {name}; its stacks: {}", profile.stacks.iter().map(|each| each.name.as_str()).collect::<Vec<_>>().join(", ")),
+                })?;
+            Switch::Stack(stack.id.clone())
+        }
+    })
+}
+
+/// `profile`'s patch playing one it has (its first, when it had none).
+fn settle(profile: &mut Profile) {
+    let has = profile.stacks.iter().any(|stack| stack.id == profile.playing.stack && stack.patches.iter().any(|patch| patch.id == profile.playing.patch));
+    if !has && let Some(stack) = profile.stacks.iter().find(|stack| !stack.patches.is_empty()) {
+        profile.playing = signal_performance::Playing {
+            stack: stack.id.clone(),
+            patch: stack.patches[0].id.clone(),
+        };
+    }
+}
+
+fn own_alternate(rule: signal_live::Alternate) -> signal_cues::Alternate {
+    signal_cues::Alternate { every: rule.every, with: rule.with }
+}
+
+/// Auto patches in words: on or off, what holds the patch (`manual`: the
+/// patch played by hand; `resumed`: back on, waiting for the next change
+/// point), the change point's patch now.
+fn auto_words(auto: &signal_cues::AutoPatches) -> Value {
+    let held = match auto.held() {
+        Some(signal_cues::Hold::Manual(patch)) => json!({ "held": "manual", "patch": patch }),
+        Some(signal_cues::Hold::Resumed) => json!({ "held": "resumed" }),
+        None => Value::Null,
+    };
+    json!({ "on": auto.on(), "held": held, "change_point_patch": auto.current() })
 }
 
 impl Desktop {
@@ -98,7 +226,7 @@ impl Desktop {
     }
 
     /// The rig that plays: this machine's, or the device's a controller holds.
-    fn live_rig(state: &State) -> Option<Arc<dyn LiveRig>> {
+    pub(super) fn live_rig(state: &State) -> Option<Arc<dyn LiveRig>> {
         if let Some(playing) = &state.playing {
             return Some(playing.rig.clone());
         }
@@ -126,9 +254,19 @@ impl Desktop {
             action.check(window, &|title| cues_of(&state.sheet, title))?
         };
         match checked {
-            Checked::Read if matches!(action, LiveAction::GetProfile) => return Ok(self.profile_answer(&profile, &patches)),
             Checked::Read => {}
+            Checked::Profile(None) => return Ok(self.profile_answer(&profile, &patches)),
+            Checked::Profile(Some(name)) => {
+                let other = self.profile_named(&name)?;
+                return Ok(self.profile_answer(&other, &named(&other)));
+            }
+            Checked::EditProfile(edit) => return self.edit_profile(&edit),
+            Checked::Rig(name) => {
+                self.profile_named(&name)?;
+                SignalHost::load_rig(self, &name);
+            }
             Checked::Cues(song) => return Ok(self.cues_answer(song)),
+            Checked::Changes(song) => return Ok(self.changes_answer(song)),
             Checked::Song(song) => self.go(Place { song, cue: 0 }),
             Checked::Section(at) => self.go(Place { song: at.song, cue: at.cue }),
             Checked::Step { back } => {
@@ -153,12 +291,99 @@ impl Desktop {
                 }
             }
             Checked::Unload => SignalHost::load(self, false),
+            Checked::Auto { on, now } => {
+                if now {
+                    SignalHost::set_auto_patches(self, true, true);
+                } else if let Some(on) = on {
+                    SignalHost::set_auto_patches(self, on, false);
+                }
+                return Ok(self.auto_answer());
+            }
             Checked::SetCues { song, edit, cues } => {
                 self.save_song_cues(song, edit.as_ref(), cues)?;
                 return Ok(self.cues_answer(song));
             }
         }
         Ok(self.state_answer())
+    }
+
+    /// Profile `name` from Signal's home.
+    fn profile_named(&self, name: &str) -> Result<Profile, LiveError> {
+        let path = signal_performance_store::profile_path_in(&self.home, name);
+        signal_performance_store::load_profile(&path).map_err(|why| LiveError::BadProfile {
+            why: format!("no profile {name} in Signal's home ({why})"),
+        })
+    }
+
+    /// A profile changed as `edit` says, saved to Signal's home (the file
+    /// before kept beside it once this run), the rig loaded again when it
+    /// plays it. Answers the profile.
+    fn edit_profile(&self, edit: &LiveAction) -> Result<Value, LiveError> {
+        let bad = |why: String| LiveError::BadProfile { why };
+        let (name, changed) = match edit {
+            LiveAction::ProfilePutPatch { profile, stack, patch, from, modules, colour } => {
+                let mut target = self.profile_named(profile).unwrap_or_else(|_| empty_profile(profile.trim()));
+                let source = if from.profile.trim().eq_ignore_ascii_case(profile.trim()) { target.clone() } else { self.profile_named(&from.profile)? };
+                let mut chain = find_in(&source, &from.patch).ok_or_else(|| bad(format!("{} has no patch {}", source.name, from.patch)))?;
+                for each in modules {
+                    let (module, preset) = each.split_once('/').unwrap_or((each, ""));
+                    let found: signal_performance::presets::ModulePreset =
+                        signal_performance_store::presets::read(&self.home.join("presets").join("modules"), module.trim(), preset.trim()).map_err(|why| bad(format!("module preset {each}: {why}")))?;
+                    signal_live_view::library::apply_module(&mut chain, &found);
+                }
+                put_patch(&mut target, stack.trim(), patch.trim(), chain, colour.as_deref());
+                (target.name.clone(), target)
+            }
+            LiveAction::ProfileSetSwitches { profile, main, hold } => {
+                let mut target = self.profile_named(profile)?;
+                let row = |words: &[String]| -> Result<[signal_performance::Switch; 5], LiveError> {
+                    let mut out: [signal_performance::Switch; 5] = Default::default();
+                    for (at, each) in words.iter().enumerate().take(5) {
+                        out[at] = switch_of(&target, each)?;
+                    }
+                    Ok(out)
+                };
+                let (main, hold) = (row(main)?, row(hold)?);
+                target.switches.main = main;
+                target.switches.hold = hold;
+                (target.name.clone(), target)
+            }
+            LiveAction::ProfileRemove { profile, stack, patch } => {
+                let mut target = self.profile_named(profile)?;
+                let at = target.stacks.iter().position(|each| each.name.eq_ignore_ascii_case(stack.trim()) || each.id.0.eq_ignore_ascii_case(stack.trim())).ok_or_else(|| bad(format!("no stack {stack}")))?;
+                match patch {
+                    Some(patch) => {
+                        let patches = &mut target.stacks[at].patches;
+                        let before = patches.len();
+                        patches.retain(|each| !(each.name.eq_ignore_ascii_case(patch.trim()) || each.id.0.eq_ignore_ascii_case(patch.trim())));
+                        if patches.len() == before {
+                            return Err(bad(format!("stack {stack} has no patch {patch}")));
+                        }
+                        target.stacks[at].playing_patch = 0;
+                    }
+                    None => {
+                        target.stacks.remove(at);
+                    }
+                }
+                (target.name.clone(), target)
+            }
+            _ => return Err(bad("not a profile's edit".to_owned())),
+        };
+        let mut changed = changed;
+        settle(&mut changed);
+        let path = signal_performance_store::profile_path_in(&self.home, &name);
+        if path.is_file() {
+            let kept = path.with_extension(format!("json.bak-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs())));
+            let _ = std::fs::copy(&path, kept);
+        }
+        signal_performance_store::save_profile(&path, &changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
+        tracing::info!(profile = %name, "signal: a profile edited by an agent");
+        let plays = self.state.borrow().playing.as_ref().is_some_and(|playing| playing.profile.name == name);
+        if plays {
+            let mut state = self.state.borrow_mut();
+            self.start(&mut state, changed.clone());
+        }
+        Ok(self.profile_answer(&changed, &named(&changed)))
     }
 
     /// The set to `place`, its patch played.
@@ -207,6 +432,11 @@ impl Desktop {
                 },
                 signal_live::CueEdit::Delete { section } => CueEdit::Delete { section: from(section) },
                 signal_live::CueEdit::Move { section, to } => CueEdit::Move { from: from(section), to: from(to) },
+                // As the rule checked it, from the cues it made.
+                signal_live::CueEdit::Alternate { section, .. } => CueEdit::Alternate {
+                    section: from(section),
+                    alternate: cues.get(from(section)).and_then(|cue| cue.alternate.clone()).map(own_alternate),
+                },
             };
             return SignalHost::edit_cues(self, entry, edit).map_err(not_saved);
         }
@@ -218,6 +448,7 @@ impl Desktop {
             let cues = cues.into_iter().map(|cue| signal_cues::Cue {
                 section: cue.section,
                 patch: cue.patch,
+                alternate: cue.alternate.map(own_alternate),
             });
             sheet.songs.insert(title, cues.collect());
         }
@@ -267,7 +498,13 @@ impl Desktop {
             "rig": rig,
             "profile": profile.name,
             "playing": Self::playing_answer(&state, &patches),
+            "auto_patches": auto_words(&state.auto),
         })
+    }
+
+    /// Auto patches, as an agent reads them.
+    fn auto_answer(&self) -> Value {
+        auto_words(&self.state.borrow().auto)
     }
 
     /// The profile's stacks and patches.
@@ -287,6 +524,30 @@ impl Desktop {
             "loaded": state.playing.is_some(),
             "playing": Self::playing_answer(&state, patches),
         })
+    }
+
+    /// Song `song`'s patch changes, from its session's sections and the
+    /// cue sheet.
+    fn changes_answer(&self, song: usize) -> Value {
+        let mut state = self.state.borrow_mut();
+        let Some((entry, title)) = state.songs.get(song).cloned() else { return Value::Null };
+        let Some(base) = Self::base(&mut state, entry) else {
+            return json!({ "song": { "number": song + 1, "title": title }, "changes": Value::Null, "why": "the song's session doesn't read: its changes follow the show's section names alone" });
+        };
+        let spans = super::spans_of(&base);
+        let changes: Vec<Value> = signal_cues::planned(state.sheet.cues(&title), &spans)
+            .into_iter()
+            .map(|each| {
+                let seconds = base.tempo.seconds_at_bar(tempo_map::BarPosition { bar: each.bar, beat: 1, fraction: 0.0 }).0;
+                json!({ "section": signal_cues::section_key(&each.section, each.nth), "bar": each.bar, "seconds": (seconds * 100.0).round() / 100.0, "patch": each.patch })
+            })
+            .collect();
+        let uncued: Vec<String> = spans
+            .iter()
+            .filter(|span| signal_cues::change_point(state.sheet.cues(&title), &Spot { section: span.name.clone(), nth: span.nth, bar: 0 }).is_none())
+            .map(|span| signal_cues::section_key(&span.name, span.nth))
+            .collect();
+        json!({ "song": { "number": song + 1, "title": title }, "changes": changes, "sections_with_no_cue": uncued })
     }
 
     /// Song `song`'s cues, and which the set is at.
