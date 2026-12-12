@@ -88,6 +88,9 @@ pub enum Switch {
         patch_block: String,
     },
     Tuner,
+    /// The set's next song (old Signal's Song switch): the app's to do (the
+    /// rig only says so), lit while a set is open.
+    Song,
 }
 
 /// The patch playing now.
@@ -130,6 +133,8 @@ pub enum Outcome {
     },
     Tap,
     Tuner,
+    /// The next song of the set open: the app's (the profile is unchanged).
+    Song,
     Nothing,
 }
 
@@ -291,6 +296,7 @@ impl Profile {
             Switch::Empty => Ok(Outcome::Nothing),
             Switch::TapTempo => Ok(Outcome::Tap),
             Switch::Tuner => Ok(Outcome::Tuner),
+            Switch::Song => Ok(Outcome::Song),
             Switch::Toggle { patch_block, .. } => Ok(Outcome::Toggle { block: patch_block }),
             Switch::Stack(id) if id == self.playing.stack => self.next_patch(id),
             Switch::Stack(id) => self.play_stack(id),

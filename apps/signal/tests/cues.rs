@@ -331,3 +331,32 @@ fn the_foot_bar_has_old_signals_views_and_the_chart_holds_the_middle() {
     run.tap("[data-foot=chart]");
     run.until("the chart again", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
 }
+
+/// A Song switch (old Signal's 8: held, the next song) names the song on,
+/// is lit while a set is open, and a press is the set's next song.
+#[test]
+fn a_song_switch_goes_to_the_next_song() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    let mut profile = signal_performance::worship_guitar("captures");
+    profile.name = "Worship Guitar".to_owned();
+    profile.switches.hold[2] = signal_performance::Switch::Song;
+    // Where Signal's home keeps it (signal-performance-store's `profiles/<name>.json`).
+    let path = home.join("profiles").join(format!("{}.json", profile.name));
+    std::fs::create_dir_all(path.parent().expect("its folder")).expect("Signal's home");
+    std::fs::write(&path, serde_json::to_vec(&profile).expect("a profile")).expect("the profile written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the Song switch", Duration::from_secs(10), |run| run.has("[data-switch-title=Song]"));
+    assert!(run.values("data-switch-title").iter().any(|(title, text)| title == "Song" && text.contains(&one.1)), "it names the song on: {:?}", run.values("data-switch-title"));
+    assert!(run.has("[data-switch-title=Song][data-switch-lit=true]"), "lit: a set is open");
+    assert!(shows(&run, &one.1, ""), "song one on");
+    run.tap("[data-switch-title=Song]");
+    run.until("song two on", Duration::from_secs(10), |run| shows(run, &two.1, ""));
+}

@@ -76,10 +76,18 @@ fn the_worship_profile_keeps_its_stacks_patches_and_switches() {
             .iter()
             .any(|p| p.id.0 == "washed--dry-chorus-clean" && p.name == "Dry Chorus Clean")
     );
-    // The main row plays the first five stacks.
+    // Old Signal's bank: four stacks and Tap Tempo under the feet; held,
+    // the fifth stack, the time FX, the next song, the boost, the tuner.
+    use signal_performance::{StackId, Switch};
+    let stack = |id: &str| Switch::Stack(StackId(id.into()));
+    let toggle = |name: &str, block: &str| Switch::Toggle {
+        name: name.into(),
+        patch_block: block.into(),
+    };
+    assert_eq!(profile.switches.main, [stack("clean"), stack("crunch"), stack("drive"), stack("lead"), Switch::TapTempo]);
     assert_eq!(
-        profile.switches.main[0],
-        signal_performance::Switch::Stack(signal_performance::StackId("clean".into()))
+        profile.switches.hold,
+        [stack("ambient"), toggle("FX Toggle", "delay"), Switch::Song, toggle("Boost", "boost"), Switch::Tuner]
     );
     assert_eq!(profile.playing.patch.0, "clean");
 }

@@ -90,6 +90,25 @@ pub struct Around {
     /// none: a placeholder (the shared arrangement comes from
     /// `song-arrangement`, built on another branch).
     pub arrangement: Option<Element>,
+    /// The set open, for a Song switch: the song on and the press that
+    /// goes to the next. None: no set open (the switch is dark).
+    pub song: Option<SongSwitch>,
+}
+
+/// A Song switch's song: its title, and the app's next song.
+#[derive(Clone, PartialEq)]
+pub struct SongSwitch {
+    pub title: Option<String>,
+    pub next: EventHandler<()>,
+}
+
+/// The set's song for the Song switch, as the screen's root keeps it.
+#[derive(Clone, Copy)]
+pub(crate) struct SongNow(pub Signal<Option<SongSwitch>>);
+
+/// The Song switch's song now (none: no set open, or no screen).
+pub(crate) fn song_now() -> Option<SongSwitch> {
+    try_consume_context::<SongNow>().and_then(|song| song.0.read().clone())
 }
 
 /// What the middle holds, one at a time (old Signal's foot bar group).
@@ -192,6 +211,13 @@ fn PhoneRig(live: LiveRef, children: Element) -> Element {
 #[component]
 fn Root(live: LiveRef, around: Option<Around>) -> Element {
     let rig = use_context_provider(|| Rig::new(live.0.clone()));
+    // The Song switch's song, kept where the rig's presses (the pedal's
+    // too, from the tick) find it.
+    let mut song = use_context_provider(|| SongNow(Signal::new(None))).0;
+    let lent = around.as_ref().and_then(|around| around.song.clone());
+    if *song.peek() != lent {
+        song.set(lent);
+    }
     let ticking = rig.clone();
     use_future(move || {
         let rig = ticking.clone();
@@ -257,7 +283,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _ }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
         None => (rsx! {}, None, false, None, None, None, None, None),
     };
     let has_chart = chart.is_some();
