@@ -1,0 +1,188 @@
+{
+  "blocks": [
+    {
+      "id": "precomp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Pre Comp",
+      "params": {
+        "attack": 3.0,
+        "knee": 6.0,
+        "makeup": 6.0,
+        "mix": 1.0,
+        "ratio": 10.0,
+        "release": 600.0,
+        "threshold": -25.5
+      },
+      "bypass": false
+    },
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Red = Boost)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -7.048749923706055
+      },
+      "state": "{captures}/King of Tone/King of Tone ver4 Red channel set to Boost.nam",
+      "bypass": true
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Medium Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 2.591745376586914
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Medium Gain Blue.nam",
+      "bypass": true
+    },
+    {
+      "id": "spring",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "Pre Verb",
+      "params": {
+        "damping": 0.4000000059604645,
+        "decay": 0.6553000211715698,
+        "mix": 0.1778279410038923,
+        "modulation": 0.0,
+        "predelay": 0.0,
+        "profile": 10.0,
+        "size": 0.4000000059604645,
+        "tone": -0.20000000298023224
+      },
+      "bypass": false
+    },
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Deluxe + AC30 · CLEAN - Fender Deluxe Reverb 1965 _Hyper Accuracy_",
+      "params": {
+        "input_db": -6.0,
+        "output_db": -19.39128303527832
+      },
+      "state": "{captures}/Deluxe + AC30/CLEAN - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Deluxe + AC30/TF 66 DR 1X12 JENSN C12NA - 57 R121 70-30.wav"
+      },
+      "bypass": false
+    },
+    {
+      "id": "gate",
+      "kind": {
+        "signal": "gate"
+      },
+      "name": "Gate",
+      "params": {
+        "attack": 1.0,
+        "release": 120.0,
+        "threshold": -62.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "comp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Post Comp",
+      "params": {
+        "attack": 20.0,
+        "knee": 8.0,
+        "makeup": 2.0,
+        "mix": 1.0,
+        "ratio": 2.0,
+        "release": 400.0,
+        "threshold": -23.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 1",
+      "params": {
+        "div_l": 10.0,
+        "div_r": 10.0,
+        "feedback": 0.550000011920929,
+        "link": 1.0,
+        "mix": 0.5011872336272722,
+        "profile": 2.0,
+        "time_l": 340.0,
+        "time_r": 340.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay2",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 2",
+      "params": {
+        "div_l": 6.0,
+        "div_r": 6.0,
+        "feedback": 0.25,
+        "link": 1.0,
+        "mix": 0.1778279410038923,
+        "profile": 2.0,
+        "time_l": 450.0,
+        "time_r": 450.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 1",
+      "params": {
+        "damping": 0.5,
+        "decay": 0.5849999785423279,
+        "mix": 0.31622776601683794,
+        "modulation": 0.4000000059604645,
+        "predelay": 60.0,
+        "profile": 1.0,
+        "size": 0.8999999761581421
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb2",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 2",
+      "params": {
+        "decay": 0.8500000238418579,
+        "mix": 0.1,
+        "profile": 1.0,
+        "size": 0.5
+      },
+      "bypass": true
+    }
+  ]
+}

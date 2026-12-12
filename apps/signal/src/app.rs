@@ -10,10 +10,12 @@
 //! signal --control rig.local [--rig-pass P]     # a controller of the device's rig
 //!   [--setlist NAME] [--profile NAME] [--load] [--size WxH]
 //!                                               # --load: the rig loaded at once
-//! signal shot OUT.png [flags] [--click SELECTOR]...
+//! signal shot OUT.png [flags] [--click SELECTOR|@X,Y]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
 //! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
 //!                                               # old Signal's rig into a Signal home (`import_old`)
+//! signal factory-build OLD-RIG-DIR apps/signal/factory
+//!                                               # its presets and Worship profile as the factory library
 //! ```
 //!
 //! The library is Studio's (`studio-config`: `STUDIO_SONGS`,
@@ -53,6 +55,9 @@ pub fn main() -> ExitCode {
     if args.first().is_some_and(|first| first == "import-old") {
         return crate::import_old::run(&args[1..]);
     }
+    if args.first().is_some_and(|first| first == "factory-build") {
+        return crate::import_old::factory_build(&args[1..]);
+    }
     let (shot_to, args) = match args.split_first() {
         Some((first, rest)) if first == "shot" => match rest.split_first() {
             Some((out, rest)) => (Some(PathBuf::from(out)), rest.to_vec()),
@@ -80,13 +85,36 @@ pub fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let host = match open(&options) {
-        Ok(host) => host,
+    // The factory library into Signal's home (the user's own files win).
+    if !matches!(options.mode, Mode::Controller { .. })
+        && let Some(factory) = crate::factory::bundled()
+    {
+        match crate::factory::install(&factory, &signal_assembly::signal_home()) {
+            Ok(done) => tracing::info!(factory = %factory.display(), written = done.written, kept = done.kept, "signal: the factory library installed"),
+            Err(why) => tracing::warn!(%why, "signal: the factory library wasn't installed"),
+        }
+    }
+    let desktop = match open(&options) {
+        Ok(desktop) => desktop,
         Err(why) => {
             eprintln!("signal: {why}");
             return ExitCode::FAILURE;
         }
     };
+    // The window's control socket, while it's open: `signal mcp` attaches
+    // to it and drives the window (`signal_live.*`, docs/signal/mcp.md). A
+    // controller drives a device's rig, and a shot is drawn and gone: neither
+    // serves one.
+    #[cfg(all(unix, feature = "agent"))]
+    let _served = (shot_to.is_none() && !matches!(options.mode, Mode::Controller { .. }))
+        .then(|| signal_assembly::serve_agents(&desktop))
+        .and_then(|served| {
+            served
+                .inspect(|serving| tracing::info!(socket = %serving.socket().display(), "signal: agents reach the window"))
+                .map_err(|why| tracing::warn!(%why, "signal: the window serves no control socket"))
+                .ok()
+        });
+    let host = HostRef(desktop);
     match shot_to {
         Some(out) => shot(host, &out, options.size, &options.clicks),
         None => {
@@ -230,7 +258,7 @@ impl Options {
 
 /// Signal on this computer, as `options` say: the library's folders, the
 /// rig on the sound card, the links of the mode.
-fn open(options: &Options) -> Result<HostRef, String> {
+fn open(options: &Options) -> Result<Rc<Desktop>, String> {
     let env = |name: &str| std::env::var(name).ok();
     let platform = studio_config::Platform {
         config_dir: dirs::config_dir(),
@@ -270,7 +298,7 @@ fn open(options: &Options) -> Result<HostRef, String> {
         into_rig: options.into_rig,
     })?;
     tracing::info!(mode = options.mode.kind(), "signal: opened");
-    Ok(HostRef(Rc::new(desktop)))
+    Ok(Rc::new(desktop))
 }
 
 /// A phone's library: the app's Documents (what the Files app shows of it;
@@ -381,7 +409,13 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitC
     let mut window = headless_window::Headless::new(vdom, size, now());
     window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     for click in clicks {
-        let Some(at) = window.middle(click) else {
+        // Painted first, as a window paints every frame: a canvas learns its
+        // size from its paint (the arrangement's clicks land by it).
+        let _ = window.pixels();
+        window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
+        // `@X,Y`: a point (on a canvas, where no selector reaches).
+        let point = click.strip_prefix('@').and_then(|xy| xy.split_once(',')).and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)));
+        let Some(at) = point.or_else(|| window.middle(click)) else {
             eprintln!("signal shot: nothing matches {click}");
             return ExitCode::FAILURE;
         };

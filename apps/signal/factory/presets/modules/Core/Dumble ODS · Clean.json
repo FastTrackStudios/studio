@@ -1,0 +1,90 @@
+{
+  "blocks": [
+    {
+      "id": "precomp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Pre Comp",
+      "params": {
+        "attack": 25.0,
+        "knee": 6.0,
+        "makeup": 4.0,
+        "mix": 1.0,
+        "ratio": 3.0,
+        "release": 200.0,
+        "threshold": -22.5
+      },
+      "bypass": false
+    },
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Red = Boost)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -7.048749923706055
+      },
+      "state": "{captures}/King of Tone/King of Tone ver4 Red channel set to Boost.nam",
+      "bypass": true
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Medium Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 2.591745376586914
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Medium Gain Blue.nam",
+      "bypass": true
+    },
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Dumble ODS · Dumble ODS Clean",
+      "params": {
+        "input_db": -5.0400002002716064,
+        "output_db": -3.242319107055664
+      },
+      "state": "{captures}/Dumble ODS/Dumble ODS Clean.nam",
+      "bypass": false
+    },
+    {
+      "id": "gate",
+      "kind": {
+        "signal": "gate"
+      },
+      "name": "Gate",
+      "params": {
+        "attack": 1.0,
+        "release": 120.0,
+        "threshold": -62.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "comp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Post Comp",
+      "params": {
+        "attack": 20.0,
+        "knee": 8.0,
+        "makeup": 2.0,
+        "mix": 1.0,
+        "ratio": 2.0,
+        "release": 400.0,
+        "threshold": -21.0
+      },
+      "bypass": false
+    }
+  ]
+}

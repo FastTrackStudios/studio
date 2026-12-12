@@ -144,6 +144,7 @@
     <Var name="score.staff" value="#6b6b74" />
     <Var name="score.paper" value="#0d0e12" />
     <Var name="score.playing" value="$playhead" />
+    <Var name="notation.cursor" value="#3b82f6" />
     <Var name="lane.ground" value="#0c0c0e" />
     <Var name="lane.volume" value="$meter.safe" />
     <Var name="lane.pan" value="$pan" />

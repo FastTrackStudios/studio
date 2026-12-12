@@ -245,3 +245,81 @@ fn signal_has_a_prompt_for_each_of_its_jobs_and_every_tool_it_names_is_one() {
         }
     }
 }
+
+/// Signal attached to its window: the window's own tools alone.
+fn window() -> architect_mcp::Server {
+    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing, session::Author::LOCAL));
+    let lens: Arc<dyn architect_surface::Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
+    let notes: Arc<dyn architect_surface::Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
+    crate::server_as(
+        &crate::SIGNAL_WINDOW,
+        Arc::new(architect_surface::Joined::new(vec![actions, lens, notes])),
+        None,
+    )
+}
+
+/// The window's tools, by the action table's names.
+const WINDOW_TOOLS: [&str; 17] = [
+    "signal_live_get_state",
+    "signal_live_get_profile",
+    "signal_live_get_cues",
+    "signal_live_choose_song",
+    "signal_live_step_section",
+    "signal_live_go_to_section",
+    "signal_live_play_patch",
+    "signal_live_load_rig",
+    "signal_live_unload_rig",
+    "signal_live_edit_cues",
+    "signal_live_set_song_cues",
+    "signal_live_auto_patches",
+    "signal_live_get_changes",
+    "signal_live_profile_put_patch",
+    "signal_live_profile_set_switches",
+    "signal_live_profile_remove",
+    "signal_live_choose_rig",
+];
+
+#[test]
+fn the_window_is_told_apart_by_its_hello_and_a_headless_signal_keeps_its_profile() {
+    assert_eq!(crate::WINDOW_KIND, signal_live::WINDOW_KIND);
+    let window = json!({ "app": "Signal", "windows": [{ "window": 0, "name": "Signal", "kind": signal_live::WINDOW_KIND }] });
+    let headless = json!({ "app": "Signal", "windows": [] });
+    assert_eq!(crate::attached(&crate::SIGNAL, &window).default_sets, ["signal_live"]);
+    assert_eq!(crate::attached(&crate::SIGNAL, &headless).default_sets, ["signal"]);
+    assert_eq!(crate::attached(&crate::SIGNAL, &json!({})).default_sets, ["signal"]);
+    assert_eq!(crate::attached(&crate::IGNITION, &window).name, "Ignition", "only Signal has a window profile");
+    assert!(crate::SIGNAL_WINDOW.instructions.contains("signal_live_get_state"));
+}
+
+#[test]
+fn attached_to_the_window_signal_starts_with_its_live_tools_and_fits_a_client() {
+    let server = window();
+    let (size, names) = listed(&server, None);
+    eprintln!("signal (window) start tools/list: {size} characters, {} tools: {names:?}", names.len());
+    for tool in WINDOW_TOOLS {
+        assert!(names.contains(&tool.to_owned()), "{tool}: {names:?}");
+    }
+    assert!(!names.iter().any(|name| name.starts_with("signal_change") || name.starts_with("effects_")), "the session's tools aren't the window's");
+    assert!(size < START_BUDGET, "{size} characters");
+    // Beside the session's start list, asked for by hand, it still fits.
+    let (both, _) = listed(&signal(), Some(&["signal", "signal_live"]));
+    eprintln!("signal + signal_live tools/list: {both} characters");
+    assert!(both < WITH_ANOTHER_BUDGET, "{both} characters");
+    // A headless Signal's start list doesn't grow by the window's tools.
+    let (_, start) = listed(&signal(), None);
+    assert!(!start.iter().any(|name| name.starts_with("signal_live_")), "{start:?}");
+}
+
+#[test]
+fn the_windows_prompts_name_only_its_tools() {
+    let (_, all) = listed(&window(), None);
+    for prompt in crate::window_prompts() {
+        for word in prompt.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if word.starts_with("signal_live_") {
+                assert!(all.contains(&word.to_owned()), "{} names {word}, which isn't a tool", prompt.name);
+            }
+        }
+    }
+    let names: Vec<String> = crate::window_prompts().into_iter().map(|prompt| prompt.name).collect();
+    assert!(names.contains(&"run-the-show".to_owned()) && names.contains(&"set-song-cues".to_owned()), "{names:?}");
+}

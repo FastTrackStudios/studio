@@ -7,14 +7,20 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use launcher_model::navigation::{Opened, Where};
 use launcher_model::phone_page::RigPage;
-use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
+use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
-use signal_live_view::{Around, LiveRef, RigHere, RigState};
+use signal_live_view::status::EngineStatus;
+use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwitch};
 
-use crate::host::{HostRef, RigNow};
+use signal_arrangement_view::{SignalArrangement, SongRef};
+use signal_cues::Cue;
+
+use crate::host::{Began, HostRef, RigNow, SongSection};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::setlist_side::{SetlistActions, SetlistSide};
+use crate::chart_pane::{ChartFoot, ChartPlace, ChartView};
+use crate::song_strip::{BarSong, SongStrip, bar_song, playhead, section_at, tempo_text};
 
 /// A section step button's look.
 const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
@@ -56,6 +62,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
     // Counted on each change to a song's sections: they're read again.
     let mut edits = use_signal(|| 0_u32);
+    let mut position = use_signal(|| None::<f64>);
+    let mut auto = use_signal(|| host.0.auto_patches());
     {
         let host = host.clone();
         use_future(move || {
@@ -65,6 +73,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let tick = host.0.tick();
                     if tick.rig_changed {
                         made += 1;
+                    }
+                    let auto_now = host.0.auto_patches();
+                    if *auto.peek() != auto_now {
+                        auto.set(auto_now);
+                    }
+                    if *position.peek() != tick.seconds {
+                        position.set(tick.seconds);
                     }
                     if *place.peek() != tick.place {
                         place.set(tick.place);
@@ -148,6 +163,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             host.0.rig()
         }
     });
+    // Old Signal's opening screen over the window while a rig loads (the
+    // remembered one at the start, one chosen in the chooser): a fresh one
+    // (`round`) each time, lifting by itself once the rig is in.
+    let mut round = use_signal(|| rig.peek().loading_round(Began::Opening, 0));
     // Each song's sections (the cue sheet's), read with the set.
     let sections = use_memo({
         let host = host.clone();
@@ -160,7 +179,80 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 .unwrap_or_default()
         }
     });
+    // The song strip's song: the one on (the pedal's place, else the song
+    // Session plays), its number, title and facts, and its bar.
+    let up = use_memo(move || {
+        let entry = place().map(|(entry, _)| entry).or(playing().map(|(entry, _)| entry))?;
+        let order = order.read();
+        let songs = order.as_ref()?.songs();
+        let at = songs.iter().position(|row| row.entry == entry)?;
+        Some((at, songs[at].clone()))
+    });
+    // The song's session, read once a song: the strip's sections and the
+    // chart.
+    let session_now = use_memo({
+        let host = host.clone();
+        move || up().and_then(|(_, row)| host.0.song_project(row.entry))
+    });
+    let bar = use_memo({
+        let host = host.clone();
+        move || {
+            edits();
+            let Some((_, row)) = up() else { return BarSong::default() };
+            let length = match &row.what {
+                RowKind::Song { length, .. } => *length,
+                RowKind::Section | RowKind::Item { .. } => None,
+            };
+            let session = session_now.read();
+            let length = length.or_else(|| session.as_ref().map(project::ProjectState::end).filter(|end| *end > 0.0));
+            bar_song(session.as_ref(), &host.0.sections(row.entry), length)
+        }
+    });
+    let chart_place = use_signal(ChartPlace::default);
+    let bar_project = use_memo(move || bar.read().project.clone());
+    let bar_head = use_memo(move || {
+        let on = place().map(|(_, section)| section);
+        playhead(position(), &bar.read().starts, on) as f32
+    });
+    let strip = {
+        let (host_seek, host_step) = (host.clone(), host.clone());
+        let row = up();
+        let facts = row.as_ref().map(|(_, row)| song_facts(row)).unwrap_or_default();
+        let length = progress_view_model::song(&bar_project.read()).end;
+        rsx! {
+            SongStrip {
+                number: row.as_ref().map(|(at, _)| at + 1),
+                title: row.as_ref().map(|(_, row)| row.title.clone()),
+                facts,
+                project: bar_project,
+                playhead: bar_head,
+                length,
+                on_seek: move |seconds: f64| {
+                    let entry = up.peek().as_ref().map(|(_, row)| row.entry);
+                    if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
+                        host_seek.0.go_to(entry, section);
+                    }
+                },
+                on_step: move |by: isize| {
+                    let order = order.peek();
+                    let Some(songs) = order.as_ref().map(RunningOrder::songs) else { return };
+                    let at = up.peek().as_ref().map_or(0, |(at, _)| *at);
+                    let next = at.saturating_add_signed(by).min(songs.len().saturating_sub(1));
+                    if next != at && let Some(row) = songs.get(next) {
+                        host_step.0.choose(row.entry);
+                    }
+                },
+            }
+        }
+    };
     let mode = host.0.mode();
+    // The song the Arrangement view shows: where the set is stepped to,
+    // else the one Session plays, else the set's first.
+    let arranged = place()
+        .map(|(entry, _)| entry)
+        .or(playing().map(|(entry, _)| entry))
+        .or_else(|| order.read().as_ref().and_then(|order| order.songs().first().map(|row| row.entry)));
+    let arranged = arranged.map(|entry| (entry, title_of(order.read().as_ref(), entry).unwrap_or_default(), place().filter(|(at, _)| *at == entry).map(|(_, cue)| cue)));
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
     let screen = screen.map(|page| {
@@ -196,10 +288,91 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }),
                 },
             } }),
+            strip: Some(strip),
+            chart: Some((
+                rsx! {
+                    ChartView {
+                        project: session_now,
+                        title: up().map(|(_, row)| row.title),
+                        width: (shown_width() as f32 - signal_live_view::tokens::SIDEBAR_W as f32 - 20.0).max(240.0),
+                        place: chart_place(),
+                        playhead: f64::from(bar_head()),
+                        on_seek: {
+                            let host = host.clone();
+                            move |seconds: f64| {
+                                let entry = up.peek().as_ref().map(|(_, row)| row.entry);
+                                if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
+                                    host.0.go_to(entry, section);
+                                }
+                            }
+                        },
+                    }
+                },
+                rsx! { ChartFoot { place: chart_place } },
+            )),
+            arrangement: Some(match arranged.clone() {
+                Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on } },
+                None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
+            }),
+            // Program mode: a patch pressed while following goes into the
+            // section the show is in (the host's program).
+            program: Some(ProgramHost {
+                following: source().is_some(),
+                program: Callback::new({
+                    let host = host.clone();
+                    move |patch: String| host.0.program(&patch)
+                }),
+            }),
+            // A Song switch, while a set is open: the next song, as ⏭.
+            song: order.read().is_some().then(|| SongSwitch {
+                title: up().map(|(_, row)| row.title),
+                next: EventHandler::new({
+                    let host = host.clone();
+                    move |()| {
+                        let order = order.peek();
+                        let Some(songs) = order.as_ref().map(RunningOrder::songs) else { return };
+                        let next = up.peek().as_ref().map_or(0, |(at, _)| at + 1);
+                        if let Some(row) = songs.get(next) {
+                            host.0.choose(row.entry);
+                        }
+                    }
+                }),
+            }),
+            engine: Some(EngineStatus {
+                mode: mode.name().to_owned(),
+                mode_words: mode.words(),
+                link: link().words(),
+                lost: link() == Link::Lost,
+                source: source(),
+                sources: host.0.sources(),
+                failed: match rig() {
+                    RigNow::None { failed } => failed,
+                    RigNow::Asked | RigNow::Loading { .. } | RigNow::Playing { .. } => None,
+                },
+                on_follow: Some(EventHandler::new({
+                    let host = host.clone();
+                    move |source: Option<String>| host.0.follow(source)
+                })),
+            }),
             // The rig's top bar says no mode or song (owner, 2026-12-12): the
             // song and its sections are the progress bar's, the engine and
             // what it follows the engine-status icon's at the top right.
-            status: rsx! {},
+            // Beside it, the automated patch changes' switch.
+            status: match auto() {
+                Some(now) => rsx! {
+                    AutoPatchesSwitch {
+                        now,
+                        on_set: {
+                            let host = host.clone();
+                            move |on: bool| {
+                                host.0.set_auto_patches(on, false);
+                                auto.set(host.0.auto_patches());
+                            }
+                        },
+                    }
+                },
+                None => rsx! {},
+            },
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
     });
@@ -218,6 +391,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                         let host = host.clone();
                         move |name: String| {
                             host.0.load_rig(&name);
+                            let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
+                            round.set(next);
                             made += 1;
                             choosing.set(false);
                             if rig_page(at.peek().tab()).is_none() && order.peek().is_some() {
@@ -253,8 +428,49 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     launcher_view::LauncherPage { home, at, order, session, song, width: shown_width, page, on_does }
                 }
             }
+            if round() > 0 {
+                crate::splash::Splash { key: "{round}", ready: !rig().loading() }
+            }
         }
     }
+}
+
+/// The automated patch changes' switch, at the top right: ON (green, the
+/// show's changes fire; "held" while a patch played by hand holds till the
+/// next change point) or MANUAL (amber, nothing fires: the owner drives
+/// every patch). A press turns it over; back on, the patch waits for the
+/// next change point.
+#[component]
+fn AutoPatchesSwitch(now: crate::host::AutoNow, on_set: EventHandler<bool>) -> Element {
+    let (label, detail, colour, fill) = match (&now.on, &now.manual, now.waiting) {
+        (false, _, _) => ("AUTO PATCHES: OFF", "manual".to_owned(), WARN, "rgba(232,160,48,0.18)"),
+        (true, Some(patch), _) => ("AUTO PATCHES: ON", format!("held: {patch}"), LIVE, LIVE_BG),
+        (true, None, true) => ("AUTO PATCHES: ON", "from the next change".to_owned(), LIVE, LIVE_BG),
+        (true, None, false) => ("AUTO PATCHES: ON", "following".to_owned(), LIVE, LIVE_BG),
+    };
+    let on = now.on;
+    rsx! {
+        button {
+            "data-auto-patches": if on { "on" } else { "off" },
+            title: if on { "Programmed patch changes fire as the show plays. Press for manual." } else { "Manual: no programmed patch change fires. Press to follow again (from the next change)." },
+            style: "align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 8px; padding: 4px 12px; border: 2px solid {colour}; border-radius: {R_MD}; background: {fill}; color: {colour}; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; white-space: nowrap; cursor: pointer;",
+            onclick: move |_| on_set.call(!on),
+            span { "{label}" }
+            span { style: "font-size: 11px; font-weight: 600; letter-spacing: 0; color: {INK_2};", "{detail}" }
+        }
+    }
+}
+
+/// A song's key and tempo as the strip says them: "Key Db · 140 bpm ·
+/// Bbm" (the key, the tempo, then what else its key line says).
+fn song_facts(row: &launcher_model::Row) -> String {
+    let RowKind::Song { key, tempo, .. } = &row.what else { return String::new() };
+    let (chip, rest) = key.as_deref().map(crate::setlist_side::split_key).unwrap_or_default();
+    [(!chip.is_empty()).then(|| format!("Key {chip}")), tempo.filter(|bpm| *bpm > 0.0).map(tempo_text), (!rest.is_empty()).then_some(rest)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// A song's title in `order`, by its entry.
@@ -340,6 +556,7 @@ fn ModeBar(
         RigNow::None { failed: Some(why) } => (format!("No rig loaded: {why}"), "load", "Load rig"),
         RigNow::None { failed: None } => ("No rig loaded".to_owned(), "load", "Load rig"),
         RigNow::Asked => ("Loading on the device…".to_owned(), "unload", "Unload"),
+        RigNow::Loading { profile } => (format!("Loading {profile}…"), "unload", "Unload"),
         RigNow::Playing { profile, device } => (format!("{profile} · {device}"), "unload", "Unload"),
     };
     let load = press == "load";
@@ -371,6 +588,7 @@ fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Ar
     let state = match host.0.rig() {
         RigNow::Playing { .. } | RigNow::Asked => RigState::Loaded,
         RigNow::None { failed } => RigState::Controller { failed },
+        RigNow::Loading { .. } => RigState::Controller { failed: None },
     };
     {
         let host = host.clone();
@@ -399,6 +617,63 @@ fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Ar
                 RigPage::Browser => rsx! { signal_live_view::SignalBrowser { live } },
             }
         }
+    }
+}
+
+/// Song `entry`'s arrangement, read from its session through the host,
+/// its patch changes the cue sheet's: `on` the cue playing. A click plays
+/// the cue in force there; an edit is written to the cue sheet.
+#[component]
+fn ArrangementNow(host: HostRef, entry: setlist::EntryId, title: String, on: Option<usize>) -> Element {
+    let song = use_hook({
+        let host = host.clone();
+        move || host.0.song(entry).map(|song| SongRef(std::rc::Rc::new(song)))
+    });
+    let mut edits = use_signal(|| 0_u32);
+    let mut trouble = use_signal(|| None::<String>);
+    let cues = use_memo({
+        let host = host.clone();
+        move || {
+            edits();
+            host.0.sections(entry).into_iter().map(|section| Cue { section: section.name, patch: section.patch, alternate: None }).collect::<Vec<_>>()
+        }
+    });
+    let patches = use_hook({
+        let host = host.clone();
+        move || host.0.patches()
+    });
+    let Some(song) = song else {
+        return rsx! { NoArrangement { why: "This song has no session to read its sections from." } };
+    };
+    rsx! {
+        SignalArrangement {
+            title,
+            song,
+            cues: cues(),
+            patches,
+            on,
+            trouble: trouble(),
+            on_cue: {
+                let host = host.clone();
+                move |cue: usize| host.0.go_to(entry, cue)
+            },
+            on_cues: move |next: Vec<Cue>| {
+                let sections = next.into_iter().map(|cue| SongSection { name: cue.section, patch: cue.patch }).collect();
+                match host.0.set_sections(entry, sections) {
+                    Ok(()) => trouble.set(None),
+                    Err(why) => trouble.set(Some(why)),
+                }
+                edits += 1;
+            },
+        }
+    }
+}
+
+/// The Arrangement view with nothing to show, and why.
+#[component]
+fn NoArrangement(why: &'static str) -> Element {
+    rsx! {
+        div { "data-signal-arrangement": "", style: "flex:1; display:flex; align-items:center; justify-content:center; color:{INK_3}; font:600 15px {FONT};", "{why}" }
     }
 }
 
@@ -435,7 +710,7 @@ impl SignalAppProps {
 fn RigChooser(rigs: Vec<String>, rig: RigNow, on_choose: EventHandler<String>, on_back: EventHandler<()>) -> Element {
     let playing = match &rig {
         RigNow::Playing { profile, .. } => Some(profile.clone()),
-        RigNow::None { .. } | RigNow::Asked => None,
+        RigNow::None { .. } | RigNow::Asked | RigNow::Loading { .. } => None,
     };
     rsx! {
         div { "data-signal-rigs": "", style: "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:{DESK}; color:{INK}; font-family:{FONT};",

@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Mesa Mark IIC+ · Mesa Boogie IIC_ Combo Clean",
+      "params": {
+        "input_db": -12.0,
+        "output_db": -20.448854446411133
+      },
+      "state": "{captures}/Mesa Mark IIC+/Mesa Boogie IIC_ Combo Clean.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Mesa Mark IIC+/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

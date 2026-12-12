@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Bassman · Fender Bassman 5F6A - Edge",
+      "params": {
+        "input_db": -6.0,
+        "output_db": -7.11284065246582
+      },
+      "state": "{captures}/Fender Bassman/Fender Bassman 5F6A - Edge.nam",
+      "bypass": false
+    }
+  ]
+}

@@ -70,8 +70,14 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
 [ "$APP" = session ] || [ "$APP" = signal ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
+# Signal draws its blocks with frame faces: generated here, bundled as resources.
+[ "$APP" != signal ] || build_signal_faces
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist
 plutil -lint target/bundle/Info.plist >/dev/null
+
+# Signal's factory library (apps/signal/factory, its Resources): the
+# captures from their private repo first.
+[ "$APP" != signal ] || scripts/signal-factory-captures.sh
 
 # ── dx bundle ──────────────────────────────────────────────────────────────
 # DX_NO_RUSTC_WRAPPER: a patched dx then leaves rustc to kache (old Studio's

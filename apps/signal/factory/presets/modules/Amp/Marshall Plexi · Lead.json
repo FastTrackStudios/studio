@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall Plexi · Marshall 1959 Plexi Super Lead _ Boost",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -24.568336486816406
+      },
+      "state": "{captures}/Marshall Plexi/Marshall 1959 Plexi Super Lead _ Boost.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Marshall Plexi/M25 UL 1960TV 4x12 SM57 1.75in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

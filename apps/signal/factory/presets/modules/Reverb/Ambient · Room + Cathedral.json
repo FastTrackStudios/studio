@@ -1,0 +1,38 @@
+{
+  "blocks": [
+    {
+      "id": "verb",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 1",
+      "params": {
+        "damping": 0.5,
+        "decay": 0.4113999903202057,
+        "mix": 0.1,
+        "modulation": 0.10000000149011612,
+        "predelay": 0.0,
+        "profile": 7.0,
+        "size": 0.3499999940395355
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb2",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 2",
+      "params": {
+        "damping": 0.6000000238418579,
+        "decay": 0.7132999897003174,
+        "mix": 0.31622776601683794,
+        "modulation": 0.5,
+        "predelay": 100.0,
+        "profile": 1.0,
+        "size": 1.0
+      },
+      "bypass": false
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall JCM800 · JCM800 Hi P6 B8 M4 T7 G10",
+      "params": {
+        "input_db": 6.0,
+        "output_db": -25.0103702545166
+      },
+      "state": "{captures}/Marshall JCM800/JCM800 Hi P6 B8 M4 T7 G10.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Marshall JCM800/M25 UL 1960TV 4x12 SM57 1.75in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

@@ -26,6 +26,7 @@ use signal_performance::{Patch, PatchId, Playing, Profile, Stack, StackId, Switc
 
 pub mod compose;
 pub mod convert;
+pub mod macros;
 pub mod old;
 mod report;
 
@@ -227,7 +228,7 @@ fn patch(
 ) -> Patch {
     let flat = compose::flatten(libs, def, p, report, place);
     let chain_state = compose::chain_state(&flat, report, place);
-    let blocks = convert::blocks(&flat, &chain_state, captures_root, captures, report, place);
+    let lanes = convert::lanes(&flat, &chain_state, captures_root, captures, report, place);
     Patch {
         id: PatchId(id),
         name: p.name.clone(),
@@ -235,14 +236,9 @@ fn patch(
             name: p.name.clone(),
             inputs: 2,
             outputs: 2,
-            lanes: vec![signal::Layer {
-                name: "Main".into(),
-                input: vec![0, 1],
-                output: 0,
-                blocks,
-                ..signal::Layer::default()
-            }],
-            macros: Vec::new(),
+            // Old Signal's macro bar, on the blocks it moves (every lane's).
+            macros: macros::macros(&lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect::<Vec<_>>()),
+            lanes,
             bypass: false,
         },
     }
@@ -396,14 +392,12 @@ fn profile(
     let mut profile = Profile {
         name: def.name.clone(),
         switches: SwitchBank {
-            main: [on(0), on(1), on(2), on(3), on(4)],
-            hold: [
-                toggle("Boost", "boost"),
-                Switch::Tuner,
-                toggle("Octave", "pitch"),
-                toggle("Delay", "delay"),
-                Switch::TapTempo,
-            ],
+            // Old Signal's bank (its iPad's TouchSwitches): four stacks and
+            // Tap Tempo under the feet; held, the fifth stack, the time FX
+            // (the delay: a toggle is one block), the set's next song, the
+            // boost and the tuner.
+            main: [on(0), on(1), on(2), on(3), Switch::TapTempo],
+            hold: [on(4), toggle("FX Toggle", "delay"), Switch::Song, toggle("Boost", "boost"), Switch::Tuner],
         },
         stacks,
         playing,
@@ -671,6 +665,7 @@ fn cues(
             list.push(Cue {
                 section: part.clone(),
                 patch,
+                alternate: None,
             });
         }
         // A song with nothing recalled has no cues worth writing.

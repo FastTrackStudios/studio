@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "ENGL Powerball · ENGL Powerball Crunch",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -15.4285888671875
+      },
+      "state": "{captures}/ENGL Powerball/ENGL Powerball Crunch.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/ENGL Powerball/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

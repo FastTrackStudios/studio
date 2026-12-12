@@ -87,7 +87,8 @@ fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one()
     });
     std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
-    let mut run = Run::open(host, DESKTOP);
+    // Tall: song two's row in view under the open song's sections and stacks.
+    let mut run = Run::open(host, (1280, 1180));
     // No rig remembered: Signal opens on the rig chooser; on without one.
     run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
     run.tap("[data-signal-rigs-back]");
@@ -221,4 +222,142 @@ fn the_sidebar_has_the_stacks_the_section_menus_and_the_sets() {
     run.tap("[data-signal-setlist-sets]");
     run.until("the sets", Duration::from_secs(10), |run| run.has("[data-signal-sheet=Sets]"));
     assert!(run.has_value("data-signal-set", library_bundle::MADE_UP_SET), "the library's set listed");
+}
+
+/// The song strip under the top bar: the song on, ⏮ ⏭ step the set, and
+/// a tap on its bar (Session's progress bar) plays the section there.
+#[test]
+fn the_song_strip_steps_the_set_and_its_bar_plays_a_section() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": {
+            one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}],
+            two.1.clone(): [{"section": "Verse", "patch": "crunch"}],
+        }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the strip", Duration::from_secs(10), |run| run.has("[data-signal-strip=song]"));
+    assert!(run.text("[data-signal-strip-title]").contains(&format!("1. {}", one.1)), "song one: {}", run.text("[data-signal-strip-title]"));
+    assert!(run.has("[data-signal-strip] [data-progress-song]"), "Session's progress bar in it");
+
+    run.step = "⏭";
+    run.tap("[data-signal-strip-step=on]");
+    run.until("song two", Duration::from_secs(10), |run| shows(run, &two.1, "Verse · crunch (1/1)"));
+    run.until("its title", Duration::from_secs(10), |run| run.text("[data-signal-strip-title]").contains(&format!("2. {}", two.1)));
+    run.step = "⏮";
+    run.tap("[data-signal-strip-step=back]");
+    run.until("song one", Duration::from_secs(10), |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"));
+
+    run.step = "a tap on a later section of the bar";
+    let bar = run.window.find("[data-progress-song]").expect("the bar");
+    // Past the song's first two sections (its session's, or the sheet's).
+    let end = (bar.0 + bar.2 * 0.7, bar.1 + bar.3 / 2.0);
+    let now = run.now();
+    run.window.move_to(end, false, now);
+    run.window.down(end, now);
+    run.window.up(end, now + 16.0);
+    run.frame();
+    run.until("the section there on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
+}
+
+/// The top bar's status icons at its right: Engine Status (what it
+/// follows), the engine warning, MIDI and audio, each a press that says
+/// what's wrong.
+#[test]
+fn the_status_icons_say_what_runs_and_what_is_wrong() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the icons", Duration::from_secs(10), |run| run.has("[data-signal-icon=audio]"));
+    for icon in ["engine", "warning", "midi", "audio"] {
+        assert!(run.has(&format!("[data-signal-icon={icon}]")), "the {icon} icon");
+    }
+    assert!(run.has("[data-signal-icon=audio][data-signal-icon-state=down]"), "no rig runs: audio down");
+    assert!(run.has("[data-signal-icon=engine][data-signal-icon-state=own]"), "standalone: Signal's own");
+    assert!(run.has("[data-signal-program=disabled]"), "following nothing: Program can't be on");
+
+    run.step = "the audio light pressed";
+    run.tap("[data-signal-icon=audio]");
+    run.until("its panel", Duration::from_secs(10), |run| run.has("[data-signal-status-panel=Audio]"));
+    let notes = run.values("data-signal-status-note");
+    assert!(notes.iter().any(|(label, text)| label == "AUDIO" && text.contains("No rig is running")), "says no rig runs: {notes:?}");
+}
+
+/// Old Signal's foot bar: Perform · Build · Edit | Chart · Routing ·
+/// Browser · Arrangement · Macros | the chart's controls | Switches · FX ·
+/// Setup. The middle opens on the song's chart; each of its four views
+/// takes it in turn.
+#[test]
+fn the_foot_bar_has_old_signals_views_and_the_chart_holds_the_middle() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    // A desktop's width: the chart's controls whole beside the views.
+    let mut run = Run::open(host, (1440, 900));
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the foot bar", Duration::from_secs(10), |run| run.has("[data-foot=perform]"));
+    for foot in ["perform", "build", "edit", "chart", "routing", "browser", "arrangement", "macros", "switches", "fx"] {
+        assert!(run.has(&format!("[data-foot={foot}]")), "the {foot} button");
+    }
+    run.until("the chart in the middle", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
+    assert!(run.has("[data-signal-chart-foot]"), "the chart's controls in the foot bar");
+    run.tap("[data-signal-chart-zoom=in]");
+    run.until("zoomed", Duration::from_secs(10), |run| run.has("[data-signal-chart-zoomed=110]"));
+    run.tap("[data-signal-chart-fit]");
+    run.until("fitted", Duration::from_secs(10), |run| run.has("[data-signal-chart-zoomed=100]"));
+    run.tap("[data-foot=routing]");
+    run.until("the routing", Duration::from_secs(10), |run| run.has("[data-signal-middle=routing]"));
+    assert!(!run.has("[data-signal-chart-foot]"), "the chart's controls go with it");
+    run.tap("[data-foot=arrangement]");
+    run.until("the arrangement's place", Duration::from_secs(10), |run| run.has("[data-signal-middle=arrangement]"));
+    run.tap("[data-foot=chart]");
+    run.until("the chart again", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
+}
+
+/// A Song switch (old Signal's 8: held, the next song) names the song on,
+/// is lit while a set is open, and a press is the set's next song.
+#[test]
+fn a_song_switch_goes_to_the_next_song() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    let mut profile = signal_performance::worship_guitar("captures");
+    profile.name = "Worship Guitar".to_owned();
+    profile.switches.hold[2] = signal_performance::Switch::Song;
+    // Where Signal's home keeps it (signal-performance-store's `profiles/<name>.json`).
+    let path = home.join("profiles").join(format!("{}.json", profile.name));
+    std::fs::create_dir_all(path.parent().expect("its folder")).expect("Signal's home");
+    std::fs::write(&path, serde_json::to_vec(&profile).expect("a profile")).expect("the profile written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the Song switch", Duration::from_secs(10), |run| run.has("[data-switch-title=Song]"));
+    assert!(run.values("data-switch-title").iter().any(|(title, text)| title == "Song" && text.contains(&one.1)), "it names the song on: {:?}", run.values("data-switch-title"));
+    assert!(run.has("[data-switch-title=Song][data-switch-lit=true]"), "lit: a set is open");
+    assert!(shows(&run, &one.1, ""), "song one on");
+    run.tap("[data-switch-title=Song]");
+    run.until("song two on", Duration::from_secs(10), |run| shows(run, &two.1, ""));
 }

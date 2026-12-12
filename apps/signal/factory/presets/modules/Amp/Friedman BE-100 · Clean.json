@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Friedman BE-100 · _AMP_ BE100DLX-CLN Tender Clean - BLEND",
+      "params": {
+        "input_db": -7.992000102996826,
+        "output_db": -7.457335472106934
+      },
+      "state": "{captures}/Friedman BE-100/_AMP_ BE100DLX-CLN Tender Clean - BLEND.nam",
+      "bypass": false
+    }
+  ]
+}

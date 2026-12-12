@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Friedman BE-100 · _AMP_ BE100DLX-CLN Rock _01 - SM57",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -3.830768585205078
+      },
+      "state": "{captures}/Friedman BE-100/_AMP_ BE100DLX-CLN Rock _01 - SM57.nam",
+      "bypass": false
+    }
+  ]
+}

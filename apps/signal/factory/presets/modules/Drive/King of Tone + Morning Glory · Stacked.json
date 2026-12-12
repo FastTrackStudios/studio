@@ -1,0 +1,30 @@
+{
+  "blocks": [
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Both Sides)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -4.455951690673828
+      },
+      "state": "{captures}/King of Tone/King of Tone both sides.nam",
+      "bypass": false
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Low Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -3.4864349365234375
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Low Gain Blue.nam",
+      "bypass": false
+    }
+  ]
+}

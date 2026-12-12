@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Dumble ODS · TRCK SSS Clean BAL CAB",
+      "params": {
+        "input_db": -3.0,
+        "output_db": -15.780242919921875
+      },
+      "state": "{captures}/Dumble ODS/TRCK SSS Clean BAL CAB.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Dumble ODS/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

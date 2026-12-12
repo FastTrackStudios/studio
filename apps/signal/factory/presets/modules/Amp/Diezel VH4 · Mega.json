@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Diezel VH4 · DZL V4 III Gain FAT CAB FREE",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -25.68693733215332
+      },
+      "state": "{captures}/Diezel VH4/DZL V4 III Gain FAT CAB FREE.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Diezel VH4/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

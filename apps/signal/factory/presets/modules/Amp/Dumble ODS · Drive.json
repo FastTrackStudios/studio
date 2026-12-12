@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Dumble ODS · Dumble ODS Drive",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -0.9282360076904297
+      },
+      "state": "{captures}/Dumble ODS/Dumble ODS Drive.nam",
+      "bypass": false
+    }
+  ]
+}

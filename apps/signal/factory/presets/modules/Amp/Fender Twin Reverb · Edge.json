@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Twin Reverb · FENDER TWIN CAP EDGE U67_R121",
+      "params": {
+        "input_db": 3.0,
+        "output_db": -0.2936840057373047
+      },
+      "state": "{captures}/Fender Twin Reverb/FENDER TWIN CAP EDGE U67_R121.nam",
+      "bypass": false
+    }
+  ]
+}

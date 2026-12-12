@@ -100,9 +100,12 @@ pub fn write_only(out: &std::path::Path, only: &[String]) -> usize {
     }
     for (plugin, catalog) in catalogs(&faces) {
         let path = out.join(plugin).join(format!("{plugin}.catalog.json"));
+        // A plugin none of the chosen faces belong to has no folder yet.
+        std::fs::create_dir_all(out.join(plugin)).expect("make the plugin's folder");
         std::fs::write(&path, serde_json::to_string_pretty(&catalog).expect("json"))
             .expect("write catalog");
     }
+    std::fs::create_dir_all(out.join(rig_faces::PLUGIN)).expect("make the rig faces' folder");
     std::fs::write(
         out.join(rig_faces::PLUGIN).join("faces.json"),
         rig_faces::manifest(),

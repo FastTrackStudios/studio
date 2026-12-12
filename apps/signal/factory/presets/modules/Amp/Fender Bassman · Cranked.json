@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Bassman · Clapton_s Bassman - Marked Settings _Jumpered_",
+      "params": {
+        "input_db": -4.007999897003174,
+        "output_db": -1.550771713256836
+      },
+      "state": "{captures}/Fender Bassman/Clapton_s Bassman - Marked Settings _Jumpered_.nam",
+      "bypass": false
+    }
+  ]
+}

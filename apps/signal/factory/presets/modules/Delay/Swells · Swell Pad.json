@@ -1,0 +1,42 @@
+{
+  "blocks": [
+    {
+      "id": "delay",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 1",
+      "params": {
+        "div_l": 7.0,
+        "div_r": 7.0,
+        "feedback": 0.6499999761581421,
+        "link": 1.0,
+        "mix": 0.7943282347242815,
+        "profile": 2.0,
+        "time_l": 680.0,
+        "time_r": 680.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay2",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 2",
+      "params": {
+        "div_l": 10.0,
+        "div_r": 10.0,
+        "feedback": 0.6200000047683716,
+        "link": 1.0,
+        "mix": 0.1,
+        "profile": 0.0,
+        "time_l": 600.0,
+        "time_r": 600.0,
+        "time_sync": 1.0
+      },
+      "bypass": true
+    }
+  ]
+}

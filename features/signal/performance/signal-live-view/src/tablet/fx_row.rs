@@ -37,10 +37,13 @@ pub fn FxRow() -> Element {
     let name = rig::block_name(&block);
     let kind = rig::block_kind(&block);
     let parameters = rig.live.rig.parameters_of(&block).unwrap_or_default();
+    let editor = face_editor(&rig, &block, &parameters);
+    // What the block holds, for a script to read (`data-fx-values`).
+    let shown = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect::<Vec<_>>().join(";");
     let flip = rig.clone();
     let id = block.id.clone();
     rsx! {
-        div { style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
+        div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
             div { style: "width: 220px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                 span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                 span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
@@ -52,7 +55,11 @@ pub fn FxRow() -> Element {
                     if on { "ON" } else { "BYPASSED" }
                 }
             }
-            if parameters.is_empty() {
+            if let Some(editor) = editor {
+                div { style: "flex: 1; min-width: 0; min-height: 0; padding: 8px; box-sizing: border-box;",
+                    {editor}
+                }
+            } else if parameters.is_empty() {
                 div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3}; font-size: 15px;", "No controls for this block." }
             } else {
                 div { style: "flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; background: {RULE};",
@@ -63,6 +70,52 @@ pub fn FxRow() -> Element {
             }
         }
     }
+}
+
+/// The block's own frame face, as its editor: the machine's whole unit,
+/// live, its controls moving the block's real parameters. `None` when the
+/// block has no face (its kind isn't one of the faces', the faces aren't
+/// installed, or this is a browser): the parameter cards stand in.
+#[cfg(not(target_arch = "wasm32"))]
+fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
+    use super::{face_binding, faces, frame_face::FrameFace};
+
+    let kind = super::routing::kind(block);
+    let machine = face_binding::machine(&kind, block.algorithm.as_deref(), block.params.get("profile").copied());
+    let face = faces::editor_face(&kind, machine.as_deref())?;
+    // What each parameter holds now: the block's own value, else the
+    // parameter's default (a rig that is not running has no parameters to
+    // ask: the block's values stand alone).
+    let mut held: std::collections::BTreeMap<String, f64> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.default)).collect();
+    held.extend(block.params.iter().map(|(key, value)| (key.clone(), *value)));
+    let held: Vec<(String, f64)> = held.into_iter().collect();
+    let namespace = face.namespace.clone();
+    let values: Vec<(String, f64)> = face_binding::leaves(&namespace, &held)
+        .into_iter()
+        .chain([("on".to_string(), if block.bypass { 0.0 } else { 1.0 })])
+        .map(|(leaf, value)| (format!("{namespace}/{leaf}"), value))
+        .collect();
+    let (rig, id) = (rig.clone(), block.id.clone());
+    Some(rsx! {
+        FrameFace {
+            name: face.face,
+            values,
+            on_edit: move |(address, value): (String, f64)| {
+                let Some((_, leaf)) = address.split_once('/') else { return };
+                if leaf == "on" {
+                    rig.set_bypass(&id, Some(value < 0.5));
+                } else if let Some((key, value)) = face_binding::to_block(&namespace, leaf, value) {
+                    rig.set_parameter(&id, key, value);
+                }
+            },
+        }
+    })
+}
+
+/// In a browser the faces are not drawn (they are a native widget).
+#[cfg(target_arch = "wasm32")]
+fn face_editor(_: &Rig, _: &signal::Block, _: &[Parameter]) -> Option<Element> {
+    None
 }
 
 /// One parameter: its name, its value with its unit, a bar for where it

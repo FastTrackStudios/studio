@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Friedman BE-100 · _AMP_ BE100DLX-BE Man in the Cogs _01 - BLEND",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -5.838855743408203
+      },
+      "state": "{captures}/Friedman BE-100/_AMP_ BE100DLX-BE Man in the Cogs _01 - BLEND.nam",
+      "bypass": false
+    }
+  ]
+}

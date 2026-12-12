@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Dumble ODS · Dumble ODS HiGain",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -0.6939601898193359
+      },
+      "state": "{captures}/Dumble ODS/Dumble ODS HiGain.nam",
+      "bypass": false
+    }
+  ]
+}

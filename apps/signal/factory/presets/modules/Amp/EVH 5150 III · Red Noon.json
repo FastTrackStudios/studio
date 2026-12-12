@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "EVH 5150 III · APP-EVH-Stealth100-Noon",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -24.20909309387207
+      },
+      "state": "{captures}/EVH 5150 III/APP-EVH-Stealth100-Noon.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/EVH 5150 III/G12-EVH UR 5150III 4x12 SM57 2.50in 0.0in VP28.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

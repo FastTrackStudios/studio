@@ -31,6 +31,8 @@ audio.workspace = true
 audio-device.workspace = true
 sound-card.workspace = true
 time.workspace = true
+tempo-map.workspace = true
+song-base.workspace = true
 # The registry the rig's blocks are made by: signal-web's `effects.rs` and
 # `rig.rs`, built here from the same files (an assembly can't depend on
 # another), with what they use.
@@ -60,8 +62,30 @@ serde_json.workspace = true
 tracing.workspace = true
 # The foot controller: its MIDI port, its gestures and the set's cues.
 signal-cues.workspace = true
+# The song strip: each song's session read for its sections.
+project.workspace = true
+session-text.workspace = true
+# Agents driving the window (`signal_live.*`): asked on their threads,
+# answered on the window's.
+signal-live.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
+# The Arrangement view's song, read from its session with no engine: the
+# text parsed, its base and markers, its reference's peaks (read from the
+# caches, made from a WAV into Signal's home); the cue sheet written back.
+song-base-project.workspace = true
+timeline-lanes.workspace = true
+media.workspace = true
+rpp.workspace = true
+peak-store.workspace = true
+hound.workspace = true
+serde.workspace = true
+signal-arrangement-view.workspace = true
+
+# The window's control socket (`signal mcp` attaches to it): Unix sockets.
+[target.'cfg(unix)'.dependencies]
+agent-socket.workspace = true
+actions.workspace = true
 
 [dev-dependencies]
 signal-performance-conformance.workspace = true

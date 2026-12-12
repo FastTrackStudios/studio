@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Bassman · Fender Bassman 5F6A - Clean Warm",
+      "params": {
+        "input_db": -4.007999897003174,
+        "output_db": -6.311058044433594
+      },
+      "state": "{captures}/Fender Bassman/Fender Bassman 5F6A - Clean Warm.nam",
+      "bypass": false
+    }
+  ]
+}

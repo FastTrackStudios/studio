@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall Plexi · _AMP_ JCM800-2203-MODIFIED-HI The Sound - BLEND _1",
+      "params": {
+        "input_db": 6.0,
+        "output_db": -7.789999961853027
+      },
+      "state": "{captures}/Marshall Plexi/_AMP_ JCM800-2203-MODIFIED-HI The Sound - BLEND _1.nam",
+      "bypass": false
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Hiwatt DR103 · Hiwatt DR 103 Archer Klon Pushed",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -19.069416046142578
+      },
+      "state": "{captures}/Hiwatt DR103/Hiwatt DR 103 Archer Klon Pushed.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Hiwatt DR103/M25 UL 1960TV 4x12 SM57 1.75in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

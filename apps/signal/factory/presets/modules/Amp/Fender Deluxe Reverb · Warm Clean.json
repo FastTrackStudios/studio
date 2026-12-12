@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Deluxe Reverb · Fender DRRI _ Clean _ SM57 + Royer R-121 + Room _ Full Rig",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -0.6387290954589844
+      },
+      "state": "{captures}/Fender Deluxe Reverb/Fender DRRI _ Clean _ SM57 + Royer R-121 + Room _ Full Rig.nam",
+      "bypass": false
+    }
+  ]
+}

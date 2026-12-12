@@ -1,0 +1,202 @@
+{
+  "blocks": [
+    {
+      "id": "precomp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Pre Comp",
+      "params": {
+        "attack": 25.0,
+        "knee": 6.0,
+        "makeup": 4.0,
+        "mix": 1.0,
+        "ratio": 3.0,
+        "release": 200.0,
+        "threshold": -22.5
+      },
+      "bypass": false
+    },
+    {
+      "id": "pitch",
+      "kind": {
+        "signal": "pitch"
+      },
+      "name": "Pitch",
+      "params": {
+        "cents": 0.0,
+        "mix": 0.800000011920929,
+        "semitones": 12.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Both Sides)",
+      "params": {
+        "input_db": 4.799999713897705,
+        "output_db": -4.455951690673828
+      },
+      "state": "{captures}/King of Tone/King of Tone both sides.nam",
+      "bypass": false
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Low Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -3.4864349365234375
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Low Gain Blue.nam",
+      "bypass": true
+    },
+    {
+      "id": "spring",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "Pre Verb",
+      "params": {
+        "damping": 0.4000000059604645,
+        "decay": 0.6553000211715698,
+        "mix": 0.1778279410038923,
+        "modulation": 0.0,
+        "predelay": 0.0,
+        "profile": 10.0,
+        "size": 0.4000000059604645,
+        "tone": -0.20000000298023224
+      },
+      "bypass": false
+    },
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Deluxe + AC30 · CLEAN - Fender Deluxe Reverb 1965 _Hyper Accuracy_",
+      "params": {
+        "input_db": -6.0,
+        "output_db": -19.39128303527832
+      },
+      "state": "{captures}/Deluxe + AC30/CLEAN - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Deluxe + AC30/TF 66 DR 1X12 JENSN C12NA - 57 R121 70-30.wav"
+      },
+      "bypass": false
+    },
+    {
+      "id": "gate",
+      "kind": {
+        "signal": "gate"
+      },
+      "name": "Gate",
+      "params": {
+        "attack": 1.0,
+        "release": 120.0,
+        "threshold": -62.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "comp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Post Comp",
+      "params": {
+        "attack": 20.0,
+        "knee": 8.0,
+        "makeup": 2.0,
+        "mix": 1.0,
+        "ratio": 2.0,
+        "release": 400.0,
+        "threshold": -23.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 1",
+      "params": {
+        "div_l": 6.0,
+        "div_r": 6.0,
+        "feedback": 0.8016653656959534,
+        "link": 1.0,
+        "mix": 0.6611216969143036,
+        "profile": 0.0,
+        "time_l": 340.0,
+        "time_r": 340.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay2",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 2",
+      "params": {
+        "div_l": 3.0,
+        "div_r": 3.0,
+        "feedback": 0.44999998807907104,
+        "link": 1.0,
+        "mix": 0.8133572166743496,
+        "profile": 0.0,
+        "time_l": 220.0,
+        "time_r": 220.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 1",
+      "params": {
+        "damping": 0.7607031464576721,
+        "decay": 0.5398885607719421,
+        "mix": 0.2927941627149655,
+        "modulation": 0.5,
+        "predelay": 100.0,
+        "profile": 1.0,
+        "size": 1.0,
+        "tone": -0.11656248569488525
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb2",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 2",
+      "params": {
+        "decay": 0.8500000238418579,
+        "mix": 0.3981071705534972,
+        "profile": 1.0,
+        "size": 0.5
+      },
+      "bypass": true
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Soldano SLO-100 · _AMP_ SLO100-NRM-CLN Journeyvan - BLEND _1",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 1.5204200744628906
+      },
+      "state": "{captures}/Soldano SLO-100/_AMP_ SLO100-NRM-CLN Journeyvan - BLEND _1.nam",
+      "bypass": false
+    }
+  ]
+}

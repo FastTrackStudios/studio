@@ -13,6 +13,11 @@
 mod browser;
 #[allow(dead_code)]
 pub mod colors;
+mod face_binding;
+#[cfg(not(target_arch = "wasm32"))]
+mod faces;
+#[cfg(not(target_arch = "wasm32"))]
+mod frame_face;
 mod fx_row;
 mod macros;
 mod marks;
@@ -25,6 +30,7 @@ mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
 pub mod sidebar;
+pub mod status;
 pub mod song_stacks;
 #[allow(dead_code)]
 mod switches;
@@ -43,11 +49,66 @@ use self::tokens::*;
 use crate::adapter::{Live, Rig};
 
 /// Where the routing grid looks for its block faces' manifest
-/// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR`, else nowhere (no faces:
-/// every block wears its glyph).
+/// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR` (the developer's override),
+/// else the app's bundled `signal-frame` folder (macOS's
+/// `Contents/Resources`, Linux's `lib/Signal`, an iOS app's own folder),
+/// else nowhere (no faces: every block wears its glyph).
 #[cfg(not(target_arch = "wasm32"))]
 fn faces_dir() -> std::path::PathBuf {
-    std::env::var_os("SIGNAL_FRAME_DIR").map_or_else(std::path::PathBuf::new, Into::into)
+    let program = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
+    found_faces_dir(std::env::var_os("SIGNAL_FRAME_DIR").map(Into::into), program.as_deref())
+}
+
+/// [`faces_dir`]'s choice, given the variable and the program's path.
+#[cfg(not(target_arch = "wasm32"))]
+fn found_faces_dir(variable: Option<std::path::PathBuf>, program: Option<&std::path::Path>) -> std::path::PathBuf {
+    if let Some(set) = variable.filter(|set| !set.as_os_str().is_empty()) {
+        return set;
+    }
+    let folder = program.and_then(std::path::Path::parent);
+    ["../Resources/signal-frame", "../lib/Signal/signal-frame", "signal-frame"]
+        .into_iter()
+        .filter_map(|inside| folder.map(|folder| folder.join(inside)))
+        .find(|bundled| bundled.join("rig-faces").join("faces.json").is_file())
+        .unwrap_or_default()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod faces_dir_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::found_faces_dir;
+
+    fn bundle(root: &Path, inside: &str) -> PathBuf {
+        let program = root.join("Signal.app/Contents/MacOS/signal");
+        let faces = root.join("Signal.app/Contents").join(inside).join("rig-faces");
+        std::fs::create_dir_all(program.parent().expect("MacOS")).expect("the program's folder");
+        std::fs::create_dir_all(&faces).expect("faces folder");
+        std::fs::write(faces.join("faces.json"), "{}").expect("manifest");
+        program
+    }
+
+    #[test]
+    fn the_variable_wins_over_the_bundle() {
+        let root = std::env::temp_dir().join(format!("signal-faces-var-{}", std::process::id()));
+        let program = bundle(&root, "MacOS/../Resources/signal-frame");
+        assert_eq!(found_faces_dir(Some("/dev/faces".into()), Some(&program)), PathBuf::from("/dev/faces"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_bundles_resources_are_found() {
+        let root = std::env::temp_dir().join(format!("signal-faces-res-{}", std::process::id()));
+        let program = bundle(&root, "Resources/signal-frame");
+        assert_eq!(found_faces_dir(None, Some(&program)), program.parent().expect("folder").join("../Resources/signal-frame"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn without_either_there_are_no_faces() {
+        assert_eq!(found_faces_dir(Some(PathBuf::new()), None), PathBuf::new());
+        assert_eq!(found_faces_dir(None, Some(Path::new("/nowhere/signal"))), PathBuf::new());
+    }
 }
 
 /// The rig, as a prop (never changes, so always equal).
@@ -76,6 +137,75 @@ pub struct Around {
     /// The app's status, in the top bar beside the mode tabs: where it runs,
     /// the link, the song Session plays.
     pub status: Element,
+    /// The song strip under the top bar, across the screen (old Signal's
+    /// gig "progress" slot): the app's.
+    pub strip: Option<Element>,
+    /// The engine's status, the app's: its mode, link and what it follows,
+    /// for the top bar's icons at its right.
+    pub engine: Option<status::EngineStatus>,
+    /// The song's chart for the middle (Chart), and its controls for the
+    /// foot bar while it's there: the app's.
+    pub chart: Option<(Element, Element)>,
+    /// The song's arrangement for the middle (Arrangement): the app's;
+    /// none: a placeholder (the shared arrangement comes from
+    /// `song-arrangement`, built on another branch).
+    pub arrangement: Option<Element>,
+    /// The set open, for a Song switch: the song on and the press that
+    /// goes to the next. None: no set open (the switch is dark).
+    pub song: Option<SongSwitch>,
+    /// Program mode's host: whether Signal follows another system now,
+    /// and the app's `program` (a patch into the section the show is in).
+    pub program: Option<ProgramHost>,
+}
+
+/// What program mode needs of the app.
+#[derive(Clone, PartialEq)]
+pub struct ProgramHost {
+    /// Following another system's playback (`Tick.source` is some).
+    pub following: bool,
+    pub program: Callback<String, Result<(), String>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ProgramNow(pub Signal<Option<ProgramHost>>);
+
+/// Program mode's host now (none: the app lends none).
+pub(crate) fn program_now() -> Option<ProgramHost> {
+    try_consume_context::<ProgramNow>().and_then(|program| program.0.peek().clone())
+}
+
+/// Whether program mode can be on: following another system (else why not).
+pub(crate) fn program_ready() -> Result<(), &'static str> {
+    match try_consume_context::<ProgramNow>().and_then(|program| program.0.read().clone()) {
+        Some(host) if host.following => Ok(()),
+        Some(_) => Err("Program needs Signal following another system's playback"),
+        None => Err("Program isn't here"),
+    }
+}
+
+/// A Song switch's song: its title, and the app's next song.
+#[derive(Clone, PartialEq)]
+pub struct SongSwitch {
+    pub title: Option<String>,
+    pub next: EventHandler<()>,
+}
+
+/// The set's song for the Song switch, as the screen's root keeps it.
+#[derive(Clone, Copy)]
+pub(crate) struct SongNow(pub Signal<Option<SongSwitch>>);
+
+/// The Song switch's song now (none: no set open, or no screen).
+pub(crate) fn song_now() -> Option<SongSwitch> {
+    try_consume_context::<SongNow>().and_then(|song| song.0.read().clone())
+}
+
+/// What the middle holds, one at a time (old Signal's foot bar group).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MainView {
+    Chart,
+    Routing,
+    Browser,
+    Arrangement,
 }
 
 /// Signal Live's whole screen, filling what it's put in: the top bar, the
@@ -169,6 +299,18 @@ fn PhoneRig(live: LiveRef, children: Element) -> Element {
 #[component]
 fn Root(live: LiveRef, around: Option<Around>) -> Element {
     let rig = use_context_provider(|| Rig::new(live.0.clone()));
+    // The Song switch's song, kept where the rig's presses (the pedal's
+    // too, from the tick) find it.
+    let mut song = use_context_provider(|| SongNow(Signal::new(None))).0;
+    let lent = around.as_ref().and_then(|around| around.song.clone());
+    if *song.peek() != lent {
+        song.set(lent);
+    }
+    let mut program = use_context_provider(|| ProgramNow(Signal::new(None))).0;
+    let lent = around.as_ref().and_then(|around| around.program.clone());
+    if *program.peek() != lent {
+        program.set(lent);
+    }
     let ticking = rig.clone();
     use_future(move || {
         let rig = ticking.clone();
@@ -229,16 +371,24 @@ fn TabletRemote(around: Option<Around>) -> Element {
         fx_on.set(picked);
         docked.set(!picked);
     });
-    // The middle holds one at a time: the routing grid or the browser.
-    let mut browser = use_signal(|| false);
     // The macro bar along the top of the main area.
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist) = match around {
-        Some(Around { way_out, narrow, setlist, status }) => (status, way_out, narrow, setlist),
-        None => (rsx! {}, None, false, None),
+    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _ }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
+        None => (rsx! {}, None, false, None, None, None, None, None),
     };
+    let has_chart = chart.is_some();
+    // The chart first when the app lends one, as old Signal's gig opened.
+    let mut middle = use_signal(move || if has_chart { MainView::Chart } else { MainView::Routing });
+    let (chart_view, chart_tools) = match chart {
+        Some((view, tools)) => (Some(view), Some(tools)),
+        None => (None, None),
+    };
+    // The main area's third view, the app's arrangement, when it gives one.
+    let mut arranged = use_signal(|| false);
+    let has_arrangement = arrangement.is_some();
     // The sidebar's tab: the profile (the switches' own), or the set.
     // On the set when there is one: a show is played from it.
     let has_setlist = setlist.is_some();
@@ -251,12 +401,16 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 on_sidebar: move |()| sidebar.toggle(),
                 status,
                 narrow,
+                engine,
                 mode: if setlist_shown { 2 } else { 1 },
                 on_mode: move |mode: u32| {
                     if mode == 1 || (mode == 2 && has_setlist) {
                         side_mode.set(mode);
                     }
                 },
+            }
+            if let Some(strip) = strip {
+                {strip}
             }
             Middle {
                 if sidebar() {
@@ -278,10 +432,21 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         }
                     }
                     div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                        if browser() {
-                            div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| browser.set(false) } }
-                        } else {
-                            div { style: "flex: 1; min-height: 0;", routing::Routing {} }
+                        match middle() {
+                            MainView::Browser => rsx! { div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| middle.set(MainView::Routing) } } },
+                            MainView::Chart if chart_view.is_some() => rsx! { div { "data-signal-middle": "chart", style: "flex: 1; min-height: 0; display: flex;", {chart_view.clone()} } },
+                            MainView::Arrangement => rsx! {
+                                div { "data-signal-middle": "arrangement", style: "flex: 1; min-height: 0; display: flex;",
+                                    if let Some(arrangement) = arrangement.clone() {
+                                        {arrangement}
+                                    } else {
+                                        div { style: "flex: 1; display: flex; align-items: center; justify-content: center; background: {MAIN}; color: {INK_3}; font-family: {FONT}; font-size: 14px;",
+                                            "The song's arrangement goes here."
+                                        }
+                                    }
+                                }
+                            },
+                            MainView::Chart | MainView::Routing => rsx! { div { "data-signal-middle": "routing", style: "flex: 1; min-height: 0;", routing::Routing {} } },
                         }
                         if rig.tuner.read().shown {
                             tuner::TunerOverlay {}
@@ -290,15 +455,23 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     if fx_on() {
                         Dock { fx_row::FxRow {} }
                     } else if docked() {
-                        Dock { switches::TouchSwitches {} }
+                        // Condensed, as old Signal's iPad had them under the
+                        // chart (its `TouchSwitches` Compact: both rows, 38
+                        // + 58), the owner's reference (2026-12-12).
+                        Dock { switches::TouchSwitches { compact: true } }
                     }
                 }
             }
             TabletFoot {
                 way_out,
-                browser: browser(),
-                on_routing: move |()| browser.set(false),
-                on_browser: move |()| browser.toggle(),
+                middle: middle(),
+                has_chart,
+                on_middle: move |to: MainView| {
+                    // Browser pressed again: back to the routing, as it toggled.
+                    let next = if to == MainView::Browser && middle() == MainView::Browser { MainView::Routing } else { to };
+                    middle.set(next);
+                },
+                chart_tools: chart_tools.filter(|_| middle() == MainView::Chart),
                 macros: macros(),
                 on_macros: move |()| macros.toggle(),
                 switches: docked(),
@@ -329,15 +502,38 @@ fn TabletRemote(around: Option<Around>) -> Element {
 
 // ── Foot bar ───────────────────────────────────────────────────────────────
 
-/// The old foot bar, Perform's part of it: the Perform tab; what the
-/// middle holds, the routing or the browser; and the dock's two toggles
-/// (the switches or the FX row, one at a time).
+/// Old Signal's foot bar (`features/rigs/guitar/src/ui/tablet/mod.rs`
+/// `TabletFoot` in the legacy tree): the app's way out, then Perform ·
+/// Build · Edit; Perform's middle (Chart · Routing · Browser ·
+/// Arrangement) and Macros; the chart's own controls while it holds the
+/// middle, else the FX row's preset bar while the FX row is up; the dock's
+/// Switches · FX; Setup. Build, Edit and Setup have no views in this
+/// Signal yet: their buttons say so.
 #[component]
-fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+fn TabletFoot(
+    way_out: Option<(&'static str, EventHandler<()>)>,
+    middle: MainView,
+    has_chart: bool,
+    on_middle: EventHandler<MainView>,
+    chart_tools: Option<Element>,
+    macros: bool,
+    on_macros: EventHandler<()>,
+    switches: bool,
+    on_switches: EventHandler<()>,
+    fx: bool,
+    on_fx: EventHandler<()>,
+) -> Element {
+    let rig = use_context::<Rig>();
     let perform = true;
+    let (chart, routing, browser, arrangement) = (middle == MainView::Chart && has_chart, middle == MainView::Routing || (middle == MainView::Chart && !has_chart), middle == MainView::Browser, middle == MainView::Arrangement);
+    let saying = rig.clone();
+    let not_yet = move |view: &'static str| {
+        let rig = saying.clone();
+        move |_| rig.say(format!("{view} isn't in this Signal yet"))
+    };
     rsx! {
         FootBar {
-            // The app's way out (Signal's Overview), a view's tab to the left
+            // The app's way out (the rig chooser), a view's tab to the left
             // of Perform: a press leaves the stage.
             if let Some((label, on_out)) = way_out {
                 FootButton { label, on: false, pin: false, mark: "way-out", onclick: move |_| on_out.call(()),
@@ -345,46 +541,85 @@ fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, 
                 }
                 Rule {}
             }
-            FootButton { label: "Perform", on: perform, pin: false, onclick: move |_| {},
+            FootButton { label: "Perform", on: perform, pin: false, mark: "perform", onclick: move |_| {},
                 path { d: "M5 3.5v11l9-5.5Z", fill: ink(perform) }
             }
+            FootButton { label: "Build", on: false, pin: false, mark: "build", onclick: not_yet("Build"),
+                rect { x: "2.5", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(false), stroke_width: "1.4" }
+                rect { x: "10", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(false), stroke_width: "1.4" }
+                rect { x: "2.5", y: "10", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(false), stroke_width: "1.4" }
+                path { d: "M12.75 10v5.5M10 12.75h5.5", stroke: ink(false), stroke_width: "1.4", stroke_linecap: "round" }
+            }
+            FootButton { label: "Edit", on: false, pin: false, mark: "edit", onclick: not_yet("Edit"),
+                path { d: "M4 2.5v13M9 2.5v13M14 2.5v13", stroke: ink(false), stroke_width: "1.4", stroke_linecap: "round" }
+                rect { x: "2.3", y: "10", width: "3.4", height: "2.6", rx: "0.8", fill: ink(false) }
+                rect { x: "7.3", y: "5", width: "3.4", height: "2.6", rx: "0.8", fill: ink(false) }
+                rect { x: "12.3", y: "8", width: "3.4", height: "2.6", rx: "0.8", fill: ink(false) }
+            }
+            // Perform: what the middle holds, and the macros along the top.
             Rule {}
             Group {
-                FootButton { label: "Routing", mark: "routing", on: !browser, pin: true, grouped: true, onclick: move |_| on_routing.call(()),
-                    circle { cx: "3.5", cy: "9", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
-                    circle { cx: "14.5", cy: "4.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
-                    circle { cx: "14.5", cy: "13.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
-                    path { d: "M5.3 9H8m0 0c2 0 2-4.5 4.7-4.5M8 9c2 0 2 4.5 4.7 4.5", fill: "none", stroke: ink(!browser), stroke_width: "1.4", stroke_linecap: "round" }
+                if has_chart {
+                    FootButton { label: "Chart", on: chart, pin: true, grouped: true, mark: "chart", onclick: move |_| on_middle.call(MainView::Chart),
+                        rect { x: "3.5", y: "2", width: "11", height: "14", rx: "1.5", fill: "none", stroke: ink(chart), stroke_width: "1.4" }
+                        path { d: "M6 6h6M6 9h6M6 12h4", stroke: ink(chart), stroke_width: "1.4", stroke_linecap: "round" }
+                    }
                 }
-                FootButton { label: "Browser", mark: "browser", on: browser, pin: true, grouped: true, onclick: move |_| on_browser.call(()),
+                FootButton { label: "Routing", on: routing, pin: true, grouped: true, mark: "routing", onclick: move |_| on_middle.call(MainView::Routing),
+                    circle { cx: "3.5", cy: "9", r: "1.8", fill: "none", stroke: ink(routing), stroke_width: "1.4" }
+                    circle { cx: "14.5", cy: "4.5", r: "1.8", fill: "none", stroke: ink(routing), stroke_width: "1.4" }
+                    circle { cx: "14.5", cy: "13.5", r: "1.8", fill: "none", stroke: ink(routing), stroke_width: "1.4" }
+                    path { d: "M5.3 9H8m0 0c2 0 2-4.5 4.7-4.5M8 9c2 0 2 4.5 4.7 4.5", fill: "none", stroke: ink(routing), stroke_width: "1.4", stroke_linecap: "round" }
+                }
+                FootButton { label: "Browser", on: browser, pin: true, grouped: true, mark: "browser", onclick: move |_| on_middle.call(MainView::Browser),
                     path { d: "M3 3.5h3v11H3ZM7.5 3.5h3v11h-3ZM12 4l2.8-.8 2 10.6-2.8.8Z", fill: "none", stroke: ink(browser), stroke_width: "1.4", stroke_linejoin: "round" }
                 }
+                // The song's arrangement (new here: old Signal had none).
+                FootButton { label: "Arrangement", on: arrangement, pin: true, grouped: true, mark: "arrangement", onclick: move |_| on_middle.call(MainView::Arrangement),
+                    rect { x: "2", y: "3", width: "6", height: "4", rx: "1", fill: "none", stroke: ink(arrangement), stroke_width: "1.4" }
+                    rect { x: "9", y: "3", width: "7", height: "4", rx: "1", fill: "none", stroke: ink(arrangement), stroke_width: "1.4" }
+                    rect { x: "2", y: "11", width: "9", height: "4", rx: "1", fill: "none", stroke: ink(arrangement), stroke_width: "1.4" }
+                }
             }
-            FootButton { label: "Macros", mark: "macros", on: macros, pin: true, onclick: move |_| on_macros.call(()),
+            FootButton { label: "Macros", on: macros, pin: true, mark: "macros", onclick: move |_| on_macros.call(()),
                 circle { cx: "4.5", cy: "9", r: "2.6", fill: "none", stroke: ink(macros), stroke_width: "1.4" }
                 circle { cx: "13.5", cy: "9", r: "2.6", fill: "none", stroke: ink(macros), stroke_width: "1.4" }
                 path { d: "M4.5 9 6 7.4M13.5 9l1.5-1.6", stroke: ink(macros), stroke_width: "1.4", stroke_linecap: "round" }
                 path { d: "M8 4.5h2M8 13.5h2", stroke: ink(macros), stroke_width: "1.4", stroke_linecap: "round" }
             }
-            // The FX row's block and its preset, while the row is up.
+            // The FX row's block and its preset, while the row is up; the
+            // chart's own controls take that room while it holds the middle.
             if fx {
                 preset_bar::FxPresetBar {}
+            } else if let Some(tools) = chart_tools {
+                Rule {}
+                // Clipped, never over Switches: this bar holds Rigs and
+                // Arrangement beyond old Signal's, so under ~1400 px the
+                // controls' right end (▼, Fit) runs out of room.
+                div { style: "flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;",
+                    {tools}
+                }
             } else {
                 span { style: "flex: 1;" }
             }
             Group {
-                FootButton { label: "Switches", on: switches, pin: true, grouped: true,
+                FootButton { label: "Switches", on: switches, pin: true, grouped: true, mark: "switches",
                     onclick: move |_| on_switches.call(()),
                     rect { x: "2", y: "5", width: "4", height: "8", rx: "1", fill: "none", stroke: ink(switches), stroke_width: "1.4" }
                     rect { x: "7", y: "5", width: "4", height: "8", rx: "1", fill: "none", stroke: ink(switches), stroke_width: "1.4" }
                     rect { x: "12", y: "5", width: "4", height: "8", rx: "1", fill: "none", stroke: ink(switches), stroke_width: "1.4" }
                 }
-                FootButton { label: "FX", on: fx, pin: true, grouped: true, onclick: move |_| on_fx.call(()),
+                FootButton { label: "FX", on: fx, pin: true, grouped: true, mark: "fx", onclick: move |_| on_fx.call(()),
                     circle { cx: "5", cy: "6", r: "2.2", fill: "none", stroke: ink(fx), stroke_width: "1.4" }
                     circle { cx: "13", cy: "12", r: "2.2", fill: "none", stroke: ink(fx), stroke_width: "1.4" }
                     path { d: "M2 6h0.8M7.2 6H16M2 12h8.8M15.2 12H16", stroke: ink(fx), stroke_width: "1.4", stroke_linecap: "round" }
                 }
             }
+            Rule {}
+            shell::SetupButton { on: false, onclick: {
+                let rig = rig.clone();
+                move |_| rig.say("Setup isn't in this Signal yet")
+            } }
         }
     }
 }

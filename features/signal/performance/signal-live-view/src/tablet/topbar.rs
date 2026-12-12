@@ -13,16 +13,15 @@
 
 use dioxus::prelude::*;
 
-use super::shell::{Indicator, Meters, Rule, TopBar as SignalTopBar};
+use super::shell::{Meters, Rule, TopBar as SignalTopBar};
 use super::sidebar::{RigHere, RigState};
 use super::tokens::*;
 use crate::adapter::Rig;
 
 #[component]
-pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[props(default)] narrow: bool, mode: u32, on_mode: EventHandler<u32>) -> Element {
+pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[props(default)] narrow: bool, #[props(default)] engine: Option<super::status::EngineStatus>, mode: u32, on_mode: EventHandler<u32>) -> Element {
     let rig = use_context::<Rig>();
     let health = rig.health.read().clone();
-    let audio = if health.ok() { LIVE } else { VOID };
     let device = cut(&rig.live.device, if narrow { 12 } else { 28 });
     let (block, rate) = (rig.live.block, rig.live.rate);
     // An unplugged profile has no block size to say.
@@ -35,8 +34,9 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
             sidebar,
             on_sidebar: move |()| on_sidebar.call(()),
             side: rsx! { ModeTabs { mode, on_mode } },
-            {status}
             span { style: "flex: 1;", onmousedown: move |_| super::shell::drag_window() }
+            // The app's own switches (Signal: auto patches), at the right.
+            {status}
             LoadBadge { narrow }
             // Upright, an interface that isn't running has no room to say so.
             if !narrow || block > 0 {
@@ -64,8 +64,18 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
                 }
             }
             Rule {}
-            Indicator { kind: "midi", tone: pick(health.midi, LIVE, INK_3), onclick: move |_| {} }
-            Indicator { kind: "audio", tone: audio, onclick: move |_| {} }
+            // Old Signal's status icons (its iPad top bar's Panic glyph, MIDI
+            // and Audio lights), each a press that says what's wrong; and,
+            // the app's, Engine Status (what it follows).
+            if super::program_now().is_some() {
+                super::status::ProgramToggle {}
+            }
+            if let Some(engine) = engine.clone() {
+                super::status::EngineStatusIcon { status: engine }
+            }
+            super::status::EngineWarning { failed: engine.and_then(|engine| engine.failed) }
+            super::status::MidiLight {}
+            super::status::AudioLight {}
             Rule {}
             Meters {
                 input: 0.0,

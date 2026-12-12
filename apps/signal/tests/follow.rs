@@ -213,3 +213,109 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
         |run| shows(run, &one.1, "Intro · Clean Verb (1/3)"),
     );
 }
+
+/// What can be followed is Session's show link and Signal's own; choosing
+/// Signal's own stops following (the link says none), choosing Session
+/// again follows it.
+#[test]
+fn signals_own_stops_following_and_session_follows_again() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let session = session();
+    let mode = Mode::Device {
+        session: Some(session.address.clone()),
+    };
+    let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let sources = host.0.sources();
+    assert_eq!(sources.len(), 2, "{sources:?}");
+    assert!(sources[0].starts_with("Studio @ "), "Session's show link: {sources:?}");
+    assert_eq!(sources[1], signal_live_view::status::OWN);
+    assert!(host.0.tick().link != signal_pages::Link::None, "following from the start");
+    host.0.follow(None);
+    assert_eq!(host.0.tick().link, signal_pages::Link::None, "Signal's own: no link");
+    host.0.follow(Some(sources[0].clone()));
+    assert!(host.0.tick().link != signal_pages::Link::None, "following again");
+    let standalone = desktop(root.path(), &library, Mode::Standalone, None).0;
+    assert_eq!(standalone.0.sources(), [signal_live_view::status::OWN], "standalone: its own alone");
+}
+
+/// Song `title` on at `cue`, as the window's root says it (the rig
+/// screen's top bar names no song).
+fn on_root(run: &Run, title: &str, cue: &str) -> bool {
+    run.values("data-signal-on").iter().any(|(on, _)| on.starts_with(title) && on.contains(cue))
+}
+
+/// Program mode on the rig screen: off (or not following, when it can't be
+/// pressed) a patch pressed only plays; on while following, the patch
+/// pressed goes into the section the show is in (`host.program`), kept in
+/// cues.json.
+#[test]
+fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let one = library.entries[0].clone();
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": { one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}] }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let mut session = session();
+    let mode = Mode::Device {
+        session: Some(session.address.clone()),
+    };
+    let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-program]"));
+    run.tap("[data-side-tab=Setlist]");
+    let mut publish = |run: &mut Run, cue: &Cue| {
+        let now = run.now();
+        session.host.poll(now);
+        session.host.publish(cue.clone(), now);
+    };
+    let at = |seconds: f64, now: f64, section: &str| Cue {
+        section: Some(section.to_owned()),
+        ..cue(one.0, seconds, now)
+    };
+
+    run.step = "following, in a section not on the sheet";
+    let mut playing = at(40.0, 0.0, "Chorus");
+    run.until_with("the chorus", Duration::from_secs(20), |run| publish(run, &playing), |run| on_root(run, &one.1, "Chorus · Drive (2/2)"));
+    playing = at(60.0, run.now(), "Bridge");
+    let until = std::time::Instant::now() + Duration::from_millis(600);
+    while std::time::Instant::now() < until {
+        publish(&mut run, &playing);
+        run.frame();
+    }
+    run.until("Program can be pressed", Duration::from_secs(10), |run| run.has("[data-signal-program=off]"));
+    run.until("the stacks", Duration::from_secs(10), |run| run.has("[data-signal-stacks] [data-signal-stack]"));
+    let stacks = run.values("data-signal-stack");
+    let off = run.values("data-signal-stack-on").into_iter().position(|(on, _)| on == "off").expect("a stack not playing");
+    let name = stacks[off].0.clone();
+
+    run.step = "Program off: a patch pressed only plays";
+    let before = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    run.tap(&format!("[data-signal-stack={name}]"));
+    run.until("it plays", Duration::from_secs(10), |run| run.values("data-signal-stack-on").get(off).is_some_and(|(on, _)| on == "on"));
+    assert_eq!(std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet"), before, "nothing written");
+    assert!(on_root(&run, &one.1, "Chorus · Drive (2/2)"), "the cue stays");
+
+    run.step = "Program on: the patch pressed goes into the bridge";
+    run.tap("[data-signal-program=off]");
+    run.until("lit", Duration::from_secs(10), |run| run.has("[data-signal-program=on]"));
+    let other = run.values("data-signal-stack-on").into_iter().position(|(on, _)| on == "off").expect("another stack");
+    let name = run.values("data-signal-stack")[other].0.clone();
+    run.tap(&format!("[data-signal-stack={name}]"));
+    run.until("the bridge's cue", Duration::from_secs(10), |run| on_root(run, &one.1, "Bridge · "));
+    let sheet = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    assert!(sheet.contains("Bridge"), "kept in cues.json: {sheet}");
+
+    run.step = "Program off again";
+    run.tap("[data-signal-program=on]");
+    run.until("off", Duration::from_secs(10), |run| run.has("[data-signal-program=off]"));
+}

@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "EVH 5150 III · 5150 Stealth 100w Green SD1 Mesa OS - jp_is_out_of_tune",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -1.7638664245605469
+      },
+      "state": "{captures}/EVH 5150 III/5150 Stealth 100w Green SD1 Mesa OS - jp_is_out_of_tune.nam",
+      "bypass": false
+    }
+  ]
+}

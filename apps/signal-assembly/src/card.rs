@@ -25,8 +25,10 @@ pub struct Made {
     pub block: u32,
 }
 
-/// Makes the rig for a profile: the sound card's, or a test's.
-pub type MakeRig = Box<dyn Fn(&Profile) -> Result<Made, RigError>>;
+/// Makes the rig for a profile: the sound card's, or a test's. Called on a
+/// worker thread (reading captures and opening the device take seconds),
+/// so the window stays drawn while it works.
+pub type MakeRig = Arc<dyn Fn(&Profile) -> Result<Made, RigError> + Send + Sync>;
 
 /// The rig of `profile` on the interface `setup` names (its device, input
 /// and outputs; a rate or buffer of 0 is 48 kHz, 128 frames).

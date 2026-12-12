@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall JCM800 · JCM800 Hi P6 B8 M4 T7 G10",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -9.390000343322754
+      },
+      "state": "{captures}/Marshall JCM800/JCM800 Hi P6 B8 M4 T7 G10.nam",
+      "bypass": false
+    }
+  ]
+}
