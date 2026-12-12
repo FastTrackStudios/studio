@@ -57,6 +57,8 @@ pub struct Plan {
     pub rig_port: u16,
     /// Load the rig straight away, as if Load were pressed.
     pub load: bool,
+    /// Open into the rig (one is loading or remembered), not on the chooser.
+    pub into_rig: bool,
 }
 
 /// The rig playing here.
@@ -222,7 +224,7 @@ impl Desktop {
             }),
             home: plan.home,
             profile: RefCell::new(plan.profile),
-            into_rig: plan.load,
+            into_rig: plan.load || plan.into_rig,
             setlist: plan.setlist,
             make_rig: plan.make_rig,
             started: Instant::now(),

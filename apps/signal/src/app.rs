@@ -12,6 +12,8 @@
 //!                                               # --load: the rig loaded at once
 //! signal shot OUT.png [flags] [--click SELECTOR]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
+//! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
+//!                                               # old Signal's rig into a Signal home (`import_old`)
 //! ```
 //!
 //! The library is Studio's (`studio-config`: `STUDIO_SONGS`,
@@ -48,6 +50,9 @@ pub fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|first| first == "import-old") {
+        return crate::import_old::run(&args[1..]);
+    }
     let (shot_to, args) = match args.split_first() {
         Some((first, rest)) if first == "shot" => match rest.split_first() {
             Some((out, rest)) => (Some(PathBuf::from(out)), rest.to_vec()),
@@ -65,6 +70,7 @@ pub fn main() -> ExitCode {
         Ok(options) => {
             let options = options.with_launch(&Launch::read(&signal_assembly::signal_home()));
             Options {
+                into_rig: options.load,
                 load: options.load && !shooting,
                 ..options
             }
@@ -154,6 +160,8 @@ struct Options {
     load: bool,
     /// `--profile` was given.
     profile_named: bool,
+    /// Open into the rig (a shot draws it without loading one).
+    into_rig: bool,
     size: (u32, u32),
     clicks: Vec<String>,
     /// The library's folders from `launch.json`, under the environment's.
@@ -172,6 +180,7 @@ impl Options {
             rig_pass: None,
             load: false,
             profile_named: false,
+            into_rig: false,
             size: SIZE,
             clicks: Vec::new(),
             songs: None,
@@ -258,6 +267,7 @@ fn open(options: &Options) -> Result<HostRef, String> {
         rig_pass: options.rig_pass.clone(),
         rig_port: signal_assembly::RIG_PORT,
         load: options.load,
+        into_rig: options.into_rig,
     })?;
     tracing::info!(mode = options.mode.kind(), "signal: opened");
     Ok(HostRef(Rc::new(desktop)))
