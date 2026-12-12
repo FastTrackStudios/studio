@@ -412,7 +412,7 @@ pub fn FootButton(
     on: bool,
     pin: bool,
     #[props(default)] grouped: bool,
-    /// What a script calls it (`data-foot`).
+    /// What a script calls it (`data-foot`); its label when not said.
     #[props(default)] mark: &'static str,
     onclick: EventHandler<MouseEvent>,
     children: Element,
@@ -430,7 +430,7 @@ pub fn FootButton(
         button {
             title: "{label}",
             "aria-pressed": "{on}",
-            "data-foot": mark,
+            "data-foot": if mark.is_empty() { label } else { mark },
             style: "position: relative; min-width: 64px; box-sizing: border-box; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
             if !pin && on {

@@ -14,6 +14,9 @@ kind = "ui"
 signal-performance.workspace = true
 signal.workspace = true
 parameters.workspace = true
+# The delay machines' and reverb algorithms' names, which pick the face a block wears.
+delay.workspace = true
+reverb.workspace = true
 # The tuner's pitch reading.
 tuner-dsp.workspace = true
 tracing.workspace = true

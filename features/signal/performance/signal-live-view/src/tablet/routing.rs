@@ -700,3 +700,12 @@ mod tests {
         assert_eq!(of("amp"), Some(("24-amp-deluxe-block".into(), "deluxe".into(), true)));
     }
 }
+
+/// A block's kind, lower case: its Signal kind, or its plug-in's name (what
+/// the FX row's editor is picked by).
+pub(super) fn kind(block: &signal::Block) -> String {
+    match &block.kind {
+        signal::BlockKind::Signal(kind) => kind.clone(),
+        signal::BlockKind::Plugin(plugin) => plugin.name.to_lowercase(),
+    }
+}
