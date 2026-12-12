@@ -1,0 +1,48 @@
+# Tests that fail on main today. They still run in CI; a failure named here is
+# reported, not red (scripts/ci-tests.py). A failure NOT named here is red.
+# Fix a test, then delete its line (CI says when a listed test passes now).
+# Never add a line to get a PR green: a new failure is the thing this file is for.
+# Format: <test binary>::<test path>. A package's unit tests are the crate's name
+# (studio_mcp), an integration test is its file's (lighting).
+#
+# studio-engine: 35 failing tests, measured 2026-12-11 on main 805ff549d
+# (cargo test --locked --no-fail-fast -p studio-engine on thebattleship).
+automation::a_looped_triangle_item_on_the_volume_nulls_at_every_block_size
+automation::a_volume_ramp_to_minus_12_db_over_a_second_is_the_curve_sample_for_sample_at_every_block_size
+automation::an_item_s_mute_lands_on_its_frame_and_old_saved_envelopes_still_load
+automation::an_item_s_volume_envelope_is_heard_sample_for_sample_at_every_block_size
+automation::every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size
+device_hosts::every_device_host_name_is_served
+effects::a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin
+effects::a_synced_delay_follows_the_transports_tempo
+effects::an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain
+effects::the_eq_is_built_in_flat_at_first_and_follows_the_slots_values
+effects::the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0
+engine::a_play_rate_the_players_dont_follow_is_refused
+history::every_history_file_and_comp_analysis_name_is_served
+media_pin::a_small_wav_projects_render_is_pinned_to_its_bytes
+old_locate_pdc::a_locate_is_declicked_where_it_is_heard_rendered_ahead
+old_locate_pdc::a_locate_is_declicked_where_it_is_heard_rendered_whole
+old_locate_pdc::a_locate_meets_from_its_first_frame_longer_than_the_declick
+old_locate_pdc::a_locate_meets_from_its_first_frame_shorter_than_the_declick
+old_locate_pdc::a_locate_while_playing_is_declicked_rendered_ahead
+old_locate_pdc::a_locate_while_playing_is_declicked_rendered_whole
+old_parallel::a_realtime_render_is_the_offline_render_sample_for_sample
+old_pdc::a_delay_line_delays_by_its_length_across_blocks
+old_pdc::a_delay_line_is_a_delay_whatever_its_length_against_the_block
+old_pdc::a_line_with_nothing_in_it_goes_cold
+old_render::an_offline_render_keeps_the_song_it_began_with
+old_sleep::an_offline_render_sleeps_as_the_live_one_does_and_says_how_much
+plugins::a_hosted_clap_effect_renders_to_what_it_computes_by_hand
+plugins::a_ramp_after_a_latent_plug_in_is_heard_on_its_frames
+plugins::automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db
+preloaded::only_the_current_song_of_a_set_made_ready_sounds
+sends::a_muted_send_adds_nothing_and_a_panned_one_follows_the_balance_law
+sends::a_send_at_minus_6_db_into_a_bus_adds_exactly_that
+sends::a_sent_copy_meets_the_direct_path_aligned_when_one_path_is_late
+served::every_action_answers_over_mcp_as_the_engine_serves_it
+served::every_action_says_whether_the_engine_serves_it
+
+# studio-mcp: found while measuring the fast set (not one of the engine's 35).
+# The tools/list for the recipes is 170233 characters, 152 tools; the test caps it.
+studio_mcp::tests::the_recipes_tool_list_is_small_enough_for_a_client

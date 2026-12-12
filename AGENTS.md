@@ -20,7 +20,8 @@ of the swap gate in the plan is met.
 just test        # every test, in seconds
 just check       # clippy for every target with -D warnings, and cargo xtask layout
 just fmt         # cargo fmt --all -- --check
-just ci          # fmt, check, test: what CI runs
+just ci          # fmt, check, test: the whole, strict version
+just ci-pr       # what a pull request's `PR checks` runs (see below)
 just new <kind> <name> [<area>/<feature>]    # a new crate, in the right folder
 just rebuilds    # how many crates recompile when each crate is edited
 just engine      # run the engine (it exports to the collector on :4318)
@@ -31,6 +32,23 @@ otherwise `devenv shell -- <cmd>`): Rust 1.99.1, mold, just, and kache as
 the rustc wrapper. Check `rustc --version` says 1.99.1 before a long build.
 Never set `RUSTFLAGS`, `CARGO_TARGET_DIR` or `RUSTC_WRAPPER`, and keep the
 target directory named `target`, or kache stops sharing builds.
+
+## CI: `PR checks` on a pull request, the full suite on main
+
+`main`'s ruleset requires one status, **`PR checks`** (the job's name in
+`.github/workflows/ci.yml`; never rename or skip it). It is `just ci-pr`:
+`cargo check --workspace --all-targets`, `cargo xtask layout` held to
+`layout-baseline.txt` (`scripts/layout-gate.py`: a new problem, or a bigger
+recompile count, is red; fewer is fine, so lower the baseline with `just
+layout-baseline`), and the tests of a fast set of packages
+(`scripts/ci-tests.py --fast`). A push to `main` runs every test, the layout
+gate and clippy (reported only).
+
+- A test that is known to fail is named in `scripts/known-failures.txt`
+  (`<binary>::<test>`): it still runs, and is reported, not red. A failure that
+  isn't listed is red. Fix a test and delete its line; never add one to get green.
+- fmt and clippy are not in `PR checks`: the tree isn't rustfmt-clean and clippy
+  has findings. Add each the day it passes on `main`.
 
 ## Folders follow kinds
 

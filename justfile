@@ -20,6 +20,19 @@ fmt:
 # What CI runs, in its order
 ci: fmt check test test-gated
 
+# What a pull request's `PR checks` runs (.github/workflows/ci.yml): every target compiles,
+# the layout is no worse than layout-baseline.txt, the fast set's tests pass (known failures
+# in scripts/known-failures.txt are reported, not red). `just ci` is the whole, stricter one
+ci-pr:
+    cargo check --workspace --all-targets --locked
+    python3 -I scripts/layout-gate.py
+    python3 -I scripts/ci-tests.py --fast
+    python3 -I -m unittest discover scripts -p 'test_*.py'
+
+# After fixing layout problems: lower layout-baseline.txt (it refuses to record a worse one)
+layout-baseline:
+    python3 -I scripts/layout-gate.py --record
+
 # Add a crate: `just new contract tempo-map project/tempo`, `just new impl transport-engine project/transport`
 new kind name feature="":
     cargo xtask new {{kind}} {{name}} {{feature}}
