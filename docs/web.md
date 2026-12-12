@@ -365,7 +365,7 @@ optimised by LTO), for this binary's link only.
 | `?org=<id>` | Home, that org |
 | `s/<org>/<token>`, `?share=<org>/<token>` | the setlist a share link opens, at its level |
 | `…&setlist=<name>&tab=<tab>&song=<n>` | a setlist's tab (`overview`, `teams`, `chart`, `lyrics`, `signal`, `ignition`, …), song `n` from 1 |
-| `…&place=<Home, Sessions, Setlists, Signal>` | that place |
+| `…&place=<Home, Sessions, Setlists, Shows, Rig>` | that place, if the app has it (`Signal` still names Rig); else Home (docs/apps.md) |
 | `…&mode=<control, synced, follow, full>` | how much engine the page starts with (the Session page's switch changes it); Control, the default, fetches none |
 | `…&follow=wss://…` | following the device that plays the set (Players) |
 | `…&fixture` | the made-up library, whatever the deploy says |

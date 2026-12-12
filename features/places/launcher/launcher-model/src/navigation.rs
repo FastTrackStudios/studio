@@ -10,22 +10,27 @@
 
 use setlist::{EventId, OrgId, SetlistId};
 
-/// The places, in the sidebar and the phone's tab pill.
+/// The places, in the sidebar and the phone's tab pill. Which an app has
+/// is [`App::places`], the one table: Home and Setlists are every app's,
+/// Sessions Session's, Shows Ignition's, Rig Signal's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Place {
     /// New project, the projects opened lately, the setlists coming up.
     #[default]
     Home,
-    /// The session folders in the songs' folder.
+    /// The session folders in the songs' folder (Session's).
     Sessions,
     /// Every setlist.
     Setlists,
-    /// The rigs and presets.
-    Signal,
+    /// Ignition's light shows: the lights' Realtime, and each setlist's songs
+    /// with their shows (a place named "Shows"; [`Opened::Show`] is an event).
+    LightShows,
+    /// The rigs and presets (Signal's).
+    Rig,
 }
 
 /// Every place, in order.
-pub const PLACES: [Place; 4] = [Place::Home, Place::Sessions, Place::Setlists, Place::Signal];
+pub const PLACES: [Place; 5] = [Place::Home, Place::Sessions, Place::Setlists, Place::LightShows, Place::Rig];
 
 impl Place {
     /// Its name, as the sidebar and the tab pill say it.
@@ -34,8 +39,31 @@ impl Place {
             Place::Home => "Home",
             Place::Sessions => "Sessions",
             Place::Setlists => "Setlists",
-            Place::Signal => "Signal",
+            Place::LightShows => "Shows",
+            Place::Rig => "Rig",
         }
+    }
+
+    /// The app this place is the own of, when it is one app's alone: where a
+    /// link to it from another app says it lives.
+    pub fn owner(self) -> Option<App> {
+        match self {
+            Place::Home | Place::Setlists => None,
+            Place::Sessions => Some(App::Session),
+            Place::LightShows => Some(App::Ignition),
+            Place::Rig => Some(App::Signal),
+        }
+    }
+
+    /// A place by the name its tab says, any case; `signal` still names the
+    /// rig (the old Signal place), and `lights` the shows.
+    pub fn named(name: &str) -> Option<Place> {
+        let name = name.trim();
+        PLACES.into_iter().find(|place| place.name().eq_ignore_ascii_case(name)).or_else(|| match name.to_ascii_lowercase().as_str() {
+            "signal" => Some(Place::Rig),
+            "lights" | "show" | "ignition" => Some(Place::LightShows),
+            _ => None,
+        })
     }
 }
 
@@ -327,7 +355,7 @@ impl Opened {
     }
 
     /// The place it belongs to, when it's opened from somewhere it isn't
-    /// one of (the drawer, Signal).
+    /// one of (the drawer, the rig).
     pub fn place(&self) -> Place {
         match self {
             Opened::Setlist(_) | Opened::Notes(_) | Opened::Show(_) => Place::Setlists,
@@ -476,18 +504,22 @@ impl App {
         }
     }
 
-    /// The places it has: Session every one but the rigs (Signal's);
-    /// Ignition, Home and the setlists (no sessions of its own, no rigs).
-    pub fn places(self) -> Vec<Place> {
-        PLACES
-            .into_iter()
-            .filter(|place| match self {
-                App::Studio => true,
-                App::Session => *place != Place::Signal,
-                App::Ignition => matches!(place, Place::Home | Place::Setlists),
-                App::Signal => matches!(place, Place::Home | Place::Setlists | Place::Signal),
-            })
-            .collect()
+    /// The places it has, in the order the sidebar and the phone's pill show
+    /// them: the one place an app's navigation is chosen. Home and Setlists
+    /// are every app's; then its own: Session's Sessions, Ignition's Shows,
+    /// Signal's Rig. Studio, the combined build, keeps every one.
+    pub fn places(self) -> &'static [Place] {
+        match self {
+            App::Studio => &[Place::Home, Place::Sessions, Place::Setlists, Place::LightShows, Place::Rig],
+            App::Session => &[Place::Home, Place::Setlists, Place::Sessions],
+            App::Ignition => &[Place::Home, Place::Setlists, Place::LightShows],
+            App::Signal => &[Place::Home, Place::Setlists, Place::Rig],
+        }
+    }
+
+    /// Whether it has `place`.
+    pub fn has_place(self, place: Place) -> bool {
+        self.places().contains(&place)
     }
 
     /// Whether it makes projects (Home's New project).
@@ -515,6 +547,28 @@ impl Where {
         Where { place, ..Where::default() }
     }
 
+    /// `self` as `app` has it, however it was asked for (a launch argument, a
+    /// link): in its places (a place it lacks is Home), its tabs (a tab it lacks
+    /// is the page's first) and its sets (Realtime is the lights', Ignition's).
+    /// Desktop, phone and web each end their opening here, so no link opens
+    /// another app's page.
+    #[must_use]
+    pub fn within(self, app: App) -> Where {
+        let mut at = Where { app, ..self };
+        if !app.has_place(at.place) {
+            at.place = Place::Home;
+        }
+        if at.stack.iter().any(|opened| matches!(opened, Opened::Realtime)) && !app.has(TabSet::Ignition) {
+            at.stack.retain(|opened| !matches!(opened, Opened::Realtime));
+            at.tab = None;
+        }
+        if at.tab.is_some_and(|tab| !app.has_tab(tab) || tab.set().is_some_and(|set| !app.has(set))) {
+            at.tab = None;
+        }
+        at.last.retain(|tab| app.has_tab(*tab));
+        at
+    }
+
     /// What's on top, if anything's opened.
     pub fn top(&self) -> Option<&Opened> {
         self.stack.last()
@@ -530,9 +584,14 @@ impl Where {
     /// opened is closed.
     #[must_use]
     pub fn show_place(&self, place: Place) -> Where {
+        // A place another app has changes nothing.
+        if !self.app.has_place(place) {
+            return self.clone();
+        }
         Where {
             org: self.org.clone(),
             last: self.last.clone(),
+            app: self.app,
             ..Where::at(place)
         }
     }
@@ -543,6 +602,7 @@ impl Where {
         Where {
             org,
             last: self.last.clone(),
+            app: self.app,
             ..Where::at(self.place)
         }
     }
@@ -558,7 +618,7 @@ impl Where {
                 ..self.clone()
             };
         }
-        let (place, mut stack) = if self.drawer || self.place == Place::Signal {
+        let (place, mut stack) = if self.drawer || self.place == Place::Rig {
             (opened.place(), Vec::new())
         } else {
             (self.place, self.stack.clone())
@@ -572,6 +632,7 @@ impl Where {
             song,
             org: self.org.clone(),
             last: self.last.clone(),
+            app: self.app,
             ..Where::default()
         }
     }
@@ -605,6 +666,7 @@ impl Where {
             song,
             org: self.org.clone(),
             last: self.last.clone(),
+            app: self.app,
             ..Where::default()
         }
     }

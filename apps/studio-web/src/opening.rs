@@ -7,7 +7,7 @@
 //! The path is the app's routes, the page never rewriting its own address:
 //! `/home` is the app's home, the view it opens on with no words at all (the
 //! first setlist's Overview when there is one, else Home); a place by its name
-//! (`/sessions`, `/setlists`, `/signal`) opens that place, `/setlists/<id>` a
+//! (`/sessions`, `/setlists`, `/shows`, `/rig`) opens that place, `/setlists/<id>` a
 //! setlist (by id or name) and `/setlists/<id>/<tab>` its tab. Any other path
 //! opens the home view. `/` itself is a domain's landing page, which never loads
 //! the app, so nothing here sends anyone to it.
@@ -62,7 +62,7 @@ impl Default for Opening {
 
 /// A place by the name the pill says, any case.
 fn place_named(name: &str) -> Option<Place> {
-    launcher_model::navigation::PLACES.into_iter().find(|place| place.name().eq_ignore_ascii_case(name))
+    Place::named(name)
 }
 
 /// A setlist's tab by the name its pill says, any case.
@@ -131,7 +131,7 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').map_or((pair, String::new()), |(key, value)| (key, decoded(value)));
         match key {
-            "place" => opening.place = Some(place_named(&value).ok_or_else(|| format!("no place {value}: Home, Sessions, Setlists or Signal"))?),
+            "place" => opening.place = Some(place_named(&value).ok_or_else(|| format!("no place {value}: Home, Sessions, Setlists, Shows or Rig"))?),
             "setlist" => opening.setlist = Some(value),
             "tab" => opening.tab = Some(tab_named(&value).ok_or_else(|| format!("no setlist tab {value}"))?),
             "song" => opening.song = Some(value.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("song={value}: a song's number, from 1"))?),
@@ -161,6 +161,18 @@ impl Opening {
         }
         #[cfg(not(target_arch = "wasm32"))]
         Opening { fixture: true, ..Opening::default() }
+    }
+
+    /// The place the URL asks for when `app` doesn't have it (`/signal` on
+    /// Session): the page opens on Home and says where it lives.
+    pub fn elsewhere(&self, app: launcher_model::navigation::App) -> Option<Place> {
+        self.place.filter(|place| !app.has_place(*place))
+    }
+
+    /// Where the page opens in `app`: what the URL asks for, as `app` has it
+    /// (a place or tab of another app's opens Home or the page's first tab).
+    pub fn in_app(&self, app: launcher_model::navigation::App, setlist: Option<SetlistId>) -> Where {
+        self.at(setlist).within(app)
     }
 
     /// Where the page opens, `setlist` the id of the setlist asked for
@@ -201,6 +213,9 @@ mod tests {
         // Every other place by its name.
         assert_eq!(parse("/sessions", "").unwrap().place, Some(Place::Sessions));
         assert_eq!(parse("/setlists", "").unwrap().place, Some(Place::Setlists));
+        assert_eq!(parse("/rig", "").unwrap().place, Some(Place::Rig));
+        assert_eq!(parse("/signal", "").unwrap().place, Some(Place::Rig), "the old name still opens the rig");
+        assert_eq!(parse("/shows", "").unwrap().place, Some(Place::LightShows));
         // A setlist by id or name, and its tab.
         let opening = parse("/setlists/Sunday%20Morning", "").unwrap();
         assert_eq!((opening.setlist.as_deref(), opening.tab), (Some("Sunday Morning"), None));
@@ -245,5 +260,57 @@ mod tests {
     fn percent_words_decode() {
         assert_eq!(decoded("a+b%20c%2"), "a b c%2");
         assert_eq!(decoded("wss%3A%2F%2Fx"), "wss://x");
+    }
+}
+
+#[cfg(test)]
+mod apps {
+    use super::*;
+    use launcher_model::navigation::App;
+
+    #[test]
+    fn a_link_to_another_apps_page_opens_home_and_says_so() {
+        let signal = parse("/signal", "").unwrap();
+        assert_eq!(signal.elsewhere(App::Session), Some(Place::Rig));
+        assert_eq!(signal.in_app(App::Session, None).place, Place::Home, "Session has no rig: Home");
+        assert_eq!(signal.in_app(App::Ignition, None).place, Place::Home);
+        assert_eq!(signal.elsewhere(App::Signal), None);
+        assert_eq!(signal.in_app(App::Signal, None).place, Place::Rig);
+        let sessions = parse("/sessions", "").unwrap();
+        assert_eq!(sessions.in_app(App::Signal, None).place, Place::Home);
+        assert_eq!(sessions.in_app(App::Session, None).place, Place::Sessions);
+        assert_eq!(parse("/shows", "").unwrap().in_app(App::Ignition, None).place, Place::LightShows);
+        assert_eq!(parse("/shows", "").unwrap().in_app(App::Session, None).place, Place::Home);
+    }
+
+    #[test]
+    fn the_deep_links_every_app_keeps() {
+        let id = SetlistId("sunday".into());
+        for app in [App::Session, App::Signal, App::Ignition] {
+            let setlist = parse("/setlists/sunday", "").unwrap().in_app(app, Some(id.clone()));
+            assert_eq!((setlist.place, setlist.top(), setlist.app), (Place::Setlists, Some(&Opened::Setlist(id.clone())), app));
+            assert_eq!(parse("/home", "").unwrap().in_app(app, None), Where { app, ..Where::default() }, "{app:?}");
+            assert_eq!(parse("/setlists", "").unwrap().in_app(app, None).place, Place::Setlists);
+        }
+    }
+
+    #[test]
+    fn a_tab_another_app_has_opens_the_first() {
+        let id = SetlistId("sunday".into());
+        let lyrics = parse("/setlists/sunday/lyrics", "").unwrap();
+        assert_eq!(lyrics.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Lyrics));
+        assert_eq!(lyrics.in_app(App::Ignition, Some(id.clone())).tab(), Some(Tab::Overview), "Lyrics is Session's");
+        assert_eq!(lyrics.in_app(App::Signal, Some(id.clone())).tab(), Some(Tab::Overview));
+        let signal = parse("/setlists/sunday/switches", "").unwrap();
+        assert_eq!(signal.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Overview), "Switches is Signal's");
+        assert_eq!(signal.in_app(App::Signal, Some(id)).tab(), Some(Tab::Switches));
+    }
+
+    #[test]
+    fn realtime_is_the_lights() {
+        let realtime = parse("/", "realtime").unwrap();
+        assert_eq!(realtime.in_app(App::Ignition, None).top(), Some(&Opened::Realtime));
+        assert_eq!(realtime.in_app(App::Session, None).top(), None);
+        assert_eq!(realtime.in_app(App::Signal, None).top(), None);
     }
 }

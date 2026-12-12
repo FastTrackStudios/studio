@@ -60,13 +60,13 @@ const LAUNCHER_STYLE: &str = include_str!("../assets/launcher.css");
 const SESSIONS_STYLE: &str = include_str!("../assets/sessions.css");
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{App, Opened, Place, Tab, Where};
+use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
 use chrome::{Foot, MoreSheet, Sidebar};
 pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
-use pages::home::{HomeView, SignalView};
+use pages::home::{HomeView, LightShowsView, SignalView};
 pub use pages::desk::{Picked, RigAddresses, RigTest};
 pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, now_ms, set_clock_offset};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
@@ -188,7 +188,7 @@ pub fn LauncherPage(
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
-            Place::Home => rsx! { HomeView { home: listed.clone(), phone, on_press } },
+            Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
             Place::Sessions => rsx! {
                 pages::sessions::SessionsView {
                     records: listed.records.clone(),
@@ -201,7 +201,8 @@ pub fn LauncherPage(
                 }
             },
             Place::Setlists => rsx! { SetlistsView { home: listed.clone(), phone, on_press } },
-            Place::Signal => rsx! { SignalView { home: listed.clone(), phone, on_press } },
+            Place::LightShows => rsx! { LightShowsView { home: listed.clone(), phone, on_press } },
+            Place::Rig => rsx! { SignalView { home: listed.clone(), phone, on_press } },
         },
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
             SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }

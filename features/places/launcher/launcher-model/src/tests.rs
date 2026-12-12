@@ -272,8 +272,8 @@ fn every_press_at_a_place() {
         "back at a place stays"
     );
     assert_eq!(
-        press(&home(), &at, None, Press::Place(Place::Signal)),
-        Does::Go(Where::at(Place::Signal))
+        press(&home(), &at, None, Press::Place(Place::Rig)),
+        Does::Go(Where::at(Place::Rig))
     );
     assert_eq!(press(&home(), &at, None, Press::Project), Does::Nothing, "no project open");
     let open = Launcher {
@@ -382,9 +382,9 @@ fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swi
     // Back, from any of its tabs: the Overview.
     assert_eq!(lights.show_tab(Tab::Looks).pop().tab(), Some(Tab::Overview));
     assert_eq!(at.show_tab(Tab::Session), at, "a set the app hasn't changes nothing");
-    assert_eq!(App::Ignition.places(), [Place::Home, Place::Setlists], "no sessions, no rigs");
+    assert_eq!(App::Ignition.places(), [Place::Home, Place::Setlists, Place::LightShows], "no sessions, no rigs");
     assert!(!App::Ignition.makes_projects());
-    assert_eq!(App::Studio.places().len(), 4);
+    assert_eq!(App::Studio.places().len(), 5, "Studio keeps every place");
 }
 
 #[test]
@@ -413,7 +413,7 @@ fn session_and_signal_open_into_their_own_views_the_same_way() {
     let session = Where { app: App::Session, ..on_sunday() };
     assert_eq!(session.sets(), [TabSet::Overview]);
     assert_eq!(session.open_view().pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]);
-    assert_eq!(App::Session.places(), [Place::Home, Place::Sessions, Place::Setlists], "the rigs are Signal's");
+    assert_eq!(App::Session.places(), [Place::Home, Place::Setlists, Place::Sessions], "the rigs are Signal's");
     assert!(App::Session.makes_projects());
     let signal = Where { app: App::Signal, ..on_sunday() };
     assert_eq!(signal.open_view().pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]);
@@ -588,7 +588,7 @@ fn the_stack_pushes_and_pops() {
     let drawer = Where::at(Place::Home).with_drawer(true);
     assert_eq!(drawer.pop(), Where::at(Place::Home), "back pulls the drawer in");
     assert_eq!(drawer.push(Opened::Setlist(sunday())), on_sunday());
-    assert_eq!(Where::at(Place::Signal).push(Opened::Session("/a".into())).place, Place::Sessions);
+    assert_eq!(Where::at(Place::Rig).push(Opened::Session("/a".into())).place, Place::Sessions);
 }
 
 #[test]

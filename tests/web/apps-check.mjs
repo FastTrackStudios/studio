@@ -42,6 +42,9 @@ if (!dx && !live) {
 const APPS = [
   {
     name: "session", package: "session-web",
+    // Its top-level navigation (docs/apps.md): Home, Setlists and its own place;
+    // `foreign` is a link to another app's place.
+    places: ["Home", "Setlists", "Sessions"], own: "Sessions", foreign: "/signal",
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "FX", "Editor"],
     shows: (tab) => tab === "Mixer"
@@ -50,6 +53,7 @@ const APPS = [
   },
   {
     name: "ignition", package: "ignition-web",
+    places: ["Home", "Setlists", "Shows"], own: "Shows", foreign: "/signal",
     overview: ["Overview"],
     view: ["Ignition", "Looks", "FX", "Rig"],
     // Its More: the lighting cue list, the rig's addresses, colour presets.
@@ -58,6 +62,7 @@ const APPS = [
   },
   {
     name: "signal", package: "signal-web-app",
+    places: ["Home", "Setlists", "Rig"], own: "Rig", foreign: "/sessions",
     overview: ["Overview"],
     view: ["Signal", "Switches", "Macros", "Browser"],
     shows: (tab) => `(document.querySelector("[data-signal-tab=${tab}]")?.innerText.trim().length ?? 0) > 0`,
@@ -381,6 +386,30 @@ async function run() {
         await press("[data-home-press=back]");
         const back = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab); return t.includes("Overview") && !!document.querySelector("[data-home-press=open-view]"); })()`, 10000);
         check(`${tag}: Back returns to the Overview`, back === true);
+        // The top-level navigation: the sidebar (desktop) or the pill (phone) lists
+        // this app's places and no other's, and a press keeps them.
+        const places = () => js(`[...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean)`);
+        const atPlace = async (place) => {
+          await page("Page.navigate", { url: `${origin}/home?fixture&place=${place}` });
+          return until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && t; })()`, 60000);
+        };
+        const nav = await atPlace("Home");
+        check(`${tag}: navigation is ${app.places.join(" · ")}`, same(nav, app.places), nav ? nav.join(" · ") : "none");
+        await wait(500);
+        await shot(`${app.name}-${label}-navigation`);
+        await press(`[data-home-place=${app.own}]`);
+        await until(`document.querySelector("[data-home-place=${app.own}]")?.getAttribute("aria-current") === "page"`, 10000);
+        check(`${tag}: ${app.own} opens, the navigation stays ${app.name}'s`, same(await places(), app.places), (await places()).join(" · "));
+        await wait(500);
+        await shot(`${app.name}-${label}-navigation-${app.own.toLowerCase()}`);
+        await press("[data-home-place=Setlists]");
+        await until(`document.querySelector("[data-home-place=Setlists]")?.getAttribute("aria-current") === "page"`, 10000);
+        check(`${tag}: Setlists opens, the navigation stays ${app.name}'s`, same(await places(), app.places), (await places()).join(" · "));
+        // A link to another app's page: Home, this app's navigation, and a note saying where it lives.
+        await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
+        const lands = await until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && { t, on: document.querySelector("[data-home-place][aria-current=page]")?.dataset.homePlace, note: document.querySelector("[data-note]")?.textContent ?? "" }; })()`, 60000);
+        check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands && same(lands.t, app.places) && lands.on === "Home" && / is in /.test(lands.note), lands ? `${lands.on}; ${lands.note}` : "no page");
+        await shot(`${app.name}-${label}-navigation-foreign-link`);
         // Missing by design: config.json (none: the made-up library) and the
         // venue's areas.json (read as optional). Listed, not failed.
         const expected = (line) => /404/.test(line) && /\/config\.json|\/areas\.json/.test(line);

@@ -140,7 +140,8 @@ fn first_place() -> Place {
     match std::env::var("LAUNCHER_PLACE").unwrap_or_default().as_str() {
         "sessions" => Place::Sessions,
         "setlists" => Place::Setlists,
-        "signal" => Place::Signal,
+        "shows" | "lights" => Place::LightShows,
+        "rig" | "signal" => Place::Rig,
         _ => Place::Home,
     }
 }

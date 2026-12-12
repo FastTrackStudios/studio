@@ -37,8 +37,10 @@ mod tests_live;
 mod tests_library;
 #[cfg(test)]
 mod tests_console;
+#[cfg(test)]
+mod tests_apps;
 
-use navigation::{More, Opened, Place, Tab, Where};
+use navigation::{More, Opened, Place, Tab, TabSet, Where};
 
 use std::collections::BTreeMap;
 
@@ -1287,7 +1289,8 @@ impl Launcher {
             Place::Home => None,
             Place::Sessions => Some(self.sessions.iter().filter(|card| self.session_here(card)).count()),
             Place::Setlists => Some(self.shows.iter().filter(|show| self.show_here(show)).count() + self.loose().count()),
-            Place::Signal => Some(self.signal.rigs.len() + self.signal.presets.len()),
+            Place::LightShows => Some(self.setlists.iter().filter(|card| !card.studio && self.setlist_here(card)).count()),
+            Place::Rig => Some(self.signal.rigs.len() + self.signal.presets.len()),
         }
     }
 }
@@ -1492,6 +1495,8 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::PlaySong => listen(at.song, at.clone()),
         Press::Guide => Does::Guide,
         Press::Section(by) => Does::Section(by),
+        // Realtime is the lights': an app without them has no way in.
+        Press::Realtime if !at.app.has(TabSet::Ignition) => Does::Nothing,
         Press::Realtime => Does::Go(at.push(Opened::Realtime)),
         Press::Set(set) => Does::Go(at.show_set(set)),
         Press::Swipe(by) => Does::Go(at.swipe_set(by)),

@@ -572,7 +572,8 @@ pub fn LauncherPanel() -> Element {
         let (screen, loader) = (screen.clone(), loader.clone());
         move |next: Where| {
                 let was = at.peek().clone();
-                let next = Where { app: was.app, ..next };
+                // As this app has it: a place, tab or Realtime of another's opens Home or the first tab.
+                let next = next.within(was.app);
                 let setlist = next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
                     Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
@@ -1148,7 +1149,7 @@ fn starting_at(asked: &str) -> Option<Where> {
         return Some(Where { tab, ..Where::at(Place::Setlists).push(Opened::Realtime) });
     }
     if let Some(place) = field("place") {
-        return launcher_model::navigation::PLACES.iter().copied().find(|each| each.name().eq_ignore_ascii_case(place)).map(Where::at);
+        return launcher_model::navigation::Place::named(place).map(Where::at);
     }
     let setlist = field("setlist")?;
     let song = field("song").and_then(|n| n.parse().ok()).unwrap_or(0);
