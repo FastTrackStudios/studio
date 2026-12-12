@@ -13,8 +13,8 @@ use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
 use crate::host::{HostRef, RigNow};
 use crate::mode::Link;
-use crate::navigation::{arrive, following, opening, rig_page};
-use crate::setlist_side::SetlistSide;
+use crate::navigation::{arrive, following, opening, rig_page, switch_set};
+use crate::setlist_side::{SetlistActions, SetlistSide};
 
 /// A section step button's look.
 const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
@@ -54,6 +54,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut playing = use_signal(|| None::<(setlist::EntryId, bool)>);
     let mut cue = use_signal(|| None::<String>);
     let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
+    // Counted on each change to a song's sections: they're read again.
+    let mut edits = use_signal(|| 0_u32);
     {
         let host = host.clone();
         use_future(move || {
@@ -130,6 +132,11 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let title = playing().and_then(|(entry, _)| title_of(order.read().as_ref(), entry));
     let following = title.map(|title| (title, playing().is_some_and(|(_, on)| on)));
     let cue = cue();
+    let on_words = match (&following, &cue) {
+        (Some((title, _)), Some(cue)) => format!("{title} · {cue}"),
+        (Some((title, _)), None) => title.clone(),
+        (None, _) => String::new(),
+    };
     let stepper = cue.is_some().then(|| {
         let host = host.clone();
         EventHandler::new(move |forward: bool| host.0.step(forward))
@@ -145,6 +152,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let sections = use_memo({
         let host = host.clone();
         move || {
+            edits();
             order
                 .read()
                 .as_ref()
@@ -159,25 +167,48 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         let around = Around {
             way_out: Some(("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
-            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(),
-                on_pick: {
-                    let host = host.clone();
-                    move |entry| host.0.choose(entry)
-                },
-                on_section: {
-                    let host = host.clone();
-                    move |(entry, section)| host.0.go_to(entry, section)
+            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+                actions: SetlistActions {
+                    pick: EventHandler::new({
+                        let host = host.clone();
+                        move |entry| host.0.choose(entry)
+                    }),
+                    section: EventHandler::new({
+                        let host = host.clone();
+                        move |(entry, section)| host.0.go_to(entry, section)
+                    }),
+                    edit: EventHandler::new({
+                        let host = host.clone();
+                        move |(entry, edit): (setlist::EntryId, signal_cues::CueEdit)| {
+                            match host.0.edit_cues(entry, edit) {
+                                Ok(()) => edits += 1,
+                                Err(why) => tracing::warn!(%why, "signal: the section isn't changed"),
+                            }
+                        }
+                    }),
+                    set: EventHandler::new({
+                        let host = host.clone();
+                        move |set: setlist::SetlistId| {
+                            order.set(host.0.order(&set));
+                            let next = switch_set(&at.peek(), set);
+                            at.set(next);
+                        }
+                    }),
                 },
             } }),
-            status: rsx! {
-                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), source: source(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
-            },
+            // The rig's top bar says no mode or song (owner, 2026-12-12): the
+            // song and its sections are the progress bar's, the engine and
+            // what it follows the engine-status icon's at the top right.
+            status: rsx! {},
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
     });
     rsx! {
         div {
             "data-signal": "",
+            // The song and cue on, for a script or an agent reading the
+            // window (the rig's top bar no longer says them).
+            "data-signal-on": "{on_words}",
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
             if choosing() {
                 RigChooser {
@@ -258,9 +289,9 @@ fn Status(
             title: "{words}",
             style: "display:flex; align-items:center; gap:12px; min-width:0; overflow:hidden; white-space:nowrap; {edge}",
             if !narrow {
-                b { style: "color:{LIVE}; font-weight:700;", "Signal" }
+                b { style: "color:{INK}; font-weight:700;", "Signal" }
             }
-            span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:{LIVE_BG}; color:{LIVE};", "{mode}" }
+            span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:{FILL}; color:{INK_2};", "{mode}" }
             if link == Link::Lost {
                 // Lost sync is never quiet: the patches stop following.
                 span { "data-signal-link": link.kind(), "data-signal-source": source.clone().unwrap_or_default(), style: "color:{WARN}; font-weight:700;",
@@ -274,7 +305,7 @@ fn Status(
             if let (Some((title, _)), Some(cue)) = (following.as_ref(), cue.as_ref()) {
                 span { "data-signal-following": "{title}", style: "color:{INK}; overflow:hidden; text-overflow:ellipsis;",
                     b { "{title}" }
-                    span { "data-signal-cue": "{cue}", style: "color:{LIVE}; font-weight:700;", " · {cue}" }
+                    span { "data-signal-cue": "{cue}", style: "color:{INK_2}; font-weight:700;", " · {cue}" }
                 }
                 if let Some(step) = on_step {
                     button { "data-signal-step": "back", title: "Section back (pedal 5 held)", style: "{STEP}", onclick: move |_| step.call(false), "◀" }

@@ -241,7 +241,6 @@ fn whatever_has_no_equivalent_is_reported_never_dropped() {
     // A part's stack layout, a reverb's low cut, the Cores, the old app's state.
     assert!(report.mentions("part \"Bridge\""));
     assert!(report.mentions("low_cut"));
-    assert!(report.mentions("presets.styx · Core \"Deluxe + AC30\""));
     assert!(report.mentions("master_trim_db"));
     assert!(report.text().starts_with("# Old Signal import"));
 }
@@ -278,4 +277,45 @@ fn merging_cues_never_clobbers_a_song_set_by_hand() {
     assert!(kept.is_empty());
     // Run again on its own output: nothing changes.
     assert_eq!(merge_cues(&merged, Some(&imported), &imported).0, merged);
+}
+
+#[test]
+fn a_time_preset_is_a_module_preset_of_its_delay_and_reverb() {
+    let imported = imported();
+    let time = |name: &str| {
+        imported
+            .module_presets
+            .iter()
+            .find(|p| p.module == "Time" && p.name == name)
+            .unwrap_or_else(|| panic!("Time {name}"))
+            .preset
+            .clone()
+    };
+    // A Time snapshot plays a Delay and a Reverb module snapshot: both sets of blocks.
+    let hall = time("Ambience · Hall");
+    let ids: Vec<(&str, bool)> = hall.blocks.iter().map(|b| (b.id.as_str(), b.bypass)).collect();
+    assert_eq!(ids, [("delay", true), ("delay2", true), ("verb", false), ("verb2", true)]);
+    let dotted = time("Rhythmic · Dotted Eighth");
+    let delay = dotted.blocks.iter().find(|b| b.id == "delay").expect("its delay");
+    assert!(!delay.bypass);
+    assert_eq!(delay.kind, signal::BlockKind::Signal("delay".into()));
+    assert_eq!(
+        (delay.params["time_sync"], delay.params["div_l"]),
+        (1.0, 10.0),
+        "a dotted eighth: {:?}",
+        delay.params
+    );
+    // Every module, and the Cores and tones, as module presets too.
+    let modules: std::collections::BTreeSet<&str> = imported.module_presets.iter().map(|p| p.module.as_str()).collect();
+    for m in ["Time", "Delay", "Reverb", "Amp", "Drive", "Core"] {
+        assert!(modules.contains(m), "{m} in {modules:?}");
+    }
+    // An Amp preset holds its capture.
+    let amp = imported.module_presets.iter().find(|p| p.module == "Amp").expect("an amp");
+    assert!(
+        amp.preset
+            .blocks
+            .iter()
+            .any(|b| b.id == "amp" && b.state.as_deref().is_some_and(|s| s.starts_with(CAPTURES)))
+    );
 }

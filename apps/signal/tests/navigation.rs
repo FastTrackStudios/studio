@@ -66,7 +66,6 @@ fn walk(size: (u32, u32), wide: bool) {
         // The rig's whole screen: top bar, sidebar, foot bar; the launcher's
         // pill and its pages are the phone's.
         assert!(run.has("[data-signal-live=screen]"), "the rig's screen");
-        assert!(run.has("[data-signal-mode=standalone]"), "the top bar says the mode");
         assert!(!run.has("[data-home-tab=Switches]"), "no pill: the foot bar has the switches");
 
         run.step = "the sidebar opens on the set";

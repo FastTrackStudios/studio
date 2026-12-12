@@ -17,7 +17,7 @@ mod fx_row;
 mod macros;
 mod marks;
 #[allow(dead_code)]
-mod menu;
+pub mod menu;
 mod preset_bar;
 mod routing;
 #[allow(dead_code)]
@@ -25,6 +25,7 @@ mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
 pub mod sidebar;
+pub mod song_stacks;
 #[allow(dead_code)]
 mod switches;
 #[allow(dead_code)]
@@ -180,10 +181,27 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     });
     // The drags the macro bar starts, forwarded from the root.
     let bus = signal_widgets::drag_bus::DragBus::provide();
-    // The menus' popup layer (the preset bar's ⋯).
+    // The menus' popup layer (the preset bar's ⋯, the setlist's menus).
     signal_widgets::PopupHost::provide();
+    // The window's size, which menus keep inside (old Signal's host gave
+    // it): the screen's own, measured when it's laid out and on a resize.
+    let mut size = use_signal(|| (0.0_f64, 0.0_f64));
+    use_context_provider(|| shell::WindowSize(size));
     rsx! {
         div { style: "position: relative; flex: 1; width: 100%; height: 100%; display: flex;",
+            onmounted: move |e| {
+                let el = e.data();
+                spawn(async move {
+                    if let Ok(rect) = el.get_client_rect().await {
+                        size.set((rect.max_x(), rect.max_y()));
+                    }
+                });
+            },
+            onresize: move |e| {
+                if let Ok(rect) = e.get_border_box_size() {
+                    size.set((rect.width, rect.height));
+                }
+            },
             onpointermove: move |e| bus.root_move(&e),
             onpointerup: move |_| bus.root_up(),
             onpointercancel: move |_| bus.root_up(),
@@ -332,17 +350,17 @@ fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, 
             }
             Rule {}
             Group {
-                FootButton { label: "Routing", on: !browser, pin: true, grouped: true, onclick: move |_| on_routing.call(()),
+                FootButton { label: "Routing", mark: "routing", on: !browser, pin: true, grouped: true, onclick: move |_| on_routing.call(()),
                     circle { cx: "3.5", cy: "9", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
                     circle { cx: "14.5", cy: "4.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
                     circle { cx: "14.5", cy: "13.5", r: "1.8", fill: "none", stroke: ink(!browser), stroke_width: "1.4" }
                     path { d: "M5.3 9H8m0 0c2 0 2-4.5 4.7-4.5M8 9c2 0 2 4.5 4.7 4.5", fill: "none", stroke: ink(!browser), stroke_width: "1.4", stroke_linecap: "round" }
                 }
-                FootButton { label: "Browser", on: browser, pin: true, grouped: true, onclick: move |_| on_browser.call(()),
+                FootButton { label: "Browser", mark: "browser", on: browser, pin: true, grouped: true, onclick: move |_| on_browser.call(()),
                     path { d: "M3 3.5h3v11H3ZM7.5 3.5h3v11h-3ZM12 4l2.8-.8 2 10.6-2.8.8Z", fill: "none", stroke: ink(browser), stroke_width: "1.4", stroke_linejoin: "round" }
                 }
             }
-            FootButton { label: "Macros", on: macros, pin: true, onclick: move |_| on_macros.call(()),
+            FootButton { label: "Macros", mark: "macros", on: macros, pin: true, onclick: move |_| on_macros.call(()),
                 circle { cx: "4.5", cy: "9", r: "2.6", fill: "none", stroke: ink(macros), stroke_width: "1.4" }
                 circle { cx: "13.5", cy: "9", r: "2.6", fill: "none", stroke: ink(macros), stroke_width: "1.4" }
                 path { d: "M4.5 9 6 7.4M13.5 9l1.5-1.6", stroke: ink(macros), stroke_width: "1.4", stroke_linecap: "round" }

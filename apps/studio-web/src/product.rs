@@ -62,12 +62,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_app_of_the_family_has_its_own_theme_and_studio_keeps_the_shells() {
+    fn session_and_ignition_have_their_own_themes_and_studio_and_signal_keep_the_shells() {
         let as_app = |app| Product { app, ..Product::STUDIO };
         assert!(as_app(App::Studio).theme_css().is_empty());
-        let themes = [App::Session, App::Ignition, App::Signal].map(|app| as_app(app).theme_css());
+        // Signal keeps old Signal's own colours: no tint (owner, 2026-12-12).
+        assert!(as_app(App::Signal).theme_css().is_empty());
+        let themes = [App::Session, App::Ignition].map(|app| as_app(app).theme_css());
         assert!(themes.iter().all(|css| css.contains("--accent:")));
-        assert!(themes[0] != themes[1] && themes[1] != themes[2] && themes[0] != themes[2]);
+        assert!(themes[0] != themes[1]);
     }
 
     #[test]

@@ -19595,6 +19595,7 @@ dependencies = [
  "show-follow",
  "show-link",
  "show-position",
+ "signal",
  "signal-assembly",
  "signal-cues",
  "signal-live-view",
@@ -19827,6 +19828,7 @@ dependencies = [
  "signal-cues",
  "signal-live-view",
  "signal-performance",
+ "signal-widgets",
  "tracing",
 ]
 
@@ -19865,6 +19867,7 @@ version = "26.12.3"
 dependencies = [
  "serde",
  "serde_json",
+ "signal",
  "signal-performance",
  "signal-performance-conformance",
  "tempfile",
