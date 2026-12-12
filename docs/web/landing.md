@@ -142,6 +142,20 @@ Remove it a month after the switch. Nothing else needs a shim: `/s/…`,
 - "Open in browser" in the hero reads **Open app** for a signed-in visitor
   (comps show both states).
 
+### A "Try the demo" link (owner, 2026-12-11)
+
+Each of the three app landings (Session, Ignition, Signal) carries a second
+button beside "Open in browser" / "Open app": **Try the demo**, an ordinary link
+to `/demo` on the same host (a full navigation: it is the app's document, with the
+app's headers). `/demo` is a **live sandbox** every visitor shares, no sign-in
+(docs/apps.md, "The public demo"); it is noindex (`X-Robots-Tag` on `/demo`; the
+landing stays indexable) and is never listed in `sitemap.xml`. The link shows only
+when the deploy has a demo: the infra module that writes `config.json`'s `demo`
+also gives the placeholder landing its link, and the real landing reads the same
+fact (a `<meta name="fts-demo">` the build writes from it, or a HEAD to `/demo/api/sandbox/status`).
+The demo's content is the owner's own recital for now: **temporary, to be replaced
+before any public launch** (so the landing says nothing of what is in it).
+
 ## 3. The four pages
 
 All four share one frame: a thin header (wordmark, **the family switcher**,

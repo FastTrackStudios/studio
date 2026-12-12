@@ -30,6 +30,10 @@ pub struct Ready {
     pub writes: bool,
     /// The device relay, when one is named (src/device.rs).
     pub relay: Option<String>,
+    /// The public demo this page is in, when it was opened on `/demo` (src/demo.rs).
+    pub sandbox: Option<crate::demo::Sandbox>,
+    /// The page's player sharing its transport with the demo's other visitors.
+    pub shared: Option<Rc<crate::demo::Shared>>,
 }
 
 impl PartialEq for Ready {
@@ -92,6 +96,15 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         false => browser::config().await,
     };
     let link = opening.share.clone().map(|(org, token)| ShareLink { org: OrgId(org), token });
+    // `/demo`: the live sandbox the deploy names, joined with no sign-in (src/demo.rs).
+    let sandbox = match (opening.demo, &config) {
+        (true, Some(config)) => match &config.demo {
+            Some(demo) => Some(crate::demo::enter(demo.api(&config.drive), demo.space()).await?),
+            None => return Err("There is no demo on this site.".into()),
+        },
+        (true, None) => return Err("There is no demo on this site.".into()),
+        (false, _) => None,
+    };
     let (drive, mut note) = match &config {
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
@@ -99,16 +112,22 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 studio_web_assembly::sign_in::finish(&config.callback, &browser::home()).await?;
                 return Err("Signed in: going back…".into());
             }
-            (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, link.clone())), None)
+            // The demo is a guest's: its own API, and no sign-in sent whoever is signed in here.
+            let drive = match &sandbox {
+                Some(sandbox) => studio_web_assembly::guest_drive(&sandbox.api),
+                None => studio_web_assembly::web_drive(&config.drive, link.clone()),
+            };
+            (AnyDrive::Web(drive), None)
         }
         None => (AnyDrive::Fake(fixture::drive(browser::today_days())?), Some("The made-up library: no Drive is configured here.".to_owned())),
     };
-    let (org, shared) = match &link {
-        Some(link) => {
+    let (org, shared) = match (&sandbox, &link) {
+        (Some(sandbox), _) => (OrgId(sandbox.space.clone()), None),
+        (None, Some(link)) => {
             let shared = drive.open_share(link).await?;
             (shared.org.clone(), Some(shared))
         }
-        None => {
+        (None, None) => {
             let session = drive.session().await?;
             if !session.signed_in {
                 return Err(match (session.sign_in, &config) {
@@ -127,6 +146,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     let setlist = match (&shared, &opening.setlist) {
         (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
+        (None, None) if sandbox.is_some() => first_setlist(&library, browser::today_days()),
         (None, None) => None,
     };
     if let Some(shared) = &shared {
@@ -140,7 +160,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     // Sound only in the modes that need it: the engine, following a show
     // link itself when asked; else the clock, or another device's player.
     let media = match &config {
-        Some(config) => crate::engine::Media::Drive { api: config.drive.clone(), org: library.org.0.clone() },
+        Some(config) => crate::engine::Media::Drive { api: sandbox.as_ref().map_or_else(|| config.drive.clone(), |sandbox| sandbox.api.clone()), org: library.org.0.clone() },
         None => crate::engine::Media::Plain(format!("{}media/", crate::engine::engine_base())),
     };
     let follow = opening.follow.clone();
@@ -172,8 +192,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (setlist, ..) => setlist,
     };
     let start = Where { app: product.app, ..opening.at(setlist) };
-    let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone()));
-    Ok(Ready { start, library, players, note, writes, relay })
+    // The demo is no device an agent reaches.
+    let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone())).filter(|_| sandbox.is_none());
+    let shared = sandbox.as_ref().map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
+    Ok(Ready { start, library, players, note, writes, relay, sandbox, shared })
 }
 
 /// The setlist a split app lands on: the first Home lists from today
@@ -187,12 +209,16 @@ fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, players, note, writes, relay } = ready;
+    let Ready { library, start, players, note, writes, relay, sandbox, shared } = ready;
     #[cfg(not(target_arch = "wasm32"))]
     let _ = relay; // Only a browser links.
     #[cfg(not(feature = "session-pages"))]
     let _ = writes; // Only the Session views edit: nothing else writes.
-    let player: Rc<dyn ShowPlayer> = players.clone();
+    // In the demo the transport is shared with everyone in the sandbox.
+    let player: Rc<dyn ShowPlayer> = match &shared {
+        Some(shared) => shared.clone(),
+        None => players.clone(),
+    };
     #[cfg(feature = "session-pages")]
     let forward = Some(players.forward());
     #[cfg_attr(not(feature = "session-pages"), expect(unused_mut, reason = "only the Session views' mode switch changes it"))]
@@ -502,6 +528,9 @@ pub fn Studio(ready: Ready) -> Element {
             "data-mode": mode().mode.name().to_lowercase(),
             style: "position:fixed; inset:0; background:#000; display:flex; flex-direction:column;",
             style { {WEB_CSS} }
+            if let Some(sandbox) = sandbox {
+                crate::demo::Banner { sandbox, playing: position.read().playing, song: position.read().song.as_ref().map(|song| song.song) }
+            }
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                 launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
             }
