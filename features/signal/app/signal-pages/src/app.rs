@@ -16,6 +16,8 @@ use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page};
 use crate::setlist_side::SetlistSide;
 
+/// A section step button's look.
+const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
 /// How often the links are polled.
 const TICK: Duration = Duration::from_millis(50);
 /// The mode bar's height, logical px.
@@ -113,6 +115,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let title = playing().and_then(|(entry, _)| title_of(order.read().as_ref(), entry));
     let following = title.map(|title| (title, playing().is_some_and(|(_, on)| on)));
     let cue = cue();
+    let stepper = cue.is_some().then(|| {
+        let host = host.clone();
+        EventHandler::new(move |forward: bool| host.0.step(forward))
+    });
     let rig = use_memo({
         let host = host.clone();
         move || {
@@ -138,7 +144,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 move |entry| host.0.choose(entry)
             } } }),
             status: rsx! {
-                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), cue: cue.clone(), bar: true, narrow }
+                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
             },
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
@@ -157,6 +163,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     link: link(),
                     following,
                     cue,
+                    on_step: stepper,
                     rig: rig(),
                     on_load: {
                         let host = host.clone();
@@ -190,6 +197,7 @@ fn Status(
     link: Link,
     following: Option<(String, bool)>,
     #[props(default)] cue: Option<String>,
+    #[props(default)] on_step: Option<EventHandler<bool>>,
     #[props(default)] bar: bool,
     #[props(default)] narrow: bool,
 ) -> Element {
@@ -215,6 +223,10 @@ fn Status(
                     b { "{title}" }
                     span { "data-signal-cue": "{cue}", style: "color:{LIVE}; font-weight:700;", " · {cue}" }
                 }
+                if let Some(step) = on_step {
+                    button { "data-signal-step": "back", title: "Section back (pedal 5 held)", style: "{STEP}", onclick: move |_| step.call(false), "◀" }
+                    button { "data-signal-step": "on", title: "Section on (pedal 5)", style: "{STEP}", onclick: move |_| step.call(true), "▶" }
+                }
             } else if let Some((title, on)) = following.filter(|_| !narrow) {
                 span { "data-signal-following": "{title}", style: "color:{INK}; overflow:hidden; text-overflow:ellipsis;",
                     if on { "Session plays " } else { "Session is on " }
@@ -235,6 +247,7 @@ fn ModeBar(
     link: Link,
     following: Option<(String, bool)>,
     cue: Option<String>,
+    on_step: Option<EventHandler<bool>>,
     rig: RigNow,
     on_load: EventHandler<bool>,
 ) -> Element {
@@ -248,7 +261,7 @@ fn ModeBar(
     rsx! {
         div {
             style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
-            Status { mode, kind, words, link, following, cue }
+            Status { mode, kind, words, link, following, cue, on_step }
             span { style: "flex:1;" }
             span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
             button {

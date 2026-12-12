@@ -42,6 +42,16 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
     });
     assert!(rigs.borrow().is_empty(), "no rig without Load or --load");
 
+    run.step = "a section on";
+    run.tap("[data-signal-step=on]");
+    run.until("song one's second cue", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
+    run.step = "past the song's last: the next song";
+    run.tap("[data-signal-step=on]");
+    run.until("song two's first cue", Duration::from_secs(10), |run| shows(run, &two.1, "Verse · crunch (1/1)"));
+    run.step = "back undoes on";
+    run.tap("[data-signal-step=back]");
+    run.until("song one's last cue", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
+
     run.step = "song two chosen";
     chooser.0.choose(two.0);
     run.until("song two's cue", Duration::from_secs(10), |run| {

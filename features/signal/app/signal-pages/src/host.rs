@@ -76,6 +76,10 @@ pub trait SignalHost {
     fn choose(&self, entry: EntryId) {
         let _ = entry;
     }
+    /// One section on (`forward`) or back, as the pedal's step switch does.
+    fn step(&self, forward: bool) {
+        let _ = forward;
+    }
 }
 
 /// A host, as a prop.

@@ -255,8 +255,8 @@ impl Desktop {
         for gesture in done {
             tracing::info!(?gesture, "signal: the pedal");
             match gesture {
-                Gesture::Tap(STEP_SWITCH) if state.place.is_some() => self.step(state, true),
-                Gesture::Hold(STEP_SWITCH) if state.place.is_some() => self.step(state, false),
+                Gesture::Tap(STEP_SWITCH) if state.place.is_some() => self.step_section(state, true),
+                Gesture::Hold(STEP_SWITCH) if state.place.is_some() => self.step_section(state, false),
                 Gesture::Tap(switch) => self.pedal.press(switch, false),
                 Gesture::Hold(switch) => self.pedal.press(switch, true),
             }
@@ -264,7 +264,7 @@ impl Desktop {
     }
 
     /// One section on or back.
-    fn step(&self, state: &mut State, forward: bool) {
+    fn step_section(&self, state: &mut State, forward: bool) {
         let sections: Vec<usize> = state.songs.iter().map(|(_, title)| state.sheet.cues(title).len()).collect();
         let at = signal_cues::step(&sections, state.place.unwrap_or_default(), forward);
         state.place = Some(at);
@@ -519,6 +519,13 @@ impl SignalHost for Desktop {
             self.cue(&mut self.state.borrow_mut());
         }
         Rc::new(live)
+    }
+
+    fn step(&self, forward: bool) {
+        let mut state = self.state.borrow_mut();
+        if state.place.is_some() {
+            self.step_section(&mut state, forward);
+        }
     }
 
     fn choose(&self, entry: EntryId) {
