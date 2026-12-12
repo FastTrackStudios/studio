@@ -36,6 +36,16 @@ pub struct Arrangement {
     pub lanes: Vec<Lane>,
 }
 
+/// Never equal: what's painted (a waveform, a lighting item's clips) has
+/// no equality, so an arrangement made again is a new one. A memo of one
+/// (`use_memo(|| Rc::new(Arrangement::of(…)))`) tells the view each time
+/// it's made, which is only when what it reads changed.
+impl PartialEq for Arrangement {
+    fn eq(&self, _: &Arrangement) -> bool {
+        false
+    }
+}
+
 impl Arrangement {
     /// `base` drawn: its sections and tempo on the bands, `markers` on the
     /// markers band, the reference's clips (their waveforms from `peaks`,
@@ -76,8 +86,8 @@ pub fn section_at(song: &Song, at: f64) -> Option<(f64, f64)> {
 /// What the Loop button asks with the playhead `at`: looping already, stop;
 /// else loop the section under the playhead (none there: nothing).
 #[must_use]
-pub fn loop_press(song: &Song, at: f64, looping: Option<(f64, f64)>) -> Option<Ask> {
-    if looping.is_some() {
+pub fn loop_press(song: &Song, at: f64, looping: bool) -> Option<Ask> {
+    if looping {
         return Some(Ask::Unloop);
     }
     section_at(song, at).map(|(start, end)| Ask::Loop { start, end })

@@ -33,9 +33,9 @@ fn the_reference_comes_first_then_the_apps_lanes_under_the_sections_and_markers(
 fn loop_takes_the_section_under_the_playhead_and_a_second_press_stops() {
     let song = Arrangement::of(&base(), Vec::new(), &|_| None, Vec::new()).song;
     assert_eq!(section_at(&song, 10.0), Some((8.0, 24.0)));
-    assert_eq!(loop_press(&song, 10.0, None), Some(Ask::Loop { start: 8.0, end: 24.0 }));
-    assert_eq!(loop_press(&song, 10.0, Some((8.0, 24.0))), Some(Ask::Unloop));
-    assert_eq!(loop_press(&song, 50.0, None), None, "past the last section: nothing to loop");
+    assert_eq!(loop_press(&song, 10.0, false), Some(Ask::Loop { start: 8.0, end: 24.0 }));
+    assert_eq!(loop_press(&song, 10.0, true), Some(Ask::Unloop));
+    assert_eq!(loop_press(&song, 50.0, false), None, "past the last section: nothing to loop");
 }
 
 #[test]
