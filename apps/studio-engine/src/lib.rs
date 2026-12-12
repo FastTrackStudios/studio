@@ -1002,6 +1002,8 @@ impl Engine {
             | Action::ProjectFile(_)
             | Action::ProjectFileRead(_) => self.run_session(&action, asked),
             Action::ProjectExport(_) => self.run_import_export(&action, asked),
+            // Signal's window's own (its live rig, set and cue sheet): served by that window alone.
+            Action::SignalLive(_) => Err(actions::Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
         };
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);

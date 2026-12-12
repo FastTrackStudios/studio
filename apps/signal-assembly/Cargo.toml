@@ -60,8 +60,16 @@ serde_json.workspace = true
 tracing.workspace = true
 # The foot controller: its MIDI port, its gestures and the set's cues.
 signal-cues.workspace = true
+# Agents driving the window (`signal_live.*`): asked on their threads,
+# answered on the window's.
+signal-live.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
+
+# The window's control socket (`signal mcp` attaches to it): Unix sockets.
+[target.'cfg(unix)'.dependencies]
+agent-socket.workspace = true
+actions.workspace = true
 
 [dev-dependencies]
 signal-performance-conformance.workspace = true

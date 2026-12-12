@@ -24,11 +24,13 @@ Written before the profile (2026-12-11), and what was added:
 | Which patch plays now | the audio side's `LivePatches::playing()` | **no**: `read.get_rigs` is added here (one read) |
 | Notes | `Song.notes` in the song file; `points_of_interest` in the session; set entries' notes | yes: `song_notes.*` (below) |
 | The Signal app's own profiles in Signal's home (`signal-performance-store`), `PerformAction` | the app | no: not in the table |
+| **The window, live** (2026-12-12): the set open and its songs, where it is (song, section), the rig loaded or not, the profile's patches and the one playing, each song's cues (`cues.json` in Signal's home) | `signal-assembly`'s `Desktop`, on the window's thread | yes: `signal_live.*` (contract `features/signal/performance/signal-live`), served by the window's own control socket alone |
 | Plug-in lists and parameters (`plugin_query.*`) | `plugin-hosting` | in the table, not served by a headless engine |
 
-Signal's window (`apps/signal` → `signal-assembly`) serves no control socket
-and runs no engine. So `signal mcp` works the rig where the action table
-works it: on a song's session, whose tracks' inserts *are* Signal chains
+Signal's window (`apps/signal` → `signal-assembly`) runs no engine, but it
+serves a control socket of its own (since 2026-12-12) for its live state
+alone: `signal_live.*` (below). A song's session is worked where the action
+table works it: on a song's session, whose tracks' inserts *are* Signal chains
 ([`docs/apps.md`](../apps.md), "Signal and DSP"), served by a headless
 engine launched as Signal (`studio::launch::Product::Signal`: the same
 library Ignition and Session are launched from, until each app has an action
@@ -51,6 +53,22 @@ claude mcp add signal -- signal mcp --start
   or an Ignition beside it is never chosen; with none, it says which apps
   are running and that `--start` starts a headless Signal (left running for
   the next). `--socket <path>` names one exactly.
+- **The window or a headless Signal.** Both cards say `app: "Signal"`. The
+  window's `hello` lists its one window with `kind: "signal-window"`
+  (`signal_live::WINDOW_KIND`), and the server then serves Signal's *window*
+  profile (`studio_mcp::SIGNAL_WINDOW`, picked by `studio_mcp::attached`):
+  `signal_live` from the start, its own instructions and prompts
+  (`run-the-show`, `set-song-cues`). Attached to a headless Signal
+  (`--start`, `--library`), it serves the session profile as before. The
+  window answers `signal_live.*` and refuses every other action (`not
+  served`); `look` is refused too (the window is drawn on its own thread
+  only). With the window and a headless Signal both running, the newer is
+  chosen: `--socket` picks one.
+- **The window serves its socket** at start, standalone and as a Remote
+  device (`--follow-session`, `--remote-device`); a controller
+  (`--control`) and `signal shot` serve none. Requests are answered on the
+  window's tick (every 50 ms) through a channel (`signal_assembly::Agents`),
+  never on the real-time thread.
 - **`--library <folder>`**: a headless Signal of the server's own over a
   library (`<folder>/Songs`, `<folder>/Setlists`), stopped when the server
   ends. Work on a **copy** of the songs this way, never on the owner's
@@ -64,6 +82,7 @@ claude mcp add signal -- signal mcp --start
 
 | Set | Holds | Offered at the start |
 |---|---|---|
+| `signal_live` | the window, live: `signal_live_get_state`, `_get_profile`, `_get_cues`, `_choose_song`, `_step_section`, `_go_to_section`, `_play_patch`, `_load_rig`, `_unload_rig`, `_edit_cues`, `_set_song_cues` | yes, attached to the window (alone); no, attached to a headless Signal |
 | `signal` | `studio_use_song`; **the lens**: `signal_song`, `signal_rigs`, `signal_set_rig`, `signal_changes`, `signal_change`, `signal_clear`, `signal_check`; **notes**: `song_notes_read`, `song_notes_write`; `read_get_rigs`; the transport (`transport_play`, `_stop`, `_seek`); the set, project and chart reads; `effects_read_*`; a block's common edits (`effects_add_block`, `_remove_block`, `_move_block`, `_bypass_block`, `_set_block_wet`, `_set_block_parameter`, `_set_block_unloaded`); chain and block presets (`presets_*`); the scenes (`mix_snapshot_*`); `routing_set_send_level`; undo, redo, save | yes |
 | `signal_chain` | replacing a chain (`effects_replace_chain`) or a block whole, renaming, resetting, macros, `effects_move_block_to_chain`, analysis, module and layer presets | no: `tools {sets: ["signal_chain"]}` adds it |
 | `signal_layers` | layers, modules, mix phases, layer sends and trigger | no |
@@ -77,6 +96,10 @@ Signal's: `signal*` sets are left out of `studio mcp`). `run` still reaches
 any action by name, and `actions` searches them all.
 
 **Sizes** (`tools/list`, in characters; a client holds about 150,000).
+Attached to the window: 13,731 (17 tools) in `studio-mcp`'s test, 15,600
+(20 tools) from `signal mcp` over a real socket
+(`apps/signal/tests/window_mcp.rs`); `signal` + `signal_live` together
+65,078.
 Studio's `core` + `lighting` is 146,000 and its full list over 170,000;
 Signal's start list is 57,453 (52 tools; `effects_add_block` alone is
 11,400 for its `Block` schema); each set asked for beside it stays under
@@ -194,14 +217,39 @@ home, data and runtime folders are the test's own. All eight tests, 7.2 s.
   `--start` starts a headless Signal; with a newer Studio beside it, the next
   `signal mcp` attaches to the Signal.
 
+## The window, live (`signal_live.*`)
+
+Each action is checked by its rule (`signal_live::LiveAction::check`, tested
+with plain values) against what the window shows, then done the way the
+screen and the pedal do it:
+
+| Action | Does | Refused |
+|---|---|---|
+| `get_state` | the set's songs (number, title, sections), where it is (song, section, its patch), the rig (`unloaded` with why the last Load failed, `asked`, `playing` with profile and device), the patch playing | |
+| `get_profile` | the stacks and their patches (`id` is `stack/patch`, and the name) | |
+| `get_cues {song?}` | a song's sections and patches (none: the song the set is on) | no set, no such song |
+| `choose_song {song}` | to its first section, its patch played | no such song (the set's songs named) |
+| `step_section {back?}` | one section on or back, as the pedal's step switch | no set |
+| `go_to_section {song?, section, nth?}` | to a section by number or name (`nth` of that name) | no such section (its sections named), a song with no cues |
+| `play_patch {patch}` | that patch now, by name or id | no rig, a patch the profile lacks (its patches named) |
+| `load_rig` / `unload_rig` | Load and Unload | loaded already / nothing loaded; `rig_failed` with why |
+| `edit_cues {song, edit}` | one section: `set_patch`, `rename`, `add`, `delete`, `move` (sections numbered from 1) | no such section, a place past the end, a patch the profile lacks, a blank name |
+| `set_song_cues {song, cues}` | a song's cues whole (one with none yet) | as above; more than 64 |
+
+Moving through the set plays the section's patch on the rig at once and
+hands it to the pages as the pedal does (the same patch played twice is no
+change). Cue changes go to Signal's `cues.json`, the file before kept as
+`cues.json.bak`, other songs' cues left.
+
 ## Known gaps
 
-- **The Signal window serves no socket.** `signal mcp` reaches a headless
-  Signal (`--start`, `--library`) or another process that serves a `Signal`
-  card; the running window's own state (the loaded profile, the patch
-  playing, the switches) is not reachable. That needs the app's profile
-  (`signal-performance`) as actions in the table and a host in
-  `signal-assembly`: a change of the shared action table, not of this server.
+- **The window's cue writes** go through an adapter in `signal-assembly`
+  (`host/live.rs`, `save_sheet_for_agents`) until the shared write path
+  (`signal_cues::CueEdit`, `SignalHost::edit_cues`, the desktop's
+  `save_sheet`, branch `signal/old-setlist-sidebar`) lands: a TODO there.
+- **No picture of the window**: its `look` is refused.
+- **The window's switches, blocks and tuner** aren't actions: patches,
+  sections, songs and Load are.
 - **Profiles in Signal's home** (the store the app lists) can't be loaded
   into a song by name: `signal_set_rig` makes a rig from stacks and patches
   given in the call.

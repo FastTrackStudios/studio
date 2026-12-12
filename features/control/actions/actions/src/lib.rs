@@ -350,6 +350,7 @@ impl Action {
             | Action::Analysis(_)
             | Action::ProjectExport(_)
             | Action::Presets(_)
+            | Action::SignalLive(_)
             | Action::TransportPreferences(_)
             | Action::Room(_)
             | Action::Listen(_)
@@ -696,6 +697,9 @@ pub enum Refusal {
     ProjectFile(project_file::ProjectFileError),
     #[error(transparent)]
     Jobs(jobs::JobError),
+    /// Signal's window, played live.
+    #[error(transparent)]
+    SignalLive(signal_live::LiveError),
     #[error(transparent)]
     MixRead(mix_variants::MixVariantError),
     /// Not an action that can run here.
@@ -781,6 +785,7 @@ from_errors!(
     Perform(setlist::PerformError),
     Account(account::AccountError),
     Presets(signal::SignalError),
+    SignalLive(signal_live::LiveError),
     ProjectExport(project_export::ExportError),
     Room(room::RoomError),
     Listen(render::ListenError),
@@ -1803,6 +1808,19 @@ actions! {
     }
     ProjectExport("project_export", project_export::ExportAction, project_export::ExportAction) {
         ExportProject "export_project" Reads,
+    }
+    SignalLive("signal_live", signal_live::LiveAction, signal_live::LiveAction) {
+        GetState "get_state" Reads,
+        GetProfile "get_profile" Reads,
+        GetCues "get_cues" Reads,
+        ChooseSong "choose_song" Changes,
+        StepSection "step_section" Changes,
+        GoToSection "go_to_section" Changes,
+        PlayPatch "play_patch" Changes,
+        LoadRig "load_rig" Changes,
+        UnloadRig "unload_rig" Changes,
+        EditCues "edit_cues" Changes,
+        SetSongCues "set_song_cues" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

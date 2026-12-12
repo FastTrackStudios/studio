@@ -1,0 +1,272 @@
+//! Every action's rule, and every refusal, with plain values.
+
+extern crate std;
+
+use alloc::{string::ToString, vec, vec::Vec};
+
+use super::*;
+
+fn songs() -> Vec<String> {
+    vec!["Fire".to_string(), "Sleigh Ride".to_string(), "Gloria".to_string()]
+}
+
+fn patches() -> Vec<PatchName> {
+    let patch = |stack: &str, id: &str, name: &str| PatchName {
+        stack: stack.to_string(),
+        id: format!("{stack}/{id}"),
+        name: name.to_string(),
+    };
+    vec![patch("clean", "verb", "Clean Verb"), patch("drive", "lead", "Lead"), patch("drive", "crunch", "Crunch")]
+}
+
+fn cue(section: &str, patch: &str) -> Cue {
+    Cue {
+        section: section.to_string(),
+        patch: patch.to_string(),
+    }
+}
+
+/// Fire has four sections (Verse twice); the others none.
+fn cues_of(title: &str) -> Vec<Cue> {
+    match title {
+        "Fire" => vec![cue("Intro", "Clean Verb"), cue("Verse", "Crunch"), cue("Chorus", "Lead"), cue("Verse", "Crunch")],
+        _ => Vec::new(),
+    }
+}
+
+fn playing() -> Rig {
+    Rig::Playing {
+        profile: "Worship Guitar".to_string(),
+        device: "MiniFuse".to_string(),
+    }
+}
+
+fn check(action: LiveAction, rig: &Rig, at: Option<At>) -> Result<Checked, LiveError> {
+    let (songs, patches) = (songs(), patches());
+    action.check(
+        Window {
+            songs: &songs,
+            at,
+            rig,
+            patches: &patches,
+        },
+        &cues_of,
+    )
+}
+
+fn unloaded() -> Rig {
+    Rig::Unloaded { failed: None }
+}
+
+fn name(text: &str) -> Pick {
+    Pick::Name(text.to_string())
+}
+
+#[test]
+fn reads_need_nothing_and_cues_default_to_the_song_the_set_is_on() {
+    assert_eq!(check(LiveAction::GetState, &unloaded(), None), Ok(Checked::Read));
+    assert_eq!(check(LiveAction::GetProfile, &unloaded(), None), Ok(Checked::Read));
+    assert_eq!(check(LiveAction::GetCues { song: None }, &unloaded(), Some(At { song: 2, cue: 0 })), Ok(Checked::Cues(2)));
+    assert_eq!(check(LiveAction::GetCues { song: Some(name("gloria")) }, &unloaded(), None), Ok(Checked::Cues(2)));
+    let empty = LiveAction::GetCues { song: None }.check(
+        Window {
+            songs: &[],
+            at: None,
+            rig: &unloaded(),
+            patches: &[],
+        },
+        &cues_of,
+    );
+    assert_eq!(empty, Err(LiveError::NoSetOpen));
+}
+
+#[test]
+fn a_song_is_chosen_by_number_or_title_and_a_missing_one_names_the_set() {
+    assert_eq!(check(LiveAction::ChooseSong { song: Pick::Number(2) }, &unloaded(), None), Ok(Checked::Song(1)));
+    assert_eq!(check(LiveAction::ChooseSong { song: name("sleigh ride") }, &unloaded(), None), Ok(Checked::Song(1)));
+    assert_eq!(check(LiveAction::ChooseSong { song: name("3") }, &unloaded(), None), Ok(Checked::Song(2)), "digits read as a number");
+    let missing = check(LiveAction::ChooseSong { song: Pick::Number(4) }, &unloaded(), None);
+    assert_eq!(
+        missing,
+        Err(LiveError::NoSuchSong {
+            song: "4".to_string(),
+            songs: vec!["1 Fire".to_string(), "2 Sleigh Ride".to_string(), "3 Gloria".to_string()],
+        })
+    );
+    assert!(matches!(check(LiveAction::ChooseSong { song: Pick::Number(0) }, &unloaded(), None), Err(LiveError::NoSuchSong { .. })));
+    assert_eq!(find_song(&[], &Pick::Number(1)), Err(LiveError::NoSetOpen));
+}
+
+#[test]
+fn a_step_needs_a_set_and_says_which_way() {
+    assert_eq!(check(LiveAction::StepSection { back: false }, &unloaded(), None), Ok(Checked::Step { back: false }));
+    assert_eq!(check(LiveAction::StepSection { back: true }, &unloaded(), None), Ok(Checked::Step { back: true }));
+    let none = LiveAction::StepSection { back: false }.check(
+        Window {
+            songs: &[],
+            at: None,
+            rig: &unloaded(),
+            patches: &[],
+        },
+        &cues_of,
+    );
+    assert_eq!(none, Err(LiveError::NoSetOpen));
+}
+
+#[test]
+fn a_section_is_found_by_number_name_and_which_of_that_name() {
+    let go = |song: Option<Pick>, section: Pick, nth: Option<u32>| check(LiveAction::GoToSection { song, section, nth }, &unloaded(), Some(At { song: 0, cue: 0 }));
+    assert_eq!(go(None, Pick::Number(3), None), Ok(Checked::Section(At { song: 0, cue: 2 })));
+    assert_eq!(go(Some(name("Fire")), name("verse"), None), Ok(Checked::Section(At { song: 0, cue: 1 })));
+    assert_eq!(go(None, name("Verse"), Some(2)), Ok(Checked::Section(At { song: 0, cue: 3 })));
+    assert_eq!(
+        go(None, name("Verse"), Some(3)),
+        Err(LiveError::NoSuchSection {
+            song: "Fire".to_string(),
+            section: "Verse 3".to_string(),
+            sections: vec!["1 Intro".to_string(), "2 Verse".to_string(), "3 Chorus".to_string(), "4 Verse".to_string()],
+        })
+    );
+    assert!(matches!(go(None, name("Bridge"), None), Err(LiveError::NoSuchSection { .. })));
+    assert_eq!(go(Some(Pick::Number(2)), Pick::Number(1), None), Err(LiveError::NoSections { song: "Sleigh Ride".to_string() }));
+}
+
+#[test]
+fn a_patch_plays_only_on_a_loaded_rig_and_by_a_name_it_has() {
+    let play = |patch: &str, rig: &Rig| check(LiveAction::PlayPatch { patch: patch.to_string() }, rig, None);
+    assert_eq!(play("lead", &playing()), Ok(Checked::Patch(1)));
+    assert_eq!(play("drive/crunch", &playing()), Ok(Checked::Patch(2)));
+    assert_eq!(play("verb", &playing()), Ok(Checked::Patch(0)), "a patch's own id");
+    assert_eq!(
+        play("Swells", &playing()),
+        Err(LiveError::NoSuchPatch {
+            patch: "Swells".to_string(),
+            patches: vec!["Clean Verb".to_string(), "Lead".to_string(), "Crunch".to_string()],
+        })
+    );
+    assert_eq!(play("Lead", &unloaded()), Err(LiveError::NoRig));
+    assert_eq!(play("Lead", &Rig::Asked), Err(LiveError::Loading));
+}
+
+#[test]
+fn load_and_unload_each_refuse_what_is_already_so() {
+    assert_eq!(check(LiveAction::LoadRig, &unloaded(), None), Ok(Checked::Load));
+    assert_eq!(
+        check(LiveAction::LoadRig, &playing(), None),
+        Err(LiveError::AlreadyLoaded {
+            profile: "Worship Guitar".to_string()
+        })
+    );
+    assert_eq!(check(LiveAction::LoadRig, &Rig::Asked, None), Err(LiveError::Loading));
+    assert_eq!(check(LiveAction::UnloadRig, &playing(), None), Ok(Checked::Unload));
+    assert_eq!(check(LiveAction::UnloadRig, &Rig::Asked, None), Ok(Checked::Unload));
+    assert_eq!(check(LiveAction::UnloadRig, &Rig::Unloaded { failed: Some("no card".to_string()) }, None), Err(LiveError::NoRig));
+}
+
+#[test]
+fn a_songs_cues_are_trimmed_and_checked_against_the_profile() {
+    let set = |cues: Vec<Cue>| check(LiveAction::SetSongCues { song: name("Gloria"), cues }, &unloaded(), None);
+    assert_eq!(
+        set(vec![cue(" Intro ", "clean verb"), cue("Chorus", "drive/lead")]),
+        Ok(Checked::SetCues {
+            song: 2,
+            edit: None,
+            cues: vec![cue("Intro", "clean verb"), cue("Chorus", "drive/lead")],
+        })
+    );
+    assert_eq!(set(Vec::new()), Ok(Checked::SetCues {
+            song: 2,
+            edit: None,
+            cues: Vec::new()
+        }), "no cues: one long section");
+    assert!(matches!(set(vec![cue("Intro", "Swells")]), Err(LiveError::NoSuchPatch { .. })));
+    assert_eq!(
+        set(vec![cue("Intro", "Lead"), cue(" ", "Lead")]),
+        Err(LiveError::BadCues {
+            why: "cue 2 needs a section and a patch".to_string()
+        })
+    );
+    assert!(matches!(set((0..=MOST_CUES).map(|_| cue("Verse", "Lead")).collect()), Err(LiveError::BadCues { .. })));
+    assert!(matches!(check(LiveAction::SetSongCues { song: name("Nope"), cues: Vec::new() }, &unloaded(), None), Err(LiveError::NoSuchSong { .. })));
+    assert_eq!(check_cues(&[cue("Intro", "Anything")], &[]).map(|cues| cues.len()), Ok(1), "no profile known: any patch");
+}
+
+#[test]
+fn actions_and_refusals_read_back_as_written() {
+    let actions = [
+        r#"{"action": "get_state"}"#,
+        r#"{"action": "get_profile"}"#,
+        r#"{"action": "get_cues"}"#,
+        r#"{"action": "get_cues", "song": 2}"#,
+        r#"{"action": "choose_song", "song": "Fire"}"#,
+        r#"{"action": "step_section"}"#,
+        r#"{"action": "step_section", "back": true}"#,
+        r#"{"action": "go_to_section", "section": "Verse", "nth": 2}"#,
+        r#"{"action": "play_patch", "patch": "Lead"}"#,
+        r#"{"action": "load_rig"}"#,
+        r#"{"action": "unload_rig"}"#,
+        r#"{"action": "edit_cues", "song": "Fire", "edit": {"edit": "set_patch", "section": 2, "patch": "Lead"}}"#,
+        r#"{"action": "edit_cues", "song": 1, "edit": {"edit": "add", "section": "Bridge", "patch": "Lead"}}"#,
+        r#"{"action": "edit_cues", "song": 1, "edit": {"edit": "move", "section": 4, "to": 1}}"#,
+        r#"{"action": "set_song_cues", "song": 1, "cues": [{"section": "Intro", "patch": "Lead"}]}"#,
+    ];
+    for text in actions {
+        let action: LiveAction = serde_json::from_str(text).unwrap_or_else(|why| panic!("{text}: {why}"));
+        let again: LiveAction = serde_json::from_value(serde_json::to_value(&action).expect("written")).expect("read");
+        assert_eq!(action, again, "{text}");
+    }
+    assert_eq!(serde_json::from_str::<LiveAction>(r#"{"action": "step_section"}"#).expect("read"), LiveAction::StepSection { back: false });
+    let refused = LiveError::NoSuchPatch {
+        patch: "Swells".to_string(),
+        patches: vec!["Lead".to_string()],
+    };
+    let json = serde_json::to_value(&refused).expect("written");
+    assert_eq!(json["error"], "no_such_patch");
+    assert_eq!(serde_json::from_value::<LiveError>(json).expect("read"), refused);
+    assert_eq!(refused.to_string(), "the profile has no patch Swells; its patches: Lead");
+}
+
+#[test]
+fn an_edit_changes_one_section_and_is_checked_like_a_whole_song() {
+    let edit = |edit: CueEdit| {
+        check(LiveAction::EditCues { song: name("Fire"), edit: edit.clone() }, &unloaded(), None).map(|checked| match checked {
+            Checked::SetCues { song: 0, edit: Some(made), cues } if made == edit => cues.into_iter().map(|cue| format!("{} {}", cue.section, cue.patch)).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        })
+    };
+    let sections = |cues: Vec<String>| cues.join(", ");
+    assert_eq!(
+        edit(CueEdit::SetPatch { section: 2, patch: "Lead".to_string() }).map(sections),
+        Ok("Intro Clean Verb, Verse Lead, Chorus Lead, Verse Crunch".to_string())
+    );
+    assert_eq!(
+        edit(CueEdit::Rename { section: 1, name: " Pre ".to_string() }).map(sections),
+        Ok("Pre Clean Verb, Verse Crunch, Chorus Lead, Verse Crunch".to_string())
+    );
+    assert_eq!(
+        edit(CueEdit::Add { at: Some(1), section: "Count".to_string(), patch: "Lead".to_string() }).map(sections),
+        Ok("Count Lead, Intro Clean Verb, Verse Crunch, Chorus Lead, Verse Crunch".to_string())
+    );
+    assert_eq!(
+        edit(CueEdit::Add { at: None, section: "Outro".to_string(), patch: "Lead".to_string() }).map(|cues| cues.len()),
+        Ok(5)
+    );
+    assert_eq!(edit(CueEdit::Delete { section: 4 }).map(sections), Ok("Intro Clean Verb, Verse Crunch, Chorus Lead".to_string()));
+    assert_eq!(
+        edit(CueEdit::Move { section: 3, to: 1 }).map(sections),
+        Ok("Chorus Lead, Intro Clean Verb, Verse Crunch, Verse Crunch".to_string())
+    );
+    assert!(matches!(edit(CueEdit::Delete { section: 5 }), Err(LiveError::NoSuchSection { .. })));
+    assert!(matches!(edit(CueEdit::SetPatch { section: 0, patch: "Lead".to_string() }), Err(LiveError::NoSuchSection { .. })));
+    assert!(matches!(edit(CueEdit::Move { section: 1, to: 5 }), Err(LiveError::BadCues { .. })));
+    assert!(matches!(edit(CueEdit::Add { at: Some(6), section: "X".to_string(), patch: "Lead".to_string() }), Err(LiveError::BadCues { .. })));
+    assert!(matches!(edit(CueEdit::SetPatch { section: 1, patch: "Swells".to_string() }), Err(LiveError::NoSuchPatch { .. })));
+    assert!(matches!(edit(CueEdit::Rename { section: 1, name: " ".to_string() }), Err(LiveError::BadCues { .. })));
+    // A song with no cues yet takes an add.
+    let added = check(
+        LiveAction::EditCues { song: name("Gloria"), edit: CueEdit::Add { at: None, section: "Intro".to_string(), patch: "Lead".to_string() } },
+        &unloaded(),
+        None,
+    );
+    assert!(matches!(added, Ok(Checked::SetCues { song: 2, .. })), "{added:?}");
+}

@@ -96,6 +96,13 @@ pub type Rigs = Rc<RefCell<Vec<String>>>;
 /// Signal's desktop on `library` in `mode`, its rigs made with no sound
 /// card (each one's profile name kept in what it returns).
 pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>) -> (HostRef, Rigs) {
+    let (desktop, made) = open_desktop(root, library, mode, session_pass);
+    (HostRef(desktop), made)
+}
+
+/// [`desktop`], kept as the desktop itself (its agents' side is reached
+/// through it).
+pub fn open_desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>) -> (Rc<Desktop>, Rigs) {
     let made: Rigs = Rc::default();
     let kept = made.clone();
     let host = Desktop::open(Plan {
@@ -120,7 +127,7 @@ pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<
         load: false,
     })
     .expect("Signal opens");
-    (HostRef(Rc::new(host)), made)
+    (Rc::new(host), made)
 }
 
 /// Signal's window, drawn with no screen.

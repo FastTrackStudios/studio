@@ -61,6 +61,8 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# tests/live.rs, tests/window_mcp.rs: the window's actions.
+signal-live.workspace = true
 # The made-up library, in a folder of the test's own.
 library-bundle.workspace = true
 setlist.workspace = true
@@ -80,4 +82,8 @@ libc.workspace = true
 
 [[test]]
 name = "mcp"
+required-features = ["agent"]
+
+[[test]]
+name = "window_mcp"
 required-features = ["agent"]
