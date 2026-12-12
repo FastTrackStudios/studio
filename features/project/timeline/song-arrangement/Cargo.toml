@@ -1,0 +1,29 @@
+[package]
+name = "song-arrangement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's arrangement as Ignition and Signal show it: the reference waveform, the sections and markers, the app's own lanes, and a transport to play, pause, loop and zoom it"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The shared timeline: the bands, the lanes and their canvas.
+timeline-lanes.workspace = true
+arrangement-canvas.workspace = true
+# The reference clips' lane, and the song base it's read from.
+reference-lane.workspace = true
+song-base.workspace = true
+media.workspace = true
+# The window's zoom and scroll, and the look the lanes are painted in.
+timeline.workspace = true
+theme.workspace = true
+dioxus.workspace = true
+# The cursor's clock, on every platform the web included.
+web-time.workspace = true
+
+[dev-dependencies]
+# A song's tempo, in a test's song base.
+tempo-map.workspace = true
