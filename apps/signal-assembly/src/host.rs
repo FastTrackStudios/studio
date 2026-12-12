@@ -360,15 +360,22 @@ impl Desktop {
             state.auto.rig_plays(&rig.playing());
         }
         let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let title = state.songs[song].1.clone();
+        let cues = state.sheet.cues(&title).to_vec();
+        // Where the song's session reads, its own sections place the show;
+        // else the section the show says; else (a song come with none
+        // said) its first cue.
         let spot = match Self::base(state, entry) {
             Some(base) if !base.sections.is_empty() => spot_at(&base, seconds),
             _ => match section {
                 Some(section) => Spot { section, nth: 1, bar: 0 },
-                None => return,
+                None => match cues.first() {
+                    Some(first) => Spot { section: first.section.clone(), nth: 1, bar: 0 },
+                    None => return,
+                },
             },
         };
-        let title = state.songs[song].1.clone();
-        let Some(point) = signal_cues::change_point(state.sheet.cues(&title), &spot) else { return };
+        let Some(point) = signal_cues::change_point(&cues, &spot) else { return };
         let profile = state.playing.as_ref().map_or_else(|| self.library_profile(), |playing| playing.profile.clone());
         let Some(action) = signal_cues::play(&profile, &point.patch) else {
             tracing::warn!(song = %title, patch = %point.patch, "signal: the cue's patch isn't in the profile");

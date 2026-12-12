@@ -96,8 +96,14 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     assert_eq!(read["song"]["title"], json!(first), "{read}");
 
     // Load: the rig plays, once.
+    // The rig is made on a worker thread: asked at once, playing a tick or so later.
     let loaded = must(&desktop, LiveAction::LoadRig);
-    assert_eq!(loaded["rig"]["rig"], "playing", "{loaded}");
+    assert!(matches!(loaded["rig"]["rig"].as_str(), Some("asked" | "playing")), "{loaded}");
+    let until = Instant::now() + Duration::from_secs(5);
+    while must(&desktop, LiveAction::GetState)["rig"]["rig"] != "playing" {
+        assert!(Instant::now() < until, "the rig never played");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(rigs.borrow().len(), 1);
     assert!(matches!(ask(&desktop, LiveAction::LoadRig), Err(LiveError::AlreadyLoaded { .. })));
 
