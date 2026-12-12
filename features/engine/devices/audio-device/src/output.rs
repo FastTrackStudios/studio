@@ -53,12 +53,27 @@ fn on() -> bool {
     true
 }
 
+/// The device named when the system's default output is chosen: whatever
+/// the computer plays on (a Mac's Sound settings), followed as it changes
+/// from one start to the next. `default` says the same.
+pub const SYSTEM_DEFAULT: &str = "system default";
+
 impl OutputChoice {
+    /// Whether this choice is the system's default output, said outright
+    /// ([`SYSTEM_DEFAULT`] or `default`, any case). (An empty choice is
+    /// none made: what's open stays, a rig's interface included.)
+    pub fn is_system_default(&self) -> bool {
+        let want = self.output_device.trim();
+        want.eq_ignore_ascii_case(SYSTEM_DEFAULT) || want.eq_ignore_ascii_case("default")
+    }
+
     /// Whether `name` is the device this choice names: any device when it
-    /// names none, else one whose name holds it, any case.
+    /// names none or the system's default, else one whose name holds it,
+    /// any case.
     pub fn names(&self, name: &str) -> bool {
         let want = self.output_device.trim();
         want.is_empty()
+            || self.is_system_default()
             || name
                 .as_bytes()
                 .windows(want.len())
@@ -95,7 +110,8 @@ impl OutputChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum OutputAction {
-    /// The device, rate and block size; any left out stays.
+    /// The device (part of its name, or `system default`: the computer's
+    /// own output), rate and block size; any left out stays.
     ChooseOutput {
         #[serde(default)]
         output_device: Option<String>,
@@ -165,6 +181,16 @@ mod tests {
         assert!(choice.names("Focusrite Scarlett 2i2"));
         assert!(!choice.names("Built-in Output"));
         assert!(OutputChoice::default().names("anything"), "none named: the default, any");
+    }
+
+    #[test]
+    fn the_system_default_is_chosen_outright_and_none_chosen_is_not_it() {
+        let named = OutputChoice { output_device: "MiniFuse".to_string(), ..OutputChoice::default() };
+        let system = named.apply(&OutputAction::ChooseOutput { output_device: Some(SYSTEM_DEFAULT.to_string()), sample_rate: None, buffer_size: None });
+        assert!(system.is_system_default() && system.names("MacBook Pro Speakers"));
+        assert!(OutputChoice { output_device: " Default ".to_string(), ..OutputChoice::default() }.is_system_default());
+        assert!(!OutputChoice::default().is_system_default(), "none chosen keeps what's open");
+        assert!(!named.is_system_default());
     }
 
     #[test]

@@ -1041,6 +1041,17 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         prepare_set: crate::PREPARE_SET,
         ..Config::default()
     };
+    // Ignition plays the reference on whatever the computer plays on: the
+    // engine runs at that output's own rate (a Mac's speakers sit at 44.1
+    // kHz and a 48 kHz stream on them runs no blocks: Play sent, never
+    // heard). Media of another rate is resampled as it's read.
+    let config = match studio_engine::output_rate("") {
+        Some(hz) if product() == Product::Ignition && output == Output::SoundCard && interface.is_none() && hz > 0 => {
+            tracing::info!(hz, "the engine at the output's rate");
+            Config { rate: time::SampleRate::constant(hz), ..config }
+        }
+        _ => config,
+    };
     let config = match interface {
         Some(rig) if output == Output::SoundCard => {
             tracing::info!(rig = %rig.name, device = %rig.device, input = rig.input_channel + 1, "signal live: the rig's interface");

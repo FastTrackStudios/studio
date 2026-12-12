@@ -98,7 +98,15 @@ impl Engine {
         let Device::SoundCard(card) = &mut *device else { return Ok(()) };
         let open = card.choice().clone();
         let next = sound_card::Choice {
-            output: if chosen.output_device.trim().is_empty() { open.output.clone() } else { chosen.output_device.clone() },
+            // None chosen: what's open stays (a rig's interface); the
+            // system's default chosen: the computer's own output.
+            output: if chosen.is_system_default() {
+                String::new()
+            } else if chosen.output_device.trim().is_empty() {
+                open.output.clone()
+            } else {
+                chosen.output_device.clone()
+            },
             buffer: chosen.buffer_size,
             ..open.clone()
         };
