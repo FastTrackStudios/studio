@@ -229,7 +229,7 @@ fn patch(
     let flat = compose::flatten(libs, def, p, report, place);
     let chain_state = compose::chain_state(&flat, report, place);
     let lanes = convert::lanes(&flat, &chain_state, captures_root, captures, report, place);
-    Patch {
+    Patch { modules: Default::default(),
         id: PatchId(id),
         name: p.name.clone(),
         chain: signal::Chain {

@@ -360,7 +360,7 @@ impl Lens {
                         made
                     })
                     .collect();
-                patches.push(Patch {
+                patches.push(Patch { modules: Default::default(),
                     id: PatchId(slug(patch_name)),
                     name: patch_name.to_owned(),
                     chain: signal::Chain::serial(patch_name, blocks),

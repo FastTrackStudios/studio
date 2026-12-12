@@ -1828,6 +1828,11 @@ actions! {
         ProfileSetSwitches "profile_set_switches" Changes,
         ProfileRemove "profile_remove" Destroys,
         ChooseRig "choose_rig" Changes,
+        ProfileSimplify "profile_simplify" Changes,
+        ProfileSetLevel "profile_set_level" Changes,
+        ProfileCheck "profile_check" Reads,
+        ModulePresetSave "module_preset_save" Changes,
+        ModulePresetSet "module_preset_set" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,
