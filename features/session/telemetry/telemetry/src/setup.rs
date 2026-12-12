@@ -5,10 +5,13 @@
 
 use std::collections::HashMap;
 
-use opentelemetry::{global, trace::TracerProvider};
+use opentelemetry::{KeyValue, global, trace::TracerProvider};
 use opentelemetry_otlp::{MetricExporter, SpanExporter, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::{Resource, metrics::SdkMeterProvider, propagation::TraceContextPropagator, trace::SdkTracerProvider};
 use tracing_subscriber::{EnvFilter, Layer, filter::LevelFilter, fmt::format::FmtSpan, layer::SubscriberExt, util::SubscriberInitExt};
+
+use crate::crash;
+use crate::privacy::{self, Consent};
 
 /// Flushes what's still queued when dropped. Keep it alive for the whole of `main`.
 pub struct Telemetry {
@@ -52,6 +55,28 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
     // What a watched thread (a window's) ran, for its late frames to name.
     let registry = tracing_subscriber::registry().with(console).with(crate::hitch::Watch);
 
+    // The person's choice, and the install's random id (not made for someone who said no).
+    let dir = privacy::config_dir();
+    let consent = dir.as_deref().map_or(Consent::Unasked, Consent::read);
+    let install_id = match (&dir, consent) {
+        (Some(dir), consent) if consent.allows_export() => privacy::install_id(dir),
+        _ => "none".to_string(),
+    };
+    // A panic leaves a crash file whatever the choice (it stays on the machine); it is sent only when exporting.
+    let crash = crash::Context {
+        app: service,
+        version: env!("CARGO_PKG_VERSION"),
+        commit: COMMIT,
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        install_id: install_id.clone(),
+    };
+    crash::install_hook(crash.clone(), dir);
+    if !consent.allows_export() {
+        registry.init();
+        return Ok(Telemetry { export: None });
+    }
+
     let (traces_exporter, metrics_exporter) = match destination(|name| std::env::var(name).ok(), BAKED_INGEST_KEY) {
         Destination::Off(Why::Disabled) => {
             registry.init();
@@ -90,11 +115,32 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
         }
     };
 
-    let resource = Resource::builder().with_service_name(service).build();
+    // What an install says about itself: its random id, the build, the OS. Never a host name or account.
+    // `FTS_MACHINE_LABEL` ("voyager") is for our own machines to set, so an agent can ask for "Signal on
+    // Voyager"; an install doesn't set it, and nothing is made from the host name.
+    let machine = std::env::var("FTS_MACHINE_LABEL").ok().map(|label| label.trim().to_string()).filter(|label| !label.is_empty());
+    let resource = Resource::builder()
+        .with_service_name(service)
+        .with_attributes(
+            [
+                KeyValue::new("service.version", crash.version),
+                KeyValue::new("fts.commit", crash.commit),
+                KeyValue::new("os.type", crash.os),
+                KeyValue::new("host.arch", crash.arch),
+                KeyValue::new("fts.install_id", install_id),
+            ]
+            .into_iter()
+            .chain(machine.map(|label| KeyValue::new("fts.machine", label))),
+        )
+        .build();
     let traces = SdkTracerProvider::builder()
         .with_batch_exporter(traces_exporter)
         .with_resource(resource.clone())
         .build();
+    let flushing = traces.clone();
+    crash::set_flush(move || {
+        let _ = flushing.force_flush(); // at a crash there's nobody to tell if it fails
+    });
     let metrics = SdkMeterProvider::builder()
         .with_periodic_exporter(metrics_exporter)
         .with_resource(resource)
@@ -142,6 +188,13 @@ pub const DEFAULT_ENDPOINT: &str = "https://otel.fasttrackstudio.app";
 
 /// The header the ingest key travels in.
 pub const KEY_HEADER: &str = "X-Ingest-Key";
+
+/// The commit a release was built from (`FTS_COMMIT`, set by `scripts/bundle`),
+/// for crash reports and the resource. A dev build has none.
+const COMMIT: &str = match option_env!("FTS_COMMIT") {
+    Some(commit) => commit,
+    None => "dev",
+};
 
 /// The ingest key this build carries: `FTS_OTLP_INGEST_KEY` as it was when
 /// the build ran (never committed; `docs/telemetry.md` says where each build
@@ -303,6 +356,18 @@ mod tests {
         assert_eq!(named(&[("DO_NOT_TRACK", "0"), ("FTS_TELEMETRY", "on"), ("OTEL_SDK_DISABLED", "false")]), default("baked"), "the other values leave it on");
     }
 
+    /// What an install says about itself carries no host name, user or process:
+    /// the SDK's default detectors add none (a new SDK that does fails this).
+    #[test]
+    fn the_resource_has_no_host_or_user() {
+        let resource = super::Resource::builder().with_service_name("signal").build();
+        let keys: Vec<String> = resource.iter().map(|(key, _)| key.as_str().to_string()).collect();
+        for key in &keys {
+            assert!(!["host.name", "host.id", "user.", "process.", "os.description", "device.id"].iter().any(|bad| key.starts_with(bad)), "{key} in {keys:?}");
+        }
+        assert!(keys.iter().any(|key| key == "service.name"), "{keys:?}");
+    }
+
     /// The key is in `Debug` output (a failed assertion, a log) never.
     #[test]
     fn the_key_never_prints() {
@@ -326,6 +391,7 @@ mod tests {
     /// Nothing listening: not exported. A listener: exported.
     #[test]
     fn a_collector_that_answers_is_exported_to_and_one_that_doesnt_isnt() {
+        let _alone = crate::SPAWN_AND_SOCKETS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let open = format!("http://{}", listener.local_addr().unwrap());
         assert!(super::answers(&open));

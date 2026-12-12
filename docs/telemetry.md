@@ -76,31 +76,61 @@ address, not per install.
 
 ## Privacy: what a stranger's install sends
 
-- **Resource**: `service.name` and the SDK's own `telemetry.sdk.*`. No hostname,
-  no username, no paths: `Resource::builder()` has no host or process detector.
-- **Spans and metrics**: whatever the code puts in them. *Not yet audited* for
-  paths with usernames, emails or tokens; the rule is that none go in a span
-  field (`logging-best-practices`, `rules/fts-rust.md`).
-- *Designed, not built*:
-  - a random per-install id (never derived from the machine or the account);
-  - a first-run notice and a setting to turn telemetry off (an install that
-    says no never exports: App Store compliance);
-  - a scrub in the collector for paths and emails, as a second wall;
-  - sampling at the VPS that always keeps errors, slow spans and crashes.
+*Built* (`telemetry::privacy`, tests in the crate):
 
-Until the setting exists, the switches are the environment ones above
-(`FTS_TELEMETRY=off`, `DO_NOT_TRACK=1`).
+- **Resource** on every span and metric: `service.name`, `service.version`,
+  `fts.commit` (release bundles; a dev build says `dev`), `os.type`,
+  `host.arch`, and `fts.install_id`: a random 128-bit id made once per install
+  and kept in the install's config folder (`install-id`). It is not derived
+  from the machine or the account. **No hostname, no username, no paths.**
+  `FTS_MACHINE_LABEL=voyager` adds `fts.machine`; only our own machines set it
+  (so "Signal on Voyager" can be asked); an install never does.
+- **The choice**: the file `telemetry` in the config folder holds `off` or `on`
+  (`privacy::Consent`). `off`: nothing leaves the machine (no spans, metrics or
+  crash events), and no install id is made. No file: *unasked*, which runs, and
+  `Consent::needs_notice()` is true so the app can show the first-run notice;
+  `Consent::write(dir, true)` answers it. The folder is `FTS_CONFIG_DIR`, else
+  `~/Library/Application Support/FastTrackStudio` (macOS, iOS),
+  `%APPDATA%\FastTrackStudio`, or `$XDG_CONFIG_HOME/fasttrackstudio`.
+- **Scrubbing**: `privacy::scrub` takes the home folder, any user's folder
+  (`/Users/x`, `/home/x`, `C:\Users\x`), e-mail addresses and the value after
+  `token=`, `key=`, `password=`, `secret=`, `Bearer ` or `X-Ingest-Key:` out of
+  free text. Crash reports go through it.
 
-## Crash reports (*designed, not built*)
+*Not built*:
 
-A panic hook that sends one crash event (backtrace, app, version, commit,
-machine class, the install id) and writes a crash file locally; iOS crash logs
-come through the App Store Connect crash script into the same place.
+- **The first-run notice and the settings switch in the apps' UI.** The crate
+  has the state (above); a screen to show and flip it doesn't exist yet, so
+  until it does the switches are the file and the environment
+  (`FTS_TELEMETRY=off`, `DO_NOT_TRACK=1`). Needed before an App Store build.
+- **Spans and metrics fields are not audited** for personal data. The rule is
+  that none go in a span field (`logging-best-practices`, `rules/fts-rust.md`);
+  nothing enforces it yet.
+- **At the VPS**: a scrub of paths and e-mails in the collector as a second
+  wall; sampling that always keeps errors, slow spans and crashes; per-install
+  limits. Infra changes, not made.
+
+## Crash reports
+
+*Built* (`telemetry::crash`; `setup::init` installs it): a panic
+
+1. writes a report to `<config folder>/crashes/` (always, even when telemetry
+   is off: it never leaves the machine; the newest 20 are kept);
+2. when exporting, and the person hasn't said `off`, sends one span named
+   `crash`, status ERROR (so sampling keeps it), with `crash.app`,
+   `crash.version`, `crash.commit`, `crash.os`, `crash.arch`, `fts.install_id`
+   and `crash.report` (message, location and backtrace, scrubbed, at most
+   16 KB), and flushes it before the process goes on dying;
+3. runs the hook that was there (the message on stderr).
+
+*Not built*: iOS crash logs through the App Store Connect crash script into
+the same stream; a native crash (a signal, not a panic) is not caught.
 
 ## Querying it
 
-`scripts/observe-query` in infra (`just observe-query "<sql>"`) with the
-read-only `agent` account; see infra's README, "Observability". Streams:
-`container_logs`, `host_journal`, `caddy_access`, `app_logs`; traces in
-`default`. An agent-facing skill for "the last crash of Signal on Voyager" is
-*designed, not built*.
+`scripts/observe` (docs/agents/observability.md): `crashes`, `errors` and `sql`
+over OpenObserve's search API as the read-only service account, whose password
+is a 0600 file (`~/.config/fts/observe-agent-password`) that the owner or
+Keeper places. Its field names for crashes and errors are *provisional* until
+the first real crash has been seen. Infra's `just observe-query` does the same
+with the admin's age key, which agents don't use.
