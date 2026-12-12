@@ -123,3 +123,26 @@ fn a_plan_of_library_looks_lights_the_rig() {
     assert!(ignition.desk().looks.iter().any(|l| l.name == "Tide"), "seeded");
     assert!(lit_at.iter().skip(40).any(|n| *n > 40), "Tide lights the rig: {:?}", &lit_at[..20]);
 }
+
+/// A song's show (session text: the lighting tracks and items), joined to the
+/// song's text, plays on the venue's rig at the song's seconds: dark before its
+/// first clip, lit while it plays, and the same seconds give the same lights.
+#[test]
+fn a_song_s_show_plays_at_the_song_s_seconds() {
+    let song = "version 1\nlight-show \"Test\"\ntempo {bpm 120, signature 4/4}\ntimebase time\n";
+    // An effect clip on a lane aimed at a group of the venue, from beat 8, for 32 beats.
+    let show = "version 1\ntempo {bpm 120, signature 4/4}\ntimebase time\ntracks (\n    {id 900, name Floor}\n)\nitems (\n    {id 901, track 900, kind lighting, at 0, length 30, data {clip.1.blend \"ltp\", clip.1.content \"effect\", clip.1.fade_in 0, clip.1.fade_out 0, clip.1.intensity 1, clip.1.lane 1, clip.1.length 32, clip.1.looped false, clip.1.muted false, clip.1.name \"flash\", clip.1.offset 0, clip.1.phase 0, clip.1.priority 3, clip.1.speed 1, clip.1.start 8, lane.1.locked false, lane.1.muted false, lane.1.name \"Floor\", lane.1.order 1, lane.1.target \"group:Towers\"}}\n)\n";
+    let mut ignition = room();
+    let items = ignition.play_song(song, show).unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(items, 1, "one lighting item");
+    let count = |frame: &show_cook::live::Frame| frame.numbers.iter().zip(frame.levels.iter()).filter(|(n, _)| **n != 0).map(|(_, levels)| levels.iter().filter(|l| **l > 0).count()).sum::<usize>();
+    let before = count(ignition.song_frame(1.0).expect("a song plays"));
+    // Beat 8 is 4 s in; a flash rings from it.
+    let during = (0..10).map(|k| count(ignition.song_frame(4.0 + f64::from(k) * 0.05).expect("a song plays"))).max().unwrap_or(0);
+    assert!(during > before, "the clip lit {during} channels, {before} before it");
+    let (a, b) = (ignition.song_frame(4.1).expect("a song plays").clone(), ignition.song_frame(4.1).expect("a song plays").clone());
+    assert_eq!(a, b, "the same seconds, the same lights");
+    // The desk plays again once the song is let go of.
+    ignition.leave_song();
+    assert!(ignition.song_frame(8.0).is_none());
+}

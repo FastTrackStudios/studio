@@ -308,6 +308,65 @@ async function run() {
       await lead.shot(`${first.name}-demo-after-pause`);
     }
 
+    // 3a. Light shows (Ignition): the Overview names every song's show, and the stage plays the open
+    //     song's show at the transport's seconds: lit by this page's engine (data-fed), its channels
+    //     changing while the song plays, still while it is paused.
+    const ignition = apps.find((app) => app.name === "ignition");
+    if (ignition && (only === "" || only === "lights")) {
+      const c = clients.ignition;
+      await c.view(1440, 900, false);
+      await c.navigate(origins.ignition + "/demo");
+      await c.until(`!!document.querySelector("[data-home-pill]") && !document.querySelector("[data-opening]")`, 60000);
+      await c.until(`document.querySelectorAll("[data-song-lights]").length > 0`, 20000);
+      const kinds = await c.js(`[...document.querySelectorAll("[data-song-lights]")].map((e) => e.dataset.songLights)`);
+      check(`ignition: the Overview names every song's light show`, kinds.length > 0 && kinds.every((kind) => kind === "show"), `${kinds.length} chips: ${[...new Set(kinds)].join(", ")}`);
+      await c.shot("ignition-demo-overview-lights");
+      const frame = `document.querySelector("iframe[data-stage-frame]")?.contentDocument?.querySelector("#ignition-stage-host")`;
+      const attr = (name) => c.js(`${frame}?.getAttribute(${JSON.stringify(name)})`);
+      for (let i = 0; i < 20 && !(await c.js(`!!document.querySelector("iframe[data-stage-frame]")`)); i++) {
+        await c.press("[data-home-press=open-view]");
+        await c.until(`!!document.querySelector("iframe[data-stage-frame]")`, 1500);
+      }
+      const built = await c.until(`(${frame}?.getAttribute("data-show") ?? "").startsWith("playing") || (${frame}?.getAttribute("data-show") ?? "").startsWith("failed")`, 240000);
+      const said = await attr("data-show");
+      check(`ignition: the stage builds the song's show`, !!built && (said ?? "").startsWith("playing"), said ?? `data-stage=${await attr("data-stage")}`);
+      check(`ignition: the song's show lights the stage (this page's engine)`, (await attr("data-fed")) === "engine", `data-fed=${await attr("data-fed")}`);
+      // The set opens on a song that is dark for its first 40 seconds (a film's intro): the next one lights at once.
+      await c.until(`!!document.querySelector("[data-home-press=next]")`, 20000);
+      await c.press("[data-home-press=next]");
+      await c.until(`document.querySelector("[data-demo-banner]")?.dataset.demoSong === "1"`, 10000);
+      await wait(8000);
+      const rebuilt = await attr("data-show");
+      check(`ignition: the next song's show is built too`, (rebuilt ?? "").startsWith("playing"), rebuilt ?? "");
+      await c.until(`!!document.querySelector("[data-home-press=play-song]")`, 20000);
+      const playing = await c.js(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying`);
+      if (playing !== "true") await c.press("[data-home-press=play-song]");
+      await c.until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "true"`, 10000);
+      const lit = new Set();
+      const heard = [];
+      const pictures = new Set();
+      for (let i = 0; i < 24; i++) {
+        lit.add(await attr("data-lit"));
+        heard.push(await attr("data-song"));
+        if (i % 6 === 5) pictures.add(await c.clip(250, 30, 1190, 650));
+        await wait(500);
+      }
+      check(`ignition: the stage hears the song's seconds move`, new Set(heard).size >= 5, `data-song: ${heard.filter((_, i) => i % 4 === 0).join(" ")}`);
+      check(`ignition: the lights change while the song plays`, lit.size >= 2 && pictures.size >= 2, `${lit.size} different counts of lit channels (${[...lit].join(" ")}), ${pictures.size} different pictures of the stage in 4`);
+      await c.shot("ignition-demo-lights-playing");
+      await c.press("[data-home-press=play-song]");
+      await c.until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "false"`, 10000);
+      await wait(1500);
+      const held = new Set();
+      for (let i = 0; i < 6; i++) { held.add(await attr("data-lit")); await wait(400); }
+      check(`ignition: the lights hold while the song is paused`, held.size === 1, `${[...held].join(" ")}`);
+      await c.view(390, 844, true);
+      await wait(1000);
+      await c.shot("ignition-demo-lights-phone");
+      await c.view(1440, 900, false);
+      if (only === "lights") return;
+    }
+
     // 3b. An edit in one Session, seen by another Session (the mixer is drawn on a canvas: the first strip's pixels).
     const session = apps.find((app) => app.name === "session");
     const strip = [250, 255, 82, 55]; // the first channel's S and M buttons, at 1440x900 (under the demo banner)

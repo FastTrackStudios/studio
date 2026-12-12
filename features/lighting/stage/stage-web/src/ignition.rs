@@ -20,6 +20,9 @@ thread_local! {
     static IGNITION: RefCell<Option<Ignition>> = const { RefCell::new(None) };
     /// The universes the engine writes, handed to the feed.
     static UNIVERSES: RefCell<Option<stage_3d::DmxUniverses>> = const { RefCell::new(None) };
+    /// Where the song was last said to be, held while no song plays: a
+    /// show that is stopped stays lit as it was.
+    static HELD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
 struct Files {
@@ -37,6 +40,10 @@ pub(crate) fn keep(venue: &str, texts: BTreeMap<String, String>, profile: Option
 /// whether it was.
 pub(crate) fn heard(data: &JsValue) -> bool {
     let field = |name: &str| js_sys::Reflect::get(data, &name.into()).ok().filter(|value| !value.is_undefined() && !value.is_null());
+    if js_sys::Reflect::has(data, &"show".into()).unwrap_or(false) {
+        play_show(field("show").as_ref());
+        return true;
+    }
     let (busk, press) = (field("busk"), field("press"));
     if busk.is_none() && press.is_none() {
         return false;
@@ -63,13 +70,44 @@ pub(crate) fn heard(data: &JsValue) -> bool {
     true
 }
 
+/// `{show: {song, show}}` (a song's session text and the text of the show
+/// file its `light-show` line names): that show plays from now on, at the
+/// song's seconds. `{show: null}`: the desk plays again.
+fn play_show(show: Option<&JsValue>) {
+    let text = |value: &JsValue, name: &str| js_sys::Reflect::get(value, &name.into()).ok().and_then(|text| text.as_string());
+    let Some(show) = show else {
+        IGNITION.with(|ignition| {
+            if let Some(ignition) = ignition.borrow_mut().as_mut() {
+                ignition.leave_song();
+            }
+        });
+        crate::page::mark("data-show", "none");
+        return;
+    };
+    let (Some(song), Some(file)) = (text(show, "song"), text(show, "show")) else {
+        tracing::warn!("stage-web: a show without its texts");
+        return;
+    };
+    HELD.set(0.0);
+    let started = js_sys::Date::now();
+    with_engine(|ignition| match ignition.play_song(&song, &file) {
+        Ok(items) => crate::page::mark("data-show", &format!("playing · {items} items · built in {} ms", (js_sys::Date::now() - started) as u64)),
+        Err(why) => {
+            tracing::warn!(%why, "stage-web: a song's show didn't read");
+            crate::page::mark("data-show", &format!("failed: {why}"));
+        }
+    });
+}
+
 /// The engine's frame at `now` (the page's milliseconds) into the stage's
 /// universes, when the engine runs.
 pub(crate) fn step(now: f64) {
     IGNITION.with(|ignition| {
         let mut ignition = ignition.borrow_mut();
         let Some(ignition) = ignition.as_mut() else { return };
-        let frame = ignition.frame(now);
+        let seconds = crate::page::song().unwrap_or_else(|| HELD.get());
+        HELD.set(seconds);
+        let frame = ignition.frame_or_song(now, seconds);
         UNIVERSES.with(|universes| {
             if let Some(universes) = universes.borrow().as_ref() {
                 for (number, levels) in frame.numbers.iter().zip(frame.levels.iter()) {

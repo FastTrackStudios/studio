@@ -515,7 +515,12 @@ pub fn Studio(ready: Ready) -> Element {
         #[cfg(feature = "lights-pages")]
         Some(tab) if tab.is_lights() => {
             let song = (shows_playing && seconds() >= 0.0).then_some(seconds());
-            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)), width: width(), library: library.clone(), seconds: song };
+            let n = at.read().song;
+            let folder = order.read().as_ref().and_then(|order| match &order.songs().get(n)?.what {
+                RowKind::Song { folder: Some(folder), .. } => Some(folder.clone()),
+                _ => None,
+            });
+            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)), width: width(), library: library.clone(), seconds: song, folder };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Ignition(props) } }
         }
         #[cfg(feature = "chart-pages")]
