@@ -231,7 +231,7 @@ impl Engine {
         mix.following = follow.is_some();
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
-        mix.keep_pitch.set(link.follows());
+        mix.keep_pitch.set(link.follows() || mix.chasing);
         mix.follow(&self.project.state());
     }
 

@@ -165,7 +165,7 @@ fn follow_light_and_busk(recital: &Path) {
 
     let log = std::fs::File::create(base.path().join("ignition.log")).expect("a log");
     let app = Command::new(env!("CARGO_BIN_EXE_ignition"))
-        .args(["--headless", "--keep", "--setlist", "recital"])
+        .args(["--headless", "--keep", "--null", "--setlist", "recital"])
         .args(["--follow-ableton", &format!("127.0.0.1:{live_port}")])
         .args(["--dmx-to", &format!("127.0.0.1:{sacn_port}")])
         .env("STUDIO_SONGS", copy.join("Songs"))

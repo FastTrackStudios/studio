@@ -273,7 +273,7 @@ impl Product {
     pub fn defaults(self) -> Vec<String> {
         match self {
             Product::Studio | Product::Session | Product::Signal => Vec::new(),
-            Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
+            Product::Ignition => ["--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
 

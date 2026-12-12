@@ -149,6 +149,8 @@ impl Engine {
             if let Err(why) = self.take_up_output(&self.device_settings().output) {
                 tracing::warn!(%why, "the output chosen last time didn't open: the one opened plays on");
             }
+            // The reference monitor as this device left it.
+            self.monitor_reference(self.device_settings().output.reference_monitor);
         }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());

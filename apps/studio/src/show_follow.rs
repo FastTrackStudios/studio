@@ -23,8 +23,8 @@ use carrier::PeerId;
 use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
 // `::`: this module shares the contract's name.
-use ::show_follow::{Ask, Cue, Here, Step};
-use follower::{Follower, Sections, Span, Steering, SyncStatus};
+use ::show_follow::{Ask, Cue, Here};
+use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, SyncStatus};
 use show_link::ShowHost;
 use show_position::{ShowPosition, SongOf};
 use studio_engine::Engine;
@@ -143,7 +143,12 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
         .name("show follow".into())
         .spawn(move || {
             let mut link = Follower::studio(address.clone(), dial.carrier());
-            let mut steering = Steering::default();
+            // Heard by its reference (Ignition), the reference chases the
+            // leader as an ear wants it (bent, kept from pitch); else the
+            // lights' rule (a seek past 40 ms).
+            let rules = if engine.hearing().is_reference() { ChaseRules::AUDIO } else { ChaseRules::LIGHTS };
+            engine.chase(true);
+            let mut chaser = Chaser::new(rules);
             let mut was = "waiting";
             let mut trouble = None;
             loop {
@@ -166,12 +171,12 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                 }
                 if status.kind() != was {
                     tracing::info!(?status, source = %link.source().label(), "the session link");
-                    eprintln!("ignition: following {}: {status:?}", link.source().label());
+                    eprintln!("ignition: the session link: {status:?} (following {})", link.source().label());
                     was = status.kind();
                 }
                 if let Some(followed) = link.followed(now) {
                     STEERING.with(|on| on.set(true));
-                    steer(&engine, &mut steering, followed.wanted(), now);
+                    steer(&engine, &mut chaser, &followed, now);
                     STEERING.with(|on| on.set(false));
                 }
                 std::thread::sleep(TICK);
@@ -195,16 +200,17 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
     studio_assembly::link_pass(file).map_err(|why| format!("the show link's pass in {}: {why}", file.display()))
 }
 
-/// `engine` moved to where `wanted` is, by `steering`'s steps.
-fn steer(engine: &Engine, steering: &mut Steering, wanted: ::show_follow::Wanted, now: f64) {
+/// `engine` moved to where `followed` is, by `chaser`'s moves.
+fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
     let entry = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.current.0);
     let (seconds, playing) = playhead(engine);
-    for step in steering.steps(Here { entry, seconds, playing }, wanted, now) {
+    for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
-            Step::GoToSong { entry } => Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) }),
-            Step::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
-            Step::Play => Action::Transport(TransportAction::Play),
-            Step::Stop => Action::Transport(TransportAction::Stop),
+            Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) }),
+            Move::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
+            Move::Play => Action::Transport(TransportAction::Play),
+            Move::Stop => Action::Transport(TransportAction::Stop),
+            Move::Rate { rate } => Action::Transport(TransportAction::SetPlayRate { rate }),
         };
         if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
             tracing::warn!(?step, ?why, "following the session: refused");

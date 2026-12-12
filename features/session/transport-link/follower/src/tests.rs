@@ -145,3 +145,20 @@ fn the_lights_never_bend_and_jump_past_the_seek_threshold() {
     assert_eq!(clock.chase(&show(1, 10.03, true, 1.0), here(1, 10.0, true)), Chase::Play { rate: 1.0 });
     assert!(matches!(clock.chase(&show(1, 10.05, true, 1.0), here(1, 10.0, true)), Chase::Jump { .. }));
 }
+
+#[test]
+fn a_chaser_opens_the_song_then_seeks_plays_and_bends_its_rate_no_oftener_than_it_lands() {
+    let mut chaser = Chaser::new(ChaseRules::AUDIO);
+    let at = |seconds| show(2, seconds, true, 1.0);
+    // Another song: asked for, once while it opens.
+    assert_eq!(chaser.moves(&at(10.0), here(1, 0.0, false), 0.0), vec![Move::GoToSong { entry: 2 }]);
+    assert_eq!(chaser.moves(&at(10.0), here(1, 0.0, false), 100.0), vec![]);
+    // On it, stopped and far out: seek, play.
+    assert_eq!(chaser.moves(&at(10.0), here(2, 0.0, false), 3_000.0), vec![Move::Seek { seconds: 10.0 }, Move::Play]);
+    // Playing, 20 ms behind: a bend (4 %, held to 1 %), then none sooner than 50 ms.
+    assert_eq!(chaser.moves(&at(20.02), here(2, 20.0, true), 3_100.0), vec![Move::Rate { rate: 1.01 }]);
+    assert_eq!(chaser.moves(&at(20.03), here(2, 20.0, true), 3_120.0), vec![], "1 % already");
+    // Caught up: back to the show's rate, once the gap is past.
+    assert_eq!(chaser.moves(&at(21.0), here(2, 21.0, true), 3_200.0), vec![Move::Rate { rate: 1.0 }]);
+    assert_eq!(chaser.moves(&at(21.5), here(2, 21.5, true), 3_300.0), vec![], "on it: nothing");
+}
