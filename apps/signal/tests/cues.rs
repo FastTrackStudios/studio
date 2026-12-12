@@ -35,6 +35,9 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
     let (host, rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let chooser = host.clone();
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
 
     run.step = "opened";
     run.until("song one's first cue", Duration::from_secs(20), |run| {
@@ -84,6 +87,9 @@ fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one()
     std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
 
     run.step = "the sidebar's Setlist tab";
     run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));

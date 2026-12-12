@@ -82,6 +82,20 @@ pub trait SignalHost {
     fn load(&self, load: bool);
     /// The links polled.
     fn tick(&self) -> Tick;
+    /// Whether the window opens straight into the rig (a rig is loaded or
+    /// remembered), rather than on the rig chooser.
+    fn opens_into_rig(&self) -> bool {
+        false
+    }
+    /// The rigs (profiles) there are to choose from.
+    fn rigs(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The rig `name` chosen: loaded (in place of the one playing) and
+    /// remembered for the next start.
+    fn load_rig(&self, name: &str) {
+        let _ = name;
+    }
     /// Song `entry` of the set open chosen on the screen: its first
     /// section's patch played, where the host has cues.
     fn choose(&self, entry: EntryId) {

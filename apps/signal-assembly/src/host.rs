@@ -120,9 +120,11 @@ pub struct Desktop {
     mode: Mode,
     store: FolderStore,
     home: PathBuf,
-    profile: String,
+    profile: RefCell<String>,
     setlist: Option<String>,
     make_rig: MakeRig,
+    /// The plan loaded a rig at the start: the window opens into it.
+    into_rig: bool,
     started: Instant,
     state: RefCell<State>,
     pedal: Arc<Pedal>,
@@ -219,7 +221,8 @@ impl Desktop {
                 setlists: plan.setlists,
             }),
             home: plan.home,
-            profile: plan.profile,
+            profile: RefCell::new(plan.profile),
+            into_rig: plan.load,
             setlist: plan.setlist,
             make_rig: plan.make_rig,
             started: Instant::now(),
@@ -300,8 +303,9 @@ impl Desktop {
     /// The profile Load plays, read from the library without writing to
     /// it (the starter when there's none).
     fn library_profile(&self) -> Profile {
-        let path = signal_performance_store::profile_path_in(&self.home, &self.profile);
-        signal_performance_store::load_profile(&path).unwrap_or_else(|_| signal_performance_store::starter_named(&self.home, &self.profile))
+        let name = self.profile.borrow().clone();
+        let path = signal_performance_store::profile_path_in(&self.home, &name);
+        signal_performance_store::load_profile(&path).unwrap_or_else(|_| signal_performance_store::starter_named(&self.home, &name))
     }
 
     fn files(&self, profile: &Profile) -> Arc<dyn RigFiles> {
@@ -318,6 +322,7 @@ impl Desktop {
         match (self.make_rig)(&profile) {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
+                remember_rig(&self.home, &profile.name);
                 state.playing = Some(Playing {
                     rig,
                     profile,
@@ -393,6 +398,21 @@ fn session_file(folder: &Path) -> Option<PathBuf> {
         .flatten()
         .map(|entry| entry.path())
         .find(|path| path.extension().is_some_and(|ext| ext == "session"))
+}
+
+/// The last rig chosen, kept in Signal's home: what a plain start loads.
+pub const LAST_RIG: &str = "last-rig.json";
+
+/// `name` remembered as the last rig chosen (Signal's own file).
+fn remember_rig(home: &Path, name: &str) {
+    let path = home.join(LAST_RIG);
+    let text = serde_json::json!({ "profile": name }).to_string();
+    if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+        return;
+    }
+    if let Err(why) = std::fs::create_dir_all(home).and_then(|()| std::fs::write(&path, text)) {
+        tracing::warn!(path = %path.display(), %why, "signal: the last rig wasn't remembered");
+    }
 }
 
 /// The cue sheet in Signal's home `home` (an empty one when there's none
@@ -519,6 +539,42 @@ impl SignalHost for Desktop {
             self.cue(&mut self.state.borrow_mut());
         }
         Rc::new(live)
+    }
+
+    fn opens_into_rig(&self) -> bool {
+        self.into_rig || self.state.borrow().playing.is_some()
+    }
+
+    fn rigs(&self) -> Vec<String> {
+        // The profiles saved in Signal's home, then the starters it can make.
+        let mut rigs: Vec<String> = std::fs::read_dir(self.home.join("profiles"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+            .collect();
+        rigs.sort();
+        for starter in ["Worship Guitar", "Worship Bass"] {
+            if !rigs.iter().any(|rig| rig == starter) {
+                rigs.push(starter.to_owned());
+            }
+        }
+        rigs
+    }
+
+    fn load_rig(&self, name: &str) {
+        *self.profile.borrow_mut() = name.to_owned();
+        if matches!(self.state.borrow().links, Links::Controller { .. }) {
+            self.load(true);
+            return;
+        }
+        let profile = self.library_profile();
+        let mut state = self.state.borrow_mut();
+        self.start(&mut state, profile);
+        drop(state);
+        self.cue(&mut self.state.borrow_mut());
     }
 
     fn step(&self, forward: bool) {

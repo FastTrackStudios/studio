@@ -103,11 +103,32 @@ struct Launch {
     setlist: Option<String>,
     /// Load the rig at once.
     load: bool,
+    /// The last rig chosen (`last-rig.json`, written as a rig starts): a
+    /// plain start loads it and opens into it.
+    #[serde(skip)]
+    last_rig: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct LastRig {
+    profile: String,
 }
 
 impl Launch {
     /// The file in Signal's home `home` (none when it isn't there or doesn't read).
     fn read(home: &Path) -> Launch {
+        let last_rig = std::fs::read_to_string(home.join(signal_assembly::LAST_RIG))
+            .ok()
+            .and_then(|text| serde_json::from_str::<LastRig>(&text).ok())
+            .map(|last| last.profile)
+            .filter(|name| !name.trim().is_empty());
+        Launch {
+            last_rig,
+            ..Launch::read_file(home)
+        }
+    }
+
+    fn read_file(home: &Path) -> Launch {
         let path = home.join("launch.json");
         match std::fs::read_to_string(&path) {
             Ok(text) => Launch::parse(&text).unwrap_or_else(|why| {
@@ -131,6 +152,8 @@ struct Options {
     session_pass: Option<String>,
     rig_pass: Option<String>,
     load: bool,
+    /// `--profile` was given.
+    profile_named: bool,
     size: (u32, u32),
     clicks: Vec<String>,
     /// The library's folders from `launch.json`, under the environment's.
@@ -148,6 +171,7 @@ impl Options {
             session_pass: None,
             rig_pass: None,
             load: false,
+            profile_named: false,
             size: SIZE,
             clicks: Vec::new(),
             songs: None,
@@ -158,7 +182,10 @@ impl Options {
             let mut value = || rest.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
             match arg.as_str() {
                 "--setlist" => options.setlist = Some(value()?),
-                "--profile" => options.profile = value()?,
+                "--profile" => {
+                    options.profile = value()?;
+                    options.profile_named = true;
+                }
                 "--session-pass" => options.session_pass = Some(value()?),
                 "--rig-pass" => options.rig_pass = Some(value()?),
                 "--click" => options.clicks.push(value()?),
@@ -180,9 +207,11 @@ impl Options {
     /// library's folders. Started with any flag, only its folders count.
     fn with_launch(self, launch: &Launch) -> Options {
         let bare = self.setlist.is_none() && !self.load && matches!(self.mode, Mode::Standalone);
+        let remembered = launch.last_rig.clone().filter(|_| bare && !self.profile_named);
         Options {
             setlist: self.setlist.or_else(|| launch.setlist.clone().filter(|_| bare)),
-            load: self.load || (bare && launch.load),
+            load: self.load || (bare && (launch.load || remembered.is_some())),
+            profile: remembered.unwrap_or(self.profile),
             songs: launch.songs.clone(),
             setlists: launch.setlists.clone(),
             ..self
@@ -380,6 +409,15 @@ mod launch_tests {
         assert!(!asked.load, "a start with flags loads only when asked");
         let none = options(&[]).with_launch(&Launch::default());
         assert!(none.setlist.is_none() && !none.load && none.songs.is_none());
+        let remembered = Launch {
+            last_rig: Some("Worship Bass".into()),
+            ..Launch::default()
+        };
+        let plain = options(&[]).with_launch(&remembered);
+        assert!(plain.load, "a remembered rig loads on a plain start");
+        assert_eq!(plain.profile, "Worship Bass");
+        let named = options(&["--profile", "Rock"]).with_launch(&remembered);
+        assert_eq!(named.profile, "Rock", "--profile wins");
         assert!(Launch::parse("[").is_err());
     }
 }

@@ -61,6 +61,9 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
     };
     let (host, rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
     let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
 
     run.step = "joined";
