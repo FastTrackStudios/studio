@@ -60,6 +60,7 @@ fn sample(name: &str) -> Option<Value> {
         "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
         "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
+        "audio_output.set_reference_monitor" => json!({"on": false, "outputs": 3}),
         _ => return None,
     })
 }
@@ -71,7 +72,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 8, "{names:?}");
+    assert_eq!(names.len(), 9, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -180,4 +181,21 @@ fn an_output_choice_is_kept_and_a_rate_the_engine_cannot_take_is_refused() {
     drop(first);
     let next = engine(dir.path());
     assert_eq!(next.device_settings().output.buffer_size, 512, "the next engine opens what was chosen");
+}
+
+/// The reference monitor is this device's: turned off, moved to outputs
+/// 3-4 and back, kept for the next engine, and a device choice keeps it.
+#[test]
+fn the_reference_monitor_is_kept_and_a_device_choice_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    assert_eq!(first.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: true, outputs: None }, "on, on the master, unless set");
+    let answered = run(&first, "audio_output.set_reference_monitor", json!({"on": false, "outputs": 3})).unwrap().unwrap();
+    assert_eq!(answered["reference_monitor"], json!({"on": false, "outputs": 3}));
+    run(&first, "audio_output.choose_output", json!({"buffer_size": 512})).unwrap();
+    drop(first);
+    let next = engine(dir.path());
+    assert_eq!(next.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: false, outputs: Some(3) });
+    run(&next, "audio_output.set_reference_monitor", json!({"on": true, "master": true})).unwrap();
+    assert_eq!(next.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: true, outputs: None });
 }

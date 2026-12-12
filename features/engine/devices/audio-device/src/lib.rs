@@ -21,7 +21,7 @@ extern crate alloc;
 pub mod fake;
 mod output;
 
-pub use self::output::{OutputAction, OutputChoice, output_action_schema};
+pub use self::output::{OutputAction, OutputChoice, ReferenceMonitor, output_action_schema};
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 

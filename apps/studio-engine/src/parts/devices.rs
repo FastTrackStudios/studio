@@ -35,17 +35,38 @@ impl Engine {
             // the choice leaves the one before playing, and kept.
             Action::AudioOutput(output) => {
                 let chosen = self.device_settings().output.apply(output);
-                self.take_up_output(&chosen).map_err(|why| {
-                    actions::Refusal::Action(actions::ActionError::BadArguments {
-                        name: action.name().to_string(),
-                        why: why.to_string(),
-                    })
-                })?;
-                self.change_settings(device_settings::DeviceAction::Output(output.clone()))
-                    .map(|settings| answer(serde_json::to_value(settings.output)))
+                if matches!(output, audio_device::OutputAction::ChooseOutput { .. }) {
+                    self.take_up_output(&chosen).map_err(|why| {
+                        actions::Refusal::Action(actions::ActionError::BadArguments {
+                            name: action.name().to_string(),
+                            why: why.to_string(),
+                        })
+                    })?;
+                }
+                let settings = self.change_settings(device_settings::DeviceAction::Output(output.clone()))?;
+                self.monitor_reference(settings.output.reference_monitor);
+                Ok(answer(serde_json::to_value(settings.output)))
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// Whether the transport chases a leader over the show link (a
+    /// follower's play rate bent toward it): its rate kept from pitch, as
+    /// a followed clock's is.
+    pub fn chase(&self, on: bool) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.chasing = on;
+        let follows = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows();
+        mix.keep_pitch.set(on || follows);
+    }
+
+    /// The reference monitor as `monitor` says: heard or not, and on which
+    /// outputs, while songs are heard by their reference (the graph made
+    /// again, the session itself untouched).
+    pub(crate) fn monitor_reference(&self, monitor: audio_device::ReferenceMonitor) {
+        let project = self.project.state();
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).monitor(monitor, &project);
     }
 
     /// Buffer Guard on or off, when the engine has it: the live set and

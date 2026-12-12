@@ -273,7 +273,7 @@ impl Product {
     pub fn defaults(self) -> Vec<String> {
         match self {
             Product::Studio | Product::Session | Product::Signal => Vec::new(),
-            Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
+            Product::Ignition => ["--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
 
@@ -302,6 +302,12 @@ pub fn app() -> launcher_model::navigation::App {
 static PRODUCT: OnceLock<Product> = OnceLock::new();
 // layout:allow(static) where Home opens as the app's launch asks (`STUDIO_LAUNCHER_AT`'s words), set once before the window
 static OPENS_AT: OnceLock<String> = OnceLock::new();
+
+/// Whether this process was started on a set (`--setlist`): what
+/// Ignition's starting screen waits for.
+pub fn opens_set() -> bool {
+    std::env::args().any(|arg| arg == "--setlist")
+}
 
 /// Where Home opens as this app's launch asks, in `STUDIO_LAUNCHER_AT`'s
 /// words (a split app: the set's Overview); none for Studio.
@@ -576,21 +582,27 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     } else if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
         follow_ableton(engine.clone(), host);
     }
-    // The Session app hosts the show link: where its set plays, for the
-    // apps that follow it. Ignition following Live hosts it too (Live tells
-    // one machine; Signal follows that machine's show): where Live has the
-    // set, the followers' presses not done, since Live leads.
+    // The show link: where this app's set plays, for the apps that follow
+    // it (Signal, on this machine or a phone). Session hosts it; so do
+    // Ignition and Studio unless they follow another's (`--follow-session`).
+    // Following Live, Live leads: the followers' presses aren't done here.
+    // On its own clock this app leads, and does them.
     let follows_live = options.follow_ableton.is_some() && options.follow_session.is_none();
-    let hosts = product() == Product::Session || (product() == Product::Ignition && follows_live);
+    let hosts = match product() {
+        Product::Session => true,
+        Product::Ignition | Product::Studio => options.follow_session.is_none(),
+        Product::Signal => false,
+    };
     if hosts
         && joining.is_none()
         && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
         && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
     {
-        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), product() == Product::Session);
+        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), !follows_live);
         match hosted {
-            // Ignition's is for Signal: the lights never wait on it.
-            Err(why) if product() == Product::Ignition => eprintln!("ignition: no show link for Signal ({why}); the lights go on"),
+            // Session's is its job; anyone else's is for Signal, and the
+            // lights never wait on it (another app may hold the port).
+            Err(why) if product() != Product::Session => eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase()),
             hosted => hosted?,
         }
     }

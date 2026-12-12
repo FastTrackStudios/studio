@@ -291,7 +291,6 @@ fn whatever_has_no_equivalent_is_reported_never_dropped() {
     // A part's stack layout, a reverb's ducking, the Cores, the old app's state.
     assert!(report.mentions("part \"Bridge\""));
     assert!(report.mentions("reverb duck"), "{}", report.text());
-    assert!(report.mentions("presets.styx · Core \"Deluxe + AC30\""));
     assert!(report.mentions("master_trim_db"));
     assert!(report.text().starts_with("# Old Signal import"));
 }

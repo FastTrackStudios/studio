@@ -152,6 +152,7 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
         session: Some(session.address.clone()),
     };
     let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let programmer = host.clone();
     let mut run = Run::open(host, DESKTOP);
     // No rig remembered: Signal opens on the rig chooser; on without one.
     run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
@@ -178,11 +179,21 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
 
     run.step = "a section not on the sheet";
     playing = at(one.0, 60.0, run.now(), "Bridge");
-    for _ in 0..20 {
+    // Long enough for the host to send it (no closer than 20 ms) and a tick to take it.
+    let until = std::time::Instant::now() + Duration::from_millis(600);
+    while std::time::Instant::now() < until {
         publish(&mut run, &playing);
         run.frame();
     }
     assert!(shows(&run, &one.1, "Chorus · Drive (2/2)"), "the patch stays");
+
+    run.step = "program mode: a patch pressed in the bridge";
+    programmer.0.program("crunch").expect("programmed");
+    run.until("the bridge's new cue", Duration::from_secs(10), |run| shows(run, &one.1, "Bridge · crunch (3/3)"));
+    let sheet = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    assert!(sheet.contains("Bridge"), "kept in cues.json: {sheet}");
+    programmer.0.program("Clean Verb").expect("programmed again");
+    run.until("the bridge changed, not added", Duration::from_secs(10), |run| shows(run, &one.1, "Bridge · Clean Verb (3/3)"));
 
     run.step = "song two, no section said";
     playing = cue(two.0, 0.0, run.now());
@@ -193,13 +204,13 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
         |run| shows(run, &two.1, "Verse · crunch (1/1)"),
     );
 
-    run.step = "back to song one's intro";
+    run.step = "back to song one's intro (three cues now, the bridge programmed)";
     playing = at(one.0, 1.0, run.now(), "intro");
     run.until_with(
         "song one's intro patch",
         Duration::from_secs(10),
         |run| publish(run, &playing),
-        |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"),
+        |run| shows(run, &one.1, "Intro · Clean Verb (1/3)"),
     );
 }
 

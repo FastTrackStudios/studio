@@ -62,3 +62,19 @@ fn the_clock_reads_minutes_seconds_and_tenths() {
     assert_eq!(clock(0.0), "0:00.0");
     assert_eq!(clock(83.46), "1:23.5");
 }
+
+#[test]
+fn section_steps_go_to_the_next_start_or_back_to_this_ones_or_the_one_before() {
+    let song = Arrangement::of(&base(), Vec::new(), &|_| None, Vec::new()).song;
+    assert_eq!(section_step(&song, 10.0, 1), Some(24.0));
+    assert_eq!(section_step(&song, 30.0, 1), None, "the last section: nowhere further");
+    assert_eq!(section_step(&song, 10.0, -1), Some(8.0), "two seconds in: back to its start");
+    assert_eq!(section_step(&song, 8.5, -1), Some(0.0), "just in: the one before");
+    assert_eq!(section_step(&song, 0.5, -1), Some(0.0));
+}
+
+#[test]
+fn the_nudge_amount_steps_round() {
+    assert_eq!(next_nudge(NUDGE_FIRST), 50.0);
+    assert_eq!(next_nudge(100.0), 5.0);
+}

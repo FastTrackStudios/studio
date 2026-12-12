@@ -216,6 +216,18 @@ pub trait SignalHost {
         let _ = (entry, edit);
         Err("not here".to_owned())
     }
+    /// Program mode: patch `patch` (its id or name) recorded for the
+    /// section the followed show is in (that section's cue, or a new one
+    /// after the cue it was in), and played now.
+    ///
+    /// # Errors
+    ///
+    /// Not following, the show in no section, or the edit refused (why, in
+    /// words).
+    fn program(&self, patch: &str) -> Result<(), String> {
+        let _ = patch;
+        Err("not here".to_owned())
+    }
     /// One section on (`forward`) or back, as the pedal's step switch does.
     fn step(&self, forward: bool) {
         let _ = forward;

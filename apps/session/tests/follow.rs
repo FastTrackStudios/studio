@@ -193,7 +193,7 @@ fn ignition_follows_sessions_song_and_place_and_lights_where_session_is() {
     // machine's: the same data folder), sACN out.
     let started = Instant::now();
     let _ignition = ignition.start(
-        &["--headless", "--keep", "--setlist", "recital", "--follow-session", &format!("127.0.0.1:{show_port}"), "--dmx-to", &format!("127.0.0.1:{sacn_port}")],
+        &["--headless", "--keep", "--null", "--setlist", "recital", "--follow-session", &format!("127.0.0.1:{show_port}"), "--dmx-to", &format!("127.0.0.1:{sacn_port}")],
         &[("STUDIO_LIGHTS_PORT", free_tcp().to_string())],
         &ignition_library,
         &data,

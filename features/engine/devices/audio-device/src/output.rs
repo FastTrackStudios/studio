@@ -23,6 +23,34 @@ pub struct OutputChoice {
     /// Frames; 0: the backend's default.
     #[serde(default)]
     pub buffer_size: u32,
+    /// The reference heard while songs are heard by their reference (a
+    /// follower checking it's in time): on or off, and where.
+    #[serde(default)]
+    pub reference_monitor: ReferenceMonitor,
+}
+
+/// The reference heard, or not, while songs are heard by their reference:
+/// a follower (Ignition after Live or Studio) hears it to know it's in
+/// time. On unless turned off; on the master's outputs unless a pair is
+/// named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReferenceMonitor {
+    #[serde(default = "on")]
+    pub on: bool,
+    /// The output pair, the first of the two counted from 1 (3: outputs 3
+    /// and 4); none: the master's own.
+    #[serde(default)]
+    pub outputs: Option<u32>,
+}
+
+impl Default for ReferenceMonitor {
+    fn default() -> ReferenceMonitor {
+        ReferenceMonitor { on: true, outputs: None }
+    }
+}
+
+fn on() -> bool {
+    true
 }
 
 impl OutputChoice {
@@ -46,6 +74,18 @@ impl OutputChoice {
                 output_device: output_device.clone().unwrap_or_else(|| self.output_device.clone()),
                 sample_rate: sample_rate.unwrap_or(self.sample_rate),
                 buffer_size: buffer_size.unwrap_or(self.buffer_size),
+                reference_monitor: self.reference_monitor,
+            },
+            OutputAction::SetReferenceMonitor { on, outputs, master } => OutputChoice {
+                reference_monitor: ReferenceMonitor {
+                    on: on.unwrap_or(self.reference_monitor.on),
+                    outputs: match (outputs, master) {
+                        (_, true) => None,
+                        (Some(first), false) => Some((*first).max(1)),
+                        (None, false) => self.reference_monitor.outputs,
+                    },
+                },
+                ..self.clone()
             },
         }
     }
@@ -63,6 +103,17 @@ pub enum OutputAction {
         sample_rate: Option<u32>,
         #[serde(default)]
         buffer_size: Option<u32>,
+    },
+    /// The reference monitor: on or off, the output pair by its first
+    /// output (from 1; 3: outputs 3-4), or back on the master's own
+    /// (`master`); any left out stays.
+    SetReferenceMonitor {
+        #[serde(default)]
+        on: Option<bool>,
+        #[serde(default)]
+        outputs: Option<u32>,
+        #[serde(default)]
+        master: bool,
     },
 }
 
@@ -84,9 +135,28 @@ mod tests {
             sample_rate: Some(48_000),
             buffer_size: None,
         });
-        assert_eq!(chosen, OutputChoice { output_device: "Scarlett".to_string(), sample_rate: 48_000, buffer_size: 0 });
+        assert_eq!(chosen, OutputChoice { output_device: "Scarlett".to_string(), sample_rate: 48_000, buffer_size: 0, ..OutputChoice::default() });
         let smaller = chosen.apply(&OutputAction::ChooseOutput { output_device: None, sample_rate: None, buffer_size: Some(128) });
         assert_eq!((smaller.output_device.as_str(), smaller.sample_rate, smaller.buffer_size), ("Scarlett", 48_000, 128));
+    }
+
+    #[test]
+    fn the_reference_monitor_is_on_by_default_and_turned_off_moved_and_put_back() {
+        let choice = OutputChoice::default();
+        assert_eq!(choice.reference_monitor, ReferenceMonitor { on: true, outputs: None });
+        let off = choice.apply(&OutputAction::SetReferenceMonitor { on: Some(false), outputs: None, master: false });
+        assert!(!off.reference_monitor.on);
+        let moved = off.apply(&OutputAction::SetReferenceMonitor { on: Some(true), outputs: Some(3), master: false });
+        assert_eq!(moved.reference_monitor, ReferenceMonitor { on: true, outputs: Some(3) });
+        let kept = moved.apply(&OutputAction::ChooseOutput { output_device: Some("MiniFuse".to_string()), sample_rate: None, buffer_size: None });
+        assert_eq!(kept.reference_monitor, moved.reference_monitor, "another device keeps the monitor");
+        let back = kept.apply(&OutputAction::SetReferenceMonitor { on: None, outputs: None, master: true });
+        assert_eq!(back.reference_monitor, ReferenceMonitor { on: true, outputs: None });
+        // Settings kept before the monitor read with it on.
+        let old: OutputChoice = serde_json::from_str(r#"{"output_device": "MiniFuse", "sample_rate": 48000}"#).unwrap();
+        assert!(old.reference_monitor.on);
+        let action: OutputAction = serde_json::from_str(r#"{"action": "set_reference_monitor", "on": false}"#).unwrap();
+        assert_eq!(action, OutputAction::SetReferenceMonitor { on: Some(false), outputs: None, master: false });
     }
 
     #[test]

@@ -238,6 +238,24 @@ pub fn followed_place(cues: &[Cue], song: usize, section: Option<&str>) -> Optio
     cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)).map(|cue| Place { song, cue })
 }
 
+/// Program mode's edit: the show in section `section` of a song whose
+/// cues are `cues`, patch `patch` pressed. The section's cue plays it when
+/// the song has the section (its name any case); else the section is
+/// added, playing it, after cue `after` (the one the show was in; none:
+/// first). Done with [`apply`], as every edit is.
+#[must_use]
+pub fn programmed(cues: &[Cue], section: &str, patch: &str, after: Option<usize>) -> CueEdit {
+    let section = section.trim();
+    match cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)) {
+        Some(at) => CueEdit::SetPatch { section: at, patch: patch.to_owned() },
+        None => CueEdit::Add {
+            at: after.map_or(0, |after| (after + 1).min(cues.len())),
+            section: section.to_owned(),
+            patch: patch.to_owned(),
+        },
+    }
+}
+
 /// The patch named `patch` (its id or its name, any case) in `profile`:
 /// what playing it is.
 #[must_use]
@@ -441,6 +459,22 @@ mod tests {
         assert_eq!(suggest_section(&[]), "Intro");
         assert_eq!(suggest_section(&["Intro".into(), "Verse 1".into()]), "Chorus 1");
         assert_eq!(suggest_section(&["Intro".into()]), "Verse 1");
+    }
+
+    #[test]
+    fn programming_a_patch_changes_the_sections_cue_or_adds_it_after_where_the_show_was() {
+        let mut sheet = CueSheet::default();
+        let mut program = |section: &str, patch: &str, after: Option<usize>| {
+            let edit = programmed(sheet.cues("Fire"), section, patch, after);
+            apply(&mut sheet, "Fire", &edit).expect("applies");
+            edit
+        };
+        program("Intro", "Clean", None);
+        program("Chorus", "Drive", Some(0));
+        program("Verse", "Crunch", Some(0));
+        assert_eq!(program(" chorus ", "Lead", Some(1)), CueEdit::SetPatch { section: 2, patch: "Lead".into() }, "changed, not added");
+        let order: Vec<(&str, &str)> = sheet.cues("Fire").iter().map(|cue| (cue.section.as_str(), cue.patch.as_str())).collect();
+        assert_eq!(order, [("Intro", "Clean"), ("Verse", "Crunch"), ("Chorus", "Lead")]);
     }
 
     #[test]
