@@ -13,6 +13,7 @@
 //! - [`section_at`], [`loop_press`], [`zoomed`], [`followed`]: every
 //!   gesture's maths, as pure functions.
 
+pub mod keys;
 mod view;
 
 use std::sync::Arc;
@@ -24,6 +25,7 @@ use timeline_lanes::bands::Marker;
 use timeline_lanes::{Lane, Song};
 
 pub use self::view::SongArrangement;
+pub use timeline_lanes::Press;
 
 /// One zoom button's step.
 pub const ZOOM_STEP: f64 = 1.5;

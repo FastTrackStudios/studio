@@ -20383,6 +20383,8 @@ version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
  "dioxus",
+ "key-bindings",
+ "key-profiles",
  "media",
  "reference-lane",
  "song-base",
