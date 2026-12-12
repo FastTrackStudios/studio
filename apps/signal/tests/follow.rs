@@ -153,6 +153,9 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
     };
     let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
     let mut publish = |run: &mut Run, cue: &Cue| {
         let now = run.now();
         session.host.poll(now);

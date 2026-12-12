@@ -15,6 +15,7 @@ const DESKTOP: (u32, u32) = (1280, 820);
 /// Whether the mode bar says song `title` is on, at `cue`.
 fn shows(run: &Run, title: &str, cue: &str) -> bool {
     run.values("data-signal-following").iter().any(|(on, text)| on == title && text.contains(cue))
+        || run.values("data-signal-on").iter().any(|(on, _)| on.starts_with(title) && on.contains(cue))
 }
 
 #[test]
@@ -178,6 +179,9 @@ fn the_sidebar_has_the_stacks_the_section_menus_and_the_sets() {
     std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
+    // No rig remembered: Signal opens on the rig chooser; on without one.
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
     run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
     run.tap("[data-home-press=open-view]");
     run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));

@@ -132,6 +132,11 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let title = playing().and_then(|(entry, _)| title_of(order.read().as_ref(), entry));
     let following = title.map(|title| (title, playing().is_some_and(|(_, on)| on)));
     let cue = cue();
+    let on_words = match (&following, &cue) {
+        (Some((title, _)), Some(cue)) => format!("{title} · {cue}"),
+        (Some((title, _)), None) => title.clone(),
+        (None, _) => String::new(),
+    };
     let stepper = cue.is_some().then(|| {
         let host = host.clone();
         EventHandler::new(move |forward: bool| host.0.step(forward))
@@ -191,15 +196,19 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }),
                 },
             } }),
-            status: rsx! {
-                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), source: source(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
-            },
+            // The rig's top bar says no mode or song (owner, 2026-12-12): the
+            // song and its sections are the progress bar's, the engine and
+            // what it follows the engine-status icon's at the top right.
+            status: rsx! {},
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
     });
     rsx! {
         div {
             "data-signal": "",
+            // The song and cue on, for a script or an agent reading the
+            // window (the rig's top bar no longer says them).
+            "data-signal-on": "{on_words}",
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
             if choosing() {
                 RigChooser {
