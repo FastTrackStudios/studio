@@ -252,16 +252,16 @@ fn Status(
             title: "{words}",
             style: "display:flex; align-items:center; gap:12px; min-width:0; overflow:hidden; white-space:nowrap; {edge}",
             if !narrow {
-                b { style: "color:{LIVE}; font-weight:700;", "Signal" }
+                b { style: "color:{INK}; font-weight:700;", "Signal" }
             }
-            span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:{LIVE_BG}; color:{LIVE};", "{mode}" }
+            span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:{FILL}; color:{INK_2};", "{mode}" }
             if link != Link::None && !narrow {
                 span { "data-signal-link": link.kind(), style: "color:{INK_3};", "{link.words()}" }
             }
             if let (Some((title, _)), Some(cue)) = (following.as_ref(), cue.as_ref()) {
                 span { "data-signal-following": "{title}", style: "color:{INK}; overflow:hidden; text-overflow:ellipsis;",
                     b { "{title}" }
-                    span { "data-signal-cue": "{cue}", style: "color:{LIVE}; font-weight:700;", " · {cue}" }
+                    span { "data-signal-cue": "{cue}", style: "color:{INK_2}; font-weight:700;", " · {cue}" }
                 }
                 if let Some(step) = on_step {
                     button { "data-signal-step": "back", title: "Section back (pedal 5 held)", style: "{STEP}", onclick: move |_| step.call(false), "◀" }
