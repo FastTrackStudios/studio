@@ -94,13 +94,27 @@ pub fn main() -> ExitCode {
             Err(why) => tracing::warn!(%why, "signal: the factory library wasn't installed"),
         }
     }
-    let host = match open(&options) {
-        Ok(host) => host,
+    let desktop = match open(&options) {
+        Ok(desktop) => desktop,
         Err(why) => {
             eprintln!("signal: {why}");
             return ExitCode::FAILURE;
         }
     };
+    // The window's control socket, while it's open: `signal mcp` attaches
+    // to it and drives the window (`signal_live.*`, docs/signal/mcp.md). A
+    // controller drives a device's rig, and a shot is drawn and gone: neither
+    // serves one.
+    #[cfg(all(unix, feature = "agent"))]
+    let _served = (shot_to.is_none() && !matches!(options.mode, Mode::Controller { .. }))
+        .then(|| signal_assembly::serve_agents(&desktop))
+        .and_then(|served| {
+            served
+                .inspect(|serving| tracing::info!(socket = %serving.socket().display(), "signal: agents reach the window"))
+                .map_err(|why| tracing::warn!(%why, "signal: the window serves no control socket"))
+                .ok()
+        });
+    let host = HostRef(desktop);
     match shot_to {
         Some(out) => shot(host, &out, options.size, &options.clicks),
         None => {
@@ -244,7 +258,7 @@ impl Options {
 
 /// Signal on this computer, as `options` say: the library's folders, the
 /// rig on the sound card, the links of the mode.
-fn open(options: &Options) -> Result<HostRef, String> {
+fn open(options: &Options) -> Result<Rc<Desktop>, String> {
     let env = |name: &str| std::env::var(name).ok();
     let platform = studio_config::Platform {
         config_dir: dirs::config_dir(),
@@ -284,7 +298,7 @@ fn open(options: &Options) -> Result<HostRef, String> {
         into_rig: options.into_rig,
     })?;
     tracing::info!(mode = options.mode.kind(), "signal: opened");
-    Ok(HostRef(Rc::new(desktop)))
+    Ok(Rc::new(desktop))
 }
 
 /// A phone's library: the app's Documents (what the Files app shows of it;

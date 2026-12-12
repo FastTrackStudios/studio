@@ -22,9 +22,12 @@ use signal_pages::{Link, Mode, RigNow, SignalHost, SongSection, Tick};
 use signal_performance::{Profile, ProfileDocument, RigError, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
+use crate::agents::{Agents, Ask};
 use crate::card::{Made, MakeRig};
 use crate::pedal::Pedal;
 use signal_cues::{CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH};
+
+mod live;
 
 /// The cue sheet's file in Signal's home: each song's sections and the
 /// patch each plays, stepped through from the pedal.
@@ -164,6 +167,10 @@ pub struct Desktop {
     /// What this Signal can follow: Session's show link at its address,
     /// with its pass (a Remote device started with `--follow-session`).
     can_follow: Option<(String, String)>,
+    /// Agents' actions (`signal_live.*`): asked from their threads,
+    /// answered on the tick.
+    agents: Agents,
+    asked: std::sync::mpsc::Receiver<Ask>,
 }
 
 /// A peer id for this process on someone else's link: its pid, past the
@@ -248,6 +255,7 @@ impl Desktop {
             (Mode::Device { session: Some(address) }, Some(pass)) => Some((address.clone(), pass.clone())),
             _ => None,
         };
+        let (agents, asked) = Agents::new();
         let desktop = Desktop {
             can_follow,
             mode: plan.mode,
@@ -281,6 +289,8 @@ impl Desktop {
                 backed_up: false,
             }),
             pedal: Arc::new(pedal),
+            agents,
+            asked,
         };
         if load {
             desktop.load(true);
@@ -989,6 +999,7 @@ impl SignalHost for Desktop {
     }
 
     fn tick(&self) -> Tick {
+        self.answer_agents();
         let now = self.now_ms();
         let mut state = self.state.borrow_mut();
         self.loaded(&mut state);

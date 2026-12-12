@@ -252,6 +252,7 @@ dependencies = [
  "setlist",
  "show",
  "signal",
+ "signal-live",
  "song",
  "song-chart",
  "song-key",
@@ -19598,6 +19599,7 @@ dependencies = [
  "signal",
  "signal-assembly",
  "signal-cues",
+ "signal-live",
  "signal-live-view",
  "signal-pages",
  "signal-performance",
@@ -19627,6 +19629,8 @@ dependencies = [
 name = "signal-assembly"
 version = "26.12.3"
 dependencies = [
+ "actions",
+ "agent-socket",
  "amp-sim",
  "amp-sim-engine",
  "architect",
@@ -19668,6 +19672,7 @@ dependencies = [
  "signal-cues",
  "signal-dsp",
  "signal-engine",
+ "signal-live",
  "signal-live-view",
  "signal-pages",
  "signal-performance",
@@ -19789,6 +19794,16 @@ dependencies = [
  "signal-performance",
  "song-place",
  "track",
+]
+
+[[package]]
+name = "signal-live"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -21498,6 +21513,7 @@ dependencies = [
  "serde_json",
  "session",
  "signal-lens",
+ "signal-live",
  "song-notes-lens",
 ]
 

@@ -15,6 +15,9 @@
 //! Loading is the user's: [`Desktop`] opens with no rig unless its plan
 //! says to load. The foot controller (`pedal`) steps through the set's
 //! sections, each playing the patch Signal's cue sheet gives it.
+//!
+//! Agents drive the window through [`Agents`] (`signal_live.*`): asked from
+//! any thread, answered on the window's tick.
 
 #[path = "../../signal-web/src/effects.rs"]
 #[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
@@ -23,15 +26,21 @@ mod effects;
 #[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
 mod rig;
 
+mod agents;
 mod card;
 mod host;
 mod pedal;
 mod relay;
 pub mod song;
+#[cfg(unix)]
+mod served;
 
+pub use agents::{ANSWER_WITHIN, Agents};
 pub use card::{Made, MakeRig, choose_interface, on_sound_card};
 pub use host::{CUE_SHEET, Desktop, LAST_RIG, Plan, RIG_PORT, SHOW_PORT};
 pub use relay::ShowRelay;
+#[cfg(unix)]
+pub use served::{WindowHost, serve_agents};
 
 use std::path::Path;
 

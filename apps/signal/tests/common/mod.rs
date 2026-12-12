@@ -109,6 +109,18 @@ pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<
 /// [`desktop`], loading its rig at the start (`load`, as a remembered rig
 /// does), each rig taking `slow` to make (captures read, a device opened).
 pub fn desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, slow: Duration) -> (HostRef, Rigs) {
+    let (desktop, made) = open_desktop_with(root, library, mode, session_pass, load, slow);
+    (HostRef(desktop), made)
+}
+
+/// [`desktop`], kept as the desktop itself (its agents' side is reached
+/// through it).
+pub fn open_desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>) -> (Rc<Desktop>, Rigs) {
+    open_desktop_with(root, library, mode, session_pass, false, Duration::ZERO)
+}
+
+/// [`open_desktop`], loading at the start and each rig taking `slow`.
+pub fn open_desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, slow: Duration) -> (Rc<Desktop>, Rigs) {
     let made = Rigs::default();
     let kept = made.clone();
     let host = Desktop::open(Plan {
@@ -135,7 +147,7 @@ pub fn desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Op
         into_rig: false,
     })
     .expect("Signal opens");
-    (HostRef(Rc::new(host)), made)
+    (Rc::new(host), made)
 }
 
 /// Signal's window, drawn with no screen.
