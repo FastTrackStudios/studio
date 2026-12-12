@@ -28,16 +28,81 @@ const OLD_REVERBS: [&str; 15] = [
     "Random Space",
 ];
 
-/// The new reverb profile each old algorithm plays on, by name.
-fn reverb_profile(old: f32) -> (f64, Option<&'static str>) {
+/// The new reverb profile each old algorithm and variant plays on, by
+/// name: the new profiles are the same engines' variants (`reverb-dsp`'s
+/// `algorithms::create(algorithm, variant)`), so the pair is exact. An
+/// algorithm with one variant ignored any other (old: "out-of-range values
+/// fall back to variant 0").
+fn reverb_profile(old: f32, variant: f32) -> f64 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let name = OLD_REVERBS.get(old.round().max(0.0) as usize).copied().unwrap_or("Hall");
-    let (new, why) = match name {
-        "Hall" => ("Concert Hall", None),
-        "Reflections" | "FreeVerb" | "Random Space" => ("Room", Some(name)),
-        other => (other, None),
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let variant = variant.round().max(0.0) as usize;
+    let variants: &[&str] = match name {
+        "Hall" => &["Concert Hall", "Cathedral", "Arena"],
+        "Plate" => &["Plate", "Digital Plate", "Modern Plate"],
+        "Room" => &["Room", "Chamber", "Studio"],
+        "Spring" => &["Spring", "Vintage Spring"],
+        "Random Space" => &["Random"],
+        other => &[other][..],
     };
-    (profile_index(reverb::profiles::PROFILES.iter().map(|p| p.name), new), why)
+    let new = variants.get(variant).or(variants.first()).copied().unwrap_or("Concert Hall");
+    profile_index(reverb::profiles::PROFILES.iter().map(|p| p.name), new)
+}
+
+/// The reverb's wet low cut and high cut (old `low_cut`, `high_cut`: 20 Hz
+/// and 20 kHz are open) as the new reverb's post-EQ cut bands, the first
+/// two: `(parameter, value)`.
+fn reverb_cuts(low_cut: Option<f32>, high_cut: Option<f32>) -> Vec<(String, f64)> {
+    let band = |n: usize, shape: f64, hz: f32| {
+        [
+            (reverb::band_id(reverb::id::POST_SHAPE, n), shape),
+            (reverb::band_id(reverb::id::POST_FREQ, n), f64::from(hz)),
+        ]
+    };
+    let mut out = Vec::new();
+    if let Some(hz) = low_cut.filter(|hz| *hz > 21.0) {
+        out.extend(band(0, 3.0, hz));
+    }
+    if let Some(hz) = high_cut.filter(|hz| *hz < 19_500.0) {
+        out.extend(band(1, 4.0, hz));
+    }
+    out
+}
+
+/// What the new reverb's post EQ multiplies its wet by for cuts at
+/// `low_cut` and `high_cut` (`reverb-dsp`'s `configure_post_eq`: the
+/// curve's mean over 24 points even in pitch from 20 Hz to 20 kHz, each
+/// cut −12 dB an octave past its corner, at most −24, undone). Old
+/// Signal's wet cuts made no such make-up, so the wet amount is divided by
+/// it to keep the reverb as loud as it was.
+fn post_eq_makeup(low_cut: Option<f32>, high_cut: Option<f32>) -> f64 {
+    const POINTS: usize = 24;
+    let low = low_cut.filter(|hz| *hz > 21.0).map(f64::from);
+    let high = high_cut.filter(|hz| *hz < 19_500.0).map(f64::from);
+    if low.is_none() && high.is_none() {
+        return 1.0;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let mean_db = (0..POINTS)
+        .map(|k| {
+            let f = 20.0 * 10f64.powf(3.0 * k as f64 / (POINTS - 1) as f64);
+            let cut = |f0: f64, sign: f64| (sign * 40.0 * (f / f0.max(10.0)).max(1e-6).log10()).clamp(-24.0, 0.0);
+            low.map_or(0.0, |f0| cut(f0, 1.0)) + high.map_or(0.0, |f0| cut(f0, -1.0))
+        })
+        .sum::<f64>()
+        / POINTS as f64;
+    10f64.powf(-mean_db / 20.0).clamp(0.1, 10.0)
+}
+
+/// An old delay's high cut (in its feedback loop; 8 kHz unless set, 20 kHz
+/// open) as the new delay's tone: its loop's high cut is 500 Hz to 20 kHz,
+/// even in pitch (`delay-engine`'s `tone_hz`).
+fn delay_tone(high_cut: f32) -> f64 {
+    if high_cut >= 19_999.0 {
+        return 1.0;
+    }
+    (f64::from(high_cut.max(500.0)) / 500.0).ln() / 40f64.ln()
 }
 
 /// Old delay machines, by index (old `dsp::delay::DelayStyle`).
@@ -136,14 +201,18 @@ pub fn values(
     };
     let kind = match old_kind {
         "compressor" => {
-            for p in ["threshold", "ratio", "attack", "release", "knee", "makeup", "mix"] {
+            // The style is the same detector model by the same number
+            // (Clean, FET, VCA, Optical: `comp::CompressionStyle`).
+            const CARRIED: [&str; 8] = ["threshold", "ratio", "attack", "release", "knee", "makeup", "mix", "style"];
+            for p in CARRIED {
                 carry(&mut out, p, p);
             }
-            for p in params
-                .keys()
-                .filter(|p| !["threshold", "ratio", "attack", "release", "knee", "makeup", "mix"].contains(&p.as_str()))
-            {
-                lost(report, p, "the new compressor has no such value (old style/fold): its default kept");
+            for p in params.keys().filter(|p| !CARRIED.contains(&p.as_str())) {
+                lost(
+                    report,
+                    p,
+                    "the new compressor has no such value (old fold: its mix is the new one's fold): its default kept",
+                );
             }
             "comp"
         }
@@ -229,44 +298,47 @@ pub fn values(
             if let Some(level) = params.get("level") {
                 out.insert("mix".into(), wet(*level));
             }
-            for p in params
-                .keys()
-                .filter(|p| !["style", "time", "tap_div_l", "tap_div_r", "feedback", "level", "mix"].contains(&p.as_str()))
-            {
+            // The high cut in the loop: old's 8 kHz unless set.
+            out.insert("tone".into(), delay_tone(params.get("high_cut").copied().unwrap_or(8_000.0)));
+            // Duck Sens 0 to 18, its amount sens / 18 (old `fx-blocks`).
+            if let Some(sens) = params.get("duck_sens") {
+                out.insert("duck".into(), if *sens > 0.05 { (f64::from(*sens) / 18.0).clamp(0.0, 1.0) } else { 0.0 });
+            }
+            const MAPPED: [&str; 9] = ["style", "time", "tap_div_l", "tap_div_r", "feedback", "level", "mix", "high_cut", "duck_sens"];
+            for p in params.keys().filter(|p| !MAPPED.contains(&p.as_str())) {
                 lost(report, p, "the new delay has no such value: its default kept");
             }
             "delay"
         }
         "reverb" => {
-            let (profile, approx) = reverb_profile(params.get("algorithm").copied().unwrap_or(1.0));
+            let profile = reverb_profile(
+                params.get("algorithm").copied().unwrap_or(1.0),
+                params.get("variant").copied().unwrap_or(0.0),
+            );
             out.insert("profile".into(), profile);
-            if let Some(name) = approx {
-                report.add(
-                    place,
-                    format!("reverb algorithm {name}"),
-                    "no new reverb profile of that name: played as Room",
-                );
-            }
+            let (low_cut, high_cut) = (params.get("low_cut").copied(), params.get("high_cut").copied());
+            out.extend(reverb_cuts(low_cut, high_cut));
             if let Some(level) = params.get("level") {
-                out.insert("mix".into(), wet(*level));
+                out.insert("mix".into(), wet(*level) / post_eq_makeup(low_cut, high_cut));
             }
             for p in ["decay", "size", "damping", "tone", "predelay", "modulation"] {
                 carry(&mut out, p, p);
             }
-            for p in params.keys().filter(|p| {
-                ![
-                    "algorithm",
-                    "level",
-                    "mix",
-                    "decay",
-                    "size",
-                    "damping",
-                    "tone",
-                    "predelay",
-                    "modulation",
-                ]
-                .contains(&p.as_str())
-            }) {
+            const MAPPED: [&str; 12] = [
+                "algorithm",
+                "variant",
+                "level",
+                "mix",
+                "decay",
+                "size",
+                "damping",
+                "tone",
+                "predelay",
+                "modulation",
+                "low_cut",
+                "high_cut",
+            ];
+            for p in params.keys().filter(|p| !MAPPED.contains(&p.as_str())) {
                 lost(report, p, "the new reverb has no such value: its default kept");
             }
             "reverb"

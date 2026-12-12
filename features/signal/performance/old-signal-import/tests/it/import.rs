@@ -280,9 +280,9 @@ fn whatever_has_no_equivalent_is_reported_never_dropped() {
     for keys in ["ctrl+1", "ctrl+arrowright", "ctrl+space", "ctrl+r"] {
         assert!(report.mentions(keys), "{keys}");
     }
-    // A part's stack layout, a reverb's low cut, the Cores, the old app's state.
+    // A part's stack layout, a reverb's ducking, the Cores, the old app's state.
     assert!(report.mentions("part \"Bridge\""));
-    assert!(report.mentions("low_cut"));
+    assert!(report.mentions("reverb duck"), "{}", report.text());
     assert!(report.mentions("presets.styx · Core \"Deluxe + AC30\""));
     assert!(report.mentions("master_trim_db"));
     assert!(report.text().starts_with("# Old Signal import"));
@@ -320,4 +320,62 @@ fn merging_cues_never_clobbers_a_song_set_by_hand() {
     assert!(kept.is_empty());
     // Run again on its own output: nothing changes.
     assert_eq!(merge_cues(&merged, Some(&imported), &imported).0, merged);
+}
+
+/// Old values through `convert::values`, every one counted as edited.
+fn convert(kind: &str, params: &[(&str, f32)]) -> (&'static str, std::collections::BTreeMap<String, f64>, old_signal_import::Report) {
+    let params: std::collections::BTreeMap<String, f32> = params.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+    let edited: Vec<String> = params.keys().cloned().collect();
+    let mut report = old_signal_import::Report::default();
+    let (kind, values) = old_signal_import::convert::values(kind, &params, &edited, &mut report, "test").expect("a new block");
+    (kind, values, report)
+}
+
+#[test]
+fn a_compressors_style_is_the_same_detector_by_the_same_number() {
+    let (kind, values, report) = convert("compressor", &[("style", 3.0), ("threshold", -20.0)]);
+    assert_eq!(kind, "comp");
+    assert_eq!(values["style"], 3.0, "Opto");
+    assert!(!report.mentions("style"), "{}", report.text());
+}
+
+#[test]
+fn a_delays_high_cut_is_its_tone_and_its_duck_sens_its_duck() {
+    let tone_hz = |tone: f64| 500.0 * 40f64.powf(tone);
+    let (_, values, report) = convert("delay", &[("high_cut", 4_000.0), ("duck_sens", 6.0), ("duck_release", 0.35)]);
+    assert!((tone_hz(values["tone"]) - 4_000.0).abs() < 1.0, "{}", values["tone"]);
+    assert!((values["duck"] - 6.0 / 18.0).abs() < 1e-9);
+    assert!(!report.mentions("high_cut") && !report.mentions("duck_sens"));
+    assert!(report.mentions("duck_release"), "no release on the new ducker: reported");
+    // Unset, the cut is old's 8 kHz; off, no ducking.
+    let (_, values, _) = convert("delay", &[("duck_sens", 0.0)]);
+    assert!((tone_hz(values["tone"]) - 8_000.0).abs() < 1.0);
+    assert_eq!(values["duck"], 0.0);
+}
+
+#[test]
+fn a_reverbs_variant_picks_its_profile_and_its_cuts_are_post_eq_cuts() {
+    #[allow(clippy::cast_precision_loss)]
+    let profile = |name: &str| reverb::profiles::PROFILES.iter().position(|p| p.name == name).expect(name) as f64;
+    // Hall (1), variant 1: the Cathedral; Plate (2), variant 2: Modern Plate.
+    let (_, values, report) = convert("reverb", &[("algorithm", 1.0), ("variant", 1.0)]);
+    assert_eq!(values["profile"], profile("Cathedral"));
+    assert!(!report.mentions("variant"));
+    let (_, values, _) = convert("reverb", &[("algorithm", 2.0), ("variant", 2.0)]);
+    assert_eq!(values["profile"], profile("Modern Plate"));
+    // Reflections has a profile of its own now.
+    let (_, values, _) = convert("reverb", &[("algorithm", 11.0)]);
+    assert_eq!(values["profile"], profile("Reflections"));
+    // The cuts: band 1 a low cut, band 2 a high cut; the level kept as it
+    // was, under the post EQ's make-up.
+    let (_, values, report) = convert("reverb", &[("low_cut", 250.0), ("high_cut", 6_000.0), ("level", -20.0), ("duck", 0.25)]);
+    assert_eq!((values["pshape_1"], values["pfreq_1"]), (3.0, 250.0));
+    assert_eq!((values["pshape_2"], values["pfreq_2"]), (4.0, 6_000.0));
+    assert!(values["mix"] < 0.1 && values["mix"] > 0.02, "{}", values["mix"]);
+    assert!(!report.mentions("low_cut") && !report.mentions("high_cut"));
+    assert!(report.mentions("duck"), "the new reverb has no ducker parameter: reported");
+    // Open cuts are no bands.
+    let (_, values, _) = convert("reverb", &[("low_cut", 20.0), ("high_cut", 20_000.0), ("level", -20.0)]);
+    assert!(!values.contains_key("pshape_1") && !values.contains_key("pshape_2"));
+    assert!((values["mix"] - 0.1).abs() < 1e-6);
 }
