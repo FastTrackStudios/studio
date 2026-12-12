@@ -75,6 +75,45 @@ pub enum Ask {
     Loop { start: f64, end: f64 },
     /// Stop looping.
     Unloop,
+    /// Move the lights `ms` later (negative: earlier) against what's heard:
+    /// following an outside player, its follow offset; on the app's own
+    /// clock, a seek by as much. For syncing by hand.
+    Nudge { ms: f64 },
+}
+
+/// The nudge's amounts, ms: the amount button steps through them.
+pub const NUDGE_STEPS: [f64; 5] = [5.0, 10.0, 20.0, 50.0, 100.0];
+
+/// The nudge's amount at first, ms.
+pub const NUDGE_FIRST: f64 = 20.0;
+
+/// The nudge amount after `now` (the next of [`NUDGE_STEPS`], round to the first).
+#[must_use]
+pub fn next_nudge(now: f64) -> f64 {
+    NUDGE_STEPS.iter().copied().find(|step| *step > now + 1e-9).unwrap_or(NUDGE_STEPS[0])
+}
+
+/// How far into a section the section-back button goes to its start
+/// rather than the one before, seconds.
+pub const BACK_TO_START_S: f64 = 1.0;
+
+/// Where a section step from `at` goes: forward (`by` > 0), the next
+/// section's start; back, the start of the section `at` is in when more
+/// than [`BACK_TO_START_S`] into it, else the one before's. None: no
+/// section that way.
+#[must_use]
+pub fn section_step(song: &Song, at: f64, by: isize) -> Option<f64> {
+    let starts: Vec<f64> = song.regions.iter().map(|region| region.start).collect();
+    if by > 0 {
+        return starts.iter().copied().find(|start| *start > at + 1e-6);
+    }
+    let before: Vec<f64> = starts.iter().copied().filter(|start| *start <= at + 1e-6).collect();
+    match before.as_slice() {
+        [] => None,
+        [.., last] if at - last > BACK_TO_START_S => Some(*last),
+        [.., previous, _] => Some(*previous),
+        [only] => Some(*only),
+    }
 }
 
 /// The section (its start and end) `at` falls in, if any.

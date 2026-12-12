@@ -53,10 +53,32 @@ pub fn arrangement_of(project: &ProjectState, peaks: &dyn Fn(&str) -> Option<Arc
     Arrangement::of(&base, markers_of(project), peaks, lighting)
 }
 
-/// What an [`Ask`] is as the engine's transport actions.
+/// What a nudge of `ms` does: following an outside player, its follow
+/// offset moved (a larger offset: the lights later); on Ignition's own
+/// clock, a seek by as much from `at`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Nudged {
+    Offset(f64),
+    Seek(f64),
+}
+
+/// A nudge of `ms` from the follow offset `offset_ms`, or from the
+/// playhead `at` when not `following`.
+#[must_use]
+pub fn nudged(ms: f64, following: bool, offset_ms: f64, at: f64) -> Nudged {
+    if following {
+        Nudged::Offset((offset_ms + ms).clamp(-transport_link::FOLLOW_OFFSET_MAX_MS, transport_link::FOLLOW_OFFSET_MAX_MS))
+    } else {
+        Nudged::Seek((at + ms / 1_000.0).max(0.0))
+    }
+}
+
+/// What an [`Ask`] is as the engine's transport actions (a nudge isn't
+/// one alone: [`nudged`]).
 #[must_use]
 pub fn transport_of(ask: Ask) -> Vec<TransportAction> {
     match ask {
+        Ask::Nudge { .. } => Vec::new(),
         Ask::Seek(seconds) => vec![TransportAction::Seek { seconds: seconds.max(0.0) }],
         Ask::Play => vec![TransportAction::Play],
         // Stop stays where the playhead is: the app's own Play/Pause.
@@ -81,6 +103,9 @@ pub fn IgnitionArrangement() -> Element {
     });
     let position = use_memo(move || f64::from(playhead()));
     let shown = transport.read().clone();
+    let following = !matches!(crate::link_mode::mode(&screen.link.read()), crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached);
+    let offset = *screen.link_offset.read();
+    let words = following.then(|| if offset.abs() < 0.05 { "in sync".to_owned() } else { format!("{offset:+.0} ms") });
     let asking = screen.clone();
     rsx! {
         SongArrangement {
@@ -88,7 +113,15 @@ pub fn IgnitionArrangement() -> Element {
             position,
             playing: shown.playing,
             looping: shown.looping,
+            nudged: words,
             on_ask: move |ask: Ask| {
+                if let Ask::Nudge { ms } = ask {
+                    match nudged(ms, following, *asking.link_offset.peek(), f64::from(*asking.playhead.peek())) {
+                        Nudged::Offset(ms) => asking.set_follow_offset(ms),
+                        Nudged::Seek(seconds) => asking.run_action(TransportAction::Seek { seconds }.into()),
+                    }
+                    return;
+                }
                 for action in transport_of(ask) {
                     asking.run_action(action.into());
                 }
@@ -109,6 +142,13 @@ mod tests {
         );
         assert_eq!(transport_of(Ask::Seek(-2.0)), [TransportAction::Seek { seconds: 0.0 }]);
         assert_eq!(transport_of(Ask::Unloop), [TransportAction::SetLooping { on: false }]);
+    }
+
+    #[test]
+    fn a_nudge_moves_the_follow_offset_when_following_else_the_playhead() {
+        assert_eq!(nudged(20.0, true, 10.0, 5.0), Nudged::Offset(30.0));
+        assert_eq!(nudged(-20.0, false, 10.0, 5.0), Nudged::Seek(4.98));
+        assert_eq!(nudged(-20.0, false, 0.0, 0.01), Nudged::Seek(0.0));
     }
 
     #[test]

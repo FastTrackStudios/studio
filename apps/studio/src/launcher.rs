@@ -831,10 +831,41 @@ pub fn LauncherPanel() -> Element {
     } else {
         rsx! { progress_view::ProgressBar { project: file_song, playhead: start, on_seek: move |_| {}, height: "2.25rem".to_owned(), compact: true } }
     });
+    // Ignition starting: its lamp over the page until the set's song is in
+    // the engine (or a while has passed: a start with no set, a set that
+    // can't load), then faded off the page as it is.
+    let mut waited = use_signal(|| false);
+    use_hook(move || {
+        spawn(async move {
+            futures_timer::Delay::new(std::time::Duration::from_secs(STARTING_AT_MOST_S)).await;
+            waited.set(true);
+        });
+    });
+    let over = (crate::launch::product() == crate::launch::Product::Ignition).then(|| {
+        let set = screen.set.read();
+        let loaded = set.current.is_some() && !screen.project.read().tracks.all().is_empty();
+        // Started with no set: nothing more to wait for.
+        let ready = (waited() || loaded || !crate::launch::opens_set()) && !holds_starting();
+        let words = match (order.read().as_ref(), set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry))) {
+            (_, Some(song)) => format!("Loading {}…", song.title),
+            (Some(order), None) => format!("Opening {}…", order.name),
+            (None, None) => "Starting…".to_owned(),
+        };
+        rsx! { launcher_view::IgnitionStarting { ready, words } }
+    });
     rsx! {
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, over }
     }
 }
+
+/// Ignition's starting screen kept up (`IGNITION_STARTING=hold`): for
+/// looking at it, a gallery's shot.
+fn holds_starting() -> bool {
+    std::env::var("IGNITION_STARTING").is_ok_and(|value| value == "hold")
+}
+
+/// The longest Ignition's starting screen waits for the set's song, s.
+const STARTING_AT_MOST_S: u64 = 25;
 
 /// The venue Ignition shows for a song paired with none: on a phone, the
 /// rehearsal room ([`crate::stage_pane::REALTIME_VENUE`], the one the

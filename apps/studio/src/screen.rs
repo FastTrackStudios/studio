@@ -1623,6 +1623,19 @@ impl Screen {
         }
     }
 
+    /// The follow offset set to `ms` (a nudge's), as the mode menu's
+    /// offset buttons set it: saved with the setlist's follow table.
+    pub fn set_follow_offset(&self, ms: f64) {
+        let Some(hub) = &self.platform.hub else { return };
+        let by = self.platform.studio.borrow().who().author;
+        let done = hub.borrow().engine().run(Request { by, action: Action::TransportLink(transport_link::LinkAction::SetFollowOffset { ms }) });
+        if let Err(why) = done {
+            let mut refused = self.refused;
+            refused.set(Some(why.to_string()));
+        }
+        self.follow_link();
+    }
+
     /// A pick of the mode selector's: the link's actions on the engine,
     /// then how songs are heard (reference mode).
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
@@ -1913,8 +1926,9 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
-            // Not on Home: the mode is a session's.
-            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) {
+            // Not on Home: the mode is a session's. Ignition's whole window
+            // is Home, and its following is what the lights hang on.
+            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) || crate::launch::product() == crate::launch::Product::Ignition {
                 crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
             }
         }

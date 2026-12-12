@@ -46,6 +46,7 @@ mod pages {
     pub mod sessions;
     pub mod set;
     pub mod shows;
+    pub mod starting;
 }
 mod pieces;
 pub mod theme;
@@ -73,6 +74,7 @@ pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, no
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
+pub use pages::starting::IgnitionStarting;
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill
@@ -175,6 +177,9 @@ pub fn LauncherPage(
     now: Option<NowPlaying>,
     #[props(default)]
     on_now: Option<EventHandler<NowPress>>,
+    /// Laid over the whole page (Ignition starting: [`IgnitionStarting`]).
+    #[props(default)]
+    over: Option<Element>,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -255,7 +260,8 @@ pub fn LauncherPage(
             "data-home-width": form,
             "data-home-now": if with_now { "on" } else { "" },
             "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
-            if !phone {
+            // A laptop's Ignition tab is the whole window: no places beside it.
+            if !phone && !progress_on_top {
                 nav { class: "ln-side", "data-home-sidebar": "",
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }
                 }
@@ -288,6 +294,7 @@ pub fn LauncherPage(
             if here.sheet {
                 MoreSheet { app: here.app, on_press }
             }
+            {over}
         }
     }
 }

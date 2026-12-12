@@ -303,6 +303,12 @@ static PRODUCT: OnceLock<Product> = OnceLock::new();
 // layout:allow(static) where Home opens as the app's launch asks (`STUDIO_LAUNCHER_AT`'s words), set once before the window
 static OPENS_AT: OnceLock<String> = OnceLock::new();
 
+/// Whether this process was started on a set (`--setlist`): what
+/// Ignition's starting screen waits for.
+pub fn opens_set() -> bool {
+    std::env::args().any(|arg| arg == "--setlist")
+}
+
 /// Where Home opens as this app's launch asks, in `STUDIO_LAUNCHER_AT`'s
 /// words (a split app: the set's Overview); none for Studio.
 pub fn opens_at() -> Option<String> {
