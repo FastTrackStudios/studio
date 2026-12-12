@@ -780,7 +780,9 @@ mod tests {
 
     #[test]
     fn an_agents_macro_turn_is_the_bars() {
-        let (_, rig, shown) = after_on(guitar, |rig, _| rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 }));
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 });
+        });
         let (on_rig, saved) = delay(&rig, &shown);
         assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
         assert_eq!(saved["mix"], 0.0);

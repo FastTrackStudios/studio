@@ -309,6 +309,8 @@ fn a_section_alternates_patches_every_n_bars_and_a_bad_alternation_is_refused() 
     assert!(matches!(check(edit(Some(0), &["Lead"]), &playing(), None), Err(LiveError::BadCues { .. })), "every bar at least");
     assert!(matches!(check(edit(Some(2), &[]), &playing(), None), Err(LiveError::BadCues { .. })), "another patch");
     assert!(matches!(check(edit(Some(2), &["Nope"]), &playing(), None), Err(LiveError::NoSuchPatch { .. })), "a patch the profile has");
+}
+
 const MACROS: [String; 0] = [];
 
 #[test]
