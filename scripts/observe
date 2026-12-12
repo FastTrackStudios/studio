@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Ask observe.fasttrackstudio.app (OpenObserve) what the apps sent: crashes,
+# errors, spans. Read-only: it logs in as the read-only service account.
+#
+#   scripts/observe crashes [--app signal] [--machine voyager] [--since 30d] [-n 5]
+#   scripts/observe errors  [--app ignition] [--since 1h] [-n 50]
+#   scripts/observe sql [-t traces|logs] [--since 1h] [-n 100] "<SQL>"
+#
+# `crashes` and `errors` are spans in the traces stream "default": a crash is
+# the span named `crash` (fields: crash_app, crash_version, crash_commit,
+# crash_os, fts_install_id, fts_machine, crash_report), an error is a span with
+# status ERROR. The field names below are PROVISIONAL until the first real crash
+# has been seen: check them with
+#   scripts/observe sql -t traces -n 1 'select * from "default" limit 1'
+#
+# The password: a file, mode 0600 or 0400, never an argument, never printed.
+#   FTS_OBSERVE_PASSWORD_FILE   default ~/.config/fts/observe-agent-password
+#   FTS_OBSERVE_USER            default agent@fasttrackstudio.app
+#   FTS_OBSERVE_URL             default https://observe.fasttrackstudio.app
+# docs/agents/observability.md says who places the file.
+set -euo pipefail
+
+host="${FTS_OBSERVE_URL:-https://observe.fasttrackstudio.app}"
+user="${FTS_OBSERVE_USER:-agent@fasttrackstudio.app}"
+pwfile="${FTS_OBSERVE_PASSWORD_FILE:-$HOME/.config/fts/observe-agent-password}"
+die() { echo "observe: $*" >&2; exit 2; }
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+type=traces since="" rows=0 app="" machine="" sql=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -t) type="${2:?-t needs traces or logs}"; shift 2 ;;
+        --since) since="${2:?--since needs a span like 1h or 7d}"; shift 2 ;;
+        -n) rows="${2:?-n needs a number}"; shift 2 ;;
+        --app) app="${2:?--app needs a name}"; shift 2 ;;
+        --machine) machine="${2:?--machine needs a label}"; shift 2 ;;
+        -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) die "unknown option $1" ;;
+        *) [ -z "$sql" ] || die "one SQL string only"; sql="$1"; shift ;;
+    esac
+done
+# A crash is rare: a month back unless told; anything else, the last hour.
+if [ -z "$since" ]; then
+    case "$cmd" in crashes) since=30d ;; *) since=1h ;; esac
+fi
+case "$type" in traces | logs) ;; *) die "-t is traces or logs" ;; esac
+case "$rows" in '' | *[!0-9]*) die "-n is a number" ;; esac
+# Names that go into the SQL are plain words: nothing else is let through.
+word() { case "$2" in '' | *[!a-zA-Z0-9_.-]*) die "$1 must be letters, digits, - _ ." ;; esac; }
+[ -z "$app" ] || word --app "$app"
+[ -z "$machine" ] || word --machine "$machine"
+case "$since" in *[!0-9smhdw]* | '') die "--since is like 90m, 1h, 7d" ;; esac
+n="${since%[smhdw]}"; unit="${since#"$n"}"
+case "$n" in '' | *[!0-9]*) die "--since is like 90m, 1h, 7d" ;; esac
+case "$unit" in s) secs=1 ;; m) secs=60 ;; h) secs=3600 ;; d) secs=86400 ;; w) secs=604800 ;; *) die "--since unit is s, m, h, d or w" ;; esac
+seconds=$((n * secs))
+
+case "$cmd" in
+    crashes)
+        [ "$rows" -gt 0 ] || rows=5
+        sql="select * from \"default\" where operation_name = 'crash'"
+        [ -z "$app" ] || sql="$sql and crash_app = '$app'"
+        [ -z "$machine" ] || sql="$sql and fts_machine = '$machine'"
+        sql="$sql order by _timestamp desc"
+        type=traces ;;
+    errors)
+        [ "$rows" -gt 0 ] || rows=50
+        sql="select * from \"default\" where span_status = 'ERROR'"
+        [ -z "$app" ] || sql="$sql and service_name = '$app'"
+        [ -z "$machine" ] || sql="$sql and fts_machine = '$machine'"
+        sql="$sql order by _timestamp desc"
+        type=traces ;;
+    sql) [ -n "$sql" ] || die "sql needs a query"; [ "$rows" -gt 0 ] || rows=100 ;;
+    *) die "usage: observe crashes|errors|sql … (--help)" ;;
+esac
+
+[ -f "$pwfile" ] || die "no password file at $pwfile (docs/agents/observability.md)"
+mode="$(stat -c %a "$pwfile" 2>/dev/null || stat -f %Lp "$pwfile")"
+case "$mode" in 400 | 600) ;; *) die "$pwfile is mode $mode, not 0600: not read" ;; esac
+
+now=$(date +%s)
+body="$(jq -nc --arg sql "$sql" --argjson s "$(((now - seconds) * 1000000))" --argjson e "$(((now + 60) * 1000000))" --argjson n "$rows" \
+    '{query: {sql: $sql, start_time: $s, end_time: $e, from: 0, size: $n}}')"
+
+# The password goes to curl on its stdin, as a curl config: not in argv, not in the environment.
+out="$({
+    printf 'user = "%s:' "$user"
+    tr -d '\r\n' < "$pwfile" | sed 's/[\\"]/\\&/g'
+    printf '"\n'
+} | curl -sS --max-time 60 -K - -X POST -H 'content-type: application/json' --data-binary "$body" "$host/api/default/_search?type=$type")"
+
+printf '%s\n' "$out" | jq -c 'if type == "object" and has("hits") then .hits[] else . end'

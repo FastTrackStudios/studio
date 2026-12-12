@@ -13,8 +13,20 @@
 //! decides where spans, events and metrics go.
 #![cfg_attr(not(feature = "setup"), no_std)]
 
+/// Held by a test that spawns a process, and by a test that needs a port nobody
+/// listens on: a child holds a copy of every open socket between `fork` and
+/// `exec`, so a listener dropped in that window would still answer (it flaked
+/// 4 runs in 40 before this).
+#[cfg(all(test, feature = "setup"))]
+// layout:allow(static) the tests of one process share it; a lock is the point
+pub(crate) static SPAWN_AND_SOCKETS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(feature = "setup")]
+pub mod crash;
 #[cfg(feature = "setup")]
 pub mod hitch;
+#[cfg(feature = "setup")]
+pub mod privacy;
 #[cfg(feature = "setup")]
 pub mod setup;
 

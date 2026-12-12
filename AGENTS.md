@@ -153,9 +153,15 @@ presets in `features/lighting/ignition/ignition-library/library`), never Rust.
 ## Telemetry
 
 `telemetry::setup::init(name)` once, first in each app's `main`, keeping the
-guard. It prints to stderr and exports OTLP to the collector on `:4318`, which
-forwards to OpenObserve (never Teley). `OTEL_SDK_DISABLED=true` turns export
-off. Every metric's name is a constant in `telemetry::metric`, listed in `ALL`.
+guard. It prints to stderr and exports OTLP over HTTPS to
+`otel.fasttrackstudio.app` (OpenObserve, never Teley) with an ingest key baked
+in at build time (`FTS_OTLP_INGEST_KEY`; never commit or print it), or to the
+collector `OTEL_EXPORTER_OTLP_ENDPOINT` names (e.g. `http://localhost:4318`).
+`OTEL_SDK_DISABLED=true`, `DO_NOT_TRACK=1` or `FTS_TELEMETRY=off` turns export
+off. It also installs the crash hook. [`docs/telemetry.md`](docs/telemetry.md):
+the key, rotation, privacy, what is built. To ask what the apps sent (the last
+crash, errors in the last hour): [`docs/agents/observability.md`](docs/agents/observability.md).
+Every metric's name is a constant in `telemetry::metric`, listed in `ALL`.
 Every service is wrapped in `architect::Traced` once, in its assembly.
 
 ## One worker, one folder

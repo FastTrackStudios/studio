@@ -46,7 +46,9 @@ rebuilds:
 helpers:
     cargo build -p clap-host --bin clap-scan
 
-# Run the engine. It exports to the collector on :4318 (OTEL_SDK_DISABLED=true to stop it)
+# Run the engine. It exports to otel.fasttrackstudio.app when FTS_OTLP_INGEST_KEY is set (it is baked in at build time),
+# or to the collector OTEL_EXPORTER_OTLP_ENDPOINT names (e.g. http://localhost:4318); neither: nothing.
+# OTEL_SDK_DISABLED=true or FTS_TELEMETRY=off stops it (docs/telemetry.md)
 engine: helpers
     cargo run --bin engine
 
