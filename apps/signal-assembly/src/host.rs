@@ -16,7 +16,8 @@ use setlist_files::FolderStore;
 use show_link::{ShowLink, Status};
 use signal_live_view::Live;
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
-use signal_pages::{Link, Mode, RigNow, SignalHost, SongOnDisk, SongSection, Tick};
+use signal_arrangement_view::SongOnDisk;
+use signal_pages::{Link, Mode, RigNow, SignalHost, SongSection, Tick};
 use signal_performance::{Profile, ProfileDocument, RigError, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 

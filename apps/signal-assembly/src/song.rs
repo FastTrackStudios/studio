@@ -14,7 +14,7 @@ use media::MediaPeaks;
 use rpp::reapeaks::{PeaksBuilder, ReaPeaks};
 use rpp::sessionpeaks;
 use signal_cues::{Cue, CueSheet};
-use signal_pages::SongOnDisk;
+use signal_arrangement_view::SongOnDisk;
 use timeline_lanes::bands::Marker;
 
 /// Where peaks made here are kept, in Signal's home.

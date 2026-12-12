@@ -73,9 +73,9 @@ rpp.workspace = true
 peak-store.workspace = true
 hound.workspace = true
 serde.workspace = true
+signal-arrangement-view.workspace = true
 
 [dev-dependencies]
 signal-performance-conformance.workspace = true
 tempfile = "3"
-signal-arrangement-view.workspace = true
 song-base.workspace = true
