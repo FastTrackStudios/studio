@@ -427,3 +427,17 @@ fn a_reverbs_variant_picks_its_profile_and_its_cuts_are_post_eq_cuts() {
     assert!(!values.contains_key("pshape_1") && !values.contains_key("pshape_2"));
     assert!((values["mix"] - 0.1).abs() < 1e-6);
 }
+
+#[test]
+fn the_profile_carries_old_signals_rig_layout_and_its_slots_name_the_imported_blocks() {
+    let imported = imported();
+    let profile = &imported.profiles[0];
+    let modules: Vec<&str> = profile.layout.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(modules, ["Input", "Drive", "Pre-FX", "Amp", "Dynamics", "Motion", "Modulation", "Time", "Master"]);
+    let slotted: Vec<&str> = profile.layout.iter().flat_map(|m| &m.slots).flat_map(|s| &s.blocks).map(String::as_str).collect();
+    // Every block a patch plays has its slot (the cab is drawn with its amp;
+    // the transposer, the dive bomb's, has none in old Signal's grid).
+    for block in profile.stacks.iter().flat_map(|s| &s.patches).flat_map(|p| &p.chain.lanes).flat_map(|l| &l.blocks) {
+        assert!(slotted.contains(&block.id.as_str()) || ["cab", "cab-r", "transpose"].contains(&block.id.as_str()), "{} has no slot", block.id);
+    }
+}

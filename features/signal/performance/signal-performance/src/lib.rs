@@ -17,6 +17,7 @@ use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 
 mod guitar;
+pub mod layout;
 pub mod presets;
 mod rig;
 pub mod setup;
@@ -45,6 +46,10 @@ pub struct Profile {
     pub playing: Playing,
     #[serde(default)]
     pub tempo_bpm: f64,
+    /// How the rig is laid out on the routing grid, module by module (none:
+    /// [`layout::guitar`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layout: Vec<layout::Module>,
 }
 
 /// A sound family on one switch: its patches, one playing at a time.

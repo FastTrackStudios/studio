@@ -109,6 +109,7 @@ pub fn worship_bass(captures: &str) -> Profile {
             patch: PatchId("clean".into()),
         },
         tempo_bpm: 120.0,
+        layout: Vec::new(),
     }
 }
 

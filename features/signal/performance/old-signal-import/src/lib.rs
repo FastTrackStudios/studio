@@ -402,6 +402,8 @@ fn profile(
         stacks,
         playing,
         tempo_bpm: 120.0,
+        // Old Signal's guitar rig: the modules its chain was built of.
+        layout: signal_performance::layout::guitar(),
     };
     let _ = profile.fill_in();
     (profile, song_ids)

@@ -29,6 +29,7 @@
 
 use dioxus::prelude::*;
 use signal::{Block, BlockKind};
+use signal_performance::layout::{Module, Slot};
 
 use super::routing_canvas::{CanvasCell, CanvasItem, CanvasModule, CanvasPick, CanvasSel};
 use super::tokens::*;
@@ -47,8 +48,10 @@ pub fn Routing() -> Element {
         let value = b.params.get("profile").copied().unwrap_or(parameter.default);
         Some(parameter.text(value))
     };
-    let live = chain(&blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
-    let modules = canvas_modules(&live, &faces);
+    // The profile's layout, else old Signal's guitar rig.
+    let layout = if profile.layout.is_empty() { signal_performance::layout::guitar() } else { profile.layout.clone() };
+    let placed = place(&layout, &blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
+    let modules = canvas_modules(placed, &faces);
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
     let picking = rig.clone();
     let on_pick = move |pick: CanvasPick| match pick {
@@ -67,14 +70,14 @@ pub fn Routing() -> Element {
 }
 
 /// A block as old Signal's grid read it (old `LiveBlock`'s fields): its
-/// slot's name and module, its old block type (lower case), the preset it
+/// slot's name and module, its kind of block (lower case), the preset it
 /// plays, what it is (a capture's file), and its values.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Live {
     id: String,
     name: String,
-    module: &'static str,
-    kind: &'static str,
+    module: String,
+    kind: String,
     preset: String,
     detail: String,
     /// An amp's capture file.
@@ -87,52 +90,6 @@ pub(super) struct Live {
     algorithm: Option<String>,
 }
 
-/// One slot of old Signal's chain: its module, its name, its old block
-/// type, and the ids of the new blocks that fill it.
-type Slot = (&'static str, &'static str, &'static str, &'static [&'static str]);
-
-/// Old Signal's guitar chain, in signal order (old Studio's
-/// `rigs/guitar/src/profiles.rs`, the drive board, then `amp`): the Core's
-/// own blocks (the gate, the post compressor, the boost, the trim) in the
-/// `Core` module, as the rig resolved them.
-const CHAIN: [Slot; 31] = [
-    ("Input", "Pre Comp", "compressor", &["precomp"]),
-    ("Input", "Pitch", "pitch", &["pitch", "synth"]),
-    ("Input", "Harmonizer", "pitch", &["harmonizer"]),
-    ("Input", "Filter", "filter", &["filter"]),
-    ("Input", "Volume Pedal", "volume", &["volume"]),
-    ("Drive", "Clean Boost", "boost", &["boost-pedal"]),
-    ("Drive", "Drive 1", "drive", &["drive-1", "kilt"]),
-    ("Drive", "Drive 2", "drive", &["drive-2"]),
-    ("Drive", "Drive 3", "drive", &["drive-3"]),
-    ("Pre", "Pre Mod", "chorus", &["premod"]),
-    ("Pre", "Pre Delay", "delay", &["predelay"]),
-    ("Pre", "Pre Motion", "trem", &["premotion"]),
-    ("Pre", "Pre Verb", "reverb", &["spring"]),
-    ("Amp", "Amp L", "amp", &["amp", "hammer"]),
-    ("Amp", "Amp R", "amp", &["amp2", "amp-r"]),
-    ("Core", "Gate", "gate", &["gate"]),
-    ("Core", "Post Comp", "compressor", &["comp"]),
-    ("Amp", AMP_EQ, "eq", &["ampeq"]),
-    ("Core", "Boost", "volume", &["boost"]),
-    ("Motion", "Tremolo", "trem", &["trem"]),
-    ("Motion", "Vibrato", "vibrato", &["vibrato"]),
-    ("Motion", "Rotary", "rotary", &["rotary"]),
-    ("Modulation", "Chorus", "chorus", &["chorus"]),
-    ("Modulation", "Flanger", "flanger", &["flanger"]),
-    ("Modulation", "Phaser", "phaser", &["phaser"]),
-    ("Core", "Patch Trim", "volume", &["trim"]),
-    ("Delay", "DLY 1", "delay", &["delay"]),
-    ("Delay", "DLY 2", "delay", &["delay2"]),
-    ("Reverb", "VERB 1", "reverb", &["verb"]),
-    ("Reverb", "VERB 2", "reverb", &["verb2"]),
-    ("Master", "Master EQ", "eq", &["mastereq"]),
-];
-
-/// The chain's last slot, the limiter (apart: it carries the patch's level,
-/// which the trim shows).
-const LIMITER: Slot = ("Master", "Limiter", "compressor", &["limit"]);
-
 /// The new block's processor (`gate`, `nam`, …).
 fn processor(block: &Block) -> String {
     match &block.kind {
@@ -141,8 +98,8 @@ fn processor(block: &Block) -> String {
     }
 }
 
-/// The old block types a new block of an id no slot names can fill, by
-/// its processor: a capture is a drive, the last one the amp.
+/// The kinds of slot a block that no slot names by id can fill, by its
+/// processor: a capture is a drive, the last one the amp.
 fn kinds_of(block: &Block, last_capture: bool) -> &'static [&'static str] {
     match processor(block).as_str() {
         "nam" if last_capture => &["amp", "drive"],
@@ -161,50 +118,74 @@ fn kinds_of(block: &Block, last_capture: bool) -> &'static [&'static str] {
     }
 }
 
-/// The patch's blocks on old Signal's chain: each slot with the block that
-/// fills it, or none. `preset` names the block preset a block last had
-/// applied; `algorithm` its machine.
-pub(super) fn chain(blocks: &[Block], preset: impl Fn(&Block) -> Option<String>, algorithm: impl Fn(&Block) -> Option<String>) -> Vec<Live> {
-    let slots: Vec<Slot> = CHAIN.iter().copied().chain([LIMITER]).collect();
+/// The module a block no slot takes joins: the dynamics, as old Signal
+/// put the Core's (else the last).
+const LOOSE: &str = "Dynamics";
+
+/// The patch's blocks on the profile's layout, module by module: each slot
+/// with the block that fills it — the first of its ids the patch has (one
+/// on before one off), else a block of its kind no slot names — or off,
+/// or empty when it's an open slot. `preset` names the block preset a
+/// block last had applied; `algorithm` its machine.
+pub(super) fn place(
+    layout: &[Module],
+    blocks: &[Block],
+    preset: impl Fn(&Block) -> Option<String>,
+    algorithm: impl Fn(&Block) -> Option<String>,
+) -> Vec<(Module, Vec<Live>)> {
+    let blocks: Vec<&Block> = blocks.iter().filter(|b| processor(b) != "cab").collect();
+    let slots: Vec<(usize, &Slot)> = layout.iter().enumerate().flat_map(|(m, module)| module.slots.iter().map(move |s| (m, s))).collect();
     let mut filled: Vec<Option<&Block>> = vec![None; slots.len()];
-    let mut loose: Vec<&Block> = Vec::new();
-    // By id first, then the rest by kind into the first free slot.
-    for b in blocks.iter().filter(|b| processor(b) != "cab") {
-        match slots.iter().position(|s| s.3.contains(&b.id.as_str())) {
-            Some(at) if filled[at].is_none() => filled[at] = Some(b),
-            _ => loose.push(b),
+    let mut taken = vec![false; blocks.len()];
+    // By id: a slot's ids in order, one on before one off.
+    for (at, (_, slot)) in slots.iter().enumerate() {
+        let mine = |b: &&Block| slot.blocks.iter().any(|id| *id == b.id);
+        let pick = slot
+            .blocks
+            .iter()
+            .find_map(|id| blocks.iter().position(|b| &b.id == id && !b.bypass))
+            .or_else(|| slot.blocks.iter().find_map(|id| blocks.iter().position(|b| &b.id == id)))
+            .filter(|&i| !taken[i] && mine(&blocks[i]));
+        if let Some(i) = pick {
+            taken[i] = true;
+            filled[at] = Some(blocks[i]);
         }
     }
+    // The rest by kind, into the first free slot of it.
     let last_capture = blocks.iter().rev().find(|b| processor(b) == "nam").map(|b| b.id.clone());
-    let mut rest = Vec::new();
-    for b in loose {
+    let mut loose = Vec::new();
+    for (i, b) in blocks.iter().enumerate().filter(|(i, _)| !taken[*i]) {
         let kinds = kinds_of(b, last_capture.as_deref() == Some(b.id.as_str()));
-        let at = kinds.iter().find_map(|k| (0..slots.len()).find(|&i| filled[i].is_none() && slots[i].2 == *k));
-        match at {
-            Some(at) => filled[at] = Some(b),
-            None => rest.push(b),
+        let free = kinds.iter().find_map(|k| (0..slots.len()).find(|&s| filled[s].is_none() && slots[s].1.kind == *k));
+        match free {
+            Some(s) => filled[s] = Some(blocks[i]),
+            None => loose.push(*b),
         }
     }
-    let limiter = filled.last().copied().flatten();
-    let mut out: Vec<Live> = slots
-        .iter()
-        .zip(&filled)
-        .map(|(&(module, name, kind, _), block)| match block {
-            Some(b) => live(b, module, name, kind, &preset, &algorithm, limiter),
-            None => slot(module, name, kind, limiter),
-        })
-        .collect();
-    // What no slot takes: with the dynamics, as old Signal put the Core's.
-    out.extend(rest.into_iter().map(|b| live(b, "Core", "", "utility", &preset, &algorithm, limiter)));
+    let limiter = blocks.iter().copied().find(|b| processor(b) == "limiter");
+    let mut out: Vec<(Module, Vec<Live>)> = layout.iter().map(|m| (m.clone(), Vec::new())).collect();
+    for ((m, slot), block) in slots.iter().zip(&filled) {
+        let module = &layout[*m].name;
+        let live = match block {
+            Some(b) => live(b, module, &slot.name, &slot.kind, &preset, &algorithm, limiter),
+            None => self::slot(module, slot, limiter),
+        };
+        out[*m].1.push(live);
+    }
+    let home = layout.iter().position(|m| m.name == LOOSE).unwrap_or(layout.len().saturating_sub(1));
+    if let Some((module, cells)) = out.get_mut(home) {
+        let name = module.name.clone();
+        cells.extend(loose.into_iter().map(|b| live(b, &name, "", "utility", &preset, &algorithm, limiter)));
+    }
     out
 }
 
 /// A block on its slot.
 fn live(
     b: &Block,
-    module: &'static str,
+    module: &str,
     name: &str,
-    kind: &'static str,
+    kind: &str,
     preset: &impl Fn(&Block) -> Option<String>,
     algorithm: &impl Fn(&Block) -> Option<String>,
     limiter: Option<&Block>,
@@ -235,8 +216,8 @@ fn live(
     Live {
         id: b.id.clone(),
         name: if name.is_empty() { own } else { name.to_string() },
-        module,
-        kind,
+        module: module.to_string(),
+        kind: kind.to_string(),
         preset,
         detail: if folder.is_empty() { file.chars().take(18).collect() } else { folder },
         asset: capture.to_string(),
@@ -247,20 +228,20 @@ fn live(
     }
 }
 
-/// A slot the patch doesn't play: off; a drive slot or the second amp
-/// empty, as old Signal had them. The trim always plays, at the patch's
+/// A slot the patch doesn't play: off, or empty when it's an open one (a
+/// pedal slot, the second amp). The trim always plays, at the patch's
 /// level.
-fn slot(module: &'static str, name: &str, kind: &'static str, limiter: Option<&Block>) -> Live {
-    let trim = name == "Patch Trim";
+fn slot(module: &str, slot: &Slot, limiter: Option<&Block>) -> Live {
+    let trim = slot.name == "Patch Trim";
     Live {
-        id: format!("slot:{name}"),
-        name: name.to_string(),
-        module,
-        kind,
+        id: format!("slot:{}", slot.name),
+        name: slot.name.clone(),
+        module: module.to_string(),
+        kind: slot.kind.clone(),
         preset: String::new(),
         detail: String::new(),
         asset: String::new(),
-        empty: module == "Drive" || name == "Amp R",
+        empty: slot.open,
         bypassed: !trim,
         params: if trim { vec![("gain_db".into(), trim_db(limiter))] } else { Vec::new() },
         algorithm: None,
@@ -273,7 +254,7 @@ fn trim_db(limiter: Option<&Block>) -> f64 {
     limiter.and_then(|l| l.params.get("in_gain").copied()).unwrap_or(0.0)
 }
 
-/// A module's blocks in up to three rows, then on to the next column: the
+/// A module's blocks in up to four rows, then on to the next column: the
 /// chain runs down each column and left to right.
 const MODULE_ROWS: usize = 4;
 
@@ -282,112 +263,53 @@ const CORE_BLOCKS: [&str; 4] = ["Pre Comp", "Gate", "Post Comp", "Amp EQ"];
 /// The amps' EQ: in the Amp module, under the amps.
 const AMP_EQ: &str = "Amp EQ";
 
-/// The playing blocks as the canvas draws them: runs of one module, in
-/// chain order. The pre effects run in a line; delays and reverbs sit
-/// either side of the dry; the Amp is its two amps into two cabs, then
-/// what shapes it. The Core is a tag on what it owns, not a box.
-pub(super) fn canvas_modules(blocks: &[Live], faces: &Faces) -> Vec<CanvasModule> {
-    let mut runs: Vec<(String, Vec<CanvasCell>)> = Vec::new();
-    // Everything ahead of the drive board is the Input column.
-    let mut past_input = false;
-    // The amps show loaded or not; a cab is part of its amp, and the
-    // patch's trim is a level, not a block to edit here.
-    for b in blocks.iter().filter(|b| (!b.empty || b.module == "Amp" || b.module == "Drive") && b.kind != "cabinet") {
-        let is = |names: &[&str]| names.iter().any(|n| n.eq_ignore_ascii_case(&b.name));
-        // The Core's blocks: the amp EQ with the amps, the rest (the
-        // compressors and the gate) dynamics of their own.
-        past_input |= b.module == "Drive";
-        let module = if b.name.eq_ignore_ascii_case("Master EQ") || b.name.eq_ignore_ascii_case("Limiter") {
-            // The master: the patch's last EQ and the limiter.
-            "Master".to_string()
-        } else if !past_input {
-            // What the guitar meets first, in its four slots (see
-            // `input_items`), no module's.
-            "Input".to_string()
-        } else if matches!(b.module, "Delay" | "Reverb") {
-            // The delays and the reverbs: one Time column.
-            "Time".to_string()
-        } else if b.name.eq_ignore_ascii_case(AMP_EQ) {
-            "Amp".to_string()
-        } else if b.module == "Core" || (b.name.eq_ignore_ascii_case("Boost") && b.module != "Drive") || b.name.eq_ignore_ascii_case("Patch Trim") {
-            // The post-amp boost and the patch's trim (what levels the
-            // patches) sit with the dynamics.
-            "Dynamics".to_string()
-        } else {
-            b.module.to_string()
-        };
-        let cell = CanvasCell {
-            id: b.id.clone(),
-            name: if b.module == "Pre" { pre_name(b) } else { b.name.clone() },
-            sub: if b.preset.is_empty() || b.preset == b.name { b.detail.clone() } else { b.preset.clone() },
-            kind: b.kind.to_string(),
-            colour: if b.module == "Motion" { MOTION } else { type_colour(b.kind) }.to_string(),
-            lit: !b.bypassed,
-            edited: false,
-            empty: b.empty,
-            core: is(&CORE_BLOCKS),
-            // Its block face, else its unit's own (a drive's pedal).
-            keys: face_keys(b),
-            fallback: pedal(b, faces),
-            art: None,
-            value: level_of(b),
-            // The trim levels the patch: under the dynamics, not theirs.
-            loose: b.name.eq_ignore_ascii_case("Patch Trim"),
-            params: b.params.iter().cloned().chain([("on".to_string(), if b.bypassed { 0.0 } else { 1.0 })]).collect(),
-        };
-        // The amp EQ joins the amps it follows, though the gate and the
-        // post compressor sit between them in the chain: the amps into
-        // their EQ, then the dynamics.
-        // So does the patch's trim with the dynamics, though the modulation
-        // sits between them.
-        let levels = b.name.eq_ignore_ascii_case("Patch Trim") || b.name.eq_ignore_ascii_case("Boost");
-        if (module == "Amp" || (module == "Dynamics" && levels))
-            && let Some((_, cells)) = runs.iter_mut().rev().find(|(m, _)| *m == module)
-        {
-            cells.push(cell);
-            continue;
-        }
-        match runs.last_mut() {
-            Some((m, cells)) if *m == module => cells.push(cell),
-            _ => runs.push((module, vec![cell])),
-        }
-    }
-    runs.into_iter()
-        .map(|(name, cells)| {
-            let items = match name.as_str() {
-                // The pre effects down one column: the grid is four rows.
-                "Pre" => cells.chunks(4).map(|c| CanvasItem::Col(c.to_vec())).collect(),
-                // The delays and reverbs side by side with the dry, one column.
+/// The layout's modules as the canvas draws them (old `canvas_modules`):
+/// the pre effects and the rest down their columns; delays and reverbs
+/// side by side with the dry; the Amp its two amps into their EQ. The Core
+/// is a tag on what it owns, not a box.
+pub(super) fn canvas_modules(placed: Vec<(Module, Vec<Live>)>, faces: &Faces) -> Vec<CanvasModule> {
+    placed
+        .into_iter()
+        .map(|(module, blocks)| {
+            let cells: Vec<CanvasCell> = blocks.iter().map(|b| cell(b, faces)).collect();
+            let items = match module.name.as_str() {
                 "Time" => cells.chunks(4).map(|c| CanvasItem::Lanes(c.iter().cloned().zip(-1..).map(|(c, l)| (l, c)).collect())).collect(),
                 "Amp" => amp_items(cells),
-                "Input" => input_items(cells),
                 _ => cells.chunks(MODULE_ROWS).map(|c| CanvasItem::Col(c.to_vec())).collect(),
             };
-            let name = if name == "Pre" { "Pre-FX".to_string() } else { name };
             CanvasModule {
-                colour: module_colour(&name).to_string(),
+                colour: module.colour.clone(),
                 label: String::new(),
                 items,
-                core: matches!(name.as_str(), "Drive" | "Amp"),
-                bare: name == "Input",
-                name,
+                // The Core controls the drives and the amps (old Signal's tag).
+                core: matches!(module.name.as_str(), "Drive" | "Amp"),
+                bare: module.bare,
+                name: module.name,
             }
         })
         .collect()
 }
 
-/// A pre effect by what it is, not its slot: its delay "Delay", its reverb
-/// "Verb", and its mod and motion slots the effect they hold (a chorus,
-/// a phaser, a tremolo…).
-fn pre_name(b: &Live) -> String {
-    match b.kind {
-        "delay" => "Delay".into(),
-        "reverb" => "Verb".into(),
-        "trem" => "Tremolo".into(),
-        t => {
-            let mut c = t.chars();
-            c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-        }
+/// One block's cell.
+fn cell(b: &Live, faces: &Faces) -> CanvasCell {
+    CanvasCell {
+        id: b.id.clone(),
+        name: b.name.clone(),
+        sub: if b.preset.is_empty() || b.preset == b.name { b.detail.clone() } else { b.preset.clone() },
+        kind: b.kind.clone(),
+        colour: if b.module == "Motion" { MOTION } else { type_colour(&b.kind) }.to_string(),
+        lit: !b.bypassed,
+        edited: false,
+        empty: b.empty,
+        core: CORE_BLOCKS.iter().any(|n| n.eq_ignore_ascii_case(&b.name)),
+        // Its block face, else its unit's own (a drive's pedal).
+        keys: face_keys(b),
+        fallback: pedal(b, faces),
+        art: None,
+        value: level_of(b),
+        // The trim levels the patch: under the dynamics, not theirs.
+        loose: b.name.eq_ignore_ascii_case("Patch Trim"),
+        params: b.params.iter().cloned().chain([("on".to_string(), if b.bypassed { 0.0 } else { 1.0 })]).collect(),
     }
 }
 
@@ -398,7 +320,7 @@ fn pedal(b: &Live, faces: &Faces) -> Option<(String, String, bool)> {
         return None;
     }
     let name = b.name.to_lowercase();
-    match b.module {
+    match b.module.as_str() {
         // The input stage's units: the dive bomb, the transposer, the volume
         // pedal (the octaver, the filter wear their pictures).
         _ if ["dive", "transpose", "volume pedal"].iter().any(|w| name.contains(w)) => {
@@ -410,7 +332,7 @@ fn pedal(b: &Live, faces: &Faces) -> Option<(String, String, bool)> {
             .or_else(|| Faces::pick(&faces.drives, &b.detail))
             .or_else(|| Faces::pick(&faces.pre, &b.preset))
             .map(|f| (f.face.clone(), f.ns.clone(), false)),
-        "Pre" => Faces::pick(&faces.pre, &b.preset).or_else(|| Faces::pick(&faces.pre, &b.name)).map(|f| (f.face.clone(), f.ns.clone(), false)),
+        "Pre-FX" => Faces::pick(&faces.pre, &b.preset).or_else(|| Faces::pick(&faces.pre, &b.name)).map(|f| (f.face.clone(), f.ns.clone(), false)),
         "Amp" if b.kind == "amp" => {
             let file = b.asset.rsplit(['/', '\\']).next().unwrap_or(&b.asset);
             let f = Faces::pick(&faces.amps, file).or_else(|| Faces::pick(&faces.amps, &b.preset))?;
@@ -435,7 +357,7 @@ fn level_of(b: &Live) -> Option<String> {
 /// What picks a block's frame face, most particular first: a delay by its
 /// machine, a reverb by its algorithm, then its type.
 fn face_keys(b: &Live) -> Vec<String> {
-    let kind = b.kind;
+    let kind = b.kind.as_str();
     let mut keys: Vec<String> = Vec::new();
     if let Some(named) = b.algorithm.as_deref().map(str::to_lowercase) {
         keys.push(format!("{kind}:{named}"));
@@ -443,61 +365,17 @@ fn face_keys(b: &Live) -> Vec<String> {
         // Plate`, `Concert Hall`): the old one's face.
         keys.extend(named.split_whitespace().map(|w| format!("{kind}:{w}")));
     }
-    match b.module {
+    match b.module.as_str() {
         // A drive slot by the pedal it plays (`drive:klon centaur`).
         "Drive" if !b.preset.is_empty() => keys.insert(0, format!("drive:{}", b.preset.to_lowercase())),
         // A pre effect by its kind first (`pre:chorus`).
-        "Pre" => keys.insert(0, format!("pre:{kind}")),
+        "Pre-FX" => keys.insert(0, format!("pre:{kind}")),
         // The post compressor by its unit, the Distressor.
         _ if b.name.eq_ignore_ascii_case("Post Comp") => keys.insert(0, "post comp".to_string()),
         _ => {}
     }
     keys.push(kind.to_string());
     keys
-}
-
-/// The Input column's four slots: a compressor; a pitch effect (the
-/// octaver, the harmonizer); an envelope filter or a wah; the volume pedal
-/// when the patch plays it ahead of the drives, else the dive bomb. Each
-/// the patch's block for it that is on (else off), or an empty slot — the
-/// filter's wearing the Q-Tron, the last a Special for what comes later.
-fn input_items(cells: Vec<CanvasCell>) -> Vec<CanvasItem> {
-    let mut left = cells;
-    let mut slot = |names: &[&str], kinds: &[&str], lit_only: bool, empty: (&str, &str, &[&str])| {
-        let of = |c: &CanvasCell| names.iter().any(|n| c.name.eq_ignore_ascii_case(n)) || kinds.contains(&c.kind.as_str());
-        // The first named that is on (in the names' order), else any of
-        // its kinds on, else (unless only on will do) any off.
-        let named = names.iter().find_map(|n| left.iter().position(|c| c.lit && c.name.eq_ignore_ascii_case(n)));
-        let at = named.or_else(|| left.iter().position(|c| of(c) && c.lit)).or_else(|| (!lit_only).then(|| left.iter().position(of)).flatten());
-        match at {
-            Some(i) => left.remove(i),
-            None => CanvasCell {
-                id: format!("slot:{}", empty.0),
-                name: empty.0.to_string(),
-                sub: String::new(),
-                kind: empty.1.to_string(),
-                colour: GREY.to_string(),
-                lit: false,
-                edited: false,
-                empty: empty.2.is_empty(),
-                core: false,
-                keys: empty.2.iter().map(|k| (*k).to_string()).collect(),
-                params: vec![("on".to_string(), 0.0)],
-                value: None,
-                loose: false,
-                fallback: None,
-                art: None,
-            },
-        }
-    };
-    vec![CanvasItem::Col(vec![
-        slot(&["Pre Comp"], &["compressor"], false, ("Comp", "compressor", &[])),
-        slot(&["Pitch", "Harmonizer"], &["doubler"], false, ("Pitch", "pitch", &["pitch"])),
-        slot(&[], &["filter", "wah"], false, ("Filter", "filter", &["filter"])),
-        // Old: the volume pedal only when on (else the dive bomb's Special);
-        // the new chain plays no volume pedal, so its slot shows the pedal.
-        slot(&["Volume Pedal", "Dive Bomb"], &[], false, ("Special", "special", &[])),
-    ])]
 }
 
 const GREY: &str = INK_2;
@@ -636,7 +514,7 @@ mod tests {
     }
 
     fn grid(blocks: &[Block]) -> Vec<CanvasModule> {
-        canvas_modules(&chain(blocks, |_| None, |_| None), &Faces::default())
+        canvas_modules(place(&signal_performance::layout::guitar(), blocks, |_| None, |_| None), &Faces::default())
     }
 
     const COLUMNS: [&str; 9] = ["Input", "Drive", "Pre-FX", "Amp", "Dynamics", "Motion", "Modulation", "Time", "Master"];
@@ -661,7 +539,8 @@ mod tests {
         assert_eq!(slot_names("Modulation"), ["Chorus", "Flanger", "Phaser"]);
         assert_eq!(slot_names("Time"), ["DLY 1", "DLY 2", "VERB 1", "VERB 2"]);
         assert_eq!(slot_names("Master"), ["Master EQ", "Limiter"]);
-        assert_eq!(slot_names("Input").len(), 4);
+        assert_eq!(slot_names("Input"), ["Pre Comp", "Pitch", "Filter", "Volume Pedal"]);
+        assert!(modules[0].bare);
         // The amps in parallel into their EQ.
         let amp = modules.iter().find(|m| m.name == "Amp").unwrap();
         assert!(matches!(&amp.items[0], CanvasItem::Merge(lanes, _) if lanes.len() == 2));
@@ -687,6 +566,27 @@ mod tests {
     }
 
     #[test]
+    fn the_profiles_own_layout_is_the_grid() {
+        use signal_performance::layout::{Module, Slot};
+        let slot = |name: &str, kind: &str, id: &str| Slot { name: name.into(), kind: kind.into(), blocks: vec![id.into()], open: false };
+        let layout = vec![
+            Module { name: "Front".into(), colour: "#123456".into(), bare: false, slots: vec![slot("Squash", "compressor", "comp")] },
+            Module { name: "Back".into(), colour: "#abcdef".into(), bare: false, slots: vec![slot("Echo", "delay", "delay")] },
+        ];
+        let modules = canvas_modules(place(&layout, &[Block::signal("delay", "delay"), Block::signal("comp", "comp")], |_| None, |_| None), &Faces::default());
+        assert_eq!(names(&modules), ["Front", "Back"]);
+        assert_eq!(modules[0].colour, "#123456");
+        assert_eq!(cells(&modules[0])[0].id, "comp");
+        assert_eq!(cells(&modules[1])[0].name, "Echo");
+    }
+
+    #[test]
+    fn a_starter_with_no_layout_is_drawn_on_old_signals_and_the_guitar_starter_carries_it() {
+        assert!(signal_performance::worship_bass("/c").layout.is_empty());
+        assert_eq!(signal_performance::worship_guitar("/c").layout, signal_performance::layout::guitar());
+    }
+
+    #[test]
     fn the_manifest_names_the_pedals() {
         let faces = Faces::parse(r#"{"drives":[{"face":"15-drive-king-of-tone","ns":"kot","match":["king of tone"]}],"amps":[{"face":"24-amp-deluxe","ns":"deluxe","match":["deluxe"]}]}"#);
         let mut drive = Block::signal("drive-1", "nam");
@@ -694,7 +594,7 @@ mod tests {
         let mut amp = Block::signal("amp", "nam");
         amp.name = "Fender Deluxe · DRRI".into();
         amp.state = Some("/c/Fender Deluxe/DRRI.nam".into());
-        let live = chain(&[drive, amp], |_| None, |_| None);
+        let live: Vec<Live> = place(&signal_performance::layout::guitar(), &[drive, amp], |_| None, |_| None).into_iter().flat_map(|(_, l)| l).collect();
         let of = |id: &str| pedal(live.iter().find(|l| l.id == id).unwrap(), &faces);
         assert_eq!(of("drive-1"), Some(("15-drive-king-of-tone".into(), "kot".into(), false)));
         assert_eq!(of("amp"), Some(("24-amp-deluxe-block".into(), "deluxe".into(), true)));

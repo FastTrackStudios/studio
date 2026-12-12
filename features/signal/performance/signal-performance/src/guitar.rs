@@ -283,6 +283,8 @@ pub fn worship_guitar(captures: &str) -> Profile {
             patch: PatchId("clean".into()),
         },
         tempo_bpm: 120.0,
+        // Old Signal's guitar rig, on the grid.
+        layout: crate::layout::guitar(),
     }
 }
 
