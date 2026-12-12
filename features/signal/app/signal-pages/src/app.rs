@@ -13,8 +13,8 @@ use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
 use crate::host::{HostRef, RigNow};
 use crate::mode::Link;
-use crate::navigation::{arrive, following, opening, rig_page};
-use crate::setlist_side::SetlistSide;
+use crate::navigation::{arrive, following, opening, rig_page, switch_set};
+use crate::setlist_side::{SetlistActions, SetlistSide};
 
 /// A section step button's look.
 const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
@@ -53,6 +53,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut playing = use_signal(|| None::<(setlist::EntryId, bool)>);
     let mut cue = use_signal(|| None::<String>);
     let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
+    // Counted on each change to a song's sections: they're read again.
+    let mut edits = use_signal(|| 0_u32);
     {
         let host = host.clone();
         use_future(move || {
@@ -141,6 +143,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let sections = use_memo({
         let host = host.clone();
         move || {
+            edits();
             order
                 .read()
                 .as_ref()
@@ -155,14 +158,33 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         let around = Around {
             way_out: Some(("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
-            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(),
-                on_pick: {
-                    let host = host.clone();
-                    move |entry| host.0.choose(entry)
-                },
-                on_section: {
-                    let host = host.clone();
-                    move |(entry, section)| host.0.go_to(entry, section)
+            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+                actions: SetlistActions {
+                    pick: EventHandler::new({
+                        let host = host.clone();
+                        move |entry| host.0.choose(entry)
+                    }),
+                    section: EventHandler::new({
+                        let host = host.clone();
+                        move |(entry, section)| host.0.go_to(entry, section)
+                    }),
+                    edit: EventHandler::new({
+                        let host = host.clone();
+                        move |(entry, edit): (setlist::EntryId, signal_cues::CueEdit)| {
+                            match host.0.edit_cues(entry, edit) {
+                                Ok(()) => edits += 1,
+                                Err(why) => tracing::warn!(%why, "signal: the section isn't changed"),
+                            }
+                        }
+                    }),
+                    set: EventHandler::new({
+                        let host = host.clone();
+                        move |set: setlist::SetlistId| {
+                            order.set(host.0.order(&set));
+                            let next = switch_set(&at.peek(), set);
+                            at.set(next);
+                        }
+                    }),
                 },
             } }),
             status: rsx! {
