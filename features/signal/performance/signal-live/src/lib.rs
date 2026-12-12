@@ -201,6 +201,11 @@ pub enum LiveAction {
     /// The rig plays profile `profile` (loaded in place of the one playing,
     /// and remembered for the next start), as the rig chooser does.
     ChooseRig { profile: String },
+    /// The tempo the rig's synced delays play at and where it came from
+    /// (the followed show's, else the song document's tempo map at the
+    /// section the set is on), and the playing patch's synced delays: each
+    /// one's note value and time.
+    GetTempo,
     /// Automated patch changes on or off (none: read them), as the top
     /// bar's switch. Off, no programmed change fires; back on, nothing
     /// plays until the next change point, unless `now`: the current
@@ -312,6 +317,8 @@ pub enum Checked {
     Cues(usize),
     /// Song `0`'s patch changes read.
     Changes(usize),
+    /// The tempo read.
+    Tempo,
     /// Go to song `0`'s first section.
     Song(usize),
     /// Go to this place.
@@ -380,6 +387,7 @@ impl LiveAction {
     pub fn check(&self, window: Window<'_>, cues_of: &dyn Fn(&str) -> Vec<Cue>) -> Result<Checked, LiveError> {
         match self {
             LiveAction::GetState => Ok(Checked::Read),
+            LiveAction::GetTempo => Ok(Checked::Tempo),
             LiveAction::GetProfile { profile } => Ok(Checked::Profile(profile.as_ref().map(|name| name.trim().to_string()).filter(|name| !name.is_empty()))),
             LiveAction::ProfilePutPatch { profile, stack, patch, from, modules, .. } => {
                 named("a profile", profile)?;

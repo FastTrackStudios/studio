@@ -259,7 +259,7 @@ fn window() -> architect_mcp::Server {
 }
 
 /// The window's tools, by the action table's names.
-const WINDOW_TOOLS: [&str; 17] = [
+const WINDOW_TOOLS: [&str; 18] = [
     "signal_live_get_state",
     "signal_live_get_profile",
     "signal_live_get_cues",
@@ -277,6 +277,7 @@ const WINDOW_TOOLS: [&str; 17] = [
     "signal_live_profile_set_switches",
     "signal_live_profile_remove",
     "signal_live_choose_rig",
+    "signal_live_get_tempo",
 ];
 
 #[test]
