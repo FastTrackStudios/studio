@@ -10,8 +10,8 @@ VAULT    a folder of song folders (<slug>/Media/Proxies/Reference.ogg), as Studi
 OUT      the folder to make (Setlists/ and Songs/), which `drive put` takes into a space
 
 Everything is READ ONLY from SOURCE and VAULT: files are copied, never written there.
-What the copy holds is small on purpose (sessions, setlists, one reference proxy per song,
-a few MB each): the multitracks are not copied, so the demo's guests cannot be given them.
+What the copy holds is small on purpose (sessions, setlists, one reference proxy and one light show per song,
+a few MB each, and its light show): the multitracks are not copied, so the demo's guests cannot be given them.
 Each session's *reference* track (the one named "... REFERENCE ...") is pointed at the song's
 own `Media/Proxies/Reference.ogg`, the compressed reference Studio makes. Every other audio item
 names a file this copy does not hold (the stems stay where they are); it is kept, so the session
@@ -82,6 +82,17 @@ def main(source, vault, out):
         if held:
             os.makedirs(os.path.join(made, "Media", "Proxies"))
             shutil.copyfile(proxy, os.path.join(made, PROXY))
+        # The song's light show (Ignition/Recital 2026.ignition), small, from the first folder holding it.
+        show_name = None
+        for v in vault.split(":"):
+            shows = os.path.join(v, slug(title), "Ignition")
+            if os.path.isdir(shows):
+                for show in sorted(os.listdir(shows)):
+                    if show.endswith(".ignition"):
+                        os.makedirs(os.path.join(made, "Ignition"), exist_ok=True)
+                        shutil.copyfile(os.path.join(shows, show), os.path.join(made, "Ignition", show))
+                        show_name = show_name or show[: -len(".ignition")]
+                break
         for name in os.listdir(folder):
             path = os.path.join(folder, name)
             if name.endswith(".song"):
@@ -89,6 +100,9 @@ def main(source, vault, out):
             elif name.endswith(".session"):
                 with open(path, encoding="utf-8") as f:
                     text, kept, dropped = repoint(f.read(), held)
+                if show_name and "\nlight-show " not in text:
+                    # The session names its show (its `light-show` line), as Studio writes it.
+                    text = text.replace("\nversion 1\n", f'\nversion 1\nlight-show "{show_name}"\n', 1)
                 with open(os.path.join(made, name), "w", encoding="utf-8") as f:
                     f.write(text)
                 report.append({"song": title, "reference_clips": kept, "stems_renamed": dropped, "proxy": held})

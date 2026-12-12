@@ -477,7 +477,8 @@ to; a visitor's own sign-in is never sent to it (`WebDrive::anonymous`).
   update the stored documents themselves, then reset: no rebuild of any app.
 - **The content** is a small library of its own, never the owner's: a recital's setlist and
   eighteen songs (sessions and charts, a few MB each), each with its **reference proxy**
-  (`Media/Proxies/Reference.ogg`, the compressed reference Studio makes), about 100 MB in
+  and its light show (`Ignition/Recital 2026.ignition`, named by the session's `light-show` line)
+  (`Media/Proxies/Reference.ogg`, the compressed reference Studio makes), about 130 MB in
   all, made by `tests/web/demo-library.py` from a read-only copy and put into a space of
   its own on the Drive node (`from` in `sandbox.json`) with `drive put`. The session's
   reference track plays that proxy; the stems and multitracks are not copied (the sessions
