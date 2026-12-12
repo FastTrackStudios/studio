@@ -374,3 +374,47 @@ mod tests {
         assert!(notes.iter().any(|n| n.label == "FOLLOWS" && n.words == OWN));
     }
 }
+
+/// Program: while on and following another system, a patch pressed on the
+/// screen is written into the section the show is in. Lit when on; not
+/// following, it's off and can't be pressed, its title says why.
+#[component]
+pub fn ProgramToggle() -> Element {
+    let rig = use_context::<Rig>();
+    let mut program = rig.program;
+    let ready = super::program_ready();
+    let on = program() && ready.is_ok();
+    let (ink, bg, edge) = match (&ready, on) {
+        (Err(_), _) => (INK_3, CLEAR, RULE_STRONG),
+        (Ok(()), true) => (ON_LIVE, LIVE, LIVE),
+        (Ok(()), false) => (INK_2, CLEAR, RULE_STRONG),
+    };
+    let title = match &ready {
+        Err(why) => (*why).to_owned(),
+        Ok(()) if on => "Program on: a patch pressed goes into the section the show is in".to_owned(),
+        Ok(()) => "Program: press, then a patch pressed goes into the section the show is in".to_owned(),
+    };
+    let state = match (&ready, on) {
+        (Err(_), _) => "disabled",
+        (Ok(()), true) => "on",
+        (Ok(()), false) => "off",
+    };
+    rsx! {
+        div { style: "align-self: stretch; display: flex; align-items: center; padding: 0 6px; flex-shrink: 0;",
+            button {
+                "data-signal-program": state,
+                "aria-label": "{title}",
+                title: "{title}",
+                disabled: ready.is_err(),
+                style: "height: 32px; padding: 0 12px; border-radius: 999px; border: 1.5px solid {edge}; background: {bg}; color: {ink}; font-family: {FONT}; font-size: 13px; font-weight: 750; white-space: nowrap; cursor: pointer; box-sizing: border-box;",
+                onclick: move |_| {
+                    if super::program_ready().is_ok() {
+                        let next = !program();
+                        program.set(next);
+                    }
+                },
+                "Program"
+            }
+        }
+    }
+}

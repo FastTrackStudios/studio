@@ -66,6 +66,9 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
             // Old Signal's status icons (its iPad top bar's Panic glyph, MIDI
             // and Audio lights), each a press that says what's wrong; and,
             // the app's, Engine Status (what it follows).
+            if super::program_now().is_some() {
+                super::status::ProgramToggle {}
+            }
             if let Some(engine) = engine.clone() {
                 super::status::EngineStatusIcon { status: engine }
             }

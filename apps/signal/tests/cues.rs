@@ -290,6 +290,7 @@ fn the_status_icons_say_what_runs_and_what_is_wrong() {
     }
     assert!(run.has("[data-signal-icon=audio][data-signal-icon-state=down]"), "no rig runs: audio down");
     assert!(run.has("[data-signal-icon=engine][data-signal-icon-state=own]"), "standalone: Signal's own");
+    assert!(run.has("[data-signal-program=disabled]"), "following nothing: Program can't be on");
 
     run.step = "the audio light pressed";
     run.tap("[data-signal-icon=audio]");

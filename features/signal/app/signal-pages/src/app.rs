@@ -10,7 +10,7 @@ use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::status::EngineStatus;
-use signal_live_view::{Around, LiveRef, RigHere, RigState, SongSwitch};
+use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwitch};
 
 use signal_arrangement_view::{SignalArrangement, SongRef};
 use signal_cues::Cue;
@@ -308,6 +308,15 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             arrangement: Some(match arranged.clone() {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
+            }),
+            // Program mode: a patch pressed while following goes into the
+            // section the show is in (the host's program).
+            program: Some(ProgramHost {
+                following: source().is_some(),
+                program: Callback::new({
+                    let host = host.clone();
+                    move |patch: String| host.0.program(&patch)
+                }),
             }),
             // A Song switch, while a set is open: the next song, as ⏭.
             song: order.read().is_some().then(|| SongSwitch {

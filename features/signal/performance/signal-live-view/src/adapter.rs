@@ -15,7 +15,7 @@ use std::{
 use dioxus::prelude::*;
 use web_time::Instant;
 use parameters::{Normalized, Parameter};
-use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Profile, ProfileDocument, RigFiles, StackId};
+use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Playing, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
 
 use crate::logic;
@@ -192,6 +192,9 @@ pub struct Rig {
     /// The module preset last applied, by module (`Time` → `Ambience · Hall`):
     /// what the browser marks as playing.
     pub modules_applied: Signal<std::collections::BTreeMap<String, String>>,
+    /// Program mode: a patch pressed on the screen while following is
+    /// written into the section the show is in (the app's `program`).
+    pub program: Signal<bool>,
 }
 
 impl PartialEq for Rig {
@@ -215,6 +218,7 @@ impl Rig {
             tuner: Signal::new(TunerView::default()),
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
+            program: Signal::new(false),
         }
     }
 
@@ -232,7 +236,8 @@ impl Rig {
         let press = pressed.take();
         if let Some(press) = press.filter(|press| press.switch == switch && !press.held) {
             let hold = logic::is_hold(press.at.elapsed());
-            self.perform(PerformAction::Press { switch, hold });
+            let played = self.perform(PerformAction::Press { switch, hold });
+            self.pressed_here(played);
         }
     }
 
@@ -246,15 +251,47 @@ impl Rig {
 
     /// A hold-row tile tapped: that switch's hold.
     pub fn hold(&self, switch: usize) {
-        self.perform(PerformAction::Press { switch, hold: true });
+        let played = self.perform(PerformAction::Press { switch, hold: true });
+        self.pressed_here(played);
     }
 
+    /// A stack pressed on the screen.
     pub fn play_stack(&self, stack: &StackId) {
-        self.perform(PerformAction::PlayStack { stack: stack.clone() });
+        let played = self.perform(PerformAction::PlayStack { stack: stack.clone() });
+        self.pressed_here(played);
     }
 
+    /// A patch pressed on the screen (a stack's row, the browser).
     pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
-        self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        let played = self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        self.pressed_here(played);
+    }
+
+    /// A patch played by a press on the screen (never the pedal's): in
+    /// program mode, while following, it's written into the section the
+    /// show is in, and the toast says so, or why not.
+    fn pressed_here(&self, played: Option<Playing>) {
+        let Some(playing) = played else { return };
+        if !*self.program.peek() {
+            return;
+        }
+        let Some(host) = crate::tablet::program_now() else { return };
+        if !host.following {
+            self.say("Not programmed: Signal isn't following another system");
+            return;
+        }
+        let name = self
+            .profile
+            .peek()
+            .stacks
+            .iter()
+            .flat_map(|stack| &stack.patches)
+            .find(|patch| patch.id == playing.patch)
+            .map_or_else(|| playing.patch.0.clone(), |patch| patch.name.clone());
+        match host.program.call(playing.patch.0.clone()) {
+            Ok(()) => self.say(format!("Programmed: {name}")),
+            Err(why) => self.say(format!("Not programmed: {why}")),
+        }
     }
 
     /// Pick a block in the chain (`None`: let it go).
@@ -264,7 +301,8 @@ impl Rig {
     }
 
     /// Does `action` on the profile, and what it says on the rig.
-    pub fn perform(&self, action: PerformAction) {
+    /// What it played, when it played a patch.
+    pub fn perform(&self, action: PerformAction) -> Option<Playing> {
         let mut profile = self.profile;
         let outcome = profile.write().apply(action.clone());
         if let Ok(outcome) = &outcome {
@@ -274,7 +312,7 @@ impl Rig {
                 self.show_tuner(after);
             }
             if !carry {
-                return;
+                return None;
             }
         }
         match outcome {
@@ -284,6 +322,7 @@ impl Rig {
                 if !self.live.rig.play(&id) {
                     tracing::warn!(%id, "the rig has no such patch");
                 }
+                return Some(playing);
             }
             Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
             Ok(Outcome::Tap) => {
@@ -300,6 +339,7 @@ impl Rig {
             Ok(Outcome::Tuner | Outcome::Nothing) => {}
             Err(why) => tracing::warn!(%why, ?action, "refused"),
         }
+        None
     }
 
     /// Show the tuner (the instrument muted into the chain, its tails ringing
@@ -608,7 +648,8 @@ impl Rig {
             && logic::is_hold(press.at.elapsed())
         {
             pressed.set(Some(Press { held: true, ..press }));
-            self.perform(PerformAction::Press { switch: press.switch, hold: true });
+            let played = self.perform(PerformAction::Press { switch: press.switch, hold: true });
+            self.pressed_here(played);
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -698,7 +739,7 @@ mod tests {
 
     #[test]
     fn a_patch_switched_plays_and_isnt_an_edit() {
-        let (document, rig, shown) = after(|rig, _| rig.perform(PerformAction::Press { switch: 1, hold: false }));
+        let (document, rig, shown) = after(|rig, _| { rig.perform(PerformAction::Press { switch: 1, hold: false }); });
         assert!(document.edits().is_empty(), "playing, not editing");
         assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
         assert_ne!(shown.playing, profile().playing);

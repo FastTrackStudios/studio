@@ -153,6 +153,34 @@ pub struct Around {
     /// The set open, for a Song switch: the song on and the press that
     /// goes to the next. None: no set open (the switch is dark).
     pub song: Option<SongSwitch>,
+    /// Program mode's host: whether Signal follows another system now,
+    /// and the app's `program` (a patch into the section the show is in).
+    pub program: Option<ProgramHost>,
+}
+
+/// What program mode needs of the app.
+#[derive(Clone, PartialEq)]
+pub struct ProgramHost {
+    /// Following another system's playback (`Tick.source` is some).
+    pub following: bool,
+    pub program: Callback<String, Result<(), String>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ProgramNow(pub Signal<Option<ProgramHost>>);
+
+/// Program mode's host now (none: the app lends none).
+pub(crate) fn program_now() -> Option<ProgramHost> {
+    try_consume_context::<ProgramNow>().and_then(|program| program.0.peek().clone())
+}
+
+/// Whether program mode can be on: following another system (else why not).
+pub(crate) fn program_ready() -> Result<(), &'static str> {
+    match try_consume_context::<ProgramNow>().and_then(|program| program.0.read().clone()) {
+        Some(host) if host.following => Ok(()),
+        Some(_) => Err("Program needs Signal following another system's playback"),
+        None => Err("Program isn't here"),
+    }
 }
 
 /// A Song switch's song: its title, and the app's next song.
@@ -278,6 +306,11 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     if *song.peek() != lent {
         song.set(lent);
     }
+    let mut program = use_context_provider(|| ProgramNow(Signal::new(None))).0;
+    let lent = around.as_ref().and_then(|around| around.program.clone());
+    if *program.peek() != lent {
+        program.set(lent);
+    }
     let ticking = rig.clone();
     use_future(move || {
         let rig = ticking.clone();
@@ -343,7 +376,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _ }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _ }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
         None => (rsx! {}, None, false, None, None, None, None, None),
     };
     let has_chart = chart.is_some();
