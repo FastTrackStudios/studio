@@ -297,7 +297,7 @@ impl Desktop {
             }
             None => tracing::warn!(song = %title, patch = %cue.patch, "signal: the cue's patch isn't in the profile"),
         }
-        state.cue = Some(format!("{} · {} ({}/{})", cue.section, cue.patch, at.cue + 1, cues.len()));
+        state.cue = Some(cue_words(cue, at.cue, cues.len()));
     }
 
     fn now_ms(&self) -> f64 {
@@ -353,6 +353,11 @@ impl Desktop {
         let (_, folder) = state.folders.iter().find(|(each, _)| *each == entry)?;
         profile_in_session(&std::fs::read_to_string(session_file(Path::new(folder.as_deref()?))?).ok()?)
     }
+}
+
+/// Cue `cue` (`at` of `of`) in words: its section, its patch, where.
+fn cue_words(cue: &signal_cues::Cue, at: usize, of: usize) -> String {
+    format!("{} · {} ({}/{})", cue.section, cue.patch, at + 1, of)
 }
 
 /// The rig link served on `port` behind the pass kept at `pass_file`
@@ -589,15 +594,25 @@ impl SignalHost for Desktop {
 
     fn set_sections(&self, entry: EntryId, sections: Vec<SongSection>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
-        let (_, title) = state.songs.iter().find(|(each, _)| *each == entry).ok_or("the song isn't in the set open")?;
+        let title = state.songs.iter().find(|(each, _)| *each == entry).map(|(_, title)| title.clone()).ok_or("the song isn't in the set open")?;
         let cues = sections.into_iter().map(|section| signal_cues::Cue { section: section.name, patch: section.patch }).collect();
         // The sheet as it is on disk now, this song's cues replaced.
-        let next = crate::song::with_cues(&read_sheet(&self.home), title, cues);
+        let next = crate::song::with_cues(&read_sheet(&self.home), &title, cues);
         let backed = crate::song::write_sheet(&self.home.join(CUE_SHEET), &next, !state.backed_up)?;
         if let Some(backed) = backed {
             tracing::info!(backup = %backed.display(), "signal: the cue sheet backed up before its first edit");
         }
         state.backed_up = true;
+        // The words for the place, if it's in this song, said again (the
+        // patch isn't played again: an edit isn't a step).
+        if let Some(at) = state.place
+            && state.songs.get(at.song).is_some_and(|(each, _)| *each == entry)
+        {
+            let cues = next.cues(&title).to_vec();
+            let cue = at.cue.min(cues.len().saturating_sub(1));
+            state.place = Some(signal_cues::Place { cue, ..at });
+            state.cue = cues.get(cue).map(|each| cue_words(each, cue, cues.len()));
+        }
         state.sheet = next;
         Ok(())
     }
