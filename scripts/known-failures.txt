@@ -45,4 +45,3 @@ served::every_action_says_whether_the_engine_serves_it
 
 # studio-mcp: found while measuring the fast set (not one of the engine's 35).
 # The tools/list for the recipes is 170233 characters, 152 tools; the test caps it.
-studio_mcp::tests::the_recipes_tool_list_is_small_enough_for_a_client
