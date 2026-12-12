@@ -442,7 +442,7 @@ impl Screen {
 
     /// The engine's peak store and media store, when the engine is in
     /// this process.
-    fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
+    pub(crate) fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
         self.platform.hub.as_ref().map(|hub| {
             let hub = hub.borrow();
             (hub.engine().peaks.clone(), hub.engine().media.clone())

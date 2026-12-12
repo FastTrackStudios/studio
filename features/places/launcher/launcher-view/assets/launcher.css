@@ -805,3 +805,15 @@
    bar there, their height too (the bar ~50px, the transport 44px, gaps). */
 .ln[data-home-transport="on"] .cn .cn-footspace { height: calc(var(--ln-foot-low, 14px) + 62px + 116px); }
 .ln[data-home-transport="on"] .cn .cn-ctl { min-height: calc(456px + var(--ln-foot-low, 14px) + 62px + 116px); }
+
+/* A laptop's Ignition tab (pages/lights.rs, `LightsView`'s arrangement):
+   the song's progress bar across the top, the page, then the foot as a
+   row under it rather than floating over it, so nothing covers the
+   arrangement. */
+.ln-main.laptop { display: flex; flex-direction: column; background: #0b0b0c; }
+.ln-main.laptop > .ln-top-progress { flex: none; padding: 6px 12px 2px; }
+.ln-main.laptop > .content { position: relative; inset: auto; flex: 1 1 0px; min-height: 0; }
+.ln-main.laptop > .ln-foot { position: relative; left: auto; right: auto; bottom: auto; flex: none; flex-direction: row; justify-content: center; gap: 16px; padding: 0 12px 10px; }
+.ln-main.laptop .cn .cn-footspace { height: 12px; }
+.ln-main.laptop .cn .cn-ctl { min-height: 0; }
+.ln-main.laptop .bk { padding-bottom: 16px; }

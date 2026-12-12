@@ -129,7 +129,16 @@ impl FolderLocks {
 /// playback taken to a cue). Under [`crate::lights_busk::use_ignition`]'s
 /// contexts, as the launcher gives them.
 #[component]
-pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String, #[props(default)] venue: Option<String>) -> Element {
+pub fn IgnitionHere(
+    tab: Tab,
+    shows: launcher_model::ignition::Shows,
+    feed: Element,
+    status: String,
+    #[props(default)] venue: Option<String>,
+    /// A laptop's window: the stage and the song's arrangement on the right.
+    #[props(default)]
+    wide: bool,
+) -> Element {
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
@@ -218,8 +227,9 @@ pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Elem
             {sheet}
         };
     }
+    let arrangement = wide.then(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} });
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
+        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue, arrangement }
     }
 }
 
@@ -808,7 +818,7 @@ pub fn LauncherPanel() -> Element {
             },
         }
     } else {
-        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind())
+        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
     };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
@@ -890,7 +900,7 @@ fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut read
 /// place; else as its `.session` file has them (a project of its own open
 /// in the window), or why there's none. On Lights, the 3D stage on the
 /// venue the song's session is paired with (the stage-viz pane), its view kept still in BLIND (`blind`).
-fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool) -> Element {
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool, wide: bool) -> Element {
     let width = width as f32;
     // The page each tab shows: the table the phone app routes by too.
     match (live, PhonePage::of(tab)) {
@@ -985,6 +995,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                         },
                         status: format!("{name} · this Studio's lights"),
                         venue: Some(venue.file_stem().map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into_owned())),
+                        wide,
                     }
                 }
             }
@@ -998,6 +1009,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                     } else {
                         format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)
                     },
+                    wide,
                 }
             },
         },

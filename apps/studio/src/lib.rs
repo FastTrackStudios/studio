@@ -57,6 +57,7 @@ pub mod follow_table;
 pub mod freezes;
 pub mod devices;
 #[cfg(feature = "window")]
+pub mod ignition_arrangement;
 pub mod launcher;
 pub mod lights_busk;
 pub mod lights_link;

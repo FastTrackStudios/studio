@@ -187,6 +187,9 @@ pub fn LauncherPage(
     let form = if phone { "phone" } else { "desktop" };
     // The now-playing bar over the pill: the pages leave it room.
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
+    // A laptop's Ignition tab: the song's progress bar across the top,
+    // under the window's bar, not over the transport.
+    let progress_on_top = !phone && matches!(here.top(), Some(Opened::Setlist(_))) && here.tab().is_some_and(Tab::is_lights) && here.drives_the_engine();
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
@@ -257,7 +260,10 @@ pub fn LauncherPage(
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }
                 }
             }
-            div { class: "ln-main",
+            div { class: if progress_on_top { "ln-main laptop" } else { "ln-main" },
+                if progress_on_top && let Some(progress) = progress.clone() {
+                    div { class: "ln-top-progress", "data-home-progress": "top", {progress} }
+                }
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
@@ -269,7 +275,7 @@ pub fn LauncherPage(
                     guide,
                     now,
                     on_now,
-                    progress: progress.clone().filter(|_| here.drives_the_engine()),
+                    progress: progress.clone().filter(|_| here.drives_the_engine() && !progress_on_top),
                     on_press,
                 }
             }
