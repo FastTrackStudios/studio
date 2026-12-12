@@ -26,6 +26,7 @@ use signal_performance::{Patch, PatchId, Playing, Profile, Stack, StackId, Switc
 
 pub mod compose;
 pub mod convert;
+pub mod macros;
 pub mod old;
 mod report;
 
@@ -239,10 +240,11 @@ fn patch(
                 name: "Main".into(),
                 input: vec![0, 1],
                 output: 0,
-                blocks,
+                blocks: blocks.clone(),
                 ..signal::Layer::default()
             }],
-            macros: Vec::new(),
+            // Old Signal's macro bar, on the blocks it moves.
+            macros: macros::macros(&blocks),
             bypass: false,
         },
     }

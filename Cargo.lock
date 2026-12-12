@@ -14937,6 +14937,7 @@ dependencies = [
  "facet",
  "facet-styx",
  "modulation",
+ "parameters",
  "reverb",
  "serde",
  "serde_json",

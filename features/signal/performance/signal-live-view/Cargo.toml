@@ -35,8 +35,9 @@ blitz-traits.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 vello.workspace = true
-# Its glyph coordinates go to the GPU as bytes (the window shell turns this on too).
-parley = { version = "0.12", default-features = false, features = ["std", "bytemuck"] }
+# Its glyph coordinates go to the GPU as bytes (the window shell turns this on
+# too); `system`: the computer's fonts, or the grid's labels draw nothing.
+parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }
 frame = { workspace = true, features = ["live"] }
 bytemuck.workspace = true
 
