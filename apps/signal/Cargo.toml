@@ -64,6 +64,10 @@ setlist.workspace = true
 song.workspace = true
 
 # iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
+# The window as a device of its owner's: `--agents` links it to a hub.
+[target.'cfg(unix)'.dependencies]
+device-link = { workspace = true, features = ["native"] }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6.4"
 objc2-foundation = { version = "0.3.2", features = ["NSString"] }

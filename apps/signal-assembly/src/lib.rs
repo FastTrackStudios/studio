@@ -34,6 +34,8 @@ mod relay;
 pub mod song;
 #[cfg(unix)]
 mod served;
+#[cfg(unix)]
+pub mod device;
 
 pub use agents::{ANSWER_WITHIN, Agents};
 pub use card::{Made, MakeRig, choose_interface, on_sound_card};

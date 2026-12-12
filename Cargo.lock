@@ -19580,6 +19580,7 @@ version = "26.12.3"
 dependencies = [
  "actions",
  "agent-socket",
+ "device-link",
  "dioxus",
  "dioxus-native",
  "dirs",
@@ -19631,6 +19632,7 @@ dependencies = [
 name = "signal-assembly"
 version = "26.12.3"
 dependencies = [
+ "action-call",
  "actions",
  "agent-socket",
  "amp-sim",
@@ -19641,6 +19643,7 @@ dependencies = [
  "carrier",
  "comp-engine",
  "delay-engine",
+ "device-link",
  "drum-trigger-engine",
  "effect-slot",
  "eq-engine",
