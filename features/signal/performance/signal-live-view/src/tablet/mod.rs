@@ -25,6 +25,7 @@ mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
 pub mod sidebar;
+pub mod status;
 pub mod song_stacks;
 #[allow(dead_code)]
 mod switches;
@@ -79,6 +80,9 @@ pub struct Around {
     /// The song strip under the top bar, across the screen (old Signal's
     /// gig "progress" slot): the app's.
     pub strip: Option<Element>,
+    /// The engine's status, the app's: its mode, link and what it follows,
+    /// for the top bar's icons at its right.
+    pub engine: Option<status::EngineStatus>,
 }
 
 /// Signal Live's whole screen, filling what it's put in: the top bar, the
@@ -238,9 +242,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist, strip) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip }) => (status, way_out, narrow, setlist, strip),
-        None => (rsx! {}, None, false, None, None),
+    let (status, way_out, narrow, setlist, strip, engine) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip, engine }) => (status, way_out, narrow, setlist, strip, engine),
+        None => (rsx! {}, None, false, None, None, None),
     };
     // The sidebar's tab: the profile (the switches' own), or the set.
     // On the set when there is one: a show is played from it.
@@ -254,6 +258,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 on_sidebar: move |()| sidebar.toggle(),
                 status,
                 narrow,
+                engine,
                 mode: if setlist_shown { 2 } else { 1 },
                 on_mode: move |mode: u32| {
                     if mode == 1 || (mode == 2 && has_setlist) {

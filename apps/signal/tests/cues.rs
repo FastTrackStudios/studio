@@ -270,3 +270,30 @@ fn the_song_strip_steps_the_set_and_its_bar_plays_a_section() {
     run.frame();
     run.until("the section there on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
 }
+
+/// The top bar's status icons at its right: Engine Status (what it
+/// follows), the engine warning, MIDI and audio, each a press that says
+/// what's wrong.
+#[test]
+fn the_status_icons_say_what_runs_and_what_is_wrong() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the icons", Duration::from_secs(10), |run| run.has("[data-signal-icon=audio]"));
+    for icon in ["engine", "warning", "midi", "audio"] {
+        assert!(run.has(&format!("[data-signal-icon={icon}]")), "the {icon} icon");
+    }
+    assert!(run.has("[data-signal-icon=audio][data-signal-icon-state=down]"), "no rig runs: audio down");
+    assert!(run.has("[data-signal-icon=engine][data-signal-icon-state=own]"), "standalone: Signal's own");
+
+    run.step = "the audio light pressed";
+    run.tap("[data-signal-icon=audio]");
+    run.until("its panel", Duration::from_secs(10), |run| run.has("[data-signal-status-panel=Audio]"));
+    let notes = run.values("data-signal-status-note");
+    assert!(notes.iter().any(|(label, text)| label == "AUDIO" && text.contains("No rig is running")), "says no rig runs: {notes:?}");
+}

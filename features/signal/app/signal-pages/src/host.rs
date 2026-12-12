@@ -58,9 +58,6 @@ pub struct Tick {
     /// Where the set is stepped to: the song (its entry) and its section
     /// (an index into [`SignalHost::sections`]), when the host has cues.
     pub place: Option<(EntryId, usize)>,
-    /// Where the song is, in seconds, when a transport drives it (none:
-    /// the song strip stands at the section on).
-    pub position: Option<f64>,
 }
 
 /// One of a song's sections, as the cue sheet has it: its name and the
@@ -125,6 +122,17 @@ pub trait SignalHost {
     fn go_to(&self, entry: EntryId, section: usize) {
         let _ = section;
         self.choose(entry);
+    }
+    /// What can be followed, as a person reads each ("Studio @
+    /// voyager:47711"), Signal's own last
+    /// ([`signal_live_view::status::OWN`]).
+    fn sources(&self) -> Vec<String> {
+        vec![signal_live_view::status::OWN.to_owned()]
+    }
+    /// Follow `source` (one of [`sources`](Self::sources)), or nothing:
+    /// Signal's own playback.
+    fn follow(&self, source: Option<String>) {
+        let _ = source;
     }
     /// Song `entry`'s sections changed (a patch, a name, one added,
     /// deleted or moved), kept in the cue sheet. The one way the sheet is

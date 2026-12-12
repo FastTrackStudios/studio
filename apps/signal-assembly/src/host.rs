@@ -90,6 +90,17 @@ struct Follow {
     link: lan_carrier::Link,
 }
 
+/// Following Session's show at `address` (`host[:port]`) with `pass`:
+/// its link opened, the follower on it.
+fn open_follow(address: &str, pass: &str) -> Result<Follow, String> {
+    let pass = lan_carrier::Pass::parse(pass).map_err(|why| format!("the session's pass: {why}"))?;
+    let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass).map_err(|why| format!("following Session at {address}: {why}"))?;
+    Ok(Follow {
+        show: Follower::studio(with_port(address, SHOW_PORT), traced(link.clone())),
+        link,
+    })
+}
+
 /// The rig served on the network: the relay (dropped, it closes) and the
 /// server on this machine's own carrier into it.
 struct Served {
@@ -133,6 +144,9 @@ pub struct Desktop {
     started: Instant,
     state: RefCell<State>,
     pedal: Arc<Pedal>,
+    /// What this Signal can follow: Session's show link at its address,
+    /// with its pass (a Remote device started with `--follow-session`).
+    can_follow: Option<(String, String)>,
 }
 
 /// A peer id for this process on someone else's link: its pid, past the
@@ -180,13 +194,7 @@ impl Desktop {
                             .session_pass
                             .clone()
                             .ok_or("following Session needs its pass (--session-pass)")?;
-                        let pass = lan_carrier::Pass::parse(&pass).map_err(|why| format!("the session's pass: {why}"))?;
-                        let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass)
-                            .map_err(|why| format!("following Session at {address}: {why}"))?;
-                        Some(Follow {
-                            show: Follower::studio(with_port(address, SHOW_PORT), traced(link.clone())),
-                            link,
-                        })
+                        Some(open_follow(address, &pass)?)
                     }
                     None => None,
                 };
@@ -219,7 +227,12 @@ impl Desktop {
             Links::None | Links::Device { .. } => Pedal::new(Some(sheet.pedal.as_str()).filter(|port| !port.is_empty())),
         };
         let load = plan.load;
+        let can_follow = match (&plan.mode, &plan.session_pass) {
+            (Mode::Device { session: Some(address) }, Some(pass)) => Some((address.clone(), pass.clone())),
+            _ => None,
+        };
         let desktop = Desktop {
+            can_follow,
             mode: plan.mode,
             store: FolderStore::new(setlist_files::Folders {
                 songs: plan.songs,
@@ -706,6 +719,54 @@ impl SignalHost for Desktop {
         self.cue(&mut state);
     }
 
+    // For the sync thread (the follower's owner, features/session/
+    // transport-link/follower): `sources` and `follow` go only as far as
+    // starting and stopping the `Follower` this desktop already keeps (a
+    // Remote device started with `--follow-session`, whose address and pass
+    // are `can_follow`). Still to do there: discovering what can be followed
+    // (Studio and Ignition on the network, Ableton through its Studio Link:
+    // `follower::Source::Ableton`), following from Standalone (this desktop
+    // keeps no show link in `Links::None`), and remembering the choice
+    // across starts.
+    fn sources(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .can_follow
+            .iter()
+            .map(|(address, _)| follower::Source::Studio { address: with_port(address, SHOW_PORT) }.label())
+            .collect();
+        out.push(signal_live_view::status::OWN.to_owned());
+        out
+    }
+
+    fn follow(&self, source: Option<String>) {
+        let mut state = self.state.borrow_mut();
+        let Links::Device { follow, .. } = &mut state.links else {
+            tracing::info!(?source, "signal: nothing to follow in this mode");
+            return;
+        };
+        match source {
+            None => {
+                if follow.take().is_some() {
+                    tracing::info!("signal: following stopped: Signal's own");
+                }
+            }
+            Some(source) => {
+                let Some((address, pass)) = &self.can_follow else { return };
+                let label = follower::Source::Studio { address: with_port(address, SHOW_PORT) }.label();
+                if source != label || follow.is_some() {
+                    return;
+                }
+                match open_follow(address, pass) {
+                    Ok(opened) => {
+                        tracing::info!(%source, "signal: following");
+                        *follow = Some(opened);
+                    }
+                    Err(why) => tracing::warn!(%why, "signal: can't follow"),
+                }
+            }
+        }
+    }
+
     fn edit_cues(&self, entry: EntryId, edit: CueEdit) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
@@ -866,7 +927,6 @@ impl SignalHost for Desktop {
             seconds,
             cue: state.cue.clone(),
             place: state.place.and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
-            position: None,
         }
     }
 }

@@ -1,0 +1,376 @@
+//! The top bar's status icons at its right, old Signal's iPad top bar's
+//! (`features/rigs/guitar/src/ui/tablet/topbar.rs` in the legacy tree: the
+//! amber `PanicButton` glyph, then `Indicator { kind: "midi" }` and
+//! `Indicator { kind: "audio" }`), each a press that says what's wrong, in
+//! a panel drawn as the menus' (`menu::MenuPanel`'s frame and rows):
+//!
+//!   engine warning  the Panic glyph, amber while something's wrong: a rig
+//!                   that failed to load, an xrun in the last five seconds,
+//!                   input dropped; quiet ink when all is well
+//!   MIDI            green while the foot controller (the AIRSTEP) is
+//!                   heard, red when one is expected and isn't
+//!   audio           green while the rig runs clean, amber for five seconds
+//!                   after an xrun, red when no rig runs
+//!   engine status   new here (old Signal had none): the mode, the link,
+//!                   what it follows (SYNC LOST in amber when lost), and the
+//!                   choice of what to follow, another system's playback or
+//!                   Signal's own
+//!
+//! What's said is worked out by plain functions ([`engine_warnings`],
+//! [`audio_notes`], [`midi_notes`], [`status_notes`]); the components only
+//! draw them.
+
+use dioxus::prelude::*;
+use signal_widgets::PopupHost;
+
+use super::menu::MENU_W;
+use super::shell::Indicator;
+use super::tokens::*;
+use crate::adapter::{Health, Rig};
+
+/// "Signal's own": following nothing, the rig's own playback.
+pub const OWN: &str = "Signal's own";
+
+/// What the app says of its engine and what it follows (the host's mode,
+/// link and sources), for the Engine Status icon and the warning.
+#[derive(Clone, PartialEq)]
+pub struct EngineStatus {
+    /// The mode's name ("Standalone") and what it does, in a line.
+    pub mode: String,
+    pub mode_words: String,
+    /// The link, in words (empty: none), and whether it's lost.
+    pub link: String,
+    pub lost: bool,
+    /// What's followed now, as a person reads it; none: Signal's own.
+    pub source: Option<String>,
+    /// What can be followed (the host's `sources()`), Signal's own among them.
+    pub sources: Vec<String>,
+    /// Why the last Load failed, if it did.
+    pub failed: Option<String>,
+    /// A source chosen (none: Signal's own); none: nothing to choose.
+    pub on_follow: Option<EventHandler<Option<String>>>,
+}
+
+/// One line of a status panel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    /// Its label, small and spaced ("AUDIO"), or empty.
+    pub label: String,
+    pub words: String,
+    /// Said in the warning amber.
+    pub warn: bool,
+}
+
+fn note(label: &str, words: impl Into<String>, warn: bool) -> Note {
+    Note {
+        label: label.to_owned(),
+        words: words.into(),
+        warn,
+    }
+}
+
+/// Whether the rig has struggled lately: an xrun under five seconds old.
+fn struggling(health: &Health) -> bool {
+    !health.ok()
+}
+
+/// What's wrong with the engine, each in a line: the rig that failed to
+/// load, an xrun just now, input dropped. None: all is well.
+#[must_use]
+pub fn engine_warnings(failed: Option<&str>, health: &Health) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(why) = failed {
+        out.push(format!("The rig didn't load: {why}"));
+    }
+    if struggling(health) {
+        out.push(format!("Audio dropped out just now ({} xruns since start)", health.xruns.unwrap_or(0)));
+    }
+    if health.dropped > 0 {
+        out.push(format!("{} blocks of input dropped", health.dropped));
+    }
+    out
+}
+
+/// The audio light's tone and what its press says: red with no rig
+/// running, amber after an xrun, green when clean.
+#[must_use]
+pub fn audio_notes(running: bool, device: &str, health: &Health) -> (&'static str, Vec<Note>) {
+    if !running {
+        return (VOID, vec![note("AUDIO", "No rig is running: press Load rig", true)]);
+    }
+    let xruns = health.xruns.unwrap_or(0);
+    let mut notes = vec![
+        note("AUDIO", format!("Running on {device}"), false),
+        note("ROUND TRIP", format!("{:.1} ms", health.round_trip_ms), false),
+        note("XRUNS", format!("{xruns} since start"), struggling(health)),
+    ];
+    if health.dropped > 0 {
+        notes.push(note("INPUT", format!("{} blocks dropped", health.dropped), true));
+    }
+    (pick(struggling(health), WARN, LIVE), notes)
+}
+
+/// The MIDI light's tone and what its press says: the foot controller's
+/// port when it's heard, red when one is expected and isn't, quiet when
+/// none is.
+#[must_use]
+pub fn midi_notes(expected: bool, port: Option<&str>) -> (&'static str, Vec<Note>) {
+    match (expected, port) {
+        (_, Some(port)) => (LIVE, vec![note("MIDI", format!("The foot controller is connected: {port}"), false)]),
+        (true, None) => (VOID, vec![note("MIDI", "The foot controller (AIRSTEP) isn't connected", true)]),
+        (false, None) => (INK_3, vec![note("MIDI", "No foot controller here", false)]),
+    }
+}
+
+/// What the Engine Status panel says: the mode, the link, what's followed
+/// (SYNC LOST in amber when the link is lost: never quiet).
+#[must_use]
+pub fn status_notes(status: &EngineStatus) -> Vec<Note> {
+    let mut notes = vec![note("MODE", format!("{} · {}", status.mode, status.mode_words), false)];
+    if status.lost {
+        notes.push(note("SYNC LOST", "Nothing heard from what it follows: playing on from the last word", true));
+    }
+    notes.push(note("LINK", if status.link.is_empty() { "No link".to_owned() } else { status.link.clone() }, status.lost));
+    notes.push(note("FOLLOWS", status.source.clone().unwrap_or_else(|| OWN.to_owned()), status.lost));
+    notes
+}
+
+/// The panel's frame: the menus' (`MenuPanel`).
+fn panel() -> String {
+    format!("width: {MENU_W}px; padding: 4px; box-sizing: border-box; background: {SHEET_2}; border: 1px solid {RULE_STRONG}; border-radius: {R_MD}; font-family: {FONT}; color: {INK};")
+}
+
+/// Open a status panel of `notes` (and the follow choices, for Engine
+/// Status) under the icon pressed at `e`, its right edge at the icon's.
+fn open_panel(host: Option<PopupHost>, e: &MouseEvent, title: &'static str, notes: Vec<Note>, follow: Option<EngineStatus>) {
+    let Some(host) = host else { return };
+    let (c, el) = (e.client_coordinates(), e.element_coordinates());
+    let (right, bottom) = (c.x - el.x + 44.0, c.y - el.y + 48.0);
+    host.open(
+        (right - MENU_W).max(8.0),
+        bottom,
+        MENU_W,
+        move || {
+            rsx! { StatusPanel { title, notes: notes.clone(), follow: follow.clone() } }
+        },
+        || {},
+    );
+}
+
+#[component]
+fn StatusPanel(title: &'static str, notes: Vec<Note>, follow: Option<EngineStatus>) -> Element {
+    let host = PopupHost::try_use();
+    rsx! {
+        div { "data-signal-status-panel": "{title}", style: "{panel()}",
+            div { style: "padding: 10px 14px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "{title}" }
+            for (i, n) in notes.iter().enumerate() {
+                div { key: "{i}", "data-signal-status-note": "{n.label}", style: "display: flex; flex-direction: column; gap: 2px; padding: 8px 14px;",
+                    if !n.label.is_empty() {
+                        span { style: "font-size: 11px; font-weight: 750; letter-spacing: 0.1em; color: {pick(n.warn, WARN, INK_3)};", "{n.label}" }
+                    }
+                    span { style: "font-size: 15px; font-weight: 560; line-height: 1.35; color: {pick(n.warn, WARN, INK)};", "{n.words}" }
+                }
+            }
+            if let Some(status) = follow {
+                div { style: "height: 1px; margin: 4px 6px; background: {RULE};" }
+                div { style: "padding: 10px 14px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "Follow" }
+                for source in status.sources.iter().cloned() {
+                    {
+                        let own = source == OWN;
+                        let on = if own { status.source.is_none() } else { status.source.as_deref() == Some(source.as_str()) };
+                        let pick_it = status.on_follow;
+                        let chosen = (!own).then(|| source.clone());
+                        rsx! {
+                            button {
+                                key: "{source}",
+                                "data-signal-follow": "{source}",
+                                style: "display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {CLEAR}; color: {INK};",
+                                onclick: move |_| {
+                                    if let Some(pick_it) = pick_it {
+                                        pick_it.call(chosen.clone());
+                                    }
+                                    if let Some(host) = host {
+                                        spawn(async move { host.close() });
+                                    }
+                                },
+                                span { style: "width: 14px; display: flex; justify-content: center;",
+                                    if on { span { style: "width: 8px; height: 8px; border-radius: 999px; background: {FOCUS_FG};" } }
+                                }
+                                span { style: "flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;", "{source}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The engine warning: old Signal's Panic glyph (the amber "!" in its
+/// octagon), amber while something's wrong; a press says what.
+#[component]
+pub fn EngineWarning(failed: Option<String>) -> Element {
+    let rig = use_context::<Rig>();
+    let host = PopupHost::try_use();
+    let warnings = engine_warnings(failed.as_deref(), &rig.health.read());
+    let on = !warnings.is_empty();
+    let ink = pick(on, "#fbbf24", INK_3);
+    let says = if on { warnings.join("; ") } else { "The engine is well".to_owned() };
+    rsx! {
+        button {
+            "aria-label": "Engine: {says}",
+            title: "{says}",
+            "data-signal-icon": "warning",
+            "data-signal-icon-state": pick(on, "warn", "ok"),
+            style: "align-self: stretch; min-width: 48px; flex-shrink: 0; padding: 0 12px; display: flex; align-items: center; justify-content: center; border: none; background: {CLEAR}; cursor: pointer;",
+            onclick: move |e| {
+                let notes = if warnings.is_empty() { vec![note("", "Nothing's wrong: the rig loaded and the audio runs clean", false)] } else { warnings.iter().map(|w| note("", w.clone(), true)).collect() };
+                open_panel(host, &e, "Engine", notes, None);
+            },
+            svg { key: "{ink}", width: "16", height: "16", view_box: "0 0 16 16",
+                path { d: "M5.2 1.5h5.6l3.7 3.7v5.6l-3.7 3.7H5.2l-3.7-3.7V5.2Z", fill: "none", stroke: ink, stroke_width: "1.5", stroke_linejoin: "round" }
+                path { d: "M8 4.8v4", stroke: ink, stroke_width: "1.7", stroke_linecap: "round" }
+                circle { cx: "8", cy: "11.2", r: "1", fill: ink }
+            }
+        }
+    }
+}
+
+/// The MIDI light (old `Indicator { kind: "midi" }`) on the foot controller.
+#[component]
+pub fn MidiLight() -> Element {
+    let rig = use_context::<Rig>();
+    let host = PopupHost::try_use();
+    let expected = rig.live.footswitch.is_some();
+    let port = rig.live.footswitch.as_ref().and_then(|footswitch| footswitch.connected());
+    let _ = rig.health.read();
+    let (tone, notes) = midi_notes(expected, port.as_deref());
+    rsx! {
+        span { "data-signal-icon": "midi", "data-signal-icon-state": "{tone_word(tone)}", style: "align-self: stretch; display: flex;",
+            Indicator { kind: "midi", tone, onclick: move |e: MouseEvent| open_panel(host, &e, "MIDI", notes.clone(), None) }
+        }
+    }
+}
+
+/// The audio light (old `Indicator { kind: "audio" }`) on the rig's health.
+#[component]
+pub fn AudioLight() -> Element {
+    let rig = use_context::<Rig>();
+    let host = PopupHost::try_use();
+    let health = rig.health.read().clone();
+    let (tone, notes) = audio_notes(rig.live.block > 0, &rig.live.device, &health);
+    rsx! {
+        span { "data-signal-icon": "audio", "data-signal-icon-state": "{tone_word(tone)}", style: "align-self: stretch; display: flex;",
+            Indicator { kind: "audio", tone, onclick: move |e: MouseEvent| open_panel(host, &e, "Audio", notes.clone(), None) }
+        }
+    }
+}
+
+/// Engine Status: what runs and what it follows, and the choice of what to
+/// follow. Amber while the sync is lost.
+#[component]
+pub fn EngineStatusIcon(status: EngineStatus) -> Element {
+    let host = PopupHost::try_use();
+    let ink = if status.lost {
+        WARN
+    } else if status.source.is_some() {
+        LIVE
+    } else {
+        INK_3
+    };
+    let says = status.source.clone().unwrap_or_else(|| OWN.to_owned());
+    rsx! {
+        button {
+            "aria-label": "Engine status: following {says}",
+            title: "Following {says}",
+            "data-signal-icon": "engine",
+            "data-signal-icon-state": if status.lost { "lost" } else if status.source.is_some() { "following" } else { "own" },
+            style: "align-self: stretch; min-width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; background: transparent; cursor: pointer;",
+            onclick: move |e| open_panel(host, &e, "Engine status", status_notes(&status), Some(status.clone())),
+            svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16",
+                circle { cx: "8", cy: "8", r: "6.2", fill: "none", stroke: ink, stroke_width: "1.4" }
+                path { d: "M5 9.5 7 7.5l1.6 1.6L11.5 6", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
+            }
+        }
+    }
+}
+
+/// A tone, in a word for a script: ok, warn, down, off.
+fn tone_word(tone: &str) -> &'static str {
+    match tone {
+        t if t == LIVE => "ok",
+        t if t == WARN => "warn",
+        t if t == VOID => "down",
+        _ => "off",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn clean() -> Health {
+        Health {
+            xruns: Some(0),
+            round_trip_ms: 6.0,
+            ..Health::default()
+        }
+    }
+
+    #[test]
+    fn the_warning_says_a_failed_load_a_fresh_xrun_and_dropped_input() {
+        assert!(engine_warnings(None, &clean()).is_empty());
+        let rough = Health {
+            xruns: Some(3),
+            last_xrun: Some(Instant::now()),
+            dropped: 2,
+            ..clean()
+        };
+        let said = engine_warnings(Some("no interface"), &rough);
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(said[0].contains("no interface"));
+        assert!(said[1].contains("3 xruns"));
+    }
+
+    #[test]
+    fn audio_is_red_with_no_rig_amber_after_an_xrun_green_when_clean() {
+        assert_eq!(audio_notes(false, "", &clean()).0, VOID);
+        assert_eq!(audio_notes(true, "MiniFuse", &clean()).0, LIVE);
+        let rough = Health {
+            last_xrun: Some(Instant::now()),
+            ..clean()
+        };
+        let (tone, notes) = audio_notes(true, "MiniFuse", &rough);
+        assert_eq!(tone, WARN);
+        assert!(notes.iter().any(|n| n.label == "XRUNS" && n.warn));
+    }
+
+    #[test]
+    fn midi_is_the_foot_controller() {
+        assert_eq!(midi_notes(true, Some("AIRSTEP")).0, LIVE);
+        assert_eq!(midi_notes(true, None).0, VOID);
+        assert_eq!(midi_notes(false, None).0, INK_3);
+    }
+
+    #[test]
+    fn a_lost_sync_is_said_in_amber_never_quietly() {
+        let status = EngineStatus {
+            mode: "Remote device".into(),
+            mode_words: "following Session".into(),
+            link: "Link lost: playing on".into(),
+            lost: true,
+            source: Some("Studio @ voyager:47711".into()),
+            sources: vec!["Studio @ voyager:47711".into(), OWN.into()],
+            failed: None,
+            on_follow: None,
+        };
+        let notes = status_notes(&status);
+        assert!(notes.iter().any(|n| n.label == "SYNC LOST" && n.warn));
+        let fine = EngineStatus { lost: false, link: String::new(), source: None, ..status };
+        let notes = status_notes(&fine);
+        assert!(notes.iter().all(|n| !n.warn));
+        assert!(notes.iter().any(|n| n.label == "FOLLOWS" && n.words == OWN));
+    }
+}

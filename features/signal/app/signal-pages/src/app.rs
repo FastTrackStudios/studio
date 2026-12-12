@@ -9,6 +9,7 @@ use launcher_model::navigation::{Opened, Where};
 use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
+use signal_live_view::status::EngineStatus;
 use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
 use crate::host::{HostRef, RigNow};
@@ -68,8 +69,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     if tick.rig_changed {
                         made += 1;
                     }
-                    if *position.peek() != tick.position {
-                        position.set(tick.position);
+                    if *position.peek() != tick.seconds {
+                        position.set(tick.seconds);
                     }
                     if *place.peek() != tick.place {
                         place.set(tick.place);
@@ -261,6 +262,22 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 },
             } }),
             strip: Some(strip),
+            engine: Some(EngineStatus {
+                mode: mode.name().to_owned(),
+                mode_words: mode.words(),
+                link: link().words(),
+                lost: link() == Link::Lost,
+                source: source(),
+                sources: host.0.sources(),
+                failed: match rig() {
+                    RigNow::None { failed } => failed,
+                    RigNow::Asked | RigNow::Playing { .. } => None,
+                },
+                on_follow: Some(EventHandler::new({
+                    let host = host.clone();
+                    move |source: Option<String>| host.0.follow(source)
+                })),
+            }),
             // The rig's top bar says no mode or song (owner, 2026-12-12): the
             // song and its sections are the progress bar's, the engine and
             // what it follows the engine-status icon's at the top right.
