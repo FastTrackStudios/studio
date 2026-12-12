@@ -540,14 +540,14 @@ web-app-session:
     cd apps/session-web && dx bundle --platform web -p session-web --release
     just engine-into target/dx/session-web/release/web/public/engine
 
-# Ignition: the stage's page beside it (stage/, at /ignition/stage/). No
+# Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
 web-app-ignition:
     rm -rf target/dx/ignition-web/release/web/public
     cd apps/ignition-web && dx bundle --platform web -p ignition-web --release
-    just stage-into target/dx/ignition-web/release/web/public/stage ignition/stage
+    just stage-into target/dx/ignition-web/release/web/public/stage stage
 
-# Signal: its browser rig beside it (signal/, at /signal/signal/).
+# Signal: its browser rig beside it (signal/, at /signal/ of its subdomain).
 web-app-signal:
     rm -rf target/dx/signal-web-app/release/web/public
     cd apps/signal-web-app && dx bundle --platform web -p signal-web-app --release
@@ -561,6 +561,12 @@ web-apps: web-app-session web-app-ignition web-app-signal
 # at a phone's and a desktop's width, no console errors.
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
+
+# The three apps opening a library as big as a real one (tens of thousands of
+# folders: sample libraries, a song's Media and Backups), from a throwaway Drive
+# node: each reaches the Overview in seconds, by a few dozen requests.
+web-open-large:
+    tests/web/open-large.sh target/dx
 
 # The page while working on it, the made-up library (`?fixture`).
 web-serve: web-signal web-engine web-stage

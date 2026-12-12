@@ -8,7 +8,7 @@
 fn main() {
     studio_web::launch(studio_web::Product {
         app: launcher_model::navigation::App::Signal,
-        base: "/signal",
+        base: "",
         package: env!("CARGO_PKG_NAME"),
     });
 }

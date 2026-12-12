@@ -7,9 +7,10 @@ name = "signal-web-app"
 
 [web.app]
 title = "Signal"
-# Served under /signal/, beside Studio's /studio/ on the same origin
-# (Drive's API at /studio/api, named by config.json).
-base_path = "signal"
+# Served at the root of its own subdomain (signal.fasttrackstudio.app), so no
+# base_path: the exact path `/` is the site's landing page (the deploy answers it
+# before the app), the app's home is the route `/home`. Drive's API is proxied at
+# /studio/api on that origin, named by config.json (docs/apps.md, "Deploying").
 
 [web]
 pre_compress = true

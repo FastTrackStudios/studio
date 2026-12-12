@@ -3,6 +3,14 @@
 //! plus how the library is reached: a share link (`/s/<org>/<token>`, or
 //! `?share=<org>/<token>`), an organization (`?org=`), the made-up library
 //! (`?fixture`), and another device to follow (`?follow=wss://…`).
+//!
+//! The path is the app's routes, the page never rewriting its own address:
+//! `/home` is the app's home, the view it opens on with no words at all (the
+//! first setlist's Overview when there is one, else Home); a place by its name
+//! (`/sessions`, `/setlists`, `/signal`) opens that place, `/setlists/<id>` a
+//! setlist (by id or name) and `/setlists/<id>/<tab>` its tab. Any other path
+//! opens the home view. `/` itself is a domain's landing page, which never loads
+//! the app, so nothing here sends anyone to it.
 
 use launcher_model::navigation::{Opened, Place, Tab, Where};
 use setlist::SetlistId;
@@ -88,7 +96,8 @@ fn share_named(link: &str) -> Option<(String, String)> {
     (!org.is_empty() && !token.is_empty() && !token.contains('/')).then(|| (decoded(org), decoded(token)))
 }
 
-/// What a page's `path` (`/s/<org>/<token>`) and `query` (without its `?`) ask for.
+/// What a page's `path` (the routes above, `/s/<org>/<token>`) and `query`
+/// (without its `?`) ask for.
 ///
 /// # Errors
 ///
@@ -97,6 +106,23 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
     let mut opening = Opening::default();
     if let Some((_, link)) = path.trim_end_matches('/').rsplit_once("/s/") {
         opening.share = share_named(link);
+    }
+    // The base (`/studio`) is the deploy's, not a route: read the segments from the
+    // last place or `setlists` word on, so both `/home` and `/studio/home` mean Home.
+    // A share link's path is its org and token, never a route.
+    let segments: Vec<String> = if opening.share.is_some() { Vec::new() } else { path.split('/').filter(|segment| !segment.is_empty()).map(decoded).collect() };
+    if let Some(at) = segments.iter().position(|segment| segment.eq_ignore_ascii_case("setlists")) {
+        match &segments[at + 1..] {
+            [id] => opening.setlist = Some(id.clone()),
+            [id, tab, ..] => {
+                opening.setlist = Some(id.clone());
+                opening.tab = tab_named(tab);
+            }
+            [] => opening.place = Some(Place::Setlists),
+        }
+    } else if let Some(place) = segments.last().and_then(|segment| place_named(segment)).filter(|place| *place != Place::Home) {
+        // `/home` is no place of its own: it is what the app opens on with no words.
+        opening.place = Some(place);
     }
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').map_or((pair, String::new()), |(key, value)| (key, decoded(value)));
@@ -159,6 +185,28 @@ mod tests {
     #[test]
     fn no_words_open_home() {
         assert_eq!(parse("/", "").unwrap().at(None), Where::at(Place::Home));
+    }
+
+    #[test]
+    fn the_apps_routes_are_its_paths() {
+        // The named home is the app's default view, under the deploy's base or not.
+        for path in ["/home", "/Home/", "/studio/home"] {
+            assert_eq!(parse(path, "").unwrap(), Opening::default(), "{path}");
+        }
+        // Every other place by its name.
+        assert_eq!(parse("/sessions", "").unwrap().place, Some(Place::Sessions));
+        assert_eq!(parse("/setlists", "").unwrap().place, Some(Place::Setlists));
+        // A setlist by id or name, and its tab.
+        let opening = parse("/setlists/Sunday%20Morning", "").unwrap();
+        assert_eq!((opening.setlist.as_deref(), opening.tab), (Some("Sunday Morning"), None));
+        let opening = parse("/setlists/sunday/lyrics", "").unwrap();
+        assert_eq!((opening.setlist.as_deref(), opening.tab), (Some("sunday"), Some(Tab::Lyrics)));
+        // The query still has the last word; other paths open Home.
+        assert_eq!(parse("/home", "place=Sessions").unwrap().place, Some(Place::Sessions));
+        assert_eq!(parse("/nowhere/at/all", "").unwrap().place, None);
+        // A share link's org and token are never routes.
+        let shared = parse("/s/home/setlists", "").unwrap();
+        assert_eq!((shared.place, shared.setlist), (None, None));
     }
 
     #[test]

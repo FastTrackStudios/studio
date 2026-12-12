@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn the_made_up_library_opens_with_its_set_songs_charts_and_team() {
         let drive = drive(20_000).unwrap();
-        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive.clone()), org())).unwrap();
+        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive.clone()), org(), std::rc::Rc::new(|_| {}))).unwrap();
         let home = crate::library::home(&library.store, launcher_model::date_of(20_000));
         assert_eq!(home.setlists.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(), [MADE_UP_SET]);
         let id = crate::library::setlist_named(&library.store, MADE_UP_SET).unwrap();

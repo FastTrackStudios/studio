@@ -84,7 +84,7 @@ impl From<drive_access::DriveError> for Refused {
 ///
 /// Nobody signed in, Drive refused or couldn't be reached, or the link
 /// opens nothing.
-pub async fn open(opening: Opening) -> Result<Ready, Refused> {
+pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready, Refused> {
     let config = match opening.fixture {
         true => None,
         false => browser::config().await,
@@ -94,7 +94,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
             if studio_web_assembly::sign_in::is_callback(&config.callback) {
-                studio_web_assembly::sign_in::finish(&config.callback).await?;
+                studio_web_assembly::sign_in::finish(&config.callback, &browser::home()).await?;
                 return Err("Signed in: going back…".into());
             }
             (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, link.clone())), None)
@@ -121,7 +121,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
             (org.ok_or("no organization to open")?, None)
         }
     };
-    let library = library::open(drive, org).await?;
+    let library = library::open(drive, org, progress).await?;
     let setlist = match (&shared, &opening.setlist) {
         (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
@@ -496,15 +496,52 @@ pub fn Studio(ready: Ready) -> Element {
     }
 }
 
-/// Opening: the library being read, or why it can't be.
+/// How long opening runs before the page says it is taking long, and before it
+/// stops waiting and says why (the last step it was on).
+const SLOW_SECS: u32 = 20;
+const GIVE_UP_SECS: u32 = 150;
+
+/// Opening: the library being read, or why it can't be. Never silent: what it is
+/// doing is on the splash as it goes, a slow open says so, a stuck one gives up
+/// with the step it was on, and a panic is shown too (`browser::show_panic`).
 #[component]
 pub fn App() -> Element {
     let name = crate::product::get().name();
     let opening = use_hook(Opening::from_page);
-    let ready = use_resource(move || open(opening.clone()));
+    let progress = use_signal(String::new);
+    let mut slow = use_signal(|| false);
+    use_future(move || async move {
+        browser::sleep(SLOW_SECS * 1000).await;
+        slow.set(true);
+    });
+    let ready = use_resource(move || {
+        let opening = opening.clone();
+        let say: library::Progress = Rc::new(move |text| {
+            let mut progress = progress;
+            progress.set(text);
+        });
+        async move {
+            let work = Box::pin(open(opening, say));
+            let limit = Box::pin(browser::sleep(GIVE_UP_SECS * 1000));
+            match futures_util::future::select(work, limit).await {
+                futures_util::future::Either::Left((done, _)) => done,
+                futures_util::future::Either::Right(_) => Err(Refused::Said(format!("it took longer than {GIVE_UP_SECS} s (last step: {})", progress.peek()))),
+            }
+        }
+    });
     match &*ready.read() {
         None => rsx! {
-            div { "data-opening": "", style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif;", "Opening {name}…" }
+            div {
+                "data-opening": "",
+                role: "status",
+                "aria-live": "polite",
+                style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; flex-direction:column; gap:8px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                div { "Opening {name}…" }
+                div { "data-opening-progress": "", style: "font-size:13px; opacity:.75;", "{progress}" }
+                if slow() {
+                    div { "data-opening-slow": "", style: "font-size:13px; max-width:28em;", "This is taking longer than it should. If it does not move, reload the page." }
+                }
+            }
         },
         Some(Err(Refused::SignIn { issuer, callback })) => {
             let (issuer, callback) = (issuer.clone(), callback.clone());
@@ -514,7 +551,7 @@ pub fn App() -> Element {
                     div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
                     button {
                         style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
-                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback),
+                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback, &browser::home()),
                         "Sign in"
                     }
                 }
