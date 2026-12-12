@@ -1,0 +1,314 @@
+//! The rig link over a session carrier (`docs/apps.md`, Signal's remote
+//! hosting): a Signal device serving the rig it plays ([`RigServer`]) to
+//! controllers on other machines ([`RigDial`]), each a [`LinkedRig`] on
+//! the controller's screen.
+//!
+//! ```text
+//!  controller: screen ─▶ LinkedRig ─▶ RigDial ──Command──▶ RigServer ─▶ the rig (LiveRig)
+//!                           ▲                                  │
+//!                           └────── FromRig (Rig, State) ◀─────┘
+//! ```
+//!
+//! Loading is the device's own choice: a controller's Load arrives as
+//! [`Asked::Load`] for the device's app to do (or refuse), which then says
+//! what it serves ([`RigServer::serve`]). Nothing here waits or spawns;
+//! each side is polled by its app's clock.
+
+use std::sync::Arc;
+
+use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
+use serde::{Deserialize, Serialize};
+use signal::Patches;
+use signal_performance::{LiveRig, Profile};
+
+use crate::{Command, LinkedRig, ParametersOf, RigState};
+
+/// The device serving the rig: its own peer on its relay.
+pub const RIG: PeerId = PeerId(1);
+
+/// What the device says to its controllers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FromRig {
+    /// It plays `rig` (a profile, or patches alone) at `rate`.
+    Rig { rig: serde_json::Value, rate: u32 },
+    /// It plays nothing; why the last Load failed, if it did.
+    NoRig { failed: Option<String> },
+    /// The answer to [`Command::State`].
+    State(RigState),
+    /// The answer to [`Command::Heard`].
+    Heard(Vec<f32>),
+}
+
+/// What a controller asked the device's app to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Asked {
+    /// Load this rig (a profile, or patches alone) and play it.
+    Load(serde_json::Value),
+    /// Stop and free the rig.
+    Unload,
+}
+
+fn encode<T: Serialize>(message: &T) -> Vec<u8> {
+    // Plain values of strings and numbers: they always serialise.
+    serde_json::to_vec(message).unwrap_or_default()
+}
+
+/// The patches a rig's value holds: a whole profile's, or patches alone.
+#[must_use]
+pub fn patches_in(rig: &serde_json::Value) -> Option<Patches> {
+    if let Ok(profile) = serde_json::from_value::<Profile>(rig.clone()) {
+        return Some(profile.rig_patches());
+    }
+    serde_json::from_value::<Patches>(rig.clone()).ok()
+}
+
+/// The device's side: the rig it plays, served to every controller.
+pub struct RigServer {
+    carrier: CarrierRef,
+    served: Option<(Arc<dyn LiveRig>, serde_json::Value)>,
+    failed: Option<String>,
+}
+
+impl RigServer {
+    /// Serving nothing yet, on `carrier` (as [`RIG`]).
+    #[must_use]
+    pub fn new(carrier: CarrierRef) -> RigServer {
+        RigServer { carrier, served: None, failed: None }
+    }
+
+    /// The controllers there now.
+    #[must_use]
+    pub fn controllers(&self) -> usize {
+        self.carrier.peers().len()
+    }
+
+    /// Serve `rig` (playing the profile or patches `value`), or nothing
+    /// (`failed`: why a Load didn't); every controller is told.
+    pub fn serve(&mut self, rig: Option<(Arc<dyn LiveRig>, serde_json::Value)>, failed: Option<String>) {
+        self.served = rig;
+        self.failed = failed;
+        let said = self.said();
+        let _ = self.carrier.send(To::Everyone, encode(&said));
+    }
+
+    fn said(&self) -> FromRig {
+        match &self.served {
+            Some((rig, value)) => FromRig::Rig { rig: value.clone(), rate: rig.rate() },
+            None => FromRig::NoRig { failed: self.failed.clone() },
+        }
+    }
+
+    /// The controllers' commands since the last poll: each played on the
+    /// rig served (answered when it asks), a newcomer told what's served;
+    /// Load and Unload handed back for the app to do.
+    pub fn poll(&mut self) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        for event in self.carrier.receive() {
+            match event {
+                Event::Joined { peer } => {
+                    let said = self.said();
+                    let _ = self.carrier.send(To::Peer(peer), encode(&said));
+                }
+                Event::Received { from, bytes } => {
+                    let Ok(command) = serde_json::from_slice::<Command>(&bytes) else { continue };
+                    if let Some(answer) = self.play(command, &mut asked) {
+                        let _ = self.carrier.send(To::Peer(from), encode(&answer));
+                    }
+                }
+                Event::Left { .. } => {}
+            }
+        }
+        asked
+    }
+
+    fn play(&self, command: Command, asked: &mut Vec<Asked>) -> Option<FromRig> {
+        match command {
+            Command::Load { rig } => {
+                asked.push(Asked::Load(rig));
+                return None;
+            }
+            Command::Unload => {
+                asked.push(Asked::Unload);
+                return None;
+            }
+            // A controller's own business: it fetches nothing from here.
+            Command::Wanted { .. } => return None,
+            _ => {}
+        }
+        let (rig, _) = self.served.as_ref()?;
+        match command {
+            Command::Play(id) => drop(rig.play(&id)),
+            Command::Set { patch, block, parameter, value } => drop(rig.set(&patch, &block, &parameter, value)),
+            Command::Bypass { patch, block, bypass } => drop(rig.bypass(&patch, &block, bypass)),
+            Command::Mute(muted) => rig.mute_input(muted),
+            Command::Replace { id, chain } => drop(rig.replace_patch(&id, &chain)),
+            Command::State => {
+                return Some(FromRig::State(RigState { patches: rig.patches(), playing: rig.playing(), peak: rig.take_peak(), blocks: 0 }));
+            }
+            Command::Heard => return Some(FromRig::Heard(rig.heard())),
+            Command::Load { .. } | Command::Unload | Command::Wanted { .. } => {}
+        }
+        None
+    }
+}
+
+/// How a controller's link to the device stands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Dialled {
+    /// The device isn't there (yet).
+    Waiting,
+    /// There, playing nothing; why its last Load failed, if it did.
+    NoRig { failed: Option<String> },
+    /// There, playing a rig: the screen's [`LinkedRig`] mirrors it.
+    Rig,
+}
+
+/// A controller's side: the device's rig as a [`LinkedRig`].
+pub struct RigDial {
+    carrier: CarrierRef,
+    parameters_of: ParametersOf,
+    linked: Option<(Arc<LinkedRig>, serde_json::Value)>,
+    state: Dialled,
+}
+
+impl RigDial {
+    /// The controller on `carrier`; a block's parameters for a face from
+    /// `parameters_of` (the built-ins' contracts: [`crate::builtin_parameters`]).
+    #[must_use]
+    pub fn new(carrier: CarrierRef, parameters_of: ParametersOf) -> RigDial {
+        RigDial { carrier, parameters_of, linked: None, state: Dialled::Waiting }
+    }
+
+    /// Ask the device to load `rig` (a profile, or patches alone); whether
+    /// it went (not while the device isn't there).
+    pub fn load(&self, rig: serde_json::Value) -> bool {
+        self.there() && self.carrier.send(To::Peer(RIG), encode(&Command::Load { rig })).is_ok()
+    }
+
+    /// Ask the device to stop its rig; whether it went.
+    pub fn unload(&self) -> bool {
+        self.there() && self.carrier.send(To::Peer(RIG), encode(&Command::Unload)).is_ok()
+    }
+
+    fn there(&self) -> bool {
+        self.carrier.peers().contains(&RIG)
+    }
+
+    /// How it stands.
+    #[must_use]
+    pub fn state(&self) -> &Dialled {
+        &self.state
+    }
+
+    /// The device's rig as the screen reaches it, and what it plays.
+    #[must_use]
+    pub fn linked(&self) -> Option<(Arc<LinkedRig>, serde_json::Value)> {
+        self.linked.clone()
+    }
+
+    /// The screen's calls sent; the device's answers heard. Whether what
+    /// the device serves changed (a new rig, or none): the screen is made
+    /// again.
+    pub fn poll(&mut self) -> bool {
+        if let Some((linked, _)) = &self.linked {
+            for command in linked.take_outgoing() {
+                let _ = self.carrier.send(To::Peer(RIG), encode(&command));
+            }
+        }
+        let mut changed = false;
+        for event in self.carrier.receive() {
+            match event {
+                Event::Received { from, bytes } if from == RIG => match serde_json::from_slice::<FromRig>(&bytes) {
+                    Ok(FromRig::Rig { rig, rate }) => {
+                        if self.linked.as_ref().is_some_and(|(_, value)| *value == rig) {
+                            continue;
+                        }
+                        let Some(patches) = patches_in(&rig) else { continue };
+                        self.linked = Some((Arc::new(LinkedRig::new(&patches, rate, self.parameters_of.clone())), rig));
+                        self.state = Dialled::Rig;
+                        changed = true;
+                    }
+                    Ok(FromRig::NoRig { failed }) => {
+                        changed |= self.linked.take().is_some() || self.state != (Dialled::NoRig { failed: failed.clone() });
+                        self.state = Dialled::NoRig { failed };
+                    }
+                    Ok(FromRig::State(state)) => {
+                        if let Some((linked, _)) = &self.linked {
+                            linked.heard_state(&state);
+                        }
+                    }
+                    Ok(FromRig::Heard(frames)) => {
+                        if let Some((linked, _)) = &self.linked {
+                            linked.heard_frames(frames);
+                        }
+                    }
+                    Err(_) => {}
+                },
+                Event::Left { peer } if peer == RIG => {
+                    changed |= self.linked.take().is_some();
+                    self.state = Dialled::Waiting;
+                }
+                Event::Received { .. } | Event::Joined { .. } | Event::Left { .. } => {}
+            }
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use carrier_fake::FakeNetwork;
+    use signal::{Block, Chain};
+    use signal_performance_fake::FakeRig;
+
+    use super::*;
+    use crate::builtin_parameters;
+
+    fn patches() -> Patches {
+        Patches {
+            patches: vec![("a/a".into(), Chain::serial("a", vec![Block::signal("eq", "eq")])), ("b/b".into(), Chain::serial("b", vec![]))],
+            playing: "a/a".into(),
+        }
+    }
+
+    #[test]
+    fn a_controller_loads_the_devices_rig_and_plays_it_from_afar() {
+        let network = FakeNetwork::new();
+        let mut server = RigServer::new(Arc::new(network.join(RIG)));
+        let mut dial = RigDial::new(Arc::new(network.join(PeerId(7))), Arc::new(builtin_parameters));
+        server.poll();
+        dial.poll();
+        assert_eq!(*dial.state(), Dialled::NoRig { failed: None }, "the device says it plays nothing");
+
+        let value = serde_json::to_value(patches()).unwrap();
+        assert!(dial.load(value.clone()));
+        assert_eq!(server.poll(), vec![Asked::Load(value.clone())], "loading is the device's to do");
+        let rig = Arc::new(FakeRig::new(&patches()));
+        server.serve(Some((rig.clone(), value)), None);
+        assert!(dial.poll(), "the controller hears the rig");
+        let (linked, _) = dial.linked().expect("a linked rig");
+
+        assert!(linked.play("b/b"));
+        dial.poll();
+        server.poll();
+        assert_eq!(rig.playing(), "b/b", "the press played on the device");
+
+        server.serve(None, Some("no interface".into()));
+        assert!(dial.poll());
+        assert!(dial.linked().is_none());
+        assert_eq!(*dial.state(), Dialled::NoRig { failed: Some("no interface".into()) });
+    }
+
+    #[test]
+    fn a_late_controller_is_told_what_plays() {
+        let network = FakeNetwork::new();
+        let mut server = RigServer::new(Arc::new(network.join(RIG)));
+        let value = serde_json::to_value(patches()).unwrap();
+        server.serve(Some((Arc::new(FakeRig::new(&patches())), value)), None);
+        let mut dial = RigDial::new(Arc::new(network.join(PeerId(9))), Arc::new(builtin_parameters));
+        server.poll();
+        assert!(dial.poll());
+        assert_eq!(*dial.state(), Dialled::Rig);
+    }
+}

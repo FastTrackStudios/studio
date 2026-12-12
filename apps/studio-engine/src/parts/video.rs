@@ -28,16 +28,40 @@ impl Engine {
         }
     }
 
+    /// Give the engine the app's video (`studio_assembly::video` for
+    /// Studio): the video kind played from now on (the graph is followed
+    /// again, so the items already there play), capture into the session,
+    /// and the copies a render plays the song through make theirs the same
+    /// way. Until then a video item plays nothing and `video_capture.*` is
+    /// refused by name.
+    ///
+    /// # Errors
+    /// Its reader or writer thread didn't start.
+    pub fn register_video(&self, making: video_making::VideoMakingRef) -> std::io::Result<()> {
+        let video = making.start()?;
+        video.set_folder(&self.media_folder.lock().unwrap_or_else(PoisonError::into_inner));
+        *self.video.write().unwrap_or_else(PoisonError::into_inner) = Some(video.clone());
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.kinds = crate::parts::media::kinds_keeping(&self.media, mix.rate, &mix.lighting, Some(video.as_ref()), &mix.keep_pitch);
+        mix.video_making = Some(making);
+        mix.follow(&self.project.state());
+        Ok(())
+    }
+
+    /// The app's video, when registered.
+    pub fn video(&self) -> Option<Arc<dyn video_making::Video>> {
+        self.video.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Record video from `device` from now on (a camera, a capture card, a
     /// screen; a test's fake). Whatever was open closes, and a recording
-    /// running is stopped without its items.
-    pub fn set_video_device(&self, device: Box<dyn video_device::VideoDevice>) {
-        let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(open) = capture.device.as_mut() {
-            open.close();
+    /// running is stopped without its items. With no video registered the
+    /// device is closed: there's nothing to record into.
+    pub fn set_video_device(&self, mut device: Box<dyn video_device::VideoDevice>) {
+        match self.video() {
+            Some(video) => video.set_device(device),
+            None => device.close(),
         }
-        let _ = capture.recorder.apply(&video_item::RecordAction::DisarmVideoCapture);
-        capture.device = Some(device);
     }
 
     /// The project's picture edit at `rate` frames a second, as a list to
@@ -45,28 +69,30 @@ impl Engine {
     /// what's on top frame by frame, a picture with its linked sound on
     /// channel B. A video item whose media hasn't been looked at is probed
     /// here (the document isn't changed); one the decoder can't read (no
-    /// decoder on this platform, a file that's gone) is left out, and said.
+    /// decoder on this platform or in this app, a file that's gone) is left
+    /// out, and said.
     pub fn edit_list(&self, title: &str, rate: video::FrameRate) -> video_edit_list::EditList {
         let state = self.project.state();
+        let video = self.video();
         let items: Vec<item::Item> = state
             .items
             .all()
             .iter()
             .map(|item| {
-                let Some(mut video) = video_item::VideoItem::of(item).filter(|video| video.info.is_none()) else {
+                let Some(mut found) = video_item::VideoItem::of(item).filter(|video| video.info.is_none()) else {
                     return item.clone();
                 };
-                video.info = video_decoder::VideoDecoder::probe(&*self.video.decoder, &video.source).ok();
-                item::Item { data: video.to_data(), ..item.clone() }
+                found.info = video.as_ref().and_then(|video| video.probe(&found.source));
+                item::Item { data: found.to_data(), ..item.clone() }
             })
             .collect();
         let tracks: Vec<TrackId> = state.tracks.all().iter().map(|track| track.id).collect();
         video_edit_list::edit_list(title, &items, &tracks, rate)
     }
 
-    /// Where video recording is.
+    /// Where video recording is (idle with no video registered).
     pub fn video_capture_state(&self) -> video_item::recording::RecordState {
-        self.capture.lock().unwrap_or_else(PoisonError::into_inner).recorder.state()
+        self.video().map_or(video_item::recording::RecordState::Idle, |video| video.capture_state())
     }
 
     /// A video capture action: arming opens the source, disarming closes it;
@@ -74,50 +100,26 @@ impl Engine {
     /// and puts its video item on its track, one step, and says which.
     pub(crate) fn capture_video(&self, action: &video_item::RecordAction) -> Result<Option<serde_json::Value>, video_decoder::writer::CaptureError> {
         use video_decoder::writer::CaptureError;
-        use video_item::RecordAction as Asked;
-        let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
-        let Capture { device, recorder } = &mut *capture;
-        match action {
-            Asked::ArmVideoCapture { source, format } => {
-                let Some(device) = device.as_mut() else {
-                    return Err(CaptureError::Device {
-                        error: video_device::VideoDeviceError::NoSuchSource { id: source.clone() },
-                    });
-                };
-                recorder.apply(action)?;
-                if let Err(error) = device.open(source, *format, recorder.callback()) {
-                    let _ = recorder.apply(&Asked::DisarmVideoCapture);
-                    return Err(CaptureError::Device { error });
-                }
-                Ok(None)
-            }
-            Asked::DisarmVideoCapture => {
-                recorder.apply(action)?;
-                if let Some(device) = device.as_mut() {
-                    device.close();
-                }
-                Ok(None)
-            }
-            Asked::StopVideoCapture => {
-                let Some(ran) = recorder.apply(action)? else { return Ok(None) };
-                let id = item::ItemId(self.project.state().items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1);
-                let actions: Vec<ProjectAction> = ran.finish(id, None).into_iter().map(ProjectAction::from).collect();
-                if actions.is_empty() {
-                    return Ok(Some(serde_json::json!({ "written": 0 })));
-                }
-                self.project
-                    .execute_all(actions)
-                    .map_err(|why| CaptureError::Encode { error: video_decoder::writer::EncodeError::Failed { file: ran.file.clone(), why: why.to_string() } })?;
-                Ok(Some(serde_json::json!({
-                    "item": id.0,
-                    "file": ran.file.0,
-                    "written": ran.written,
-                    "dropped": ran.dropped,
-                    "repeated": ran.repeated,
-                })))
-            }
-            Asked::StartVideoCapture { .. } | Asked::RealignVideoCapture { .. } => recorder.apply(action).map(|_| None),
+        let Some(video) = self.video() else { return Ok(None) };
+        let Some(ran) = video.capture(action)? else { return Ok(None) };
+        if !matches!(action, video_item::RecordAction::StopVideoCapture) {
+            return Ok(None);
         }
+        let id = item::ItemId(self.project.state().items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1);
+        let actions: Vec<ProjectAction> = ran.finish(id, None).into_iter().map(ProjectAction::from).collect();
+        if actions.is_empty() {
+            return Ok(Some(serde_json::json!({ "written": 0 })));
+        }
+        self.project
+            .execute_all(actions)
+            .map_err(|why| CaptureError::Encode { error: video_decoder::writer::EncodeError::Failed { file: ran.file.clone(), why: why.to_string() } })?;
+        Ok(Some(serde_json::json!({
+            "item": id.0,
+            "file": ran.file.0,
+            "written": ran.written,
+            "dropped": ran.dropped,
+            "repeated": ran.repeated,
+        })))
     }
 
     /// The clock frame being heard now: what the device has played, less
@@ -133,38 +135,15 @@ impl Engine {
     /// isn't black. Read its pixels from [`Engine::video_pool`].
     pub fn picture_at(&self, heard: u64) -> Option<video::FrameHandle> {
         let pictures = self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let black = self.video.black;
+        let black = self.video().and_then(|video| video.black());
         self.project.state().tracks.all().iter().find_map(|track| pictures.get(&track.id)?.at(heard).filter(|frame| Some(*frame) != black))
     }
 
-    /// The frames pictures are decoded into.
-    pub fn video_pool(&self) -> &Arc<video::FramePool> {
-        self.video.reader.pool()
+    /// The frames pictures are decoded into (one black frame with no video).
+    pub fn video_pool(&self) -> Arc<video::FramePool> {
+        self.video().map_or_else(|| self.no_video.clone(), |video| video.pool().clone())
     }
-}
-
-/// Video capture: the device frames come from, and the recorder.
-pub(crate) struct Capture {
-    /// None until one is given (`Engine::set_video_device`). A system one,
-    /// AVFoundation's cameras and screens on macOS, isn't built: it needs
-    /// the camera and screen-recording permissions a person grants the app.
-    pub(crate) device: Option<Box<dyn video_device::VideoDevice>>,
-    pub(crate) recorder: video_recorder::VideoRecorder,
 }
 
 /// Each track's video outlet, as a display reads it.
 pub(crate) type Pictures = Arc<Mutex<BTreeMap<TrackId, video_outlet::Showing>>>;
-
-/// Frames the engine's pool holds, and their size: what a picture is
-/// decoded to (a quarter of HD; the display scales it).
-pub const VIDEO_FRAMES: u32 = 96;
-
-pub const VIDEO_SIZE: (u32, u32) = (480, 270);
-
-/// The video kind's player part: the system's decoder (AVFoundation on
-/// macOS; elsewhere none yet, and every video item shows black) decoding
-/// into a pool of [`VIDEO_FRAMES`] frames of [`VIDEO_SIZE`].
-pub fn video_items() -> std::io::Result<VideoItems> {
-    let pool = Arc::new(video::FramePool::new(VIDEO_FRAMES, VIDEO_SIZE.0, VIDEO_SIZE.1));
-    VideoItems::start(Arc::new(system_video_decoder::SystemDecoder::new()), pool)
-}

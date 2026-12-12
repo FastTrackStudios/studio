@@ -9,6 +9,7 @@
 //! engine read a slot view of the chains that a named value took the
 //! whole chain out of: no effect played on the track at all.)
 
+mod studio_parts;
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
 use effect_chains::EffectChains;
@@ -36,7 +37,7 @@ fn send(engine: &Engine, edit: SignalEdit) -> Result<Option<Value>, Refusal> {
 
 /// A reverb on track 1, added as the browser adds it; the engine plays it.
 fn with_a_reverb() -> (Engine, Owner, String, String, Processor) {
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
     engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into()).unwrap();
     let owner = Owner::Track(TrackId(1));
     let reverb = Processor { id: "fts:reverb".into(), name: "reverb".into(), hosted: false, parameters: reverb::parameters() };
@@ -82,7 +83,7 @@ fn a_face_control_moved_is_what_the_engine_plays() {
     let mix = reverb.parameters.iter().position(|parameter| parameter.name == "Mix").expect("a mix");
     send(&engine, edit::set_parameter(owner, &layer, &block, &reverb.parameters[mix].id, 0.42)).expect("set");
     assert!(
-        matches!(engine.effects().as_slice(), [report] if report.effect == "fts:reverb" && matches!(report.status, studio_engine::EffectStatus::Ready { name: "reverb", .. })),
+        matches!(engine.effects().as_slice(), [report] if report.effect == "fts:reverb" && matches!(report.status, effect_making::EffectStatus::Ready { name: "reverb", .. })),
         "the reverb engine plays it: {:?}",
         engine.effects()
     );

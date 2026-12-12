@@ -35,7 +35,7 @@ pub fn golden() -> Fixture {
         }
     }
     // Each track coloured by its name, by the golden template's rules (what
-    // the engine does when a track is named: `studio_engine::colours`).
+    // the engine did when a track is named: `track_colours`).
     if let Ok(template) = golden_template::golden().template() {
         for track in project.tracks.all() {
             let color = template.find(&track.name).and_then(|path| path.iter().rev().find_map(|key| template.tracks.get(key.0 as usize).and_then(|t| t.look.color)));

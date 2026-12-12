@@ -9,6 +9,7 @@
 //! The words a script points with come from the views' own lists
 //! ([`vocabulary`]); nothing here names what a view draws.
 
+use song_template::SongTemplate as _;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use actions::{Action, Request};
@@ -98,7 +99,7 @@ const SETTLE_AFTER_A_LOSS: std::time::Duration = std::time::Duration::from_milli
 /// An offline engine with the metronome off, holding `opens`'s project.
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     // Offline, its input hearing what it plays (a take records the mix).
-    let engine = studio_engine::start(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
+    let engine = crate::start_engine(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
         .map_err(|why| format!("the engine didn't start: {why}"))?;
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
     // The golden media the project reads, in a session folder of its own, so
@@ -126,7 +127,9 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
     live(&engine, opens, &folder)?;
     // Its tracks coloured by their names, as the engine colours a rename.
-    engine.colour_by_names().map_err(|why| format!("the tracks weren't coloured: {why}"))?;
+    studio_assembly::song_template(engine.project.clone(), engine.media.clone())
+        .recolour(Vec::new(), true)
+        .map_err(|why| format!("the tracks weren't coloured: {why}"))?;
     // Every file's peaks built before the first frame (a build reads the file
     // through; done here, the frames don't depend on when it finishes).
     for file in files.iter().chain(&library) {
@@ -203,12 +206,12 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         };
         let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
         engine.open_library(&config);
-        return Ok(crate::launcher::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default(), person: None });
+        return Ok(crate::launcher::Places { home: launcher_home::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), person: None }, locks: crate::launcher::FolderLocks::default() });
     }
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
     std::fs::create_dir_all(&setlists).map_err(|why| why.to_string())?;
-    let maker = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    let maker = crate::start_engine(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
     for (song, chart) in HOME_SONGS {
         maker.new_session(&songs.join(song)).map_err(|why| format!("{song}: {why}"))?;
         let text = chart::ChartAction::SetChartText { text: chart.to_owned() };
@@ -233,7 +236,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         use setlist::SetlistStore as _;
         let store = engine.setlist_store().ok_or("the library opened no setlists")?;
         let sunday = store.setlists().setlists().find(|set| set.name == "Sunday Morning").map(|set| set.id.clone()).ok_or("no Sunday Morning")?;
-        let today = launcher_model::days_of(crate::launcher::today());
+        let today = launcher_model::days_of(launcher_home::today());
         let details = setlist::Details {
             kind: setlist::Kind::Service,
             date: Some(launcher_model::date_of(today + 5)),
@@ -254,7 +257,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         // Best effort: a folder left behind is only disk.
         let _ = std::fs::remove_dir_all(scratch);
     }
-    Ok(crate::launcher::Places { songs, setlists, recent_file: Some(root.join(crate::launcher::RECENT_FILE)), presets: config.presets.clone(), locks: crate::launcher::FolderLocks::default(), person: None })
+    Ok(crate::launcher::Places { home: launcher_home::Places { songs, setlists, recent_file: Some(root.join(launcher_home::RECENT_FILE)), presets: config.presets.clone(), person: None }, locks: crate::launcher::FolderLocks::default() })
 }
 
 /// Where a window's caption signal is put once its root has made it.

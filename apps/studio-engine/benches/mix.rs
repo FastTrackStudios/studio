@@ -16,6 +16,8 @@
 //! the rest of the mix plays. `--ahead on` asks for render-ahead (the
 //! device setting); the line says what was asked.
 
+#[path = "../tests/studio_parts/mod.rs"]
+mod studio_parts;
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
@@ -423,7 +425,7 @@ fn main() {
     };
     PERIOD_NS.store(u64::from(a.block) * 1_000_000_000 / u64::from(RATE), Ordering::Relaxed);
     let media = media();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Null,
         block_frames: a.block,
         workers: a.workers,

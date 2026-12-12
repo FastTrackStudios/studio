@@ -5,6 +5,7 @@
 //! song 2 afterwards plays the edited copy (one copy of a song). Song 2 is
 //! rendered offline meanwhile; what needs the live engine is refused.
 
+mod studio_parts;
 use std::path::{Path, PathBuf};
 
 use project::Project as _;
@@ -34,7 +35,7 @@ fn write_wav(path: &Path, value: f32, frames: u32) {
 }
 
 fn engine() -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 256,
         rate: SampleRate::constant(RATE),
@@ -184,6 +185,11 @@ fn a_song_not_open_is_edited_undone_and_saved_while_another_plays() {
         .run_on("Song 2", request(serde_json::json!({ "action": "transport.play" })))
         .expect_err("not song 2's to play");
     assert!(refused.to_string().contains("isn't open"), "{refused}");
+    // The effect library is the app's: asked on a song not open, the app
+    // answers (the engine here has none open, and says so as the open song
+    // would).
+    let library = |song: &str| engine.run_on(song, request(serde_json::json!({ "action": "effect_library.list_effect_files" }))).map_err(|why| why.to_string());
+    assert_eq!(library("Song 2"), library("Song 1"), "song 2's effect library is the app's");
     // An unknown song, said so.
     let unknown = engine.run_on("No Such Song", set_rate(1.0)).expect_err("no such song");
     assert!(unknown.to_string().contains("No Such Song"), "{unknown}");

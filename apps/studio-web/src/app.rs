@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
-use launcher_model::navigation::{Opened, Tab, Where};
+use launcher_model::navigation::{Tab, Where};
 use launcher_model::device_mode::DeviceMode;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use show_position::{ShowAction, ShowPlayer, SongOf};
@@ -28,6 +28,8 @@ pub struct Ready {
     pub note: Option<String>,
     /// Whether edits are saved to Drive (signed in; a link writes nothing yet).
     pub writes: bool,
+    /// The device relay, when one is named (src/device.rs).
+    pub relay: Option<String>,
 }
 
 impl PartialEq for Ready {
@@ -84,7 +86,7 @@ impl From<drive_access::DriveError> for Refused {
 ///
 /// Nobody signed in, Drive refused or couldn't be reached, or the link
 /// opens nothing.
-pub async fn open(opening: Opening) -> Result<Ready, Refused> {
+pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready, Refused> {
     let config = match opening.fixture {
         true => None,
         false => browser::config().await,
@@ -94,7 +96,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
         Some(config) => {
             // The issuer coming back: the code traded, the page goes back where it began.
             if studio_web_assembly::sign_in::is_callback(&config.callback) {
-                studio_web_assembly::sign_in::finish(&config.callback).await?;
+                studio_web_assembly::sign_in::finish(&config.callback, &browser::home()).await?;
                 return Err("Signed in: going back…".into());
             }
             (AnyDrive::Web(studio_web_assembly::web_drive(&config.drive, link.clone())), None)
@@ -121,7 +123,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
             (org.ok_or("no organization to open")?, None)
         }
     };
-    let library = library::open(drive, org).await?;
+    let library = library::open(drive, org, progress).await?;
     let setlist = match (&shared, &opening.setlist) {
         (Some(shared), _) => Some(library::shared_setlist(&library.store, shared).ok_or("the link's setlist isn't there")?),
         (None, Some(name)) => library::setlist_named(&library.store, name),
@@ -139,7 +141,7 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
     // link itself when asked; else the clock, or another device's player.
     let media = match &config {
         Some(config) => crate::engine::Media::Drive { api: config.drive.clone(), org: library.org.0.clone() },
-        None => crate::engine::Media::Plain(format!("{}media/", crate::engine::ENGINE_BASE)),
+        None => crate::engine::Media::Plain(format!("{}media/", crate::engine::engine_base())),
     };
     let follow = opening.follow.clone();
     let made_from = library.clone();
@@ -157,18 +159,43 @@ pub async fn open(opening: Opening) -> Result<Ready, Refused> {
             _ => (Rc::new(show::ClockPlayer::default()), None),
         }
     };
-    let players = crate::players::Players::new(DeviceMode { mode: opening.mode, ..DeviceMode::default() }, make);
+    let product = crate::product::get();
+    // Ignition and Signal load no track audio: Control, whatever was asked.
+    let mode = if product.plays_tracks() { opening.mode } else { launcher_model::device_mode::Mode::Control };
+    let players = crate::players::Players::new(DeviceMode { mode, ..DeviceMode::default() }, make);
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none();
-    Ok(Ready { start: opening.at(setlist), library, players, note, writes })
+    // A split app lands on a set's Overview (docs/apps.md): the one asked
+    // for, else the next one Home lists.
+    let setlist = match (setlist, product.app.view(), opening.place) {
+        (None, Some(_), None) if !opening.realtime => first_setlist(&library, browser::today_days()),
+        (setlist, ..) => setlist,
+    };
+    let start = Where { app: product.app, ..opening.at(setlist) };
+    let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone()));
+    Ok(Ready { start, library, players, note, writes, relay })
+}
+
+/// The setlist a split app lands on: the first Home lists from today
+/// on (not studio work), else the last before it.
+fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
+    let today = launcher_model::date_of(today);
+    let sets: Vec<_> = library::home(&library.store, today).setlists.into_iter().filter(|card| !card.studio).collect();
+    sets.iter().find(|card| card.date.is_none_or(|date| date >= today)).or(sets.last()).map(|card| card.id.clone())
 }
 
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, players, note, writes } = ready;
+    let Ready { library, start, players, note, writes, relay } = ready;
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = relay; // Only a browser links.
+    #[cfg(not(feature = "session-pages"))]
+    let _ = writes; // Only the Session views edit: nothing else writes.
     let player: Rc<dyn ShowPlayer> = players.clone();
+    #[cfg(feature = "session-pages")]
     let forward = Some(players.forward());
+    #[cfg_attr(not(feature = "session-pages"), expect(unused_mut, reason = "only the Session views' mode switch changes it"))]
     let mut mode = use_signal(|| players.mode());
     let width = browser::use_width();
     let today = launcher_model::date_of(browser::today_days());
@@ -237,6 +264,20 @@ pub fn Studio(ready: Ready) -> Element {
     // Drive's changes and saves land in drive-client's callbacks, outside
     // Dioxus: each enters the page's runtime before it touches a signal.
     let runtime = dioxus::core::Runtime::current();
+    // The page as a device an agent elsewhere can reach, when its owner
+    // lets agents in (src/device.rs): kept for the page's life.
+    #[cfg(target_arch = "wasm32")]
+    use_hook({
+        let page: Rc<dyn crate::device::Page> = Rc::new(DevicePage { player: player.clone(), store: store.clone(), order, runtime: runtime.clone() });
+        move || {
+            spawn(async move {
+                let token = studio_web_assembly::sign_in::fresh_token(60_000.0).await;
+                if let Some(link) = crate::device::start(relay, token, crate::product::get().app.name(), page) {
+                    std::mem::forget(link);
+                }
+            });
+        }
+    });
     let refresh = {
         let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
         move || {
@@ -258,6 +299,7 @@ pub fn Studio(ready: Ready) -> Element {
     });
     // An edit saved to Drive: written over the version read, or (changed
     // elsewhere first) read again and said.
+    #[cfg(feature = "session-pages")]
     let keep_session = {
         let (library, refresh, runtime) = (library.clone(), refresh.clone(), runtime.clone());
         move |file: std::path::PathBuf| -> crate::session_view::Keep {
@@ -378,6 +420,13 @@ pub fn Studio(ready: Ready) -> Element {
                     let on = !position.peek().guide;
                     act.clone()(ShowAction::Guide { on });
                 }
+                // Ignition's step of the engine's song: the web's Home has
+                // the song showing, so it steps that.
+                Does::StepSong(by) => {
+                    let songs = order.peek().as_ref().map_or(0, |order| order.songs().len());
+                    let next = at.peek().step_song(by, songs);
+                    go(next);
+                }
                 Does::Section(by) => {
                     let to = chart.peek().as_ref().and_then(|read| library::section_step(&library::section_starts(&read.page), seconds.peek().max(0.0), by));
                     if let Some(to) = to {
@@ -396,11 +445,12 @@ pub fn Studio(ready: Ready) -> Element {
     let guide = position.read().guide;
     let tab = at.read().tab();
     let page = match tab {
+        #[cfg(feature = "session-pages")]
         Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
             (Some(read), Some(id)) => {
                 let n = at.read().song;
                 let file = order.read().as_ref().and_then(|order| match &order.songs().get(n)?.what {
-                    RowKind::Song { folder: Some(folder), .. } => library::session_file(std::path::Path::new(folder)),
+                    RowKind::Song { folder: Some(folder), .. } => library::session_file(&store, std::path::Path::new(folder)),
                     _ => None,
                 });
                 let keep = file.filter(|_| writes).map(keep_session.clone());
@@ -423,15 +473,18 @@ pub fn Studio(ready: Ready) -> Element {
             }
             _ => rsx! {},
         },
+        #[cfg(feature = "signal-pages")]
         Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => {
             let props = crate::signal::SignalTabProps { tab, library: library.clone(), door: crate::players::Door(players.clone()) };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Signal(props) } }
         }
+        #[cfg(feature = "lights-pages")]
         Some(tab) if tab.is_lights() => {
-            let song = (shows_playing && seconds() >= 0.0).then(|| seconds());
-            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(Opened::Realtime)), width: width(), library: library.clone(), seconds: song };
+            let song = (shows_playing && seconds() >= 0.0).then_some(seconds());
+            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)), width: width(), library: library.clone(), seconds: song };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Ignition(props) } }
         }
+        #[cfg(feature = "chart-pages")]
         Some(Tab::Chart | Tab::Lyrics) => match chart() {
             Some(read) => rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } },
             None => rsx! {},
@@ -462,32 +515,96 @@ pub fn Studio(ready: Ready) -> Element {
     }
 }
 
-/// Opening: the library being read, or why it can't be.
+/// How long opening runs before the page says it is taking long, and before it
+/// stops waiting and says why (the last step it was on).
+const SLOW_SECS: u32 = 20;
+const GIVE_UP_SECS: u32 = 150;
+
+/// Opening: the library being read, or why it can't be. Never silent: what it is
+/// doing is on the splash as it goes, a slow open says so, a stuck one gives up
+/// with the step it was on, and a panic is shown too (`browser::show_panic`).
 #[component]
 pub fn App() -> Element {
+    let name = crate::product::get().name();
     let opening = use_hook(Opening::from_page);
-    let ready = use_resource(move || open(opening.clone()));
+    let progress = use_signal(String::new);
+    let mut slow = use_signal(|| false);
+    use_future(move || async move {
+        browser::sleep(SLOW_SECS * 1000).await;
+        slow.set(true);
+    });
+    let ready = use_resource(move || {
+        let opening = opening.clone();
+        let say: library::Progress = Rc::new(move |text| {
+            let mut progress = progress;
+            progress.set(text);
+        });
+        async move {
+            let work = Box::pin(open(opening, say));
+            let limit = Box::pin(browser::sleep(GIVE_UP_SECS * 1000));
+            match futures_util::future::select(work, limit).await {
+                futures_util::future::Either::Left((done, _)) => done,
+                futures_util::future::Either::Right(_) => Err(Refused::Said(format!("it took longer than {GIVE_UP_SECS} s (last step: {})", progress.peek()))),
+            }
+        }
+    });
     match &*ready.read() {
         None => rsx! {
-            div { "data-opening": "", style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif;", "Opening Studio…" }
+            div {
+                "data-opening": "",
+                role: "status",
+                "aria-live": "polite",
+                style: "position:fixed; inset:0; background:#000; color:#9aa0aa; display:flex; flex-direction:column; gap:8px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
+                div { "Opening {name}…" }
+                div { "data-opening-progress": "", style: "font-size:13px; opacity:.75;", "{progress}" }
+                if slow() {
+                    div { "data-opening-slow": "", style: "font-size:13px; max-width:28em;", "This is taking longer than it should. If it does not move, reload the page." }
+                }
+            }
         },
         Some(Err(Refused::SignIn { issuer, callback })) => {
             let (issuer, callback) = (issuer.clone(), callback.clone());
             rsx! {
                 div { "data-sign-in": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; flex-direction:column; gap:18px; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;",
-                    div { style: "font-size:22px; font-weight:700;", "Studio" }
+                    div { style: "font-size:22px; font-weight:700;", "{name}" }
                     div { style: "color:#9aa0aa;", "Sign in to open your setlists." }
                     button {
                         style: "padding:12px 28px; border-radius:999px; border:0; background:#2dd4bf; color:#04211d; font:600 15px system-ui, sans-serif; cursor:pointer;",
-                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback),
+                        onclick: move |_| studio_web_assembly::sign_in::begin(&issuer, &callback, &browser::home()),
                         "Sign in"
                     }
                 }
             }
         }
         Some(Err(Refused::Said(why))) => rsx! {
-            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "Studio couldn't open: {why}" }
+            div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
         },
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
+    }
+}
+
+/// What the page holds, as the device link asks for it (src/device.rs).
+#[cfg(target_arch = "wasm32")]
+struct DevicePage {
+    player: Rc<dyn ShowPlayer>,
+    store: Rc<studio_web_assembly::Store>,
+    order: Signal<Option<RunningOrder>>,
+    runtime: Rc<dioxus::core::Runtime>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl crate::device::Page for DevicePage {
+    fn player(&self) -> &dyn ShowPlayer {
+        &*self.player
+    }
+    fn order(&self) -> Option<RunningOrder> {
+        let _inside = dioxus::core::RuntimeGuard::new(self.runtime.clone());
+        self.order.peek().clone()
+    }
+    fn lights(&self, order: &RunningOrder) -> Vec<(setlist::EntryId, launcher_model::SongLights)> {
+        launcher_home::song_lights(&library::InMemory(&self.store), order)
+    }
+    fn now(&self) -> f64 {
+        show::now_ms()
     }
 }

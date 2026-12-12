@@ -1,0 +1,74 @@
+[package]
+name = "ignition"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition, the lights app: each song's light show played against its session's timeline, locked to the coordinator (Ableton today, Session later), with the busk, sACN out and the 3D stage"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "ignition"
+path = "src/main.rs"
+
+[[bin]]
+name = "ignition-ios"
+path = "src/bin/ignition-ios.rs"
+required-features = ["phone"]
+
+[features]
+default = ["window"]
+# The window on screen (Blitz). Studio's library needs it to build today, so
+# headless is `--headless` on this same build (its tests run so).
+window = ["studio/window"]
+# The iPhone app (`ignition-ios`, scripts/bundle/ios.sh with APP=ignition):
+# Studio's phone build launched as Ignition.
+phone = ["studio/phone"]
+# Studio's in-process harness, for tests/home.rs (`--features showcase`).
+showcase = ["studio/showcase"]
+
+[[test]]
+name = "home"
+required-features = ["showcase"]
+
+[[test]]
+name = "seek"
+required-features = ["showcase"]
+
+[[test]]
+name = "badge"
+required-features = ["showcase"]
+
+[dependencies]
+# For now, all of it: Studio's library launched as Ignition. The transition
+# (docs/apps.md): Ignition's pages and assembly move to crates of their own,
+# and this dependency on another app goes.
+studio = { path = "../studio", default-features = false }
+# dx's renderer is chosen through the package's own dioxus.
+dioxus.workspace = true
+
+[dev-dependencies]
+# tests/devices.rs: a relay in process, an agent reaching a linked Ignition through it.
+device-link = { workspace = true, features = ["relay"] }
+headless-window.workspace = true
+studio-engine.workspace = true
+ignition-link.workspace = true
+launcher-model.workspace = true
+midi-sync.workspace = true
+lan-carrier.workspace = true
+carrier.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+# tests/home.rs: Home on a phone-sized window, in process.
+library-bundle.workspace = true
+launcher-home.workspace = true
+studio-assembly.workspace = true
+studio-config.workspace = true
+# tests/seek.rs: the recital's bar, transport and lights.
+progress-view-model.workspace = true
+setlist.workspace = true
+transport.workspace = true
+project.workspace = true

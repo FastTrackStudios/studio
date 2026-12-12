@@ -63,8 +63,9 @@ impl Engine {
         let song_folder = std::path::PathBuf::from(&folder);
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
         self.media.set_folder(folder.clone());
-        video_decoder::VideoDecoder::set_folder(&*self.video.decoder, &folder);
-        video_decoder::writer::VideoEncoder::set_folder(&*self.video_writer, &folder);
+        if let Some(video) = self.video() {
+            video.set_folder(&folder);
+        }
         media::PeakStore::set_folder(&*self.peaks, folder);
         self.peak_builder.forget();
         let state = self.project.state();
@@ -78,21 +79,21 @@ impl Engine {
 
 /// Every kind of item the engine plays, each with its parts. A kind with a
 /// document part and no player fails the assembly's test. Video plays
-/// through `video`: the system's decoder, the engine's frame pool.
-pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: &VideoItems) -> ItemKinds {
+/// through `video`, the app's (`video-making`), when it has one.
+pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: Option<&dyn video_making::Video>) -> ItemKinds {
     kinds_with(media, rate, &LightingSource::default(), video)
 }
 
 /// [`kinds`], the lighting players finding what they play against in
 /// `lighting` (the engine sets it from the project before they follow).
-pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems) -> ItemKinds {
+pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: Option<&dyn video_making::Video>) -> ItemKinds {
     kinds_keeping(media, rate, lighting, video, &audio_item_player::KeepPitch::default())
 }
 
 /// [`kinds_with`], the audio players keeping pitch at a play rate other
 /// than 1 while `keep_pitch` is on (the engine's: on while following).
-pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems, keep_pitch: &audio_item_player::KeepPitch) -> ItemKinds {
-    ItemKinds::default()
+pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: Option<&dyn video_making::Video>, keep_pitch: &audio_item_player::KeepPitch) -> ItemKinds {
+    let kinds = ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
             media: media.clone(),
@@ -106,7 +107,9 @@ pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &
             rate,
             hz: show_player::DEFAULT_RATE_HZ,
             source: lighting.clone(),
-        })
-        .with_document(VideoItemDocument)
-        .with_player(video.clone())
+        });
+    match video {
+        Some(video) => video.kinds(kinds),
+        None => kinds,
+    }
 }

@@ -1,0 +1,418 @@
+// The three apps' web builds in headless Chrome (docs/apps.md, "Web"): each
+// bundle served at the root of an origin of its own (as the deploy's subdomains
+// are; only the exact path `/` is the site's landing page, the app's home is
+// `/home`), opened on the made-up library at a
+// phone's and a desktop's width. Each lands on a set's Overview; Open goes
+// into its view; every tab of the view shows its page; Back returns to the
+// Overview. The console must stay free of errors. Screenshots of the
+// Overview and each view's tabs go to the shots folder; the wasm each
+// bundle ships is weighed (raw and brotli, as dx wrote it).
+//
+//   node tests/web/apps-check.mjs <dx folder: target/dx> [shots dir] [app…]
+//   APPS_LIVE='https://{app}.fasttrackstudio.app' node tests/web/apps-check.mjs - [shots dir] [app…]
+//
+// With APPS_LIVE the apps are the deployed sites, not local bundles: the same
+// walk through the made-up library (`?fixture`), plus what only a deploy has:
+// the landing at exactly `/` (and its Open app link to the app's home), the
+// app everywhere else (`/home`, `/setlists/<id>`, `/auth/callback`), real 404s
+// for files that aren't there (`/assets`, `/stage`, `/engine`, `/signal`,
+// `/_site`), the headers (COOP/COEP, `.wasm`), config.json, and Sign in going
+// to the issuer with this app's own `/auth/callback` and the issuer's answer
+// coming back to the same app (the issuer's registration of that callback is
+// read from its config, not seen signed out).
+//
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { readFile, mkdir, writeFile, readdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join, extname, normalize } from "node:path";
+import { homedir, tmpdir } from "node:os";
+
+const dx = process.argv[2];
+const live = process.env.APPS_LIVE ?? "";
+const shots = process.argv[3] ?? join(tmpdir(), "apps-web-shots");
+const only = process.argv.slice(4);
+if (!dx && !live) {
+  console.error("usage: node tests/web/apps-check.mjs <target/dx> [shots dir] [session|ignition|signal …]");
+  process.exit(2);
+}
+
+// Each app: its package, where it's served, its view's tabs as the pill
+// labels them, and what each tab's page shows once it's there.
+const APPS = [
+  {
+    name: "session", package: "session-web",
+    overview: ["Overview", "Teams", "Chart", "Lyrics"],
+    view: ["Session", "Mixer", "FX", "Editor"],
+    shows: (tab) => tab === "Mixer"
+      ? `[...document.querySelectorAll("[data-session-view=Mixer] canvas")].some((c) => c.width > 0)`
+      : `[...document.querySelectorAll("[data-session-view=Arrangement] canvas")].some((c) => c.width > 0)`,
+  },
+  {
+    name: "ignition", package: "ignition-web",
+    overview: ["Overview"],
+    view: ["Ignition", "Looks", "FX", "Rig"],
+    // Its More: the lighting cue list, the rig's addresses, colour presets.
+    more: true,
+    shows: () => `!!document.getElementById("ignition-stage-frame")`,
+  },
+  {
+    name: "signal", package: "signal-web-app",
+    overview: ["Overview"],
+    view: ["Signal", "Switches", "Macros", "Browser"],
+    shows: (tab) => `(document.querySelector("[data-signal-tab=${tab}]")?.innerText.trim().length ?? 0) > 0`,
+  },
+].filter((app) => !only.length || only.includes(app.name));
+
+async function chromePath() {
+  if (process.env.CHROME) return process.env.CHROME;
+  const cache = join(homedir(), ".cache/ms-playwright");
+  for (const dir of (await readdir(cache)).sort().reverse()) {
+    const path = join(cache, dir, "chrome-headless-shell-linux64/chrome-headless-shell");
+    if (existsSync(path)) return path;
+  }
+  throw new Error("no headless Chrome: set CHROME");
+}
+
+const types = {
+  ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
+  ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf",
+};
+
+// One app's bundle at the root of an origin of its own, as the deploy serves
+// each on its subdomain: exactly `/` is a placeholder landing with an Open app
+// link to /home; a file is that file; a file that isn't there under a folder of
+// files (assets/, stage/, engine/, signal/, _site/) is a 404; any other path is
+// the app's page (it routes itself).
+const landing = `<!doctype html><title>landing</title><a href="/home">Open app</a>`;
+const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
+function serve(root) {
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://x");
+    const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
+    if (url.pathname === "/" || url.pathname === "/index.html") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end(landing);
+    const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
+    // The made-up library has no config.json.
+    if (path === "/config.json") return res.writeHead(404, headers).end();
+    let file = join(root, path);
+    if (!existsSync(file) || path.endsWith("/")) {
+      if (path.startsWith("/stage/") && path.endsWith("/")) file = join(root, "stage/index.html");
+      else if (filesOnly.some((folder) => path.startsWith(folder))) return res.writeHead(404, headers).end();
+      else file = join(root, "index.html");
+    }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { ...headers, "content-type": types[extname(file)] ?? "application/octet-stream" });
+      res.end(body);
+    } catch {
+      res.writeHead(404, headers).end();
+    }
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+
+async function browser() {
+  const profile = await mkdtemp(join(tmpdir(), "apps-web-chrome-"));
+  const chrome = spawn(await chromePath(), [
+    "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
+    // WebGPU on SwiftShader's Vulkan, for Ignition's stage (docs/web.md).
+    "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--enable-unsafe-swiftshader", "--hide-scrollbars",
+    "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  const url = await new Promise((ok, fail) => {
+    let text = "";
+    const timer = setTimeout(() => fail(new Error("Chrome didn't start")), 20000);
+    chrome.stderr.on("data", (chunk) => {
+      text += chunk;
+      const found = text.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (found) { clearTimeout(timer); ok(found[1]); }
+    });
+  });
+  const socket = new WebSocket(url);
+  await new Promise((ok) => socket.addEventListener("open", ok, { once: true }));
+  let next = 1;
+  const waiting = new Map();
+  // What the page (and the stage's frame) says: errors apart from warnings.
+  const errors = [];
+  const warnings = [];
+  socket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id && waiting.has(message.id)) {
+      const { ok, fail } = waiting.get(message.id);
+      waiting.delete(message.id);
+      message.error ? fail(new Error(message.error.message)) : ok(message.result);
+    } else if (message.method === "Runtime.exceptionThrown") {
+      errors.push("exception: " + (message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text));
+    } else if (message.method === "Runtime.consoleAPICalled") {
+      const said = message.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 600);
+      if (message.params.type === "error" || /panick/.test(said)) errors.push("console.error: " + said);
+      else if (message.params.type === "warning") warnings.push("console.warn: " + said);
+    } else if (message.method === "Log.entryAdded" && message.params.entry.level === "error") {
+      errors.push(`log (${message.params.entry.source}): ${message.params.entry.text} ${message.params.entry.url ?? ""}`.slice(0, 600));
+    }
+  });
+  const send = (method, params = {}, sessionId) => new Promise((ok, fail) => {
+    const id = next++;
+    waiting.set(id, { ok, fail });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const page = (method, params) => send(method, params, sessionId);
+  await page("Page.enable");
+  await page("Runtime.enable");
+  await page("Log.enable");
+  const close = async () => {
+    try { await send("Browser.close"); } catch {}
+    socket.close();
+    await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
+    if (chrome.exitCode === null) chrome.kill("SIGKILL");
+    await rm(profile, { recursive: true, force: true });
+  };
+  return { page, errors, warnings, close };
+}
+
+const results = [];
+function check(name, passed, detail = "") {
+  results.push({ name, passed, detail });
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
+}
+
+const mb = (bytes) => `${(bytes / 1e6).toFixed(2)} MB`;
+
+// The wasm a bundle ships: each file under assets/ (raw, and its .br beside
+// it) and those in its folders of its own (stage/, signal/, engine/).
+async function weigh(root) {
+  const found = [];
+  const walk = async (folder) => {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.name.endsWith(".wasm")) {
+        const raw = (await stat(path)).size;
+        const br = existsSync(path + ".br") ? (await stat(path + ".br")).size : null;
+        found.push({ file: path.slice(root.length + 1), raw, br });
+      }
+    }
+  };
+  await walk(root);
+  return found;
+}
+
+async function run() {
+  await mkdir(shots, { recursive: true });
+  // Each app's origin: a local server on its bundle, or its live site.
+  const origins = {};
+  const servers = [];
+  for (const app of APPS) {
+    if (live) {
+      origins[app.name] = live.replace("{app}", app.name).replace(/\/$/, "");
+      continue;
+    }
+    const root = join(dx, app.package, "release/web/public");
+    if (!existsSync(join(root, "index.html"))) {
+      check(`${app.name}: bundled`, false, `no ${root}/index.html (just web-app-${app.name})`);
+      continue;
+    }
+    for (const { file, raw, br } of await weigh(root)) console.log(`     ${app.name}: ${file} ${mb(raw)}${br ? `, brotli ${mb(br)}` : ""}`);
+    const server = await serve(root);
+    servers.push(server);
+    origins[app.name] = `http://127.0.0.1:${server.address().port}`;
+  }
+  const { page, errors, warnings, close } = await browser();
+  const js = async (expression) => {
+    const { result, exceptionDetails } = await page("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const until = async (expression, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      try { const value = await js(expression); if (value) return value; } catch {}
+      await new Promise((ok) => setTimeout(ok, 150));
+    }
+    return null;
+  };
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const shot = async (name) => {
+    const { data } = await page("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(shots, name + ".png"), Buffer.from(data, "base64"));
+  };
+  const press = (selector) => js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+  const pill = () => js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean)`);
+  const on = () => js(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab ?? ""`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  // What only a deploy has (APPS_LIVE): headers, the SPA fallback, config.json,
+  // and Sign in going to the issuer with this app's own callback.
+  const deployed = async (app, origin) => {
+    const tag = `${app.name} live`;
+    const html = (response) => /text\/html/.test(response.headers.get("content-type") ?? "");
+    const isolated = (response) => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp";
+    // The landing: exactly `/`, with a link (not a redirect) to the app's home.
+    const root = await fetch(origin + "/", { redirect: "manual" });
+    const rootText = await root.text();
+    check(`${tag}: / is the landing (200, html, not a redirect)`, root.status === 200 && html(root), `${root.status} ${root.headers.get("content-type")}`);
+    check(`${tag}: the landing has an Open app link to /home`, /href=["']\/home["']/.test(rootText) && /open app/i.test(rootText));
+    const index = await fetch(origin + "/index.html", { redirect: "manual" });
+    check(`${tag}: /index.html is the landing too`, index.status === 200 && (await index.text()) === rootText, String(index.status));
+    // The app: its home and deep links are its page, whatever the path.
+    const home = await fetch(origin + "/home");
+    const homeText = await home.text();
+    check(`${tag}: /home is the app (200, html, not the landing)`, home.status === 200 && html(home) && /<title>/.test(homeText) && homeText !== rootText, `${home.status} ${home.headers.get("content-type")}`);
+    check(`${tag}: COOP/COEP on / and /home`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
+    for (const path of ["/auth/callback?code=x&state=y", "/setlists/some-id", "/setlists/some-id/lyrics", "/s/some-org/some-token", "/any/other/path"]) {
+      const response = await fetch(origin + path);
+      check(`${tag}: ${path.split("?")[0]} is the app (SPA fallback)`, response.status === 200 && html(response) && (await response.text()) === homeText, String(response.status));
+    }
+    // A file that isn't there is a 404, never the page (a missing optional JSON is not HTML).
+    for (const path of ["/assets/no-such-file.js", "/stage/no-such.json", "/engine/no-such.wasm", "/signal/no-such.js", "/_site/no-such.css"]) {
+      const response = await fetch(origin + path);
+      check(`${tag}: ${path} is a 404`, response.status === 404, String(response.status));
+    }
+    const config = await fetch(origin + "/config.json");
+    const settings = config.ok ? await config.json().catch(() => null) : null;
+    check(`${tag}: config.json names Drive`, settings?.drive === "/studio/api", config.ok ? JSON.stringify(settings) : String(config.status));
+    check(`${tag}: config.json's callback is /auth/callback`, (settings?.callback ?? "/auth/callback") === "/auth/callback", settings?.callback ?? "(default)");
+    // The page names its script; the script names the wasm it loads.
+    const script = homeText.match(/["'(]([^"'()\s]*\/assets\/[^"'()\s]+\.js)/)?.[1];
+    const glue = script ? await (await fetch(new URL(script, origin + "/"))).text() : "";
+    const wasm = glue.match(/\/assets\/[A-Za-z0-9_.-]+\.wasm/)?.[0] ?? null;
+    if (wasm) {
+      const response = await fetch(origin + wasm, { method: "HEAD" });
+      check(`${tag}: .wasm is application/wasm and immutable`, response.headers.get("content-type") === "application/wasm" && /immutable/.test(response.headers.get("cache-control") ?? ""), `${response.status} ${response.headers.get("content-type")} ${wasm}`);
+      const br = await fetch(origin + wasm, { method: "HEAD", headers: { "accept-encoding": "br" } });
+      check(`${tag}: .wasm is sent brotli-compressed as it is`, br.headers.get("content-encoding") === "br", String(br.headers.get("content-encoding")));
+    } else check(`${tag}: found a .wasm to check`, false, `no wasm named by ${script ?? "any script"}`);
+    const drive = await fetch(origin + "/studio/api/orgs");
+    check(`${tag}: Drive's API answers at /studio/api`, drive.status < 500 && drive.status !== 404 && !html(drive), String(drive.status));
+    // Sign in (nobody is): to the issuer, with this app's callback.
+    await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await page("Page.navigate", { url: origin + "/home" });
+    const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 60000);
+    check(`${tag}: signed out shows Sign in`, button === "Sign in", button ?? "none");
+    if (button) {
+      await js(`document.querySelector("[data-sign-in] button").click()`);
+      const at = await until(`location.origin !== ${JSON.stringify(origin)} && location.href`, 20000);
+      // Signed out, the issuer sends the browser on to its /login with the
+      // authorize request it was given as `return_to`: that is what the app asked.
+      const landed = at ? new URL(at) : null;
+      const wanted = landed?.searchParams.get("return_to") ? new URL(landed.searchParams.get("return_to"), landed.origin) : landed;
+      const back = wanted?.searchParams.get("redirect_uri");
+      check(`${tag}: Sign in goes to the issuer, back to ${origin}/auth/callback`, back === origin + "/auth/callback" && wanted.searchParams.get("code_challenge_method") === "S256", at ? `${landed.origin}${landed.pathname} → ${wanted.pathname} client_id=${wanted.searchParams.get("client_id")} redirect_uri=${back}` : "stayed");
+      await wait(2500);
+      await shot(`${app.name}-live-signin`);
+      // The way back, as far as it goes without a login: the issuer sends the
+      // browser to the callback with the state it was given. Here it declines
+      // (`error=access_denied`): the app on this origin takes the state it
+      // stored, reads the refusal and says so (a real code is traded the same way).
+      const state = wanted?.searchParams.get("state");
+      if (state) {
+        await page("Page.navigate", { url: `${origin}/auth/callback?error=access_denied&state=${encodeURIComponent(state)}` });
+        const failed = await until(`document.querySelector("[data-opening-failed]")?.textContent`, 60000);
+        check(`${tag}: the callback comes back to this app (reads the issuer's answer)`, !!failed && /declin/i.test(failed), String(failed ?? "no app page").slice(0, 120));
+        await shot(`${app.name}-live-callback`);
+      }
+    }
+  };
+
+  try {
+    for (const app of APPS.filter((app) => origins[app.name])) {
+      const origin = origins[app.name];
+      if (live) await deployed(app, origin);
+      for (const [label, width, height] of [["phone", 390, 844], ["desktop", 1440, 900]]) {
+        const tag = `${app.name} ${label}`;
+        const before = errors.length;
+        await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+        const t0 = Date.now();
+        await page("Page.navigate", { url: `${origin}/home?fixture` });
+        await until(`document.querySelector("[data-studio-web]") || document.querySelector("[data-opening-failed]")`, 60000);
+        const failed = await js(`document.querySelector("[data-opening-failed]")?.textContent ?? ""`);
+        check(`${tag}: opens`, !failed && !!(await js(`!!document.querySelector("[data-studio-web]")`)), failed || `${Date.now() - t0} ms`);
+
+        // Lands on the set's Overview: its songs, its own tabs, Open.
+        const overview = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]") && document.body.innerText`, 20000);
+        check(`${tag}: lands on the set's Overview with Open`, !!overview, overview ? overview.slice(0, 100).replace(/\s+/g, " ") : (await js(`document.body.innerText.slice(0, 160)`)).replace(/\s+/g, " "));
+        const overviewTabs = await pill();
+        check(`${tag}: the Overview's tabs are ${app.name}'s`, app.overview.every((tab) => overviewTabs.includes(tab)) && overviewTabs.every((tab) => [...app.overview, "More"].includes(tab)), overviewTabs.join(" · "));
+        await wait(400);
+        await shot(`${app.name}-${label}-overview`);
+
+        // Open: into the app's view, one tab set, Back beside it.
+        await press("[data-home-press=open-view]");
+        const viewTabs = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean); return t.includes(${JSON.stringify(app.view[0])}) && t; })()`, 10000);
+        check(`${tag}: Open goes into ${app.view.join(" · ")}`, same(viewTabs, app.more ? [...app.view, "More"] : app.view), viewTabs ? viewTabs.join(" · ") : (await pill()).join(" · "));
+        check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
+
+        for (const tab of app.view) {
+          await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
+          const here = await until(`(document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}) && (${app.shows(tab)})`, 30000);
+          check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
+          // The view's first tab at both widths; the rest at the desktop's.
+          if (tab === app.view[0] || label === "desktop") {
+            if (app.name === "ignition" && tab === app.view[0]) {
+              // The stage's own page: drawn on WebGPU (SwiftShader here).
+              const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
+              const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
+              check(`${tag}: the stage draws`, stage?.stage === "drawn", stage ? `${stage.stage}, ${stage.pictures} picture(s), fed ${stage.fed}, ${stage.lit} lit` : "no stage");
+              await wait(1500);
+            } else if (app.name === "session") {
+              await wait(800);
+            } else {
+              await wait(400);
+            }
+            await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+          }
+        }
+
+        if (app.name === "signal" && label === "desktop") {
+          // Load, on the Signal page: the rig in this page's worklet (signal/ beside the page).
+          await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === "Signal")?.click()`);
+          await until(`!!document.querySelector("[data-signal-load]")`, 10000);
+          await press("[data-signal-load]");
+          const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);
+          check(`${tag}: Load starts the rig`, loaded === true, String(loaded ?? (await js(`document.querySelector("[data-signal-rig-row]")?.innerText ?? "no row"`))).replace(/\s+/g, " "));
+          await press("[data-signal-unload]");
+          check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
+        }
+
+        await press("[data-home-press=back]");
+        const back = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab); return t.includes("Overview") && !!document.querySelector("[data-home-press=open-view]"); })()`, 10000);
+        check(`${tag}: Back returns to the Overview`, back === true);
+        // Missing by design: config.json (none: the made-up library) and the
+        // venue's areas.json (read as optional). Listed, not failed.
+        const expected = (line) => /404/.test(line) && /\/config\.json|\/areas\.json/.test(line);
+        const said = errors.slice(before).filter((line) => !expected(line));
+        const known = errors.slice(before).filter(expected);
+        if (known.length) console.log(`     ${tag}: expected 404s: ${known.map((line) => line.split(" ").pop()).join(", ")}`);
+        check(`${tag}: no console errors`, said.length === 0, said.slice(0, 5).join(" | "));
+      }
+      // Deep links: the app's routes open where they say, on the same bundle.
+      await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      const beforeLinks = errors.length;
+      await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture` });
+      const deep = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]")`, 60000);
+      check(`${app.name}: /setlists/<name> opens that setlist's Overview`, !!deep, deep ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
+      await shot(`${app.name}-desktop-deeplink`);
+      await page("Page.navigate", { url: `${origin}/home?fixture` });
+      const homeOpened = await until(`!!document.querySelector("[data-studio-web]")`, 60000);
+      check(`${app.name}: /home opens the app`, !!homeOpened);
+      const linkErrors = errors.slice(beforeLinks).filter((line) => !(/404/.test(line) && /\/config\.json|\/areas\.json/.test(line)));
+      check(`${app.name}: no console errors on the deep links`, linkErrors.length === 0, linkErrors.slice(0, 3).join(" | "));
+    }
+  } finally {
+    await close();
+    for (const server of servers) server.close();
+  }
+  if (warnings.length) console.log(`     ${warnings.length} console warning(s), e.g.: ${[...new Set(warnings)].slice(0, 3).join(" | ")}`);
+  const failed = results.filter((result) => !result.passed);
+  console.log(`\n${results.length - failed.length}/${results.length} passed; screenshots in ${shots}`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+run().catch((why) => {
+  console.error(why);
+  process.exit(1);
+});

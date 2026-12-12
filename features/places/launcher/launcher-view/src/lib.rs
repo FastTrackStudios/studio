@@ -60,7 +60,7 @@ const LAUNCHER_STYLE: &str = include_str!("../assets/launcher.css");
 const SESSIONS_STYLE: &str = include_str!("../assets/sessions.css");
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{Opened, Place, Tab, Where};
+use launcher_model::navigation::{App, Opened, Place, Tab, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
 use chrome::{Foot, MoreSheet, Sidebar};
@@ -68,7 +68,7 @@ pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, SignalView};
 pub use pages::desk::{Picked, RigAddresses, RigTest};
-pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewSwitch, now_ms, set_clock_offset};
+pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, now_ms, set_clock_offset};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
@@ -164,8 +164,8 @@ pub fn LauncherPage(
     /// Listening with the guide.
     #[props(default)]
     guide: bool,
-    /// A song's progress bar on Chart and Lyrics, the app's to draw; else
-    /// its sections as a strip.
+    /// A song's progress bar on Chart and Lyrics, the app's to draw (else
+    /// its sections as a strip); on Ignition's tabs, over the transport.
     #[props(default)]
     progress: Option<Element>,
     /// The song the engine has: the now-playing bar over the pill on a
@@ -222,7 +222,7 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), Some(Tab::Teams)) => rsx! { pages::detail::TeamsView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), _) => rsx! {
-            pages::set::SetView { order: order(), today: listed.today, phone, on_press }
+            pages::set::SetView { order: order(), today: listed.today, phone, lighting: here.app == App::Ignition, rigs: here.app == App::Signal, on_press }
         },
         (Some(Opened::Session(_)), Some(Tab::Review)) => rsx! {
             ReviewView { title: session.read().as_ref().map(|facts| facts.title.clone()).unwrap_or_default(), on_press }
@@ -247,6 +247,7 @@ pub fn LauncherPage(
             "data-home": "",
             "data-home-width": form,
             "data-home-now": if with_now { "on" } else { "" },
+            "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
             if !phone {
                 nav { class: "ln-side", "data-home-sidebar": "",
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }
@@ -256,7 +257,17 @@ pub fn LauncherPage(
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
-                Foot { at: here.clone(), phone, cued: order.read().as_ref().is_some_and(|order| order.cued), playing, guide, now, on_now, on_press }
+                Foot {
+                    at: here.clone(),
+                    phone,
+                    cued: order.read().as_ref().is_some_and(|order| order.cued),
+                    playing,
+                    guide,
+                    now,
+                    on_now,
+                    progress: progress.clone().filter(|_| here.drives_the_engine()),
+                    on_press,
+                }
             }
             if phone && here.drawer {
                 div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Drawer(false)) }
@@ -265,7 +276,7 @@ pub fn LauncherPage(
                 }
             }
             if here.sheet {
-                MoreSheet { on_press }
+                MoreSheet { app: here.app, on_press }
             }
         }
     }

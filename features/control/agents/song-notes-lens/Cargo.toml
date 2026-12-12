@@ -1,0 +1,17 @@
+[package]
+name = "song-notes-lens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's notes for an agent, through the contracts every app shares: the song's own notes (the library's `Song.notes`) and notes anchored to a section or bar (the session's points of interest). song_notes_read and song_notes_write, the same in every app's MCP"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+architect-surface.workspace = true
+serde_json.workspace = true
+project.workspace = true
+marker.workspace = true
+song-place.workspace = true

@@ -1,0 +1,204 @@
+# Session's MCP server: an agent mixing, editing and preparing songs
+
+`session mcp` is Session's own MCP server: everything an agent needs to mix a
+song and its drums, edit and comp, prepare a setlist and update a chart and
+its lyrics, against the real song data. It is Studio's server
+(`features/control/agents/studio-mcp`) with Session's profile
+(`studio_mcp::SESSION`): Session's name and instructions, the multitrack tool
+sets, and a prompt for each job below. It follows [`docs/ignition/mcp.md`](../ignition/mcp.md);
+Session is one app of [the family](../apps.md).
+
+## Register it
+
+Claude Code, on a machine where Session is running:
+
+```sh
+claude mcp add session -- session mcp
+```
+
+| Machine | Command |
+|---|---|
+| Voyager (the installed app) | `claude mcp add session -- /Applications/Session.app/Contents/MacOS/session mcp` |
+| battleship (a build) | `claude mcp add session -- /run/media/Development/<worktree>/target/debug/session mcp` (`cargo build -p session-app`) |
+| No Session open (a library folder, on a copy) | `claude mcp add session -- session mcp --library <folder> --setlist <id>` |
+
+- **Which app it attaches to.** The newest running *Session* for this user,
+  found by its control socket's card (`app: "Session"`). A Studio or an
+  Ignition running beside it on the same machine is never chosen; `--socket
+  <path>` names one exactly. None running: it says which apps are, and
+  `--start` starts a headless Session (left running for the next).
+- **`--library <folder>`**: a headless Session of the server's own over a
+  library (`<folder>/Songs`, `<folder>/Setlists`), on its own clock, stopped
+  when the server ends. Work on a *copy* of the songs this way, never on the
+  owner's live library: a song's saves and a setlist's edits are written.
+- `--tools a,b` chooses the sets offered from the start; `--http
+  127.0.0.1:<port>` serves streamable HTTP instead of stdio.
+
+## What it offers
+
+| Set | Holds | Offered at the start |
+|---|---|---|
+| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
+| `songs` | the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change | no |
+| `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
+| `edit`, `comp`, `midi`, `chart` | items, tempo, markers, computed edits, takes, lanes and comps, MIDI notes, the chart and its lyrics | no |
+| `listen`, `transport`, `session`, `devices`, `window` | the rest of each | no |
+
+`tools {sets: [...]}` adds sets. The start list is small on purpose: a client
+holds it from the first message, and a test keeps it under 36,000 characters
+(`session_starts_small_enough_for_a_client_and_offers_no_lighting`; Studio's
+own `core,lighting` is far larger).
+
+Never offered: the lighting sets (Ignition's), and the teams, events, lineups
+and planning that moved to FastTrackStudio (`setlist_put_event`,
+`setlist_put_team`, `setlist_publish_setlist`…). Not even `all` holds the
+lighting lens (`lighting_*`). `run` still reaches any action of the table by
+name, and `actions` searches them all.
+
+**Reading a song needs it open, or pointed at.** `studio_use_song {song:
+"<title>"}` points every later call at that song, open or not; its tracks,
+items, sends, fader and chain edits, snapshots and renders work on it as the
+document is. What needs the live engine (`read_get_chart`, `read_get_chart_at`,
+the `edit_read_*` reads, the transport) needs the song *open*:
+`perform_open_setlist {setlist, from: <entry>}` opens the song at an entry (the first playable song without `from`), and `perform_next_song` moves on. `perform_go_to_song {entry}` is a window's: a headless `--library` server answers after a minute that no window took it in, so open at `from` instead. `{song: null}` points back at the open song.
+
+Units: a volume is a gain (1 unchanged, 0.5 is -6 dB, at most 4), a trim is dB,
+a pan is -1 to 1.
+
+## The workflow
+
+1. **Read the set.** `read_get_setlist {setlist}`: its entries (song, title, key,
+   transition) and, per song, whether it is here, its length and key.
+2. **Read the song.** `read_get_project`: `tracks` (id, name, parent, gain, pan,
+   trim, polarity), `sends`, `items`, `marks` (markers and sections), `tempo`,
+   `snapshots`, `compings`, `mix_variants`. It is large: read a part at a time.
+3. **A way back.** `mix_snapshot_take_snapshot {id, name}` keeps faders, pans,
+   sends and plug-in state; `project_history_mark_history {name}` marks the
+   document (items, edits).
+4. **Change it and measure.** `listen_measure_mix {span, tracks}` renders the
+   span through the mix: per track and the master, loudness (integrated,
+   short term, true peak), crest, spectrum. `listen_listen` measures a point of
+   a chain.
+5. **Save.** `project_file_save_session` writes the song; `history_undo` takes a
+   step back; `mix_snapshot_recall_snapshot` puts a mix back.
+
+## The jobs (each a prompt)
+
+| Prompt | The calls, in order |
+|---|---|
+| `mix-a-song {song, brief}` | `studio_use_song` → `read_get_project` → `mix_snapshot_take_snapshot` → **gain stage** `listen_measure_mix`, `mixer_set_volume` / `mixer_set_trim` → **balance** `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `routing_set_send_level` → **tone** `effects_add_layer`, `effects_add_block`, `effects_set_block_parameter`, `effects_bypass_block`, `listen_listen`, `mix_variants_*` → `mix_snapshot_compare_snapshot` / `recall` → `project_file_save_session` |
+| `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`mixer_set_polarity`, `item_slip_item`, `listen_align_mics`, variants) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
+| `edit-and-comp {song, change}` | `read_get_project` → `project_history_mark_history` → `item_split_item`, `item_move_item`, `item_slip_item`, `item_set_fades`, `edit_*` → `takes_explode_takes`, `comping_add_lane`, `comping_create_comp`, `comping_comp_whole_lane`, `comp_analysis_*` → `history_undo` / `project_history_restore_history` → save |
+| `prep-a-setlist {setlist, brief}` | `read_get_setlist`, `read_get_setlist_problems` → `setlist_add_entry`, `_move_entry`, `_remove_entry` → `setlist_set_entry_key` (a `{root, minor, sharps}`), `_arrangement`, `_notes`, `_transition` (`segue` / `stop`) → per song the guide (`read_get_project`: Guide, Click and Cues tracks, `tempo`, `marks`; `transport_set_metronome`) → `perform_open_setlist` |
+| `update-chart-and-lyrics {song, setlist, change}` | open the song (`perform_open_setlist {from}`) → `read_get_chart`, `read_get_chart_at` → `chart_set_lyric {bar, words}`, `chart_name_section {section, name}` (from 1), `chart_set_key`, `chart_set_chord`…, or the whole Keyflow text `chart_set_chart_text` / `song_chart_set_chart` → `history_undo` → save |
+
+### The drum-mixing skill's old tool names
+
+The skill was written against old Studio's MCP; each name is a Session tool now
+(the same table is `PARITY` in `studio-mcp`):
+
+| Old | Session |
+|---|---|
+| `session_open` | `project_file_open_session` (or `perform_open_setlist`) |
+| `mix_state`, `session_tree` | `read_get_project`, `effects_read_list_chains` |
+| `track_set` | `mixer_set_volume`, `_pan`, `_mute`, `_solo`, `track_rename_track` |
+| `mix_snapshot` / `mix_restore` / `mix_diff` | `mix_snapshot_take_snapshot` / `_recall_snapshot` / `mix_read_compare_mixes` |
+| `listen_align` | `listen_align_mics` |
+| `mix_measure`, `listen`, `listen_hits` | `listen_measure_mix`, `listen_listen`, `listen_listen_hits` |
+| `drums_level` | `editing_add_edit_group` + `edit_level` |
+| `drums_fundamental`, `hits_list`, `hits_mark` | `edit_read_fundamental`, `edit_read_events`, `edit_mark_kinds` |
+| `signal_block_set`, `fx_set` | `effects_set_block_parameter`, `effects_bypass_block` |
+| `signal_run` | `effects_add_block`, `effects_replace_chain` |
+| `block_measure` | `effects_read_get_block_analysis` |
+| `MIX_VARIANTS_*` | `mix_variants_*` |
+| `SESSION_HISTORY_RESTORE` | `project_history_restore_history` |
+| `listen_ab` | not carried (`listen_render_mix` twice and `mix_read_compare_mixes`) |
+
+## Notes on a song (shared)
+
+`song_notes_write` and `song_notes_read` are the same two tools in every app's
+MCP (`song-notes-lens`, joined into each app's surface; Signal's, docs/signal/mcp.md).
+"Bridge: drums too loud in the monitors" is `song_notes_write {text: "drums too
+loud in the monitors", at: {section: "Bridge"}}`. They store nothing of their
+own: the song's own text is `Song.notes` in its song file (`library_put_song`),
+and notes anchored to a place are the session's points of interest, so they are
+saved with the session and every app reads them.
+
+- `song_notes_read {song?}` → `{song: {title, id, text}, anchored: [{id, text,
+  done, at: {seconds, bar, beat, section, nth}}]}` in time order.
+- `song_notes_write {text, at?, id?, done?, remove?, replace?, song?}`: with
+  `at` (`{section, nth}`, `{bar, beat}` or `{seconds}`) a note anchored there;
+  with `id` that note's text, place or `done` changed, `remove: true` takes it
+  away; without `at`, `text` is a new line of the song's own notes (`replace:
+  true` makes it all of them).
+- `song` is a title, for the song's own text (name it: with none, the song's own
+  text reads `null`); the anchored notes are the open or pointed-at song's.
+  Open the song first: for one only pointed at, the song's own text answers
+  `unavailable` (its library read needs the live engine); the anchored notes
+  read and write either way.
+
+## Plug-ins and Signal on tracks
+
+A track's chain is `effects_*`, owned by `{track: <id>}` (or `{input}`, `{item}`,
+`"master"`). Layers are addressed **by name** (`Main` is the first; another is
+`effects_add_layer {owner, layer: {id, name, blocks: []}}`), a block's `id` is a
+decimal number, and its `kind` is `{signal: "eq"}` (one of Signal's own) or
+`{plugin: …}`. Signal loads on a track like a plug-in; Signal's own server
+(`signal mcp`) is the rig.
+
+## Proved on a copy of the recital (2026-12-11)
+
+`apps/session/tests/mcp.rs` copies two songs of the recital (Seven Nation Army,
+209 tracks; Fire, with its written chart and lyrics) into a library under
+`target/tmp`, serves it with `session mcp --library`, and does each job over
+stdio; the recital's own files are checked unchanged at the end.
+`SESSION_MCP_RECITAL` names another library; none on the machine: the jobs say
+so and pass.
+
+- **mix-a-song**: the Guide folder's fader halved moved the master from
+  -31.84 to -37.88 LUFS (6.04 dB, measured over 10-14 s); muted, the master was
+  silent. Kick trim -3 dB, pan -0.2, Drums folder 0.5, its send 0.8, an EQ block
+  in a layer of its own set and bypassed, read back; the snapshot put the faders
+  back; saved; a fresh server found them.
+- **mix-drums**: the Drums folder's kit (Kick, Snare…); variants `as-is` and
+  `flipped` of the kick's polarity; `listen_align_mics` rendered; an edit group
+  of the kit's mics, kinds marked, hits detected, `edit_level` ran; the folder's
+  fader set; a gate in the kick's chain; `before-drum-mix` put it all back;
+  `drum-mix-v1` kept; saved and found again.
+- **edit-and-comp**: an item split a minute in, the second part moved and the
+  first slipped and faded; two lanes and a comp; one undo took the comp's area
+  out; saved and found again.
+- **prep-a-setlist**: the set reordered, a key, `segue` and a note on an entry,
+  a song removed and put back, the guide read (Guide, Click, Cues, 120 bpm,
+  COUNT-IN and SONGSTART markers), the set opened on its first song; the
+  setlist file has it.
+- **update-chart-and-lyrics**: Fire's chart read (`source: chart`), a lyric and
+  a section's name changed, the name undone, the lyric kept; saved to the
+  session; found again.
+- **song notes**: written on a section, a bar and as the song's own, read back in time order, one ticked off, changed and removed, the song's own text in `Fire.song` and the anchored note in the saved session, found again by a fresh server.
+- `session mcp` with none running says `no Session is running`; with one, it
+  attaches to it and leaves it running.
+
+## Known gaps
+- **A song's own notes need the song open** (`song_notes_read`'s `song.text` is `unavailable` for a song only pointed at with `studio_use_song`); open it with `perform_open_setlist {from}`. Anchored notes don't need it.
+
+- **The copy has no media.** The recital's sessions name audio on the owner's
+  other drives, so a track that plays recorded audio measures silence (-200
+  LUFS) and `edit_detect` finds no hits: the drum steps that depend on sound (an
+  alignment's best delay, the leveling's strokes, the -23 LUFS lock on the real
+  kit) are proved as calls and answers, not as sound. The real kit is
+  Unbreakable (a 454 MB session and 9 GB of media on AudioHaven); it isn't
+  copied by the tests.
+- **`perform_go_to_song` on a headless server** answers after a minute that no
+  window took it in; `perform_open_setlist {from}` opens a song at an entry.
+- **Effects refusals don't read.** `effects_*` answers some refusals
+  (`no_such_layer`, `layer_exists`) as `a refusal that doesn't read: unknown
+  variant …`: the actions crate's decoder doesn't know them. The layer is
+  addressed by name and a block's id is a number.
+- **The guide isn't an action.** A song's click, count-in and cues are tracks
+  and items; changing the structure doesn't regenerate them from the tools yet:
+  edit the guide's items, or open the song in the app.
+- Teams, events and lineups are reachable only through `run`, and are
+  FastTrackStudio's to carry.
+- A whole-song `listen_measure_mix` takes minutes on a real kit; measure a
+  section and keep the whole-song measure for the end.

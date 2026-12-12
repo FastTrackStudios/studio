@@ -10,6 +10,7 @@
 //! item's first two beats, Right blue at half from its fourth, the item
 //! from 1 s for 8 s at 120 bpm.
 
+mod studio_parts;
 mod follow_support;
 
 use std::path::{Path, PathBuf};
@@ -73,7 +74,7 @@ fn lit_setlist(engine: &Engine, root: &Path) -> PathBuf {
 }
 
 fn engine(output: Output) -> Engine {
-    let engine = studio_engine::start(Config { output, block_frames: 256, rate: SampleRate::constant(RATE), ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output, block_frames: 256, rate: SampleRate::constant(RATE), ..Config::default() }).unwrap();
     engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
     // The launcher's way: reference mode before any setlist opens.
     engine.hear(Hearing::Reference).unwrap();

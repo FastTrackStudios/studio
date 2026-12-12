@@ -16,6 +16,24 @@
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
+/// Whether the engine makes a set's songs ready ahead (each one's
+/// references decoded whole, its lights built). Off on a phone: only the
+/// song playing in memory; a set's worth made ready grew the phone by
+/// gigabytes and iOS stopped it (TestFlight 1796931749).
+pub const PREPARE_SET: bool = !cfg!(feature = "phone");
+
+/// Start an engine with Studio's features registered on it
+/// (`studio_assembly::engine_parts`): every engine Studio makes.
+pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engine, audio_device::DeviceError> {
+    let engine = studio_engine::start_with_effects(config, studio_assembly::built_in_effects())?;
+    for part in studio_assembly::engine_parts() {
+        engine.register(part);
+    }
+    engine.register_import(studio_assembly::import());
+    engine.register_video(studio_assembly::video()).map_err(|why| audio_device::DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
+    Ok(engine)
+}
+
 #[cfg(feature = "showcase")]
 pub mod bench;
 #[cfg(feature = "showcase")]
@@ -27,6 +45,8 @@ pub mod trace;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
 pub mod agent;
+/// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
+pub mod agent_devices;
 pub mod gallery;
 pub mod scripting;
 pub mod benchrun;
@@ -43,17 +63,22 @@ pub mod lights_link;
 pub mod hosted;
 pub mod hub;
 pub mod keys;
+/// The program: arguments, the engine, the windows ([`launch::main`]).
+pub mod launch;
 pub mod library;
 pub mod link_mode;
 pub mod live;
 pub mod meter;
 pub mod opening;
+#[cfg(feature = "phone")]
+pub mod phone;
 pub mod presses;
 pub mod rehearse;
 pub mod screen;
 pub mod setlist_import;
 pub mod sets;
 pub mod sync_check;
+pub mod show_follow;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;

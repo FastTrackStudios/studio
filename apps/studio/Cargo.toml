@@ -13,6 +13,13 @@ kind = "app"
 name = "studio"
 path = "src/main.rs"
 
+# Studio on a phone: the same program with the `phone` feature, under the
+# iPhone app's own name (its dx output and TestFlight's signing as they were).
+[[bin]]
+name = "studio-ios"
+path = "src/bin/studio-ios.rs"
+required-features = ["phone"]
+
 # Scripted people in Studio's windows, filmed (`just showcase`).
 [[bin]]
 name = "studio-showcase"
@@ -35,6 +42,11 @@ required-features = ["showcase"]
 name = "harness"
 required-features = ["showcase"]
 
+# The phone's recital on its window (`cargo test -p studio --features showcase --test phone`).
+[[test]]
+name = "phone"
+required-features = ["showcase"]
+
 [[test]]
 name = "lights_link"
 required-features = ["showcase"]
@@ -46,8 +58,13 @@ default = ["window"]
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
+# The phone (docs/one-app.md): this app in a phone-sized window, with what
+# only a phone has (`src/phone`): the 3D stage drawn in this process, the
+# library given to its Documents, iOS's scene and audio session. Required on
+# iOS (scripts/bundle/ios.sh); `just studio-phone` on a desktop.
+phone = ["window", "dep:stage-feed-inprocess", "dep:library-bundle", "dep:crash-report"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device", "dep:anyrender_vello", "dep:tracing-subscriber"]
+showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:anyrender_vello", "dep:tracing-subscriber"]
 
 [dependencies]
 # Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
@@ -55,6 +72,8 @@ dmx-out.workspace = true
 # The folders the golden template shows shut when a project opens.
 golden-template.workspace = true
 track-colours.workspace = true
+# Preparing, guides and colours by name: the golden template, from the assembly (song-template).
+song-template.workspace = true
 # A chart's folder, shut on open too: the item holding the chart's text (#1139).
 midi-conventions.workspace = true
 # The window shell's own frame timing (the FTS fork's LAST_*_MICROS): the frame report's cost.
@@ -79,8 +98,8 @@ tracing-subscriber = { workspace = true, optional = true }
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }
 audio-item.workspace = true
-# The offline engine's loopback: a recording hears what plays.
-audio-device = { workspace = true, optional = true }
+# The engine's start error, and the offline engine's loopback.
+audio-device.workspace = true
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 # The window thread's own CPU time: a late frame it was busy for is a freeze.
@@ -97,6 +116,7 @@ project-file.workspace = true
 palette.workspace = true
 # The song's sections, as Ignition's cues.
 progress-view-model.workspace = true
+song-base.workspace = true
 session.workspace = true
 sync.workspace = true
 carrier.workspace = true
@@ -113,12 +133,18 @@ history.workspace = true
 # What an agent acts through (control.rs, agent.rs): the control socket, the
 # action table as a surface, the MCP server.
 agent-socket.workspace = true
+# Devices elsewhere, reached through a relay (docs/mcp/devices.md).
+device-link = { workspace = true, features = ["native"] }
 action-surface.workspace = true
 studio-mcp.workspace = true
 # Luau over every action: `studio script`, `script.run`, MCP's `script` tool.
 architect-luau.workspace = true
 architect-mcp.workspace = true
 lighting-lens.workspace = true
+signal-lens.workspace = true
+song-notes-lens.workspace = true
+# The effect library the lens lays over its offline check (agent.rs `effects`).
+light-effect-library.workspace = true
 architect-surface.workspace = true
 base64.workspace = true
 png.workspace = true
@@ -245,10 +271,15 @@ setlist-import.workspace = true
 setlist-bar.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
 launcher-model.workspace = true
+launcher-home.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true
 # Ignition driven from a phone: its presses in, the busk and desk out.
 ignition-link.workspace = true
+# Session's place to Ignition: the coordinator's show link (`show_follow`).
+show-link.workspace = true
+show-follow.workspace = true
+show-position.workspace = true
 launcher-view.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.
@@ -270,8 +301,24 @@ jiff.workspace = true
 song.workspace = true
 session-text.workspace = true
 
+# The phone's 3D stage, drawn in this process; the library the app was
+# built with; its crash files (`phone`'s bootstrap).
+stage-feed-inprocess = { workspace = true, optional = true }
+library-bundle = { workspace = true, optional = true }
+crash-report = { workspace = true, optional = true }
+# The engine's audio session, set before the sound card opens (the
+# assembly's, per platform).
+audio-session.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
+
+# iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`, the
+# phone's bootstrap).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
 # A fixture under test's attributes (tests/lights.rs).
@@ -294,6 +341,7 @@ chart-apply.workspace = true
 setlist.workspace = true
 audio-item.workspace = true
 tempfile = "3"
+library-bundle.workspace = true
 # The R1 fixture's media, written for the two-process test (tests/two_processes.rs): hound, a dependency already.
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).

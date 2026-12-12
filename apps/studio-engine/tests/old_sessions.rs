@@ -4,6 +4,7 @@
 //! old song byte for byte as it was. The song is old Studio's one-file
 //! layout, written by its own writer (`old-session`'s fixtures, copied).
 
+mod studio_parts;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ use session::{Author, DeviceId, PersonId};
 use studio_engine::{Config, Engine, OpenError, Output};
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

@@ -5,12 +5,13 @@
 //! person joins on one and the other sees them; leaving drops everyone
 //! else; an invite beyond 127.0.0.1 is refused. Nothing sleeps.
 
+mod studio_parts;
 use std::sync::Arc;
 
 use studio_engine::{Config, Engine, Output};
 
 fn engine(network: &carrier_fake::FakeNetwork) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })

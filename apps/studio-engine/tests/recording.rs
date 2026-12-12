@@ -4,6 +4,7 @@
 //! the take lands says whether the compensation is right, to the sample.
 //! The recorder's actions by name, as any front end sends them.
 
+mod studio_parts;
 architect::rt::count_allocations!();
 
 use std::{
@@ -39,7 +40,7 @@ const DELAY: usize = 600;
 
 /// An offline engine with the loopback, its session (and media) in `folder`.
 fn engine(folder: &Path) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         loopback: Some(ROUND_TRIP),

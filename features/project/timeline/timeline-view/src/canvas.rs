@@ -16,7 +16,7 @@ use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item};
 
 use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, envelope_colour, item_page, item_values};
-use crate::painted::rgb;
+use timeline_lanes::painted::rgb;
 
 /// A number that differs when any of `parts` does.
 fn key_of(parts: impl std::hash::Hash) -> u64 {
@@ -301,8 +301,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 (Some(Arc::new(move |canvas: &mut dyn ::theme::pages::Canvas, slot: &::theme::pages::SlotAt<'_>| match (slot.name, &preview) {
                     ("notes", ItemPreview::Notes(notes)) => crate::slots::notes(canvas, slot, notes, length as f32),
                     ("notes", ItemPreview::Score(score)) => crate::slots::notes(canvas, slot, &score.notes, length as f32),
-                    ("swatches", ItemPreview::Lights(lights)) => crate::slots::lights(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
-                    ("peaks", ItemPreview::Waveform(amps)) => crate::slots::waveform(canvas, slot, amps),
+                    ("swatches", ItemPreview::Lights(lights)) => lighting_lane::paint_clips(canvas, slot, lights, (slot.rect.width() / length.max(f64::EPSILON)) as f32),
+                    ("peaks", ItemPreview::Waveform(amps)) => timeline_lanes::slots::waveform(canvas, slot, amps),
                     _ => {}
                 })), content)
             }
@@ -313,7 +313,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     if let Some(renders) = &renders {
                         renders.waveforms.set(renders.waveforms.get() + 1);
                     }
-                    wave = Some(Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
+                    wave = Some(Arc::new(timeline_lanes::waveform::PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
                     (None, version)
                 }
                 None => (None, 0),
@@ -428,29 +428,6 @@ pub(crate) fn track_lanes(project: &project::ProjectState) -> HashMap<String, Tr
         .collect()
 }
 
-/// An item's audio from its media's peaks: the part it plays, at its rate.
-struct PeaksWave {
-    peaks: std::sync::Arc<media::MediaPeaks>,
-    offset: f64,
-    length: f64,
-    rate: f64,
-}
-
-impl arrangement_canvas::Wave for PeaksWave {
-    fn key(&self) -> u64 {
-        key_of((std::sync::Arc::as_ptr(&self.peaks) as usize, self.offset.to_bits(), self.length.to_bits(), self.rate.to_bits()))
-    }
-
-    fn length(&self) -> f64 {
-        self.length
-    }
-
-    fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
-        timeline_view_model::waveform::columns(&self.peaks, (self.offset, self.rate), from, step, out);
-        true
-    }
-}
-
 /// Where an item's waveform and whether its media is here are read from.
 #[derive(Clone, Copy)]
 pub struct Stores<'a> {
@@ -527,7 +504,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
             // slot as the view is scrolled; it still ends at the slot's right.
             let rect = kurbo::Rect { x0: slot.rect.x0 - camera.scroll * camera.zoom, ..slot.rect };
             let moved = ::theme::pages::SlotAt { rect, ..*slot };
-            crate::slots::curve(canvas, &moved, &points, camera.zoom as f32);
+            timeline_lanes::slots::curve(canvas, &moved, &points, camera.zoom as f32);
         }
     });
     let row = lanes.rows.len();
@@ -578,7 +555,7 @@ fn folded_wave(span_row: &Item, spans: &[timeline_view_model::folds::Span], item
         let Some(item) = items.get(id) else { continue };
         let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else { continue };
         let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
-        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate });
+        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(timeline_lanes::waveform::PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate });
         let at = item.position.as_seconds() - span.start;
         match by_role.iter_mut().find(|(own, _)| *own == role) {
             Some((_, members)) => members.push((at, wave)),

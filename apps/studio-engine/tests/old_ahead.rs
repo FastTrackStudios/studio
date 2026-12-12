@@ -30,6 +30,7 @@
 //!   (`render_ahead.set_render_ahead {"on": false}`); "dual" is on.
 //! - Old `meters().cell(kick).peak(0)` is the engine's `levels().track(Kick).peak_left`.
 
+mod studio_parts;
 architect::rt::count_allocations!();
 
 #[allow(dead_code)] // each old suite's port uses part of it

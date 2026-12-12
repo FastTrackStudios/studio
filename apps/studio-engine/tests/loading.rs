@@ -3,6 +3,7 @@
 //! missing file or a plug-in that won't load as a problem while the load
 //! goes on to the end.
 
+mod studio_parts;
 use audio_item::AudioItem;
 use effect_chains::{EffectsAction, Owner};
 use item::{ItemAction, ItemId};
@@ -13,7 +14,7 @@ use studio_engine::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 
 fn engine() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })

@@ -6,6 +6,7 @@
 //! engine is told directly (the command line, HTTP, MCP) goes out to every
 //! window on the next frame.
 
+use song_template::SongTemplate as _;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -47,6 +48,9 @@ pub struct Hub {
     speed: f64,
     /// Every track's name when last looked: a rename since recolours it.
     names: Vec<(track::TrackId, String)>,
+    /// The golden template over the engine's project: what recolours a
+    /// renamed track.
+    template: song_template::SongTemplateRef,
     /// Signal Live on this engine: started at launch (`studio signal`) or
     /// when its screenset is first shown, the same for every window.
     signal_live: crate::signal_live::Rig,
@@ -110,10 +114,12 @@ impl Hub {
     }
 
     fn on(engine: Arc<Engine>, host: Host) -> Hub {
-        let names = studio_engine::colours::names(&engine.project.state());
+        let names = track_colours::names(&engine.project.state());
+        let template = studio_assembly::song_template(engine.project.clone(), engine.media.clone());
         Hub {
             speed: 1.0,
             names,
+            template,
             engine,
             host,
             kept: None,
@@ -535,6 +541,7 @@ impl Hub {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let folder = Arc::new(std::sync::Mutex::new(self.engine.session_folder()));
         let (engine, host, names, stopping, folder_now) = (self.engine.clone(), self.host.clone(), self.names.clone(), stop.clone(), folder.clone());
+        let template = self.template.clone();
         let thread = std::thread::Builder::new()
             .name("engine-receive".into())
             .spawn(move || {
@@ -543,7 +550,7 @@ impl Hub {
                     let now = now_ms();
                     host.announce();
                     if host.receive(now).changed {
-                        recolour(&engine, &host, &mut names);
+                        recolour(&engine, &template, &host, &mut names);
                     }
                     if now - beat >= HEARTBEAT_EVERY_MS {
                         beat = now;
@@ -573,7 +580,7 @@ impl Hub {
         self.host.announce();
         let arrived = self.host.receive(now_ms);
         if arrived.changed {
-            recolour(&self.engine, &self.host, &mut self.names);
+            recolour(&self.engine, &self.template, &self.host, &mut self.names);
         }
         arrived
     }
@@ -695,15 +702,15 @@ fn outline_of(folder: &std::path::Path) -> Option<setlist_bar::model::Outline> {
 
 /// Tracks renamed since `names` was taken get their name's colour (the
 /// engine's rule), sent at once with what made it.
-fn recolour(engine: &Engine, host: &Host, names: &mut Vec<(track::TrackId, String)>) {
-    let now = studio_engine::colours::names(&engine.project.state());
+fn recolour(engine: &Engine, template: &song_template::SongTemplateRef, host: &Host, names: &mut Vec<(track::TrackId, String)>) {
+    let now = track_colours::names(&engine.project.state());
     if now == *names {
         return;
     }
-    if let Err(why) = engine.recolour_renamed(names) {
+    if let Err(why) = template.recolour(names.clone(), false) {
         tracing::warn!(error = %why, "renamed tracks weren't recoloured");
     }
-    *names = studio_engine::colours::names(&engine.project.state());
+    *names = track_colours::names(&engine.project.state());
     host.announce();
 }
 

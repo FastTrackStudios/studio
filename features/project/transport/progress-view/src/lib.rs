@@ -36,7 +36,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use dioxus::prelude::*;
-use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_section, short, song, strip};
+use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_fraction, seek_to_section, short, song, strip};
 use project::ProjectState;
 
 /// The song bar's height unless given: old Studio's `5rem`.
@@ -136,7 +136,9 @@ fn count(part: impl Fn(&Renders) -> &Cell<u32>) {
 }
 
 /// The song bar over the section bar. A tap on a section, or on a bar of
-/// the section bar, calls `on_seek` with where it starts, in seconds.
+/// the section bar, calls `on_seek` with where it starts, in seconds; a
+/// drag along the song bar shows where it's going and, let go, calls it
+/// with that place.
 #[component]
 pub fn ProgressBar(
     project: ReadSignal<ProjectState>,
@@ -165,6 +167,7 @@ pub fn ProgressBar(
         return rsx! {
             div { style: "display: flex; flex-direction: column; width: 100%; box-sizing: border-box;",
                 SongBar { song, fill: song_fill, on_seek, height, cards: false }
+                SectionNow { section }
             }
         };
     }
@@ -176,8 +179,18 @@ pub fn ProgressBar(
             SongBar { song, fill: song_fill, on_seek, height, cards: true }
             SectionHeading { heading }
             SectionBar { song, section, strip, fill: section_fill, on_seek }
+            SectionNow { section }
         }
     }
+}
+
+/// The section the playhead is in, as a mark a test or a script reads
+/// (`data-progress-now`, its index; empty in none): a leaf, so a section
+/// change re-renders it alone.
+#[component]
+fn SectionNow(section: ReadSignal<Option<usize>>) -> Element {
+    let now = section().map(|index| index.to_string()).unwrap_or_default();
+    rsx! { div { style: "width: 1px; height: 1px; opacity: 0; pointer-events: none;", "data-progress-now": "{now}" } }
 }
 
 /// The song bar: its sections in their colours, named where the name fits,
@@ -187,6 +200,27 @@ pub fn ProgressBar(
 fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String, cards: bool) -> Element {
     count(|renders| &renders.bar);
     let ink = use_ink();
+    // A drag: the bar's box (measured when it's laid out and as a drag
+    // starts), where the finger is across it, and whether it moved enough
+    // to be a drag (then the tap that ends it isn't a section's).
+    let mut mounted = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mut bar = use_signal(|| None::<(f64, f64)>);
+    let mut drag = use_signal(|| None::<Drag>);
+    let mut dragged = use_signal(|| false);
+    let measure = move || {
+        if let Some(node) = mounted.peek().clone() {
+            spawn(async move {
+                if let Ok(rect) = node.get_client_rect().await
+                    && rect.size.width > 0.0
+                {
+                    bar.set(Some((rect.origin.x, rect.size.width)));
+                }
+            });
+        }
+    };
+    let across = move |x: f64| (*bar.peek()).map(|(left, width)| ((x - left) / width).clamp(0.0, 1.0));
+    let shown = use_memo(move || drag().and_then(|drag| drag.moved.then_some(drag.at)).unwrap_or_else(|| fill()));
+    let song_now = song;
     let song = song.read();
     let percent = |fraction: f64| fraction * 100.0;
     // Where the meter cards' lines reach up to: 0.75rem over the bar, the
@@ -201,7 +235,36 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
             }
             div {
                 style: "position: relative; width: 100%; height: {height}; overflow: hidden; \
-                        border-radius: 0.5rem; background-color: {ink.ground};",
+                        border-radius: 0.5rem; background-color: {ink.ground}; touch-action: none;",
+                "data-progress-song": "",
+                onmounted: move |event: MountedEvent| {
+                    mounted.set(Some(event.data()));
+                    measure();
+                },
+                onpointerdown: move |event: PointerEvent| {
+                    measure();
+                    let x = event.client_coordinates().x;
+                    drag.set(Some(Drag { from: x, at: across(x).unwrap_or(0.0), moved: false }));
+                },
+                onpointermove: move |event: PointerEvent| {
+                    let Some(was) = *drag.peek() else { return };
+                    let x = event.client_coordinates().x;
+                    let moved = was.moved || (x - was.from).abs() > DRAG_AFTER;
+                    if let Some(at) = across(x) {
+                        drag.set(Some(Drag { at, moved, ..was }));
+                    }
+                },
+                onpointerup: move |event: PointerEvent| {
+                    let Some(was) = drag.take() else { return };
+                    let x = event.client_coordinates().x;
+                    if was.moved || (x - was.from).abs() > DRAG_AFTER {
+                        dragged.set(true);
+                        if let Some(at) = across(x).and_then(|at| seek_to_fraction(&song_now.peek(), at)) {
+                            on_seek.call(at);
+                        }
+                    }
+                },
+                onpointercancel: move |_| drag.set(None),
                 // The sections, as background layers.
                 for (index, section) in song.sections.iter().enumerate() {
                     div {
@@ -210,9 +273,14 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                                 left: {percent(section.from)}%; width: {percent(section.width())}%;",
                         // Hover names it even where the span is too narrow to.
                         title: "{section.name}",
+                        "data-progress-section": "{index}",
                         onclick: {
                             let song = song.clone();
                             move |_| {
+                                // The end of a drag: it seeked already.
+                                if dragged.replace(false) {
+                                    return;
+                                }
                                 if let Some(at) = seek_to_section(&song, index) {
                                     on_seek.call(at);
                                 }
@@ -231,7 +299,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                                 width: 1px; top: 0; bottom: 0; background-color: {ink.line(0.15)};",
                     }
                 }
-                Unplayed { fill, colour: ink.unplayed.clone() }
+                Unplayed { fill: shown, colour: ink.unplayed.clone() }
                 // The names, over everything.
                 for (index, section) in song.sections.iter().enumerate() {
                     if let Some(name) = label(&short(&section.name), section.width()).map(str::to_owned) {
@@ -254,6 +322,19 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
             }
         }
     }
+}
+
+/// How far a finger moves along the song bar, px, before it's a drag (a
+/// tap on a section is a jump to its start).
+const DRAG_AFTER: f64 = 6.0;
+
+/// A drag along the song bar: where it began (px), where it is (0 to 1
+/// across), and whether it's moved enough to be one.
+#[derive(Clone, Copy, PartialEq)]
+struct Drag {
+    from: f64,
+    at: f64,
+    moved: bool,
 }
 
 /// The dark overlay over what's still to play: the one part of the song

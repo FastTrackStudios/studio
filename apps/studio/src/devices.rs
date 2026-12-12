@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn the_devices_are_ticked_every_four_milliseconds_of_the_clock_and_no_more() {
         let engine = Arc::new(
-            studio_engine::start(studio_engine::Config {
+            crate::start_engine(studio_engine::Config {
                 output: studio_engine::Output::Offline,
                 ..studio_engine::Config::default()
             })

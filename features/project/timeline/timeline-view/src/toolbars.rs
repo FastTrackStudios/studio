@@ -13,7 +13,7 @@ use ::theme::current::use_look;
 use ::theme::look::{Color, Look};
 use ::theme::pages::Values;
 
-use crate::painted::{self, picture};
+use timeline_lanes::painted::{self, picture};
 use crate::prelude::*;
 
 /// One mode a `ModeDropdown` can show, entirely owned by the caller.

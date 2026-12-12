@@ -2,6 +2,7 @@
 //! engine produced before the render service (so the reference set stays
 //! as it is), and the render service's files hold what the engine plays.
 
+mod studio_parts;
 use std::path::Path;
 
 use render::Listening as _;
@@ -16,7 +17,7 @@ use track::{Track, TrackAction, TrackId};
 const RATE: u32 = 48_000;
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

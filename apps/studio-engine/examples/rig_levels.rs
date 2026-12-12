@@ -5,6 +5,8 @@
 //!
 //! cargo run --profile release-fast -p studio-engine --example rig_levels
 
+#[path = "../tests/studio_parts/mod.rs"]
+mod studio_parts;
 use studio_engine::{Config, Output};
 use transport::{Transport as _, TransportAction};
 
@@ -15,7 +17,7 @@ fn db(x: f32) -> f64 {
 }
 
 fn main() {
-    let engine = std::sync::Arc::new(studio_engine::start(Config {
+    let engine = std::sync::Arc::new(studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 128,
         ..Config::default()
@@ -33,7 +35,7 @@ fn main() {
         view_fixtures::live::guitar(RATE).into_iter().map(|channel| channel.iter().flat_map(|s| [*s, *s]).collect()).collect()
     };
     engine.play_at_inputs(riff).expect("offline inputs");
-    let patches = studio_engine::rig::starter().rig_patches();
+    let patches = studio_parts::rig::starter().rig_patches();
     let control = engine.start_rig("Worship Bass", &patches, 0).expect("the rig builds");
     let left = |samples: &[f32]| samples.iter().step_by(2).copied().collect::<Vec<f32>>();
     let mut out = Vec::new();

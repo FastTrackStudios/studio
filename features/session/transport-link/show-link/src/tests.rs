@@ -1,0 +1,110 @@
+//! The link over the fake carrier: a follower hears where the set is and
+//! projects it on its own clock, offset by the pings; the host sends on a
+//! change, a heartbeat and to a follower that came, not on every poll.
+
+use std::sync::Arc;
+
+use carrier::{CarrierRef, PeerId};
+use carrier_fake::FakeNetwork;
+use show_position::{ShowPosition, SongOf};
+
+use super::*;
+
+const IGNITION: PeerId = PeerId(7);
+
+fn pair(network: &FakeNetwork) -> (ShowHost, ShowLink) {
+    let host: CarrierRef = Arc::new(network.join(HOST));
+    let follower: CarrierRef = Arc::new(network.join(IGNITION));
+    (ShowHost::new(host), ShowLink::new(follower))
+}
+
+fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
+    Cue {
+        entry: Some(entry),
+        position: ShowPosition { song: Some(SongOf { setlist: "recital".into(), song: 1 }), seconds, stamp, playing, ..ShowPosition::default() },
+    }
+}
+
+#[test]
+fn a_follower_hears_where_the_set_is_and_projects_it_on_its_own_clock() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    host.poll(0.0);
+    assert_eq!(link.wanted(0.0), None, "nothing heard yet");
+    assert_eq!(link.status(0.0), Status::Waiting);
+    host.publish(cue(2, 10.0, true, 1_000.0), 1_000.0);
+    assert!(link.poll(1_000.0), "the cue came");
+    let wanted = link.wanted(1_500.0).expect("a cue");
+    assert_eq!((wanted.entry, wanted.playing), (Some(2), true));
+    assert!((wanted.seconds - 10.5).abs() < 1e-9, "half a second on: {wanted:?}");
+}
+
+#[test]
+fn the_offset_between_the_clocks_comes_from_the_pings() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    // The follower's clock is 5 s behind the host's.
+    link.poll(0.0);
+    host.poll(5_010.0);
+    link.poll(20.0);
+    assert!((link.offset() - 5_000.0).abs() < 1e-9, "the host's clock minus ours: {}", link.offset());
+    assert_eq!(link.status(20.0), Status::Up { rtt_ms: 20.0 });
+    host.publish(cue(1, 30.0, true, 6_000.0), 6_000.0);
+    link.poll(1_000.0);
+    // At our 1 000 the host's clock reads 6 000: just as it was stamped.
+    let wanted = link.wanted(1_000.0).expect("a cue");
+    assert!((wanted.seconds - 30.0).abs() < 1e-9, "{wanted:?}");
+}
+
+#[test]
+fn the_host_sends_on_a_change_a_heartbeat_and_to_a_follower_that_came() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    host.poll(0.0);
+    host.publish(cue(1, 0.0, true, 0.0), 0.0);
+    assert!(link.poll(0.0), "sent to the follower that came");
+    // Playing on as it said: no news until the heartbeat.
+    host.publish(cue(1, 0.1, true, 100.0), 100.0);
+    assert!(!link.poll(100.0), "the same position moving on isn't a change");
+    host.publish(cue(1, 0.25, true, 250.0), 250.0);
+    assert!(link.poll(250.0), "the heartbeat");
+    // Stopped: sent at once (past the minimum gap).
+    host.publish(cue(1, 0.3, false, 300.0), 300.0);
+    assert!(link.poll(300.0), "a stop is a change");
+    assert!(!link.wanted(300.0).expect("a cue").playing);
+    // Another song within the gap waits for it…
+    host.publish(cue(2, 0.0, false, 310.0), 310.0);
+    assert!(!link.poll(310.0), "no sooner than the gap");
+    host.publish(cue(2, 0.0, false, 325.0), 325.0);
+    assert!(link.poll(325.0), "…then goes");
+    assert_eq!(link.wanted(325.0).expect("a cue").entry, Some(2));
+}
+
+#[test]
+fn a_follower_that_loses_the_host_reads_lost_and_follows_on_from_the_last_cue() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    host.poll(0.0);
+    host.publish(cue(3, 60.0, true, 0.0), 0.0);
+    link.poll(0.0);
+    // The host's carrier dropped: it leaves the relay.
+    drop(host);
+    link.poll(10.0);
+    assert!(matches!(link.status(3_000.0), Status::Lost { .. }), "{:?}", link.status(3_000.0));
+    let wanted = link.wanted(3_000.0).expect("the last cue kept");
+    assert!(wanted.playing && (wanted.seconds - 63.0).abs() < 0.1, "playing on: {wanted:?}");
+}
+
+#[test]
+fn a_followers_presses_go_to_the_host_in_order_and_nowhere_without_it() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    host.poll(0.0);
+    link.poll(0.0);
+    assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3 }));
+    assert_eq!(host.poll(10.0), [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3 }]);
+    assert_eq!(host.poll(20.0), [], "each once");
+    drop(host);
+    link.poll(30.0);
+    assert!(!link.ask(Ask::Stop), "no host: the press goes nowhere");
+}

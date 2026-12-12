@@ -403,6 +403,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
     // Talking on: laid over the stage again after anything that set it.
     let relay = busk.talking && drives.iter().any(|d| d.replaces_stage() || *d == Drive::Talking(true));
+    // The batch's presses build the show once, at the end, not once each.
+    let _built_once = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().hold_lighting_builds());
     for one in drives {
         match one {
             Drive::Hold { hold, fade } => match look_id(screen, hold.name()) {
@@ -649,7 +651,7 @@ fn section_at(screen: &Screen) -> Option<i64> {
     }
     let at = f64::from(*screen.playhead.peek());
     let project = screen.project.peek();
-    let sections = progress_view_model::sections(&project.marks);
+    let sections = song_base::sections(&project.marks);
     sections.iter().rposition(|region| region.start <= at).map(|n| n as i64)
 }
 
@@ -870,7 +872,7 @@ fn plan_clock(screen: &Screen) -> Option<launcher_model::plan_player::Clock> {
         (tempo.beats_at(time::Seconds(s)).0, f64::from(place.bar) + (f64::from(place.beat - 1) + place.fraction) / bpb)
     };
     let (beat, bar) = at(seconds);
-    let sections = progress_view_model::sections(&project.marks)
+    let sections = song_base::sections(&project.marks)
         .iter()
         .map(|region| {
             let ((start, start_bar), (end, end_bar)) = (at(region.start), at(region.end));

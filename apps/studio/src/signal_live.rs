@@ -196,10 +196,10 @@ impl ProfileDocument for SessionProfile {
 ///
 /// The rig didn't build (a block that couldn't be made, say).
 pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
-    let home = plan.home.clone().unwrap_or_else(studio_engine::rig::home);
-    let setup = studio_engine::rig::open_setup(&home);
+    let home = plan.home.clone().unwrap_or_else(studio_assembly::rig::home);
+    let setup = studio_assembly::rig::open_setup(&home);
     let channel = plan.channel.unwrap_or_else(|| u32::from(studio_engine::rig::choose_interface(&setup).input_channel));
-    let (path, profile) = studio_engine::rig::open_profile(&home, &plan.profile);
+    let (path, profile) = studio_assembly::rig::open_profile(&home, &plan.profile);
     let before: Vec<TrackId> = project::Project::state(&*engine.project).tracks.all().iter().map(|track| track.id).collect();
     let (track, rig) = engine.load_profile(&profile, None, channel).map_err(|why| format!("the rig didn't build: {why}"))?;
     let footswitch = setup.controller.clone().filter(|_| plan.foot_controller).and_then(|controller| engine.listen_footswitch(controller));
@@ -213,11 +213,11 @@ pub fn start(engine: &Arc<Engine>, plan: &Plan) -> Result<Started, String> {
     Ok(Started {
         track,
         rig,
-        files: studio_engine::rig::files(&home, path),
+        files: studio_assembly::rig::files(&home, path),
         footswitch,
         device: engine.device_name(),
         block: engine.device_status().config.map_or(0, |config| config.block_frames),
-        starter: studio_engine::rig::starter_named(&home, &profile.name),
+        starter: studio_assembly::rig::starter_named(&home, &profile.name),
         loaded: profile,
         autosaves: plan.autosaves,
         added: !before.contains(&track),
@@ -275,11 +275,11 @@ impl Rig {
     /// to it (the starter when it has none): what the controller shows.
     #[must_use]
     pub fn unplugged_profile(&self) -> Profile {
-        let home = self.plan.home.clone().unwrap_or_else(studio_engine::rig::home);
-        std::fs::read(studio_engine::rig::profile_path(&home, &self.plan.profile))
+        let home = self.plan.home.clone().unwrap_or_else(studio_assembly::rig::home);
+        std::fs::read(studio_assembly::rig::profile_path(&home, &self.plan.profile))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_else(|| studio_engine::rig::starter_named(&home, &self.plan.profile))
+            .unwrap_or_else(|| studio_assembly::rig::starter_named(&home, &self.plan.profile))
     }
 
     /// Why the last Load failed, while nothing plays.
@@ -303,7 +303,7 @@ impl Rig {
         }
         let rig = engine.rig_handle(track)?;
         let loaded = engine.profile_on(track)?;
-        let home = self.plan.home.clone().unwrap_or_else(studio_engine::rig::home);
+        let home = self.plan.home.clone().unwrap_or_else(studio_assembly::rig::home);
         let footswitch = match &self.started {
             Some(Ok(started)) => started.footswitch.clone(),
             _ => None,
@@ -311,11 +311,11 @@ impl Rig {
         Some(Started {
             track,
             rig,
-            files: studio_engine::rig::files(&home, studio_engine::rig::profile_path(&home, &loaded.name)),
+            files: studio_assembly::rig::files(&home, studio_assembly::rig::profile_path(&home, &loaded.name)),
             footswitch,
             device: engine.device_name(),
             block: engine.device_status().config.map_or(0, |config| config.block_frames),
-            starter: studio_engine::rig::starter_named(&home, &loaded.name),
+            starter: studio_assembly::rig::starter_named(&home, &loaded.name),
             loaded,
             autosaves: false,
             added: false,

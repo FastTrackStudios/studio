@@ -1,0 +1,42 @@
+[package]
+name = "session-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "session"
+description = "Session, the coordinator: setlists, songs, charts, the timeline and its playback, and the show link the other apps (Ignition, Signal) follow"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "session"
+path = "src/main.rs"
+
+[[bin]]
+name = "session-ios"
+path = "src/bin/session-ios.rs"
+required-features = ["phone"]
+
+[features]
+default = ["window"]
+# The window on screen (Blitz). Studio's library needs it to build today, so
+# headless is `--headless` on this same build (its tests run so).
+window = ["studio/window"]
+# The iPhone app (`session-ios`, scripts/bundle/ios.sh with APP=session):
+# Studio's phone build launched as Session.
+phone = ["studio/phone"]
+
+[dependencies]
+# For now, all of it: Studio's library launched as Session. The transition
+# (docs/apps.md): Session's pages and assembly move to crates of their own,
+# and this dependency on another app goes.
+studio = { path = "../studio", default-features = false }
+# dx's renderer is chosen through the package's own dioxus.
+dioxus.workspace = true
+
+[dev-dependencies]
+libc.workspace = true
+serde_json.workspace = true
+tempfile = "3"

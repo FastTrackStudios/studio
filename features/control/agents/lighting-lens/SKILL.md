@@ -174,6 +174,10 @@ When the show has a desk (`lighting_palettes` lists `desk` columns), program it 
 
 While the show plays, a person's select on a column holds it until that column's next clip on the timeline, or for 16 bars when no clip follows. A locked column (`playback_lock_column`) holds until it's released. You don't program this; it's why each section's press matters: it gives the column back to the show.
 
+## Busk looks for the Console
+
+The Console's Looks page plays the desk's looks: each a grid of energy steps × focus (dark, silhouette, ambient, lead, all), each cell what the desk's columns select. `lighting_busk_looks` reads them (in the Console's order, cells by name); `lighting_busk_look {look, steps, cells: [{step, focus, columns: [{column, entries, level}]}], rename, index, clear, fx, remove}` makes and changes one by name, one undo step. Record the calmest and peak steps at `all` at least; no front light at silhouette or dark. docs/ignition/mcp.md, "Busk looks".
+
 ## Lighting a whole set
 
 A set shares one rig, one set of palettes and one desk; each song keeps its own show. Each song stays its own session: it opens, plays, checks and saves alone, with its own undo. The rig is **copied** from one song to the rest of its set, not referred to, so an edit to the rig, a palette or the desk in one song reaches the others only when the copy runs again.

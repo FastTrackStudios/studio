@@ -29,6 +29,10 @@
   44 audio-item
    3 audio-item-document
    3 audio-item-player
+   6 audio-session
+   0 audio-session-fake
+   3 audio-session-ios
+   3 audio-session-none
   67 automation
    2 automation-conformance
    0 automation-lane
@@ -48,6 +52,7 @@
   19 chart-editing
    3 chart-heard
   26 chart-midi
+   7 chart-part
   22 chart-reader
   43 chord-chart
    0 chord-chart-view
@@ -62,6 +67,7 @@
   14 components
    9 control-surface
    0 cradle-mix
+   1 crash-report
  140 curve
    0 daslight
   38 delay
@@ -102,9 +108,11 @@
   10 effect-library
    1 effect-library-conformance
    3 effect-library-folder
+   8 effect-making
    3 effect-slot
   23 effect-stack
    0 engine
+   9 engine-part
    3 engine-readings
   25 engraver
   20 engraving-canvas
@@ -122,7 +130,7 @@
   33 gate
    3 gate-engine
    1 gdtf
-   3 golden-prepare
+   7 golden-prepare
    2 golden-session
   20 golden-template
    7 graph
@@ -153,7 +161,9 @@
   35 keyflow-lang
    0 keyflow-lsp
    0 kf
+   2 launcher-home
   13 level-scale
+   1 library-bundle
   25 light-arena
    1 light-beams
   24 light-colour
@@ -170,6 +180,8 @@
   38 lighting-item
    3 lighting-item-document
    3 lighting-item-player
+  21 lighting-item-preview
+  15 lighting-lane
   10 lighting-item-view
    4 lighting-lens
    3 lighting-pictures
@@ -279,11 +291,13 @@
    2 project-file-conformance
    0 project-file-fake
    3 project-graph
+   9 project-import
    3 project-to-rpp
    4 quantize-dsp
    7 realtime-thread
    3 recorder
   62 recording
+   1 reference-lane
   64 render
   64 render-ahead
    3 render-ahead-player
@@ -334,11 +348,15 @@
   76 show
   14 show-cook
    0 show-engine
+   6 show-follow
    9 show-import
+   5 show-link
   15 show-player
    0 showcase
    3 showcase-kit
   90 signal
+   0 signal-app
+   1 signal-assembly
    2 signal-conformance
    4 signal-dsp
    3 signal-engine
@@ -346,9 +364,10 @@
    0 signal-grid
    1 signal-live-view
    9 signal-model
+   2 signal-pages
   25 signal-performance
    4 signal-performance-conformance
-   1 signal-performance-fake
+   3 signal-performance-fake
    3 signal-performance-store
    8 signal-support
    9 signal-view
@@ -358,6 +377,9 @@
    4 slip-dsp
    3 socket-carrier
   16 song
+  27 song-base
+   0 song-base-project
+   8 song-template
   62 song-chart
   68 song-key
   19 song-map
@@ -365,6 +387,7 @@
    1 sound-space
   14 sound-tags
  110 spelling
+   1 stage-feed-inprocess
    1 stage-link
   11 stage-picture
    2 stage-view
@@ -375,7 +398,7 @@
    3 strip-fader
    3 strip-meter
    0 studio
-   2 studio-assembly
+   5 studio-assembly
    3 studio-config
    2 studio-engine
    3 studio-mcp
@@ -402,6 +425,7 @@
    5 timecode
   37 timeline
   14 timeline-editing
+  17 timeline-lanes
    0 timeline-state
   10 timeline-view
   15 timeline-view-model
@@ -409,7 +433,7 @@
    3 tool-conformance
   13 tool-host
  157 track
-   3 track-colours
+   8 track-colours
    2 track-conformance
    3 track-fader
   21 track-template
@@ -437,6 +461,7 @@
   24 video-item
    3 video-item-document
    3 video-item-player
+   8 video-making
    3 video-outlet
    3 video-recorder
    9 video-view

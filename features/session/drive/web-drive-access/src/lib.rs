@@ -456,11 +456,46 @@ mod net {
         DriveError::Unreachable { why: why.as_string().unwrap_or_else(|| format!("{why:?}")) }
     }
 
+    /// How long Drive has to start answering a read, to take an upload, and to
+    /// finish sending what it answered, ms. A request never waits for ever: a page
+    /// that does is a splash that says "Opening…" with no way to know why.
+    const ANSWER_MS: i32 = 30_000;
+    const UPLOAD_MS: i32 = 300_000;
+    const BODY_MS: i32 = 180_000;
+
+    /// A timer that aborts a request when it runs out, and is cleared when dropped.
+    struct Deadline {
+        window: web_sys::Window,
+        id: i32,
+        _fire: wasm_bindgen::closure::Closure<dyn FnMut()>,
+    }
+
+    impl Deadline {
+        fn start(window: &web_sys::Window, controller: &web_sys::AbortController, fired: &Rc<Cell<i32>>, ms: i32) -> Deadline {
+            let (controller, fired) = (controller.clone(), fired.clone());
+            let fire = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                fired.set(ms);
+                controller.abort();
+            });
+            let id = window.set_timeout_with_callback_and_timeout_and_arguments_0(fire.as_ref().unchecked_ref(), ms).unwrap_or(0);
+            Deadline { window: window.clone(), id, _fire: fire }
+        }
+    }
+
+    impl Drop for Deadline {
+        fn drop(&mut self) {
+            self.window.clear_timeout_with_handle(self.id);
+        }
+    }
+
     /// `method` `url` (a `range` of it, a JSON `body`), its body's bytes, or the refusal.
     pub async fn fetch(method: &str, url: String, body: Option<(Vec<u8>, &'static str)>, range: Option<ByteRange>, bearer: Option<String>, what: String) -> Result<Vec<u8>, DriveError> {
         let init = web_sys::RequestInit::new();
         init.set_method(method);
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        let controller = web_sys::AbortController::new().map_err(unreachable)?;
+        init.set_signal(Some(&controller.signal()));
+        let first = if body.is_some() { UPLOAD_MS } else { ANSWER_MS };
         if let Some((bytes, _)) = &body {
             init.set_body(&js_sys::Uint8Array::from(bytes.as_slice()).into());
         }
@@ -476,7 +511,15 @@ mod net {
             headers.set("Authorization", &format!("Bearer {token}")).map_err(unreachable)?;
         }
         let window = web_sys::window().ok_or_else(|| DriveError::Unreachable { why: "no window".into() })?;
-        let response: web_sys::Response = JsFuture::from(window.fetch_with_request(&request)).await.map_err(unreachable)?.dyn_into().map_err(unreachable)?;
+        // The ms of the deadline that ran out (0: none did), to say what was waited for.
+        let fired = Rc::new(Cell::new(0));
+        let timed_out = |why: wasm_bindgen::JsValue| match fired.get() {
+            0 => unreachable(why),
+            ms => DriveError::Unreachable { why: format!("Drive gave no answer to {what} in {} s", ms / 1000) },
+        };
+        let waiting = Deadline::start(&window, &controller, &fired, first);
+        let response: web_sys::Response = JsFuture::from(window.fetch_with_request(&request)).await.map_err(&timed_out)?.dyn_into().map_err(unreachable)?;
+        drop(waiting);
         let status = response.status();
         // Asked past the end: nothing there.
         if status == 416 {
@@ -485,7 +528,9 @@ mod net {
         if !(200..=299).contains(&status) {
             return Err(super::refused(status, &what));
         }
-        let body = JsFuture::from(response.array_buffer().map_err(unreachable)?).await.map_err(unreachable)?;
+        let sending = Deadline::start(&window, &controller, &fired, BODY_MS);
+        let body = JsFuture::from(response.array_buffer().map_err(unreachable)?).await.map_err(&timed_out)?;
+        drop(sending);
         Ok(js_sys::Uint8Array::new(&body).to_vec())
     }
 

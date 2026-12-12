@@ -1,0 +1,20 @@
+[package]
+name = "effect-making"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the engine asks of whoever makes its effects: the built-in effects an app has, and its plug-in host"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+parameters.workspace = true
+plugin-host.workspace = true
+processor.workspace = true
+project-graph.workspace = true
+signal.workspace = true
+time.workspace = true
+serde = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }

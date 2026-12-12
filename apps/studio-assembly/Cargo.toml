@@ -10,7 +10,87 @@ description = "Names what the app is made of: each person's copy of the project,
 kind = "assembly"
 
 [dependencies]
+# The engine's features Studio registers.
+engine-part.workspace = true
+chart-part.workspace = true
 project.workspace = true
+media.workspace = true
+song-template.workspace = true
+# The engine's effects: what it asks (`effect-making`), and Studio's
+# built-ins and CLAP hosting, named here (`effects`).
+effect-making.workspace = true
+# The engine's video (`video`): what it asks, and the system's decoder and
+# writer, the kind's player and the recorder, named here.
+video-making.workspace = true
+video.workspace = true
+video-item.workspace = true
+video-device.workspace = true
+video-decoder.workspace = true
+video-item-document.workspace = true
+video-item-player.workspace = true
+system-video-decoder.workspace = true
+video-recorder.workspace = true
+system-video-writer.workspace = true
+# Signal's core (`signal`): a chain built and run, a live rig's patches;
+# and Signal's home and files (`rig`).
+signal-engine.workspace = true
+signal-dsp.workspace = true
+signal-performance.workspace = true
+signal-performance-store.workspace = true
+# REAPER projects and old Studio's songs (`import`): what the engine asks,
+# and the readers and writer named here.
+project-import.workspace = true
+rpp.workspace = true
+rpp-to-project.workspace = true
+project-to-rpp.workspace = true
+old-session.workspace = true
+project-graph.workspace = true
+signal.workspace = true
+parameters.workspace = true
+processor.workspace = true
+serde_json.workspace = true
+# CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
+clap-host.workspace = true
+plugin-instance.workspace = true
+reverb-engine.workspace = true
+eq-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
+unison-engine.workspace = true
+delay-engine.workspace = true
+transient-engine.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+mic-modeling-engine.workspace = true
+drum-trigger-engine.workspace = true
+synth-engine.workspace = true
+synth-dsp.workspace = true
+sampler-engine.workspace = true
+sampler-bank.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+guide-instrument.workspace = true
+# The built-ins' contracts: their parameters by name.
+reverb.workspace = true
+delay.workspace = true
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+transient.workspace = true
+mic-modeling.workspace = true
+drum-trigger.workspace = true
+nam.workspace = true
+amp-sim.workspace = true
+synth.workspace = true
+sampler.workspace = true
+golden-prepare.workspace = true
 sync.workspace = true
 carrier.workspace = true
 project-document.workspace = true
@@ -27,3 +107,20 @@ architect = { workspace = true, features = ["tracing"] }
 lighting-pictures.workspace = true
 arrangement-canvas.workspace = true
 item.workspace = true
+# Songs and setlists as files in two folders: the phone's own library
+# given to its Documents (`studio::phone::bundled`).
+setlist.workspace = true
+setlist-files.workspace = true
+# The platform's audio session: AVAudioSession on iOS, none elsewhere.
+audio-session.workspace = true
+audio-session-none.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+audio-session-ios.workspace = true
+
+[dev-dependencies]
+# The built-ins' ports, checked (tests/effects.rs).
+time.workspace = true
+transport.workspace = true
+midi.workspace = true
+audio.workspace = true

@@ -1,0 +1,64 @@
+[package]
+name = "signal-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal on a desktop, wired: the set from its folders, the rig on the sound card (the registry signal-web makes blocks with), and the links of its mode (following Session, serving the rig, or driving a device)"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+# The pages it serves (SignalHost), and what they show.
+signal-pages.workspace = true
+signal-live-view.workspace = true
+launcher-model.workspace = true
+# The set and its songs, from their folders.
+setlist.workspace = true
+setlist-files.workspace = true
+# The rig: the contract, its files (Signal's home), and the link to a device.
+signal-performance.workspace = true
+signal-performance-store.workspace = true
+signal-rig-link.workspace = true
+# Following Session: the show link over the network.
+show-link.workspace = true
+carrier.workspace = true
+lan-carrier.workspace = true
+architect = { workspace = true, features = ["tracing"] }
+# The rig on this machine's sound card.
+audio.workspace = true
+audio-device.workspace = true
+sound-card.workspace = true
+time.workspace = true
+# The registry the rig's blocks are made by: signal-web's `effects.rs` and
+# `rig.rs`, built here from the same files (an assembly can't depend on
+# another), with what they use.
+signal.workspace = true
+signal-engine.workspace = true
+signal-dsp.workspace = true
+processor.workspace = true
+parameters.workspace = true
+plugin-host.workspace = true
+effect-slot.workspace = true
+reverb-engine.workspace = true
+delay-engine.workspace = true
+eq-engine.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
+unison-engine.workspace = true
+transient-engine.workspace = true
+drum-trigger-engine.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+amp-sim.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+signal-performance-conformance.workspace = true
+tempfile = "3"

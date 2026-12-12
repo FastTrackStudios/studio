@@ -30,7 +30,6 @@
 //! another lane isn't taken for a section. (Old Studio read lane 1, the
 //! `SECTIONS` row, by number.)
 
-use marker::{Marks, Region};
 use project::ProjectState;
 use tempo_map::{BarPosition, TempoMap};
 use time::Seconds;
@@ -155,7 +154,7 @@ pub struct Strip {
 pub fn song(project: &ProjectState) -> Song {
     let start = render::song_start(&project.marks);
     let end = project.end().max(start);
-    let sections = sections(&project.marks)
+    let sections = song_base::sections(&project.marks)
         .into_iter()
         .map(|region| Section {
             name: region.name.clone(),
@@ -173,23 +172,6 @@ pub fn song(project: &ProjectState) -> Song {
         sections,
         cards: cards(&project.tempo, start, end),
     }
-}
-
-/// The regions that are the song's sections, in time order: those on the
-/// lane with the most regions, the lowest lane on a tie.
-pub fn sections(marks: &Marks) -> Vec<&Region> {
-    let lane_of = |region: &Region| region.lane.unwrap_or(0);
-    let mut counts: Vec<(u32, usize)> = Vec::new();
-    for region in marks.regions() {
-        match counts.iter_mut().find(|(lane, _)| *lane == lane_of(region)) {
-            Some((_, count)) => *count += 1,
-            None => counts.push((lane_of(region), 1)),
-        }
-    }
-    let Some(lane) = counts.iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(lane, _)| *lane) else {
-        return Vec::new();
-    };
-    marks.regions().iter().filter(|region| lane_of(region) == lane).collect()
 }
 
 /// Where the playhead at `seconds` is on the bar.
@@ -250,6 +232,13 @@ pub fn strip(song: &Song, section: Option<usize>) -> Strip {
 /// A tap on section `index` of the song bar: its start.
 pub fn seek_to_section(song: &Song, index: usize) -> Option<f64> {
     song.sections.get(index).map(|section| section.start)
+}
+
+/// A drag along the song bar let go `fraction` of the way across (0 at its
+/// left, 1 at its right, held to the bar): that place in the song. None
+/// for a song of no length.
+pub fn seek_to_fraction(song: &Song, fraction: f64) -> Option<f64> {
+    (song.length() > 0.0 && fraction.is_finite()).then(|| fraction.clamp(0.0, 1.0).mul_add(song.length(), song.start))
 }
 
 /// A tap on bar `bar` (from 0) of the section bar: where it starts.

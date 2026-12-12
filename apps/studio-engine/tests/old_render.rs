@@ -47,6 +47,7 @@
 //! - **A fed track** (old `Offline::fed`: a track's recorded output played
 //!   in its place) isn't built: ignored.
 
+mod studio_parts;
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -72,7 +73,8 @@ use project::{Project, ProjectAction};
 use project_graph::{Makes, Plays, Role};
 use render::{Listen, Listening, Point, ReadTaps, RenderPoints, Span, Tap};
 use routing::{Channels, Destination, RoutingAction, Send, SendId};
-use studio_engine::{Config, EffectStatus, Engine, Hosting, Output, Unmade};
+use studio_engine::{Config, Engine, Output};
+use effect_making::{EffectStatus, Hosting, Unmade};
 use time::{Block, SampleRate, Samples};
 use track::{Track, TrackAction, TrackId};
 use transport::{Timeline, TimelineEvent, Transport, TransportAction};
@@ -182,7 +184,7 @@ fn seeded_with(seconds: f64, hosting: Option<Hosting>) -> Song {
     }
     let song = folder.path().join("song.json");
     std::fs::write(&song, serde_json::json!({"tracks": tracks, "items": items}).to_string()).unwrap();
-    let engine = studio_engine::start_hosting(
+    let engine = studio_parts::start_hosting(
         Config {
             output: Output::Offline,
             block_frames: BLOCK,
@@ -358,7 +360,7 @@ fn live_input_routes_channel_into_track_bus() {
 #[test]
 fn solo_skipped_track_gets_no_live_input() {
     let played = |mic: bool, soloed: bool| {
-        let engine = studio_engine::start(Config {
+        let engine = studio_parts::start(Config {
             output: Output::Offline,
             block_frames: 512,
             loopback: Some(audio_device::Latency {

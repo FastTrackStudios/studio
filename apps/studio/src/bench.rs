@@ -270,7 +270,7 @@ fn open_as_a_setlist(engine: &studio_engine::Engine, hub: &mut Hub, folder: &Pat
 pub fn run(folder: &Path, options: &Options) -> Result<Run, String> {
     NOW_MS.with(|now| now.set(0.0));
     let opening = Instant::now();
-    let engine = studio_engine::start(Config { output: Output::Offline, capacity: 8192, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
+    let engine = crate::start_engine(Config { output: Output::Offline, capacity: 8192, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
     let network = studio_assembly::local_network()?;
     engine.set_session_network(network.network());

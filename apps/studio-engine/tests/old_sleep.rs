@@ -20,6 +20,7 @@
 //!   engine played from 0; old `Offline` with its `offline_stats.slept` is
 //!   the render service, whose sleep has no figure yet.
 
+mod studio_parts;
 #[allow(dead_code)] // each old suite's port uses part of it
 mod old_support;
 

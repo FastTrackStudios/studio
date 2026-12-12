@@ -1,0 +1,249 @@
+# Signal's MCP server: an agent working a rig
+
+`signal mcp` is Signal's own MCP server: what an agent needs to build a
+song's rigs, program the patch changes that fire as the song plays, keep
+notes for the song, and check it all, against the real song data. It is
+Studio's server (`features/control/agents/studio-mcp`) with Signal's profile
+(`studio_mcp::SIGNAL`): Signal's name and instructions, the rig's tool sets
+and a prompt for each job below. It is built the way
+[`ignition mcp`](../ignition/mcp.md) is, with a lens
+(`features/control/agents/signal-lens`) where Ignition has the lighting lens.
+
+## What Signal exposes today
+
+Written before the profile (2026-12-11), and what was added:
+
+| What | Where it lives | An action today? |
+|---|---|---|
+| A track's chain: layers of blocks, settings, macros, wet, bypass | `signal` through `effect-chains`: `effects.*`, `effects_read.*` | yes |
+| Presets (block, module, layer, chain) | `signal::PresetAction`: `presets.*` | yes |
+| Scenes of a song | `mix_snapshot.*` | yes |
+| Sends, outputs | `routing.*`, `read.get_project`'s `sends` | yes |
+| **Patch changes**: "from here, play this sound", by name | `patch-change`: an item of kind `patch` on the rig's track; the engine plays them as stepped points on the Signal fx's `patch` value (`studio-engine`'s `automate.rs`), so they fire with the transport | items yes (`item.*`); **no tool for them**: `signal.*` (the lens) |
+| The rig (profile: stacks, patches, switches) | the track's Signal fx holds the profile as its state (`patch-change-local`'s `LocalRig`) | as `effects.*` blocks; `signal.set_rig` makes one |
+| Which patch plays now | the audio side's `LivePatches::playing()` | **no**: `read.get_rigs` is added here (one read) |
+| Notes | `Song.notes` in the song file; `points_of_interest` in the session; set entries' notes | yes: `song_notes.*` (below) |
+| The Signal app's own profiles in Signal's home (`signal-performance-store`), `PerformAction` | the app | no: not in the table |
+| Plug-in lists and parameters (`plugin_query.*`) | `plugin-hosting` | in the table, not served by a headless engine |
+
+Signal's window (`apps/signal` → `signal-assembly`) serves no control socket
+and runs no engine. So `signal mcp` works the rig where the action table
+works it: on a song's session, whose tracks' inserts *are* Signal chains
+([`docs/apps.md`](../apps.md), "Signal and DSP"), served by a headless
+engine launched as Signal (`studio::launch::Product::Signal`: the same
+library Ignition and Session are launched from, until each app has an action
+table of its own). That engine runs on a clock of its own (`--null`: real
+time, no sound card), so the transport plays and patch changes fire.
+
+## Register it
+
+```sh
+claude mcp add signal -- signal mcp --start
+```
+
+| Machine | Command |
+|---|---|
+| a build on battleship | `claude mcp add signal -- /run/media/Development/<worktree>/target/debug/signal mcp --start` (`cargo build -p signal-app`) |
+| No Signal open, a library folder | `claude mcp add signal -- signal mcp --library <folder> --setlist <id>` |
+
+- **Which app it attaches to.** The newest running *Signal* for this user,
+  found by its control socket's card (`app: "Signal"`). A Studio, a Session
+  or an Ignition beside it is never chosen; with none, it says which apps
+  are running and that `--start` starts a headless Signal (left running for
+  the next). `--socket <path>` names one exactly.
+- **`--library <folder>`**: a headless Signal of the server's own over a
+  library (`<folder>/Songs`, `<folder>/Setlists`), stopped when the server
+  ends. Work on a **copy** of the songs this way, never on the owner's
+  live library.
+- `--tools a,b` chooses the sets offered from the start; `--http
+  127.0.0.1:<port>` serves streamable HTTP instead of stdio.
+- Built by default (the `agent` feature); a phone's or the web's build leaves
+  it out with `--no-default-features`.
+
+## What it offers
+
+| Set | Holds | Offered at the start |
+|---|---|---|
+| `signal` | `studio_use_song`; **the lens**: `signal_song`, `signal_rigs`, `signal_set_rig`, `signal_changes`, `signal_change`, `signal_clear`, `signal_check`; **notes**: `song_notes_read`, `song_notes_write`; `read_get_rigs`; the transport (`transport_play`, `_stop`, `_seek`); the set, project and chart reads; `effects_read_*`; a block's common edits (`effects_add_block`, `_remove_block`, `_move_block`, `_bypass_block`, `_set_block_wet`, `_set_block_parameter`, `_set_block_unloaded`); chain and block presets (`presets_*`); the scenes (`mix_snapshot_*`); `routing_set_send_level`; undo, redo, save | yes |
+| `signal_chain` | replacing a chain (`effects_replace_chain`) or a block whole, renaming, resetting, macros, `effects_move_block_to_chain`, analysis, module and layer presets | no: `tools {sets: ["signal_chain"]}` adds it |
+| `signal_layers` | layers, modules, mix phases, layer sends and trigger | no |
+| `signal_routing` | all of `routing` | no |
+| `signal_automation` | `automation` (envelopes and their points) | no |
+| `setlist`, `transport`, `session`, `listen` | the rest of each; `listen` measures levels | no |
+
+Never offered: the lights', the mixer's, editing's, MIDI's, comping's, the
+chart's and the window's sets (and Studio's own list doesn't grow by
+Signal's: `signal*` sets are left out of `studio mcp`). `run` still reaches
+any action by name, and `actions` searches them all.
+
+**Sizes** (`tools/list`, in characters; a client holds about 150,000).
+Studio's `core` + `lighting` is 146,000 and its full list over 170,000;
+Signal's start list is 57,453 (52 tools; `effects_add_block` alone is
+11,400 for its `Block` schema); each set asked for beside it stays under
+150,000 (`signal_chain` 122,021, `signal_layers` 113,339, `signal_routing`
+67,892, `signal_automation` 124,667). Held by `studio-mcp`'s
+`signal_offers_the_rig_alone_and_its_start_list_fits_a_client` (start list
+under 60,000) and `each_set_signal_offers_on_request_fits_a_client_beside_the_start_list`.
+
+## The lens: patch changes at sections and bars
+
+A patch change says "from here, play that patch", by its name, and holds
+until the next (a program change). Programmed like Ignition's
+`lighting_change {at: {section, nth}}`:
+
+- `signal_song {at?}`: the sections in seconds, bars and beats, the tempo,
+  where the song is (`at`, else the transport's place when stopped) and for
+  each rig the patch playing there, since when, the patch **next**, and the
+  patch each section opens on. Read it first.
+- `signal_rigs`: each rig's stacks, patches (name, id, blocks), the patch it
+  opens on and, from the engine, the one playing **live**.
+- `signal_set_rig {name, stacks: [{name, patches: [{name, blocks: [{kind,
+  params}]}]}], track?, input?, opens_on?}`: a rig made as a Signal fx on a
+  live instrument track (a new track named after it unless `track` is
+  given: input `input`, armed, monitored, writing nothing, as the engine's
+  own rigs are). A rig already on the track is replaced whole.
+- `signal_change {at, sound, track?}` / `{changes: [...]}`: `at` is
+  `{section, nth}` (a section's first bar), `{bar, beat}` or `{seconds}`.
+  It answers each change with where (bar, beat, section) and what was there.
+  Refused, naming the patches the rig has, for one it lacks; naming the
+  sections, for one the song lacks. `signal_clear {at}` takes one away.
+- `signal_changes`: everything programmed, in time order.
+- `signal_check`: the changes against the rig and the chart: patches the
+  rig lacks (error), two at one place (error), changes off a bar line,
+  muted, outside the song, one that changes nothing, the chart's sections
+  the session lacks or of another length, and what every section plays.
+
+Saved with `project_file_save_session`, they fire by themselves as Session's
+transport plays: `studio_use_song` with none (the open song is the one the
+transport plays), `transport_seek`, `transport_play`, `read_get_rigs` says
+which patch is playing.
+
+## Song notes
+
+Notes belong to FastTrackStudio's gig prep, and Session and Ignition read
+them too. There was no notes tool and no store of Signal's own is made; the
+contracts every app shares already hold them:
+
+- **the song's own notes**: `Song.notes` in its `.song` file (`song`
+  contract), written with `library.put_song`: "Capo 2 for the acoustic.";
+- **notes on a place in the song**: the session's `points_of_interest`
+  (`marker`: seconds, a note, done), written with `points_of_interest.*`.
+  Anchored to a section (and its nth), a bar and beat or seconds.
+  A set entry's own notes (`set_entry_notes`) stay the set's.
+
+Two tools in one shape, the same in every app's MCP
+(`features/control/agents/song-notes-lens`, `song_notes_lens::Notes`):
+
+- `song_notes_read {song?}` → `{song: {title, id, text}, anchored: [{id,
+  text, done, at: {seconds, bar, beat, section, nth}}]}`;
+- `song_notes_write {text, at?, id?, done?, remove?, replace?, song?}`:
+  with `at`, a note anchored there; with `id`, that note changed, ticked off
+  or (`remove`) taken away; without `at`, a line added to the song's own
+  notes (`replace` for all of them).
+
+The song's own are in the song file at once; an anchored one is in the
+session text (`points-of-interest`) once saved.
+
+## The jobs (each a prompt)
+
+| Prompt | The calls, in order |
+|---|---|
+| `build-a-rig {song, rig}` | `studio_use_song` → `signal_rigs` → `signal_set_rig {stacks…}` → `signal_rigs` (read back) → (a block's own chain: `effects_add_block`, `_set_block_parameter`…) → save |
+| `program-song-changes {song, changes}` | `signal_song`, `signal_rigs` → `signal_change {changes: [{at: {section, nth}, sound}…]}` → `signal_check`, `signal_changes` → `project_file_save_session` → hear it: `transport_seek`, `transport_play`, `read_get_rigs`, `transport_stop` |
+| `write-song-notes {song, note, where}` | `song_notes_read` → `song_notes_write {text, at?}` → `song_notes_read` → save |
+| `make-a-preset {song, from, name, onto}` | `effects_read_get_chain` → `presets_save_chain_preset` (or `_block_`, `_layer_`, `_module_`) → `presets_load_chain_preset` (answers the chain), `effects_replace_chain` with it (block ids renumbered) → `presets_rename_preset`, `presets_delete_preset` → save |
+| `check-a-rig {song}` | `signal_check`, `signal_changes`, `signal_rigs` → `effects_read_list_chains`, per block: kinds that don't exist, plug-ins that may be missing, blocks off → sends followed to an output → levels → a report, no changes |
+
+## Proved on a recital song (2026-12-11)
+
+`apps/signal/tests/mcp.rs` runs each job over stdio against a copy of a real
+recital song's session text (the vault's Fire, 177 tracks, 59 sends, read
+only; the repo's copy of another recital song stands in when the vault isn't
+on the machine), made into a library under `target/tmp` and served by
+`signal mcp --library`, which starts a headless Signal of its own on it and
+stops it when the server ends. The vault is never written; the children's
+home, data and runtime folders are the test's own. All eight tests, 7.2 s.
+
+- **Patch changes fire by themselves** (`patch_changes_programmed_at_a_section…`):
+  a rig of two patches made; a change at a section (by name and nth) and one
+  at a bar, answered with the same bar and seconds as the sections' own;
+  a patch the rig lacks and a section the song lacks refused with what to
+  read; a change off a bar line found by `signal_check` and cleared; saved;
+  **a fresh server, the song played by its transport**: from 0.6 s before the
+  first change the rig's patch (read from the engine's own rig) goes
+  `clean/clean` → `lead/lead` by itself, stopped at ≥ the change's second
+  and within 3 s of it; from 0.6 s before the second, `lead/lead` →
+  `clean/clean` the same way.
+- **Notes** (`an_agent_saves_notes_for_a_song…`): a note on a section ("switch
+  to the lead patch early, tone is too bright") lands on the section's first
+  bar, another on a bar inside it, the song's own written a line at a time;
+  read back in time order; one ticked off, one changed and removed (a gone
+  one refused); the song file holds the song's own text at once, the session
+  file the anchored one after a save; **a fresh server reads them all back**.
+- **build-a-rig** (chain level): an EQ, a compressor and a reverb added as one
+  batch, their settings and bypass read back; refusals say what to read; an id
+  another chain has refused; a move undone; saved; found again.
+- **make-a-preset**: a chain saved, a block saved alone, the chain loaded and
+  put on another track with `effects_replace_chain`, a preset renamed,
+  deleted, a missing one refused.
+- **scenes**: a scene per section (`mix_snapshot_*`), recalled by number,
+  updated, renamed, saved and found again.
+- **check-a-rig**: a kind nobody made, a ghost plug-in and a bypassed block
+  found from the chains alone; a send's level changed and read back.
+- **attach**: with only a Studio running, `signal mcp` refuses and names it;
+  `--start` starts a headless Signal; with a newer Studio beside it, the next
+  `signal mcp` attaches to the Signal.
+
+## Known gaps
+
+- **The Signal window serves no socket.** `signal mcp` reaches a headless
+  Signal (`--start`, `--library`) or another process that serves a `Signal`
+  card; the running window's own state (the loaded profile, the patch
+  playing, the switches) is not reachable. That needs the app's profile
+  (`signal-performance`) as actions in the table and a host in
+  `signal-assembly`: a change of the shared action table, not of this server.
+- **Profiles in Signal's home** (the store the app lists) can't be loaded
+  into a song by name: `signal_set_rig` makes a rig from stacks and patches
+  given in the call.
+- **Where the song is while playing** isn't readable: `read_get_transport`
+  gives the place it started from. `signal_song` says what plays at an `at`
+  you give; `read_get_rigs` says what the engine plays now.
+- **The transport plays the open song.** `studio_use_song` with a title
+  points calls at a song's document (a song that isn't open can't be played,
+  and the call is taken without a refusal); point back with `{song: null}`
+  to play.
+- **A patch change fires from an instrument track.** The rig track is armed
+  and monitored on a sound card input; with nothing on that input the
+  change still fires (the headless Signal has no card), but only a track
+  made by `signal_set_rig` is known to.
+- **A change inside a section** (`at: {bar, beat}` off the section's first
+  bar) is allowed and flagged `mid_section` (or `off_the_bar_line`); the
+  chart's own bars are not read for cues beyond the sections' names and
+  lengths.
+- **`presets_load_*` puts nothing anywhere**: it answers the preset's chain
+  (it is listed as changing). `effects_replace_chain` with the answer, its
+  block ids renumbered, is how a preset gets onto a track.
+- **Missing plug-ins** can't be told from the engine: `plugin_query.*` isn't
+  served by a headless engine; check-a-rig flags every `plugin` block not
+  marked unloaded.
+- **Unknown kinds and parameters aren't refused** by `effects.add_block`,
+  `effects.set_block_parameter` or `signal_set_rig`; the check is the agent's.
+- **A refusal of a missing layer** reaches an attached client as the class
+  `no_such_layer`, not as words.
+- **Levels**: `listen_measure_mix` needs the song's audio; a library copied
+  without its media measures silence.
+- **Shared files touched** (the integrator's): `read.get_rigs` is one new
+  read in the actions table (`features/control/actions`) and `studio-engine`
+  (`parts/session.rs`, its routing line); the root `Cargo.toml` has the
+  three new crates (`signal-lens`, `song-notes-lens`, `song-place`).
+  `cargo test -p actions the_catalog_names_every_action…` is red on the base
+  (`library`'s `set_song_stage` against its enum's `set_stage`), not by this.
+- **Build**: the `agent` feature (default) links Studio's library with its
+  window feature (it doesn't build without), like Ignition and Session do
+  until each has its own crates. The phone's and the web's builds of Signal
+  should leave it out (`--no-default-features`); `scripts/bundle/ios.sh`
+  doesn't pass that yet.
+- **Layout**: `cargo xtask layout` is red on this branch's base (510
+  problems); this adds `signal-app → studio` (the edge Ignition and Session
+  have) and `signal-app` to the recompile sets of `studio` and `studio-mcp`.
+  Not recorded: only the integrator records.

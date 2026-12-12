@@ -6,6 +6,7 @@
 //! effect's declared latency. The sound is the click as MIDI on track 1, so
 //! no media is needed.
 
+mod studio_parts;
 use std::sync::Arc;
 
 use effect_chains::{EffectsAction, Owner};
@@ -16,7 +17,8 @@ use plugin_host::{PluginError, PluginHost};
 use plugin_host_fake::FakeHost;
 use project::{Project, ProjectAction};
 use signal::{Block, ChainAction, MAIN};
-use studio_engine::{Config, EffectStatus, Engine, Hosting, Output, Unmade};
+use studio_engine::{Config, Engine, Output};
+use effect_making::{EffectStatus, Hosting, Unmade};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -31,7 +33,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             reloading: None,
         }
     });
-    studio_engine::start_hosting(
+    studio_parts::start_hosting(
         Config {
             output: Output::Offline,
             block_frames: BLOCK,
@@ -953,7 +955,7 @@ fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
 /// The click through `effect` (and nothing else) for 1.5 s, the engine's
 /// block `block` frames long; the left channel.
 fn through_at(effect: &str, block: u32) -> Vec<f32> {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: block,
         ..Config::default()
@@ -975,7 +977,7 @@ fn through_at(effect: &str, block: u32) -> Vec<f32> {
 fn every_built_in_effect_sounds_the_same_at_the_devices_block_and_the_guards() {
     let needs_a_file = ["mic-modeling", "nam", "amp-sim"];
     let mut differ = Vec::new();
-    for name in studio_engine::registry::ENGINES.iter().chain(studio_engine::registry::BLOCKS).filter(|name| !needs_a_file.contains(name)) {
+    for name in studio_parts::built_in_effects::ENGINES.iter().chain(studio_engine::registry::BLOCKS).filter(|name| !needs_a_file.contains(name)) {
         let effect = format!("fts:{name}");
         let (small, large) = (through_at(&effect, 128), through_at(&effect, 1_024));
         assert!(small.iter().any(|s| *s != 0.0), "{effect} is heard");

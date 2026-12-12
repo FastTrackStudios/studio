@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Studio for iPhone (apps/studio-ios): `dx bundle --platform ios`
-# (apps/studio-ios/Dioxus.toml, which holds the Info.plist keys), plus
-# what dx doesn't do. `just bundle-ios sim|device`.
+# Studio for iPhone (apps/studio's `studio-ios`: `studio` with the `phone` feature,
+# under the iPhone app's name, docs/one-app.md):
+# `dx bundle --platform ios` (apps/studio/Dioxus.toml's [ios] and
+# [ios.plist], which hold the Info.plist keys), plus what dx doesn't do. `just bundle-ios sim|device`.
 #
 #   sim       a debug .app for the simulator, signed ad hoc
 #   sim-release  the same, built release: the stage at its real speed
@@ -23,6 +24,9 @@
 #       copied session pointed at it (`library-proxies`); encoded proxies are
 #       kept in target/ios-proxies, so a rebuild doesn't encode them again.
 #       Other tracks' audio stays off the phone until Drive syncs it.
+#   PROXIES=0|1  encode those reference proxies (default 1, Ignition too:
+#       on its own clock it plays each song's reference while its lights
+#       are made; 0 leaves them out).
 #   MEDIA_MAP=<from>=<to>  where the sessions' audio is on this Mac, when
 #       not where the sessions say (the recital's sessions name voyager's
 #       `/Volumes/dev-drive/Ableton/...`): each source starting with <from>
@@ -49,8 +53,9 @@
 #     Ignition's engine reads (`lighting_data::root`) and LIBRARY's show
 #     (`library::refresh_bundled`): dx 0.8.0-alpha.3 puts no `resources` in an
 #     iOS app, so they are copied in after it;
-#   - BUILD_NO / MARKETING_VER, when set, as CFBundleVersion /
-#     CFBundleShortVersionString (dx writes the crate's version for both);
+#   - CFBundleShortVersionString = MARKETING_VER (default: lib.sh
+#     `app_version`, the family's CalVer) and CFBundleVersion = BUILD_NO
+#     (default: unix time); dx would write the crate's version for both;
 #   - the simulator's ad hoc signature, after those edits.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -58,8 +63,23 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 enter_dev_shell "$@"
 
 mode="${1:-sim}"
+# Which app (docs/apps.md): studio (default; app.fasttrackstudio.studio.rewrite)
+# ignition (apps/ignition's `ignition-ios`; app.fasttrackstudio.ignition),
+# session (apps/session's `session-ios`; app.fasttrackstudio.session) or
+# signal (apps/signal's `signal-ios`; app.fasttrackstudio.signal: no stage,
+# no lighting data, no LIBRARY; it gives itself the made-up set).
+APP="${APP:-studio}"
+case "$APP" in
+    studio) bundle_id_default=app.fasttrackstudio.studio.rewrite ;;
+    ignition) bundle_id_default=app.fasttrackstudio.ignition ;;
+    session) bundle_id_default=app.fasttrackstudio.session ;;
+    signal) bundle_id_default=app.fasttrackstudio.signal ;;
+    *) echo "APP is studio, ignition, session or signal, not $APP" >&2; exit 2 ;;
+esac
+# Ignition plays no audio: no reference proxies unless asked.
+proxies="${PROXIES:-1}"
 # The proxies' tool, built for this Mac before the iOS compilers take over.
-if [ -n "${LIBRARY:-}" ]; then
+if [ -n "${LIBRARY:-}" ] && [ "$proxies" = 1 ]; then
     cargo build -q -p studio-ios-assembly --bin library-proxies >&2
     proxies_tool="$ROOT/target/debug/library-proxies"
 fi
@@ -90,14 +110,17 @@ export CXX_aarch64_apple_ios="$bin_ios/clang++-iphoneos"
 export CC_aarch64_apple_ios_sim="$bin_ios/clang-iphonesimulator"
 export CXX_aarch64_apple_ios_sim="$bin_ios/clang++-iphonesimulator"
 
-cd "$ROOT/apps/studio-ios"
+cd "$ROOT/apps/$APP"
 DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform ios --renderer native --target "$target" \
-    --package-types ios ${flags[@]+"${flags[@]}"} >&2
+    --package-types ios --bin "$APP-ios" --features phone ${flags[@]+"${flags[@]}"} >&2
 
-out="$ROOT/target/dx/studio-ios/$profile/ios"
+# Where TestFlight's signing (airlock's sign.sh) takes the .app from.
+out="$ROOT/target/dx/$APP-ios/$profile/ios"
 app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
 
+# Signal has no stage, no lights and no bundled show: done once signed.
+if [ "$APP" != signal ]; then
 # The stage's files, beside the program: the venue, the fixture profiles,
 # the stage's meshes and the recording.
 data="$ROOT/features/lighting/shared/lighting-data/data"
@@ -137,7 +160,9 @@ if [ -n "${LIBRARY:-}" ]; then
             find "$song/Ignition" -maxdepth 1 -type f -name '*.ignition' -exec cp {} "$app/library/Songs/$name/Ignition/" \;
         fi
     done
-    # Each song's reference audio, as a small proxy beside its session.
+    # Each song's reference audio, as a small proxy beside its session
+    # (in the copy above: the tool never touches LIBRARY itself).
+    if [ "$proxies" = 1 ]; then
     cache="$ROOT/target/ios-proxies"
     mkdir -p "$cache"
     missing=0
@@ -160,13 +185,20 @@ if [ -n "${LIBRARY:-}" ]; then
         cp "$cache/$key.m4a" "$folder/$proxy"
     done < <("$proxies_tool" "$app/library")
     echo "reference proxies: $(find "$app/library" -name '*.m4a' | wc -l | tr -d ' ') ($(du -sh "$app/library" | cut -f1) library), $missing missing" >&2
+    else
+        echo "no reference proxies (PROXIES=0): $(du -sh "$app/library" | cut -f1) library" >&2
+    fi
+fi
 fi
 
 plist="$app/Info.plist"
-[ -z "${BUILD_NO:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NO" "$plist"
-[ -z "${MARKETING_VER:-}" ] || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VER" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NO:-$(date +%s)}" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${MARKETING_VER:-$(app_version)}" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :StudioOtlpEndpoint" "$plist" 2>/dev/null || true
 [ -z "${OTLP_ENDPOINT:-}" ] || /usr/libexec/PlistBuddy -c "Add :StudioOtlpEndpoint string $OTLP_ENDPOINT" "$plist"
+# The phone's identifier ([bundle]'s is the Mac app's): beside old Studio's
+# on the same phone. TestFlight's upload signs it as the existing record.
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${IOS_BUNDLE_ID:-$bundle_id_default}" "$plist"
 plutil -lint "$plist" >/dev/null
 
 if [ "$target" = aarch64-apple-ios-sim ]; then

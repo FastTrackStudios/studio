@@ -85,6 +85,9 @@ pub struct Options {
     /// `AppShell` (`hosted::Hosted`), the setlist in the shell's title bar.
     #[cfg(feature = "window")]
     pub shell: bool,
+    /// Home's places for the first window (its songs, setlists, recent
+    /// projects): none, no Home (a session's window).
+    pub home: Option<Rc<crate::launcher::Places>>,
 }
 
 impl Default for Options {
@@ -97,6 +100,7 @@ impl Default for Options {
             screenset: "Session".into(),
             #[cfg(feature = "window")]
             shell: false,
+            home: None,
         }
     }
 }
@@ -200,7 +204,7 @@ impl Harness {
         NOW_MS.with(|now| now.set(0.0));
         // What the windows' thread does, counted (with `crate::counts::Counting` installed).
         crate::counts::watch_this_thread();
-        let engine = studio_engine::start(Config { output: Output::Offline, capacity: 8192, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
+        let engine = crate::start_engine(Config { output: Output::Offline, capacity: 8192, prepare_set: crate::PREPARE_SET, ..Config::default() }).map_err(|why| format!("the engine: {why}"))?;
         engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
         engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let engine = Arc::new(engine);
@@ -258,7 +262,7 @@ impl Harness {
             presents: false,
             themes: None,
             control: None,
-            home: None,
+            home: self.options.home.clone().filter(|_| self.people.is_empty()),
         };
         let slot = platform.screen.clone();
         #[cfg(feature = "window")]
@@ -278,13 +282,18 @@ impl Harness {
         let renderer = self.options.gpu.then(|| (<anyrender_vello::VelloImageRenderer as anyrender::ImageRenderer>::new(self.options.size.0, self.options.size.1), Vec::new()));
         self.people.push(Person { name: name.to_owned(), studio, window, screen, pointer: (0.0, 0.0), down: false, renderer });
         self.log.push(format!("{name} joined"));
-        // Until the session has arrived and the window has drawn it.
+        // Until the session has arrived and the window has drawn it. On
+        // Home (`options.home`) the arrangement may not be on screen at all
+        // (a split app lands on the Overview): the session is enough, and
+        // the test waits for what it looks for.
+        let drawn_needed = self.options.home.is_none();
         for _ in 0..20_000 {
             self.frames(1);
             let engine_items = self.engine.project.state().items.all().len();
             let person = self.people.last().expect("just joined");
             let latest = person.studio.borrow().latest();
-            if engine_items > 0 && latest.current && latest.project.items.all().len() == engine_items && person.screen.geometry.borrow().is_some() {
+            let drawn = !drawn_needed || person.screen.geometry.borrow().is_some();
+            if engine_items > 0 && latest.current && latest.project.items.all().len() == engine_items && drawn {
                 break;
             }
         }

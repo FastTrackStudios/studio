@@ -12,12 +12,14 @@
 //! anything. A block that did would be delayed by its chain in one layout
 //! and by the graph in the other, by the same frames: still equal.
 
+mod studio_parts;
 use effect_chains::{EffectsAction, Owner};
 use item::{ItemAction, ItemId};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::{Project, ProjectAction};
 use signal::{Block as BlockSpec, BlockKind, Chain as Preset, ChainAction, Layer as LaneSpec, MAIN};
-use studio_engine::{Config, EffectStatus, Engine, Output};
+use studio_engine::{Config, Engine, Output};
+use effect_making::{EffectStatus};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -30,7 +32,7 @@ fn add(owner: Owner, block: BlockSpec) -> ProjectAction {
 
 /// Track 1 playing two notes into the synth (block 1), then `blocks`.
 fn engine(blocks: Vec<BlockSpec>) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

@@ -4,6 +4,7 @@
 //! steady level is the curve sample for sample at blocks of 32 to 1024; a
 //! step lands on its frame.
 
+mod studio_parts;
 use std::path::Path;
 
 use audio_item::AudioItem;
@@ -41,7 +42,7 @@ fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f
 
 /// [`render_with`], track 1 in `mode`.
 fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64) -> Vec<f32> {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: block,
         ..Config::default()
@@ -146,7 +147,7 @@ fn an_item_s_mute_lands_on_its_frame_and_old_saved_envelopes_still_load() {
 /// `fts:` effect, when given, at its defaults), with `envelope` on it (track 1 in read): the
 /// first `frames` played, left.
 fn through(dir: &Path, level: f32, effect: Option<&str>, envelope: Option<Envelope>, frames: u64) -> Vec<f32> {
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
     let path = dir.join(format!("sine-{level}.wav"));
     if !path.exists() {
         let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
@@ -212,7 +213,7 @@ fn sine_through(dir: &Path, block: u32, points: &[Point]) -> (Vec<f32>, Vec<f32>
         }
         writer.finalize().expect("finish the wav");
     }
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
     run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
@@ -284,7 +285,7 @@ fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
                 }
                 writer.finalize().expect("finish the wav");
             }
-            let engine = studio_engine::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+            let engine = studio_parts::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
             run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }));
             run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0) }));
             let envelope = Envelope { points: engine_points.to_vec(), ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
@@ -329,7 +330,7 @@ fn a_touch_through_the_engine_is_heard_while_held_and_written_as_one_undo_step()
         engine.run(Request { by: session::Author::LOCAL, action }).unwrap_or_else(|why| panic!("{name}: {why}"))
     };
     let dir = tempfile::tempdir().expect("a folder");
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
     let path = dir.path().join("steady.wav");
     let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
@@ -377,7 +378,7 @@ fn super_run(engine: &Engine, action: ProjectAction) {
 fn a_loop_wrap_jumps_on_the_frame() {
     let dir = tempfile::tempdir().expect("a folder");
     for block in [64, 333] {
-        let engine = studio_engine::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
+        let engine = studio_parts::start(Config { output: Output::Offline, block_frames: block, ..Config::default() }).expect("offline opens");
         let path = dir.path().join("steady.wav");
         if !path.exists() {
             let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };

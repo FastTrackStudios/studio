@@ -25,7 +25,7 @@ use timeline::{Gesture, Range, Reshape};
 use timeline_view_model::people::{self, Someone};
 use track::TrackId;
 
-use crate::painted;
+use timeline_lanes::painted;
 use crate::prelude::*;
 
 /// Where things are in the lanes, as this window draws them: what presence

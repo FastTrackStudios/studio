@@ -33,6 +33,7 @@
 //! - **The feed and the live set** are `render-ahead-player`'s (`Feed`,
 //!   `live_set`, `Side`), old `part.rs` ported whole.
 
+mod studio_parts;
 use std::collections::BTreeSet;
 
 use mixer::{Input, Monitoring, Pass, Strip};
@@ -396,7 +397,7 @@ const RATE: u32 = 48_000;
 
 /// A song of `tracks` tracks, each holding a second of a quiet tone.
 fn song(dir: &std::path::Path, tracks: &[&str]) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 480,
         ..Config::default()

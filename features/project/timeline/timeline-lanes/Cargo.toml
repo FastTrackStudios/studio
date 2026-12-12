@@ -1,0 +1,31 @@
+[package]
+name = "timeline-lanes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The shared timeline: ruler, sections and tempo bands, playhead, lanes, zoom and scroll, and seek, painted by the arrangement's canvas; no tracks, charts or editing"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The lanes painted by themselves into the window's scene.
+arrangement-canvas.workspace = true
+# The view (scroll, zoom) and the rule that moves it.
+timeline.workspace = true
+# A song's sections and tempo: what the bands and bars are drawn from.
+song-base.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+# Audio's peaks: what a waveform is drawn from.
+media.workspace = true
+# The window's look, every colour drawn, and its pages.
+theme.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# A folded track in a view, in a test of a move.
+track.workspace = true

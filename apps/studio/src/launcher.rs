@@ -12,18 +12,16 @@
 //! ([`Places::recent_file`], this person's on this device), the setlists
 //! the engine's store read, the session folders in the songs' folder
 //! ([`sessions`]), a session's own file ([`session_facts`]), each song's
-//! chart and lyrics from its `.session` ([`read_song`]), and the presets.
+//! chart and lyrics from its `.session` ([`launcher_home::read_song`], off this thread: [`launcher_home::loader`]), and the presets.
 
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use launcher_model::loaded::{Browse, Loaded, Play};
-use launcher_model::navigation::{More, Opened, Tab, Where};
+use launcher_model::navigation::{App, More, Opened, Tab, Where};
 use launcher_model::phone_page::{PhonePage, RigPage, SessionPage};
-use launcher_model::{Does, Launcher, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
-use project::ProjectState;
+use launcher_model::{Does, Launcher, RunningOrder, SessionFacts, SongSheet};
 use setlist::{EntryId, Hearing, PerformAction, SetlistId};
-use studio_engine::Engine;
 
 use crate::hub::Hub;
 use crate::screen::Screen;
@@ -34,8 +32,33 @@ pub const LAUNCHER: &str = "Launcher";
 /// The screenset a project opens on from Home.
 pub const PROJECT: &str = "Session";
 
-/// The recent projects' file's name, in Studio's data folder.
-pub const RECENT_FILE: &str = "recent.json";
+use launcher_home::loader::{Arrived, SongLoader};
+use launcher_home::{home, running_order, session_facts, unix_ms, SongRead};
+use launcher_home::new_project_folder;
+
+/// Where Home finds and puts things on this machine
+/// ([`launcher_home::Places`]), and the lock on the folder it opened.
+#[derive(Debug)]
+pub struct Places {
+    /// The folders and the recent projects' file.
+    pub home: launcher_home::Places,
+    /// The folder Home opened, locked.
+    pub locks: FolderLocks,
+}
+
+impl Places {
+    /// [`launcher_home::Places::of`], nothing locked yet.
+    pub fn of(config: &studio_config::Config, data_dir: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Places {
+        Places { home: launcher_home::Places::of(config, data_dir, env), locks: FolderLocks::default() }
+    }
+}
+
+impl std::ops::Deref for Places {
+    type Target = launcher_home::Places;
+    fn deref(&self) -> &launcher_home::Places {
+        &self.home
+    }
+}
 
 /// The lock on the session folder Home opened last (`.lock`, as a
 /// start-up open takes it): naming this Studio's relay, so another Studio
@@ -99,336 +122,6 @@ impl FolderLocks {
             )),
         }
     }
-}
-
-/// Where Home finds and puts things on this machine.
-#[derive(Debug)]
-pub struct Places {
-    /// Where new projects are made (the config's songs' folder).
-    pub songs: PathBuf,
-    /// Where the setlists are looked for (said on Home when there are none).
-    pub setlists: PathBuf,
-    /// The recent projects' file, if there's a data folder to keep it in.
-    pub recent_file: Option<PathBuf>,
-    /// Where the presets are kept (said on Signal).
-    pub presets: PathBuf,
-    /// The folder Home opened, locked.
-    pub locks: FolderLocks,
-    /// Who I am (the config's `person`): what's mine is what I'm scheduled in.
-    pub person: Option<String>,
-}
-
-impl Places {
-    /// The config's folders, and the recent projects' file beside the songs'
-    /// default folder (`<data>/studio/recent.json`), or where
-    /// `STUDIO_RECENT` says.
-    pub fn of(config: &studio_config::Config, data_dir: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Places {
-        let recent_file = env("STUDIO_RECENT")
-            .map(PathBuf::from)
-            .or_else(|| data_dir.map(|data| data.join("studio").join(RECENT_FILE)));
-        Places {
-            songs: config.songs.clone(),
-            setlists: config.setlists.clone(),
-            recent_file,
-            presets: config.presets.clone(),
-            locks: FolderLocks::default(),
-            person: config.person.clone(),
-        }
-    }
-
-    /// The recent projects, those still on the disk.
-    pub fn recents(&self) -> Recents {
-        let text = self
-            .recent_file
-            .as_deref()
-            .and_then(|file| std::fs::read_to_string(file).ok())
-            .unwrap_or_default();
-        Recents::parse(&text).still_here(|path| Path::new(path).is_dir())
-    }
-
-    /// `folder` opened at `at` (ms since 1970): first in the recent
-    /// projects. Not kept, only said, when the file can't be written: a
-    /// recent list is never a reason an open fails.
-    pub fn note(&self, folder: &Path, at: i64) {
-        let Some(file) = &self.recent_file else { return };
-        let title = folder
-            .file_name()
-            .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
-        let text = self.recents().note(&folder.display().to_string(), &title, at).text();
-        let written = file
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(file, text));
-        if let Err(why) = written {
-            tracing::warn!(file = %file.display(), error = %why, "the recent projects weren't kept");
-        }
-    }
-}
-
-/// Now, in milliseconds since 1970: when a project was opened.
-pub fn unix_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-}
-
-/// Today's date in this computer's time zone, as Home says it.
-pub fn today() -> setlist::Date {
-    let now = jiff::Zoned::now();
-    launcher_model::date_of((now.timestamp().as_second() + i64::from(now.offset().seconds())).div_euclid(86_400))
-}
-
-/// What Home lists now: `project` the project open in the window, by name.
-pub fn home(places: &Places, engine: &Engine, project: Option<String>) -> Launcher {
-    use setlist::SetlistStore as _;
-    let store = engine.setlist_store();
-    let all = store.as_ref().map(|store| store.setlists()).unwrap_or_default();
-    let library = store.as_ref().map(|store| store.library()).unwrap_or_default();
-    let mut setlists = launcher_model::setlist_cards(&all);
-    // A setlist's own art: `<its name>.png` (or .jpg…) in the setlists' folder.
-    for card in &mut setlists {
-        card.art = art_in(&places.setlists, Some(&card.name));
-    }
-    // Sessions: the library's songs, each with its art (`Media/cover.*`, else
-    // its folder's) and the tags its sets give it; else the songs' folder.
-    let root = places.songs.display().to_string();
-    let saved = |path: &str| {
-        session_file(Path::new(path))
-            .and_then(|file| std::fs::metadata(file).ok())
-            .and_then(|meta| meta.modified().ok())
-            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-    };
-    let song_art = |folder: &str| art_in(&Path::new(folder).join("Media"), None).or_else(|| art_in(Path::new(folder), None));
-    let sessions = if library.is_empty() { sessions(&places.songs) } else { launcher_model::library_sessions(&library, &all, &root, saved, song_art) };
-    let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(&places.setlists, Some(name)));
-    let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(&places.setlists, Some(name)));
-    Launcher {
-        recent: places.recents().list().to_vec(),
-        setlists: setlists.clone(),
-        shows,
-        sessions,
-        records,
-        signal: signal_list(&engine.presets(), &places.presets),
-        songs_folder: places.songs.display().to_string(),
-        setlists_folder: places.setlists.display().to_string(),
-        project,
-        today: Some(today()),
-        ..Launcher::default()
-    }
-    .as_person(&all, places.person.as_deref())
-}
-
-/// A session's history's folder in its session folder
-/// (`session_history::HISTORY`, as `setlist-files` names it too).
-const HISTORY: &str = ".session-history";
-
-/// A session folder's own file: `<folder>/<folder's name>.session`, else
-/// the folder's one `.session` (a `Title - Artist` folder holds
-/// `Title.session`); the first when there's no file yet.
-pub fn session_file(folder: &Path) -> Option<PathBuf> {
-    let name = folder.file_name()?.to_string_lossy();
-    let named = folder.join(format!("{name}.session"));
-    if named.is_file() {
-        return Some(named);
-    }
-    let found = std::fs::read_dir(folder)
-        .ok()
-        .and_then(|entries| entries.flatten().map(|entry| entry.path()).find(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "session")));
-    Some(found.unwrap_or(named))
-}
-
-/// The session folders in `songs` (each a folder holding its own
-/// `.session`, or the history of one not saved yet), the latest saved
-/// first.
-pub fn sessions(songs: &Path) -> Vec<SessionCard> {
-    let Ok(entries) = std::fs::read_dir(songs) else {
-        return Vec::new();
-    };
-    let found = entries.filter_map(Result::ok).filter_map(|entry| {
-        let folder = entry.path();
-        let saved = [session_file(&folder)?, folder.join(HISTORY)]
-            .iter()
-            .find_map(|file| std::fs::metadata(file).ok())?
-            .modified()
-            .ok()?;
-        let at = saved
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
-        let title = folder.file_name()?.to_string_lossy().into_owned();
-        Some((folder.display().to_string(), title, at))
-    });
-    launcher_model::session_cards(found)
-}
-
-/// The project a session folder's file describes, read from the file
-/// alone (nothing loaded, nothing played). A session with a history and
-/// no file yet (a new project, not saved) is empty.
-///
-/// # Errors
-///
-/// The file isn't there or doesn't read (the words).
-pub fn read_session(folder: &Path) -> Result<ProjectState, String> {
-    let file = session_file(folder).ok_or_else(|| format!("{} isn't a session folder", folder.display()))?;
-    if !file.exists() && folder.join(HISTORY).exists() {
-        return Ok(ProjectState::default());
-    }
-    let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
-    session_text::from_text(&text).map_err(|why| why.to_string())
-}
-
-/// What a session's files say about it.
-pub fn session_facts(folder: &Path) -> SessionFacts {
-    let title = folder
-        .file_name()
-        .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
-    let path = folder.display().to_string();
-    match read_session(folder) {
-        Ok(project) => {
-            let page = chart_editing::page(&project, &title);
-            SessionFacts {
-                tracks: project.tracks.all().iter().map(|track| track.name.clone()).collect(),
-                key: page.key.clone().or_else(|| {
-                    project
-                        .key
-                        .key()
-                        .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }))
-                }),
-                tempo: page.tempo.map(|bpm| format!("{} bpm", bpm.round())),
-                sections: page.sections.iter().map(|section| section.name.clone()).collect(),
-                lyrics: page
-                    .sections
-                    .iter()
-                    .flat_map(|section| &section.bars)
-                    .any(|bar| bar.lyric.is_some()),
-                title,
-                path,
-                unread: None,
-            }
-        }
-        Err(why) => SessionFacts {
-            title,
-            path,
-            unread: Some(why),
-            ..SessionFacts::default()
-        },
-    }
-}
-
-/// The rigs (chain presets) and the other presets, by name.
-pub fn signal_list(presets: &signal::Presets, folder: &Path) -> SignalList {
-    let named = |name: &str, level| (name.to_owned(), level);
-    SignalList {
-        rigs: presets.chains.iter().map(|preset| preset.name.clone()).collect(),
-        presets: presets
-            .layers
-            .iter()
-            .map(|preset| named(&preset.name, "Layer"))
-            .chain(presets.modules.iter().map(|preset| named(&preset.name, "Module")))
-            .chain(presets.blocks.iter().map(|preset| named(&preset.name, "Block")))
-            .collect(),
-        folder: folder.display().to_string(),
-    }
-}
-
-/// A song of a set as Chart and Lyrics show it: its head, and its chart's
-/// page and text, read from its `.session`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct SongRead {
-    pub sheet: SongSheet,
-    pub page: chart::ChartPage,
-    pub text: String,
-    /// The venue its session is paired with (its folder, and the universes
-    /// its patch uses): what Lights' 3D stage shows.
-    pub venue: Option<(PathBuf, Vec<u16>)>,
-    /// Why there's no chart: the song isn't on this machine, or its
-    /// session didn't read, or it has none.
-    pub none: Option<String>,
-    /// The song as its file has it (its sections and tempo for the bar).
-    pub project: project::ProjectState,
-    /// Its light shows (its `.ignition` files, and its own lighting when
-    /// that's still in its text), the one loaded, its cues (its sections).
-    pub shows: launcher_model::ignition::Shows,
-}
-
-/// Song `n` of `order`'s songs, read from its session's file.
-pub fn read_song(order: &RunningOrder, n: usize) -> Option<SongRead> {
-    let songs = order.songs();
-    let row = songs.get(n)?;
-    let RowKind::Song { key, folder, .. } = &row.what else {
-        return None;
-    };
-    let mut sheet = SongSheet {
-        number: n + 1,
-        of: songs.len(),
-        title: row.title.clone(),
-        key: key.clone(),
-        ..SongSheet::default()
-    };
-    let Some(folder) = folder else {
-        return Some(SongRead {
-            sheet,
-            none: Some(format!("{} isn't on this machine", row.title)),
-            ..SongRead::default()
-        });
-    };
-    let project = match read_session(Path::new(folder)) {
-        Ok(project) => project,
-        Err(why) => {
-            return Some(SongRead {
-                sheet,
-                none: Some(why),
-                ..SongRead::default()
-            });
-        }
-    };
-    let page = chart_editing::page(&project, &row.title);
-    let text = chart_editing::chart_source(&project, &row.title).map(|text| crate::screen::titled(&text, &row.title));
-    sheet.key = sheet.key.or_else(|| page.key.clone());
-    sheet.tempo = page.tempo;
-    sheet.sections = page
-        .sections
-        .iter()
-        .map(|section| (section.name.clone(), section.bars.len()))
-        .collect();
-    let none = text.is_none().then(|| format!("{} has no chart yet", row.title));
-    Some(SongRead {
-        sheet,
-        page,
-        text: text.unwrap_or_default(),
-        venue: crate::stage_pane::wanted(&project),
-        none,
-        shows: song_shows(Path::new(folder), &project),
-        project,
-    })
-}
-
-/// The light shows of the song in `folder` (read as `project`): each
-/// `.ignition` file, the one its text names loaded; a song whose lighting
-/// is still in its own text has that as a show too, loaded. Its cues are
-/// its sections; a show follows playback when it has audio to follow.
-fn song_shows(folder: &Path, project: &ProjectState) -> launcher_model::ignition::Shows {
-    use launcher_model::ignition::{Cue, IN_THE_SONG, Shows};
-    let mut names = session_text::light_show::shows(folder);
-    // The `light-show` line sits by the `version` line, at the top.
-    let head: String = session_file(folder)
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .map(|text| text.lines().take(16).collect::<Vec<_>>().join("\n"))
-        .unwrap_or_default();
-    let (chosen, _) = session_text::light_show::chosen(&head);
-    let items = project.items.all();
-    let lit = items.iter().any(|item| item.kind == lighting_item::KIND);
-    let loaded = match chosen {
-        Some(name) => Some(name),
-        None if lit => {
-            names.insert(0, IN_THE_SONG.to_owned());
-            Some(IN_THE_SONG.to_owned())
-        }
-        None => None,
-    };
-    let cues = progress_view_model::sections(&project.marks).into_iter().map(|region| Cue { name: region.name.clone(), at: region.start }).collect();
-    let playback = items.iter().any(|item| item.kind != lighting_item::KIND);
-    Shows { names, loaded, cues, playback }
 }
 
 /// Ignition's tabs for a song of a set: the page, with where the playback
@@ -501,146 +194,33 @@ pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Elem
         Ask::Load(name) => asking.run_action(actions::Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name: Some(name) })),
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
     };
+    // A phone linked to a lights machine drives that machine's Ignition:
+    // its busk and desk shown, every press and ask sent there
+    // (`phone::link`); else the phone's own, the Console's chip opening
+    // the connect sheet.
+    #[cfg(feature = "phone")]
+    if let Some(link) = try_use_context::<crate::phone::link::LightsLink>() {
+        let sheet = (link.sheet)().then(|| rsx! { crate::phone::link::ConnectSheet {} });
+        if (link.linked)() {
+            let (asking, desk) = (link.clone(), (link.desk)());
+            let on_light = move |asked: launcher_model::live_fx::LightAsk| asking.ask(asked);
+            return rsx! {
+                crate::phone::link::Remote {
+                    launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk, on_desk, patch, on_address, tested, on_test, feed, status, venue }
+                }
+                {sheet}
+            };
+        }
+        return rsx! {
+            crate::phone::link::Local {
+                launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
+            }
+            {sheet}
+        };
+    }
     rsx! {
         launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
     }
-}
-
-/// Setlist `id`'s running order, if it reads, each song here given the
-/// key, tempo and length its chart says where the set doesn't.
-pub fn running_order(engine: &Engine, id: &SetlistId, setlists: Option<&Path>) -> Option<RunningOrder> {
-    use setlist::SetlistStore as _;
-    let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
-    let started = std::time::Instant::now();
-    let store = engine.setlist_store()?;
-    let resolved = store.resolve(id.clone()).ok()?;
-    let mut order = launcher_model::running_order(&resolved, &store.library());
-    order.teams = launcher_model::teams(&resolved.setlist, &store.setlists());
-    for row in &mut order.rows {
-        if let RowKind::Song {
-            key,
-            tempo,
-            length,
-            folder: Some(folder),
-            ..
-        } = &mut row.what
-            && (key.is_none() || tempo.is_none() || length.is_none())
-            && let Some(chart) = chart_facts(Path::new(folder), &row.title)
-        {
-            *key = key.take().or(chart.key);
-            *tempo = tempo.or(chart.tempo);
-            *length = length.or(chart.length);
-        }
-        if let RowKind::Song { folder: Some(folder), .. } = &row.what {
-            let folder = Path::new(folder);
-            row.art = art_in(&folder.join("Media"), None).or_else(|| art_in(folder, None));
-        }
-    }
-    order.facts.art = setlists.and_then(|folder| art_in(folder, Some(&order.name)));
-    span.record("songs", order.songs().len());
-    span.record("ms", started.elapsed().as_secs_f64() * 1e3);
-    Some(order)
-}
-
-/// The key, tempo and length a song's chart says.
-#[derive(Clone)]
-struct ChartFacts {
-    key: Option<String>,
-    tempo: Option<f64>,
-    length: Option<f64>,
-}
-
-/// The chart facts of the session in `folder`, read once per version of
-/// its file: a whole session reads in seconds, and Home asks on every open.
-fn chart_facts(folder: &Path, title: &str) -> Option<ChartFacts> {
-    use std::collections::HashMap;
-    use std::sync::{LazyLock, Mutex};
-    type Version = (Option<std::time::SystemTime>, u64);
-    static READ: LazyLock<Mutex<HashMap<PathBuf, (Version, ChartFacts)>>> = LazyLock::new(Default::default);
-    let file = session_file(folder)?;
-    let version = std::fs::metadata(&file).map_or((None, 0), |meta| (meta.modified().ok(), meta.len()));
-    if let Some((at, facts)) = READ.lock().ok()?.get(&file)
-        && *at == version
-    {
-        return Some(facts.clone());
-    }
-    let project = read_session(folder).ok()?;
-    let page = chart_editing::page(&project, title);
-    let facts = ChartFacts { key: page.key.clone(), tempo: page.tempo, length: song_length(&page) };
-    READ.lock().ok()?.insert(file, (version, facts.clone()));
-    Some(facts)
-}
-
-/// The image files art is read from, by extension, and their types.
-const ART: [(&str, &str); 4] = [
-    ("png", "image/png"),
-    ("jpg", "image/jpeg"),
-    ("jpeg", "image/jpeg"),
-    ("webp", "image/webp"),
-];
-
-/// The largest image read as art: a cover, not a photo shoot.
-const ART_MOST: u64 = 4 * 1024 * 1024;
-
-/// The art in `folder`, as a `data:` URL: for a setlist named `named`, the
-/// image beside its file named as it is (`JT's Senior Recital.png`); for a
-/// song, its folder's `cover`, `art`, `folder` or `album` image, else its
-/// only image. None when there's none (a cover is generated).
-pub fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
-    let typed = |path: &Path| {
-        let ext = path.extension()?.to_str()?.to_lowercase();
-        ART.iter().find(|(each, _)| *each == ext).map(|(_, kind)| *kind)
-    };
-    let found = match named {
-        Some(name) => ART
-            .iter()
-            .map(|(ext, _)| folder.join(format!("{name}.{ext}")))
-            .find(|path| path.is_file()),
-        None => {
-            let images: Vec<PathBuf> = std::fs::read_dir(folder)
-                .ok()?
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| path.is_file() && typed(path).is_some())
-                .collect();
-            let named = |path: &&PathBuf| {
-                path.file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .is_some_and(|stem| ["cover", "art", "folder", "album"].contains(&stem.to_lowercase().as_str()))
-            };
-            images
-                .iter()
-                .find(named)
-                .cloned()
-                .or_else(|| (images.len() == 1).then(|| images[0].clone()))
-        }
-    }?;
-    let kind = typed(&found)?;
-    if std::fs::metadata(&found).ok()?.len() > ART_MOST {
-        return None;
-    }
-    let bytes = std::fs::read(&found).ok()?;
-    use base64::Engine as _;
-    Some(format!(
-        "data:{kind};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    ))
-}
-
-/// How long a chart plays: where its last bar ends, seconds.
-fn song_length(page: &chart::ChartPage) -> Option<f64> {
-    page.sections
-        .iter()
-        .flat_map(|section| &section.bars)
-        .flat_map(|bar| bar.plays.iter().map(|(_, end)| *end))
-        .reduce(f64::max)
-        .filter(|end| *end > 0.0)
-}
-
-/// The folder a new project called `wanted` (else "Untitled") takes in
-/// `songs`: the first of its name, "<name> 2"… not there yet.
-pub fn new_project_folder(songs: &Path, wanted: Option<&str>) -> PathBuf {
-    songs.join(launcher_model::next_free_name(wanted, |name| songs.join(name).exists()))
 }
 
 /// A new, empty project (no tracks, no template) in the songs' folder
@@ -770,7 +350,7 @@ fn act(screen: &Screen, does: Does) {
         // No pages for these yet: said, not done.
         Does::LightingSettings => (Err("Not yet: Lighting settings (venue and rig, outputs, safety, the library)".to_owned()), PROJECT),
         Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
-        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::Nothing => return,
+        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => return,
     };
     match done {
         Ok(()) => recall(screen, on),
@@ -930,13 +510,19 @@ pub fn LauncherPanel() -> Element {
         move || match (&screen.platform.home, &screen.platform.hub) {
             (Some(places), Some(hub)) => Launcher {
                 set_loaded: hub.borrow().sets().shown.clone(),
-                ..home(places, hub.borrow().engine(), project_name(&screen))
+                ..{
+                    let hub = hub.borrow();
+                    let store = hub.engine().setlist_store();
+                    home(&launcher_home::files::Disk, places, store.as_deref(), &hub.engine().presets(), project_name(&screen))
+                }
             },
             _ => Launcher::default(),
         }
     };
     let mut listed = use_signal(read.clone());
-    let mut at = use_signal(Where::default);
+    // In this process's app (Ignition: the Overview and the lights' sets
+    // alone), kept on every move (`go`).
+    let mut at = use_signal(|| Where { app: crate::launch::app(), ..Where::default() });
     let mut order = use_signal(|| None::<RunningOrder>);
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -973,39 +559,74 @@ pub fn LauncherPanel() -> Element {
         };
         body - rail
     });
+    // The setlist's songs, read off this thread: the one shown first
+    // (`launcher_home::loader`); what's read so far, by song, for the
+    // setlist open.
+    // The phone's link to a lights machine's Ignition, closed until asked
+    // for: kept with the window, so once up it stays up from tab to tab.
+    #[cfg(feature = "phone")]
+    crate::phone::link::use_lights_link(crate::phone::library_root());
+    let loader = use_hook(|| std::rc::Rc::new(SongLoader::start(std::sync::Arc::new(launcher_home::files::Disk))));
+    let mut reads = use_signal(std::collections::HashMap::<usize, SongRead>::new);
     let go = {
-        let screen = screen.clone();
+        let (screen, loader) = (screen.clone(), loader.clone());
         move |next: Where| {
                 let was = at.peek().clone();
-                let setlist = match next.stack.iter().rev().find_map(|opened| match opened {
+                let next = Where { app: was.app, ..next };
+                let setlist = next.stack.iter().rev().find_map(|opened| match opened {
                     Opened::Setlist(id) | Opened::Notes(id) => Some(id.clone()),
                     Opened::Session(_) | Opened::Show(_) | Opened::Realtime => None,
-                }) {
-                    Some(id) => id,
-                    None => {
-                        order.set(None);
-                        SetlistId(String::new())
+                });
+                match setlist {
+                    Some(setlist) if order.peek().as_ref().map(|order| &order.id) != Some(&setlist) => {
+                        // The Overview from the setlist's own information,
+                        // now; the songs' sessions after, the one shown first.
+                        let opened = screen.platform.hub.as_ref().and_then(|hub| {
+                            let store = hub.borrow().engine().setlist_store()?;
+                            running_order(
+                                &launcher_home::files::Disk,
+                                &*store,
+                                &setlist,
+                                screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
+                                CHARTS_AHEAD,
+                            )
+                            .map(|mut opened| {
+                                // Ignition's Overview is each song's lighting.
+                                if next.app == App::Ignition {
+                                    opened.lights = launcher_home::song_lights(&launcher_home::files::Disk, &opened);
+                                }
+                                opened
+                            })
+                        });
+                        match &opened {
+                            Some(opened) => loader.open(opened, next.song),
+                            None => loader.close(),
+                        }
+                        reads.set(std::collections::HashMap::new());
+                        order.set(opened);
                     }
-                };
-                if !setlist.0.is_empty() && order.peek().as_ref().map(|order| &order.id) != Some(&setlist) {
-                    order.set(screen.platform.hub.as_ref().and_then(|hub| {
-                        running_order(
-                            hub.borrow().engine(),
-                            &setlist,
-                            screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
-                        )
-                    }));
+                    Some(_) if was.song != next.song && !reads.peek().contains_key(&next.song) => loader.show(next.song),
+                    Some(_) => {}
+                    None => {
+                        loader.close();
+                        reads.set(std::collections::HashMap::new());
+                        order.set(None);
+                    }
                 }
                 if let Some(Opened::Session(path)) = next.top()
                     && was.top() != next.top()
                 {
-                    session.set(Some(session_facts(Path::new(path))));
+                    session.set(Some(session_facts(&launcher_home::files::Disk, Path::new(path))));
                 }
                 // Chart, Lyrics and Ignition's tabs: the song read from its file when it changes.
                 if next.tab().is_some_and(|tab| matches!(tab, Tab::Chart | Tab::Lyrics) || tab.is_lights())
                     && (song.peek().is_none() || was.song != next.song || was.top() != next.top())
                 {
-                    let read = order.peek().as_ref().and_then(|order| read_song(order, next.song));
+                    let kept = reads.peek().get(&next.song).cloned();
+                    if kept.is_none() {
+                        loader.show(next.song);
+                    }
+                    let read = order.peek().as_ref().and_then(|order| kept.or_else(|| launcher_home::coming(order, next.song)));
                     song.set(read.as_ref().map(|read| read.sheet.clone()));
                     chart.set(read);
                 }
@@ -1025,6 +646,23 @@ pub fn LauncherPanel() -> Element {
                 at.set(next);
             }
     };
+    // The songs as they're read: kept, their rows filled in, and the one
+    // Chart, Lyrics or Ignition waits on shown.
+    use_future({
+        let loader = loader.clone();
+        move || {
+            let loader = loader.clone();
+            async move {
+                loop {
+                    for arrived in loader.arrived() {
+                        take_song(arrived, order, reads, chart, song, &at.peek());
+                    }
+                    let every = if loader.busy() { READ_EVERY } else { IDLE_READ_EVERY };
+                    futures_timer::Delay::new(every).await;
+                }
+            }
+        }
+    });
     // The look chip and the colour chip open their pages.
     {
         let go = go.clone();
@@ -1039,11 +677,26 @@ pub fn LauncherPanel() -> Element {
     // one at the window (`setlist=<id>[,tab=chart|lyrics|setlist][,song=N]`).
     {
         let mut go = go.clone();
+        #[cfg(feature = "phone")]
+        let listening = screen.clone();
         use_hook(move || {
             // The file followed, as it says now, else STUDIO_LAUNCHER_AT: a
             // window drawn anew (a headless look) opens where it was asked.
             let followed = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").and_then(|file| std::fs::read_to_string(file).ok()).filter(|asked| !asked.trim().is_empty());
-            if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()) {
+            // A phone's launch (`--setlist <name> --tab …`, `phone::opening`).
+            #[cfg(feature = "phone")]
+            if let Some(next) = crate::phone::starting_at() {
+                go(next.clone());
+                // `--listen`: the set heard from the song shown, once opened.
+                if crate::phone::listening()
+                    && let Some(order) = order.peek().as_ref()
+                {
+                    let from = order.songs().get(next.song).map(|row| row.entry);
+                    listen(&listening, &order.id, from);
+                }
+                return;
+            }
+            if let Some(asked) = followed.or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok()).or_else(crate::launch::opens_at) {
                 let asked = asked.trim().to_owned();
                 ignition_start.set(ignition_asked(&asked));
                 rig_addresses.set(asked.contains("rig=addresses") || test_asked(&asked).is_some());
@@ -1092,6 +745,15 @@ pub fn LauncherPanel() -> Element {
             }
             Does::Guide => toggle_guide(&screen),
             Does::Section(by) => step_section(&screen, by),
+            Does::StepSong(by) => {
+                // The set loaded: the engine's song (followed: the leader's).
+                // Not yet: the song Home shows, which Play then opens.
+                if !step_song(&screen, order.peek().as_ref(), by) {
+                    let here = at.peek().clone();
+                    let songs = order.peek().as_ref().map_or(0, |order| order.songs().len());
+                    go(here.step_song(by, songs));
+                }
+            }
             does => act(&screen, does),
         }
     };
@@ -1106,7 +768,7 @@ pub fn LauncherPanel() -> Element {
             let Some(n) = order.peek().as_ref().filter(|order| Some(&order.id) == shown.as_ref()).and_then(|order| order.songs().iter().position(|row| row.entry == current)) else {
                 return;
             };
-            if matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != n {
+            if (matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) || here.drives_the_engine()) && here.song != n {
                 go(Where { song: n, ..here });
             }
         });
@@ -1151,13 +813,74 @@ pub fn LauncherPanel() -> Element {
     // one playing, else as its file has it, at its start.
     let file_song = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
     let start = use_signal(|| 0.0_f32);
-    let progress = Some(if live {
+    // Ignition's tabs: always the engine's song and playhead (the one the
+    // lights follow, and when following, the leader's).
+    let progress = Some(if live || at.read().drives_the_engine() {
         rsx! { crate::screen::SongProgress {} }
     } else {
         rsx! { progress_view::ProgressBar { project: file_song, playhead: start, on_seek: move |_| {}, height: "2.25rem".to_owned(), compact: true } }
     });
     rsx! {
         launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
+    }
+}
+
+/// The venue Ignition shows for a song paired with none: on a phone, the
+/// rehearsal room ([`crate::stage_pane::REALTIME_VENUE`], the one the
+/// stage's recording was made in), as the iPhone app showed; elsewhere none (the page says to pair one).
+/// None while the song is still being read: the stage keeps the first venue
+/// it starts on, so it waits for the song's own.
+fn unpaired_venue(loading: bool) -> Option<(PathBuf, Vec<u16>)> {
+    if loading || !cfg!(feature = "phone") {
+        return None;
+    }
+    crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE)
+}
+
+/// Whether a setlist's running order reads each song's chart when it
+/// opens, for the key, tempo and length its `.song` doesn't say. Not on a
+/// phone: its Overview shows at once from the set and the `.song` files,
+/// and what's missing comes as each song is read ([`take_song`]).
+const CHARTS_AHEAD: bool = !cfg!(feature = "phone");
+
+/// How often the songs read are taken in while some are left to read, and
+/// once all are.
+const READ_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+const IDLE_READ_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How many songs' reads are kept (each its whole session): the shown
+/// song's neighbours stay, the farthest go (read again when shown).
+const KEEP_READ: usize = 8;
+
+/// A song read (`launcher_home::loader`) taken in: its row given the key,
+/// tempo and length its `.song` didn't say, kept (the farthest from the
+/// song shown let go past [`KEEP_READ`], never it), and shown when Chart,
+/// Lyrics or Ignition waits on it.
+fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut reads: Signal<std::collections::HashMap<usize, SongRead>>, mut chart: Signal<Option<SongRead>>, mut song: Signal<Option<SongSheet>>, at: &Where) {
+    if order.peek().as_ref().is_none_or(|order| order.id != arrived.setlist) {
+        return;
+    }
+    let Arrived { song: n, read, .. } = arrived;
+    let wanting = order.peek().as_ref().and_then(|order| {
+        let row = order.rows.iter().position(|row| Some(row.entry) == read.entry)?;
+        launcher_home::wants_chart(&order.rows[row]).then(|| (order.clone(), row))
+    });
+    if let Some((mut filled, row)) = wanting
+        && launcher_home::fill_from(&mut filled.rows[row], &read)
+    {
+        order.set(Some(filled));
+    }
+    let waiting = chart.peek().as_ref().is_some_and(|shown| shown.loading && shown.entry == read.entry);
+    if waiting && at.song == n {
+        song.set(Some(read.sheet.clone()));
+        chart.set(Some(read.clone()));
+    }
+    let mut kept = reads.write();
+    kept.insert(n, read);
+    while kept.len() > KEEP_READ {
+        let spare = kept.keys().copied().filter(|kept| *kept != at.song);
+        let Some(farthest) = spare.max_by_key(|kept| kept.abs_diff(at.song)) else { break };
+        kept.remove(&farthest);
     }
 }
 
@@ -1239,7 +962,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
         }
         // Ignition's tabs: the stage-viz pane in the 16:9 feed (it renders
         // at the pane's size), the tab's controls under it.
-        Some(tab) if tab.is_lights() => match &read.venue {
+        Some(tab) if tab.is_lights() => match &read.venue.clone().or_else(|| unpaired_venue(read.loading)) {
             Some((venue, universes)) => {
                 let name = venue.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 // Testing a fixture on the Rig tab: the stage close on it.
@@ -1269,7 +992,11 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                     tab,
                     shows: read.shows.clone(),
                     feed: rsx! {},
-                    status: format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title),
+                    status: if read.loading {
+                        format!("Loading {}…", read.sheet.title)
+                    } else {
+                        format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)
+                    },
                 }
             },
         },
@@ -1347,7 +1074,7 @@ fn HomeRigNow(page: RigPage, pressed: Signal<u32>) -> Element {
 
 /// The profile Signal Live keeps, with no engine under it.
 fn unplugged() -> std::rc::Rc<signal_live_view::Live> {
-    let (_, profile) = studio_engine::rig::open_profile(&studio_engine::rig::home(), crate::signal_live::PROFILE);
+    let (_, profile) = studio_assembly::rig::open_profile(&studio_assembly::rig::home(), crate::signal_live::PROFILE);
     std::rc::Rc::new(signal_live_view::Live::unplugged(profile))
 }
 
@@ -1695,6 +1422,24 @@ struct IgnitionStart(Signal<Option<launcher_model::ignition::Mode>>);
 
 /// The song playing to the section before (`by` < 0) or after, as the
 /// transport bar's back and forward go (`presses`).
+/// The engine's song to the one before (-1) or after (1) in the set
+/// showing, when that set is the one loaded: whether it was (else nothing
+/// done). A refusal (the first or last song) is said.
+fn step_song(screen: &Screen, order: Option<&RunningOrder>, by: isize) -> bool {
+    let Some(hub) = screen.platform.hub.clone() else { return false };
+    let mut hub = hub.borrow_mut();
+    let loaded = hub.sets().shown.clone();
+    if loaded.is_none() || loaded.as_ref() != order.map(|order| &order.id) || screen.set.peek().current.is_none() {
+        return false;
+    }
+    let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
+    if let Err(why) = hub.perform(action, (screen.platform.now_ms)()) {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+    true
+}
+
 fn step_section(screen: &Screen, by: isize) {
     use crate::presses::{self, Press};
     let project = screen.project.peek();

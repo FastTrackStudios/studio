@@ -2,6 +2,7 @@
 //! the session holds first, then what's read from the items' files, kept
 //! beside the song and read back.
 
+mod studio_parts;
 use std::path::Path;
 
 use actions::{Action, Request};
@@ -49,7 +50,7 @@ fn clicks(path: &Path) {
 /// clicks (so they land at 1.25 s, 1.75 s…), regions Intro (0–2 s) and
 /// Verse (2–4 s), a kick marker at 1 s and a note at 3 s.
 fn song(dir: &Path) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

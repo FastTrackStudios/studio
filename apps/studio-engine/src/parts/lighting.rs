@@ -569,6 +569,14 @@ impl Engine {
         }
     }
 
+    /// The lighting items' builds held until the returned guard drops, then
+    /// built once if anything changed: for a batch of desk presses (a busk
+    /// hold is a press a column), each of which would build the whole show.
+    #[must_use]
+    pub fn hold_lighting_builds(&self) -> LightingHold {
+        LightingHold(self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hold())
+    }
+
     /// How many times the lighting items' show was built, ever (an edit to
     /// one builds it; an edit to nothing lit doesn't).
     pub fn lighting_builds(&self) -> u64 {
@@ -944,3 +952,7 @@ mod freezing {
         assert_eq!(frozen_at(&bytes, 0.0), vec![(1, 0, 0), (1, 1, 90)], "dark");
     }
 }
+
+/// [`Engine::hold_lighting_builds`]'s guard: dropped, the show builds if a
+/// change came while held.
+pub struct LightingHold(#[expect(dead_code, reason = "held for its Drop")] lighting_item_player::Hold);

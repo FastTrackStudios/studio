@@ -4,6 +4,7 @@
 //! frames, and a level that didn't rise sends nothing (the desk lets its
 //! bars fall by themselves).
 
+mod studio_parts;
 use item::{ItemAction, ItemId};
 use mackie_control::mcu;
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
@@ -16,7 +17,7 @@ use transport::{Transport, TransportAction};
 
 #[test]
 fn a_playing_tracks_peak_lights_its_strips_meter() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

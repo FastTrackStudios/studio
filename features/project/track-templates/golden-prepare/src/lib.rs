@@ -17,6 +17,10 @@ use golden_template::{Golden, Heard, ItemAudio};
 use item::{Item, ItemId, Items};
 use media::{MediaStore, MediaStoreRef};
 use project::ProjectState;
+use song_template::{ChartNote, ChartSource, PrepareOptions};
+
+mod service;
+pub use service::GoldenTemplate;
 
 /// An item's audio from the media store: its whole source, and where in
 /// it the item plays.
@@ -44,77 +48,6 @@ impl Heard for Media<'_> {
     }
 }
 
-/// What preparing did: how many actions it ran as one step, what became
-/// of the song's chart, and what it found and couldn't carry.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct PrepareReport {
-    pub actions: usize,
-    pub chart: ChartNote,
-    pub notes: Vec<String>,
-}
-
-/// Where preparing finds the song's chart.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum ChartSource {
-    /// None: the song is prepared as it is.
-    #[default]
-    None,
-    /// The one `.kf` beside the file or session folder opened (`path`).
-    Beside(PathBuf),
-    /// This Keyflow text.
-    Text(String),
-}
-
-/// How to prepare: the chart, and the guide's options.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct PrepareOptions {
-    pub chart: ChartSource,
-    /// Only the reference comparison asks for anything but the default
-    /// (old Studio's early MIDI placement, `guide::Options::old_placement`,
-    /// to match its renders).
-    pub guide: guide::Options,
-}
-
-impl PrepareOptions {
-    /// Prepared with the chart beside `opened` (a file, or a session
-    /// folder), if there's one.
-    pub fn beside(opened: &Path) -> PrepareOptions {
-        PrepareOptions {
-            chart: ChartSource::Beside(opened.to_path_buf()),
-            ..PrepareOptions::default()
-        }
-    }
-}
-
-/// What became of the song's chart when it was prepared. As JSON
-/// `{"chart": "applied", "file": ..., "sections": 2, ...}`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[serde(tag = "chart", rename_all = "snake_case")]
-pub enum ChartNote {
-    /// No chart: none asked for, or no `.kf` beside the song.
-    NoChart,
-    /// More than one `.kf` beside the song: none laid.
-    SeveralCharts { files: Vec<String> },
-    /// Laid over the song before its guide; with the synced lyrics
-    /// beside it, when there's one `.lrc` there (`lyrics`).
-    Applied {
-        file: Option<String>,
-        sections: u32,
-        bpm: f64,
-        song_start: f64,
-        #[serde(default)]
-        lyrics: Option<String>,
-    },
-    /// The song keeps this chart already (laid when it was prepared
-    /// before): not laid again, so its sections and tempo as edited since
-    /// stand.
-    AlreadyLaid { file: Option<String> },
-    /// The chart didn't read, or read with no bars (Keyflow reads almost
-    /// any text, so a file that isn't a chart reads as one with no bars):
-    /// nothing of it laid, the song prepared as it is.
-    NotApplied { file: Option<String>, why: String },
-}
-
 /// The one file with `extension` in `folder`, if there's exactly one (old
 /// Studio's `only_with_extension`: two would be a guess).
 fn only_one(folder: &Path, extension: &str) -> Result<Option<PathBuf>, Vec<PathBuf>> {
@@ -139,9 +72,9 @@ fn chart_text(source: &ChartSource) -> Result<(String, Option<PathBuf>), ChartNo
     let opened = match source {
         ChartSource::None => return Err(ChartNote::NoChart),
         ChartSource::Text(text) => return Ok((text.clone(), None)),
-        ChartSource::Beside(opened) => opened,
+        ChartSource::Beside(opened) => Path::new(opened),
     };
-    let folder = if opened.is_dir() { opened.as_path() } else { opened.parent().unwrap_or(Path::new(".")) };
+    let folder = if opened.is_dir() { opened } else { opened.parent().unwrap_or(Path::new(".")) };
     match only_one(folder, "kf") {
         Ok(None) => Err(ChartNote::NoChart),
         Ok(Some(one)) => std::fs::read_to_string(&one).map(|text| (text, Some(one.clone()))).map_err(|why| ChartNote::NotApplied {
@@ -233,13 +166,22 @@ pub fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, opt
     let (mut actions, chart) = lay_chart(state, &options.chart, title, &mut fresh);
     let charted = state.apply_all(&actions)?;
     let heard = Media { media, items: &charted.items };
-    let prepared = golden_template::prepare_with(&charted, golden, &heard, &mut fresh, options.guide)?;
+    let prepared = golden_template::prepare_with(&charted, golden, &heard, &mut fresh, guide_options(options))?;
     actions.extend(prepared.actions);
     Ok(Prepared {
         actions,
         chart,
         notes: prepared.notes,
     })
+}
+
+/// The guide's options `options` ask for: old Studio's early placement
+/// only for the reference comparison.
+fn guide_options(options: &PrepareOptions) -> guide::Options {
+    guide::Options {
+        old_placement: options.old_placement.then_some(guide::OldPlacement::REFERENCES),
+        ..guide::Options::default()
+    }
 }
 
 /// The guide's actions alone, for the song as it is now.

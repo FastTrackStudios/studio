@@ -27,6 +27,7 @@
 #   PROFILE     cargo profile (default release-fast, the justfile's release build)
 #   KEYCHAIN / KEYCHAIN_PW   the build keychain, unlocked when KEYCHAIN_PW is set
 #   NOTARIZE    1 (default) notarize + staple; 0 signs only (NOT distributable)
+#   APP         studio (default), ignition, session or signal: which app's apps/<app>/Dioxus.toml
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -34,12 +35,22 @@ enter_dev_shell "$@"
 cd "$ROOT"
 
 triple=aarch64-apple-darwin
-VERSION="${VERSION:-$(workspace_version)}"
+VERSION="$(app_version)"
 BUILD_NO="${BUILD_NO:-$(date +%s)}"
 OUT_DIR="${OUT_DIR:-$ROOT/target/desktop}"
 PROFILE="${PROFILE:-release-fast}"
 NOTARIZE="${NOTARIZE:-1}"
 KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
+APP="${APP:-studio}"
+case "$APP" in
+    studio) Name=Studio; programs="studio stage-viz" ;;
+    ignition) Name=Ignition; programs="ignition stage-viz" ;;
+    # No 3D stage: the lights are Ignition's.
+    session) Name=Session; programs="session" ;;
+    # The rig alone: no 3D stage either.
+    signal) Name=Signal; programs="signal" ;;
+    *) echo "ERROR: APP is studio, ignition, session or signal, not $APP" >&2; exit 1 ;;
+esac
 dx="$(find_dx)"
 mkdir -p "$OUT_DIR" "$ROOT/target/bundle"
 
@@ -54,33 +65,33 @@ if [ "$NOTARIZE" = 1 ]; then
     : "${ASC_KEY_PATH:?ASC_KEY_PATH missing: needed to notarize}"
     export APPLE_API_KEY="$ASC_KEY_ID" APPLE_API_ISSUER="$ASC_ISSUER_ID" APPLE_API_KEY_PATH="$ASC_KEY_PATH"
 fi
-echo "=== Studio $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==="
+echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==="
 
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
-build_stage_viz "$PROFILE" "$triple" --config "$libs"
-sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/studio/bundle/Info.plist.in > target/bundle/Info.plist
+[ "$APP" = session ] || [ "$APP" = signal ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
+sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist
 plutil -lint target/bundle/Info.plist >/dev/null
 
 # ── dx bundle ──────────────────────────────────────────────────────────────
 # DX_NO_RUSTC_WRAPPER: a patched dx then leaves rustc to kache (old Studio's
 # nix/modules/dx-no-rustc-wrapper.patch); others ignore it.
-(cd apps/studio && DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform macos --renderer native \
+(cd "apps/$APP" && DX_NO_RUSTC_WRAPPER=1 "$dx" bundle --platform macos --renderer native --bin "$APP" \
     --target "$triple" --profile "$PROFILE" --package-types macos --package-types dmg \
     --cargo-args="--config $libs")
-made="$ROOT/target/dx/studio/bundle/macos/macos"
-app="$made/Studio.app"
-dmg="$(find "$made" -maxdepth 1 -name 'Studio_*.dmg' | head -1)"
-[ -d "$app" ] && [ -f "$dmg" ] || { echo "ERROR: dx made no Studio.app and .dmg in $made" >&2; exit 1; }
+made="$ROOT/target/dx/$APP/bundle/macos/macos"
+app="$made/$Name.app"
+dmg="$(find "$made" -maxdepth 1 -name "${Name}_*.dmg" | head -1)"
+[ -d "$app" ] && [ -f "$dmg" ] || { echo "ERROR: dx made no $Name.app and .dmg in $made" >&2; exit 1; }
 
 # ── Checks dx doesn't make ─────────────────────────────────────────────────
-for program in studio stage-viz; do
+for program in $programs; do
     [ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/$program")" = arm64 ] \
         || { echo "ERROR: $program is not an arm64 Mach-O" >&2; exit 1; }
     otool -L "$app/Contents/MacOS/$program" | awk 'NR>1' | grep '/nix/store/' >&2 \
         && { echo "ERROR: $program links libraries from /nix/store (see above)" >&2; exit 1; }
 done
-[ -L "$app/Contents/MacOS/studio-mcp" ] || { echo "ERROR: no studio-mcp link in the app" >&2; exit 1; }
+[ "$APP" != studio ] || [ -L "$app/Contents/MacOS/studio-mcp" ] || { echo "ERROR: no studio-mcp link in the app" >&2; exit 1; }
 codesign --verify --deep --strict "$app"
 if [ "$NOTARIZE" = 1 ]; then
     xcrun stapler validate "$dmg"
@@ -88,11 +99,21 @@ if [ "$NOTARIZE" = 1 ]; then
 fi
 
 # ── The outputs, where voyager-build.sh and swap.sh look ───────────────────
-DMG="$OUT_DIR/Studio-$VERSION-macos-arm64.dmg"
-ZIP="$OUT_DIR/Studio-$VERSION-macos-arm64.zip"
+DMG="$OUT_DIR/$Name-$VERSION-macos-arm64.dmg"
+ZIP="$OUT_DIR/$Name-$VERSION-macos-arm64.zip"
 rm -f "$DMG" "$ZIP"
 cp "$dmg" "$DMG"
-(cd "$made" && ditto -c -k --keepParent Studio.app "$ZIP")
+(cd "$made" && ditto -c -k --keepParent "$Name.app" "$ZIP")
+# Ignition's show launcher (the recital, lights only, following Live),
+# staged beside the app: it runs /Applications/Ignition.app, else the one beside it;
+# and install-ignition.sh, which installs the app beside it (keeping the previous).
+if [ "$APP" = ignition ]; then
+    cp "apps/ignition/bundle/Ignition Recital.command" "$OUT_DIR/"
+    chmod +x "$OUT_DIR/Ignition Recital.command"
+    cp apps/ignition/bundle/install-ignition.sh "$OUT_DIR/"
+    chmod +x "$OUT_DIR/install-ignition.sh"
+    echo "command=$OUT_DIR/Ignition Recital.command"
+fi
 [ "$NOTARIZE" = 1 ] || echo "=== NOTARIZE=0: signed only, NOT distributable ==="
 echo "=== done: $DMG ($(du -h "$DMG" | cut -f1)), $ZIP ($(du -h "$ZIP" | cut -f1)) ==="
 echo "dmg=$DMG"

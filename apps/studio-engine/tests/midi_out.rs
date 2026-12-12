@@ -6,6 +6,7 @@
 //! make virtual ports.
 #![cfg(unix)]
 
+mod studio_parts;
 use std::sync::{Arc, Mutex};
 
 use midi_conventions::TRIGGER_LENGTH;
@@ -40,7 +41,7 @@ fn a_tracks_midi_leaves_by_the_output_its_strip_names_on_its_channel() {
         })
         .unwrap();
 
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

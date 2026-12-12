@@ -52,3 +52,49 @@ files = { "MacOS" = "bundle/macos-links" }
 [bundle.deb]
 depends = ["libasound2", "libfontconfig1"]
 section = "sound"
+
+# ── The iPhone app (the `phone` feature, docs/one-app.md) ────────────────
+# `just bundle-ios sim|device` (scripts/bundle/ios.sh) builds the
+# `studio-ios` program from this file (src/bin/studio-ios.rs: `studio` with
+# the `phone` feature, under the iPhone app's own name), and sets its
+# identifier to app.fasttrackstudio.studio.rewrite (IOS_BUNDLE_ID) after dx:
+# [bundle]'s is the Mac app's. dx 0.8.0-alpha.3 puts no `resources` in an iOS
+# app; ios.sh copies the stage's files, the lighting data and the library in.
+
+[ios]
+# The oldest iOS it runs (Rust's default, iOS 10, lacks `___chkstk_darwin`).
+deployment_target = "16.0"
+
+# What Studio needs of iOS beyond what dx writes (its template has the name,
+# identifier, version, orientations and device families).
+[ios.plist]
+# An app (dx omits it; the App Store requires it) and the oldest iOS it runs.
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+# The system's launch screen, dark like the app, so it opens without a white flash.
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# The desktop engine's sACN, sent to this phone on the venue's network.
+NSLocalNetworkUsageDescription = "Studio shows the lights your desktop Studio sends to this phone on your network."
+# The set keeps playing with the screen locked or another app up (the
+# engine runs in this process; audio-session-ios).
+UIBackgroundModes = ["audio"]
+# Signal's rig hears the instrument through the microphone or an audio
+# interface, asked only when Load is pressed.
+NSMicrophoneUsageDescription = "Signal plays your instrument through its rig: it listens to the microphone or your audio interface's input."
+# No crypto beyond the system's: no export-compliance documents.
+ITSAppUsesNonExemptEncryption = false
+# ProMotion phones draw at 120 Hz: without this key iOS holds an iPhone app's
+# frames (CADisplayLink's and CAMetalLayer's) to 60.
+CADisableMinimumFrameDurationOnPhone = true
+# Songs and setlists in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+
+# The UIScene lifecycle: iOS 27 stops an app without it at launch. The
+# delegate is the app's own (apps/studio/src/phone/ios_scene.rs): winit, which Blitz draws
+# into, does not adopt scenes itself yet.
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "StudioSceneDelegate" }]

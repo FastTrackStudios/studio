@@ -1,0 +1,344 @@
+//! Studio's built-in effects and instruments, and CLAP hosting: the
+//! [`effect_making::BuiltIns`] Studio's assembly gives the engine
+//! ([`crate::built_in_effects`]). Moved out of `studio-engine`'s
+//! `effects.rs` as it was (the engines' arms of its registry, their
+//! parameter lists, `clap`), so an app without them (Ignition) links none
+//! of their DSP. The assembly names the implementations; `studio-engine`'s
+//! tests include this file (`tests/studio_parts`) to make their engines as
+//! Studio does.
+//!
+//! | id | what | takes |
+//! |---|---|---|
+//! | `fts:reverb` | `reverb-engine` | sound |
+//! | `fts:delay` | `delay-engine` | sound |
+//! | `fts:eq` | `eq-engine` (one stage of the FTS EQ) | sound |
+//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine` (Classic or Drum, keyed by a send into its track's channels 3/4), `limiter-engine` | sound |
+//! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
+//! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
+//! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
+//! | `fts:unison` | `unison-engine`: two to eight detuned, spread, delayed voices around the dry centre (FTS Unison), late by its engine | sound |
+//! | `fts:transient` | `transient-engine` | sound |
+//! | `fts:mic-modeling` | `mic-modeling-engine`; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound |
+//! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (its track's MIDI, sent on by MIDI sends), late by how late it finds a hit | sound |
+//! | `fts:nam` | `nam-engine`; the slot's state is the capture's `.nam` path | sound |
+//! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
+//! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
+//! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
+//! | `fts:guide` | `guide-instrument`: the guide's click, count and cue notes; the slot's state is an FTS-GUIDE sample folder, or none for old Studio's synthesized kit | MIDI |
+//!
+//! Every engine's parameters are its contract's (`reverb::parameters()`, …),
+//! by their number in its list.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use effect_making::{BuiltIns, Hosting, Made, Making, Unmade, Values, slot_values};
+use project_graph::Takes;
+
+/// The effects with an engine of their own that take sound.
+pub const ENGINES: &[&str] = &[
+    "reverb",
+    "delay",
+    "eq",
+    "comp",
+    "gate",
+    "limiter",
+    "saturation",
+    "modulation",
+    "pitch",
+    "unison",
+    "transient",
+    "mic-modeling",
+    "drum-trigger",
+    "nam",
+    "amp-sim",
+];
+
+/// The instruments: MIDI in.
+pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
+
+/// The built-ins that follow the transport: each has a `timeline` input of
+/// its own (a synced reverb decay or pre-delay, a synced delay time, a
+/// synced tremolo or wah).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
+
+/// The built-ins that put out MIDI: each has a `midi` output, part of its
+/// track's MIDI (and so sent on by the track's MIDI sends).
+pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
+
+/// The built-ins with a `key` input (a sidechain): a send into their
+/// track's channels 3 and up goes there.
+pub const TAKE_A_KEY: &[&str] = &["gate"];
+
+/// Studio's built-in effects and instruments, and CLAP hosting.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StudioEffects;
+
+/// Studio's built-ins, as the engine is given them.
+#[must_use]
+pub fn all() -> Arc<dyn BuiltIns> {
+    Arc::new(StudioEffects)
+}
+
+/// Each built-in's list, made once: they never change, and making one
+/// (its names and choices written out) was half of following a project
+/// (going to another song of a setlist took 120 ms of it).
+// layout:allow(static) a memo of the built-ins' constant parameter lists, made once each, never changed
+static LISTED: std::sync::LazyLock<Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>> = std::sync::LazyLock::new(Mutex::default);
+
+fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
+    Some(match name {
+        "reverb" => reverb::parameters(),
+        "delay" => delay::parameters(),
+        "eq" => eq::parameters(),
+        "comp" => comp::parameters(),
+        "gate" => gate::parameters(),
+        "limiter" => limiter::parameters(),
+        "saturation" => saturation::parameters(),
+        "modulation" => modulation::parameters(),
+        "pitch" => pitch::parameters(),
+        "unison" => unison::parameters(),
+        "transient" => transient::parameters(),
+        "mic-modeling" => mic_modeling::parameters(),
+        "drum-trigger" => drum_trigger::parameters(),
+        "nam" => nam::parameters(),
+        "amp-sim" => amp_sim::parameters(),
+        "synth" => synth::parameters(),
+        "sampler" => sampler::parameters(),
+        _ => return None,
+    })
+}
+
+impl BuiltIns for StudioEffects {
+    fn names(&self) -> Vec<&'static str> {
+        ENGINES.iter().chain(&["synth", "sampler"]).copied().collect()
+    }
+
+    fn parameters(&self, name: &str) -> Option<Arc<Vec<parameters::Parameter>>> {
+        let mut memo = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.entry(name.to_owned()).or_insert_with(|| made_list(name).map(Arc::new)).clone()
+    }
+
+    fn takes(&self, name: &str) -> Option<Takes> {
+        if INSTRUMENTS.contains(&name) {
+            Some(Takes::Midi)
+        } else if ENGINES.contains(&name) {
+            Some(Takes::Audio)
+        } else {
+            None
+        }
+    }
+
+    fn midi_out(&self, name: &str) -> bool {
+        PUT_OUT_MIDI.contains(&name)
+    }
+
+    fn key_in(&self, name: &str) -> bool {
+        TAKE_A_KEY.contains(&name)
+    }
+
+    fn make(&self, name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
+        built_in(name, block, making)
+    }
+
+    fn chain(&self, chain: &signal::Chain, making: Making) -> Result<Made, String> {
+        super::signal::chain(chain, making)
+    }
+
+    fn patches(
+        &self,
+        patches: &signal::Patches,
+        making: Making,
+        make_block: effect_making::MakeBlock,
+    ) -> Result<effect_making::MadePatches, signal::PatchesError> {
+        super::signal::patches(patches, making, make_block)
+    }
+
+    fn host(&self, folders: Vec<PathBuf>) -> Option<Hosting> {
+        let host = clap_host::ClapHost::new(clap_host::Setup {
+            folders,
+            helper: Some(scan_helper()),
+            editors: false,
+        });
+        plugin_instance::hosted::install_loader(host.loader());
+        Some(clap(&host))
+    }
+}
+
+/// CLAP plug-ins hosted by `host` (`clap-host`).
+pub fn clap(host: &clap_host::ClapHost) -> Hosting {
+    let sound = host.clone();
+    Hosting {
+        host: Arc::new(architect::Traced(host.clone())),
+        sound: Box::new(move |instance, _rate| sound.processor(instance)),
+        reloading: Some(Arc::new(architect::Traced(host.clone()))),
+    }
+}
+
+/// The scan's helper (`clap-scan`): beside this program, or one folder up
+/// (cargo puts tests in `deps/`).
+pub fn scan_helper() -> PathBuf {
+    let name = format!("clap-scan{}", std::env::consts::EXE_SUFFIX);
+    let here = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let beside = here.join(&name);
+    match (beside.exists(), here.parent()) {
+        (false, Some(up)) if up.join(&name).exists() => up.join(&name),
+        _ => beside,
+    }
+}
+
+/// An engine made from its `(controller, processor)` pair: its processor,
+/// and its slot's values all set through the controller every time (a value
+/// taken off goes back to the contract's default). A controller that hands
+/// new chains over by command can be busy: that change is dropped, and the
+/// slot's next change sends all again. `collect` frees what came back.
+macro_rules! made {
+    ($pair:expr) => {{
+        let (controller, processor) = $pair;
+        let most_latency = processor::Processor::latency(&processor);
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &Values| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+                None
+            }),
+            most_latency,
+            collect: Box::new(|| {}),
+            instance: None,
+        });
+    }};
+    ($pair:expr, collect) => {{
+        let (controller, processor) = $pair;
+        let controller = std::sync::Arc::new(controller);
+        let kept = std::sync::Arc::clone(&controller);
+        let most_latency = processor::Processor::latency(&processor);
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &Values| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+                controller.collect();
+                None
+            }),
+            most_latency,
+            collect: Box::new(move || {
+                kept.collect();
+            }),
+            instance: None,
+        });
+    }};
+    // An engine whose latency follows its values: its controller says the
+    // latency they ask for, and the most it can be.
+    ($pair:expr, latency_collect) => {{
+        let (controller, processor) = $pair;
+        let controller = std::sync::Arc::new(controller);
+        let kept = std::sync::Arc::clone(&controller);
+        let most_latency = controller.most_latency();
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &Values| {
+                let _ = controller.set_all(slot_values(values));
+                controller.collect();
+                Some(controller.latency())
+            }),
+            most_latency,
+            collect: Box::new(move || {
+                kept.collect();
+            }),
+            instance: None,
+        });
+    }};
+    ($pair:expr, latency) => {{
+        let (controller, processor) = $pair;
+        let most_latency = controller.most_latency();
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &Values| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+                Some(controller.latency())
+            }),
+            most_latency,
+            collect: Box::new(|| {}),
+            instance: None,
+        });
+    }};
+}
+
+fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
+    let failed = |why: String| Unmade::Failed {
+        id: block.kind.processor().to_string(),
+        why,
+    };
+    match name {
+        "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
+        "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
+        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames), latency),
+        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency),
+        "gate" => made!(gate_engine::Gate::new(making.rate), latency),
+        "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
+        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
+        "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
+        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
+        "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
+        "transient" => made!(transient_engine::Transient::new(making.rate)),
+        "mic-modeling" => {
+            // The models are private files, installed where old Studio put them.
+            let env = std::env::var_os;
+            let folder = mic_modeling_engine::models_folder(env("FTS_MIC_MODELS"), env("XDG_DATA_HOME"), env("HOME"));
+            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
+            made!(pair, collect)
+        }
+        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
+        "nam" => {
+            let capture = block.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
+            let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
+            controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
+            made!((controller, processor), collect)
+        }
+        "amp-sim" => {
+            let text = block.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
+            let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+            let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
+            controller.load(&rig).map_err(|why| failed(why.to_string()))?;
+            made!((controller, processor), collect)
+        }
+        "synth" => {
+            let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);
+            let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
+            controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
+            made!((controller, processor), collect)
+        }
+        // No folder: old Studio's synthesized kit, what its references played.
+        "guide" => {
+            let kit = match block.state.as_deref() {
+                Some(folder) => guide_instrument::Kit::from_folder(Path::new(folder), making.rate.hz()),
+                None => guide_instrument::Kit::synthesized(making.rate.hz()),
+            };
+            Ok(Made {
+                processor: Box::new(guide_instrument::GuideInstrument::new(kit)),
+                parameters: Box::new(|_: &Values| None),
+                most_latency: 0,
+                collect: Box::new(|| {}),
+                instance: None,
+            })
+        }
+        "sampler" => {
+            let spec = block.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
+            let spec = Path::new(spec);
+            let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
+            bank.load_instrument("slot", spec, spec.parent(), "", "").map_err(|why| failed(why.to_string()))?;
+            bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
+            let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
+            controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
+            made!((controller, processor), collect)
+        }
+        other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
+    }
+}
+
+

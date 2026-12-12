@@ -1,0 +1,29 @@
+[package]
+name = "launcher-home"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What Home lists, read from the files on disk: recent projects, setlists, session folders, each song's chart, lyrics and light shows, a setlist's running order"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+launcher-model.workspace = true
+project.workspace = true
+setlist.workspace = true
+signal.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
+session-text.workspace = true
+lighting-item.workspace = true
+progress-view-model.workspace = true
+song-base.workspace = true
+show-import.workspace = true
+studio-config.workspace = true
+base64.workspace = true
+jiff.workspace = true
+tracing.workspace = true
+web-time.workspace = true
+serde_json.workspace = true

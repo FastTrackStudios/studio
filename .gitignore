@@ -10,3 +10,4 @@ devenv.local.nix
 /Peaks/
 # The made-up library's stage files (`just web-stage`): copies of lighting-data.
 /apps/studio-web/public/stage/
+.release-version

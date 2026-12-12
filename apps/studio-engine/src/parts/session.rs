@@ -32,6 +32,19 @@ impl Engine {
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
             // The load going on or the last one (`loading::Progress`).
             Action::Read(ReadAction::GetLoad) => Ok(answer(serde_json::to_value(self.loading.progress()))),
+            // Each track's rig as the audio side runs it: its patches and the one playing.
+            Action::Read(ReadAction::GetRigs) => {
+                use project::Project as _;
+                let tracks: Vec<track::TrackId> = self.project.state().tracks.all().iter().map(|track| track.id).collect();
+                let rigs: Vec<serde_json::Value> = tracks
+                    .into_iter()
+                    .filter_map(|track| {
+                        let control = self.rig_on(track)?;
+                        Some(serde_json::json!({ "track": track.0, "patches": control.patches(), "playing": control.playing() }))
+                    })
+                    .collect();
+                Ok(Some(serde_json::json!({ "rigs": rigs })))
+            }
             // A person's presence in the arrangement (edit cursor, time
             // selection, loop range, selection, razor areas), asked by a
             // front end with no window: kept for them and sent to everyone.
@@ -55,6 +68,9 @@ impl Engine {
             Action::ProjectFile(project_file::ProjectFileAction::ImportOldSession { from, to }) => {
                 if from.trim().is_empty() || to.trim().is_empty() {
                     return Err(Refusal::ProjectFile(project_file::ProjectFileError::ImportWhere));
+                }
+                if self.importing().is_none() {
+                    return Err(engine_part::not_in_this_app(action, project_import::IMPORT));
                 }
                 let report = self.import_old_session(Path::new(from), Path::new(to)).map_err(|why| {
                     Refusal::ProjectFile(project_file::ProjectFileError::Disk {
@@ -87,8 +103,8 @@ impl Engine {
             }
             Action::ProjectFile(
                 project_file::ProjectFileAction::OpenSession { path: Some(path), .. } | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
-            ) if old_session::find(Path::new(path)).is_some() => {
-                let format = old_session::find(Path::new(path)).map(|found| found.format.name().to_owned()).unwrap_or_default();
+            ) if self.old_song(Path::new(path)).is_some() => {
+                let format = self.old_song(Path::new(path)).map(|found| found.format).unwrap_or_default();
                 Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession { path: path.clone(), format }))
             }
             // The song's files: what opens or makes a session finds its media there.
@@ -116,7 +132,7 @@ impl Engine {
     /// Studio saved is refused, nothing written, with the import offered
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
-        refuse_old(path)?;
+        self.refuse_old(path)?;
         // A load of its own, unless the caller began one (and finishes it).
         let name = path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
         let opening = if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) { loading::Opening::Session } else { loading::Opening::Import };
@@ -149,11 +165,8 @@ impl Engine {
         self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(shown.clone())), std::fs::metadata(path).map_or(0, |found| found.len()));
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
         let (building, not_carried) = if is("rpp") {
-            let file = rpp::parse_project_text(&text).map_err(|why| OpenError::NotAReaperProject {
-                path: shown,
-                why: why.to_string(),
-            })?;
-            let opened = rpp_to_project::open(&file);
+            let importing = self.importing().ok_or_else(|| OpenError::NoImport { path: shown.clone() })?;
+            let opened = importing.reaper(&text).map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
             (opened.actions, opened.not_carried)
         } else {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
@@ -169,7 +182,7 @@ impl Engine {
     /// Make a new, empty session in `folder` and open it. Refused if the
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
-        refuse_old(folder)?;
+        self.refuse_old(folder)?;
         let (how, _) = SessionOpened::of(self.session.create(folder)?);
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
@@ -319,7 +332,11 @@ pub enum OpenError {
     )]
     OldSession { path: String, format: String },
     #[error("importing {path}: {why}")]
-    OldSessionUnread { path: String, why: old_session::OpenError },
+    OldSessionUnread { path: String, why: String },
+    /// A REAPER project or an old Studio song, in an app that doesn't
+    /// import them (no import part registered: `project-import`).
+    #[error("{path} is a REAPER project, and this app doesn't import them")]
+    NoImport { path: String },
     /// Importing a song into its own folder moves the old files into its
     /// `Backups/` first; that move failed (or one was there already).
     #[error("keeping the old song's {path} in Backups/: {why}")]
@@ -344,14 +361,35 @@ pub fn window_host(shared: SharedDocumentRef, me: Me, now_ms: f64, network: Arc<
     session_host::Host::new(shared, peer, Some(me), now_ms).with_network(network)
 }
 
-/// A song old Studio saved at `path`, refused: opening one is importing it.
-pub(crate) fn refuse_old(path: &Path) -> Result<(), OpenError> {
-    match old_session::find(path) {
-        Some(found) => Err(OpenError::OldSession {
-            path: path.display().to_string(),
-            format: found.format.name().to_owned(),
-        }),
-        None => Ok(()),
+impl Engine {
+    /// A song old Studio saved at `path`, refused: opening one is importing
+    /// it. (An app with no import part doesn't know one when it sees it.)
+    pub(crate) fn refuse_old(&self, path: &Path) -> Result<(), OpenError> {
+        match self.old_song(path) {
+            Some(found) => Err(OpenError::OldSession {
+                path: path.display().to_string(),
+                format: found.format,
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// The song old Studio saved at `path`, if it is one and this app imports them.
+    pub(crate) fn old_song(&self, path: &Path) -> Option<project_import::OldSong> {
+        self.importing()?.find_old(path)
+    }
+
+    /// Give the engine REAPER projects and old Studio's songs, read and
+    /// written: what the app's assembly gives (`studio_assembly::import`). Until then
+    /// they aren't recognised, and `project_export.*` and
+    /// `project_file.import_old_session` are refused by name.
+    pub fn register_import(&self, importing: Arc<dyn project_import::Importing>) {
+        *self.importing.write().unwrap_or_else(PoisonError::into_inner) = Some(importing);
+    }
+
+    /// The import part, when the app registered it.
+    pub(crate) fn importing(&self) -> Option<Arc<dyn project_import::Importing>> {
+        self.importing.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 

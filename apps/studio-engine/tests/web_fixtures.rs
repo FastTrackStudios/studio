@@ -8,6 +8,7 @@
 //! node and in a headless browser, and compare. With
 //! `SIGNAL_WEB_CAPTURE=<a .nam>` a real capture is a case too.
 
+mod studio_parts;
 use std::path::Path;
 
 use audio::Audio;
@@ -221,8 +222,8 @@ fn apply(control: &PatchesControl, change: &Command) -> bool {
 }
 
 fn native(case: &Case, input: &[f32]) -> [Vec<f32>; 2] {
-    let making = studio_engine::Making { rate: SampleRate::new(RATE).unwrap(), max_frames: QUANTUM };
-    let (control, mut processor) = studio_engine::rig::build(&case.patches, making).unwrap_or_else(|why| panic!("{}: {why}", case.name));
+    let making = effect_making::Making { rate: SampleRate::new(RATE).unwrap(), max_frames: QUANTUM };
+    let (control, mut processor) = studio_parts::signal::build(&case.patches, making, studio_engine::rig::make_block(studio_parts::built_in_effects::all())).unwrap_or_else(|why| panic!("{}: {why}", case.name));
     render(&mut processor, &control, input, &case.changes)
 }
 

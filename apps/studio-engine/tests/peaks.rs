@@ -2,6 +2,7 @@
 //! the audio thread once the item is in the project, held by the engine's
 //! peak store and cached beside the media, as old Studio cached them.
 
+mod studio_parts;
 use std::time::{Duration, Instant};
 
 use audio_item::AudioItem;
@@ -26,7 +27,7 @@ fn an_audio_items_media_has_its_peaks_built_and_cached() {
         writer.write_sample(((n as f32 * 0.05).sin() * 16_000.0) as i16).unwrap();
     }
     writer.finalize().unwrap();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })

@@ -79,15 +79,15 @@ studio path="" *args="": helpers
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
-# A plain `cargo run -p studio-ios` finds no Wayland, Vulkan or fontconfig
-# (no window, or one with no fonts): they're the window's libraries
-# (devenv.nix), given only here. `--realtime`, `--setlist <name>`, `--tab <tab>`.
-# The iPhone app on this desktop, at the phone's size, with its fonts
-studio-ios *args="":
-    cargo build -p studio-ios
+# The iPhone app on this desktop (docs/one-app.md): Studio with the `phone`
+# feature, at the phone's size, its library in <data>/studio-ios, with the
+# window's libraries (devenv.nix). `--realtime`, `--setlist <name>`, `--tab <tab>`,
+# `--song <n>`. Its own target folder, so `just studio` stays the desktop's.
+studio-phone *args="":
+    cargo build -p studio --features phone --target-dir target/phone
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
-    target/debug/studio-ios {{args}}
+    target/phone/debug/studio {{args}}
 
 # The owner's Merry and Bright setlist made Studio's own (read only from his vault; written to `to`):
 # every song's .rpp a session, its media played where it is, the library's songs and the setlist.
@@ -450,7 +450,7 @@ studio-connect-ableton:
     @echo "target/release/studio-connect-ableton"
 
 # The app builds: `dx bundle` on every platform, configured in each app's
-# Dioxus.toml (apps/studio, apps/studio-ios); scripts/bundle/ adds only what
+# Dioxus.toml (apps/studio: the desktop's and the phone's); scripts/bundle/ adds only what
 # dx doesn't do. The Mac's: target/desktop/Studio-<v>-macos-arm64.{dmg,zip},
 # signed, notarized and stapled (NOTARIZE=0 signs only). On airlock.
 bundle-macos:
@@ -490,36 +490,90 @@ bundle-web: web-signal web-engine web-stage
     cd apps/studio-web && dx bundle --platform web -p studio-web --release --features split --wasm-split
 
 # Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
-web-signal:
+web-signal: (signal-into "apps/studio-web/public/signal")
+
+# Signal's browser rig (apps/signal-web): its module and scripts, into `out`.
+signal-into out:
     cargo build -q -p signal-web --target wasm32-unknown-unknown --release
-    mkdir -p apps/studio-web/public/signal
-    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js apps/studio-web/public/signal/
+    mkdir -p {{out}}
+    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js {{out}}/
 
 # The web audio engine (apps/studio-web-engine) copied to the page's public/engine/,
 # with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
-web-engine:
+web-engine: (engine-into "apps/studio-web/public/engine")
+
+# The web audio engine and the fixture's media, into `out` (and `out`/media/).
+engine-into out:
     bash web/engine/build.sh
     test -f web/engine/dist/fixture/drums.wav || cargo run -q -p studio-web-engine --example fixture -- web/engine/dist/fixture
-    mkdir -p apps/studio-web/public/engine/media
-    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js apps/studio-web/public/engine/
-    cp web/engine/dist/fixture/*.wav apps/studio-web/public/engine/media/
+    mkdir -p {{out}}/media
+    cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js {{out}}/
+    cp web/engine/dist/fixture/*.wav {{out}}/media/
 
 # Ignition's stage (apps/stage-page, its own wasm, bundled by dx) beside the
 # page's (stage/), with the stage's own meshes (stage/meshes/) and, for the
 # made-up library, Room 138, its profiles and its recording laid out
 # as lighting-data's data/ (what Drive's Studio/Lighting/ holds), with
 # gdtf/index.json naming the profiles (a folder can't be listed over HTTP).
-web-stage:
+web-stage: (stage-into "apps/studio-web/public/stage" "studio/stage")
+
+# The stage's page for an app served where `base` says (`studio/stage`:
+# Studio's /studio/stage/), with its meshes and data, into `out`.
+stage-into out base:
     rm -rf target/dx/stage-page/release/web/public
-    cd apps/stage-page && dx bundle --platform web -p stage-page --release
-    rm -rf apps/studio-web/public/stage && mkdir -p apps/studio-web/public/stage/data/venues apps/studio-web/public/stage/data/profiles apps/studio-web/public/stage/data/goldens
-    cp -r target/dx/stage-page/release/web/public/. apps/studio-web/public/stage/
-    cp -r features/lighting/stage/stage-3d/assets apps/studio-web/public/stage/meshes
-    cp -r features/lighting/shared/lighting-data/data/venues/room138-cbu apps/studio-web/public/stage/data/venues/
-    cp -r features/lighting/shared/lighting-data/data/gdtf apps/studio-web/public/stage/data/gdtf
-    cp features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile apps/studio-web/public/stage/data/profiles/
-    cp features/lighting/shared/lighting-data/data/goldens/out-of-the-black.frames.zz apps/studio-web/public/stage/data/goldens/
-    cd apps/studio-web/public/stage/data/gdtf && find . -name '*.gdtf' | sed 's|^\./||' | sort | jq -R . | jq -s . > index.json
+    cd apps/stage-page && dx bundle --platform web -p stage-page --release --base-path {{base}}
+    rm -rf {{out}} && mkdir -p {{out}}/data/venues {{out}}/data/profiles {{out}}/data/goldens
+    cp -r target/dx/stage-page/release/web/public/. {{out}}/
+    cp -r features/lighting/stage/stage-3d/assets {{out}}/meshes
+    cp -r features/lighting/shared/lighting-data/data/venues/room138-cbu {{out}}/data/venues/
+    cp -r features/lighting/shared/lighting-data/data/gdtf {{out}}/data/gdtf
+    cp features/lighting/shared/lighting-data/data/profiles/ignition.ig-profile {{out}}/data/profiles/
+    cp features/lighting/shared/lighting-data/data/goldens/out-of-the-black.frames.zz {{out}}/data/goldens/
+    cd {{out}}/data/gdtf && find . -name '*.gdtf' | sed 's|^\./||' | sort | jq -R . | jq -s . > index.json
+
+# Each app of the family on the web (docs/apps.md, "Web"): studio-web's
+# shell launched as that app with only its pages, served from
+# target/dx/<package>/release/web/public. Session: the web audio engine
+# beside it (engine/), for Synced · Follow · Full.
+web-app-session:
+    rm -rf target/dx/session-web/release/web/public
+    cd apps/session-web && dx bundle --platform web -p session-web --release
+    just engine-into target/dx/session-web/release/web/public/engine
+
+# Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
+# track audio, so no engine.
+web-app-ignition:
+    rm -rf target/dx/ignition-web/release/web/public
+    cd apps/ignition-web && dx bundle --platform web -p ignition-web --release
+    just stage-into target/dx/ignition-web/release/web/public/stage stage
+
+# Signal: its browser rig beside it (signal/, at /signal/ of its subdomain).
+web-app-signal:
+    rm -rf target/dx/signal-web-app/release/web/public
+    cd apps/signal-web-app && dx bundle --platform web -p signal-web-app --release
+    just signal-into target/dx/signal-web-app/release/web/public/signal
+
+# All three.
+web-apps: web-app-session web-app-ignition web-app-signal
+
+# The three apps' bundles in headless Chrome: each opens on a set's
+# Overview, Open goes into its view, each of its tabs shows; screenshots
+# at a phone's and a desktop's width, no console errors.
+web-apps-check:
+    node tests/web/apps-check.mjs target/dx
+
+# The three apps opening a library as big as a real one (tens of thousands of
+# folders: sample libraries, a song's Media and Backups), from a throwaway Drive
+# node: each reaches the Overview in seconds, by a few dozen requests.
+web-open-large:
+    tests/web/open-large.sh target/dx
+
+# An agent reaching a web app through the device relay (docs/mcp/devices.md):
+# the relay, Ignition's web build in headless Chrome, `ignition mcp --relay`.
+devices-check:
+    cargo build -p ignition -p device-relay
+    cd apps/ignition-web && dx build --platform web -p ignition-web
+    node tests/web/device-check.mjs target/dx/ignition-web/debug/web/public target/debug/ignition target/debug/device-relay
 
 # The page while working on it, the made-up library (`?fixture`).
 web-serve: web-signal web-engine web-stage

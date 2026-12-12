@@ -15,7 +15,7 @@ const RATE: u32 = 48_000;
 /// The golden multitrack (`view_fixtures::golden`: the band, every item real
 /// audio) in an offline engine on `workers`, its media in a fresh session.
 fn golden(workers: usize, opens: &project::ProjectState) -> studio_engine::Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio::start_engine(Config {
         output: Output::Offline,
         block_frames: FRAMES,
         workers: Some(workers),

@@ -6,6 +6,7 @@
 //! of what was played 600 frames before. Off, or on auto while playing (not
 //! recording), it's the dry mix alone.
 
+mod studio_parts;
 use audio_device::Latency;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
@@ -28,7 +29,7 @@ const FRAMES: u64 = 48_000;
 /// monitored as `monitoring` (none: no Mic track at all). The left side
 /// of the first second, played from the start.
 fn played(monitoring: Option<Monitoring>) -> Vec<f32> {
-    let engine: Engine = studio_engine::start(Config {
+    let engine: Engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         loopback: Some(ROUND_TRIP),
@@ -111,7 +112,7 @@ fn off_or_on_auto_while_playing_the_input_isnt_heard() {
 /// half volume, monitoring on, armed as `armed`; Buffer Guard there (on
 /// when `guard`).
 fn mic(armed: bool, guard: bool) -> Engine {
-    let engine: Engine = studio_engine::start(Config {
+    let engine: Engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         loopback: Some(ROUND_TRIP),

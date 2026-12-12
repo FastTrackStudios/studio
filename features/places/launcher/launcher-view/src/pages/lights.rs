@@ -151,6 +151,8 @@ pub fn LightsView(
             on_ask.call(ask);
         }
     });
+    // Queued and Blind outline the screen (the Console draws its own).
+    let view = crate::pages::live::use_busk().read().view;
     let busking = tab == Tab::Ignition && matches!(ig.read().mode(), Mode::Manual | Mode::Auto);
     if busking && lit {
         return rsx! {
@@ -161,11 +163,14 @@ pub fn LightsView(
     }
     rsx! {
         div { class: "ln-lights", "data-home-lights": "{tab.name()}", "data-lights-feed-shown": "{shown}",
+            if view != launcher_model::busk::View::Live {
+                div { class: "lv-edge v{view.name().to_lowercase()}", "data-lights-edge": "{view.name()}" }
+            }
             if shown() {
                 div { class: "ln-lights-feed", "data-lights-feed": "", onclick: move |_| settings.set(settings_after_press(settings())),
                     {feed}
                     if lit {
-                        crate::pages::live::ViewSwitch { on_light: light }
+                        div { class: "lv-badge-at", crate::pages::live::ViewBadge { on_light: light } }
                     }
                     if settings() {
                         VisualizerSettings {}
@@ -243,7 +248,7 @@ pub fn LightControls(
                 button { class: "bk-handle", title: toggle_title_of(feed_shown), "data-lights-press": "feed", onclick: move |_| on_toggle_feed.call(()),
                     span {}
                 }
-                crate::pages::live::StatusBar { on_light: light }
+                crate::pages::live::StatusBar { on_light: light, badge: !feed_shown }
                 div { class: "bk", "data-desk-tab": "{tab.name()}",
                     match tab {
                         Tab::Looks => rsx! { crate::pages::looks::PhoneLooks { desk, on_light: light } },
@@ -265,7 +270,7 @@ pub fn LightControls(
                 button { class: "bk-handle", title: toggle_title, "data-lights-press": "feed", onclick: move |_| on_toggle_feed.call(()),
                     span {}
                 }
-                crate::pages::live::StatusBar { on_light: light }
+                crate::pages::live::StatusBar { on_light: light, badge: !feed_shown }
                 IgnitionControls { shows, at, on_ask, on_light: light, start, desk: desk.clone().unwrap_or_default(), ig: if tab == Tab::Ignition { ig } else { None } }
             }
         };

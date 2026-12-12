@@ -70,7 +70,7 @@ fn r1_session(folder: &Path) {
     write_wav(&media.join("click.wav"), 0.0, -6.0, 16);
     write_wav(&media.join("bass.wav"), 55.0, -12.0, 16);
     write_wav(&media.join("keys.wav"), 440.0, -18.0, 16);
-    let engine = studio_engine::start(Config {
+    let engine = studio::start_engine(Config {
         output: Output::Offline,
         ..Config::default()
     })
@@ -299,7 +299,7 @@ fn two_studios_started_on_one_folder_at_once_leave_one_host_and_one_joined() {
         assert!(host.ends().success() && guest.ends().success(), "round {round}: both exit cleanly");
         assert!(!song.join(".session-host").exists(), "round {round}: the lock is let go");
         // The one folder, opened once: it opens again cleanly.
-        let engine = studio_engine::start(Config {
+        let engine = studio::start_engine(Config {
             output: Output::Offline,
             ..Config::default()
         })
@@ -392,7 +392,7 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
         .map(|entry| entry.file_name())
         .collect();
     assert!(leftovers.is_empty(), "no socket or ticket is left: {leftovers:?}");
-    let reopened = studio_engine::start(Config {
+    let reopened = studio::start_engine(Config {
         output: Output::Offline,
         ..Config::default()
     })

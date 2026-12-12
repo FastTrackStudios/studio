@@ -2,12 +2,13 @@
 //! processor is in the graph with all its parts (its name, its meter, its
 //! latency, its input connected), and it plays a click on the beat.
 
+mod studio_parts;
 use studio_engine::{Config, Engine, Output, RenderError};
 use time::SampleRate;
 use transport::{Transport, TransportAction::*};
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
@@ -330,7 +331,7 @@ fn a_play_rate_the_players_dont_follow_is_refused() {
 /// media is offline: silence, but every player and effect runs).
 #[test]
 fn the_owners_song_opens_in_an_engine_made_for_fewer_processors() {
-    let engine = studio_engine::start(studio_engine::Config {
+    let engine = studio_parts::start(studio_engine::Config {
         output: studio_engine::Output::Offline,
         capacity: 512,
         ..studio_engine::Config::default()

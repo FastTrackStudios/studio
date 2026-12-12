@@ -28,6 +28,7 @@
 //!   block, its state carried to the next; they hold on one thread now and
 //!   must on many.
 
+mod studio_parts;
 #[allow(dead_code)] // each old suite's port uses part of it
 mod old_support;
 

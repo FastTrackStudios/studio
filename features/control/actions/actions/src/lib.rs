@@ -72,6 +72,10 @@ pub mod read {
         /// stages, the thing in hand, counts, bytes, problems and how far
         /// along (`loading::Progress`), or null before anything opened.
         GetLoad,
+        /// The rigs the engine runs (a track's Signal fx holding patches): each
+        /// one's track, its patches by id and which plays now, as the audio
+        /// side has it (a patch change that has fired is the playing one).
+        GetRigs,
         /// Every action there is, with its name, effect and schema.
         ListActions,
         /// The organization's rooms (`room::Rooms`), from the rooms store.
@@ -205,6 +209,10 @@ pub enum ActionError {
     BadArguments { name: String, why: String },
     #[error("this engine doesn't run {name}")]
     NotServed { name: String },
+    /// An action of a feature (a part of the engine's) this app doesn't
+    /// have: Ignition has no chart, Session no stage.
+    #[error("{name} is {part}'s, and this app doesn't have {part}")]
+    NotInThisApp { name: String, part: String },
     /// One window's own (its view, its docks, its screensets): run in that
     /// window, and never sent to anyone, the engine included.
     #[error("{name} is a window's own: run it in the window (it never leaves it)")]
@@ -2013,6 +2021,7 @@ actions! {
         GetPerformance "get_performance" Reads,
         GetAudioHealth "get_audio_health" Reads,
         GetLoad "get_load" Reads,
+        GetRigs "get_rigs" Reads,
         ResolveSpan "resolve_span" Reads,
         GetSetlists "get_setlists" Reads,
         GetEventReport "get_event_report" Reads,

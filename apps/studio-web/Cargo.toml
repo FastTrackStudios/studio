@@ -9,14 +9,34 @@ description = "Studio in a browser: the Launcher's pages (Home, setlists, Overvi
 [package.metadata.style]
 kind = "app"
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "studio-web"
+path = "src/main.rs"
+
 [features]
+# Studio has every page; each split app's thin binary (apps/session-web,
+# apps/ignition-web, apps/signal-web-app) takes only its own (src/lib.rs).
+default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
+# Chart and Lyrics: the engraver and the lyrics view.
+chart-pages = ["dep:notation-view", "dep:lyrics-view"]
+# Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
+session-pages = ["dep:view-shell", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
+# Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
+signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
+# Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
+lights-pages = []
 # The page in chunks (`just bundle-web`: `dx bundle --wasm-split`): the
 # Session views, Signal and Ignition each fetched when first opened (src/split.rs).
-split = ["dioxus/wasm-split"]
+split = ["dioxus/wasm-split", "chart-pages", "session-pages", "signal-pages", "lights-pages"]
 
 [dependencies]
 # Home: what it shows and what a press does, and its page.
 launcher-model.workspace = true
+# What Home lists and a song as Chart reads it, as desktop and phone read them.
+launcher-home.workspace = true
 launcher-view.workspace = true
 setlist.workspace = true
 people.workspace = true
@@ -37,23 +57,25 @@ chart-editing.workspace = true
 # The made-up library's songs, laid out from their charts.
 chart-apply.workspace = true
 # Chart, Lyrics and the song's progress.
-notation-view.workspace = true
-lyrics-view.workspace = true
+notation-view = { workspace = true, optional = true }
+lyrics-view = { workspace = true, optional = true }
 progress-view.workspace = true
 # Signal's tab: its pages over a rig in this page's AudioWorklet.
-signal-live-view.workspace = true
-signal-performance.workspace = true
+signal-live-view = { workspace = true, optional = true }
+signal-performance = { workspace = true, optional = true }
 # The Session set's views: the desktop's arrangement and mixer over the song's session.
-view-shell.workspace = true
-timeline.workspace = true
-timeline-view-model.workspace = true
-transport.workspace = true
+view-shell = { workspace = true, optional = true }
+timeline = { workspace = true, optional = true }
+timeline-view-model = { workspace = true, optional = true }
+transport = { workspace = true, optional = true }
 dioxus.workspace = true
 futures-util.workspace = true
 futures-timer.workspace = true
 futures-channel = "0.3.34"
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
+# The page as a device an agent elsewhere reaches (docs/mcp/devices.md): the wire alone.
+device-link.workspace = true
 # The page's clock and today: performance and Date in a browser.
 web-time.workspace = true
 
@@ -67,7 +89,7 @@ dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3.104"
-web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "HtmlIFrameElement", "console"] }
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator"] }
 
 [dev-dependencies]
 pollster.workspace = true

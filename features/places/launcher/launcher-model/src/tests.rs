@@ -362,6 +362,78 @@ fn each_kind_has_its_tabs_and_its_primary() {
 }
 
 #[test]
+fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swipe() {
+    use crate::navigation::{App, Round, TabSet};
+    let at = Where { app: App::Ignition, ..on_sunday() };
+    assert_eq!(at.tab(), Some(Tab::Overview), "a setlist opens on its Overview");
+    assert_eq!(at.sets(), [TabSet::Overview], "one set at a time: no dots");
+    assert_eq!(at.swipe_set(1), at, "no swipe");
+    assert_eq!(at.round(), Some(Round::Open), "the round button opens Ignition");
+    assert_eq!(at.pill(false), [Tab::Overview, Tab::More], "lighting only: no Teams, Chart or Lyrics");
+    for tab in [Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::Notes] {
+        assert_eq!(at.show_tab(tab), at, "Ignition hasn't {tab:?}: Session's");
+    }
+    // Open: Ignition's own view, one set of tabs.
+    let lights = at.open_view();
+    assert_eq!((lights.tab(), lights.sets()), (Some(Tab::Ignition), vec![TabSet::Ignition]));
+    assert_eq!(lights.pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More]);
+    assert_eq!(lights.round(), Some(Round::LightingSettings));
+    assert_eq!(lights.swipe_set(-1), lights, "no swipe back either");
+    // Back, from any of its tabs: the Overview.
+    assert_eq!(lights.show_tab(Tab::Looks).pop().tab(), Some(Tab::Overview));
+    assert_eq!(at.show_tab(Tab::Session), at, "a set the app hasn't changes nothing");
+    assert_eq!(App::Ignition.places(), [Place::Home, Place::Setlists], "no sessions, no rigs");
+    assert!(!App::Ignition.makes_projects());
+    assert_eq!(App::Studio.places().len(), 4);
+}
+
+#[test]
+fn a_song_pressed_in_a_split_app_opens_its_view_on_that_song() {
+    use crate::navigation::App;
+    let order = running_order(&resolved(), &library());
+    let at = Where { app: App::Ignition, ..on_sunday() };
+    let does = |pressed| press(&home(), &at, Some(&order), pressed);
+    match does(Press::Song(EntryId(2))) {
+        Does::Go(next) => assert_eq!((next.tab(), next.song), (Some(Tab::Ignition), 0), "opened, not listened to"),
+        other => panic!("{other:?}"),
+    }
+    match does(Press::OpenSet) {
+        Does::Go(next) => assert_eq!(next.tab(), Some(Tab::Ignition), "the set page's Open: into the view too"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(does(Press::Song(EntryId(1))), Does::Nothing, "a section isn't a song");
+    assert_eq!(does(Press::OpenView), Does::Go(at.open_view()));
+    assert_eq!(does(Press::Round), Does::Go(at.open_view()));
+    assert_eq!(does(Press::Swipe(1)), Does::Go(at.clone()), "a swipe goes nowhere");
+}
+
+#[test]
+fn session_and_signal_open_into_their_own_views_the_same_way() {
+    use crate::navigation::{App, TabSet};
+    let session = Where { app: App::Session, ..on_sunday() };
+    assert_eq!(session.sets(), [TabSet::Overview]);
+    assert_eq!(session.open_view().pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]);
+    assert_eq!(App::Session.places(), [Place::Home, Place::Sessions, Place::Setlists], "the rigs are Signal's");
+    assert!(App::Session.makes_projects());
+    let signal = Where { app: App::Signal, ..on_sunday() };
+    assert_eq!(signal.open_view().pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]);
+    assert_eq!(signal.open_view().show_tab(Tab::Ignition), signal.open_view(), "not Ignition's");
+}
+
+#[test]
+fn signal_is_the_rig_only() {
+    use crate::navigation::App;
+    let signal = Where { app: App::Signal, ..on_sunday() };
+    assert_eq!(signal.pill(false), [Tab::Overview], "the set's songs and their rigs; no More: none of it is Signal's");
+    for tab in [Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::Notes, Tab::More] {
+        assert_eq!(signal.show_tab(tab), signal, "{tab:?} isn't Signal's");
+    }
+    assert!(App::Signal.more().is_empty());
+    assert_eq!(signal.round(), Some(crate::navigation::Round::Open), "the Overview's round is Open");
+    assert_eq!(signal.open_view().round(), None, "no More beside Signal's pill: it would open on nothing");
+}
+
+#[test]
 fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     use crate::navigation::TabSet;
     let at = on_sunday();
@@ -898,4 +970,53 @@ fn teams_are_the_sets_band_then_its_nights_crew_by_name() {
 fn overviews_pill_is_overview_teams_chart_and_lyrics_and_nothing_says_setlist() {
     let names: Vec<&str> = on_sunday().pill(false).into_iter().map(Tab::name).collect();
     assert_eq!(names, ["Overview", "Teams", "Chart", "Lyrics"], "the set's own page is Overview");
+}
+
+#[test]
+fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
+    use crate::navigation::App;
+    let order = running_order(&resolved(), &library());
+    let set = Where { app: App::Ignition, ..on_sunday() };
+    assert!(!set.shows_transport(), "the Overview: none");
+    let lights = set.open_view();
+    for tab in [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig] {
+        let on = lights.show_tab(tab);
+        assert!(on.shows_transport() && on.drives_the_engine(), "{tab:?}");
+        assert_eq!(press(&home(), &on, Some(&order), Press::Step(1)), Does::StepSong(1));
+        assert_eq!(press(&home(), &on, Some(&order), Press::Step(-1)), Does::StepSong(-1));
+    }
+    let realtime = Where { app: App::Ignition, ..Where::default() }.push(Opened::Realtime);
+    assert!(!realtime.shows_transport(), "Realtime's busk has no song");
+    // Studio's Chart: the transport moves the song Home shows, as it did.
+    let chart = on_sunday().show_tab(Tab::Chart);
+    assert!(chart.shows_transport() && !chart.drives_the_engine());
+    assert!(matches!(press(&home(), &chart, Some(&order), Press::Step(1)), Does::Go(_)));
+    let studio_lights = on_sunday().show_tab(Tab::Ignition);
+    assert!(!studio_lights.shows_transport(), "the combined Studio's Ignition set stays as it was");
+}
+
+#[test]
+fn ignitions_more_is_its_lighting_pages_and_sessions_keeps_the_rest() {
+    use crate::navigation::{App, MORE, More};
+    assert_eq!(App::Ignition.more(), [More::LightingCues, More::Rig, More::ColourPresets]);
+    assert_eq!(App::Session.more(), MORE);
+    let order = running_order(&resolved(), &library());
+    let at = Where { app: App::Ignition, ..on_sunday() };
+    for more in [More::Notes, More::Session, More::Mixer, More::LightingVisualizer] {
+        assert_eq!(press(&home(), &at, Some(&order), Press::More(more)), Does::Nothing, "{more:?} isn't Ignition's");
+    }
+    assert!(matches!(press(&home(), &at, Some(&order), Press::More(More::Rig)), Does::Go(_)));
+    // Session keeps Chart, Lyrics and Teams.
+    let session = Where { app: App::Session, ..on_sunday() };
+    assert_eq!(session.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::More]);
+    assert_eq!(session.show_tab(Tab::Chart).tab(), Some(Tab::Chart));
+}
+
+#[test]
+fn a_songs_lighting_in_words() {
+    use crate::SongLights;
+    assert_eq!(SongLights::Show { name: "Recital 2026".into() }.words(), "Light show: Recital 2026");
+    assert_eq!(SongLights::Missing { name: "Old".into() }.kind(), "missing");
+    assert_eq!(SongLights::InTheSession.words(), "Lighting in the session");
+    assert_eq!(SongLights::Dark.words(), "No light show");
 }

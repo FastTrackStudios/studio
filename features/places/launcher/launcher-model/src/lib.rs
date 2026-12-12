@@ -622,6 +622,77 @@ pub struct RunningOrder {
     /// Who's on: the set's band and vocals, then its night's crew
     /// ([`teams`]; none until it's read with the people).
     pub teams: Vec<LineupRow>,
+    /// Each song's lighting, by its entry: Ignition's Overview (none read
+    /// for the other apps).
+    pub lights: Vec<(EntryId, SongLights)>,
+    /// Each song's rig, by its entry: Signal's Overview (none read for the
+    /// other apps).
+    pub rigs: Vec<(EntryId, SongRig)>,
+}
+
+/// A song's rig, as Signal's Overview says it: the profile its session's
+/// Signal fx holds and that profile's patches, or none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SongRig {
+    /// Its session holds a rig: the profile's name and its patches' names.
+    Rig { profile: String, patches: Vec<String> },
+    /// No rig in its session: the rig loaded plays on as it is.
+    NoRig,
+}
+
+impl SongRig {
+    /// Its words on the song's row.
+    pub fn words(&self) -> String {
+        match self {
+            SongRig::Rig { profile, patches } if patches.is_empty() => format!("Signal: {profile}"),
+            SongRig::Rig { profile, patches } => format!("Signal: {profile} · {}", patches.join(", ")),
+            SongRig::NoRig => "No rig in its session".to_owned(),
+        }
+    }
+
+    /// Its kind in a word, for its chip and a script: rig, none.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SongRig::Rig { .. } => "rig",
+            SongRig::NoRig => "none",
+        }
+    }
+}
+
+/// A song's lighting, as Ignition's Overview says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SongLights {
+    /// It plays the show of this name, in its file (`Ignition/<name>.ignition`).
+    Show { name: String },
+    /// It names a show whose file isn't here.
+    Missing { name: String },
+    /// Its lighting is in its session, as before shows had files.
+    InTheSession,
+    /// No lighting at all.
+    Dark,
+}
+
+impl SongLights {
+    /// Its words on the song's row.
+    pub fn words(&self) -> String {
+        match self {
+            SongLights::Show { name } => format!("Light show: {name}"),
+            SongLights::Missing { name } => format!("Light show {name} missing"),
+            SongLights::InTheSession => "Lighting in the session".to_owned(),
+            SongLights::Dark => "No light show".to_owned(),
+        }
+    }
+
+    /// Its kind in a word, for its chip and a script: show, missing,
+    /// session, dark.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SongLights::Show { .. } => "show",
+            SongLights::Missing { .. } => "missing",
+            SongLights::InTheSession => "session",
+            SongLights::Dark => "dark",
+        }
+    }
 }
 
 /// One position of a lineup, as Teams shows it.
@@ -716,6 +787,11 @@ fn item_words(kind: setlist::ItemKind) -> &'static str {
 }
 
 impl RunningOrder {
+    /// Song `entry`'s lighting, when it's been read.
+    pub fn lights_of(&self, entry: EntryId) -> Option<&SongLights> {
+        self.lights.iter().find(|(each, _)| *each == entry).map(|(_, lights)| lights)
+    }
+
     /// Its songs, in order.
     pub fn songs(&self) -> Vec<&Row> {
         self.rows.iter().filter(|row| matches!(row.what, RowKind::Song { .. })).collect()
@@ -815,6 +891,8 @@ pub fn running_order(resolved: &Resolved, library: &song::Library) -> RunningOrd
             art: None,
         },
         teams: Vec::new(),
+        lights: Vec::new(),
+        rigs: Vec::new(),
     }
 }
 
@@ -1265,6 +1343,8 @@ pub enum Press {
     Round,
     /// Teams' "+ add people", in the bar.
     AddPeople,
+    /// A split app's Overview: into the app's own view.
+    OpenView,
 }
 
 /// What a press does: for the app to do, or where Home goes.
@@ -1299,6 +1379,10 @@ pub enum Does {
     Guide,
     /// The song playing to the section before (-1) or after (1).
     Section(isize),
+    /// The song playing, or about to, to the one before (-1) or after (1)
+    /// in the set: Ignition's transport, whose lights follow the song the
+    /// engine has (Home's song showing follows it).
+    StepSong(isize),
     /// Show the project open in the window.
     Project,
     /// Open Ignition's settings: venue and rig, outputs, safety (the
@@ -1357,14 +1441,18 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
             .get(n)
             .map_or(Does::Nothing, |card| Does::Go(at.push(Opened::Session(card.path.clone())))),
         Press::Song(entry) => match songs.iter().position(|row| row.entry == entry) {
+            // A split app opens its own view on the song (docs/apps.md).
+            Some(n) if at.app.view().is_some() => Does::Go(Where { song: n, ..at.open_view() }),
             Some(n) => listen(n, at.show_tab(Tab::Chart)),
             None => Does::Nothing,
         },
+        Press::OpenView => Does::Go(at.open_view()),
         Press::Round => match at.round() {
             Some(navigation::Round::Play) => press(home, at, order, Press::Primary),
             Some(navigation::Round::Guide) => Does::Guide,
             Some(navigation::Round::LightingSettings) => Does::LightingSettings,
             Some(navigation::Round::More) => Does::Go(at.show_tab(Tab::More)),
+            Some(navigation::Round::Open) => Does::Go(at.open_view()),
             None => Does::Nothing,
         },
         Press::AddPeople => Does::AddPeople,
@@ -1381,6 +1469,8 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Org(org) => Does::Go(at.show_org(org)),
         Press::Tab(tab) => Does::Go(at.show_tab(tab)),
         Press::Drawer(out) => Does::Go(at.with_drawer(out)),
+        // A page this app hasn't (Ignition's Notes, Session, Mixer).
+        Press::More(more) if !at.app.more().contains(&more) => Does::Nothing,
         Press::More(More::Notes) => match &setlist {
             Some(id) => Does::Go(
                 Where {
@@ -1396,6 +1486,8 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::More(More::LightingCues) => Does::Go(at.show_tab(Tab::Cues)),
         Press::More(More::ColourPresets) => Does::Go(at.show_tab(Tab::LightColours)),
         Press::More(more) => play(None, Some(more)),
+        // Ignition: the engine's song, which its lights and bar follow.
+        Press::Step(by) if at.drives_the_engine() => Does::StepSong(by),
         Press::Step(by) => Does::Go(at.step_song(by, songs.len())),
         Press::PlaySong => listen(at.song, at.clone()),
         Press::Guide => Does::Guide,
@@ -1403,6 +1495,9 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Press::Realtime => Does::Go(at.push(Opened::Realtime)),
         Press::Set(set) => Does::Go(at.show_set(set)),
         Press::Swipe(by) => Does::Go(at.swipe_set(by)),
+        // A split app's Open goes into its own view (docs/apps.md), as its
+        // round button does; Studio's opens the set to perform.
+        Press::OpenSet if at.app.view().is_some() => Does::Go(at.open_view()),
         Press::OpenSet => match play(None, None) {
             Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist { setlist, from, on, full: true },
             other => other,

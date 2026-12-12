@@ -4,7 +4,7 @@
 //! window back to the Launcher.
 
 use dioxus::prelude::*;
-use launcher_model::navigation::{MORE, More, Opened, PLACES, Place, Round, Tab, TabSet, Where};
+use launcher_model::navigation::{App, More, Opened, Place, Round, Tab, TabSet, Where};
 use launcher_model::{Launcher, Press};
 
 use crate::icons::{I, Icon};
@@ -131,9 +131,9 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
     let me = home.me.clone().unwrap_or_else(|| "Me".to_owned());
     rsx! {
         div { class: "ln-brand",
-            span { class: "mark", "S" }
+            span { class: "mark", "{&at.app.name()[..1]}" }
             span { class: "nm",
-                b { "Studio" }
+                b { "{at.app.name()}" }
                 span { "Launcher" }
             }
         }
@@ -167,7 +167,7 @@ pub fn Sidebar(home: Launcher, at: Where, on_press: EventHandler<Press>) -> Elem
                 }
             }
             div { class: "sidetabs",
-                for place in PLACES {
+                for place in at.app.places() {
                     {
                         let count = home.count(place).map(|n| n.to_string()).unwrap_or_default();
                         let on = at.place == place;
@@ -263,6 +263,8 @@ pub fn round_look(round: Round) -> (I, &'static str, &'static str) {
         Round::Guide => (I::Metronome, "guide", "round ln-prim ln-guide-round"),
         Round::LightingSettings => (I::Gear, "lighting-settings", "round ln-prim ln-gear"),
         Round::More => (I::More, "more-round", "round ln-prim ln-more-round"),
+        // A split app's Overview: into its own view.
+        Round::Open => (I::ChevRight, "open-view", "round prim ln-prim ln-open-view"),
     }
 }
 
@@ -369,7 +371,9 @@ fn NowPlayingBar(now: NowPlaying, on_now: EventHandler<NowPress>) -> Element {
 /// setlist's: the set showing of its four, swiped between with a finger
 /// or the pointer, its dots under the pill, in the window's bottom band); on
 /// a phone at a place, the places and New project; on Chart and Lyrics,
-/// the transport over them. Nothing at a desktop's place. `cued`: the set
+/// the transport over them; on Ignition's tabs in a set, the song's
+/// progress bar (`progress`, the app's) and the transport over them.
+/// Nothing at a desktop's place. `cued`: the set
 /// is a dedicated show (Ignition's Cues for its Rig).
 #[component]
 pub fn Foot(
@@ -382,16 +386,21 @@ pub fn Foot(
     #[props(default)]
     now: Option<NowPlaying>,
     #[props(default)] on_now: Option<EventHandler<NowPress>>,
+    /// The song's progress bar, the app's to draw: over the transport on
+    /// Ignition's tabs (Chart and Lyrics have theirs in the page).
+    #[props(default)]
+    progress: Option<Element>,
     on_press: EventHandler<Press>,
 ) -> Element {
-    let transport = matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics));
+    let transport = at.shows_transport();
+    let progress = progress.filter(|_| at.drives_the_engine());
     let now = now.filter(|_| phone && !transport && shows_now_playing(&at)).zip(on_now);
-    let sets = at.top().map(launcher_model::navigation::Opened::sets).unwrap_or_default();
+    let sets = at.sets();
     let set = at.set();
     let mut swipe_from = use_signal(|| None::<f64>);
     // The set showing before, for the way the next slides in.
     let mut was = use_signal(|| set);
-    let slide = slide_class(*was.peek(), set, sets);
+    let slide = slide_class(*was.peek(), set, &sets);
     if *was.peek() != set {
         was.set(set);
     }
@@ -420,6 +429,7 @@ pub fn Foot(
                 let (icon, name, class) = round_look(round);
                 let label = match (round, top.primary()) {
                     (Round::Play, Some(label)) => label.to_owned(),
+                    (Round::Open, _) => format!("Open {}", at.app.name()),
                     _ => round.name().to_owned(),
                 };
                 (label, icon, name, class)
@@ -428,11 +438,13 @@ pub fn Foot(
         }
         Some(_) => (Vec::new(), None),
         None if phone => {
-            let tabs = PLACES
-                .iter()
-                .map(|&place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
+            let tabs = at
+                .app
+                .places()
+                .into_iter()
+                .map(|place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
                 .collect();
-            (tabs, Some(("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))
+            (tabs, at.app.makes_projects().then(|| ("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))
         }
         None => (Vec::new(), None),
     };
@@ -440,10 +452,17 @@ pub fn Foot(
         return rsx! {};
     }
     let at_place = at.top().is_none();
+    let in_view = at.app.view().is_some() && at.set() == at.app.view();
+    // Over Ignition's busk page the transport and the bar take the
+    // Console's look (console.css), not Home's.
+    let console = at.app == App::Ignition && at.tab() == Some(Tab::Ignition) && at.drives_the_engine();
     rsx! {
-        div { class: "ln-foot", "data-home-foot": "",
+        div { class: "ln-foot", "data-home-foot": "", "data-foot-look": if console { "console" } else { "" },
             if let Some((now, on_now)) = now {
                 NowPlayingBar { now, on_now }
+            }
+            if let Some(progress) = progress {
+                div { class: "ln-foot-progress", "data-home-progress": "app", {progress} }
             }
             if transport {
                 // The song before, the section before, play, the section
@@ -467,6 +486,18 @@ pub fn Foot(
                 }
             }
             div { class: "ln-footrow",
+                // A split app in its own view (docs/apps.md): Back, out to
+                // the set's Overview, its pages having no bar of their own.
+                if in_view {
+                    button {
+                        class: "round ln-back",
+                        "data-home-press": "back",
+                        title: "Overview",
+                        aria_label: "Back to the Overview",
+                        onclick: move |_| on_press.call(Press::Back),
+                        Icon { name: I::ChevLeft, size: 22, w: 2.2 }
+                    }
+                }
                 if !tabs.is_empty() {
                     div {
                         // Keyed by the set: a new set's tabs slide in.
@@ -495,6 +526,8 @@ pub fn Foot(
                                 "data-home-tab": if class.contains("place") { String::new() } else { label.clone() },
                                 "data-home-place": if class.contains("place") { label.clone() } else { String::new() },
                                 "aria-current": if on { "page" } else { "false" },
+                                // The same for tests, whose tree keeps `data-` only.
+                                "data-home-on": if on { "page" } else { "" },
                                 onclick: move |_| on_press.call(press.clone()),
                                 Icon { name: icon, size: 20 }
                                 span { "{label}" }
@@ -533,13 +566,13 @@ pub fn Foot(
 
 /// The More sheet, up from the foot, over a scrim that closes it.
 #[component]
-pub fn MoreSheet(on_press: EventHandler<Press>) -> Element {
+pub fn MoreSheet(app: App, on_press: EventHandler<Press>) -> Element {
     rsx! {
         div { class: "scrim ln-scrim", onclick: move |_| on_press.call(Press::Back) }
         div { class: "bsheet ln-sheet", "data-home-more-sheet": "",
             div { class: "grab" }
             div { class: "bhead", b { "More for this set" } }
-            for more in MORE {
+            for more in app.more().iter().copied() {
                 button {
                     key: "{more.name()}",
                     // Session in its blue, as the pill's Session.

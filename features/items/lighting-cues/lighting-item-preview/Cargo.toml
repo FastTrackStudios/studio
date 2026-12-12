@@ -1,0 +1,23 @@
+[package]
+name = "lighting-item-preview"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A lighting item as a timeline draws it: its clips on their lanes, named by what they play and in the show's colours, in seconds from the item's start"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+lighting-item.workspace = true
+item.workspace = true
+# The show's cues and library: a clip's name and colour.
+show.workspace = true
+# The show's typed palettes, for the clips' colours.
+palette.workspace = true
+# The library's colour pool, read as JSON (no dependency on the colour engine).
+serde_json.workspace = true
+# A clip's beats as seconds on the song's tempo map.
+tempo-map.workspace = true
+time.workspace = true

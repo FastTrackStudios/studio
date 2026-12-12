@@ -15,7 +15,8 @@
 //! followed on the whole block, so a press slid off its pad still locks.
 
 use dioxus::prelude::*;
-use launcher_model::busk::{Busk, BuskPress, CROSSFADES, Change, Focus, GoMode, Hold, Master, TimeScale, View};
+use launcher_model::busk::{Busk, BuskPress, CROSSFADES, Change, Focus, Hold, Master, TimeScale, View};
+use launcher_model::console::{BADGE_HOLD_MS, badge, badge_held};
 use launcher_model::desk::PhoneDesk;
 use launcher_model::gesture::{Dock, Gesture, Release};
 use launcher_model::live_fx::{FxKind, LENGTHS, LightAsk, Tagged, next_fx};
@@ -91,74 +92,104 @@ fn change(send: Callback<BuskPress>, change: Change) {
     send.call(BuskPress::Change { change, at: now_ms() });
 }
 
-/// The status bar on every Ignition tab while the room isn't seeing what's
-/// edited: BLIND or QUEUED, what's pending, GO and Discard.
+/// What waits for GO, on Ignition's tabs: "n changes waiting", Discard
+/// and GO; nothing while none wait. With `badge` (the stage's feed hidden,
+/// so its badge with it) the Live · Queued · Blind badge sits here instead,
+/// the one place the view is shown.
 #[component]
-pub fn StatusBar(on_light: Callback<LightAsk>) -> Element {
+pub fn StatusBar(on_light: Callback<LightAsk>, badge: bool) -> Element {
     let busk = use_busk();
     let send = use_send(on_light);
     let now = busk.read();
     let count = now.pending.count();
-    if now.view == View::Live && count == 0 {
+    if count == 0 && !badge {
         return rsx! {};
     }
-    let words = match (now.view, count) {
-        (View::Live, 1) => "1 change waiting".to_owned(),
-        (View::Live, n) => format!("{n} changes waiting"),
-        (view, 0) => view.name().to_uppercase(),
-        (view, 1) => format!("{} · 1 change", view.name().to_uppercase()),
-        (view, n) => format!("{} · {n} changes", view.name().to_uppercase()),
+    let words = match count {
+        0 => String::new(),
+        1 => "1 change waiting".to_owned(),
+        n => format!("{n} changes waiting"),
     };
     rsx! {
         div { class: "lv-status v{now.view.name().to_lowercase()}", "data-live-status": "{words}",
-            span { class: "lv-status-dot" }
+            if badge {
+                ViewBadge { on_light }
+            }
             span { class: "lv-status-words", "{words}" }
             if count > 0 {
                 button { class: "lv-status-btn", "data-live-press": "discard", onclick: move |_| send.call(BuskPress::ClearPending), "Discard" }
                 button { class: "lv-status-btn go", "data-live-press": "status-go", onclick: move |_| send.call(BuskPress::Go), "GO" }
-            } else if now.view != View::Live {
-                button { class: "lv-status-btn", "data-live-press": "back-live", onclick: move |_| send.call(BuskPress::View(View::Live)), "Live" }
             }
         }
     }
 }
 
-/// The feed's chips, top right: what the stage view draws (Live, Queued,
-/// Blind) and when a state change lands (GO MODE). Global across the
-/// Ignition tabs.
+/// The one Live · Queued · Blind badge (docs/ignition/concepts.md), as the
+/// Console draws it: held [`BADGE_HOLD_MS`] it moves on, Live → Queued →
+/// Blind → Live, with when state presses land
+/// ([`launcher_model::console::badge_held`]); let go sooner, a hint. Global
+/// across the Ignition tabs.
 #[component]
-pub fn ViewSwitch(on_light: Callback<LightAsk>) -> Element {
+pub fn ViewBadge(on_light: Callback<LightAsk>) -> Element {
     let busk = use_busk();
     let send = use_send(on_light);
-    let (view, mode) = (busk.read().view, busk.read().go);
+    // The press holding it, counted so a later press cancels an earlier
+    // one's fire; and the hint a tap leaves, counted the same way.
+    let mut holding = use_signal(|| None::<u64>);
+    let mut hint = use_signal(|| None::<u64>);
+    let mut count = use_signal(|| 0_u64);
+    let view = busk.read().view;
+    let mut let_go = move |hinted: bool| {
+        if holding.take().is_some() && hinted {
+            let n = *count.peek() + 1;
+            count.set(n);
+            hint.set(Some(n));
+            spawn(async move {
+                futures_timer::Delay::new(std::time::Duration::from_millis(HINT_MS)).await;
+                if *hint.peek() == Some(n) {
+                    hint.set(None);
+                }
+            });
+        }
+    };
     rsx! {
-        div { class: "lv-chips", "data-live-view": "{view.name()}", "data-live-go": "{mode.name()}",
+        button { class: "lv-vbadge v{view.name().to_lowercase()}", "data-live-press": "badge", "data-live-badge": "{view.name()}",
+            title: "Hold to change: Live → Queued → Blind",
             onclick: move |event| event.stop_propagation(),
-            div { class: "lv-chipset",
-                for each in View::ALL {
-                    button { key: "{each.name()}", class: "lv-chip v{each.name().to_lowercase()}", "aria-pressed": if each == view { "true" } else { "false" },
-                        onclick: move |event| {
-                            event.stop_propagation();
-                            send.call(BuskPress::View(each));
-                        },
-                        "{each.name()}"
+            onpointerdown: move |event| {
+                event.stop_propagation();
+                let n = *count.peek() + 1;
+                count.set(n);
+                holding.set(Some(n));
+                hint.set(None);
+                spawn(async move {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(BADGE_HOLD_MS as u64)).await;
+                    if *holding.peek() == Some(n) {
+                        holding.set(None);
+                        // Read first: the presses write the busk.
+                        let view = busk.peek().view;
+                        for press in badge_held(view) {
+                            send.call(press);
+                        }
                     }
-                }
-            }
-            div { class: "lv-chipset",
-                for each in GoMode::ALL {
-                    button { key: "{each.name()}", class: "lv-chip", "aria-pressed": if each == mode { "true" } else { "false" },
-                        onclick: move |event| {
-                            event.stop_propagation();
-                            send.call(BuskPress::SetGoMode(each));
-                        },
-                        "{each.name()}"
-                    }
-                }
+                });
+            },
+            onpointerup: move |event| {
+                event.stop_propagation();
+                let_go(true);
+            },
+            onpointerleave: move |_| let_go(false),
+            span { class: "lv-led" }
+            span { {badge(view)} }
+            if hint().is_some() {
+                span { class: "lv-vbadge-hint", "data-live-hint": "badge", "Hold to change" }
             }
         }
     }
 }
+
+/// How long a tap's hint stays, ms.
+const HINT_MS: u64 = 1800;
 
 /// The main busk page: rows 2 to 9 of the owner's layout (the feed is the
 /// page's).

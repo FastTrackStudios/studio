@@ -1,0 +1,66 @@
+# Ignition's app build: `dx bundle` makes the macOS .app/.dmg from this
+# file, through `APP=ignition just bundle-macos` (scripts/bundle/macos.sh):
+#
+#   target/desktop/Ignition-<v>-macos-arm64.{dmg,zip}, signed, notarized, stapled
+#
+# What ships: `ignition` (the window, the engine in process: Studio's library
+# launched as Ignition, docs/apps.md) and beside it `stage-viz`, the 3D
+# stage's own program, started from the program's folder. Signed and
+# notarized as Studio is.
+
+[application]
+name = "Ignition"
+
+[bundle]
+identifier = "app.fasttrackstudio.ignition.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Ignition: each song's light show, played with the band"
+# Ignition's own icon, as its App Store Connect record (app.fasttrackstudio.ignition,
+# app 6806678359) has it: copied from the old Ignition app's catalog (bundle/ios/,
+# the iOS app's icon too, compiled by the TestFlight signing step).
+icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
+# Paths are from apps/ignition (dx runs here); as Studio's (its Dioxus.toml).
+resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
+external_bin = ["../../target/bundle/stage-viz"]
+
+[bundle.macos]
+minimum_system_version = "13.0"
+signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
+entitlements = "bundle/macos.entitlements"
+hardened_runtime = true
+# bundle/Info.plist.in with this build's version and number (macos.sh).
+info_plist_path = "../../target/bundle/Info.plist"
+
+# ── The iPhone app (the `phone` feature) ─────────────────────────────────
+# `APP=ignition just bundle-ios sim|device` (scripts/bundle/ios.sh) builds
+# `ignition-ios` from this file and sets its identifier to
+# app.fasttrackstudio.ignition after dx ([bundle]'s is the Mac app's). As
+# Studio's phone (apps/studio/Dioxus.toml), dx puts no `resources` in an iOS
+# app: ios.sh copies the stage's files, the lighting data and the library in.
+
+[ios]
+deployment_target = "16.0"
+
+[ios.plist]
+# What iOS shows under the icon (the record's name is "Ignition - by FastTrackStudio").
+CFBundleDisplayName = "Ignition"
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# The lights' link to a desktop Ignition, and its sACN, on the venue's network.
+NSLocalNetworkUsageDescription = "Ignition links to the Ignition on your lights computer and shows the lights it sends on your network."
+ITSAppUsesNonExemptEncryption = false
+CADisableMinimumFrameDurationOnPhone = true
+# Songs and setlists in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+
+# The UIScene lifecycle, with Studio's phone's own scene delegate
+# (apps/studio/src/phone/ios_scene.rs).
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "StudioSceneDelegate" }]

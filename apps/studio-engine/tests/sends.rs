@@ -5,6 +5,7 @@
 //! path where they meet (an impulse stays one impulse). The sound is the
 //! click as MIDI on track 1, so no media is needed.
 
+mod studio_parts;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -18,7 +19,7 @@ use transport::{Transport, TransportAction};
 const FRAMES: u64 = 30_000;
 
 fn engine() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()

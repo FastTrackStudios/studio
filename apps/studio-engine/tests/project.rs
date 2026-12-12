@@ -5,6 +5,7 @@
 //! every processor is metered; and undoing any action gives back the
 //! render from before it.
 
+mod studio_parts;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -183,7 +184,7 @@ fn write_wav(path: &Path, channels: &[Vec<f32>]) {
 
 /// An offline engine with the fixture open, the metronome off, playing from 0.
 fn playing(fixture: &Fixture) -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         rate: SampleRate::constant(RATE),
@@ -482,12 +483,12 @@ fn undoing_each_action_restores_the_render_from_before_it() {
 /// the system's decoder: AVFoundation on macOS, none yet elsewhere).
 #[test]
 fn every_kind_of_item_has_all_its_parts() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })
     .unwrap();
-    let kinds = studio_engine::kinds(&engine.media, engine.config.rate, &engine.video);
+    let kinds = studio_engine::kinds(&engine.media, engine.config.rate, engine.video().as_deref());
     assert_eq!(kinds.missing_parts(), Vec::<String>::new());
     for kind in [audio_item::KIND, midi_item::KIND, lighting_item::KIND, video_item::KIND] {
         assert!(kinds.document(kind).is_some() && kinds.players().any(|player| player.kind() == kind), "{kind}");
@@ -509,7 +510,7 @@ fn every_kind_of_item_has_all_its_parts() {
 /// and its sound move together whichever of the two is moved.
 #[test]
 fn a_picture_and_its_sound_move_together_and_undo_as_one() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })

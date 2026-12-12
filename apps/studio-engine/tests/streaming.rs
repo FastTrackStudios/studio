@@ -2,6 +2,7 @@
 //! kept, no songs streamed in, stems once asked, and a song folder prepared
 //! to share (its WAV's Ogg Vorbis proxy and peaks made beside it).
 
+mod studio_parts;
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
 use serde_json::{Value, json};
@@ -16,7 +17,7 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 
 #[test]
 fn the_streaming_actions_are_served() {
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
     assert_eq!(run(&engine, "streaming.read_stream_quality", json!({})).unwrap(), Some(json!("proxies")));
     assert_eq!(run(&engine, "streaming.set_stream_quality", json!({"quality": "full"})).unwrap(), Some(json!("full")));
     assert_eq!(run(&engine, "streaming.read_stream_quality", json!({})).unwrap(), Some(json!("full")));

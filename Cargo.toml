@@ -13,7 +13,7 @@ members = ["foundation/*", "features/*/*/*", "apps/*", "xtask"]
 exclude = ["vendor/printpdf"]
 
 [workspace.package]
-version = "0.1.0"
+version = "26.12.3"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -84,6 +84,7 @@ chart-apply = { path = "features/music/chord-charts/chart-apply" }
 chart-editing = { path = "features/music/chord-charts/chart-editing" }
 chart-heard = { path = "features/music/chord-charts/chart-heard" }
 chart-midi = { path = "features/music/chord-charts/chart-midi" }
+chart-part = { path = "features/music/chord-charts/chart-part" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
@@ -106,6 +107,7 @@ delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 desk-items = { path = "features/lighting/playback/desk-items" }
 desk-view = { path = "features/lighting/playback/desk-view" }
+device-link = { path = "features/control/agents/device-link" }
 drive-access = { path = "features/session/drive/drive-access" }
 drive-access-conformance = { path = "features/session/drive/drive-access-conformance" }
 drive-access-fake = { path = "features/session/drive/drive-access-fake" }
@@ -142,8 +144,10 @@ effect-library = { path = "features/lighting/effects/effect-library" }
 effect-library-conformance = { path = "features/lighting/effects/effect-library-conformance" }
 effect-library-folder = { path = "features/lighting/effects/effect-library-folder" }
 effect-library-show = { path = "features/lighting/effects/effect-library-show" }
+effect-making = { path = "features/engine/plugin-hosting/effect-making" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
+engine-part = { path = "features/engine/parts/engine-part" }
 engine-readings = { path = "features/session/telemetry/engine-readings" }
 engraver = { path = "features/music/engraving/engraver" }
 engraving-canvas = { path = "features/music/engraving/engraving-canvas" }
@@ -182,7 +186,25 @@ ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
+launcher-home = { path = "features/places/launcher/launcher-home" }
 launcher-model = { path = "features/places/launcher/launcher-model" }
+audio-session = { path = "features/platform/audio-session/audio-session" }
+audio-session-fake = { path = "features/platform/audio-session/audio-session-fake" }
+audio-session-ios = { path = "features/platform/audio-session/audio-session-ios" }
+audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
+crash-report = { path = "features/platform/crash-report/crash-report" }
+library-bundle = { path = "features/setlists/library/library-bundle" }
+lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
+lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
+reference-lane = { path = "features/session/song-base/reference-lane" }
+show-follow = { path = "features/session/transport-link/show-follow" }
+show-link = { path = "features/session/transport-link/show-link" }
+signal-assembly = { path = "apps/signal-assembly" }
+signal-pages = { path = "features/signal/app/signal-pages" }
+song-base = { path = "features/session/song-base/song-base" }
+song-base-project = { path = "features/session/song-base/song-base-project" }
+song-template = { path = "features/project/track-templates/song-template" }
+stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -215,6 +237,9 @@ lighting-item-document = { path = "features/items/lighting-cues/lighting-item-do
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 lighting-item-view = { path = "features/items/lighting-cues/lighting-item-view" }
 lighting-lens = { path = "features/control/agents/lighting-lens" }
+signal-lens = { path = "features/control/agents/signal-lens" }
+song-notes-lens = { path = "features/control/agents/song-notes-lens" }
+song-place = { path = "features/control/agents/song-place" }
 lighting-pictures = { path = "features/lighting/stage/lighting-pictures" }
 lights = { path = "features/lighting/stage/lights" }
 limiter = { path = "features/dsp/dynamics/limiter" }
@@ -324,6 +349,7 @@ project-file = { path = "features/project/project-file/project-file" }
 project-file-conformance = { path = "features/project/project-file/project-file-conformance" }
 project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
+project-import = { path = "features/project/import/project-import" }
 project-to-rpp = { path = "features/project/export/project-to-rpp" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 realtime-thread = { path = "features/engine/devices/realtime-thread" }
@@ -452,6 +478,7 @@ timebase = { path = "features/project/tempo/timebase" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
+timeline-lanes = { path = "features/project/timeline/timeline-lanes" }
 timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
@@ -487,6 +514,7 @@ video-edit-list = { path = "features/items/video/video-edit-list" }
 video-item = { path = "features/items/video/video-item" }
 video-item-document = { path = "features/items/video/video-item-document" }
 video-item-player = { path = "features/items/video/video-item-player" }
+video-making = { path = "features/items/video/video-making" }
 video-outlet = { path = "features/items/video/video-outlet" }
 video-recorder = { path = "features/items/video/video-recorder" }
 video-view = { path = "features/items/video/video-view" }

@@ -1418,7 +1418,7 @@ impl Screen {
             let frame = if self.has_video.get() { engine.picture_at(engine.heard_frame()) } else { None };
             let mut picture = self.picture;
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
-                picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
+                picture.set(frame.and_then(|frame| video_view::picture_of(&engine.video_pool(), frame)));
             }
             // The stage: the engine's lights as they leave it (the bytes DMX
             // out sends), read through the patch; a changed one redraws it.
@@ -3049,7 +3049,7 @@ pub fn ChartSheet(
         let project = reading.project.read();
         let song = song();
         let named = if song.is_empty() { chart_editing::UNTITLED } else { song.as_str() };
-        (chart_editing::page(&project, named), chart_editing::chart_source(&project, named).map(|text| titled(&text, &song)).unwrap_or_default())
+        (chart_editing::page(&project, named), chart_editing::chart_source(&project, named).map(|text| launcher_home::titled(&text, &song)).unwrap_or_default())
     });
     let playhead = f64::from((screen.playhead)());
     let running = screen.clone();
@@ -3081,24 +3081,6 @@ pub fn song_title(set: &setlist_bar::model::Set) -> String {
     set.songs.iter().find(|song| Some(&song.entry) == current).map(|song| song.title.trim().to_owned()).unwrap_or_default()
 }
 
-/// A chart's text titled `song` where it names no song of its own: a chart
-/// read back from its MIDI without a title says "Chart", a generated one
-/// "Song". A chart its author titled keeps its title.
-pub fn titled(text: &str, song: &str) -> String {
-    if song.trim().is_empty() {
-        return text.to_owned();
-    }
-    let placeholder = |line: &str| matches!(line.trim(), "Chart" | "Song" | "\\title \"Chart\"" | "\\title \"Song\"");
-    let title = format!("\\title \"{}\"", song.trim().replace('"', "'").replace(';', ","));
-    let mut out = String::with_capacity(text.len() + title.len());
-    for (n, line) in text.lines().enumerate() {
-        // The plain title is the first line; `\title` is a header directive.
-        let named = (n == 0 || line.trim_start().starts_with("\\title")) && placeholder(line);
-        out.push_str(if named { &title } else { line });
-        out.push('\n');
-    }
-    out
-}
 
 /// The window's body as it is now, logical px: a native window's as it's
 /// resized or made fullscreen (less the shell's title bar, app-shell's
@@ -3263,20 +3245,6 @@ fn DeskPanel() -> Element {
     let running = screen.clone();
     let press = use_callback(move |action: playback::PlaybackAction| running.run_playback(action));
     rsx! { desk_view::DeskView { board, look, press } }
-}
-
-#[cfg(test)]
-mod title_tests {
-    use super::titled;
-
-    #[test]
-    fn a_chart_without_a_title_of_its_own_is_titled_by_its_song() {
-        assert_eq!(titled("Chart\n120bpm 4/4\nVS 4\n", "Out Of The Black"), "\\title \"Out Of The Black\"\n120bpm 4/4\nVS 4\n");
-        assert_eq!(titled("\\title \"Song\"\n120bpm 4/4\n", "Fire"), "\\title \"Fire\"\n120bpm 4/4\n");
-        // Its author's title stays; no song, nothing changes.
-        assert_eq!(titled("Fire - JT\n120bpm 4/4\n", "Fire (Live)"), "Fire - JT\n120bpm 4/4\n");
-        assert_eq!(titled("Chart\n", ""), "Chart\n");
-    }
 }
 
 #[cfg(test)]

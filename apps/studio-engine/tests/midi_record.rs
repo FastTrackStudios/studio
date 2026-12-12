@@ -8,6 +8,7 @@
 //! make virtual ports.
 #![cfg(unix)]
 
+mod studio_parts;
 use std::sync::Arc;
 
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
@@ -71,7 +72,7 @@ fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction
 #[test]
 fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_frames_and_are_heard() {
     let folder = tempfile::tempdir().unwrap();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()

@@ -1,0 +1,57 @@
+//! REAPER projects read and written, and old Studio's songs found and
+//! imported: the [`project_import::Importing`] Studio's assembly gives the
+//! engine (`studio_assembly::import`). Moved out of `studio-engine` as it
+//! was (`rpp_to_project::open`, `project_to_rpp::write`, `old_session`), so
+//! an app without it (Ignition) links none of them. `studio-engine`'s tests
+//! include this file (`tests/studio_parts`).
+
+use std::path::Path;
+
+use project::ProjectState;
+use project_import::{Imported, Importing, NotCarried, OldImported, OldSong, Written};
+
+/// REAPER projects and old Studio's songs.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ReaperImport;
+
+impl Importing for ReaperImport {
+    fn reaper(&self, text: &str) -> Result<Imported, String> {
+        let file = rpp::parse_project_text(text).map_err(|why| why.to_string())?;
+        let opened = rpp_to_project::open(&file);
+        Ok(Imported {
+            actions: opened.actions,
+            not_carried: opened.not_carried.iter().map(|entry| NotCarried::of(&entry.place, &entry.what, entry)).collect(),
+        })
+    }
+
+    fn find_old(&self, path: &Path) -> Option<OldSong> {
+        let found = old_session::find(path)?;
+        Some(OldSong {
+            format: found.format.name().to_owned(),
+            files: [found.store, found.session, found.styx].into_iter().flatten().collect(),
+        })
+    }
+
+    fn import_old(&self, from: &Path, to: &Path) -> Result<OldImported, String> {
+        let opened = old_session::open(from, to).map_err(|why| why.to_string())?;
+        Ok(OldImported {
+            format: opened.format.name().to_owned(),
+            title: opened.title,
+            actions: opened.actions,
+            // Said as the import report says it: where, and what in words.
+            not_carried: opened
+                .not_carried
+                .iter()
+                .map(|entry| NotCarried::of(&entry.place.to_string(), &entry.what, &entry.what))
+                .collect(),
+        })
+    }
+
+    fn write_reaper(&self, state: &ProjectState) -> Written {
+        let written = project_to_rpp::write(state);
+        Written {
+            text: written.text,
+            not_written: written.not_written.iter().map(ToString::to_string).collect(),
+        }
+    }
+}

@@ -4,6 +4,7 @@
 //! graph lining the rest up behind a plug-in's latency; the plug-in host's
 //! actions served by name.
 
+mod studio_parts;
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
 use item::{ItemAction, ItemId};
@@ -11,7 +12,8 @@ use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::{Project, ProjectAction};
 use serde_json::{Value, json};
-use studio_engine::{Config, EffectStatus, Engine, Output};
+use studio_engine::{Config, Engine, Output};
+use effect_making::{EffectStatus};
 use test_plugins::sound;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -28,7 +30,7 @@ fn gain_delay() -> String {
 fn engine() -> Engine {
     let folder = test_plugins::bundles().good.clone();
     test_plugins::binary("clap-host", "clap-scan");
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()
@@ -86,7 +88,7 @@ fn from_the_start(engine: &Engine, frames: u64) -> Vec<f32> {
 
 /// The click track with no effect, rendered by an engine with no host.
 fn dry(frames: u64) -> Vec<f32> {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()

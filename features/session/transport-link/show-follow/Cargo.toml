@@ -1,0 +1,14 @@
+[package]
+name = "show-follow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Following a coordinator, as values: where its set is, a follower's presses, and the rule a follower's engine follows"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+show-position.workspace = true
+serde.workspace = true

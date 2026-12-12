@@ -1,0 +1,80 @@
+[package]
+name = "signal-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "signal"
+description = "Signal, the rig: a set's songs and their rigs, Signal's view (Signal, Switches, Macros, Browser), standalone, as the show's Signal device following Session, or as a controller of that device"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "signal"
+path = "src/main.rs"
+
+[[bin]]
+name = "signal-ios"
+path = "src/bin/signal-ios.rs"
+required-features = ["phone"]
+
+[features]
+default = ["agent"]
+# `signal mcp` (docs/signal/mcp.md): Studio's agent side, which serves the
+# action table, launched as Signal. A desktop's; the phone and the web have
+# no agents, so it is left out of them (`--no-default-features`). Studio's
+# library needs its `window` feature to build today (as Ignition's does).
+agent = ["dep:studio", "studio/window"]
+# The iPhone app (`signal-ios`, scripts/bundle/ios.sh with APP=signal): the
+# library in the app's Documents, given the made-up set on a first launch.
+phone = ["dep:library-bundle"]
+
+[dependencies]
+# `signal mcp`: the engine and the action table it serves, as Ignition and
+# Session have them until each app has its own (docs/apps.md, "the
+# transition"). Only its headless side runs.
+studio = { path = "../studio", default-features = false, optional = true }
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# The pages, and the desktop they run on.
+signal-pages.workspace = true
+signal-assembly.workspace = true
+# Where the library is: Studio's configuration.
+studio-config.workspace = true
+dirs = "7"
+tracing.workspace = true
+# The window (Blitz), and `shot`: the window drawn with no screen.
+dioxus.workspace = true
+dioxus-native.workspace = true
+headless-window.workspace = true
+# The phone's first library (the made-up set).
+library-bundle = { workspace = true, optional = true }
+
+# iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
+
+[dev-dependencies]
+# The made-up library, in a folder of the test's own.
+library-bundle.workspace = true
+setlist.workspace = true
+launcher-model.workspace = true
+# A rig with no sound card, and Session's side of the show link.
+signal-performance.workspace = true
+signal-performance-fake.workspace = true
+show-link.workspace = true
+show-follow.workspace = true
+show-position.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+# tests/mcp.rs: another app's control socket (a fake), and stopping the headless Signal.
+agent-socket.workspace = true
+actions.workspace = true
+libc.workspace = true
+
+[[test]]
+name = "mcp"
+required-features = ["agent"]

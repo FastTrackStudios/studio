@@ -31,12 +31,10 @@ use std::{
 };
 
 mod automate;
-pub mod colours;
 mod effects;
 pub mod load_feed;
 mod guard;
 pub use guard::BufferGuard;
-use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod song_analysis;
@@ -44,25 +42,24 @@ mod song_transport;
 mod quiet;
 mod peaks;
 pub mod rig;
-use golden_prepare as prepare;
 mod taps;
 mod parts;
 
 pub use parts::hosting::{EffectReport};
-pub use parts::video::{VIDEO_FRAMES, VIDEO_SIZE, video_items};
 pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::health::{ProcessorMeter};
 pub use parts::session::{SessionOpened, Open, OpenError, SessionHost, Me, window_host};
-pub use parts::template::{PrepareFailed};
 pub(crate) use parts::transport::{Lead, LinkHost};
 pub(crate) use parts::hosting::{Hosted};
 pub(crate) use parts::recording::{RECORD_HEADROOM};
-pub(crate) use parts::video::{Capture, Pictures};
+pub(crate) use parts::video::Pictures;
 pub(crate) use parts::midi::{MidiHost};
 pub(crate) use parts::devices::{Device};
 pub(crate) use parts::setlists::{Setlists};
 pub use parts::setlists::Readiness;
+pub use parts::transport::Leader;
+pub use parts::lighting::LightingHold;
 pub use parts::songs::FoundSong;
 pub(crate) use parts::mix::{Mix, Live, wire};
 
@@ -73,10 +70,10 @@ pub(crate) struct Asked {
 }
 
 pub use meters::{Meters, MixLevels};
-pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
+pub(crate) use effects::{EffectStatus, Hosting};
 /// The registry of built-in effects: what each is, and making one alone (for tests that sweep them all).
 pub mod registry {
-    pub use crate::effects::{BLOCKS, ENGINES, built_ins, make, one_block};
+    pub use crate::effects::{BLOCKS, built_ins, make, one_block};
 }
 
 use architect::{Traced, rt::BlockStats};
@@ -102,15 +99,13 @@ use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
 use lighting_item_document::LightingItemDocument;
 use lighting_item_player::{LightingItems, LightingSource};
-use video_item_document::VideoItemDocument;
-use video_item_player::VideoItems;
 use null_device::NullDevice;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
 use plugin_host::{InstanceId, PluginHost, Reloading as _};
 use project_graph::{Makes, Plays, Role};
-use rpp_to_project::NotCarried;
+use project_import::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
@@ -259,8 +254,9 @@ pub enum EngineError {
     AudioItem(#[from] AudioItemError),
     #[error(transparent)]
     MidiItem(#[from] MidiItemError),
+    /// Refused by a part (a registered feature), or for want of one.
     #[error(transparent)]
-    Chart(#[from] chart::ChartRefusal),
+    Refused(Box<actions::Refusal>),
     #[error(transparent)]
     VideoItem(#[from] VideoItemError),
     #[error(transparent)]
@@ -292,12 +288,11 @@ pub struct Engine {
     pub loading: load_feed::Feed,
     /// The same store, as itself: what its reader holds.
     streamed: Arc<Traced<media_store::FileStore>>,
-    /// The video kind's player part: its decoder, reader and frame pool.
-    pub video: VideoItems,
-    /// Video recorded into the session: the capture device and the recorder.
-    capture: Mutex<Capture>,
-    /// What capture writes files with: the system's writer.
-    video_writer: Arc<system_video_writer::SystemWriter>,
+    /// The app's video, once registered ([`Engine::register_video`]): the
+    /// video kind's player, its frames, capture into the session.
+    video: std::sync::RwLock<Option<Arc<dyn video_making::Video>>>,
+    /// The frames pictures are read from with no video registered: one, black.
+    no_video: Arc<video::FramePool>,
     /// Each media file's peaks, built off the audio thread as audio items
     /// appear: what the arrangement draws waveforms from.
     pub peaks: media::PeakStoreRef,
@@ -420,13 +415,16 @@ pub struct Engine {
     _forwarding: dmx_outlet::Forwarding,
     /// Each track's video outlet, as a display reads it.
     pictures: Pictures,
-    /// Old Studio's golden template, read at start: what [`Engine::prepare`]
-    /// prepares a project with.
-    golden: golden_template::Golden,
     /// The recorder's control side, and the MIDI arriving for it.
     recorder: Arc<recorder::Recorder>,
     /// The clock `midi_now_us` reads before any MIDI ports are open.
     midi_clock: midi_ports::Clock,
+    /// The features the app's assembly registered ([`Engine::register`]):
+    /// their actions run there, and are refused by name without them.
+    parts: std::sync::RwLock<BTreeMap<engine_part::PartName, Arc<dyn engine_part::Part>>>,
+    /// REAPER projects and old Studio's songs, read and written, when the
+    /// app's assembly gave them ([`Engine::register_import`]).
+    importing: std::sync::RwLock<Option<Arc<dyn project_import::Importing>>>,
 }
 
 /// Buffer Guard's control side: what it shares with the block and the
@@ -437,23 +435,32 @@ struct Guard {
     _thread: render_ahead_player::AheadThread,
 }
 
-#[doc(inline)]
-pub use prepare::{ChartNote, ChartSource, PrepareOptions, PrepareReport};
-
 /// Build the engine and open its output, with no plug-in host: every hosted
 /// effect is unavailable (its sound passes through).
 pub fn start(config: Config) -> Result<Engine, DeviceError> {
     start_hosting(config, None)
 }
 
+/// [`start`], the app's built-in effects registered at once
+/// ([`Engine::register_effects`]).
+pub fn start_with_effects(config: Config, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
+    start_shared(config, None, built_ins)
+}
+
 /// Build the engine and open its output, hosting plug-ins through `hosting`.
 pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
-    start_shared(config, hosting.map(Arc::new))
+    start_with(config, hosting, Arc::new(effect_making::NoBuiltIns))
+}
+
+/// Build the engine and open its output, hosting plug-ins through
+/// `hosting`, making the app's built-in effects with `built_ins`.
+pub fn start_with(config: Config, hosting: Option<Hosting>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
+    start_shared(config, hosting.map(Arc::new), built_ins)
 }
 
 /// [`start_hosting`] with a host another engine shares (the mixdown's
 /// copies of the song use the live engine's).
-fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine, DeviceError> {
+fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effects::BuiltInsRef) -> Result<Engine, DeviceError> {
     // The graph's blocks: the device's, or the guard's where longer.
     let format = Format {
         max_frames: config.buffer_guard.map_or(config.block_frames, |guard| guard.block.max(config.block_frames)),
@@ -650,8 +657,6 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
-    let video = video_items().map_err(|why| DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
-    let video_writer = Arc::new(system_video_writer::SystemWriter::new());
     let lights = dmx_outlet::Source::default();
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
@@ -665,7 +670,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
-        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, &video, &keep_pitch),
+        kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch),
         keep_pitch,
         lighting,
         lights: lights.clone(),
@@ -703,6 +708,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
         hosting,
+        built_ins,
+        video_making: None,
         max_frames: format.max_frames,
         channels: config.channels,
         uncommitted: false,
@@ -821,12 +828,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         media,
         loading: feed,
         streamed,
-        video: video.clone(),
-        capture: Mutex::new(Capture {
-            device: None,
-            recorder: video_recorder::VideoRecorder::new(video_writer.clone()).map_err(|why| DeviceError::Driver(format!("the video writer couldn't start: {why}")))?,
-        }),
-        video_writer,
+        video: std::sync::RwLock::new(None),
+        no_video: Arc::new(video::FramePool::new(1, 1, 1)),
         peaks,
         peak_builder,
         streaming,
@@ -861,7 +864,6 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         lights,
         _forwarding: forwarding,
         pictures,
-        golden: golden_template::golden(),
         recorder,
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
@@ -871,6 +873,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
         midi_clock: midi_ports::Clock::monotonic(),
+        parts: std::sync::RwLock::new(BTreeMap::new()),
+        importing: std::sync::RwLock::new(None),
     })
 }
 
@@ -957,6 +961,7 @@ impl Engine {
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
+            Action::VideoCapture(_) if self.video().is_none() => Err(engine_part::not_in_this_app(&action, video_making::VIDEO)),
             Action::VideoCapture(_) => self.run_video(&action, asked),
             Action::Jobs(_) | Action::Analysis(_) | Action::Listen(_) => self.run_render(&action, asked),
             Action::Streaming(_) => self.run_media(&action, asked),
@@ -964,7 +969,7 @@ impl Engine {
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),
             Action::Hand(_) | Action::EffectLibrary(_) | Action::DmxOutput(_) | Action::DmxOutputRead(_) | Action::LightsRead(_) | Action::Playback(_) | Action::PlaybackRead(_) | Action::LightingItemRead(_) | Action::PatchImport(_) | Action::ShowImport(_) | Action::DeskConvert(_) => self.run_lighting(&action, asked),
-            Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_chart(&action, asked),
+            Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_part(engine_part::CHART, &action),
             Action::Setlist(_)
             | Action::Library(_)
             | Action::SetlistLighting(_)
@@ -987,7 +992,7 @@ impl Engine {
             Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
-            | Action::Read(ReadAction::GetSession | ReadAction::GetLoad | ReadAction::ResolveSpan { .. })
+            | Action::Read(ReadAction::GetSession | ReadAction::GetLoad | ReadAction::GetRigs | ReadAction::ResolveSpan { .. })
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::Workspace(_)

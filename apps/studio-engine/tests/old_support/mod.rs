@@ -3,7 +3,7 @@
 //! Studio's in-process test plug-ins (`PluginInstance`s made by an
 //! `FxFactory`) become plug-ins of an in-process host here ([`InProcess`]),
 //! each a [`Processor`] the test writes, hosted by the engine exactly as a
-//! CLAP plug-in is (`studio_engine::Hosting`): described, made, activated,
+//! CLAP plug-in is (`effect_making::Hosting`): described, made, activated,
 //! its values set, its latency what the host reports. And songs of audio
 //! tracks on generated WAVs in a temp folder, as old Studio's seeded media.
 
@@ -26,7 +26,8 @@ use plugin_host::{
 };
 use processor::Processor;
 use project::{Project as _, ProjectAction};
-use studio_engine::{Config, Engine, Hosting, Output};
+use studio_engine::{Config, Engine, Output};
+use effect_making::{Hosting};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
@@ -452,7 +453,7 @@ impl Song {
         let folder = std::env::temp_dir().join(format!("studio-engine-old-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let engine = studio_engine::start_hosting(config, host.map(InProcess::hosting))
+        let engine = crate::studio_parts::start_hosting(config, host.map(InProcess::hosting))
         .expect("the offline output always opens");
         // A session, so renders go beside it (`<folder>/Song/Renders`).
         engine.new_session(&folder.join("Song")).expect("a session");

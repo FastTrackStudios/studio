@@ -4,6 +4,7 @@
 //! graph compensates it, and the rest of the mix lines up behind the new
 //! latency exactly as it did behind the old.
 
+mod studio_parts;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -19,7 +20,7 @@ const MOST: f64 = 256.0;
 /// An offline engine hosting the plug-in whose latency changes.
 fn engine(hosted: bool) -> Engine {
     test_plugins::binary("clap-host", "clap-scan");
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()

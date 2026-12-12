@@ -9,6 +9,12 @@
 //! pass shown on this machine. And what draws lighting items' pictures in the arrangement
 //! ([`item_pictures`]).
 
+pub mod effects;
+pub mod import;
+pub mod rig;
+pub mod signal;
+pub mod video;
+
 use std::{
     io,
     net::SocketAddr,
@@ -263,6 +269,26 @@ impl arrangement_canvas::Tiles for Strip {
     }
 }
 
+// ── the songs and setlists in two folders ───────────────────────────────
+
+/// The setlist store over `songs` and `setlists` (`setlist-files`).
+#[must_use]
+pub fn setlist_store(songs: PathBuf, setlists: PathBuf) -> impl setlist::SetlistStore {
+    setlist_files::FolderStore::new(setlist_files::Folders { songs, setlists })
+}
+
+// ── the platform ────────────────────────────────────────────────────────
+
+/// This platform's audio session: AVAudioSession on iOS; none to set on a
+/// desktop.
+#[must_use]
+pub fn audio_session() -> audio_session::AudioSessionRef {
+    #[cfg(target_os = "ios")]
+    return Arc::new(audio_session_ios::IosAudioSession);
+    #[cfg(not(target_os = "ios"))]
+    Arc::new(audio_session_none::NoAudioSession)
+}
+
 // ── between machines: the lights' link ──────────────────────────────────
 
 /// The port the lights' link listens on unless told another.
@@ -293,6 +319,73 @@ pub fn lights_link(pass_file: &Path, port: u16, me: PeerId) -> io::Result<Lights
     Ok(LightsLink { relay, carrier: Arc::new(Traced(own)), pass: pass.reveal(), port })
 }
 
+/// A phone's link to the lights machine (it drives that machine's
+/// Ignition): its carrier, and how it stands.
+#[derive(Clone)]
+pub struct LightsDial {
+    link: lan_carrier::Link,
+}
+
+impl LightsDial {
+    /// The carrier the Ignition link runs over.
+    #[must_use]
+    pub fn carrier(&self) -> CarrierRef {
+        Arc::new(Traced(self.link.clone()))
+    }
+
+    /// Why it isn't joined, in a few words; none while it is.
+    #[must_use]
+    pub fn trouble(&self) -> Option<String> {
+        match self.link.state() {
+            lan_carrier::LinkState::Up => None,
+            lan_carrier::LinkState::Connecting { failed: 0, .. } => Some("connecting".to_owned()),
+            lan_carrier::LinkState::Connecting { why, .. } => Some(why.unwrap_or_else(|| "connecting".to_owned())),
+            lan_carrier::LinkState::Refused(_) => Some("the pass isn't this machine's".to_owned()),
+        }
+    }
+
+    /// Whether the lights machine turned the pass away (no more tries).
+    #[must_use]
+    pub fn refused(&self) -> bool {
+        matches!(self.link.state(), lan_carrier::LinkState::Refused(_))
+    }
+
+    /// Dial again now.
+    pub fn retry(&self) {
+        self.link.retry();
+    }
+}
+
+/// The lights machine at `address` (`voyager.local`, or with `:port`),
+/// joined as `me` with `pass` as typed, rejoined whenever the network
+/// drops.
+///
+/// # Errors
+/// The pass isn't one (the words), or no thread to dial from.
+pub fn dial_lights(address: &str, me: u64, pass: &str) -> Result<LightsDial, String> {
+    let pass = lan_carrier::Pass::parse(pass).map_err(|why| why.to_string())?;
+    let address = if address.contains(':') { address.trim().to_owned() } else { format!("{}:{}", address.trim(), lan_carrier::PORT) };
+    let link = lan_carrier::Link::open(&address, PeerId(me), pass).map_err(|why| why.to_string())?;
+    Ok(LightsDial { link })
+}
+
+/// The pass kept at `pass_file` (minted there, `0600`, the first time):
+/// what a link on this machine is dialled with.
+///
+/// # Errors
+/// It can't be read or kept.
+pub fn link_pass(pass_file: &Path) -> io::Result<String> {
+    lan_carrier::Pass::load_or_mint(pass_file).map(|pass| pass.reveal())
+}
+
+/// Whether `typed` is a lights pass (the words why not).
+///
+/// # Errors
+/// It isn't.
+pub fn check_lights_pass(typed: &str) -> Result<(), String> {
+    lan_carrier::Pass::parse(typed).map(drop).map_err(|why| why.to_string())
+}
+
 /// A new pass kept at `pass_file`: every controller that had the old one
 /// is turned away from the next start on.
 ///
@@ -302,4 +395,40 @@ pub fn new_lights_pass(pass_file: &Path) -> io::Result<String> {
     let pass = lan_carrier::Pass::mint()?;
     pass.keep(pass_file)?;
     Ok(pass.reveal())
+}
+
+/// Songs prepared by the golden template, over `project` (hearing its
+/// audio from `media`): what Studio prepares, recolours and writes guides
+/// with. An engine has none of it (`song-template`).
+#[must_use]
+pub fn song_template(project: ProjectRef, media: media::MediaStoreRef) -> song_template::SongTemplateRef {
+    Arc::new(Traced(golden_prepare::GoldenTemplate::new(project, media)))
+}
+
+/// Studio's built-in effects and instruments, and CLAP hosting: what
+/// every engine Studio makes is given (`studio_engine::start_with_effects`).
+#[must_use]
+pub fn built_in_effects() -> effect_making::BuiltInsRef {
+    effects::all()
+}
+
+/// Studio's video: the system's decoder and writer, the video kind's
+/// player, capture into the session (`Engine::register_video`).
+#[must_use]
+pub fn video() -> video_making::VideoMakingRef {
+    Arc::new(video::SystemVideo)
+}
+
+/// REAPER projects and old Studio's songs, read and written: what every
+/// engine Studio makes is given (`Engine::register_import`).
+#[must_use]
+pub fn import() -> Arc<dyn project_import::Importing> {
+    Arc::new(import::ReaperImport)
+}
+
+/// The engine's features Studio has ([`engine_part::Part`]): each app
+/// registers them on every engine it makes.
+#[must_use]
+pub fn engine_parts() -> Vec<Arc<dyn engine_part::Part>> {
+    vec![Arc::new(chart_part::ChartPart)]
 }

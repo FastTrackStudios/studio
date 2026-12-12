@@ -3,6 +3,7 @@
 //! MIDI (`midi-conventions`) is heard in an offline render, each click on
 //! its note's frame.
 
+mod studio_parts;
 use item::{ItemAction, ItemId, KindPlayer};
 use midi::{Midi, MidiEvent};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click, count};
@@ -107,7 +108,7 @@ fn onsets(left: &[f32]) -> Vec<usize> {
 
 #[test]
 fn the_click_as_midi_is_heard_on_the_frames_worked_out_by_hand() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })
@@ -145,7 +146,7 @@ fn the_click_as_midi_is_heard_on_the_frames_worked_out_by_hand() {
 
 #[test]
 fn the_click_without_its_role_is_ordinary_midi_and_silent_until_an_instrument_plays_it() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })

@@ -4,6 +4,7 @@
 //! the engine's rate, one at 44.1 kHz, resampled), three items, rendered
 //! offline; the samples' bits hashed (FNV-1a, 64-bit).
 
+mod studio_parts;
 use std::path::Path;
 
 use audio_item::AudioItem;
@@ -46,7 +47,7 @@ fn render(resampled: bool) -> Vec<f32> {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("a.wav"), 48_000, 2, 30_000, 16);
     write(&folder.path().join("b.wav"), 44_100, 1, 20_000, 32);
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
@@ -101,7 +102,7 @@ fn an_offline_engine_reads_a_long_file_whole() {
     use media::MediaStore as _;
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("long.wav"), 48_000, 1, 48_000 * 40, 16);
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         ..Config::default()
     })
@@ -118,7 +119,7 @@ fn an_offline_engine_reads_a_long_file_whole() {
 fn clips_of_one_file_share_a_window_and_a_locate_lands_on_audio_already_read() {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("long.wav"), 48_000, 1, 48_000 * 30, 16);
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Null,
         ..Config::default()
     })

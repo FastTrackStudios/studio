@@ -19,13 +19,19 @@
 //! stage under a line saying why, with Restart.
 
 use std::path::PathBuf;
+#[cfg(not(target_os = "ios"))]
+use std::sync::Arc;
+use std::sync::OnceLock;
+#[cfg(not(target_os = "ios"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+#[cfg(not(target_os = "ios"))]
 use architect_process_view::host::{self, Importer, Program, Session, Status};
+#[cfg(not(target_os = "ios"))]
 use architect_process_view::{Button, ViewInput};
 use dioxus::prelude::*;
+#[cfg(not(target_os = "ios"))]
 use dioxus_native_dom::CustomWidgetAttr;
 
 use crate::screen::Screen;
@@ -75,37 +81,29 @@ pub fn sacn_port(key: &str) -> u16 {
 /// The first port viewers hear on when the system gives none.
 const FALLBACK_PORT: u16 = 15_568;
 
-/// What a session's stage shows: its paired venue's folder and the
-/// universes its patch uses, resolved as the engine resolves it.
+/// What a session's stage shows: [`launcher_home::venue_of`].
 #[must_use]
 pub fn wanted(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
-    let venue = show_import::pairing::venue(project)?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
-    universes.sort_unstable();
-    universes.dedup();
-    Some((venue.dir.clone(), universes))
+    launcher_home::venue_of(project)
 }
 
-/// Studio's venue `name` (its folder and universes), read with Studio's
-/// own profile: what Realtime's stage shows, with no song to pair one.
+/// A venue by name: [`launcher_home::venue_named`].
 #[must_use]
 pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
-    let venue = show_import::pairing::read(name, "").ok()?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
-    universes.sort_unstable();
-    universes.dedup();
-    Some((venue.dir.clone(), universes))
+    launcher_home::venue_named(name)
 }
 
 /// The venue Realtime lights: the rehearsal room's.
 pub const REALTIME_VENUE: &str = "room138-cbu";
 
+#[cfg(not(target_os = "ios"))]
 /// The viewer's program for `venue`, lit on `port`.
 #[must_use]
 pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program {
     close_program(venue, universes, port, None)
 }
 
+#[cfg(not(target_os = "ios"))]
 /// The viewer's program for `venue`, lit on `port`, its camera at
 /// `close_up` (eye and the point looked at, metres) when given: the
 /// fixture tester's view of one fixture.
@@ -126,6 +124,16 @@ pub fn close_program(venue: &std::path::Path, universes: &[u16], port: u16, clos
     Program::new(program_path()).args(args).stamp(stamp)
 }
 
+/// On a phone there's no viewer to restart: its stage runs in the app.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(target_os = "ios")]
+pub fn restart() -> Result<(), String> {
+    Err("the phone's 3D stage runs in the app: there's no viewer to restart".to_owned())
+}
+
 /// The fixture tester's viewer: one of its own, so the stage's wide pane
 /// and a close-up never restart each other.
 pub const CLOSE_KEY: &str = "stage 3d close-up";
@@ -139,6 +147,7 @@ pub const CLOSE_FOV: f32 = 40.0;
 /// Restart, starts that one again (the old process is killed first).
 pub const KEY: &str = "stage 3d";
 
+#[cfg(not(target_os = "ios"))]
 /// Start the 3D stage's viewer again, as the pane's Restart button does
 /// (`workspace.restart_stage_3d`).
 ///
@@ -156,10 +165,12 @@ pub fn restart() -> Result<(), String> {
 /// (unmounted, then mounted again) keeps it; a pane closed stops it.
 pub const LINGER: Duration = Duration::from_secs(3);
 
+#[cfg(not(target_os = "ios"))]
 /// Panes showing the stage now, in this process.
 // layout:allow(static) how many of this process's panes show its one viewer
 static SHOWN: AtomicUsize = AtomicUsize::new(0);
 
+#[cfg(not(target_os = "ios"))]
 /// Once per process: the thread that stops the viewer once no pane has
 /// shown it for [`LINGER`].
 fn reaper() {
@@ -205,9 +216,8 @@ pub fn StagePane(instance: String) -> Element {
     }
 }
 
-/// The pane on `venue`: every hook called on every render, and the
-/// widget's element always in the same place (its attribute hands the
-/// widget over once: an element made again would be blank).
+/// The pane on `venue`: the stage-viz program's (a desktop), or the stage
+/// in this process (a phone, `phone::stage`); lit by the engine either way.
 #[component]
 pub fn StageLive(
     instance: String,
@@ -216,6 +226,52 @@ pub fn StageLive(
     #[props(default)] close_up: Option<([f32; 3], [f32; 3])>,
     /// BLIND: off the room's route, so the view keeps what it last drew.
     #[props(default)]
+    blind: bool,
+) -> Element {
+    #[cfg(feature = "phone")]
+    return rsx! { PhoneStage { instance, venue, universes, blind } };
+    #[cfg(not(feature = "phone"))]
+    rsx! { ViewerStage { instance, venue, universes, close_up, blind } }
+}
+
+/// A phone's pane: the stage in this process, routed to as the viewer is.
+#[cfg(feature = "phone")]
+#[component]
+fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool) -> Element {
+    let screen: Screen = use_context();
+    let port = stage_feed_inprocess::port_or(sacn_port(KEY));
+    // The feed's box: the window's width at 16:9, in the device's pixels.
+    let shown = use_hook(|| {
+        let (width, scale) = crate::phone::window_width();
+        ((width * scale) as u32, (launcher_view::feed_height(width) * scale) as u32)
+    });
+    // Linked to a lights machine (`phone::link`): the stage plays the sACN
+    // that machine sends, not this engine's.
+    let linked = try_use_context::<crate::phone::link::LightsLink>().is_some_and(|link| (link.linked)());
+    if let Some(hub) = &screen.platform.hub {
+        hub.borrow_mut().route_stage(&instance, (!blind && !linked).then(|| (port, universes.clone())));
+    }
+    let dropped = (screen.platform.hub.clone(), instance.clone());
+    use_drop(move || {
+        if let Some(hub) = &dropped.0 {
+            hub.borrow_mut().route_stage(&dropped.1, None);
+        }
+    });
+    rsx! { stage_feed_inprocess::StageFeed { venue, port, shown, blind } }
+}
+
+#[cfg(not(target_os = "ios"))]
+/// The stage-viz program's pane on `venue`: every hook called on every
+/// render, and the widget's element always in the same place (its
+/// attribute hands the widget over once: an element made again would be
+/// blank).
+#[cfg_attr(feature = "phone", allow(dead_code, reason = "a phone draws the stage in this process"))]
+#[component]
+fn ViewerStage(
+    instance: String,
+    venue: PathBuf,
+    universes: Vec<u16>,
+    close_up: Option<([f32; 3], [f32; 3])>,
     blind: bool,
 ) -> Element {
     let screen: Screen = use_context();
@@ -320,10 +376,12 @@ pub fn StageLive(
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 fn name_of(venue: &std::path::Path) -> String {
     venue.file_name().map_or_else(|| venue.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
+#[cfg(not(target_os = "ios"))]
 fn button(event: &MouseEvent) -> Button {
     use dioxus::html::input_data::MouseButton;
     match event.trigger_button() {
@@ -333,6 +391,7 @@ fn button(event: &MouseEvent) -> Button {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 fn mods(modifiers: &Modifiers) -> Vec<&'static str> {
     let mut held = Vec::new();
     if modifiers.contains(Modifiers::SHIFT) {
@@ -350,6 +409,7 @@ fn mods(modifiers: &Modifiers) -> Vec<&'static str> {
     held
 }
 
+#[cfg(not(target_os = "ios"))]
 /// The pane's frames: each imported on the device of the window painting
 /// it, registered with that window's renderer once per texture, drawn
 /// filling the pane.
@@ -377,6 +437,7 @@ pub fn shared_importer(session: &Arc<Session>) -> std::rc::Rc<std::cell::RefCell
     })
 }
 
+#[cfg(not(target_os = "ios"))]
 struct PaneWidget {
     importer: std::rc::Rc<std::cell::RefCell<Importer>>,
     /// The window's device, queue and adapter, from its renderer.
@@ -385,12 +446,14 @@ struct PaneWidget {
     registered: Vec<(wgpu::Texture, anyrender::ResourceId)>,
 }
 
+#[cfg(not(target_os = "ios"))]
 impl PaneWidget {
     fn new(session: Arc<Session>) -> PaneWidget {
         PaneWidget { importer: shared_importer(&session), gpu: None, registered: Vec::new() }
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 impl blitz_dom::Widget for PaneWidget {
     fn can_create_surfaces(&mut self, render_ctx: &mut dyn anyrender::RenderContext) {
         if let Some(ctx) = render_ctx.renderer_specific_context()
@@ -464,11 +527,13 @@ impl blitz_dom::Widget for PaneWidget {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 /// The most pixels the stage renders a frame at (a 1280 by 1250 pane):
 /// a Retina pane has four times as many, and rendering them all took the
 /// window to 17 frames a second. Bigger panes get a smaller frame, stretched.
 const STAGE_PIXELS: u32 = 1_600_000;
 
+#[cfg(not(target_os = "ios"))]
 /// `width` by `height` physical pixels at `scale`, shrunk (keeping its
 /// shape, and the scale with it) to at most `largest` each way and
 /// `pixels` in all.
@@ -484,7 +549,7 @@ fn within(width: u32, height: u32, scale: f64, largest: u32, pixels: u32) -> (u3
     (shrink(width), shrink(height), (scale / over) as f32)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "ios")))]
 mod within_tests {
     use super::within;
 
@@ -500,6 +565,7 @@ mod within_tests {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 /// A pane painted with no GPU (a window drawn from its state on the CPU,
 /// `studio look` headless): the viewer's frames imported on a device of
 /// this thread's own and read back, drawn as an image. Empty with no GPU
@@ -548,9 +614,11 @@ fn offscreen(importer: &std::rc::Rc<std::cell::RefCell<Importer>>, width: u32, h
     scene
 }
 
+#[cfg(not(target_os = "ios"))]
 /// How long a pane drawn headless waits for its viewer's first frame.
 const FIRST_FRAME: Duration = Duration::from_secs(8);
 
+#[cfg(not(target_os = "ios"))]
 /// `texture`'s RGBA8 pixels, rows packed.
 fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, width: u32, height: u32) -> Option<Vec<u8>> {
     let row = width * 4;
@@ -574,7 +642,7 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture
     Some(rgba)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "ios")))]
 mod tests {
     use super::*;
 

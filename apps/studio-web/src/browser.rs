@@ -3,8 +3,10 @@
 
 use dioxus::prelude::*;
 
-/// Where the page is served: `Dioxus.toml`'s `base_path`.
-pub const APP: &str = "/studio";
+/// Where the page is served: its `Dioxus.toml`'s `base_path` (`/studio`), or "" at the root of a domain of its own.
+pub fn app() -> &'static str {
+    crate::product::get().base
+}
 
 /// The deploy's settings, `config.json` beside the page.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
@@ -14,10 +16,26 @@ pub struct Config {
     /// Where the issuer comes back to (a path): `/studio/auth/callback`.
     #[serde(default = "callback")]
     pub callback: String,
+    /// The device relay (`wss://…/devices`): agents reach this page
+    /// through it when its owner lets them (docs/mcp/devices.md).
+    #[serde(default)]
+    pub devices: Option<String>,
 }
 
 fn callback() -> String {
-    format!("{APP}/auth/callback")
+    format!("{}/auth/callback", app())
+}
+
+/// The app's own home route, for anywhere the page sends someone "home": the
+/// sign-in's return, a link back. On a domain of its own the site's `/` is its
+/// landing page, so the app's home is the named route `/home`; Studio, served
+/// under `/studio`, is its `/studio/`.
+pub fn home() -> String {
+    home_for(app())
+}
+
+fn home_for(base: &str) -> String {
+    if base.is_empty() { "/home".to_owned() } else { format!("{base}/") }
 }
 
 /// The deploy's `config.json`, if it has one (none: the made-up library).
@@ -26,7 +44,7 @@ pub async fn config() -> Option<Config> {
     {
         use wasm_bindgen::JsCast as _;
         let window = web_sys::window()?;
-        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&format!("{APP}/config.json"))).await.ok()?;
+        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&format!("{}/config.json", app()))).await.ok()?;
         let response: web_sys::Response = response.dyn_into().ok()?;
         if !response.ok() {
             return None;
@@ -36,6 +54,33 @@ pub async fn config() -> Option<Config> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     None
+}
+
+/// A panic, on the page: the splash (if it is still up) says "couldn't open", else
+/// a notice over the page. A panic stops the page, and the splash would otherwise
+/// stay up saying "Opening…" forever.
+pub fn show_panic(name: &str, why: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let why: String = why.chars().take(300).collect();
+        let text = format!("{name} couldn't open: it stopped unexpectedly ({why}). Reload to try again.");
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else { return };
+        if let Ok(Some(splash)) = document.query_selector("[data-opening]") {
+            let _ = splash.remove_attribute("data-opening");
+            let _ = splash.set_attribute("data-opening-failed", "");
+            splash.set_text_content(Some(&text));
+            return;
+        }
+        if let (Ok(notice), Some(body)) = (document.create_element("div"), document.body()) {
+            let _ = notice.set_attribute("data-panic", "");
+            let _ = notice.set_attribute("role", "alert");
+            let _ = notice.set_attribute("style", "position:fixed; left:0; right:0; top:0; z-index:2147483647; background:#7f1d1d; color:#fff; padding:12px 16px; font:14px system-ui, sans-serif;");
+            notice.set_text_content(Some(&text));
+            let _ = body.append_child(&notice);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (name, why);
 }
 
 /// Today, in days since 1970 (UTC, as Home says it).
@@ -73,6 +118,22 @@ fn inner_width() -> f64 {
     1440.0
 }
 
+/// `ms` milliseconds, on the page's own timer. (futures-timer's `Delay` reads
+/// `std::time`, which a browser's wasm doesn't have: it panics there.)
+pub async fn sleep(ms: u32) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let promise = js_sys::Promise::new(&mut |done, _| {
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, i32::try_from(ms).unwrap_or(i32::MAX));
+            }
+        });
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    futures_timer::Delay::new(std::time::Duration::from_millis(u64::from(ms))).await;
+}
+
 /// The next animation frame (a timer where there's none).
 pub async fn next_frame() {
     #[cfg(target_arch = "wasm32")]
@@ -84,7 +145,11 @@ pub async fn next_frame() {
         use wasm_bindgen::JsCast as _;
         let asked = web_sys::window().map(|window| window.request_animation_frame(fired.as_ref().unchecked_ref()));
         match asked {
-            Some(Ok(_)) => {
+            Some(Ok(id)) => {
+                // Dropped before the frame (a view unmounted while it
+                // waited): the frame is cancelled with the closure, or the
+                // browser would call a closure already freed.
+                let _asked = Cancel(id);
                 let _ = frame.await;
             }
             // No frames (a hidden tab): a timer.
@@ -94,4 +159,30 @@ pub async fn next_frame() {
     }
     #[cfg(not(target_arch = "wasm32"))]
     futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
+}
+
+/// An animation frame asked for, cancelled when this is dropped (a frame
+/// that already fired cancels nothing).
+#[cfg(target_arch = "wasm32")]
+struct Cancel(i32);
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        if let Some(window) = web_sys::window() {
+            let _ = window.cancel_animation_frame(self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::home_for;
+
+    #[test]
+    fn home_is_a_named_route_on_a_domain_of_its_own_and_the_apps_folder_otherwise() {
+        // Never "/": on a subdomain of its own that is the landing page.
+        assert_eq!(home_for(""), "/home");
+        assert_eq!(home_for("/studio"), "/studio/");
+    }
 }

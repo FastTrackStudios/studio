@@ -5,6 +5,7 @@
 //! long; on macOS its file (written by AVFoundation) decodes back to the
 //! frames captured, in order. Elsewhere starting is refused: no encoder here.
 
+mod studio_parts;
 use std::sync::{Arc, Mutex};
 
 use action_call::Value as Body;
@@ -51,7 +52,7 @@ impl VideoDevice for Shared {
 const FORMAT: CaptureFormat = CaptureFormat { width: 64, height: 36, rate: FrameRate::PAL, pixels: PixelFormat::Rgba8 };
 
 fn engine(folder: &std::path::Path) -> (Engine, Shared) {
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
     engine.new_session(folder).unwrap();
     engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(1), "Camera") }.into()).unwrap();
     let mut fake = FakeVideoDevice::new();
@@ -88,7 +89,7 @@ fn a_recorded_take_is_a_video_item_whose_file_is_the_frames_captured() {
     let state = engine.project.state();
     let take = state.items.on(TrackId(1)).next().expect("the take").clone();
     assert_eq!((take.kind.as_str(), take.position, take.length), (video_item::KIND, 2.0, 1.0));
-    let mut reader = engine.video.decoder.open(&"Media/Camera-01.mov".into()).expect("the file decodes");
+    let mut reader = engine.video().expect("Studio's video").decoder().open(&"Media/Camera-01.mov".into()).expect("the file decodes");
     assert_eq!(reader.info().frames, 25);
     let pool = video::FramePool::new(1, 16, 16);
     for frame in 0..25 {
@@ -108,4 +109,16 @@ fn without_an_encoder_a_recording_is_refused_and_nothing_is_added() {
     let (engine, _camera) = engine(folder.path());
     assert!(matches!(arm_and_start(&engine), Err(Refusal::VideoCapture(video_decoder::writer::CaptureError::Encode { .. }))));
     assert_eq!(engine.project.state().items.all().len(), 0);
+}
+
+/// An app without the video part (Ignition) refuses capture by name, and
+/// its pictures are one black frame: nothing decodes.
+#[test]
+fn without_the_video_part_capture_is_refused_by_name() {
+    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).expect("an offline engine");
+    let why = run(&engine, "video_capture.disarm_video_capture", json!({})).expect_err("no video part here").to_string();
+    assert!(why.contains("video") && why.contains("this app doesn't have"), "{why}");
+    assert!(engine.video().is_none());
+    assert_eq!(engine.picture_at(engine.heard_frame()), None);
+    assert_eq!(engine.video_capture_state(), video_item::recording::RecordState::Idle);
 }

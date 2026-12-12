@@ -181,8 +181,8 @@ async fn start(reader: &StageReader, venue: &str) -> Result<(), String> {
 fn assets_url() -> String {
     let base = web_sys::window().and_then(|window| window.document()).and_then(|document| document.base_uri().ok().flatten()).unwrap_or_default();
     let base = base.split(['?', '#']).next().unwrap_or_default();
-    // The page's own folder (`…/studio/`), whatever route is showing.
-    let folder = base.find("/studio/").map_or(base, |at| &base[..at + "/studio/".len()]);
+    // The app's folder (`…/studio/`, `…/ignition/`): the stage's page is its `stage/`.
+    let folder = base.rfind("/stage/").map_or(base, |at| &base[..=at]);
     format!("{folder}stage/meshes")
 }
 

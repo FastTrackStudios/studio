@@ -3,6 +3,7 @@
 //! and each track's from the real-time meters; `read.get_audio_health`
 //! gives the blocks since it was last asked.
 
+mod studio_parts;
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
 use audio_item::AudioItem;
 use item::ItemId;
@@ -15,7 +16,7 @@ const RATE: u32 = 48_000;
 const BLOCK: u32 = 512;
 
 fn offline() -> Engine {
-    studio_engine::start(Config {
+    studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         ..Config::default()
@@ -154,7 +155,7 @@ fn the_audio_health_is_of_the_blocks_since_it_was_last_asked() {
 /// the blocks the real-time thread waited for them. Offline, nobody asks.
 #[test]
 fn the_audio_health_says_what_priority_the_workers_run_at_and_what_they_cost() {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         workers: Some(3),
@@ -174,7 +175,7 @@ fn the_audio_health_says_what_priority_the_workers_run_at_and_what_they_cost() {
     assert!(health["worker_waits"].as_u64().unwrap() <= 50, "{health}");
     assert!(health["worker_wait_max_ms"].as_f64().unwrap() >= 0.0);
 
-    let unasked = studio_engine::start(Config {
+    let unasked = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         workers: Some(2),

@@ -5,6 +5,7 @@
 //! sample, and switching back hears the drums again with no session
 //! changed. It's saved with the setlist.
 
+mod studio_parts;
 use std::path::{Path, PathBuf};
 
 use setlist::{Details, EntryId, Hearing, PerformAction, Piece, SetPerformer, SetlistAction, SetlistId, SetlistStore};
@@ -43,7 +44,7 @@ fn write_wav(path: &Path, value: f32, frames: u32) {
 }
 
 fn engine() -> Engine {
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: 256,
         rate: SampleRate::constant(RATE),

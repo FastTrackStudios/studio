@@ -8,6 +8,7 @@
 //! is worked out, not timed. Windows can't make virtual ports.
 #![cfg(unix)]
 
+mod studio_parts;
 use std::sync::Arc;
 
 use audio::Audio;
@@ -46,7 +47,7 @@ fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (
 /// [`keys_guarded`], the keys' track record-armed when `armed`.
 fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
     let guarded = guard.is_some();
-    let engine = studio_engine::start(Config {
+    let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
         buffer_guard: guarded.then_some(studio_engine::BufferGuard { block: 2_048, window_ms: 200 }),

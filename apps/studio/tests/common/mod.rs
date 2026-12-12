@@ -26,7 +26,7 @@ pub const ENGINE: Author = Author {
 
 /// An engine rendering offline, with the metronome off.
 pub fn engine() -> Arc<Engine> {
-    let engine = studio_engine::start(Config {
+    let engine = studio::start_engine(Config {
         output: Output::Offline,
         ..Config::default()
     })
