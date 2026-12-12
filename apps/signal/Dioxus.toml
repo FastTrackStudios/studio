@@ -24,6 +24,11 @@ short_description = "Signal: the rig, played alone or as the show's Signal devic
 # Signal's own icon, as its App Store Connect record (app.fasttrackstudio.signal)
 # has it: bundle/ios/, the iOS app's icon too once there is one.
 icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
+# The rig's frame faces (the routing grid's previews, the FX row's editors):
+# scripts/bundle/lib.sh `build_signal_faces` generates them before dx runs, and
+# the app finds them at <Resources>/signal-frame (`SIGNAL_FRAME_DIR` overrides).
+# Paths are from apps/signal (dx runs here).
+resources = ["../../target/bundle/signal-frame"]
 
 [bundle.macos]
 minimum_system_version = "13.0"

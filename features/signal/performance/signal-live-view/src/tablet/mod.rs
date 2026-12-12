@@ -13,6 +13,11 @@
 mod browser;
 #[allow(dead_code)]
 pub mod colors;
+mod face_binding;
+#[cfg(not(target_arch = "wasm32"))]
+mod faces;
+#[cfg(not(target_arch = "wasm32"))]
+mod frame_face;
 mod fx_row;
 mod macros;
 mod marks;
@@ -42,11 +47,66 @@ use self::tokens::*;
 use crate::adapter::{Live, Rig};
 
 /// Where the routing grid looks for its block faces' manifest
-/// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR`, else nowhere (no faces:
-/// every block wears its glyph).
+/// (`rig-faces/faces.json`): `SIGNAL_FRAME_DIR` (the developer's override),
+/// else the app's bundled `signal-frame` folder (macOS's
+/// `Contents/Resources`, Linux's `lib/Signal`, an iOS app's own folder),
+/// else nowhere (no faces: every block wears its glyph).
 #[cfg(not(target_arch = "wasm32"))]
 fn faces_dir() -> std::path::PathBuf {
-    std::env::var_os("SIGNAL_FRAME_DIR").map_or_else(std::path::PathBuf::new, Into::into)
+    let program = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
+    found_faces_dir(std::env::var_os("SIGNAL_FRAME_DIR").map(Into::into), program.as_deref())
+}
+
+/// [`faces_dir`]'s choice, given the variable and the program's path.
+#[cfg(not(target_arch = "wasm32"))]
+fn found_faces_dir(variable: Option<std::path::PathBuf>, program: Option<&std::path::Path>) -> std::path::PathBuf {
+    if let Some(set) = variable.filter(|set| !set.as_os_str().is_empty()) {
+        return set;
+    }
+    let folder = program.and_then(std::path::Path::parent);
+    ["../Resources/signal-frame", "../lib/Signal/signal-frame", "signal-frame"]
+        .into_iter()
+        .filter_map(|inside| folder.map(|folder| folder.join(inside)))
+        .find(|bundled| bundled.join("rig-faces").join("faces.json").is_file())
+        .unwrap_or_default()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod faces_dir_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::found_faces_dir;
+
+    fn bundle(root: &Path, inside: &str) -> PathBuf {
+        let program = root.join("Signal.app/Contents/MacOS/signal");
+        let faces = root.join("Signal.app/Contents").join(inside).join("rig-faces");
+        std::fs::create_dir_all(program.parent().expect("MacOS")).expect("the program's folder");
+        std::fs::create_dir_all(&faces).expect("faces folder");
+        std::fs::write(faces.join("faces.json"), "{}").expect("manifest");
+        program
+    }
+
+    #[test]
+    fn the_variable_wins_over_the_bundle() {
+        let root = std::env::temp_dir().join(format!("signal-faces-var-{}", std::process::id()));
+        let program = bundle(&root, "MacOS/../Resources/signal-frame");
+        assert_eq!(found_faces_dir(Some("/dev/faces".into()), Some(&program)), PathBuf::from("/dev/faces"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_bundles_resources_are_found() {
+        let root = std::env::temp_dir().join(format!("signal-faces-res-{}", std::process::id()));
+        let program = bundle(&root, "Resources/signal-frame");
+        assert_eq!(found_faces_dir(None, Some(&program)), program.parent().expect("folder").join("../Resources/signal-frame"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn without_either_there_are_no_faces() {
+        assert_eq!(found_faces_dir(Some(PathBuf::new()), None), PathBuf::new());
+        assert_eq!(found_faces_dir(None, Some(Path::new("/nowhere/signal"))), PathBuf::new());
+    }
 }
 
 /// The rig, as a prop (never changes, so always equal).

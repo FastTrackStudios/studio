@@ -15,6 +15,7 @@
 use dioxus::prelude::*;
 use signal::{Block, BlockKind};
 
+use super::face_binding;
 use super::routing_canvas::{CanvasCell, CanvasItem, CanvasModule, CanvasPick, CanvasSel};
 use super::tokens::*;
 use crate::{adapter::Rig, rig};
@@ -57,7 +58,7 @@ fn module_of(block: &Block) -> &'static str {
 }
 
 /// The block's processor name (`gate`, `nam`, …).
-fn kind(block: &Block) -> String {
+pub(super) fn kind(block: &Block) -> String {
     match &block.kind {
         BlockKind::Signal(kind) => kind.clone(),
         BlockKind::Plugin(plugin) => plugin.name.to_lowercase(),
@@ -71,12 +72,32 @@ fn block_type(block: &Block) -> &'static str {
         ("gate", _) => "gate",
         ("comp", _) => "compressor",
         ("limiter", _) => "limiter",
+        ("delay", _) => "delay",
+        ("reverb", _) => "reverb",
         ("eq", _) => "eq",
         ("pitch", _) => "pitch",
         ("nam", "kilt") => "drive",
         ("nam", _) => "amp",
         _ => "utility",
     }
+}
+
+/// What picks a block's face, most particular first: a delay machine's or
+/// a reverb algorithm's own (`delay:tape`), then its type's.
+fn keys_of(block_type: &str, block: &Block) -> Vec<String> {
+    match &block.algorithm {
+        Some(algorithm) if matches!(block_type, "delay" | "reverb") => vec![format!("{block_type}:{}", algorithm.to_lowercase()), block_type.to_string()],
+        _ => vec![block_type.to_string()],
+    }
+}
+
+/// A block's values as its face is given them, by the face's own leaves
+/// (`face_binding`): what its parameters hold (a missing one is its
+/// default, which the face starts at), and `on`.
+fn face_params(block: &Block) -> Vec<(String, f64)> {
+    let raw: Vec<(String, f64)> = block.params.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    let bound = face_binding::namespace_of(&kind(block)).map(|namespace| face_binding::leaves(namespace, &raw)).unwrap_or_default();
+    raw.into_iter().chain(bound).chain([("on".to_string(), if block.bypass { 0.0 } else { 1.0 })]).collect()
 }
 
 /// The playing blocks as the canvas draws them: runs of one module, in
@@ -96,13 +117,8 @@ pub(super) fn canvas_modules(blocks: &[Block]) -> Vec<CanvasModule> {
             edited: false,
             empty: false,
             core: false,
-            keys: vec![t.to_string()],
-            params: b
-                .params
-                .iter()
-                .map(|(k, v)| (k.clone(), *v))
-                .chain([("on".to_string(), if b.bypass { 0.0 } else { 1.0 })])
-                .collect(),
+            keys: keys_of(t, b),
+            params: face_params(b),
             value: level_of(b),
             loose: false,
             fallback: None,
