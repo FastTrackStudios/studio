@@ -31,6 +31,8 @@ audio.workspace = true
 audio-device.workspace = true
 sound-card.workspace = true
 time.workspace = true
+tempo-map.workspace = true
+song-base.workspace = true
 # The registry the rig's blocks are made by: signal-web's `effects.rs` and
 # `rig.rs`, built here from the same files (an assembly can't depend on
 # another), with what they use.
@@ -88,4 +90,3 @@ actions.workspace = true
 [dev-dependencies]
 signal-performance-conformance.workspace = true
 tempfile = "3"
-song-base.workspace = true

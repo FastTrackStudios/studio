@@ -34,8 +34,9 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
             sidebar,
             on_sidebar: move |()| on_sidebar.call(()),
             side: rsx! { ModeTabs { mode, on_mode } },
-            {status}
             span { style: "flex: 1;", onmousedown: move |_| super::shell::drag_window() }
+            // The app's own switches (Signal: auto patches), at the right.
+            {status}
             LoadBadge { narrow }
             // Upright, an interface that isn't running has no room to say so.
             if !narrow || block > 0 {

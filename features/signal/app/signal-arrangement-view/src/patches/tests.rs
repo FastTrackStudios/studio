@@ -5,7 +5,7 @@ fn section(name: &str, start: f64, end: f64) -> Section {
 }
 
 fn cue(section: &str, patch: &str) -> Cue {
-    Cue { section: section.into(), patch: patch.into() }
+    Cue { section: section.into(), patch: patch.into(), alternate: None }
 }
 
 /// Intro 0–8, Verse 8–16, Chorus 16–24, Verse (2) 24–32, Chorus (2) 32–40.

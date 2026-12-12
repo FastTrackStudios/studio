@@ -19685,6 +19685,7 @@ dependencies = [
  "song-base-project",
  "sound-card",
  "tempfile",
+ "tempo-map",
  "time 26.12.3",
  "timeline-lanes",
  "tracing",

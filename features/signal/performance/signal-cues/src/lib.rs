@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use signal_performance::{PatchId, PerformAction, Profile, StackId};
 
+mod auto;
+pub use auto::{AutoPatches, Change, ChangePoint, Hold, Planned, SectionSpan, Spot, change_point, planned, section_key};
+
 /// How many switches step and pick stacks (the main row).
 pub const SWITCHES: usize = 5;
 /// A switch held this long is a hold (the pedalboard convention).
@@ -43,11 +46,27 @@ fn airstep() -> String {
     "AIRSTEP".to_owned()
 }
 
-/// A section and the patch it plays.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A section and the patch it plays. A section's name is the song
+/// document's; its second, third… of that name is `"<name> (2)"`
+/// ([`section_key`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cue {
     pub section: String,
     pub patch: String,
+    /// Inside the section, every `every` bars the next of `patch` and
+    /// `with` plays, round and round from `patch` (She's American's verses:
+    /// two bars Ambient, two Funk).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<Alternate>,
+}
+
+/// Patches taking turns inside a section, every so many bars.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alternate {
+    /// Bars each plays (at least 1).
+    pub every: u32,
+    /// The patches after the cue's own, in turn.
+    pub with: Vec<String>,
 }
 
 impl CueSheet {
@@ -86,6 +105,9 @@ pub enum CueEdit {
     Delete { section: usize },
     /// Section `from` moved to `to`.
     Move { from: usize, to: usize },
+    /// Inside section `section`, patches taking turns every so many bars
+    /// (none: its one patch throughout).
+    Alternate { section: usize, alternate: Option<Alternate> },
 }
 
 /// Why a cue edit is refused.
@@ -95,6 +117,8 @@ pub enum CueError {
     NoSection { song: String, section: usize, count: usize },
     /// A section needs a name.
     NoName,
+    /// Patches take turns every bar at least, and there must be another.
+    BadAlternate,
 }
 
 impl std::fmt::Display for CueError {
@@ -102,6 +126,7 @@ impl std::fmt::Display for CueError {
         match self {
             CueError::NoSection { song, section, count } => write!(f, "{song} has no section {} (it has {count})", section + 1),
             CueError::NoName => f.write_str("a section needs a name"),
+            CueError::BadAlternate => f.write_str("an alternation needs every ≥ 1 bar and at least one other patch"),
         }
     }
 }
@@ -159,12 +184,27 @@ pub fn apply(sheet: &mut CueSheet, song: &str, edit: &CueEdit) -> Result<(), Cue
                 Cue {
                     section: name,
                     patch: patch.trim().to_owned(),
+                    alternate: None,
                 },
             );
         }
         CueEdit::Delete { section } => {
             let at = within(*section)?;
             cues_mut(sheet, song).remove(at);
+        }
+        CueEdit::Alternate { section, alternate } => {
+            let at = within(*section)?;
+            let alternate = match alternate {
+                Some(rule) => {
+                    let with: Vec<String> = rule.with.iter().map(|each| each.trim().to_owned()).filter(|each| !each.is_empty()).collect();
+                    if rule.every == 0 || with.is_empty() {
+                        return Err(CueError::BadAlternate);
+                    }
+                    Some(Alternate { every: rule.every, with })
+                }
+                None => None,
+            };
+            cues_mut(sheet, song)[at].alternate = alternate;
         }
         CueEdit::Move { from, to } => {
             let (from, to) = (within(*from)?, within(*to)?);
@@ -480,8 +520,8 @@ mod tests {
     #[test]
     fn a_followed_section_finds_its_cue_and_an_unknown_one_keeps_the_patch() {
         let cues = [
-            Cue { section: "Intro".into(), patch: "Clean".into() },
-            Cue { section: "Chorus 1".into(), patch: "Drive".into() },
+            Cue { section: "Intro".into(), patch: "Clean".into(), alternate: None },
+            Cue { section: "Chorus 1".into(), patch: "Drive".into(), alternate: None },
         ];
         assert_eq!(followed_place(&cues, 3, None), Some(Place { song: 3, cue: 0 }), "a song come: its first");
         assert_eq!(followed_place(&cues, 3, Some(" chorus 1 ")), Some(Place { song: 3, cue: 1 }));

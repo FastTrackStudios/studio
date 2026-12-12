@@ -63,6 +63,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // Counted on each change to a song's sections: they're read again.
     let mut edits = use_signal(|| 0_u32);
     let mut position = use_signal(|| None::<f64>);
+    let mut auto = use_signal(|| host.0.auto_patches());
     {
         let host = host.clone();
         use_future(move || {
@@ -72,6 +73,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let tick = host.0.tick();
                     if tick.rig_changed {
                         made += 1;
+                    }
+                    let auto_now = host.0.auto_patches();
+                    if *auto.peek() != auto_now {
+                        auto.set(auto_now);
                     }
                     if *position.peek() != tick.seconds {
                         position.set(tick.seconds);
@@ -343,7 +348,22 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             // The rig's top bar says no mode or song (owner, 2026-12-12): the
             // song and its sections are the progress bar's, the engine and
             // what it follows the engine-status icon's at the top right.
-            status: rsx! {},
+            // Beside it, the automated patch changes' switch.
+            status: match auto() {
+                Some(now) => rsx! {
+                    AutoPatchesSwitch {
+                        now,
+                        on_set: {
+                            let host = host.clone();
+                            move |on: bool| {
+                                host.0.set_auto_patches(on, false);
+                                auto.set(host.0.auto_patches());
+                            }
+                        },
+                    }
+                },
+                None => rsx! {},
+            },
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
     });
@@ -402,6 +422,32 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             if round() > 0 {
                 crate::splash::Splash { key: "{round}", ready: !rig().loading() }
             }
+        }
+    }
+}
+
+/// The automated patch changes' switch, at the top right: ON (green, the
+/// show's changes fire; "held" while a patch played by hand holds till the
+/// next change point) or MANUAL (amber, nothing fires: the owner drives
+/// every patch). A press turns it over; back on, the patch waits for the
+/// next change point.
+#[component]
+fn AutoPatchesSwitch(now: crate::host::AutoNow, on_set: EventHandler<bool>) -> Element {
+    let (label, detail, colour, fill) = match (&now.on, &now.manual, now.waiting) {
+        (false, _, _) => ("AUTO PATCHES: OFF", "manual".to_owned(), WARN, "rgba(232,160,48,0.18)"),
+        (true, Some(patch), _) => ("AUTO PATCHES: ON", format!("held: {patch}"), LIVE, LIVE_BG),
+        (true, None, true) => ("AUTO PATCHES: ON", "from the next change".to_owned(), LIVE, LIVE_BG),
+        (true, None, false) => ("AUTO PATCHES: ON", "following".to_owned(), LIVE, LIVE_BG),
+    };
+    let on = now.on;
+    rsx! {
+        button {
+            "data-auto-patches": if on { "on" } else { "off" },
+            title: if on { "Programmed patch changes fire as the show plays. Press for manual." } else { "Manual: no programmed patch change fires. Press to follow again (from the next change)." },
+            style: "align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 8px; padding: 4px 12px; border: 2px solid {colour}; border-radius: {R_MD}; background: {fill}; color: {colour}; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; white-space: nowrap; cursor: pointer;",
+            onclick: move |_| on_set.call(!on),
+            span { "{label}" }
+            span { style: "font-size: 11px; font-weight: 600; letter-spacing: 0; color: {INK_2};", "{detail}" }
         }
     }
 }
@@ -580,7 +626,7 @@ fn ArrangementNow(host: HostRef, entry: setlist::EntryId, title: String, on: Opt
         let host = host.clone();
         move || {
             edits();
-            host.0.sections(entry).into_iter().map(|section| Cue { section: section.name, patch: section.patch }).collect::<Vec<_>>()
+            host.0.sections(entry).into_iter().map(|section| Cue { section: section.name, patch: section.patch, alternate: None }).collect::<Vec<_>>()
         }
     });
     let patches = use_hook({
