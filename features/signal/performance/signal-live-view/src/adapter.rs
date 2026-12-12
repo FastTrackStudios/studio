@@ -527,6 +527,9 @@ impl Rig {
             for (switch, hold) in footswitch.take_presses() {
                 self.perform(PerformAction::Press { switch, hold });
             }
+            for action in footswitch.take_actions() {
+                self.perform(action);
+            }
         }
         let mut pressed = self.pressed;
         let press = *pressed.peek();

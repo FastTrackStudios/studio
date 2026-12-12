@@ -10,7 +10,7 @@ use signal_live_view::tokens::{CLEAR, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, ON
 /// The set `order`, its song Session plays (`playing`: its entry, and
 /// whether it plays) marked.
 #[component]
-pub fn SetlistSide(order: Option<RunningOrder>, playing: Option<(setlist::EntryId, bool)>) -> Element {
+pub fn SetlistSide(order: Option<RunningOrder>, playing: Option<(setlist::EntryId, bool)>, #[props(default)] on_pick: Option<EventHandler<setlist::EntryId>>) -> Element {
     let Some(order) = order else {
         return rsx! {
             section { "data-signal-setlist": "none", style: "flex: 1; padding: 18px 16px; background: {SHEET}; color: {INK_3}; font: 14px {FONT};", "No set is open." }
@@ -48,7 +48,12 @@ pub fn SetlistSide(order: Option<RunningOrder>, playing: Option<(setlist::EntryI
                         let tag = pick(sounding, "NOW", "ON");
                         let rig_ink = pick(matches!(rig, Some(SongRig::Rig { .. })), INK_2, INK_3);
                         rsx! {
-                            div { key: "{row.entry.0}", "data-signal-setlist-song": "{row.title}", style: "position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px 12px 16px; border-bottom: 1px solid {RULE}; background: {ground};",
+                            div { key: "{row.entry.0}", "data-signal-setlist-song": "{row.title}",
+                                onclick: {
+                                    let entry = row.entry;
+                                    move |_| if let Some(pick) = on_pick { pick.call(entry) }
+                                },
+                                style: "position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px 12px 16px; border-bottom: 1px solid {RULE}; background: {ground};",
                                 if on {
                                     span { style: "position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 2px 2px 0; background: {LIVE};" }
                                 }

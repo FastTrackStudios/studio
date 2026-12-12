@@ -1,0 +1,15 @@
+[package]
+name = "signal-cues"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A set played from the foot: the cue sheet (each song's sections and their patches), the foot controller's taps and holds, and the step from section to section"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+signal-performance.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true

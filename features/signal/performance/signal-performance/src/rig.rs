@@ -167,6 +167,11 @@ pub trait FootController: Send + Sync {
     fn take_presses(&self) -> Vec<(usize, bool)>;
     /// The port it's heard on now, if any.
     fn connected(&self) -> Option<String>;
+    /// What its presses play beyond the switches' own jobs (the patch of a
+    /// section stepped to, a song chosen) since the last take, in order.
+    fn take_actions(&self) -> Vec<crate::PerformAction> {
+        Vec::new()
+    }
 }
 
 /// The profile's files: where it is saved, the captures and other profiles

@@ -12,7 +12,9 @@
 //!   the rig served to controllers or a device's rig driven
 //!   (`signal-rig-link`), over the network (`lan-carrier`).
 //!
-//! Loading is always the user's: [`Desktop`] opens with no rig.
+//! Loading is the user's: [`Desktop`] opens with no rig unless its plan
+//! says to load. The foot controller (`pedal`) steps through the set's
+//! sections, each playing the patch Signal's cue sheet gives it.
 
 #[path = "../../signal-web/src/effects.rs"]
 #[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
@@ -23,10 +25,11 @@ mod rig;
 
 mod card;
 mod host;
+mod pedal;
 mod relay;
 
 pub use card::{Made, MakeRig, choose_interface, on_sound_card};
-pub use host::{Desktop, Plan, RIG_PORT, SHOW_PORT};
+pub use host::{CUE_SHEET, Desktop, Plan, RIG_PORT, SHOW_PORT};
 pub use relay::ShowRelay;
 
 use std::path::Path;

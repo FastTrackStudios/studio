@@ -228,7 +228,7 @@
 18	mic-modeling-view: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 37	mic-modeling: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 53	midi-conventions: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-20	midi-device: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+21	midi-device: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 18	midi-editor-canvas: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 19	midi-editor-view-model: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 17	midi-editor-view: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -237,10 +237,10 @@
 7	midi-item-player: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	midi-item-player: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 80	midi-item: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-7	midi-ports: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
-7	midi-ports: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+8	midi-ports: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
+8	midi-ports: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 44	midi-selection: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-9	midi-sync: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+10	midi-sync: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 36	midi: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 84	mix-snapshot: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 83	mix-variants: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -266,7 +266,7 @@
 7	offline-device: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 9	old-session: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 114	palette: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-193	parameters: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+194	parameters: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 7	patch-change-local: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	patch-change-local: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 31	patch-change: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -284,7 +284,7 @@
 31	plugin-core: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 24	plugin-editor: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 20	plugin-faces: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-123	plugin-host: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+124	plugin-host: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 18	plugin-instance: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 12	plugin-processors: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 22	preset-browser: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -364,6 +364,7 @@
 106	show: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 6	showcase-kit: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	signal-app (app) -> studio (app): not allowed. A app may depend on: contract, library, ui, assembly
+2	signal-cues: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 11	signal-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 10	signal-engine: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 10	signal-engine: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -375,7 +376,7 @@
 6	signal-performance-conformance: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 9	signal-performance-store: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 9	signal-performance-store: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-43	signal-performance: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+44	signal-performance: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 10	signal-rig-link: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 10	signal-rig-link: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 15	signal-support: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -385,7 +386,7 @@
 0	signal-web-app: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 0	signal-web: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 11	signal-widgets: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-118	signal: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+119	signal: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 8	slicing-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 8	slip-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 7	socket-carrier: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
@@ -463,7 +464,7 @@
 54	theme: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 242	time: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 172	timebase: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-10	timecode: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+11	timecode: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 26	timeline-editing: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 21	timeline-lanes: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 23	timeline-view-model: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -483,8 +484,8 @@
 18	transport-bar: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 7	transport-engine: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	transport-engine: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-22	transport-link: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-10	transport-sync: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+23	transport-link: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+11	transport-sync: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 74	transport: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 11	tuner-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 10	unison-engine: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly

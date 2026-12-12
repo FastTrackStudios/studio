@@ -8,7 +8,8 @@
 //!                                               # the show's Signal device, following Session
 //! signal --remote-device                        # the Signal device, for controllers alone
 //! signal --control rig.local [--rig-pass P]     # a controller of the device's rig
-//!   [--setlist NAME] [--profile NAME] [--size WxH]
+//!   [--setlist NAME] [--profile NAME] [--load] [--size WxH]
+//!                                               # --load: the rig loaded at once
 //! signal shot OUT.png [flags] [--click SELECTOR]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
 //! ```
@@ -83,6 +84,7 @@ struct Options {
     profile: String,
     session_pass: Option<String>,
     rig_pass: Option<String>,
+    load: bool,
     size: (u32, u32),
     clicks: Vec<String>,
 }
@@ -96,6 +98,7 @@ impl Options {
             profile: PROFILE.to_owned(),
             session_pass: None,
             rig_pass: None,
+            load: false,
             size: SIZE,
             clicks: Vec::new(),
         };
@@ -108,6 +111,7 @@ impl Options {
                 "--session-pass" => options.session_pass = Some(value()?),
                 "--rig-pass" => options.rig_pass = Some(value()?),
                 "--click" => options.clicks.push(value()?),
+                "--load" => options.load = true,
                 "--size" => {
                     let size = value()?;
                     options.size = size
@@ -154,6 +158,7 @@ fn open(options: &Options) -> Result<HostRef, String> {
         rig_pass_file: data.join("rig-link.pass"),
         rig_pass: options.rig_pass.clone(),
         rig_port: signal_assembly::RIG_PORT,
+        load: options.load,
     })?;
     tracing::info!(mode = options.mode.kind(), "signal: opened");
     Ok(HostRef(Rc::new(desktop)))

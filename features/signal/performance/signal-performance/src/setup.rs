@@ -99,6 +99,9 @@ pub struct RigSetup {
     pub direct_monitor: bool,
     pub trim_db: f32,
     pub peak_dbfs: f32,
+    /// A second pair of outputs playing the same (an interface's mains
+    /// beside its phones' pair), 0-based; none: the one pair.
+    pub mirror: Option<(u16, u16)>,
 }
 
 impl Default for RigSetup {
@@ -114,6 +117,7 @@ impl Default for RigSetup {
             direct_monitor: false,
             trim_db: 0.0,
             peak_dbfs: -15.0,
+            mirror: None,
         }
     }
 }
