@@ -140,7 +140,8 @@ async function browser() {
   const page = (method, params) => send(method, params, sessionId);
   for (const domain of ["Page", "Runtime", "Network"]) await page(`${domain}.enable`);
   const close = async () => {
-    try { await send("Browser.close"); } catch {}
+    // Not awaited: Chrome closes before it can answer.
+    send("Browser.close").catch(() => {});
     socket.close();
     await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
     if (chrome.exitCode === null) chrome.kill("SIGKILL");
