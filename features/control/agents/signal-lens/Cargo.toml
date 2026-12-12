@@ -1,0 +1,27 @@
+[package]
+name = "signal-lens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What an agent needs to program a song's patch changes through Studio's actions and check them against the chart: the song's sections and where it is, the rigs on its tracks, patch changes placed at sections and bars, and a check of them"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+architect-surface.workspace = true
+serde_json.workspace = true
+project.workspace = true
+item.workspace = true
+track.workspace = true
+signal.workspace = true
+signal-performance.workspace = true
+effect-chains.workspace = true
+patch-change.workspace = true
+song-place.workspace = true
+
+[dev-dependencies]
+action-surface.workspace = true
+actions.workspace = true
+session.workspace = true

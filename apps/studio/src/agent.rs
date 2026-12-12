@@ -190,7 +190,12 @@ pub fn surface(client: Arc<Client>) -> Arc<dyn Surface> {
     let windows: Arc<dyn Surface> = Arc::new(Windows::new(client));
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
     let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
-    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set])))
+    // The rig's lens, and the song's notes (the same two tools in every app's MCP); the notes lens
+    // sees `studio.use_song` too, so the song pointed at is the song asked about.
+    let signal: Arc<dyn Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
+    let pointed: Arc<dyn Surface> = Arc::new(Joined::new(vec![actions.clone(), windows.clone()]));
+    let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(pointed));
+    crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, windows, lighting, set, signal, notes])))
 }
 
 /// The effect library as the app plays it: the shipped effects with the
@@ -331,6 +336,28 @@ pub const IGNITION_MCP_HELP: &str = "ignition mcp: Ignition's MCP server on stdi
 Claude Code: claude mcp add ignition -- ignition mcp
 ";
 
+/// What `signal mcp --help` prints.
+pub const SIGNAL_MCP_HELP: &str = "signal mcp: Signal's MCP server on stdio, attached to the running Signal
+
+  signal mcp [--tools signal] [--socket <path>] [--start] [--http 127.0.0.1:<port>]
+  signal mcp --library <folder> [--setlist <id>]
+  signal mcp --offline [--session <folder>]
+
+  --tools a,b      the tool sets offered from the start (default: signal); every action is reachable through
+                   `run` whatever the sets. Sets: signal, signal_chain, signal_layers, signal_routing,
+                   signal_automation, setlist, transport, session, listen, all
+  --socket         attach to the app serving that control socket (default: the newest running Signal; a Studio,
+                   Session or Ignition running beside it is never chosen)
+  --start          start a headless Signal when none is running
+  --library        a headless Signal of its own over a library folder (<folder>/Songs, <folder>/Setlists),
+                   stopped when the server ends: working on a copy of the songs, never the live library
+  --setlist        with --library: the setlist it opens
+  --http           serve streamable HTTP on that address instead of stdio (nothing else binds a port)
+  --offline        an engine of this process's own, no window, one session (tests)
+
+Claude Code: claude mcp add signal -- signal mcp
+";
+
 /// What `studio mcp --help` prints.
 pub const MCP_HELP: &str = "studio mcp: Studio's MCP server on stdio, attached to the running Studio (its session and windows)
 
@@ -354,6 +381,7 @@ From a shell: studio do <action> field=value… | studio look --out window.png
 fn profile() -> &'static studio_mcp::Profile {
     match crate::launch::product() {
         crate::launch::Product::Ignition => &studio_mcp::IGNITION,
+        crate::launch::Product::Signal => &studio_mcp::SIGNAL,
         crate::launch::Product::Studio | crate::launch::Product::Session => &studio_mcp::STUDIO,
     }
 }
@@ -363,7 +391,11 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     let profile = profile();
     let me = profile.name.to_lowercase();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{}", if profile.name == "Ignition" { IGNITION_MCP_HELP } else { MCP_HELP });
+        print!("{}", match profile.name {
+            "Ignition" => IGNITION_MCP_HELP,
+            "Signal" => SIGNAL_MCP_HELP,
+            _ => MCP_HELP,
+        });
         return Ok(());
     }
     // Studio adds its windows' set; an app of one domain starts with its own.
@@ -442,7 +474,9 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
     let lighting: Arc<dyn Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()).with_effects(effects()));
     let set: Arc<dyn Surface> = Arc::new(SetLights::new(actions.clone()));
-    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting, set]))))
+    let signal: Arc<dyn Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
+    let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
+    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(vec![actions, lighting, set, signal, notes]))))
 }
 
 /// `--start`: a headless app of its own started (on `session`, if
@@ -465,7 +499,9 @@ fn start_on(start: &Start) -> Result<(Arc<Client>, std::process::Child), String>
     // The program itself, not the `studio-mcp` link it may have been called by.
     let me = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|why| why.to_string())?;
     let mut command = std::process::Command::new(me);
-    command.args(["--headless", "--keep", "--offline"]);
+    // Signal's rigs play the song's patch changes as time passes: its headless app has a clock of its
+    // own (`--null`, no sound card); the others render when asked (`--offline`).
+    command.args(["--headless", "--keep", if crate::launch::product() == crate::launch::Product::Signal { "--null" } else { "--offline" }]);
     // Ignition headless keeps its own clock: no Ableton to wait for.
     if crate::launch::product() == crate::launch::Product::Ignition {
         command.arg("--own-clock");

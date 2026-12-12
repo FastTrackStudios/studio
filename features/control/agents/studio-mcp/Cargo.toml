@@ -17,6 +17,9 @@ serde_json.workspace = true
 [dev-dependencies]
 # The lighting lens joined as the apps join it, for the tool list's size (tests).
 lighting-lens.workspace = true
+# Signal's lens and the song's notes, joined as the apps join them, for the tool list's size (tests).
+signal-lens.workspace = true
+song-notes-lens.workspace = true
 architect-surface.workspace = true
 action-surface.workspace = true
 actions.workspace = true

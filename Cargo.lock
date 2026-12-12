@@ -19516,11 +19516,14 @@ dependencies = [
 name = "signal-app"
 version = "26.12.3"
 dependencies = [
+ "actions",
+ "agent-socket",
  "dioxus",
  "dioxus-native",
  "dirs",
  "headless-window",
  "launcher-model",
+ "libc",
  "library-bundle",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -19534,6 +19537,7 @@ dependencies = [
  "signal-pages",
  "signal-performance",
  "signal-performance-fake",
+ "studio",
  "studio-config",
  "telemetry",
  "tempfile",
@@ -19664,6 +19668,25 @@ checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
  "errno",
  "libc",
+]
+
+[[package]]
+name = "signal-lens"
+version = "26.12.3"
+dependencies = [
+ "action-surface",
+ "actions",
+ "architect-surface",
+ "effect-chains",
+ "item",
+ "patch-change",
+ "project",
+ "serde_json",
+ "session",
+ "signal",
+ "signal-performance",
+ "song-place",
+ "track",
 ]
 
 [[package]]
@@ -20273,6 +20296,29 @@ dependencies = [
  "serde",
  "serde_json",
  "show",
+]
+
+[[package]]
+name = "song-notes-lens"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "marker",
+ "project",
+ "serde_json",
+ "song-place",
+]
+
+[[package]]
+name = "song-place"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "marker",
+ "project",
+ "serde_json",
+ "tempo-map",
+ "time 26.12.3",
 ]
 
 [[package]]
@@ -20892,6 +20938,7 @@ dependencies = [
  "show-position",
  "showcase-kit",
  "signal",
+ "signal-lens",
  "signal-live-view",
  "signal-performance",
  "signal-performance-conformance",
@@ -20899,6 +20946,7 @@ dependencies = [
  "signal-view-model",
  "song",
  "song-base",
+ "song-notes-lens",
  "song-template",
  "stage-feed-inprocess",
  "stage-link",
@@ -21318,6 +21366,8 @@ dependencies = [
  "lighting-lens",
  "serde_json",
  "session",
+ "signal-lens",
+ "song-notes-lens",
 ]
 
 [[package]]
