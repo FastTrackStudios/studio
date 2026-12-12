@@ -22,6 +22,40 @@ enter_dev_shell() {
     fi
 }
 
+# The OTLP ingest key every shipped build carries, exported as
+# FTS_OTLP_INGEST_KEY: `telemetry` embeds it when it compiles
+# (telemetry::setup::BAKED_INGEST_KEY), so every install sends its spans and
+# crash reports to otel.fasttrackstudio.app out of the box. It can only write
+# telemetry. Never committed, never printed. In order: FTS_OTLP_INGEST_KEY if
+# already set; else the file $FTS_OTLP_INGEST_KEY_FILE (default
+# ~/.config/fts/otlp-ingest-key; mode 0600 or 0400, or it is not read); else
+# the macOS keychain item "fts-otlp-ingest-key". With none, the bundle is
+# built without it and exports nothing (said once): the build does not fail.
+# Rotating it: docs/telemetry.md.
+load_ingest_key() {
+    if [ -n "${FTS_OTLP_INGEST_KEY:-}" ]; then
+        export FTS_OTLP_INGEST_KEY
+        return 0
+    fi
+    local file="${FTS_OTLP_INGEST_KEY_FILE:-$HOME/.config/fts/otlp-ingest-key}" mode key=""
+    if [ -f "$file" ]; then
+        mode="$(stat -c %a "$file" 2>/dev/null || stat -f %Lp "$file")"
+        case "$mode" in
+            400 | 600) key="$(tr -d ' \r\n' < "$file")" ;;
+            *) echo "warning: $file is mode $mode, not 0600: not read" >&2 ;;
+        esac
+    fi
+    if [ -z "$key" ] && command -v security >/dev/null 2>&1; then
+        key="$(security find-generic-password -s fts-otlp-ingest-key -w 2>/dev/null || true)"
+    fi
+    if [ -n "$key" ]; then
+        export FTS_OTLP_INGEST_KEY="$key"
+    else
+        unset FTS_OTLP_INGEST_KEY
+        echo "warning: no OTLP ingest key (FTS_OTLP_INGEST_KEY, $file, or keychain item fts-otlp-ingest-key): this bundle will export no telemetry" >&2
+    fi
+}
+
 # The dx to bundle with, on stdout.
 find_dx() {
     local candidate

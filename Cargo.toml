@@ -589,7 +589,8 @@ tracing-subscriber = "0.3"
 tracing-opentelemetry = "0.34"
 opentelemetry = "0.33"
 opentelemetry_sdk = "0.33"
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "metrics", "internal-logs"] }
+# reqwest-rustls: the default endpoint is https (otel.fasttrackstudio.app); without a TLS stack every export would fail.
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics", "internal-logs"] }
 
 # ── the screens (features/ui and the -view crates) ──
 # Frame, the design and control-surface engine, from its own repository

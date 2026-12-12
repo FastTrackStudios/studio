@@ -61,6 +61,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 enter_dev_shell "$@"
+load_ingest_key
 
 mode="${1:-sim}"
 # Which app (docs/apps.md): studio (default; app.fasttrackstudio.studio.rewrite)
