@@ -70,6 +70,87 @@ pub const SETS: &[Set] = &[
         ],
     },
     Set {
+        name: "multitrack",
+        about: "What every Session task starts and ends with: the set and the song read, the transport, the faders (volume, pan, mute, solo, trim, polarity, a send's level), mix snapshots, measuring and listening, history marks, undo and save",
+        ops: &[
+            "engine",
+            "studio.windows",
+            "studio.look",
+            "studio.use_song",
+            "read.get_setlists",
+            "read.get_setlist",
+            "read.get_project",
+            "read.get_transport",
+            "read.get_session",
+            "read.get_chart",
+            "read.get_chart_at",
+            "read.get_followed_song",
+            "song_notes",
+            "transport.play",
+            "transport.stop",
+            "transport.seek",
+            "history.undo",
+            "history.redo",
+            "watch.changes_since",
+            "project_file.open_session",
+            "project_file.save_session",
+            "project_history.mark_history",
+            "project_history.restore_history",
+            "project_history.begin_history_step",
+            "project_history.end_history_step",
+            "mixer.set_volume",
+            "mixer.set_pan",
+            "mixer.set_mute",
+            "mixer.set_solo",
+            "mixer.set_trim",
+            "mixer.set_polarity",
+            "routing.set_send_level",
+            "mix_snapshot.take_snapshot",
+            "mix_snapshot.recall_snapshot",
+            "mix_snapshot.compare_snapshot",
+            "listen.measure_mix",
+            "listen.listen",
+            "listen.align_mics",
+            "plugin_query.list_effects",
+            "effects_read.list_chains",
+        ],
+    },
+    Set {
+        name: "songs",
+        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change (not the teams, events and lineups: those are FastTrackStudio's)",
+        ops: &[
+            "read.get_library",
+            "read.get_setlist_problems",
+            "read.get_set_performance",
+            "library.put_song",
+            "library.remove_song",
+            "library.set_artist",
+            "library.set_tags",
+            "setlist.create_setlist",
+            "setlist.rename_setlist",
+            "setlist.delete_setlist",
+            "setlist.duplicate_setlist",
+            "setlist.add_entry",
+            "setlist.remove_entry",
+            "setlist.move_entry",
+            "setlist.set_entry_key",
+            "setlist.set_entry_arrangement",
+            "setlist.set_entry_notes",
+            "setlist.set_entry_colour",
+            "setlist.set_entry_transition",
+            "perform.open_setlist",
+            "perform.close_setlist",
+            "perform.play_setlist",
+            "perform.stop_setlist",
+            "perform.next_song",
+            "perform.previous_song",
+            "perform.go_to_song",
+            "song_key.change_song_key",
+            "song_key.set_key_change",
+            "song_key.remove_key_change",
+        ],
+    },
+    Set {
         name: "ignition",
         about: "What every lighting task starts and ends with: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song open or not (studio.use_song), the project and session read, playing, stopping and seeking, undo and redo, and saving",
         ops: &[
@@ -205,7 +286,7 @@ pub const SETS: &[Set] = &[
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
     Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; palettes and schemes, the desk and its looks, lighting items, what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "setlist_lighting", "lighting_declared", "lights_read", "effect_library"] },
     Set { name: "lighting_rig", about: "The rig and the show by hand, beyond programming a song: fixtures and the patch, venues imported, fixture types, safety rules, DMX outputs, the cue list by hand and the programmer (big schemas: asked for apart from `lighting`)", ops: &["patch", "patch_import", "show_import", "desk_convert", "fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
-    Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
+    Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "song_notes", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
     Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
     Set { name: "window", about: "The window's own: its workspace, docks, windows and arrangement view (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement"] },
@@ -461,8 +542,8 @@ pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> S
 
 /// `profile`'s server over `surface` (and `scripts` for the `script` tool).
 pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
-    // Studio offers every set but another app's own (`signal*`: Signal's, which `tools` would list and its size grow by).
-    let offered = |name: &str| profile.offers.map_or(!name.starts_with("signal"), |offers| offers.contains(&name));
+    // Studio offers every set but another app's own (`signal*`: Signal's; `multitrack`, `songs`: Session's), which `tools` would list and its size grow by.
+    let offered = |name: &str| profile.offers.map_or(!(name.starts_with("signal") || matches!(name, "multitrack" | "songs")), |offers| offers.contains(&name));
     let mut sets: Vec<ToolSet> = SETS.iter().filter(|set| offered(set.name)).map(|set| ToolSet::new(set.name, set.about, set.ops.iter().copied())).collect();
     let more = unsorted(surface.ops());
     if profile.more && !more.is_empty() {
@@ -480,6 +561,9 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
         None => server,
     }
 }
+
+mod session_app;
+pub use session_app::{INSTRUCTIONS as SESSION_INSTRUCTIONS, SESSION, prompts as session_prompts};
 
 #[cfg(test)]
 mod tests;
