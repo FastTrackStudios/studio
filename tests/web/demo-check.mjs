@@ -46,11 +46,18 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "applic
 const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
 
 // An app's bundle at the root of an origin of its own, `/studio/api` to the node.
+// As the deploy's Caddy does: the prefix kept by the node (here stripped), the client's
+// own address in X-Forwarded-For (a distinct one per origin, so each is its own visitor).
+const prefixes = ["/studio/api", "/demo/api"];
+const prefixOf = (path) => prefixes.find((prefix) => path === prefix || path.startsWith(prefix + "/") || path.startsWith(prefix + "?"));
+let visitors = 0;
 function serve(root) {
+  const visitor = `198.51.100.${10 + visitors++}`;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
-    if (url.pathname.startsWith("/studio/api")) {
-      const upstream = httpRequest({ host: nodeUrl.hostname, port: nodeUrl.port, path: req.url.slice("/studio/api".length) || "/", method: req.method, headers: { ...req.headers, host: nodeUrl.host } }, (answer) => {
+    const prefix = prefixOf(url.pathname);
+    if (prefix) {
+      const upstream = httpRequest({ host: nodeUrl.hostname, port: nodeUrl.port, path: req.url.slice(prefix.length) || "/", method: req.method, headers: { ...req.headers, host: nodeUrl.host, "x-forwarded-for": visitor } }, (answer) => {
         res.writeHead(answer.statusCode, answer.headers);
         answer.pipe(res);
       });
@@ -59,7 +66,7 @@ function serve(root) {
       return;
     }
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
-    if (url.pathname === "/config.json") return res.writeHead(200, { ...headers, "content-type": "application/json" }).end(JSON.stringify({ drive: "/studio/api", callback: "/auth/callback", demo: space }));
+    if (url.pathname === "/config.json") return res.writeHead(200, { ...headers, "content-type": "application/json" }).end(JSON.stringify({ drive: "/studio/api", callback: "/auth/callback", demo: { space, api: "/demo/api" } }));
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
     let file = join(root, path);
     if (!existsSync(file) || path.endsWith("/")) {
@@ -75,7 +82,8 @@ function serve(root) {
   });
   server.on("upgrade", (req, socket, head) => {
     const upstream = connect(Number(nodeUrl.port), nodeUrl.hostname, () => {
-      upstream.write(`${req.method} ${req.url.slice("/studio/api".length) || "/"} HTTP/1.1\r\n` + Object.entries({ ...req.headers, host: nodeUrl.host }).map(([k, v]) => `${k}: ${v}`).join("\r\n") + "\r\n\r\n");
+      const prefix = prefixOf(new URL(req.url, "http://x").pathname) ?? "";
+      upstream.write(`${req.method} ${req.url.slice(prefix.length) || "/"} HTTP/1.1\r\n` + Object.entries({ ...req.headers, host: nodeUrl.host, "x-forwarded-for": visitor }).map(([k, v]) => `${k}: ${v}`).join("\r\n") + "\r\n\r\n");
       upstream.write(head);
       socket.pipe(upstream).pipe(socket);
     });
@@ -106,8 +114,15 @@ async function browser(label) {
   let next = 1;
   const waiting = new Map();
   const errors = [];
+  const requests = []; // what the page asked for, in order (Network)
+  const traces = []; // what the page says of itself ("demo: …" on the console)
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
+    if (message.method === "Runtime.consoleAPICalled" && message.params.type === "log") {
+      const said = message.params.args.map((a) => a.value ?? a.description).join(" ");
+      if (said.startsWith("demo: ")) traces.push(said);
+    }
+    if (message.method === "Network.requestWillBeSent") requests.push(`${message.params.request.method} ${message.params.request.url.replace(/^https?:\/\/[^/]+/, "")}`);
     if (message.id && waiting.has(message.id)) {
       const { ok, fail } = waiting.get(message.id);
       waiting.delete(message.id);
@@ -132,6 +147,7 @@ async function browser(label) {
   await page("Page.enable");
   await page("Runtime.enable");
   await page("Log.enable");
+  await page("Network.enable");
   const js = async (expression) => {
     const { result, exceptionDetails } = await page("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
@@ -150,15 +166,22 @@ async function browser(label) {
     const { data } = await page("Page.captureScreenshot", { format: "png" });
     await writeFile(join(shots, name + ".png"), Buffer.from(data, "base64"));
   };
+  // A region of the page as the PNG it paints (the mixer is drawn on a canvas: its pixels are what changes).
+  const clip = async (x, y, width, height) => (await page("Page.captureScreenshot", { format: "png", clip: { x, y, width, height, scale: 1 } })).data;
+  const click = async (x, y) => {
+    for (const type of ["mousePressed", "mouseReleased"]) await page("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
+  const navigate = (url) => page("Page.navigate", { url });
   const press = (selector) => js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
   const close = async () => {
-    try { await send("Browser.close"); } catch {}
+    // A browser that is gone never answers: don't wait for it.
+    try { await Promise.race([send("Browser.close"), new Promise((ok) => setTimeout(ok, 3000))]); } catch {}
     socket.close();
     await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
     if (chrome.exitCode === null) chrome.kill("SIGKILL");
     await rm(profile, { recursive: true, force: true });
   };
-  return { page, js, until, view, shot, press, errors, close };
+  return { page, js, until, view, shot, press, clip, click, navigate, errors, requests, traces, close };
 }
 
 const results = [];
@@ -185,9 +208,11 @@ async function run() {
   for (const app of apps) clients[app.name] = await browser(app.name);
   const status = async (app) => (await fetch(origins[app.name] + "/studio/api/sandbox/status", { cache: "no-store" })).json();
 
+  let editors = null;
   try {
+    const only = process.env.ONLY ?? "";
     // 1. Each app's /demo, in its own browser: the set opens, no sign-in, no errors; phone and desktop.
-    for (const app of apps) {
+    for (const app of only === "edit" ? [] : apps) {
       const c = clients[app.name];
       const origin = origins[app.name];
       const head = await fetch(origin + "/demo", { redirect: "manual" });
@@ -210,7 +235,7 @@ async function run() {
     }
 
     // 2. The countdown matches the node's timer.
-    for (const app of apps) {
+    for (const app of only === "edit" ? [] : apps) {
       const c = clients[app.name];
       const before = await status(app);
       const text = await c.js(`document.querySelector("[data-demo-text]")?.innerText`);
@@ -221,45 +246,145 @@ async function run() {
       check(`${app.name}: the countdown matches the node's reset time`, Math.abs(said - left) <= 3, `banner ${shown?.[0] ?? text}, node ${left.toFixed(1)} s (epoch ${before.epoch})`);
     }
 
-    // 3. One presses play, the others follow (Session → Ignition, Signal).
-    const [first, ...others] = apps;
+    // 3. One presses play, the others follow (Session → Ignition, Signal): each page's banner says where its transport is.
+    const [first, ...others] = only === "edit" ? [apps[0]] : apps;
     const lead = clients[first.name];
-    await lead.until(`!!document.querySelector("[data-home-press=play-the-set]")`, 20000);
+    const transport = (c) => c.js(`(() => { const b = document.querySelector("[data-demo-banner]"); return b ? b.dataset.demoPlaying + ":" + b.dataset.demoSong : null })()`);
+    if (only !== "edit") await lead.until(`!!document.querySelector("[data-home-press=play-the-set]")`, 20000);
     const startedAt = (await status(first)).epoch;
-    const pressed = await lead.press("[data-home-press=play-the-set]");
-    check(`${first.name}: pressed play`, !!pressed);
-    for (const app of others) {
-      const c = clients[app.name];
-      const playing = await c.until(`document.querySelector("[data-home-press=now-toggle]")?.getAttribute("aria-label") === "Pause"`, 15000);
-      check(`${app.name}: follows ${first.name}'s play, live`, !!playing);
-      await c.shot(`${app.name}-demo-following`);
+    if (only !== "edit") check(`${first.name}: starts stopped`, (await transport(lead)).startsWith("false"), await transport(lead));
+    if (only !== "edit") {
+      const pressed = await lead.press("[data-home-press=play-the-set]");
+      check(`${first.name}: pressed play`, !!pressed);
+      const leading = await lead.until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "true"`, 10000);
+      check(`${first.name}: is playing`, !!leading, await transport(lead));
+      const song = (await transport(lead)).split(":")[1];
+      for (const app of others) {
+        const c = clients[app.name];
+        const playing = await c.until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "true"`, 15000);
+        check(`${app.name}: follows ${first.name}'s play, live`, !!playing, await transport(c));
+        check(`${app.name}: on the same song as ${first.name}`, (await transport(c)).split(":")[1] === song, `${await transport(c)} vs ${song}`);
+        await c.shot(`${app.name}-demo-following`);
+      }
+      await lead.press("[data-home-press=play-song]"); // pause, in the song's view
+      const paused = await lead.until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "false"`, 10000);
+      check(`${first.name}: pressed pause`, !!paused, await transport(lead));
+      for (const app of others) {
+        const stopped = await clients[app.name].until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "false"`, 15000);
+        check(`${app.name}: follows ${first.name}'s pause`, !!stopped, await transport(clients[app.name]));
+      }
+      await lead.shot(`${first.name}-demo-after-pause`);
     }
-    const toggled = await lead.press("[data-home-press=now-toggle]");
-    check(`${first.name}: pressed pause`, !!toggled);
-    for (const app of others) {
-      const stopped = await clients[app.name].until(`document.querySelector("[data-home-press=now-toggle]")?.getAttribute("aria-label") === "Play"`, 15000);
-      check(`${app.name}: follows ${first.name}'s pause`, !!stopped);
+
+    // 3b. An edit in one Session, seen by another Session (the mixer is drawn on a canvas: the first strip's pixels).
+    const session = apps.find((app) => app.name === "session");
+    const strip = [250, 255, 82, 55]; // the first channel's S and M buttons, at 1440x900 (under the demo banner)
+    const mixer = async (c) => {
+      await c.view(1440, 900, false);
+      await c.navigate(origins.session + "/demo");
+      await c.until(`!!document.querySelector("[data-home-press=open-view]") || !!document.querySelector("[data-home-press=open-the-set]")`, 60000);
+      await wait(1000);
+      const hasMixer = `[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].some((b) => b.dataset.homeTab === "Mixer")`;
+      // Open, pressed again until the view is there (a press can land before the page listens).
+      for (let i = 0; i < 20 && !(await c.js(hasMixer)); i++) {
+        await c.press("[data-home-press=open-view]");
+        await c.until(hasMixer, 1500);
+      }
+      if (!(await c.js(hasMixer))) console.log("     no Mixer tab; the pill:", await c.js(`JSON.stringify({ tabs: [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab), presses: [...document.querySelectorAll("[data-home-press]")].map((b) => b.dataset.homePress), said: document.querySelector("[data-said]")?.innerText })`));
+      await c.js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === "Mixer")?.click()`);
+      await c.until(`[...document.querySelectorAll("[data-session-view=Mixer] canvas")].some((c) => c.width > 0)`, 30000);
+      if (process.env.DEBUG_MIXER) {
+        const t0 = Date.now();
+        for (const at of [3, 15, 40]) {
+          await wait(Math.max(0, at * 1000 - (Date.now() - t0)));
+          console.log(`     mixer +${at}s:`, await c.js(`JSON.stringify({ measuring: document.body.innerText.includes("measuring"), canvases: [...document.querySelectorAll("canvas")].map((k) => k.width + "x" + k.height), tab: document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab })`));
+          await c.shot(`session-mixer-t${at}`);
+        }
+      }
+      // The mixer paints once it has measured (a big session takes a while on a software renderer).
+      // (its status line says "measuring…" for good, drawn or not: the strips are what to wait for)
+      await wait(8000);
+    };
+    if (session && process.env.EDIT !== "0") {
+      editors = { a: await browser("edit-a"), b: await browser("edit-b") };
+      await mixer(editors.a);
+      await mixer(editors.b);
+      // What the sandbox's tree says of the first song's folder (names and hashes): it changes when a page saves.
+      const folderOf = async () => (await fetch(`${origins.session}/demo/api/tree?space=${space}&path=${encodeURIComponent("Studio/Songs/DTLA Cinematic Intro")}`)).text();
+      const treeBefore = await folderOf();
+      const before = { a: await editors.a.clip(...strip), b: await editors.b.clip(...strip) };
+      check("two Sessions on the same mixer see the same strip", before.a === before.b);
+      await editors.a.shot("session-demo-mixer-before");
+      const askedBefore = { a: editors.a.requests.length, b: editors.b.requests.length };
+      await editors.a.click(291, 290); // M: mute (or unmute) the first channel
+      await wait(2500);
+      const afterA = await editors.a.clip(...strip);
+      check("session A: the edit (a mute) changed its own strip", afterA !== before.a);
+      let saved = false;
+      for (let i = 0; i < 30 && !saved; i++) { saved = (await folderOf()) !== treeBefore; if (!saved) await wait(500); }
+      check("session A's edit reached the sandbox's tree (saved as a guest)", saved);
+      if (afterA === before.a) console.log("     (the click changed nothing: the check below would be vacuous)");
+      const seen = afterA !== before.a && await (async () => {
+        for (let i = 0; i < 40; i++) { if ((await editors.b.clip(...strip)) === afterA) return true; await wait(500); }
+        return false;
+      })();
+      check("session B sees A's edit live", !!seen);
+      const asked = (c, from) => c.requests.slice(from).filter((url) => !/sandbox\/status|\/otlp/.test(url)).map((url) => url.slice(0, 150));
+      console.log("     A asked for, after the click:", JSON.stringify(asked(editors.a, askedBefore.a)));
+      console.log("     B asked for, after the click:", JSON.stringify(asked(editors.b, askedBefore.b)));
+      console.log("     B said:", JSON.stringify(editors.b.traces));
+      if (!seen) {
+        // A canvas that paints a frame late: a pointer move over it, then look again.
+        await editors.b.page("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 400 });
+        await wait(1500);
+        const nudged = (await editors.b.clip(...strip)) === afterA;
+        console.log(`     (after a pointer move over B: ${nudged ? "B shows the edit" : "B still shows the original"})`);
+        editors.c = await browser("edit-c");
+        await mixer(editors.c);
+        check("a Session opened now sees A's edit (it is in the shared layer)", (await editors.c.clip(...strip)) === afterA);
+        await editors.c.shot("session-demo-mixer-edit-c");
+      }
+      await editors.a.shot("session-demo-mixer-edit-a");
+      await editors.b.shot("session-demo-mixer-edit-b");
+      check("no console errors through the edit", editors.a.errors.length === 0 && editors.b.errors.length === 0, [...editors.a.errors, ...editors.b.errors].slice(0, 3).join(" | "));
+      editors.before = before;
     }
 
     // 4. After the reset every page is back to the original.
-    if (process.env.RESET) {
-      await lead.press("[data-home-press=now-toggle]"); // playing again, to be thrown away
-      for (const app of others) await clients[app.name].until(`document.querySelector("[data-home-press=now-toggle]")?.getAttribute("aria-label") === "Pause"`, 15000);
+    if (process.env.RESET && only !== "edit") {
+      await lead.press("[data-home-press=play-song]"); // playing again, to be thrown away
+      const stamps = {};
+      for (const app of apps) {
+        const c = clients[app.name];
+        const on = await c.until(`document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "true"`, 15000);
+        check(`${app.name}: playing again, before the reset`, !!on, on ? "" : `${await transport(c)} (lead ${await transport(lead)})`);
+        stamps[app.name] = await c.js(`performance.timeOrigin`);
+      }
       const s = await status(first);
-      const wait_ms = Math.max(0, s.resets_at - s.now) + 15000;
+      const wait_ms = Math.max(0, s.resets_at - s.now) + 12000;
       console.log(`     waiting ${(wait_ms / 1000).toFixed(0)} s for the reset…`);
       await wait(wait_ms);
       const after = await status(first);
       check("the node reset (epoch changed)", after.epoch > startedAt, `epoch ${startedAt} → ${after.epoch}`);
       for (const app of apps) {
         const c = clients[app.name];
-        const back = await c.until(`!document.querySelector("[data-opening]") && !!document.querySelector("[data-demo-text]") && document.querySelector("[data-home-press=now-toggle]")?.getAttribute("aria-label") !== "Pause"`, 60000);
-        check(`${app.name}: back to the original after the reset (reloaded, not playing)`, !!back);
+        const back = await c.until(`performance.timeOrigin !== ${stamps[app.name]} && !document.querySelector("[data-opening]") && document.querySelector("[data-demo-banner]")?.dataset.demoPlaying === "false"`, 60000);
+        check(`${app.name}: reloaded by itself and back to the original after the reset (not playing)`, !!back);
         await c.shot(`${app.name}-demo-after-reset`);
         check(`${app.name}: no console errors through the reset`, c.errors.length === 0, c.errors.slice(0, 3).join(" | "));
       }
+      if (editors?.before) {
+        // Reload by itself on a reset; whoever opens the mixer now finds the original.
+        await mixer(editors.b);
+        // Painted when the strip has as much in it as it had (a blank canvas is a few bytes).
+        for (let i = 0; i < 90 && (await editors.b.clip(...strip)).length < editors.before.b.length * 0.5; i++) await wait(1000);
+        const now = await editors.b.clip(...strip);
+        check("after the reset the edit is gone (the mixer is the original again)", now === editors.before.b);
+        await editors.b.shot("session-demo-mixer-after-reset");
+      }
     }
   } finally {
+    for (const c of [editors?.a, editors?.b, editors?.c]) await c?.close();
     for (const app of apps) await clients[app.name]?.close();
     for (const server of servers) server.close();
   }

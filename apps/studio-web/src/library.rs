@@ -299,6 +299,10 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
                 &library.org.clone(),
                 &folder,
                 Box::new(move |change| {
+                    // The demo's reset is at hand: this page reloads, and the file is about to be gone.
+                    if crate::demo::resetting() {
+                        return;
+                    }
                     let known = library.hashes.borrow().get(&change.path).cloned();
                     if change.gone || library.writing.borrow().contains(&change.path) || (change.hash.is_some() && change.hash == known) {
                         return;
