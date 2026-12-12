@@ -882,7 +882,8 @@ fn answer_without_pictures(mut answer: Value) -> Value {
 }
 
 /// `studio look [--out picture.png] [--window <n|id|title>] [--anchor <selector>]
-/// [--crop x,y,w,h] [--scale 0.5] [--elements]`: what a window shows: the
+/// [--crop x,y,w,h] [--scale 0.5] [--elements] [--press <selector[@ms]>]… [--size WxH]`:
+/// what a window shows: the
 /// answer as JSON on stdout (the elements with `--elements`), its picture
 /// to `--out`.
 pub fn look(args: &[String]) -> i32 {
@@ -907,6 +908,15 @@ pub fn look(args: &[String]) -> i32 {
     }
     if let Some(scale) = flag(args, "--scale").and_then(|s| s.parse::<f64>().ok()) {
         asked.insert("scale".into(), json!(scale));
+    }
+    // `--size WxH`: drawn from its state at that size, not the presented frame.
+    if let Some((width, height)) = flag(args, "--size").and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))) {
+        asked.insert("width".into(), json!(width));
+        asked.insert("height".into(), json!(height));
+    }
+    let presses: Vec<&String> = args.windows(2).filter(|pair| pair[0] == "--press").map(|pair| &pair[1]).collect();
+    if !presses.is_empty() {
+        asked.insert("press".into(), json!(presses));
     }
     asked.insert("elements".into(), json!(args.iter().any(|arg| arg == "--elements")));
     let out = flag(args, "--out");

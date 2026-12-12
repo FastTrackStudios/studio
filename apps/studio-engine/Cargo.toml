@@ -110,6 +110,7 @@ lighting-item-document.workspace = true
 lighting-item-player.workspace = true
 # `lighting_item_read.unreachable`: what an item plays that no press could.
 desk-items.workspace = true
+tempo-map.workspace = true
 # What lighting items play against, made from the project; the DMX rate.
 show-cook.workspace = true
 # `patch_import.import_venue`: a venue folder read as a rig, its fixture types from the lighting data.

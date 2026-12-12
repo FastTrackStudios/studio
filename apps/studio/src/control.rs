@@ -57,7 +57,7 @@ enum Ask {
     Describe,
     /// The window drawn again from its state at `size` points: its
     /// elements, and its pixels when `picture`.
-    Draw { size: (u32, u32), picture: bool, anchor: Option<String> },
+    Draw { size: (u32, u32), picture: bool, anchor: Option<String>, press: Vec<String> },
 }
 
 enum Answer {
@@ -74,6 +74,8 @@ struct Drawn {
     picture: Option<Picture>,
     screenset: Option<String>,
     took: Duration,
+    /// Each press asked for: what it matched and how long it took.
+    pressed: Vec<Value>,
 }
 
 /// RGBA pixels.
@@ -123,7 +125,7 @@ impl Slot {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.run_request(request.action)),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
-                Ask::Draw { size, picture, anchor } => Answer::Drawn(draw(platform, screen, size, picture, anchor.as_deref())),
+                Ask::Draw { size, picture, anchor, press } => Answer::Drawn(draw(platform, screen, size, picture, anchor.as_deref(), &press)),
             };
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);
@@ -178,8 +180,8 @@ impl Host {
         self.inbox.put(window, ask).recv_timeout(WINDOW_ANSWERS_WITHIN).ok()
     }
 
-    fn draw(&self, window: usize, size: (u32, u32), picture: bool, anchor: Option<String>) -> Result<Drawn, String> {
-        match self.ask(window, Ask::Draw { size, picture, anchor }) {
+    fn draw(&self, window: usize, size: (u32, u32), picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
+        match self.ask(window, Ask::Draw { size, picture, anchor, press }) {
             Some(Answer::Drawn(drawn)) => drawn,
             _ => Err(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
         }
@@ -231,7 +233,8 @@ impl agent_socket::Host for Host {
         let window = window.unwrap_or(0).min(self.windows - 1);
         let began = Instant::now();
         // The window's own presented frame, where it's on screen.
-        let live = match (&self.shots, look.picture) {
+        // A size asked for, or presses: drawn from its state, not the frame.
+        let live = match (&self.shots, look.picture && look.press.is_empty() && look.width.is_none()) {
             (Some(socket), true) => Some(shot(socket, &window_id(window))?),
             _ => None,
         };
@@ -242,9 +245,9 @@ impl agent_socket::Host for Host {
         let shot_took = began.elapsed();
         // The state drawn again: the elements, an anchor's box, and the
         // picture itself where there's no live one.
-        let needs_tree = look.elements || look.anchor.is_some();
+        let needs_tree = look.elements || look.anchor.is_some() || !look.press.is_empty();
         let drawn = if needs_tree || live.is_none() {
-            Some(self.draw(window, size, live.is_none() && look.picture, look.anchor.clone())?)
+            Some(self.draw(window, size, live.is_none() && look.picture, look.anchor.clone(), look.press.clone())?)
         } else {
             None
         };
@@ -293,6 +296,11 @@ impl agent_socket::Host for Host {
                 "drawn": drawn.as_ref().map(|drawn| ms(drawn.took)),
                 "crop_scale_encode": ms(encode.elapsed()),
             });
+        }
+        if let Some(drawn) = &drawn
+            && !drawn.pressed.is_empty()
+        {
+            seen["pressed"] = Value::Array(drawn.pressed.clone());
         }
         if look.elements
             && let Some(drawn) = drawn
@@ -365,7 +373,7 @@ fn decode(bytes: &[u8]) -> Result<Picture, String> {
 /// and anchors on screen, the box `anchor` names, and, asked for, pixels.
 /// On the window's thread (its state isn't `Send`): the window misses
 /// frames for as long as this takes (`took`).
-fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, anchor: Option<&str>) -> Result<Drawn, String> {
+fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, anchor: Option<&str>, press: &[String]) -> Result<Drawn, String> {
     use dioxus::prelude::*;
     let began = Instant::now();
     let (width, height) = (size.0.clamp(320, 7680), size.1.clamp(240, 4320));
@@ -405,6 +413,7 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
     // engraved and painted apart) taken in, as the window has it by the
     // time anyone looks.
     drawn.settle_until_quiet(0.0, Duration::from_millis(400), Duration::from_secs(2));
+    let pressed = press.iter().map(|asked| press_in(&mut drawn, (width, height), asked)).collect();
     let tree = [handles.geometry.borrow().clone(), handles.mixer_geometry.borrow().clone(), handles.midi_geometry.borrow().clone()]
         .into_iter()
         .flatten()
@@ -435,7 +444,40 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
         picture,
         screenset: handles.screenset(),
         took: began.elapsed(),
+        pressed,
     })
+}
+
+/// `asked` (`selector` or `selector@ms`) pressed in `drawn`, held for its
+/// ms (the window kept running meanwhile, on the wall clock), and let go:
+/// what it matched and how long the press, the hold and the release took.
+fn press_in(drawn: &mut headless_window::Headless, size: (u32, u32), asked: &str) -> Value {
+    let (selector, hold) = match asked.rsplit_once('@') {
+        Some((selector, ms)) if ms.parse::<u64>().is_ok() => (selector, ms.parse::<u64>().unwrap_or(0)),
+        _ => (asked, 0),
+    };
+    let tree = drawn.tree();
+    let Some(at) = headless_window::find_matching(&tree, selector, Some(size)) else {
+        return json!({ "press": asked, "error": "nothing on screen matches it" });
+    };
+    let (x, y, w, h) = tree.elements[at].shown;
+    let point = (x + w / 2.0, y + h / 2.0);
+    let clock = Instant::now();
+    let now = |clock: &Instant| clock.elapsed().as_secs_f64() * 1e3;
+    let began = Instant::now();
+    drawn.down(point, now(&clock));
+    drawn.settle(now(&clock));
+    let down = began.elapsed();
+    while clock.elapsed() < Duration::from_millis(hold) {
+        std::thread::sleep(Duration::from_millis(8));
+        drawn.settle(now(&clock));
+    }
+    let up_began = Instant::now();
+    drawn.up(point, now(&clock));
+    drawn.settle(now(&clock));
+    let up = up_began.elapsed();
+    drawn.settle_until_quiet(now(&clock), Duration::from_millis(300), Duration::from_secs(3));
+    json!({ "press": asked, "at": [point.0.round(), point.1.round()], "down_ms": ms(down), "up_ms": ms(up), "total_ms": ms(began.elapsed()) })
 }
 
 #[cfg(feature = "window")]

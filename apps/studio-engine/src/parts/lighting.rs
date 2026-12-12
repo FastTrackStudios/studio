@@ -117,10 +117,10 @@ impl Engine {
             Action::PlaybackRead(playback::PlaybackRead::FixtureTests) => Ok(answer(serde_json::to_value(self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone()))),
             Action::Playback(press) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
-                let desk = self.project.state().show.desk.clone();
+                let reads = self.press_reads();
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
                 let was = lighting.live().masters.intensity;
-                let next = self.live_now(&lighting).apply(&desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
+                let next = self.live_from(&lighting, &reads).apply(&reads.desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
                 // The grand master scales every intensity as it leaves (the
                 // timeline's too), from the next frame; FX size and speed
                 // are the desk's clips' (desk-items).
@@ -515,14 +515,43 @@ impl Engine {
     /// (#1149 step 5), so what's read and what's pressed next agree with
     /// what plays.
     fn live_now(&self, lighting: &lighting_item_player::LightingSource) -> playback::Live {
-        let project = self.project.state();
-        let items: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND).cloned().collect();
+        self.live_from(lighting, &self.press_reads())
+    }
+
+    /// [`live_now`](Self::live_now) from `reads`.
+    fn live_from(&self, lighting: &lighting_item_player::LightingSource, reads: &PressRead) -> playback::Live {
         let live = lighting.live();
-        let now = desk_items::expire(&live, &items, &project.tempo, self.playhead());
+        let now = desk_items::expire_from(&live, &reads.starts, &reads.tempo, self.playhead());
         if now != live {
             lighting.set_live(now.clone());
         }
         now
+    }
+
+    /// What a press reads of the project: the batch's, while one is held
+    /// and nothing else ran since; else read now (once, not per use).
+    fn press_reads(&self) -> std::sync::Arc<PressRead> {
+        let mut held = self.press_reads.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.depth > 0
+            && let Some(reads) = &held.reads
+        {
+            return reads.clone();
+        }
+        let project = self.project.state();
+        let reads = std::sync::Arc::new(PressRead {
+            starts: desk_items::press_starts(project.items.all(), &project.tempo),
+            desk: project.show.desk,
+            tempo: project.tempo,
+        });
+        if held.depth > 0 {
+            held.reads = Some(reads.clone());
+        }
+        reads
+    }
+
+    /// The project may have changed: the next press reads it again.
+    pub(crate) fn press_reads_stale(&self) {
+        self.press_reads.lock().unwrap_or_else(PoisonError::into_inner).reads = None;
     }
 
     /// `read` answered from the lights the outlet last published: none
@@ -574,7 +603,10 @@ impl Engine {
     /// hold is a press a column), each of which would build the whole show.
     #[must_use]
     pub fn hold_lighting_builds(&self) -> LightingHold {
-        LightingHold(self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hold())
+        let built = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hold();
+        let mut held = self.press_reads.lock().unwrap_or_else(PoisonError::into_inner);
+        held.depth += 1;
+        LightingHold { _built: built, reads: self.press_reads.clone() }
     }
 
     /// How many times the lighting items' show was built, ever (an edit to
@@ -955,4 +987,32 @@ mod freezing {
 
 /// [`Engine::hold_lighting_builds`]'s guard: dropped, the show builds if a
 /// change came while held.
-pub struct LightingHold(#[expect(dead_code, reason = "held for its Drop")] lighting_item_player::Hold);
+/// Its presses read the project once between them (`PressReads`).
+pub struct LightingHold {
+    _built: lighting_item_player::Hold,
+    reads: std::sync::Arc<Mutex<PressReads>>,
+}
+
+impl Drop for LightingHold {
+    fn drop(&mut self) {
+        let mut held = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
+        held.depth = held.depth.saturating_sub(1);
+        if held.depth == 0 {
+            held.reads = None;
+        }
+    }
+}
+
+/// The batches of presses held, and what they read of the project.
+#[derive(Default)]
+pub struct PressReads {
+    depth: u32,
+    reads: Option<std::sync::Arc<PressRead>>,
+}
+
+/// What a desk press reads of the project.
+pub(crate) struct PressRead {
+    desk: playback::Desk,
+    starts: std::collections::BTreeMap<playback::ColumnId, Vec<f64>>,
+    tempo: tempo_map::TempoMap,
+}

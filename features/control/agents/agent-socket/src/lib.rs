@@ -161,6 +161,14 @@ pub struct Look {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
+    /// Pressed first, in order, in the window drawn again from its state
+    /// (never the window on screen): each a selector of its attributes, held
+    /// for `@<ms>` when given (`[data-console-act=Hit]@400`). What they do
+    /// is done for real (the engine, the lights); the picture and elements
+    /// are of the drawn window after them, and `pressed` says how long each
+    /// took.
+    #[serde(default)]
+    pub press: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -177,6 +185,7 @@ impl Default for Look {
             scale: None,
             width: None,
             height: None,
+            press: Vec::new(),
         }
     }
 }

@@ -403,6 +403,8 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
     // Talking on: laid over the stage again after anything that set it.
     let relay = busk.talking && drives.iter().any(|d| d.replaces_stage() || *d == Drive::Talking(true));
+    // A hold in this batch: what it took is locked over the show, after all.
+    let held = drives.iter().any(|d| matches!(d, Drive::Hold { .. }));
     // The batch's presses build the show once, at the end, not once each.
     let _built_once = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().hold_lighting_builds());
     for one in drives {
@@ -474,6 +476,19 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     }
     if switched || busk.cues != launcher_model::busk::SongCues::All {
         song_cues(screen, busk.cues);
+    }
+    if held {
+        lock_held(screen);
+    }
+}
+
+/// A hold (Walk-in, Blue Out, Black Out) over the programmed show: every
+/// column the hands have live locked, so no cue of the song's takes one
+/// back and nothing lets it go but its release (`ReleaseAll`).
+fn lock_held(screen: &Screen) {
+    let locks = screen.desk_live().locks_for(&screen.project.peek().show.desk, playback::SongCues::Off);
+    for lock in locks {
+        let _ = screen.run_playback(lock);
     }
 }
 
@@ -776,6 +791,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
         async move {
             let mut ticks: u32 = 0;
             let mut was_playing = screen.transport.peek().playing;
+            let mut hold_laid = false;
             loop {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
                 ticks = ticks.wrapping_add(1);
@@ -792,6 +808,26 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 was_playing = playing;
                 if ticks % LIVE_EVERY == 0 && *shown.peek() {
                     refresh_live(&screen, live);
+                }
+                // A hold laid outlasts anything that drops what's live
+                // (another song opened, its desk with it): laid again while
+                // held. (The walk-in a busk starts on isn't laid until
+                // pressed: the show plays.)
+                if ticks % LIVE_EVERY == 0 {
+                    let hold = busk.peek().hold;
+                    match hold {
+                        None => hold_laid = false,
+                        Some(hold) => {
+                            let locked = screen.desk_live().columns.values().any(|column| column.locked);
+                            if locked {
+                                hold_laid = true;
+                            } else if hold_laid {
+                                tracing::info!(hold = hold.name(), "a hold lost its columns (another song, a reset): laid again");
+                                let now = busk.peek().clone();
+                                drive(&screen, &now, vec![Drive::Hold { hold, fade: 0.0 }]);
+                            }
+                        }
+                    }
                 }
                 if !ticking(&busk.peek()) {
                     continue;
