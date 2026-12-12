@@ -98,6 +98,18 @@ pub trait SignalHost {
         let _ = section;
         self.choose(entry);
     }
+    /// Song `entry`'s sections changed (a patch, a name, one added,
+    /// deleted or moved), kept in the cue sheet. The one way the sheet is
+    /// edited.
+    ///
+    /// # Errors
+    ///
+    /// The host keeps no cue sheet ("not here"), or refuses the edit (why,
+    /// in words).
+    fn edit_cues(&self, entry: EntryId, edit: signal_cues::CueEdit) -> Result<(), String> {
+        let _ = (entry, edit);
+        Err("not here".to_owned())
+    }
     /// One section on (`forward`) or back, as the pedal's step switch does.
     fn step(&self, forward: bool) {
         let _ = forward;

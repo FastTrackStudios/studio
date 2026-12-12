@@ -111,3 +111,43 @@ fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one()
     assert_eq!(marks(&run, "data-signal-section-mark"), ["now"], "Verse on");
     assert!(!run.has("[data-signal-section=Chorus]"), "song one folded");
 }
+
+/// `edit_cues`, the one way the cue sheet is edited: the sheet saved in
+/// Signal's home with the one it replaces kept, and the section on played
+/// again when its patch changed.
+#[test]
+fn an_edit_of_the_cues_is_saved_with_a_backup_and_replays_the_section_on() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let one = library.entries[0].clone();
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": { one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}] }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let editor = host.clone();
+    let mut run = Run::open(host, DESKTOP);
+    run.until("song one's first cue", Duration::from_secs(20), |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"));
+
+    run.step = "the section on given another patch";
+    editor.0.edit_cues(one.0, signal_cues::CueEdit::SetPatch { section: 0, patch: "crunch".into() }).expect("the edit");
+    run.until("the new patch on", Duration::from_secs(10), |run| shows(run, &one.1, "Intro · crunch (1/2)"));
+    let saved = std::fs::read_to_string(home.join(signal_assembly::CUE_SHEET)).expect("the sheet");
+    assert!(saved.contains("crunch"), "saved: {saved}");
+    let backups: Vec<String> = std::fs::read_dir(&home)
+        .expect("the home")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("cues.json.bak-"))
+        .collect();
+    assert_eq!(backups.len(), 1, "the sheet it replaced kept: {backups:?}");
+    let backup = std::fs::read_to_string(home.join(&backups[0])).expect("the backup");
+    assert!(backup.contains("Clean Verb"), "the backup is the old sheet");
+
+    run.step = "a refused edit";
+    let why = editor.0.edit_cues(one.0, signal_cues::CueEdit::Delete { section: 9 }).expect_err("refused");
+    assert!(why.contains("no section 10"), "{why}");
+}

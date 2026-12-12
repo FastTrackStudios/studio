@@ -68,6 +68,8 @@ launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.
 signal-performance.workspace = true
 signal-performance-fake.workspace = true
+# tests/cues.rs: the cue sheet's edits.
+signal-cues.workspace = true
 show-link.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
