@@ -253,6 +253,15 @@ impl ShowPlayer for Shared {
     }
 }
 
+// layout:allow(static) whether the demo's reset is at hand: the banner sets it, the library's watch reads it
+static RESETTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the node is about to throw the sandbox's layer away (or has): what changes on Drive
+/// then is not read, for the page is reloading, and the file it would ask for is gone.
+pub fn resetting() -> bool {
+    RESETTING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// How often the status is asked, and how often (nearer the reset) it is, ms.
 const POLL_MS: u32 = 2_000;
 const POLL_NEAR_MS: u32 = 500;
@@ -261,7 +270,7 @@ const POLL_NEAR_MS: u32 = 500;
 /// that what's changed isn't kept. A new epoch (the layer thrown away) or the demo switched off
 /// reloads the page.
 #[component]
-pub fn Banner(sandbox: Sandbox) -> Element {
+pub fn Banner(sandbox: Sandbox, playing: bool, song: Option<usize>) -> Element {
     let mut text = use_signal(|| banner_text(&sandbox.first, remaining_ms(sandbox.first.resets_at, sandbox.first.now), sandbox.first.here));
     let mut status = use_signal({
         let first = sandbox.first.clone();
@@ -279,6 +288,7 @@ pub fn Banner(sandbox: Sandbox) -> Element {
                     browser::sleep(if near { POLL_NEAR_MS } else { POLL_MS }).await;
                     let Some(now) = fetch_status(&sandbox.api, &sandbox.clock).await else { continue };
                     if !now.on || now.epoch != sandbox.epoch {
+                        RESETTING.store(true, std::sync::atomic::Ordering::Relaxed);
                         browser::reload();
                         return;
                     }
@@ -296,7 +306,9 @@ pub fn Banner(sandbox: Sandbox) -> Element {
                 loop {
                     let current = status.peek().clone();
                     let node_now = wall_ms() + sandbox.clock.get();
-                    let line = banner_text(&current, remaining_ms(current.resets_at, node_now), current.here);
+                    let left = remaining_ms(current.resets_at, node_now);
+                    RESETTING.store(left < 2_000.0, std::sync::atomic::Ordering::Relaxed);
+                    let line = banner_text(&current, left, current.here);
                     if *text.peek() != line {
                         text.set(line);
                     }
@@ -308,6 +320,9 @@ pub fn Banner(sandbox: Sandbox) -> Element {
     rsx! {
         div {
             "data-demo-banner": "",
+            // Where this page's transport is (for the browser checks: what is shared shows here on every app).
+            "data-demo-playing": "{playing}",
+            "data-demo-song": song.map(|song| song.to_string()).unwrap_or_default(),
             role: "status",
             style: "flex:0 0 auto; display:flex; flex-wrap:wrap; gap:2px 14px; justify-content:center; align-items:center; padding:5px 12px; background:#2b2540; color:#e6defa; font:600 12px system-ui, sans-serif; text-align:center;",
             span { "data-demo-text": "", "{text}" }

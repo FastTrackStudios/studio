@@ -563,6 +563,9 @@ mod net {
         let init = web_sys::RequestInit::new();
         init.set_method(method);
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        // Never from the browser's cache: a file's address (`/tree/file?path=`) stays while what is
+        // there changes (another device's edit), and a stale answer is an edit never shown.
+        init.set_cache(web_sys::RequestCache::NoStore);
         let controller = web_sys::AbortController::new().map_err(unreachable)?;
         init.set_signal(Some(&controller.signal()));
         let first = if body.is_some() { UPLOAD_MS } else { ANSWER_MS };

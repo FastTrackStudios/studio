@@ -529,7 +529,7 @@ pub fn Studio(ready: Ready) -> Element {
             style: "position:fixed; inset:0; background:#000; display:flex; flex-direction:column;",
             style { {WEB_CSS} }
             if let Some(sandbox) = sandbox {
-                crate::demo::Banner { sandbox }
+                crate::demo::Banner { sandbox, playing: position.read().playing, song: position.read().song.as_ref().map(|song| song.song) }
             }
             div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
                 launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
