@@ -52,6 +52,33 @@ pub async fn config() -> Option<Config> {
     None
 }
 
+/// A panic, on the page: the splash (if it is still up) says "couldn't open", else
+/// a notice over the page. A panic stops the page, and the splash would otherwise
+/// stay up saying "Opening…" forever.
+pub fn show_panic(name: &str, why: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let why: String = why.chars().take(300).collect();
+        let text = format!("{name} couldn't open: it stopped unexpectedly ({why}). Reload to try again.");
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else { return };
+        if let Ok(Some(splash)) = document.query_selector("[data-opening]") {
+            let _ = splash.remove_attribute("data-opening");
+            let _ = splash.set_attribute("data-opening-failed", "");
+            splash.set_text_content(Some(&text));
+            return;
+        }
+        if let (Ok(notice), Some(body)) = (document.create_element("div"), document.body()) {
+            let _ = notice.set_attribute("data-panic", "");
+            let _ = notice.set_attribute("role", "alert");
+            let _ = notice.set_attribute("style", "position:fixed; left:0; right:0; top:0; z-index:2147483647; background:#7f1d1d; color:#fff; padding:12px 16px; font:14px system-ui, sans-serif;");
+            notice.set_text_content(Some(&text));
+            let _ = body.append_child(&notice);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (name, why);
+}
+
 /// Today, in days since 1970 (UTC, as Home says it).
 pub fn today_days() -> i64 {
     let ms = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
@@ -85,6 +112,22 @@ fn inner_width() -> f64 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     1440.0
+}
+
+/// `ms` milliseconds, on the page's own timer. (futures-timer's `Delay` reads
+/// `std::time`, which a browser's wasm doesn't have: it panics there.)
+pub async fn sleep(ms: u32) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let promise = js_sys::Promise::new(&mut |done, _| {
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, i32::try_from(ms).unwrap_or(i32::MAX));
+            }
+        });
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    futures_timer::Delay::new(std::time::Duration::from_millis(u64::from(ms))).await;
 }
 
 /// The next animation frame (a timer where there's none).

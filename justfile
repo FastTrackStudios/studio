@@ -549,6 +549,12 @@ web-apps: web-app-session web-app-ignition web-app-signal
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
 
+# The three apps opening a library as big as a real one (tens of thousands of
+# folders: sample libraries, a song's Media and Backups), from a throwaway Drive
+# node: each reaches the Overview in seconds, by a few dozen requests.
+web-open-large:
+    tests/web/open-large.sh target/dx
+
 # The page while working on it, the made-up library (`?fixture`).
 web-serve: web-signal web-engine web-stage
     cd apps/studio-web && dx serve --platform web -p studio-web

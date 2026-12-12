@@ -51,8 +51,11 @@ pub fn launch(product: Product) {
     #[cfg(target_arch = "wasm32")]
     {
         let name = product.package;
+        let shown = product.name();
         std::panic::set_hook(Box::new(move |info| {
-            web_sys::console::error_1(&format!("{name} panicked: {info}").into())
+            web_sys::console::error_1(&format!("{name} panicked: {info}").into());
+            // A panic leaves the splash up and says nothing on the page: show it.
+            browser::show_panic(shown, &info.to_string());
         }));
         dioxus::launch(app::App);
     }
