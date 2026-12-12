@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Bassman · Fender Bassman 5F6A - Super Clean",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 0.8643417358398438
+      },
+      "state": "{captures}/Fender Bassman/Fender Bassman 5F6A - Super Clean.nam",
+      "bypass": false
+    }
+  ]
+}

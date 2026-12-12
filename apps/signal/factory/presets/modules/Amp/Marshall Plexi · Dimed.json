@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall Plexi · MRSH MJR I Dimed BAL3 CAB",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -6.656898498535156
+      },
+      "state": "{captures}/Marshall Plexi/MRSH MJR I Dimed BAL3 CAB.nam",
+      "bypass": false
+    }
+  ]
+}

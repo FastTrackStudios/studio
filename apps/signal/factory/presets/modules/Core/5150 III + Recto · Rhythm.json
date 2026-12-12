@@ -1,0 +1,74 @@
+{
+  "blocks": [
+    {
+      "id": "precomp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Pre Comp",
+      "params": {
+        "attack": 20.0,
+        "ratio": 4.0,
+        "release": 200.0,
+        "threshold": -30.0
+      },
+      "bypass": true
+    },
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Red = Boost)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -7.048749923706055
+      },
+      "state": "{captures}/King of Tone/King of Tone ver4 Red channel set to Boost.nam",
+      "bypass": true
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Medium Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 2.591745376586914
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Medium Gain Blue.nam",
+      "bypass": true
+    },
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "5150 III + Recto · 5150 Stealth 100w Red Mesa OS - jp_is_out_of_tune",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -1.8037567138671875
+      },
+      "state": "{captures}/5150 III + Recto/5150 Stealth 100w Red Mesa OS - jp_is_out_of_tune.nam",
+      "bypass": false
+    },
+    {
+      "id": "comp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Post Comp",
+      "params": {
+        "attack": 25.0,
+        "knee": 6.0,
+        "makeup": 1.0,
+        "mix": 1.0,
+        "ratio": 2.0,
+        "release": 130.0,
+        "threshold": -25.5
+      },
+      "bypass": false
+    }
+  ]
+}

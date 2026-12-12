@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Mesa Dual Rectifier · 90sDualRec-FullRig-Red-Modn-Classic",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -10.087105751037598
+      },
+      "state": "{captures}/Mesa Dual Rectifier/90sDualRec-FullRig-Red-Modn-Classic.nam",
+      "bypass": false
+    }
+  ]
+}

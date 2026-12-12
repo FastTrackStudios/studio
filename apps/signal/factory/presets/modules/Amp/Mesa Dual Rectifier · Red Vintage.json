@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Mesa Dual Rectifier · _AMP_ DREC.G-DIO-BLD-RED-VNT Factory Molten Red - SM57",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -7.186850547790527
+      },
+      "state": "{captures}/Mesa Dual Rectifier/_AMP_ DREC.G-DIO-BLD-RED-VNT Factory Molten Red - SM57.nam",
+      "bypass": false
+    }
+  ]
+}

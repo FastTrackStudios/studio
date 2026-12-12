@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Plexi + AC30 · MRSH SL68 I Drive BRI CAB",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -11.744467735290527
+      },
+      "state": "{captures}/Plexi + AC30/MRSH SL68 I Drive BRI CAB.nam",
+      "bypass": false
+    }
+  ]
+}

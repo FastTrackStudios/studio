@@ -14,6 +14,8 @@
 //!                                               # drawn with no screen, pressed, saved as a PNG
 //! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
 //!                                               # old Signal's rig into a Signal home (`import_old`)
+//! signal factory-build OLD-RIG-DIR apps/signal/factory
+//!                                               # its presets and Worship profile as the factory library
 //! ```
 //!
 //! The library is Studio's (`studio-config`: `STUDIO_SONGS`,
@@ -53,6 +55,9 @@ pub fn main() -> ExitCode {
     if args.first().is_some_and(|first| first == "import-old") {
         return crate::import_old::run(&args[1..]);
     }
+    if args.first().is_some_and(|first| first == "factory-build") {
+        return crate::import_old::factory_build(&args[1..]);
+    }
     let (shot_to, args) = match args.split_first() {
         Some((first, rest)) if first == "shot" => match rest.split_first() {
             Some((out, rest)) => (Some(PathBuf::from(out)), rest.to_vec()),
@@ -80,6 +85,15 @@ pub fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The factory library into Signal's home (the user's own files win).
+    if !matches!(options.mode, Mode::Controller { .. })
+        && let Some(factory) = crate::factory::bundled()
+    {
+        match crate::factory::install(&factory, &signal_assembly::signal_home()) {
+            Ok(done) => tracing::info!(factory = %factory.display(), written = done.written, kept = done.kept, "signal: the factory library installed"),
+            Err(why) => tracing::warn!(%why, "signal: the factory library wasn't installed"),
+        }
+    }
     let host = match open(&options) {
         Ok(host) => host,
         Err(why) => {

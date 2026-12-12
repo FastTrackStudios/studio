@@ -1,0 +1,167 @@
+{
+  "blocks": [
+    {
+      "id": "precomp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Pre Comp",
+      "params": {
+        "attack": 30.0,
+        "knee": 6.0,
+        "makeup": 2.0,
+        "mix": 1.0,
+        "ratio": 2.5,
+        "release": 150.0,
+        "threshold": -19.5
+      },
+      "bypass": false
+    },
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Both Sides)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -4.455951690673828
+      },
+      "state": "{captures}/King of Tone/King of Tone both sides.nam",
+      "bypass": false
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Low Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -3.4864349365234375
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Low Gain Blue.nam",
+      "bypass": true
+    },
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Deluxe + AC30 · EDGY - Fender Deluxe Reverb 1965 _Hyper Accuracy_",
+      "params": {
+        "input_db": -4.007999897003174,
+        "output_db": -19.095518112182617
+      },
+      "state": "{captures}/Deluxe + AC30/EDGY - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Deluxe + AC30/TF 66 DR 1X12 JENSN C12NA - 57 R121 70-30.wav"
+      },
+      "bypass": false
+    },
+    {
+      "id": "gate",
+      "kind": {
+        "signal": "gate"
+      },
+      "name": "Gate",
+      "params": {
+        "attack": 1.0,
+        "release": 120.0,
+        "threshold": -62.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "comp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Post Comp",
+      "params": {
+        "attack": 20.0,
+        "knee": 8.0,
+        "makeup": 2.0,
+        "mix": 1.0,
+        "ratio": 2.0,
+        "release": 400.0,
+        "threshold": -24.5
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 1",
+      "params": {
+        "div_l": 6.0,
+        "div_r": 6.0,
+        "feedback": 0.2800000011920929,
+        "link": 1.0,
+        "mix": 0.19952623149688797,
+        "profile": 2.0,
+        "time_l": 350.0,
+        "time_r": 350.0,
+        "time_sync": 1.0
+      },
+      "bypass": true
+    },
+    {
+      "id": "delay2",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 2",
+      "params": {
+        "div_l": 10.0,
+        "div_r": 10.0,
+        "feedback": 0.6200000047683716,
+        "link": 1.0,
+        "mix": 0.1,
+        "profile": 0.0,
+        "time_l": 600.0,
+        "time_r": 600.0,
+        "time_sync": 1.0
+      },
+      "bypass": true
+    },
+    {
+      "id": "verb",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 1",
+      "params": {
+        "decay": 0.41999998688697815,
+        "mix": 0.07943282347242814,
+        "profile": 1.0,
+        "size": 0.44999998807907104
+      },
+      "bypass": true
+    },
+    {
+      "id": "verb2",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 2",
+      "params": {
+        "decay": 0.8500000238418579,
+        "mix": 0.1,
+        "profile": 1.0,
+        "size": 0.5
+      },
+      "bypass": true
+    }
+  ]
+}

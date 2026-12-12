@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall Plexi · _AMP_ JCM800-2203-MODIFIED-LO Edge of Breakup - BLEND _3",
+      "params": {
+        "input_db": 6.0,
+        "output_db": -24.743093490600586
+      },
+      "state": "{captures}/Marshall Plexi/_AMP_ JCM800-2203-MODIFIED-LO Edge of Breakup - BLEND _3.nam",
+      "bypass": false
+    }
+  ]
+}

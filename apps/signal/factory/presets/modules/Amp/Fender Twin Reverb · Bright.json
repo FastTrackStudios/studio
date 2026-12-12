@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Twin Reverb · Fender 65_ Twin Reverb_2x12_BRIGHT_SM57",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 0.2282733917236328
+      },
+      "state": "{captures}/Fender Twin Reverb/Fender 65_ Twin Reverb_2x12_BRIGHT_SM57.nam",
+      "bypass": false
+    }
+  ]
+}

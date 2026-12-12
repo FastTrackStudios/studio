@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JCM800 + AC30 · JCM800 Lo P6 B8 M4 T7 G4",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -13.320806503295898
+      },
+      "state": "{captures}/JCM800 + AC30/JCM800 Lo P6 B8 M4 T7 G4.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/JCM800 + AC30/M25 UL 1960TV 4x12 SM57 1.75in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

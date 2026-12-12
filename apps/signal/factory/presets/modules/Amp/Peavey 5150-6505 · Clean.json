@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Peavey 5150/6505 · PEAVEY - 5150 II - CLEAN - B0 - G3.0",
+      "params": {
+        "input_db": -7.992000102996826,
+        "output_db": -23.369937896728516
+      },
+      "state": "{captures}/Peavey 5150-6505/PEAVEY - 5150 II - CLEAN - B0 - G3.0.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Peavey 5150-6505/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

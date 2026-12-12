@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Soldano SLO-100 · _AMP_ SLO100-OVD The King - BLEND _3",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -6.961858749389648
+      },
+      "state": "{captures}/Soldano SLO-100/_AMP_ SLO100-OVD The King - BLEND _3.nam",
+      "bypass": false
+    }
+  ]
+}

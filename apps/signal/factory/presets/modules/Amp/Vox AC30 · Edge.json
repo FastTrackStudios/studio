@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Vox AC30 · VX TB30 BR Edge0 BAL2 CAB FREE",
+      "params": {
+        "input_db": -7.992000102996826,
+        "output_db": -12.336833953857422
+      },
+      "state": "{captures}/Vox AC30/VX TB30 BR Edge0 BAL2 CAB FREE.nam",
+      "bypass": false
+    }
+  ]
+}

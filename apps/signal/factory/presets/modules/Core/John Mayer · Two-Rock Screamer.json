@@ -1,0 +1,47 @@
+{
+  "blocks": [
+    {
+      "id": "precomp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Pre Comp",
+      "params": {
+        "attack": 20.0,
+        "ratio": 4.0,
+        "release": 200.0,
+        "threshold": -30.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "comp",
+      "kind": {
+        "signal": "comp"
+      },
+      "name": "Post Comp",
+      "params": {
+        "attack": 20.0,
+        "ratio": 3.0,
+        "release": 100.0,
+        "threshold": -24.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "ampeq",
+      "kind": {
+        "signal": "eq"
+      },
+      "name": "Amp EQ",
+      "params": {
+        "freq_1": 80.0,
+        "freq_2": 212.0,
+        "freq_3": 560.0,
+        "freq_4": 1400.0,
+        "freq_5": 5500.0
+      },
+      "bypass": false
+    }
+  ]
+}

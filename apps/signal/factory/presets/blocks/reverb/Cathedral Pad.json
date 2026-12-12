@@ -1,0 +1,12 @@
+{
+  "params": {
+    "damping": 0.6000000238418579,
+    "decay": 0.7132999897003174,
+    "mix": 0.3981071705534972,
+    "modulation": 0.5,
+    "predelay": 100.0,
+    "profile": 1.0,
+    "size": 1.0
+  },
+  "bypass": false
+}

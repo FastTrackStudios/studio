@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Vox AC30 · _65 AC30_6 - The Iconic Cleanish",
+      "params": {
+        "input_db": -7.992000102996826,
+        "output_db": -1.4528923034667969
+      },
+      "state": "{captures}/Vox AC30/_65 AC30_6 - The Iconic Cleanish.nam",
+      "bypass": false
+    }
+  ]
+}

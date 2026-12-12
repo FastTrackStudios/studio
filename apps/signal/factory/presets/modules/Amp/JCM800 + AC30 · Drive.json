@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JCM800 + AC30 · Jcm800",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 0.10596275329589844
+      },
+      "state": "{captures}/JCM800 + AC30/Jcm800.nam",
+      "bypass": false
+    }
+  ]
+}

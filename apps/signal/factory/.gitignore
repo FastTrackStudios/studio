@@ -1,0 +1,3 @@
+# The factory captures: FastTrackStudios/signal-factory-captures (private),
+# pulled in at build time by scripts/signal-factory-captures.sh.
+/captures/

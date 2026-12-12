@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Marshall JCM800 · _AMP_ JCM800-2203-MODIFIED-LO Edge of Breakup - BLEND _3",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -4.774892807006836
+      },
+      "state": "{captures}/Marshall JCM800/_AMP_ JCM800-2203-MODIFIED-LO Edge of Breakup - BLEND _3.nam",
+      "bypass": false
+    }
+  ]
+}

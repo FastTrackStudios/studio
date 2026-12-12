@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Bogner Uberschall · Uberschall Capture 16 Clean - Emil Rohbe",
+      "params": {
+        "input_db": -7.992000102996826,
+        "output_db": -11.96031665802002
+      },
+      "state": "{captures}/Bogner Uberschall/Uberschall Capture 16 Clean - Emil Rohbe.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Bogner Uberschall/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

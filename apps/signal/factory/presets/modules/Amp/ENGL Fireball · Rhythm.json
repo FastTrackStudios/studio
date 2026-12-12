@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "ENGL Fireball · ENGL FIREBALL 100",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -18.390153884887695
+      },
+      "state": "{captures}/ENGL Fireball/ENGL FIREBALL 100.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/ENGL Fireball/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}
