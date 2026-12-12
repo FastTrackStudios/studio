@@ -9,7 +9,7 @@ use drive_access::{ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
 pub use signal_rig_link::{Command as RigCommand, LinkedRig, RigState as LinkedRigState, builtin_parameters};
-pub use web_drive_access::{WebDrive, sign_in};
+pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
 
 /// The setlist store the page runs: the org's folders, in memory.
 pub type Store = setlist_files::FolderStore<MemoryFiles>;
@@ -24,11 +24,26 @@ pub fn web_drive(base: &str, share: Option<ShareLink>) -> WebDrive {
     WebDrive::new(base, share)
 }
 
+/// Drive's API at `base` as a guest, whoever is signed in here (the public demo).
+pub fn guest_drive(base: &str) -> WebDrive {
+    WebDrive::anonymous(base)
+}
+
 /// The Drive the page reads: the server's, or the one in memory.
 #[derive(Clone)]
 pub enum AnyDrive {
     Web(WebDrive),
     Fake(FakeDrive),
+}
+
+impl AnyDrive {
+    /// Everyone else in `org`'s tree, live (the demo's shared transport): none on the made-up library.
+    pub fn crowd(&self, org: &OrgId, heard: impl FnMut(Heard) + 'static) -> Option<Crowd> {
+        match self {
+            AnyDrive::Web(drive) => Some(drive.crowd(org, heard)),
+            AnyDrive::Fake(_) => None,
+        }
+    }
 }
 
 /// One call on whichever drive this is.

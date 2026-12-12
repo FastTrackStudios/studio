@@ -68,7 +68,12 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>) -> Element {
 fn lights_query() -> String {
     #[cfg(target_arch = "wasm32")]
     {
-        let search = web_sys::window().and_then(|window| window.location().search().ok()).unwrap_or_default();
+        let location = web_sys::window().map(|window| window.location());
+        // The public demo takes no lights link from its address (no output, no other machine's lights).
+        if location.as_ref().and_then(|location| location.pathname().ok()).is_some_and(|path| crate::opening::is_demo_path(&path)) {
+            return String::new();
+        }
+        let search = location.and_then(|location| location.search().ok()).unwrap_or_default();
         search.trim_start_matches('?').split('&').find(|pair| pair.starts_with("lights=")).map(|pair| format!("&{pair}")).unwrap_or_default()
     }
     #[cfg(not(target_arch = "wasm32"))]
