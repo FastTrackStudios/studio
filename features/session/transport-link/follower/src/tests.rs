@@ -91,3 +91,57 @@ fn a_hosts_sections_are_read_again_on_another_song_and_after_a_while() {
     assert_eq!(sections.of(Some(2), 1_000.0 + SECTIONS_AGAIN_MS, || read("D"))[0].name, "D", "a while on");
     assert_eq!(reads, 3);
 }
+
+fn show(entry: u64, seconds: f64, playing: bool, rate: f64) -> Followed {
+    Followed { entry: Some(entry), seconds, playing, section: None, rate }
+}
+
+fn here(entry: u64, seconds: f64, playing: bool) -> Here {
+    Here { entry: Some(entry), seconds, playing }
+}
+
+#[test]
+fn the_reference_bends_toward_a_small_gap_and_jumps_a_big_one() {
+    let mut clock = FollowClock::new(ChaseRules::AUDIO);
+    // On the show: plays at its rate.
+    assert_eq!(clock.chase(&show(1, 10.0, true, 1.0), here(1, 10.0, true)), Chase::Play { rate: 1.0 });
+    // 2 ms behind: a little faster (2 ms over the half-second catch-up: 0.4 %).
+    let Chase::Play { rate } = clock.chase(&show(1, 10.002, true, 1.0), here(1, 10.0, true)) else { panic!("a bend") };
+    assert!((rate - 1.004).abs() < 1e-9, "{rate}");
+    // 100 ms ahead: slower, but never more than 1 %.
+    assert_eq!(clock.chase(&show(1, 10.0, true, 1.0), here(1, 10.1, true)), Chase::Play { rate: 0.99 });
+    // 200 ms out: a jump.
+    assert_eq!(
+        clock.chase(&show(1, 10.0, true, 1.0), here(1, 10.2, true)),
+        Chase::Jump { entry: Some(1), seconds: 10.0, playing: true, rate: 1.0 }
+    );
+}
+
+#[test]
+fn another_song_play_or_stop_and_a_tempo_change_resync_at_once() {
+    let mut clock = FollowClock::new(ChaseRules::AUDIO);
+    let jump = |entry, seconds, playing, rate| Chase::Jump { entry: Some(entry), seconds, playing, rate };
+    assert_eq!(clock.chase(&show(2, 0.0, true, 1.0), here(1, 50.0, true)), jump(2, 0.0, true, 1.0), "another song");
+    assert_eq!(clock.chase(&show(2, 5.0, true, 1.0), here(2, 5.0, false)), jump(2, 5.0, true, 1.0), "the show started");
+    assert_eq!(clock.chase(&show(2, 6.0, true, 1.0), here(2, 6.0, true)), Chase::Play { rate: 1.0 });
+    assert_eq!(clock.chase(&show(2, 7.0, true, 1.05), here(2, 7.0, true)), jump(2, 7.0, true, 1.05), "a tempo change");
+    assert_eq!(clock.chase(&show(2, 8.0, true, 1.05), here(2, 8.0, true)), Chase::Play { rate: 1.05 }, "then on at the new rate");
+}
+
+#[test]
+fn stopped_it_holds_on_the_shows_place_and_is_put_there_when_off() {
+    let mut clock = FollowClock::new(ChaseRules::AUDIO);
+    assert_eq!(clock.chase(&show(1, 30.0, false, 1.0), here(1, 30.002, false)), Chase::Hold);
+    assert_eq!(
+        clock.chase(&show(1, 30.0, false, 1.0), here(1, 12.0, false)),
+        Chase::Jump { entry: Some(1), seconds: 30.0, playing: false, rate: 1.0 },
+        "a seek while stopped"
+    );
+}
+
+#[test]
+fn the_lights_never_bend_and_jump_past_the_seek_threshold() {
+    let mut clock = FollowClock::new(ChaseRules::LIGHTS);
+    assert_eq!(clock.chase(&show(1, 10.03, true, 1.0), here(1, 10.0, true)), Chase::Play { rate: 1.0 });
+    assert!(matches!(clock.chase(&show(1, 10.05, true, 1.0), here(1, 10.0, true)), Chase::Jump { .. }));
+}

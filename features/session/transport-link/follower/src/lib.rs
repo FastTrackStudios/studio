@@ -6,7 +6,8 @@
 //! the show is ([`Followed`]: the setlist entry, the seconds into its
 //! song, playing or not, the section). What it does with that is its own:
 //! Ignition steers its engine there ([`Steering`]), Signal moves its chart
-//! cursor and plays the section's patch.
+//! cursor and plays the section's patch, and a player of the reference
+//! chases it ([`FollowClock`]: bent toward it, or jumped when far out).
 //!
 //! Nothing here sleeps, spawns or opens a socket: the app's assembly dials
 //! the carrier and polls the follower from its own clock (milliseconds),
@@ -71,6 +72,8 @@ pub struct Followed {
     pub playing: bool,
     /// The section there, by name, when the source says.
     pub section: Option<String>,
+    /// The show's playback rate (1: as recorded; a tempo change moves it).
+    pub rate: f64,
 }
 
 impl Followed {
@@ -122,7 +125,13 @@ impl Follower {
     #[must_use]
     pub fn followed(&self, now: f64) -> Option<Followed> {
         let wanted = self.show.wanted(now)?;
-        Some(Followed { entry: wanted.entry, seconds: wanted.seconds, playing: wanted.playing, section: self.show.section().map(str::to_owned) })
+        Some(Followed {
+            entry: wanted.entry,
+            seconds: wanted.seconds,
+            playing: wanted.playing,
+            section: self.show.section().map(str::to_owned),
+            rate: self.show.rate(),
+        })
     }
 
     /// A press here (play, stop, a seek, another song) asked of the
@@ -211,6 +220,82 @@ impl Sections {
             self.read = Some((entry, now));
         }
         &self.spans
+    }
+}
+
+/// How a player chases the followed show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChaseRules {
+    /// Out by more than this, seconds, playing: a jump, not a bend.
+    pub jump_after: f64,
+    /// Stopped, put on the show's place when out by more than this.
+    pub parked_within: f64,
+    /// The most the rate is bent toward the show, as a fraction (0.01:
+    /// one percent, about 17 cents).
+    pub max_bend: f64,
+    /// How long a bend takes to close the gap, seconds (the bend is the
+    /// gap over this, at most [`max_bend`](Self::max_bend)).
+    pub catch_up: f64,
+    /// A rate changed by more than this is a tempo change: resynced.
+    pub tempo_change: f64,
+}
+
+impl ChaseRules {
+    /// The reference heard while following: small gaps bent away
+    /// (inaudibly slowly), a jump only when well out.
+    pub const AUDIO: ChaseRules = ChaseRules { jump_after: 0.150, parked_within: 0.005, max_bend: 0.01, catch_up: 0.5, tempo_change: 0.001 };
+    /// The lights (no pitch to hear): a jump as soon as [`show_follow::SEEK_AFTER`].
+    pub const LIGHTS: ChaseRules = ChaseRules { jump_after: show_follow::SEEK_AFTER, parked_within: show_follow::PARKED_WITHIN, max_bend: 0.0, catch_up: 0.5, tempo_change: 0.001 };
+}
+
+/// What a player does, this block, to be where the followed show is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Chase {
+    /// Stay as it is: stopped and on the show's place.
+    Hold,
+    /// Play on at `rate` (the show's, bent toward it).
+    Play { rate: f64 },
+    /// Go to `seconds` of song `entry` and play there (or stay stopped) at
+    /// `rate`: another song, play or stop, a tempo change, or out by more
+    /// than the rules let a bend close.
+    Jump { entry: Option<u64>, seconds: f64, playing: bool, rate: f64 },
+}
+
+/// A player's clock locked to the followed show: each block, where the
+/// show is ([`Followed`], on this device's clock) and where the player is
+/// ([`Here`]) give what it does ([`Chase`]). Holds no heap: callable from
+/// a player's block loop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FollowClock {
+    rules: ChaseRules,
+    /// The show's rate at the last chase (a change of it is a tempo change).
+    rate: Option<f64>,
+}
+
+impl FollowClock {
+    #[must_use]
+    pub fn new(rules: ChaseRules) -> FollowClock {
+        FollowClock { rules, rate: None }
+    }
+
+    /// What the player at `here` does to be where `show` is.
+    pub fn chase(&mut self, show: &Followed, here: Here) -> Chase {
+        let rules = self.rules;
+        let tempo_changed = self.rate.is_some_and(|rate| (rate - show.rate).abs() > rules.tempo_change);
+        self.rate = Some(show.rate);
+        let gap = show.seconds - here.seconds;
+        let jump = Chase::Jump { entry: show.entry, seconds: show.seconds, playing: show.playing, rate: show.rate };
+        if show.entry != here.entry || show.playing != here.playing || tempo_changed {
+            return jump;
+        }
+        if !show.playing {
+            return if gap.abs() > rules.parked_within { jump } else { Chase::Hold };
+        }
+        if gap.abs() > rules.jump_after {
+            return jump;
+        }
+        let bend = (gap / rules.catch_up).clamp(-rules.max_bend, rules.max_bend);
+        Chase::Play { rate: show.rate * (1.0 + bend) }
     }
 }
 

@@ -232,6 +232,12 @@ impl ShowLink {
         self.cue.as_ref()?.section.as_deref()
     }
 
+    /// The playback rate the coordinator last said (1: as recorded).
+    #[must_use]
+    pub fn rate(&self) -> f64 {
+        self.cue.as_ref().map_or(1.0, |cue| cue.position.rate)
+    }
+
     /// How the link stands at `now`.
     #[must_use]
     pub fn status(&self, now: f64) -> Status {
