@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Twin Reverb · Tim R Fender Twin Reverb Ch1 BR G06",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -15.85136890411377
+      },
+      "state": "{captures}/Fender Twin Reverb/Tim R Fender Twin Reverb Ch1 BR G06.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Fender Twin Reverb/1966 Bassman Cabinet with Jensen C12N - SM57 - Cap.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Dumble ODS · Dumble ODS Clean",
+      "params": {
+        "input_db": -5.0400002002716064,
+        "output_db": -3.242319107055664
+      },
+      "state": "{captures}/Dumble ODS/Dumble ODS Clean.nam",
+      "bypass": false
+    }
+  ]
+}

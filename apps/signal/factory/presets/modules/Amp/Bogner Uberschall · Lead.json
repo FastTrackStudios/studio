@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Bogner Uberschall · _AMP_ UBER.BLUE-Mar412-LEAD Basher - SM57",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -7.548111915588379
+      },
+      "state": "{captures}/Bogner Uberschall/_AMP_ UBER.BLUE-Mar412-LEAD Basher - SM57.nam",
+      "bypass": false
+    }
+  ]
+}

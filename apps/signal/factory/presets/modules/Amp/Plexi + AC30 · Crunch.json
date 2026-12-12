@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Plexi + AC30 · MRSH JM50LD I Crunch2 FAT CAB",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -8.985898971557617
+      },
+      "state": "{captures}/Plexi + AC30/MRSH JM50LD I Crunch2 FAT CAB.nam",
+      "bypass": false
+    }
+  ]
+}

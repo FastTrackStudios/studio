@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Soldano SLO-100 · SLO100_lead",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -19.4327449798584
+      },
+      "state": "{captures}/Soldano SLO-100/SLO100_lead.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Soldano SLO-100/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

@@ -317,6 +317,7 @@ fn summary(
         report.unmapped.len(),
         args.home.join(KEPT).join("report.md").display()
     ));
+    out.push_str("The same presets ship as Signal's factory library (docs/signal/factory.md); what is imported here wins over them.\n");
     out
 }
 
@@ -396,6 +397,65 @@ fn setlist_files(dir: &Path) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+/// The token a factory file names the captures folder by; installing it
+/// puts the home's captures folder in its place (`crate::factory`).
+pub const CAPTURES_TOKEN: &str = "{captures}";
+
+/// `signal factory-build <old-rig-dir> <factory-dir>`: the old rig's
+/// presets (block and module, Cores and tones) and its Worship profile as
+/// Signal's factory library, their captures named under
+/// [`CAPTURES_TOKEN`] (no machine's paths, no songs, sets or report). A
+/// file already as it would be is left alone.
+pub fn factory_build(raw: &[String]) -> std::process::ExitCode {
+    let [old, out] = raw else {
+        eprintln!("signal factory-build <old-rig-dir> <factory-dir>");
+        return std::process::ExitCode::from(2);
+    };
+    match build_factory(Path::new(old), Path::new(out)) {
+        Ok(summary) => {
+            println!("{summary}");
+            std::process::ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("signal factory-build: {why}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// The profiles the factory ships.
+const FACTORY_PROFILES: [&str; 1] = ["Worship"];
+
+fn build_factory(old: &Path, out: &Path) -> Result<String, String> {
+    let old = read_old(old)?;
+    let imported = old_signal_import::import(&old, CAPTURES_TOKEN).map_err(|why| why.to_string())?;
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let mut w = Writer {
+        home: out.to_owned(),
+        backups: std::env::temp_dir().join("signal-factory-backups").join(seconds.to_string()),
+        written: 0,
+        unchanged: 0,
+        backed_up: 0,
+    };
+    for profile in imported.profiles.iter().filter(|p| FACTORY_PROFILES.contains(&p.name.as_str())) {
+        profile.validate().map_err(|why| format!("profile {}: {why}", profile.name))?;
+        w.json(&format!("profiles/{}.json", profile.name), profile)?;
+    }
+    for p in &imported.presets {
+        w.json(&format!("presets/blocks/{}/{}.json", p.kind, p.name), &p.preset)?;
+    }
+    for p in &imported.module_presets {
+        w.json(&format!("presets/modules/{}/{}.json", p.module, p.name), &p.preset)?;
+    }
+    Ok(format!(
+        "factory: {} block presets, {} module presets, profiles {FACTORY_PROFILES:?}; {} files written, {} unchanged",
+        imported.presets.len(),
+        imported.module_presets.len(),
+        w.written,
+        w.unchanged
+    ))
 }
 
 #[cfg(test)]

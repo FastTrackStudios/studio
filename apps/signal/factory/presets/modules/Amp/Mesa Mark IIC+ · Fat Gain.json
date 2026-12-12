@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Mesa Mark IIC+ · Mesa Boogie IIC_ Combo Fat Gain",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -22.835859298706055
+      },
+      "state": "{captures}/Mesa Mark IIC+/Mesa Boogie IIC_ Combo Fat Gain.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Mesa Mark IIC+/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "params": {
+    "div_l": 6.0,
+    "div_r": 6.0,
+    "feedback": 0.7200000286102295,
+    "link": 1.0,
+    "mix": 0.7079457843841379,
+    "profile": 0.0,
+    "time_l": 340.0,
+    "time_r": 340.0,
+    "time_sync": 1.0
+  },
+  "bypass": false
+}

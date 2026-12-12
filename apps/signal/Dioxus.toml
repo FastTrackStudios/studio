@@ -24,6 +24,10 @@ short_description = "Signal: the rig, played alone or as the show's Signal devic
 # Signal's own icon, as its App Store Connect record (app.fasttrackstudio.signal)
 # has it: bundle/ios/, the iOS app's icon too once there is one.
 icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
+# The factory library (presets, the Worship profile, the captures), in
+# Contents/Resources/factory: installed into Signal's home at start
+# (src/factory.rs).
+resources = ["factory"]
 
 [bundle.macos]
 minimum_system_version = "13.0"

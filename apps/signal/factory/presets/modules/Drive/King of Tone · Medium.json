@@ -1,0 +1,30 @@
+{
+  "blocks": [
+    {
+      "id": "drive-1",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "King of Tone (Red = Boost)",
+      "params": {
+        "input_db": -4.799999713897705,
+        "output_db": -7.048749923706055
+      },
+      "state": "{captures}/King of Tone/King of Tone ver4 Red channel set to Boost.nam",
+      "bypass": false
+    },
+    {
+      "id": "drive-2",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "JHS Morning Glory (Medium Gain)",
+      "params": {
+        "input_db": 0.0,
+        "output_db": 2.591745376586914
+      },
+      "state": "{captures}/JHS Morning Glory/JHS Morning Glory V4 - Medium Gain Blue.nam",
+      "bypass": true
+    }
+  ]
+}

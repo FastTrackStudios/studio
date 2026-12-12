@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Bogner Uberschall · BOG UU II Gain BAL CAB",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -12.61709213256836
+      },
+      "state": "{captures}/Bogner Uberschall/BOG UU II Gain BAL CAB.nam",
+      "bypass": false
+    }
+  ]
+}

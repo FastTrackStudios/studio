@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Peavey 5150/6505 · PEAVEY - 6506 - RED - NORMAL - G9.0",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -24.24623680114746
+      },
+      "state": "{captures}/Peavey 5150-6505/PEAVEY - 6506 - RED - NORMAL - G9.0.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Peavey 5150-6505/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}
