@@ -8405,6 +8405,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "follower"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "show-follow",
+ "show-link",
+ "show-position",
+]
+
+[[package]]
 name = "font-types"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10636,6 +10647,7 @@ dependencies = [
  "carrier",
  "device-link",
  "dioxus",
+ "follower",
  "headless-window",
  "ignition-link",
  "lan-carrier",
@@ -19611,6 +19623,7 @@ dependencies = [
  "drum-trigger-engine",
  "effect-slot",
  "eq-engine",
+ "follower",
  "gate-engine",
  "lan-carrier",
  "launcher-model",
@@ -19628,7 +19641,6 @@ dependencies = [
  "serde_json",
  "setlist",
  "setlist-files",
- "show-link",
  "signal",
  "signal-cues",
  "signal-dsp",
@@ -20312,6 +20324,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "song-arrangement"
+version = "26.12.3"
+dependencies = [
+ "arrangement-canvas",
+ "dioxus",
+ "media",
+ "reference-lane",
+ "song-base",
+ "tempo-map",
+ "theme",
+ "timeline",
+ "timeline-lanes",
+ "web-time",
+]
+
+[[package]]
 name = "song-base"
 version = "26.12.3"
 dependencies = [
@@ -20925,6 +20953,7 @@ dependencies = [
  "fixture",
  "fixture-test",
  "flate2",
+ "follower",
  "fontique 0.12.0",
  "fts-audio-ui",
  "fts-theme",

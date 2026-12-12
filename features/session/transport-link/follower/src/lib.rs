@@ -1,0 +1,218 @@
+//! Following the show, whatever leads it: every app's one follower.
+//!
+//! An app picks a [`Source`] (our Studio/Session, or Ignition following
+//! Live, over the show link; Ableton Live through Studio Link) and reads,
+//! each tick, how the link stands ([`SyncStatus`]: waiting, up, lost) and where
+//! the show is ([`Followed`]: the setlist entry, the seconds into its
+//! song, playing or not, the section). What it does with that is its own:
+//! Ignition steers its engine there ([`Steering`]), Signal moves its chart
+//! cursor and plays the section's patch.
+//!
+//! Nothing here sleeps, spawns or opens a socket: the app's assembly dials
+//! the carrier and polls the follower from its own clock (milliseconds),
+//! so the rules are tested with plain values.
+
+use carrier::CarrierRef;
+use show_follow::{Ask, Here, Step, Wanted};
+use show_link::{ShowLink, Status};
+
+/// What leads the show this app follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// Our Studio, Session, or an Ignition that follows Live, over the
+    /// show link: `host[:port]`.
+    Studio { address: String },
+    /// Ableton Live through its Studio Link: its address or name.
+    Ableton { host: String },
+}
+
+impl Source {
+    /// The source as a person reads it: "Studio @ voyager.local:47711".
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Source::Studio { address } => format!("Studio @ {address}"),
+            Source::Ableton { host } => format!("Ableton @ {host}"),
+        }
+    }
+}
+
+/// How the link to the source stands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SyncStatus {
+    /// Nothing heard yet, and why when it's known (the pass, the address).
+    Waiting { why: Option<String> },
+    /// Heard; the last round trip.
+    Up { rtt_ms: f64 },
+    /// Heard before, nothing for `quiet_ms`: following on from the last
+    /// word (playing on), never stopping by itself.
+    Lost { quiet_ms: f64 },
+}
+
+impl SyncStatus {
+    /// Its kind in a word: waiting, up, lost.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SyncStatus::Waiting { .. } => "waiting",
+            SyncStatus::Up { .. } => "up",
+            SyncStatus::Lost { .. } => "lost",
+        }
+    }
+}
+
+/// Where the followed show is now, on this device's clock.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Followed {
+    /// The setlist entry of the song playing (the set file's id).
+    pub entry: Option<u64>,
+    /// Seconds into that song's own timeline.
+    pub seconds: f64,
+    pub playing: bool,
+    /// The section there, by name, when the source says.
+    pub section: Option<String>,
+}
+
+impl Followed {
+    /// What an engine steers to ([`Steering`]).
+    #[must_use]
+    pub fn wanted(&self) -> Wanted {
+        Wanted { entry: self.entry, seconds: self.seconds, playing: self.playing }
+    }
+}
+
+/// The follower of one [`Source`].
+pub struct Follower {
+    source: Source,
+    show: ShowLink,
+}
+
+impl Follower {
+    /// Following the Studio at `address` over `carrier` (the show link,
+    /// dialled by the app's assembly).
+    #[must_use]
+    pub fn studio(address: impl Into<String>, carrier: CarrierRef) -> Follower {
+        Follower { source: Source::Studio { address: address.into() }, show: ShowLink::new(carrier) }
+    }
+
+    /// What it follows.
+    #[must_use]
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    /// What came since the last poll taken, pings sent, at `now` (ms, this
+    /// device's clock). Whether a new word came.
+    pub fn poll(&mut self, now: f64) -> bool {
+        self.show.poll(now)
+    }
+
+    /// How the link stands at `now`; `trouble` is why the carrier isn't
+    /// joined, when it says (shown while waiting).
+    #[must_use]
+    pub fn sync(&self, now: f64, trouble: Option<String>) -> SyncStatus {
+        match self.show.status(now) {
+            Status::Waiting => SyncStatus::Waiting { why: trouble },
+            Status::Up { rtt_ms } => SyncStatus::Up { rtt_ms },
+            Status::Lost { quiet_ms } => SyncStatus::Lost { quiet_ms },
+        }
+    }
+
+    /// Where the show is at `now`: none until the source is heard.
+    #[must_use]
+    pub fn followed(&self, now: f64) -> Option<Followed> {
+        let wanted = self.show.wanted(now)?;
+        Some(Followed { entry: wanted.entry, seconds: wanted.seconds, playing: wanted.playing, section: self.show.section().map(str::to_owned) })
+    }
+
+    /// A press here (play, stop, a seek, another song) asked of the
+    /// source instead. Whether it went (joined).
+    pub fn ask(&mut self, ask: Ask) -> bool {
+        self.show.ask(ask)
+    }
+}
+
+/// A song asked for isn't asked for again sooner, ms (it may still be
+/// loading).
+pub const SONG_AGAIN_MS: f64 = 2_000.0;
+/// A seek isn't sent again sooner, ms (the transport takes it on a block).
+pub const SEEK_AGAIN_MS: f64 = 250.0;
+
+/// An engine's moves to be where the followed show is
+/// ([`show_follow::steer`]), not repeated while one is still landing.
+#[derive(Debug, Default)]
+pub struct Steering {
+    song_asked: Option<(u64, f64)>,
+    seeked: Option<f64>,
+}
+
+impl Steering {
+    /// What the engine `here` does at `now` (ms) to be where `wanted` is:
+    /// nothing while the song it asked for is still opening, no second
+    /// seek before the first lands.
+    pub fn steps(&mut self, here: Here, wanted: Wanted, now: f64) -> Vec<Step> {
+        let mut steps = Vec::new();
+        for step in show_follow::steer(here, wanted) {
+            match step {
+                Step::GoToSong { entry } => {
+                    if self.song_asked.is_some_and(|(asked, at)| asked == entry && now - at < SONG_AGAIN_MS) {
+                        return steps;
+                    }
+                    self.song_asked = Some((entry, now));
+                }
+                Step::Seek { .. } => {
+                    if self.seeked.is_some_and(|at| now - at < SEEK_AGAIN_MS) {
+                        continue;
+                    }
+                    self.seeked = Some(now);
+                }
+                Step::Play | Step::Stop => {}
+            }
+            steps.push(step);
+        }
+        steps
+    }
+}
+
+/// A song's section: where it starts and ends (seconds) and its name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub start: f64,
+    pub end: f64,
+    pub name: String,
+}
+
+/// The name of the section `seconds` falls in (its start in, its end
+/// out); none before the first, after the last, or between two.
+#[must_use]
+pub fn section_at(spans: &[Span], seconds: f64) -> Option<&str> {
+    spans.iter().find(|span| span.start <= seconds && seconds < span.end).map(|span| span.name.as_str())
+}
+
+/// How long a host keeps a song's sections before reading them again
+/// (an edit to its markers), ms.
+pub const SECTIONS_AGAIN_MS: f64 = 2_000.0;
+
+/// A host's copy of the open song's sections: read again when the song
+/// changes and every [`SECTIONS_AGAIN_MS`] (reading them may copy the
+/// whole project, too much for every tick).
+#[derive(Debug, Default)]
+pub struct Sections {
+    read: Option<(Option<u64>, f64)>,
+    spans: Vec<Span>,
+}
+
+impl Sections {
+    /// The sections of `entry` at `now` (ms): those kept, or `read()`'s.
+    pub fn of(&mut self, entry: Option<u64>, now: f64, read: impl FnOnce() -> Vec<Span>) -> &[Span] {
+        let fresh = self.read.is_some_and(|(kept, at)| kept == entry && now - at < SECTIONS_AGAIN_MS);
+        if !fresh {
+            self.spans = read();
+            self.read = Some((entry, now));
+        }
+        &self.spans
+    }
+}
+
+#[cfg(test)]
+mod tests;

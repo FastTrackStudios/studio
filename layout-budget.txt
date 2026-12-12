@@ -40,9 +40,9 @@
   10 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
-  28 carrier
+  50 carrier
    3 carrier-conformance
-   5 carrier-fake
+  10 carrier-fake
   10 changes
    2 changes-conformance
    0 changes-fake
@@ -125,6 +125,7 @@
   22 face-form
   19 finale-import
   90 fixture
+   5 follower
   29 fts-audio-ui
   42 fts-theme
   33 gate
@@ -348,10 +349,11 @@
   76 show
   14 show-cook
    0 show-engine
-   6 show-follow
+   7 show-follow
    9 show-import
-   5 show-link
+   6 show-link
   15 show-player
+  12 show-position
    0 showcase
    3 showcase-kit
   90 signal

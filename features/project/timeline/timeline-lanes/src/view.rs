@@ -24,10 +24,18 @@ pub fn Timeline(
     #[props(default)] play: Option<arrangement_canvas::cursor::Play>,
     #[props(default)] onseek: Option<EventHandler<f64>>,
     #[props(default)] style: String,
+    /// The view, when its owner moves it too (zoom buttons, following the
+    /// playhead); none: this timeline's own. `None` inside: fitted.
+    #[props(default)]
+    view: Option<Signal<Option<View>>>,
+    /// Told the lanes' width (right of the panel) when layout changes it.
+    #[props(default)]
+    onwidth: Option<EventHandler<f64>>,
 ) -> Element {
     let aim = use_hook(Aim::new);
     // The view as the wheel moved it; none: the song fitted to the box.
-    let mut moved = use_signal(|| None::<View>);
+    let own = use_signal(|| None::<View>);
+    let mut moved = view.unwrap_or(own);
     let mut size = use_signal(|| (0.0f64, 0.0f64));
     // Peeked: the canvas follows the lanes itself, and a signal read both
     // here and in the canvas below re-rendered the two without end.
@@ -73,6 +81,9 @@ pub fn Timeline(
                     spawn(async move {
                         if *size.peek() != now {
                             size.set(now);
+                            if let Some(onwidth) = onwidth {
+                                onwidth.call((now.0 - panel).max(0.0));
+                            }
                         }
                     });
                 },

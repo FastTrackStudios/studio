@@ -226,6 +226,18 @@ pub fn step(sections: &[usize], at: Place, forward: bool) -> Place {
     }
 }
 
+/// Where a followed show puts the sheet: song `song` of the set at the
+/// cue for `section` (its name, any case, spaces at either end aside), or
+/// the song's first cue when no section is said (a song just come). None
+/// when the section said isn't one of the song's cues: the patch playing
+/// stays.
+#[must_use]
+pub fn followed_place(cues: &[Cue], song: usize, section: Option<&str>) -> Option<Place> {
+    let Some(section) = section else { return Some(Place { song, cue: 0 }) };
+    let section = section.trim();
+    cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)).map(|cue| Place { song, cue })
+}
+
 /// The patch named `patch` (its id or its name, any case) in `profile`:
 /// what playing it is.
 #[must_use]
@@ -429,6 +441,18 @@ mod tests {
         assert_eq!(suggest_section(&[]), "Intro");
         assert_eq!(suggest_section(&["Intro".into(), "Verse 1".into()]), "Chorus 1");
         assert_eq!(suggest_section(&["Intro".into()]), "Verse 1");
+    }
+
+    #[test]
+    fn a_followed_section_finds_its_cue_and_an_unknown_one_keeps_the_patch() {
+        let cues = [
+            Cue { section: "Intro".into(), patch: "Clean".into() },
+            Cue { section: "Chorus 1".into(), patch: "Drive".into() },
+        ];
+        assert_eq!(followed_place(&cues, 3, None), Some(Place { song: 3, cue: 0 }), "a song come: its first");
+        assert_eq!(followed_place(&cues, 3, Some(" chorus 1 ")), Some(Place { song: 3, cue: 1 }));
+        assert_eq!(followed_place(&cues, 3, Some("Bridge")), None, "not on the sheet");
+        assert_eq!(followed_place(&[], 0, Some("Intro")), None);
     }
 
     #[test]
