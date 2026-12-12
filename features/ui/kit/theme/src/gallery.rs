@@ -957,6 +957,8 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("notation.caret", ENGRAVED),
     ("notation.typing", ENGRAVED),
     ("notation.playing", ENGRAVED),
+    ("notation.beat", ENGRAVED),
+    ("notation.cursor", ENGRAVED),
     ("notation.status", ENGRAVED),
     ("setlist.bar", SETLIST),
     ("setlist.song", SETLIST),
