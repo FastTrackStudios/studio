@@ -58,6 +58,9 @@ pub struct Tick {
     /// Where the set is stepped to: the song (its entry) and its section
     /// (an index into [`SignalHost::sections`]), when the host has cues.
     pub place: Option<(EntryId, usize)>,
+    /// Where the song is, in seconds, when a transport drives it (none:
+    /// the song strip stands at the section on).
+    pub position: Option<f64>,
 }
 
 /// One of a song's sections, as the cue sheet has it: its name and the
@@ -105,6 +108,12 @@ pub trait SignalHost {
     /// section's patch played, where the host has cues.
     fn choose(&self, entry: EntryId) {
         let _ = entry;
+    }
+    /// Song `entry`'s session, as its file has it (its sections, tempo and
+    /// length for the song strip); none where there's no session to read.
+    fn song_project(&self, entry: EntryId) -> Option<project::ProjectState> {
+        let _ = entry;
+        None
     }
     /// Song `entry`'s sections, in order (none where the host has no cues).
     fn sections(&self, entry: EntryId) -> Vec<SongSection> {

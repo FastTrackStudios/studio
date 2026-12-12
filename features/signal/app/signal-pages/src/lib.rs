@@ -19,6 +19,7 @@
 mod app;
 mod host;
 mod setlist_side;
+pub mod song_strip;
 pub mod mode;
 pub mod navigation;
 pub mod song_rig;

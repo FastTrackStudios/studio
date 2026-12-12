@@ -60,6 +60,9 @@ serde_json.workspace = true
 tracing.workspace = true
 # The foot controller: its MIDI port, its gestures and the set's cues.
 signal-cues.workspace = true
+# The song strip: each song's session read for its sections.
+project.workspace = true
+session-text.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
 

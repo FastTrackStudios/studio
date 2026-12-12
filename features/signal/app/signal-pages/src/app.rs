@@ -7,7 +7,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use launcher_model::navigation::{Opened, Where};
 use launcher_model::phone_page::RigPage;
-use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
+use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
@@ -15,6 +15,7 @@ use crate::host::{HostRef, RigNow};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::setlist_side::{SetlistActions, SetlistSide};
+use crate::song_strip::{BarSong, SongStrip, bar_song, playhead, section_at, tempo_text};
 
 /// A section step button's look.
 const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
@@ -56,6 +57,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
     // Counted on each change to a song's sections: they're read again.
     let mut edits = use_signal(|| 0_u32);
+    let mut position = use_signal(|| None::<f64>);
     {
         let host = host.clone();
         use_future(move || {
@@ -65,6 +67,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let tick = host.0.tick();
                     if tick.rig_changed {
                         made += 1;
+                    }
+                    if *position.peek() != tick.position {
+                        position.set(tick.position);
                     }
                     if *place.peek() != tick.place {
                         place.set(tick.place);
@@ -160,6 +165,65 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 .unwrap_or_default()
         }
     });
+    // The song strip's song: the one on (the pedal's place, else the song
+    // Session plays), its number, title and facts, and its bar.
+    let up = use_memo(move || {
+        let entry = place().map(|(entry, _)| entry).or(playing().map(|(entry, _)| entry))?;
+        let order = order.read();
+        let songs = order.as_ref()?.songs();
+        let at = songs.iter().position(|row| row.entry == entry)?;
+        Some((at, songs[at].clone()))
+    });
+    let bar = use_memo({
+        let host = host.clone();
+        move || {
+            edits();
+            let Some((_, row)) = up() else { return BarSong::default() };
+            let length = match &row.what {
+                RowKind::Song { length, .. } => *length,
+                RowKind::Section | RowKind::Item { .. } => None,
+            };
+            let session = host.0.song_project(row.entry);
+            let length = length.or_else(|| session.as_ref().map(project::ProjectState::end).filter(|end| *end > 0.0));
+            bar_song(session.as_ref(), &host.0.sections(row.entry), length)
+        }
+    });
+    let bar_project = use_memo(move || bar.read().project.clone());
+    let bar_head = use_memo(move || {
+        let on = place().map(|(_, section)| section);
+        playhead(position(), &bar.read().starts, on) as f32
+    });
+    let strip = {
+        let (host_seek, host_step) = (host.clone(), host.clone());
+        let row = up();
+        let facts = row.as_ref().map(|(_, row)| song_facts(row)).unwrap_or_default();
+        let length = progress_view_model::song(&bar_project.read()).end;
+        rsx! {
+            SongStrip {
+                number: row.as_ref().map(|(at, _)| at + 1),
+                title: row.as_ref().map(|(_, row)| row.title.clone()),
+                facts,
+                project: bar_project,
+                playhead: bar_head,
+                length,
+                on_seek: move |seconds: f64| {
+                    let entry = up.peek().as_ref().map(|(_, row)| row.entry);
+                    if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
+                        host_seek.0.go_to(entry, section);
+                    }
+                },
+                on_step: move |by: isize| {
+                    let order = order.peek();
+                    let Some(songs) = order.as_ref().map(RunningOrder::songs) else { return };
+                    let at = up.peek().as_ref().map_or(0, |(at, _)| *at);
+                    let next = at.saturating_add_signed(by).min(songs.len().saturating_sub(1));
+                    if next != at && let Some(row) = songs.get(next) {
+                        host_step.0.choose(row.entry);
+                    }
+                },
+            }
+        }
+    };
     let mode = host.0.mode();
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
@@ -196,6 +260,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }),
                 },
             } }),
+            strip: Some(strip),
             // The rig's top bar says no mode or song (owner, 2026-12-12): the
             // song and its sections are the progress bar's, the engine and
             // what it follows the engine-status icon's at the top right.
@@ -255,6 +320,18 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             }
         }
     }
+}
+
+/// A song's key and tempo as the strip says them: "Key Db · 140 bpm ·
+/// Bbm" (the key, the tempo, then what else its key line says).
+fn song_facts(row: &launcher_model::Row) -> String {
+    let RowKind::Song { key, tempo, .. } = &row.what else { return String::new() };
+    let (chip, rest) = key.as_deref().map(crate::setlist_side::split_key).unwrap_or_default();
+    [(!chip.is_empty()).then(|| format!("Key {chip}")), tempo.filter(|bpm| *bpm > 0.0).map(tempo_text), (!rest.is_empty()).then_some(rest)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// A song's title in `order`, by its entry.

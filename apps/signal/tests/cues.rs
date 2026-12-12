@@ -87,7 +87,8 @@ fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one()
     });
     std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
-    let mut run = Run::open(host, DESKTOP);
+    // Tall: song two's row in view under the open song's sections and stacks.
+    let mut run = Run::open(host, (1280, 1180));
     // No rig remembered: Signal opens on the rig chooser; on without one.
     run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
     run.tap("[data-signal-rigs-back]");
@@ -221,4 +222,51 @@ fn the_sidebar_has_the_stacks_the_section_menus_and_the_sets() {
     run.tap("[data-signal-setlist-sets]");
     run.until("the sets", Duration::from_secs(10), |run| run.has("[data-signal-sheet=Sets]"));
     assert!(run.has_value("data-signal-set", library_bundle::MADE_UP_SET), "the library's set listed");
+}
+
+/// The song strip under the top bar: the song on, ⏮ ⏭ step the set, and
+/// a tap on its bar (Session's progress bar) plays the section there.
+#[test]
+fn the_song_strip_steps_the_set_and_its_bar_plays_a_section() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": {
+            one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}],
+            two.1.clone(): [{"section": "Verse", "patch": "crunch"}],
+        }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.tap("[data-signal-rigs-back]");
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the strip", Duration::from_secs(10), |run| run.has("[data-signal-strip=song]"));
+    assert!(run.text("[data-signal-strip-title]").contains(&format!("1. {}", one.1)), "song one: {}", run.text("[data-signal-strip-title]"));
+    assert!(run.has("[data-signal-strip] [data-progress-song]"), "Session's progress bar in it");
+
+    run.step = "⏭";
+    run.tap("[data-signal-strip-step=on]");
+    run.until("song two", Duration::from_secs(10), |run| shows(run, &two.1, "Verse · crunch (1/1)"));
+    run.until("its title", Duration::from_secs(10), |run| run.text("[data-signal-strip-title]").contains(&format!("2. {}", two.1)));
+    run.step = "⏮";
+    run.tap("[data-signal-strip-step=back]");
+    run.until("song one", Duration::from_secs(10), |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"));
+
+    run.step = "a tap on a later section of the bar";
+    let bar = run.window.find("[data-progress-song]").expect("the bar");
+    // Past the song's first two sections (its session's, or the sheet's).
+    let end = (bar.0 + bar.2 * 0.7, bar.1 + bar.3 / 2.0);
+    let now = run.now();
+    run.window.move_to(end, false, now);
+    run.window.down(end, now);
+    run.window.up(end, now + 16.0);
+    run.frame();
+    run.until("the section there on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
 }

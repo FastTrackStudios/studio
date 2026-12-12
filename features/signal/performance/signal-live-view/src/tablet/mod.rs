@@ -76,6 +76,9 @@ pub struct Around {
     /// The app's status, in the top bar beside the mode tabs: where it runs,
     /// the link, the song Session plays.
     pub status: Element,
+    /// The song strip under the top bar, across the screen (old Signal's
+    /// gig "progress" slot): the app's.
+    pub strip: Option<Element>,
 }
 
 /// Signal Live's whole screen, filling what it's put in: the top bar, the
@@ -235,9 +238,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist) = match around {
-        Some(Around { way_out, narrow, setlist, status }) => (status, way_out, narrow, setlist),
-        None => (rsx! {}, None, false, None),
+    let (status, way_out, narrow, setlist, strip) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip }) => (status, way_out, narrow, setlist, strip),
+        None => (rsx! {}, None, false, None, None),
     };
     // The sidebar's tab: the profile (the switches' own), or the set.
     // On the set when there is one: a show is played from it.
@@ -257,6 +260,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         side_mode.set(mode);
                     }
                 },
+            }
+            if let Some(strip) = strip {
+                {strip}
             }
             Middle {
                 if sidebar() {

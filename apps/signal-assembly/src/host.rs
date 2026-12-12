@@ -683,6 +683,17 @@ impl SignalHost for Desktop {
         self.cue(&mut state);
     }
 
+    fn song_project(&self, entry: EntryId) -> Option<project::ProjectState> {
+        let state = self.state.borrow();
+        let folder = state.folders.iter().find(|(each, _)| *each == entry)?.1.clone()?;
+        drop(state);
+        let file = session_file(Path::new(&folder))?;
+        let text = std::fs::read_to_string(&file).ok()?;
+        session_text::from_text(&text)
+            .inspect_err(|why| tracing::warn!(file = %file.display(), %why, "signal: the song's session doesn't read"))
+            .ok()
+    }
+
     fn sections(&self, entry: EntryId) -> Vec<SongSection> {
         let state = self.state.borrow();
         let Some((_, title)) = state.songs.iter().find(|(each, _)| *each == entry) else { return Vec::new() };
@@ -866,6 +877,7 @@ impl SignalHost for Desktop {
             seconds,
             cue: state.cue.clone(),
             place: state.place.and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
+            position: None,
         }
     }
 }

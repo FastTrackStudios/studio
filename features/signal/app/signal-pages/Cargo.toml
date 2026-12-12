@@ -21,6 +21,12 @@ signal-performance.workspace = true
 signal-cues.workspace = true
 # The menus' popup layer (the setlist sidebar's ⋯ and naming).
 signal-widgets.workspace = true
+# The song strip: Session's and Ignition's progress bar, on the song's
+# sections (its session's, or the cue sheet's laid along it).
+progress-view.workspace = true
+progress-view-model.workspace = true
+project.workspace = true
+marker.workspace = true
 setlist.workspace = true
 serde_json.workspace = true
 # The links' poll.
