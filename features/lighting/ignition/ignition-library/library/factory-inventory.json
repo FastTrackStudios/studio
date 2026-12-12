@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.10.2",
+  "version": "2026.12.12.1",
   "items": {
     "action/build": "b0228b62930de67e",
     "action/ending": "ca129a7d19410eae",
@@ -305,6 +305,7 @@
     "effect/zoom wave": "3feb219c498c4efd",
     "look/black-out": "aea9d5a6336240e1",
     "look/blue-out": "0a517b299c7bb7b8",
+    "look/changeover": "2aad8e45f8b323cf",
     "look/cinematic-hang": "a80b520833a92cb8",
     "look/dramatic-silhouette": "b254c187d26acc61",
     "look/driving-chorus": "1dffea6cd34ddf3c",

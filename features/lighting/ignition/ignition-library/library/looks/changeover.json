@@ -1,0 +1,66 @@
+{
+  "name": "Changeover",
+  "kind": "hold",
+  "intent": "Between songs: a subtle special on the lead and a soft blue-out on everything else, never black, so the room stays with the artist while the band resets.",
+  "when": "Every song-to-song transition: the count-in before a song and the tail after its last hit. A recital or a singer-songwriter set, where the artist stays on stage.",
+  "avoid": "Fast changes: it fades in over a bar or more, because tower blinders and other slow lamps can't follow a cut. Use Blue Out when the lead leaves the stage too.",
+  "roles": {
+    "key": "the lead only, warm and low (about 30%)",
+    "wash": "per the hold",
+    "back": "per the hold"
+  },
+  "steps": [
+    {
+      "name": "Changeover",
+      "at": 0,
+      "picture": "the lead in a warm special at 30%, the rest of the rig in deep blue at 20%",
+      "levels": {
+        "key": 0.3,
+        "wash": 0.2,
+        "back": 0.2
+      }
+    }
+  ],
+  "focus": {
+    "default": "lead",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "night",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [],
+  "palettes": {
+    "hit": [],
+    "fill": [],
+    "build": [],
+    "stop": [],
+    "ending": []
+  },
+  "hit_strength": [
+    [
+      0,
+      0
+    ]
+  ],
+  "include": [],
+  "exclude": [],
+  "used_by": [
+    "the senior recital (2026-12-12): every changeover"
+  ]
+}
