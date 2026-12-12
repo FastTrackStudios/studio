@@ -58,8 +58,17 @@ pub fn main() -> ExitCode {
         },
         _ => (None, args),
     };
+    let shooting = shot_to.is_some();
     let options = match Options::parse(&args) {
-        Ok(options) => options.with_launch(&Launch::read(&signal_assembly::signal_home())),
+        // A shot is drawn with no screen and plays nothing: it never loads a
+        // rig, whatever launch.json says (the interface may be the live one's).
+        Ok(options) => {
+            let options = options.with_launch(&Launch::read(&signal_assembly::signal_home()));
+            Options {
+                load: options.load && !shooting,
+                ..options
+            }
+        }
         Err(why) => {
             eprintln!("signal: {why}");
             return ExitCode::from(2);
