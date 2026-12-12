@@ -45,6 +45,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut link = use_signal(|| Link::None);
     let mut playing = use_signal(|| None::<(setlist::EntryId, bool)>);
     let mut cue = use_signal(|| None::<String>);
+    let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
     {
         let host = host.clone();
         use_future(move || {
@@ -54,6 +55,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let tick = host.0.tick();
                     if tick.rig_changed {
                         made += 1;
+                    }
+                    if *place.peek() != tick.place {
+                        place.set(tick.place);
                     }
                     if *cue.peek() != tick.cue {
                         cue.set(tick.cue);
@@ -126,6 +130,17 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             host.0.rig()
         }
     });
+    // Each song's sections (the cue sheet's), read with the set.
+    let sections = use_memo({
+        let host = host.clone();
+        move || {
+            order
+                .read()
+                .as_ref()
+                .map(|order| order.songs().iter().map(|row| (row.entry, host.0.sections(row.entry))).collect::<Vec<_>>())
+                .unwrap_or_default()
+        }
+    });
     let mode = host.0.mode();
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
@@ -139,10 +154,16 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 }),
             )),
             narrow,
-            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), on_pick: {
-                let host = host.clone();
-                move |entry| host.0.choose(entry)
-            } } }),
+            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(),
+                on_pick: {
+                    let host = host.clone();
+                    move |entry| host.0.choose(entry)
+                },
+                on_section: {
+                    let host = host.clone();
+                    move |(entry, section)| host.0.go_to(entry, section)
+                },
+            } }),
             status: rsx! {
                 Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
             },
@@ -258,11 +279,13 @@ fn ModeBar(
         RigNow::Playing { profile, device } => (format!("{profile} · {device}"), "unload", "Unload"),
     };
     let load = press == "load";
+    // A Mac's window buttons sit over the bar's left end.
+    let buttons = signal_live_view::window_buttons();
     rsx! {
         div {
-            style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
+            style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px 0 {12 + buttons}px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
             Status { mode, kind, words, link, following, cue, on_step }
-            span { style: "flex:1;" }
+            span { style: "flex:1; align-self:stretch;", onmousedown: move |_| signal_live_view::drag_window() }
             span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
             button {
                 "data-signal-press": press,

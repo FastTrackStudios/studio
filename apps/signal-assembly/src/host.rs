@@ -16,7 +16,7 @@ use setlist_files::FolderStore;
 use show_link::{ShowLink, Status};
 use signal_live_view::Live;
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
-use signal_pages::{Link, Mode, RigNow, SignalHost, Tick};
+use signal_pages::{Link, Mode, RigNow, SignalHost, SongSection, Tick};
 use signal_performance::{Profile, ProfileDocument, RigError, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
@@ -539,6 +539,29 @@ impl SignalHost for Desktop {
         self.cue(&mut state);
     }
 
+    fn sections(&self, entry: EntryId) -> Vec<SongSection> {
+        let state = self.state.borrow();
+        let Some((_, title)) = state.songs.iter().find(|(each, _)| *each == entry) else { return Vec::new() };
+        state
+            .sheet
+            .cues(title)
+            .iter()
+            .map(|cue| SongSection {
+                name: cue.section.clone(),
+                patch: cue.patch.clone(),
+            })
+            .collect()
+    }
+
+    fn go_to(&self, entry: EntryId, section: usize) {
+        let mut state = self.state.borrow_mut();
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let (_, title) = &state.songs[song];
+        let cue = section.min(state.sheet.cues(title).len().saturating_sub(1));
+        state.place = Some(Place { song, cue });
+        self.cue(&mut state);
+    }
+
     fn rig(&self) -> RigNow {
         let state = self.state.borrow();
         if let Some(playing) = &state.playing {
@@ -663,6 +686,7 @@ impl SignalHost for Desktop {
             link,
             following,
             cue: state.cue.clone(),
+            place: state.place.and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
         }
     }
 }

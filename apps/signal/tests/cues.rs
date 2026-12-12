@@ -58,3 +58,56 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
         shows(run, &two.1, "Verse · crunch (1/1)")
     });
 }
+
+/// The sidebar's marks, in order: each element's `name` value.
+fn marks(run: &Run, name: &str) -> Vec<String> {
+    run.values(name).into_iter().map(|(mark, _)| mark).collect()
+}
+
+/// The rig screen's Setlist tab is old Signal's setlist sidebar: the song
+/// up open on its sections, the one on lit and the next marked; a section
+/// tapped plays it, a song tapped plays its first.
+#[test]
+fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": {
+            one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}],
+            two.1.clone(): [{"section": "Verse", "patch": "crunch"}],
+        }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+
+    run.step = "the sidebar's Setlist tab";
+    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.tap("[data-home-press=open-view]");
+    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
+    run.tap("[data-side-tab=Setlist]");
+    run.until("song one's sections", Duration::from_secs(10), |run| run.has("[data-signal-section=Chorus]"));
+    let songs = marks(&run, "data-signal-setlist-mark");
+    assert_eq!(&songs[..2], ["now", "next"], "song one up, song two next: {songs:?}");
+    assert_eq!(marks(&run, "data-signal-section-mark"), ["now", "next"], "Intro on, Chorus next");
+    assert!(run.has_value("data-signal-patch", "Clean Verb"), "each section's patch beside it");
+    assert!(run.has("[data-signal-section=Intro]"), "the sections listed");
+
+    run.step = "a section tapped";
+    run.tap("[data-signal-section=Chorus] button");
+    run.until("Chorus on", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
+    run.until("Chorus marked", Duration::from_secs(10), |run| marks(run, "data-signal-section-mark") == ["done", "now"]);
+
+    run.step = "the next song tapped";
+    run.tap("[data-signal-setlist-mark=next] button");
+    run.until("song two's cue", Duration::from_secs(10), |run| shows(run, &two.1, "Verse · crunch (1/1)"));
+    run.until("song two open", Duration::from_secs(10), |run| run.has("[data-signal-section=Verse]"));
+    let songs = marks(&run, "data-signal-setlist-mark");
+    assert_eq!(&songs[..2], ["done", "now"], "song one played, song two up: {songs:?}");
+    assert_eq!(marks(&run, "data-signal-section-mark"), ["now"], "Verse on");
+    assert!(!run.has("[data-signal-section=Chorus]"), "song one folded");
+}

@@ -12,7 +12,7 @@
 
 mod browser;
 #[allow(dead_code)]
-mod colors;
+pub mod colors;
 mod fx_row;
 mod macros;
 mod marks;
@@ -36,6 +36,7 @@ use std::{rc::Rc, time::Duration};
 
 use dioxus::prelude::*;
 
+pub use self::shell::{WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
 use self::tokens::*;
 use crate::adapter::{Live, Rig};

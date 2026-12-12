@@ -31,6 +31,10 @@ use signal_pages::{HostRef, Mode, SignalApp};
 
 /// The window's first size, logical px.
 const SIZE: (u32, u32) = (1280, 820);
+/// The room a Mac's close / minimise / zoom buttons take at the top left,
+/// in points.
+#[cfg(target_os = "macos")]
+const MAC_BUTTONS: u32 = 76;
 /// The profile Load plays when none is named.
 const PROFILE: &str = "Worship Guitar";
 
@@ -54,8 +58,17 @@ pub fn main() -> ExitCode {
         },
         _ => (None, args),
     };
+    let shooting = shot_to.is_some();
     let options = match Options::parse(&args) {
-        Ok(options) => options,
+        // A shot is drawn with no screen and plays nothing: it never loads a
+        // rig, whatever launch.json says (the interface may be the live one's).
+        Ok(options) => {
+            let options = options.with_launch(&Launch::read(&signal_assembly::signal_home()));
+            Options {
+                load: options.load && !shooting,
+                ..options
+            }
+        }
         Err(why) => {
             eprintln!("signal: {why}");
             return ExitCode::from(2);
@@ -77,6 +90,39 @@ pub fn main() -> ExitCode {
     }
 }
 
+/// How Signal opens when it's started with nothing said (from the Dock or
+/// Finder): `launch.json` in Signal's home, Signal's own file. Flags and
+/// `STUDIO_SONGS`/`STUDIO_SETLISTS` say otherwise when given.
+#[derive(Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+struct Launch {
+    /// The library's songs and setlists folders.
+    songs: Option<PathBuf>,
+    setlists: Option<PathBuf>,
+    /// The set to open on.
+    setlist: Option<String>,
+    /// Load the rig at once.
+    load: bool,
+}
+
+impl Launch {
+    /// The file in Signal's home `home` (none when it isn't there or doesn't read).
+    fn read(home: &Path) -> Launch {
+        let path = home.join("launch.json");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Launch::parse(&text).unwrap_or_else(|why| {
+                tracing::warn!(path = %path.display(), %why, "signal: launch.json doesn't read");
+                Launch::default()
+            }),
+            Err(_) => Launch::default(),
+        }
+    }
+
+    fn parse(text: &str) -> Result<Launch, String> {
+        serde_json::from_str(text).map_err(|why| why.to_string())
+    }
+}
+
 /// What Signal was asked for.
 struct Options {
     mode: Mode,
@@ -87,6 +133,9 @@ struct Options {
     load: bool,
     size: (u32, u32),
     clicks: Vec<String>,
+    /// The library's folders from `launch.json`, under the environment's.
+    songs: Option<PathBuf>,
+    setlists: Option<PathBuf>,
 }
 
 impl Options {
@@ -101,6 +150,8 @@ impl Options {
             load: false,
             size: SIZE,
             clicks: Vec::new(),
+            songs: None,
+            setlists: None,
         };
         let mut rest = rest.iter();
         while let Some(arg) = rest.next() {
@@ -124,6 +175,19 @@ impl Options {
         }
         Ok(options)
     }
+
+    /// `launch` filling in what wasn't asked for: a set named, Load, the
+    /// library's folders. Started with any flag, only its folders count.
+    fn with_launch(self, launch: &Launch) -> Options {
+        let bare = self.setlist.is_none() && !self.load && matches!(self.mode, Mode::Standalone);
+        Options {
+            setlist: self.setlist.or_else(|| launch.setlist.clone().filter(|_| bare)),
+            load: self.load || (bare && launch.load),
+            songs: launch.songs.clone(),
+            setlists: launch.setlists.clone(),
+            ..self
+        }
+    }
 }
 
 /// Signal on this computer, as `options` say: the library's folders, the
@@ -141,6 +205,12 @@ fn open(options: &Options) -> Result<HostRef, String> {
         Err(why) => Err(why),
     };
     let config = studio_config::load(&env, &platform, &read).map_err(|why| why.to_string())?;
+    // The environment's folders, else `launch.json`'s, else the config's.
+    let config = studio_config::Config {
+        songs: env("STUDIO_SONGS").map(PathBuf::from).or_else(|| options.songs.clone()).unwrap_or(config.songs),
+        setlists: env("STUDIO_SETLISTS").map(PathBuf::from).or_else(|| options.setlists.clone()).unwrap_or(config.setlists),
+        ..config
+    };
     #[cfg(feature = "phone")]
     let config = phone_library(config);
     let home = signal_assembly::signal_home();
@@ -200,6 +270,15 @@ fn window(host: HostRef, size: (u32, u32)) {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title("Signal")
         .with_surface_size(dioxus_native::LogicalSize::new(f64::from(size.0), f64::from(size.1)));
+    // A Mac's title bar drawn through: the app's own top bar under the
+    // window's buttons (old Studio's window, `engine-host`'s `native`).
+    #[cfg(target_os = "macos")]
+    let attributes = attributes.with_platform_attributes(Box::new(
+        dioxus_native::winit::platform::macos::WindowAttributesMacOS::default()
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true),
+    ));
     dioxus_native::launch_cfg_with_props(
         Window,
         WindowProps {
@@ -221,6 +300,21 @@ fn Window(host: HostRef, width: f64) -> Element {
         if size > 0 { f64::from(size) } else { width }
     });
     let mut scale = use_signal(|| window.scale_factor().max(1.0));
+    // The title bar is drawn through on a Mac: the top bars leave the
+    // window's buttons their room, and a press on their empty stretch moves
+    // the window.
+    #[cfg(target_os = "macos")]
+    {
+        use_context_provider(|| signal_pages::WindowButtons(MAC_BUTTONS));
+        let dragged = window.clone();
+        use_context_provider(move || {
+            signal_pages::WindowDrag(EventHandler::new(move |()| {
+                if let Err(why) = dragged.drag_window() {
+                    tracing::debug!(%why, "signal: the window didn't move");
+                }
+            }))
+        });
+    }
     // iOS: winit's window handed to the app's scene, or it is never shown.
     #[cfg(target_os = "ios")]
     {
@@ -263,5 +357,29 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitC
             eprintln!("signal shot: {}: {why}", out.display());
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    fn options(args: &[&str]) -> Options {
+        Options::parse(&args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).expect("flags")
+    }
+
+    #[test]
+    fn a_bare_start_takes_launch_json_and_flags_win() {
+        let launch = Launch::parse(r#"{"songs": "/lib/Songs", "setlists": "/lib/Setlists", "setlist": "recital", "load": true}"#).expect("a launch");
+        let bare = options(&[]).with_launch(&launch);
+        assert_eq!(bare.setlist.as_deref(), Some("recital"));
+        assert!(bare.load);
+        assert_eq!(bare.songs.as_deref(), Some(Path::new("/lib/Songs")));
+        let asked = options(&["--setlist", "sunday"]).with_launch(&launch);
+        assert_eq!(asked.setlist.as_deref(), Some("sunday"));
+        assert!(!asked.load, "a start with flags loads only when asked");
+        let none = options(&[]).with_launch(&Launch::default());
+        assert!(none.setlist.is_none() && !none.load && none.songs.is_none());
+        assert!(Launch::parse("[").is_err());
     }
 }

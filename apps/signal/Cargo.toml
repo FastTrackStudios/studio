@@ -44,6 +44,9 @@ signal-assembly.workspace = true
 studio-config.workspace = true
 dirs = "7"
 tracing.workspace = true
+# `launch.json` in Signal's home: how a bare start (Dock, Finder) opens.
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
 # The window (Blitz), and `shot`: the window drawn with no screen.
 dioxus.workspace = true
 dioxus-native.workspace = true

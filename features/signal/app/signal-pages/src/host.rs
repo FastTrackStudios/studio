@@ -50,6 +50,17 @@ pub struct Tick {
     /// The section on and its patch, in words, when the set is stepped
     /// through from the foot.
     pub cue: Option<String>,
+    /// Where the set is stepped to: the song (its entry) and its section
+    /// (an index into [`SignalHost::sections`]), when the host has cues.
+    pub place: Option<(EntryId, usize)>,
+}
+
+/// One of a song's sections, as the cue sheet has it: its name and the
+/// patch it plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongSection {
+    pub name: String,
+    pub patch: String,
 }
 
 /// The machine under Signal's pages. Used on the screen's thread only.
@@ -75,6 +86,17 @@ pub trait SignalHost {
     /// section's patch played, where the host has cues.
     fn choose(&self, entry: EntryId) {
         let _ = entry;
+    }
+    /// Song `entry`'s sections, in order (none where the host has no cues).
+    fn sections(&self, entry: EntryId) -> Vec<SongSection> {
+        let _ = entry;
+        Vec::new()
+    }
+    /// Section `section` of song `entry` chosen on the screen: its patch
+    /// played, the way a step of the pedal plays it.
+    fn go_to(&self, entry: EntryId, section: usize) {
+        let _ = section;
+        self.choose(entry);
     }
     /// One section on (`forward`) or back, as the pedal's step switch does.
     fn step(&self, forward: bool) {
