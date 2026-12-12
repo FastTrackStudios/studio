@@ -37,6 +37,12 @@ pub const PARKED_WITHIN: f64 = 0.005;
 pub struct Cue {
     pub entry: Option<u64>,
     pub position: ShowPosition,
+    /// The song's section at the position, by name (its marker region's),
+    /// when the coordinator knows it: a follower with no copy of the song
+    /// (Signal on a phone) still knows which part is playing. Optional on
+    /// the wire, so a follower or host from before it reads the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<alloc::string::String>,
 }
 
 /// What the coordinator sends.

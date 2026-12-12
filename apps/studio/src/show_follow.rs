@@ -67,29 +67,66 @@ fn playhead(engine: &Engine) -> (f64, bool) {
     (state.rate.seconds(state.position_at(engine.transport.now())).0, state.playing)
 }
 
-/// Where the engine's set is, stamped `now`.
-fn cue_of(engine: &Engine, now: f64) -> Cue {
+/// Where the engine's set is, stamped `now`, with the section playing
+/// there by name (from `sections`, the song's as last read).
+fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
     let performance = engine.performer().and_then(|performer| performer.performance());
     let (seconds, playing) = playhead(engine);
     let song = performance.as_ref().map(|performance| SongOf {
         setlist: performance.setlist.0.clone(),
         song: performance.playable.iter().position(|entry| *entry == performance.current).unwrap_or(0),
     });
+    let entry = performance.map(|performance| performance.current.0);
+    let section = section_at(sections.of(engine, entry), seconds).map(str::to_owned);
     Cue {
-        entry: performance.map(|performance| performance.current.0),
+        entry,
         position: ShowPosition { song, seconds, stamp: now, playing, ..ShowPosition::default() },
+        section,
     }
 }
 
-/// The Session app's side: the link opened on `port` behind the pass kept
+/// The open song's sections (start, end, name), read again when the song
+/// changes and every [`SECTIONS_AGAIN`] (an edit to its markers): reading
+/// them copies the project, too much for every tick.
+#[derive(Default)]
+struct Sections {
+    read: Option<(Option<u64>, Instant)>,
+    spans: Vec<(f64, f64, String)>,
+}
+
+/// How long a song's sections are kept before they're read again.
+const SECTIONS_AGAIN: Duration = Duration::from_secs(2);
+
+impl Sections {
+    fn of(&mut self, engine: &Engine, entry: Option<u64>) -> &[(f64, f64, String)] {
+        let fresh = self.read.is_some_and(|(read, at)| read == entry && at.elapsed() < SECTIONS_AGAIN);
+        if !fresh {
+            let project = engine.project.state();
+            self.spans = song_base::sections(&project.marks).into_iter().map(|region| (region.start, region.end, region.name.clone())).collect();
+            self.read = Some((entry, Instant::now()));
+        }
+        &self.spans
+    }
+}
+
+/// The name of the section `seconds` falls in (its start in, its end
+/// out); none before the first, after the last, or between two.
+fn section_at(spans: &[(f64, f64, String)], seconds: f64) -> Option<&str> {
+    spans.iter().find(|(start, end, _)| *start <= seconds && seconds < *end).map(|(_, _, name)| name.as_str())
+}
+
+/// The coordinator's side: the link opened on `port` behind the pass kept
 /// at `pass_file` (minted there the first time), and a thread sending
-/// where the engine's set is for as long as the app runs.
+/// where the engine's set is for as long as the app runs. The Session app
+/// hosts it, its followers' presses done here (`obey`); Ignition following
+/// Live hosts it too, for Signal, and does none (Live leads: a press
+/// there would only be undone by Live's next word).
 ///
 /// # Errors
 /// The pass can't be kept or the port can't be had.
-pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16) -> Result<(), String> {
+pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Result<(), String> {
     let link = studio_assembly::lights_link(pass_file, port, show_link::HOST).map_err(|why| format!("the show link on port {port}: {why}"))?;
-    eprintln!("session: followers reach the show on port {} (the pass is in {})", link.port, pass_file.display());
+    eprintln!("{}: followers reach the show on port {} (the pass is in {})", crate::launch::product().name().to_lowercase(), link.port, pass_file.display());
     std::thread::Builder::new()
         .name("show host".into())
         .spawn(move || {
@@ -97,12 +134,17 @@ pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16) -> Result<(), Stri
             // names): the relay lives as long as the thread, the app's.
             let link = link;
             let mut host = ShowHost::new(link.carrier.clone());
+            let mut sections = Sections::default();
             loop {
                 let now = clock();
                 for ask in host.poll(now) {
-                    do_asked(&engine, ask);
+                    if obey {
+                        do_asked(&engine, ask);
+                    } else {
+                        tracing::info!(?ask, "show host: a follower's press, not done (Live leads)");
+                    }
                 }
-                host.publish(cue_of(&engine, now), now);
+                host.publish(cue_of(&engine, now, &mut sections), now);
                 std::thread::sleep(TICK);
             }
         })
