@@ -557,7 +557,15 @@ impl Rig {
             return;
         };
         found.bypass = bypass.unwrap_or(!found.bypass);
+        let now = found.bypass;
+        let id = profile.playing_id();
         drop(profile);
+        // On the rig playing too: a document only saves, and a desktop rig
+        // hears only what it's sent (the owner bypassed every block and
+        // heard no change).
+        if !self.live.rig.bypass(&id, block, now) {
+            tracing::warn!(%id, %block, "the rig has no such block to bypass");
+        }
         self.say_refused(self.edit());
     }
 
@@ -568,7 +576,12 @@ impl Rig {
         let mut profile = signal.write();
         let Some(found) = profile.block_mut(block) else { return };
         found.params.insert(key.to_owned(), value);
+        let id = profile.playing_id();
         drop(profile);
+        // On the rig playing too (the document only saves).
+        if !self.live.rig.set(&id, block, key, value) {
+            tracing::debug!(%id, %block, %key, "the rig has no such parameter");
+        }
         self.say_refused(self.edit());
     }
 
@@ -786,6 +799,27 @@ mod tests {
         let (on_rig, saved) = delay(&rig, &shown);
         assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
         assert_eq!(saved["mix"], 0.0);
+    }
+
+    #[test]
+    fn a_bypass_and_a_parameter_edited_on_screen_reach_the_rig_playing() {
+        // The owner bypassed every block and heard no change: the screen
+        // only saved the document. Every block of the playing patch,
+        // bypassed on screen, is bypassed on the rig.
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            let ids: Vec<String> = crate::rig::blocks(&rig.profile.peek()).into_iter().map(|block| block.id).collect();
+            for id in ids {
+                rig.set_bypass(&id, Some(true));
+            }
+            rig.set_parameter("delay", "mix", 0.25);
+        });
+        let id = shown.playing_id();
+        for block in crate::rig::blocks(&shown) {
+            assert!(block.bypass, "{} saved bypassed", block.id);
+            assert_eq!(signal_performance::LiveRig::bypassed(&*rig, &id, &block.id), Some(true), "{} bypassed on the rig", block.id);
+        }
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!((on_rig["mix"], saved["mix"]), (0.25, 0.25), "the parameter on the rig and saved");
     }
 
     #[test]
