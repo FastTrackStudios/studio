@@ -3,10 +3,13 @@
 //! through it. The block is the track's Signal fx like any other; its
 //! patches are what makes it a live rig (Signal Live's profile).
 //!
-//! Each patch is a row of blocks made by the assembly's registry, as a
-//! track's chain makes them ([`MakeBlock`]: the engine's own effects, the
-//! sound a chain on a track has), run in order by hand
-//! ([`processor::Rig`]), their buffers made here, on the control side.
+//! Each patch is its chain's lanes of blocks made by the assembly's
+//! registry, as a track's chain makes them ([`MakeBlock`]: the engine's
+//! own effects, the sound a chain on a track has), run in order by hand
+//! ([`processor::Rig`]), their buffers made here, on the control side. A
+//! chain of one lane runs in place; several run side by side, routed by
+//! each lane's `to` and `sends` and summed at the output at their gains
+//! (two amps in parallel). A send by a block's port isn't run here.
 //!
 //! **A switch** ([`PatchesControl::play`], or the block's
 //! [`signal::PATCH`] value) fades the input out of the patch that was
@@ -71,31 +74,175 @@ struct Stage {
     bypass: Arc<AtomicBool>,
 }
 
-/// A patch's blocks, in order.
+/// A patch's blocks, lane by lane (the chain's layers).
+///
+/// One lane, a plain chain, runs in place on the patch's input. Several
+/// (two amps in parallel, old Signal's "Deluxe + AC30") run in
+/// [`Patch::order`]: each lane hears the patch's input if it takes one,
+/// plus what other lanes route into it (`to`, `sends`); a lane routed
+/// nowhere goes to the output, at its gain. Every buffer is made on the
+/// control side; running allocates nothing.
 struct Patch {
+    lanes: Vec<Lane>,
+    /// Each lane after every lane that feeds it.
+    order: Vec<usize>,
+    /// What the lanes to the output sum into (two lanes or more).
+    out: AudioBuffer,
+}
+
+/// One lane of a patch: its blocks, where its sound comes from and goes.
+struct Lane {
     stages: Vec<Stage>,
+    /// It hears the patch's input (a layer with input channels).
+    takes_input: bool,
+    gain: f32,
+    mute: bool,
+    /// The lane it feeds, by place, instead of the output.
+    to: Option<usize>,
+    /// Copies into other lanes: `(lane, gain, taken before its blocks)`.
+    sends: Vec<(usize, f32, bool)>,
+    /// What runs through it.
+    work: AudioBuffer,
+    /// What other lanes routed into it this block.
+    fed: AudioBuffer,
+}
+
+/// `work` through every block of `stages` not bypassed. Real-time safe.
+fn run_stages(stages: &mut [Stage], block: &Block, work: &mut AudioBuffer) {
+    let frames = block.frames as usize;
+    for stage in stages {
+        if stage.bypass.load(Relaxed) {
+            continue;
+        }
+        if let Some(input) = stage.buffers.input::<Audio>(stage.input) {
+            for (n, to) in input.channels_mut().enumerate() {
+                let from = work.channel(n.min(work.channels().saturating_sub(1)));
+                to[..frames].copy_from_slice(&from[..frames]);
+            }
+        }
+        stage.buffers.run(stage.processor.as_mut(), block);
+        if let Some(output) = stage.buffers.output::<Audio>(stage.output) {
+            let last = output.channels().saturating_sub(1);
+            for (n, to) in work.channels_mut().enumerate() {
+                to[..frames].copy_from_slice(&output.channel(n.min(last))[..frames]);
+            }
+        }
+    }
+}
+
+/// `from` times `gain` added into `into`, `frames` of each channel.
+fn add(from: &AudioBuffer, into: &mut AudioBuffer, gain: f32, frames: usize) {
+    let last = from.channels().saturating_sub(1);
+    for (n, to) in into.channels_mut().enumerate() {
+        for (to, from) in to[..frames].iter_mut().zip(&from.channel(n.min(last))[..frames]) {
+            *to += from * gain;
+        }
+    }
+}
+
+/// Lane `from`'s work (or its input, `pre`) times `gain` into lane `to`'s
+/// feed. Nothing when they're the same lane.
+fn feed(lanes: &mut [Lane], from: usize, to: usize, gain: f32, frames: usize) {
+    if from == to || to >= lanes.len() {
+        return;
+    }
+    let (source, target) = if from < to {
+        let (a, b) = lanes.split_at_mut(to);
+        (&a[from], &mut b[0])
+    } else {
+        let (a, b) = lanes.split_at_mut(from);
+        (&b[0], &mut a[to])
+    };
+    add(&source.work, &mut target.fed, gain, frames);
+}
+
+fn silence(buffer: &mut AudioBuffer, frames: usize) {
+    for channel in buffer.channels_mut() {
+        channel[..frames].fill(0.0);
+    }
 }
 
 impl Patch {
-    /// `work` through every block not bypassed. Real-time safe.
+    /// `work` (the patch's input; its output after) through the patch.
+    /// Real-time safe.
     fn run(&mut self, block: &Block, work: &mut AudioBuffer) {
+        if let [lane] = self.lanes.as_mut_slice() {
+            run_stages(&mut lane.stages, block, work);
+            return;
+        }
         let frames = block.frames as usize;
-        for stage in &mut self.stages {
-            if stage.bypass.load(Relaxed) {
+        for lane in &mut self.lanes {
+            silence(&mut lane.fed, frames);
+        }
+        silence(&mut self.out, frames);
+        for at in 0..self.order.len() {
+            let i = self.order[at];
+            {
+                let Lane { work: lane_work, fed, takes_input, .. } = &mut self.lanes[i];
+                silence(lane_work, frames);
+                if *takes_input {
+                    add(work, lane_work, 1.0, frames);
+                }
+                add(fed, lane_work, 1.0, frames);
+            }
+            if self.lanes[i].mute {
                 continue;
             }
-            if let Some(input) = stage.buffers.input::<Audio>(stage.input) {
-                for (n, to) in input.channels_mut().enumerate() {
-                    let from = work.channel(n.min(work.channels().saturating_sub(1)));
-                    to[..frames].copy_from_slice(&from[..frames]);
+            for s in 0..self.lanes[i].sends.len() {
+                let (to, gain, pre) = self.lanes[i].sends[s];
+                if pre {
+                    feed(&mut self.lanes, i, to, gain, frames);
                 }
             }
-            stage.buffers.run(stage.processor.as_mut(), block);
-            if let Some(output) = stage.buffers.output::<Audio>(stage.output) {
-                let last = output.channels().saturating_sub(1);
-                for (n, to) in work.channels_mut().enumerate() {
-                    to[..frames].copy_from_slice(&output.channel(n.min(last))[..frames]);
+            let lane = &mut self.lanes[i];
+            run_stages(&mut lane.stages, block, &mut lane.work);
+            let gain = lane.gain;
+            for s in 0..self.lanes[i].sends.len() {
+                let (to, send, pre) = self.lanes[i].sends[s];
+                if !pre {
+                    feed(&mut self.lanes, i, to, send * gain, frames);
                 }
+            }
+            match self.lanes[i].to {
+                Some(to) => feed(&mut self.lanes, i, to, gain, frames),
+                None => add(&self.lanes[i].work, &mut self.out, gain, frames),
+            }
+        }
+        for (n, to) in work.channels_mut().enumerate() {
+            to[..frames].copy_from_slice(&self.out.channel(n.min(1))[..frames]);
+        }
+    }
+}
+
+/// The order a chain's lanes run in: each after every lane that feeds it
+/// (`to`, `sends`). A loop can't run: the lanes in it are put last, in
+/// their own order, their routing dropped (to the output).
+fn run_order(lanes: &mut [Lane]) -> Vec<usize> {
+    let n = lanes.len();
+    let mut order = Vec::with_capacity(n);
+    let mut done = vec![false; n];
+    loop {
+        let mut progressed = false;
+        for i in 0..n {
+            if done[i] {
+                continue;
+            }
+            let fed_by_waiting = (0..n).any(|j| {
+                !done[j] && j != i && (lanes[j].to == Some(i) || lanes[j].sends.iter().any(|(to, _, _)| *to == i))
+            });
+            if !fed_by_waiting {
+                done[i] = true;
+                order.push(i);
+                progressed = true;
+            }
+        }
+        if order.len() == n {
+            return order;
+        }
+        if !progressed {
+            for i in (0..n).filter(|i| !done[*i]) {
+                lanes[i].to = None;
+                lanes[i].sends.clear();
             }
         }
     }
@@ -280,12 +427,57 @@ fn format_of(making: Making) -> Format {
 /// Patch `id`'s blocks built for `making`, ready to run, and what the
 /// control side keeps of it. A block that can't be built fails it, named.
 fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &MakeBlock) -> Result<(Patch, Built), PatchesError> {
-    let mut stages = Vec::new();
     let mut values = Vec::new();
     let mut bypass = Vec::new();
     let mut blocks = Vec::new();
     let mut collects = Vec::new();
-    for block in chain.lanes.iter().flat_map(|layer| &layer.blocks) {
+    let place = |name: &str| chain.lanes.iter().position(|layer| layer.name == name);
+    let mut lanes = Vec::with_capacity(chain.lanes.len());
+    for (at, layer) in chain.lanes.iter().enumerate() {
+        let stages = build_stages(id, layer, making, format, make, (&mut values, &mut bypass, &mut blocks, &mut collects))?;
+        lanes.push(Lane {
+            stages,
+            takes_input: !layer.input.is_empty(),
+            gain: 10f32.powf(layer.gain_db / 20.0),
+            mute: layer.mute,
+            to: layer.to.as_deref().and_then(place).filter(|to| *to != at),
+            // A send by a block's port has no equivalent here: left out.
+            sends: layer
+                .sends
+                .iter()
+                .filter(|send| send.port.is_none())
+                .filter_map(|send| Some((place(&send.to)?, 10f32.powf(send.gain_db / 20.0), send.pre)))
+                .collect(),
+            work: AudioBuffer::new(2, making.max_frames),
+            fed: AudioBuffer::new(2, making.max_frames),
+        });
+    }
+    let order = run_order(&mut lanes);
+    let built = Built {
+        id: id.to_owned(),
+        blocks,
+        values,
+        bypass,
+        collect: Box::new(move || collects.iter().for_each(|collect| collect())),
+    };
+    let out = AudioBuffer::new(2, making.max_frames);
+    Ok((Patch { lanes, order, out }, built))
+}
+
+/// What the control side keeps of each block, as it's built: values and
+/// their setter, bypass switches, ids, collectors.
+type Kept<'a> = (
+    &'a mut Vec<(Values, Box<dyn Fn(&Values) + Send + Sync>)>,
+    &'a mut Vec<Arc<AtomicBool>>,
+    &'a mut Vec<String>,
+    &'a mut Vec<Box<dyn Fn() + Send + Sync>>,
+);
+
+/// Layer `layer`'s blocks of patch `id`, built, ready to run.
+fn build_stages(id: &str, layer: &signal::Layer, making: Making, format: &Format, make: &MakeBlock, kept: Kept<'_>) -> Result<Vec<Stage>, PatchesError> {
+    let (values, bypass, blocks, collects) = kept;
+    let mut stages = Vec::new();
+    for block in &layer.blocks {
         let MadeBlock { processor, parameters, collect } = make(block, making).map_err(|why| PatchesError::Unbuilt {
             patch: id.to_owned(),
             block: block.id.clone(),
@@ -319,14 +511,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         blocks.push(block.id.clone());
         collects.push(collect);
     }
-    let built = Built {
-        id: id.to_owned(),
-        blocks,
-        values,
-        bypass,
-        collect: Box::new(move || collects.iter().for_each(|collect| collect())),
-    };
-    Ok((Patch { stages }, built))
+    Ok(stages)
 }
 
 /// Every patch of `patches` built for `making` by `make`: the rig's

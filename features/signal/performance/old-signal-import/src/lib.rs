@@ -228,7 +228,7 @@ fn patch(
 ) -> Patch {
     let flat = compose::flatten(libs, def, p, report, place);
     let chain_state = compose::chain_state(&flat, report, place);
-    let blocks = convert::blocks(&flat, &chain_state, captures_root, captures, report, place);
+    let lanes = convert::lanes(&flat, &chain_state, captures_root, captures, report, place);
     Patch {
         id: PatchId(id),
         name: p.name.clone(),
@@ -236,15 +236,9 @@ fn patch(
             name: p.name.clone(),
             inputs: 2,
             outputs: 2,
-            lanes: vec![signal::Layer {
-                name: "Main".into(),
-                input: vec![0, 1],
-                output: 0,
-                blocks: blocks.clone(),
-                ..signal::Layer::default()
-            }],
-            // Old Signal's macro bar, on the blocks it moves.
-            macros: macros::macros(&blocks),
+            // Old Signal's macro bar, on the blocks it moves (every lane's).
+            macros: macros::macros(&lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect::<Vec<_>>()),
+            lanes,
             bypass: false,
         },
     }
