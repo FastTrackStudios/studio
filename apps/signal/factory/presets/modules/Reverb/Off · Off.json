@@ -1,0 +1,32 @@
+{
+  "blocks": [
+    {
+      "id": "verb",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 1",
+      "params": {
+        "decay": 0.41999998688697815,
+        "mix": 0.07943282347242814,
+        "profile": 1.0,
+        "size": 0.44999998807907104
+      },
+      "bypass": true
+    },
+    {
+      "id": "verb2",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 2",
+      "params": {
+        "decay": 0.8500000238418579,
+        "mix": 0.1,
+        "profile": 1.0,
+        "size": 0.5
+      },
+      "bypass": true
+    }
+  ]
+}

@@ -40,16 +40,28 @@ telemetry = { workspace = true, features = ["setup"] }
 # The pages, and the desktop they run on.
 signal-pages.workspace = true
 signal-assembly.workspace = true
+# A Mac window's buttons' room and its drag, given to the rig screen.
+signal-live-view.workspace = true
 # Where the library is: Studio's configuration.
 studio-config.workspace = true
 dirs = "7"
 tracing.workspace = true
+# `launch.json` in Signal's home: how a bare start (Dock, Finder) opens.
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
 # The window (Blitz), and `shot`: the window drawn with no screen.
 dioxus.workspace = true
 dioxus-native.workspace = true
 headless-window.workspace = true
 # The phone's first library (the made-up set).
 library-bundle = { workspace = true, optional = true }
+# `signal import-old`: old Signal's rig as the new one's profiles, presets,
+# captures, songs, setlists and cues.
+old-signal-import.workspace = true
+signal-performance.workspace = true
+signal-cues.workspace = true
+setlist.workspace = true
+song.workspace = true
 
 # iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -58,13 +70,20 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# tests/live.rs, tests/window_mcp.rs: the window's actions.
+signal-live.workspace = true
 # The made-up library, in a folder of the test's own.
 library-bundle.workspace = true
 setlist.workspace = true
 launcher-model.workspace = true
 # A rig with no sound card, and Session's side of the show link.
-signal-performance.workspace = true
 signal-performance-fake.workspace = true
+# tests/browser.rs: the saved patch's blocks.
+signal.workspace = true
+# tests/cues.rs: the cue sheet's edits.
+signal-cues.workspace = true
+# tests/faces.rs: the few block faces it draws, written to a folder of its own.
+plugin-faces.workspace = true
 show-link.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
@@ -77,4 +96,8 @@ libc.workspace = true
 
 [[test]]
 name = "mcp"
+required-features = ["agent"]
+
+[[test]]
+name = "window_mcp"
 required-features = ["agent"]

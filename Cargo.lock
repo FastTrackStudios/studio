@@ -252,6 +252,7 @@ dependencies = [
  "setlist",
  "show",
  "signal",
+ "signal-live",
  "song",
  "song-chart",
  "song-key",
@@ -8405,6 +8406,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "follower"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "show-follow",
+ "show-link",
+ "show-position",
+]
+
+[[package]]
 name = "font-types"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10636,6 +10648,7 @@ dependencies = [
  "carrier",
  "device-link",
  "dioxus",
+ "follower",
  "headless-window",
  "ignition-link",
  "lan-carrier",
@@ -10648,6 +10661,7 @@ dependencies = [
  "project",
  "serde_json",
  "setlist",
+ "show-follow",
  "studio",
  "studio-assembly",
  "studio-config",
@@ -14915,6 +14929,26 @@ dependencies = [
  "tracing",
  "track",
  "video-item",
+]
+
+[[package]]
+name = "old-signal-import"
+version = "26.12.3"
+dependencies = [
+ "delay",
+ "facet",
+ "facet-styx",
+ "modulation",
+ "reverb",
+ "serde",
+ "serde_json",
+ "setlist",
+ "signal",
+ "signal-cues",
+ "signal-performance",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -19557,15 +19591,23 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "old-signal-import",
+ "plugin-faces",
+ "serde",
  "serde_json",
  "setlist",
  "show-follow",
  "show-link",
  "show-position",
+ "signal",
  "signal-assembly",
+ "signal-cues",
+ "signal-live",
+ "signal-live-view",
  "signal-pages",
  "signal-performance",
  "signal-performance-fake",
+ "song",
  "studio",
  "studio-config",
  "telemetry",
@@ -19574,9 +19616,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-arrangement-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "futures-timer",
+ "media",
+ "signal-cues",
+ "signal-live-view",
+ "song-arrangement",
+ "song-base",
+ "timeline-lanes",
+ "web-time",
+]
+
+[[package]]
 name = "signal-assembly"
 version = "26.12.3"
 dependencies = [
+ "actions",
+ "agent-socket",
  "amp-sim",
  "amp-sim-engine",
  "architect",
@@ -19588,39 +19647,53 @@ dependencies = [
  "drum-trigger-engine",
  "effect-slot",
  "eq-engine",
+ "follower",
  "gate-engine",
+ "hound",
  "lan-carrier",
  "launcher-model",
  "limiter-engine",
+ "media",
  "midi-device",
  "midi-ports",
  "modulation-engine",
  "nam-engine",
  "parameters",
+ "peak-store",
  "pitch-engine",
  "plugin-host",
  "processor",
+ "project",
  "reverb-engine",
+ "rpp",
  "saturation-engine",
+ "serde",
  "serde_json",
+ "session-text",
  "setlist",
  "setlist-files",
- "show-link",
  "signal",
+ "signal-arrangement-view",
  "signal-cues",
  "signal-dsp",
  "signal-engine",
+ "signal-live",
  "signal-live-view",
  "signal-pages",
  "signal-performance",
  "signal-performance-conformance",
  "signal-performance-store",
  "signal-rig-link",
+ "song-base",
+ "song-base-project",
  "sound-card",
  "tempfile",
+ "tempo-map",
  "time 26.12.3",
+ "timeline-lanes",
  "tracing",
  "transient-engine",
+ "transport-link",
  "unison-engine",
 ]
 
@@ -19635,8 +19708,10 @@ dependencies = [
 name = "signal-cues"
 version = "26.12.3"
 dependencies = [
+ "dsp-core",
  "serde",
  "serde_json",
+ "signal",
  "signal-performance",
 ]
 
@@ -19731,6 +19806,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-live"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "signal-live-view"
 version = "26.12.3"
 dependencies = [
@@ -19738,6 +19823,7 @@ dependencies = [
  "blitz-dom",
  "blitz-traits",
  "bytemuck",
+ "delay",
  "dioxus",
  "dioxus-native-dom",
  "fontique 0.12.0",
@@ -19746,6 +19832,7 @@ dependencies = [
  "kurbo 0.13.1",
  "parameters",
  "parley 0.12.0",
+ "reverb",
  "serde_json",
  "signal",
  "signal-performance",
@@ -19782,14 +19869,24 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "chart",
+ "chart-editing",
  "dioxus",
  "futures-timer",
  "launcher-model",
  "launcher-view",
+ "marker",
+ "notation-view",
+ "progress-view",
+ "progress-view-model",
+ "project",
  "serde_json",
  "setlist",
+ "signal-arrangement-view",
+ "signal-cues",
  "signal-live-view",
  "signal-performance",
+ "signal-widgets",
  "tracing",
 ]
 
@@ -19828,6 +19925,7 @@ version = "26.12.3"
 dependencies = [
  "serde",
  "serde_json",
+ "signal",
  "signal-performance",
  "signal-performance-conformance",
  "tempfile",
@@ -20292,6 +20390,8 @@ version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
  "dioxus",
+ "key-bindings",
+ "key-profiles",
  "media",
  "reference-lane",
  "song-base",
@@ -20916,6 +21016,7 @@ dependencies = [
  "fixture",
  "fixture-test",
  "flate2",
+ "follower",
  "fontique 0.12.0",
  "fts-audio-ui",
  "fts-theme",
@@ -20944,6 +21045,7 @@ dependencies = [
  "light-patch",
  "lighting-item",
  "lighting-item-view",
+ "lighting-lane",
  "lighting-lens",
  "loading",
  "loading-view",
@@ -21003,6 +21105,7 @@ dependencies = [
  "signal-view",
  "signal-view-model",
  "song",
+ "song-arrangement",
  "song-base",
  "song-notes-lens",
  "song-template",
@@ -21022,6 +21125,7 @@ dependencies = [
  "time 26.12.3",
  "timeline",
  "timeline-editing",
+ "timeline-lanes",
  "timeline-view",
  "timeline-view-model",
  "tokio",
@@ -21425,6 +21529,7 @@ dependencies = [
  "serde_json",
  "session",
  "signal-lens",
+ "signal-live",
  "song-notes-lens",
 ]
 

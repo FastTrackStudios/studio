@@ -1,0 +1,18 @@
+[package]
+name = "signal-live"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal's window played live by an agent: the set's songs and sections, the cue sheet, the rig loaded or not and the patch playing; choosing, stepping, playing a patch, loading, and each action's rule and refusals"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

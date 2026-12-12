@@ -1,0 +1,7 @@
+{
+  "params": {
+    "release": 60.0,
+    "threshold": -50.0
+  },
+  "bypass": false
+}

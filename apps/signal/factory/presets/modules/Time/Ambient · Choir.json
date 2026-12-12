@@ -1,0 +1,73 @@
+{
+  "blocks": [
+    {
+      "id": "delay",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 1",
+      "params": {
+        "div_l": 10.0,
+        "div_r": 10.0,
+        "feedback": 0.550000011920929,
+        "link": 1.0,
+        "mix": 0.5011872336272722,
+        "profile": 2.0,
+        "time_l": 340.0,
+        "time_r": 340.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "delay2",
+      "kind": {
+        "signal": "delay"
+      },
+      "name": "DLY 2",
+      "params": {
+        "div_l": 6.0,
+        "div_r": 6.0,
+        "feedback": 0.25,
+        "link": 1.0,
+        "mix": 0.1778279410038923,
+        "profile": 2.0,
+        "time_l": 450.0,
+        "time_r": 450.0,
+        "time_sync": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 1",
+      "params": {
+        "damping": 0.4000000059604645,
+        "decay": 0.9387000203132629,
+        "mix": 0.251188643150958,
+        "modulation": 0.4000000059604645,
+        "predelay": 40.0,
+        "profile": 17.0,
+        "size": 0.8999999761581421
+      },
+      "bypass": false
+    },
+    {
+      "id": "verb2",
+      "kind": {
+        "signal": "reverb"
+      },
+      "name": "VERB 2",
+      "params": {
+        "decay": 0.8500000238418579,
+        "mix": 0.1,
+        "profile": 1.0,
+        "size": 0.5
+      },
+      "bypass": true
+    }
+  ]
+}

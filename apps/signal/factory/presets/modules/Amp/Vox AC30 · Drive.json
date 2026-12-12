@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Vox AC30 · 1966 AC30 Bril OD",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -7.477210998535156
+      },
+      "state": "{captures}/Vox AC30/1966 AC30 Bril OD.nam",
+      "bypass": false
+    }
+  ]
+}

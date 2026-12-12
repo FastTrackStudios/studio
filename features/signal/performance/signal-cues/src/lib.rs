@@ -11,6 +11,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use signal_performance::{PatchId, PerformAction, Profile, StackId};
 
+mod auto;
+mod tempo;
+pub use tempo::{SyncedTimeOf, note_label, note_ms, synced_times};
+pub use auto::{AutoPatches, Change, ChangePoint, Hold, Planned, SectionSpan, Spot, change_point, planned, section_key};
+
 /// How many switches step and pick stacks (the main row).
 pub const SWITCHES: usize = 5;
 /// A switch held this long is a hold (the pedalboard convention).
@@ -43,11 +48,27 @@ fn airstep() -> String {
     "AIRSTEP".to_owned()
 }
 
-/// A section and the patch it plays.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A section and the patch it plays. A section's name is the song
+/// document's; its second, third… of that name is `"<name> (2)"`
+/// ([`section_key`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cue {
     pub section: String,
     pub patch: String,
+    /// Inside the section, every `every` bars the next of `patch` and
+    /// `with` plays, round and round from `patch` (She's American's verses:
+    /// two bars Ambient, two Funk).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<Alternate>,
+}
+
+/// Patches taking turns inside a section, every so many bars.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alternate {
+    /// Bars each plays (at least 1).
+    pub every: u32,
+    /// The patches after the cue's own, in turn.
+    pub with: Vec<String>,
 }
 
 impl CueSheet {
@@ -67,6 +88,149 @@ impl CueSheet {
             .get(title)
             .or_else(|| self.songs.iter().find(|(name, _)| name.eq_ignore_ascii_case(title)).map(|(_, cues)| cues))
             .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// A change to one song's sections, as the setlist sidebar's menus (and
+/// anything else that edits the sheet) make it. Sections by their place in
+/// the song.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CueEdit {
+    /// Section `section` plays `patch` (empty: keeps what plays).
+    SetPatch { section: usize, patch: String },
+    /// Section `section` called `name`.
+    Rename { section: usize, name: String },
+    /// A section `section` playing `patch`, put at `at` (the song's length:
+    /// at its end).
+    Add { at: usize, section: String, patch: String },
+    /// Section `section` gone.
+    Delete { section: usize },
+    /// Section `from` moved to `to`.
+    Move { from: usize, to: usize },
+    /// Inside section `section`, patches taking turns every so many bars
+    /// (none: its one patch throughout).
+    Alternate { section: usize, alternate: Option<Alternate> },
+}
+
+/// Why a cue edit is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CueError {
+    /// The song has no section at this place (its count beside it).
+    NoSection { song: String, section: usize, count: usize },
+    /// A section needs a name.
+    NoName,
+    /// Patches take turns every bar at least, and there must be another.
+    BadAlternate,
+}
+
+impl std::fmt::Display for CueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CueError::NoSection { song, section, count } => write!(f, "{song} has no section {} (it has {count})", section + 1),
+            CueError::NoName => f.write_str("a section needs a name"),
+            CueError::BadAlternate => f.write_str("an alternation needs every ≥ 1 bar and at least one other patch"),
+        }
+    }
+}
+
+impl std::error::Error for CueError {}
+
+/// Song `title`'s entry in `sheet` (any case), else a new one under `title`.
+fn cues_mut<'a>(sheet: &'a mut CueSheet, title: &str) -> &'a mut Vec<Cue> {
+    let key = sheet
+        .songs
+        .keys()
+        .find(|name| name.as_str() == title)
+        .or_else(|| sheet.songs.keys().find(|name| name.eq_ignore_ascii_case(title)))
+        .cloned()
+        .unwrap_or_else(|| title.to_owned());
+    sheet.songs.entry(key).or_default()
+}
+
+/// `edit` done to song `song`'s sections in `sheet`. A refused edit
+/// changes nothing.
+///
+/// # Errors
+///
+/// [`CueError::NoSection`]: the section (or the place to add at) isn't
+/// there; [`CueError::NoName`]: a name is empty.
+pub fn apply(sheet: &mut CueSheet, song: &str, edit: &CueEdit) -> Result<(), CueError> {
+    let named = |name: &str| {
+        let name = name.trim();
+        if name.is_empty() { Err(CueError::NoName) } else { Ok(name.to_owned()) }
+    };
+    let count = sheet.cues(song).len();
+    let missing = |section: usize| CueError::NoSection {
+        song: song.to_owned(),
+        section,
+        count,
+    };
+    let within = |section: usize| if section < count { Ok(section) } else { Err(missing(section)) };
+    match edit {
+        CueEdit::SetPatch { section, patch } => {
+            let at = within(*section)?;
+            cues_mut(sheet, song)[at].patch = patch.trim().to_owned();
+        }
+        CueEdit::Rename { section, name } => {
+            let at = within(*section)?;
+            let name = named(name)?;
+            cues_mut(sheet, song)[at].section = name;
+        }
+        CueEdit::Add { at, section, patch } => {
+            if *at > count {
+                return Err(missing(*at));
+            }
+            let name = named(section)?;
+            cues_mut(sheet, song).insert(
+                *at,
+                Cue {
+                    section: name,
+                    patch: patch.trim().to_owned(),
+                    alternate: None,
+                },
+            );
+        }
+        CueEdit::Delete { section } => {
+            let at = within(*section)?;
+            cues_mut(sheet, song).remove(at);
+        }
+        CueEdit::Alternate { section, alternate } => {
+            let at = within(*section)?;
+            let alternate = match alternate {
+                Some(rule) => {
+                    let with: Vec<String> = rule.with.iter().map(|each| each.trim().to_owned()).filter(|each| !each.is_empty()).collect();
+                    if rule.every == 0 || with.is_empty() {
+                        return Err(CueError::BadAlternate);
+                    }
+                    Some(Alternate { every: rule.every, with })
+                }
+                None => None,
+            };
+            cues_mut(sheet, song)[at].alternate = alternate;
+        }
+        CueEdit::Move { from, to } => {
+            let (from, to) = (within(*from)?, within(*to)?);
+            let cues = cues_mut(sheet, song);
+            let cue = cues.remove(from);
+            cues.insert(to, cue);
+        }
+    }
+    Ok(())
+}
+
+/// The next section a song's form suggests (Intro → Verse 1 → Chorus 1
+/// …): old Studio's `perform-ui` `colors::suggest_section`, as it was.
+#[must_use]
+pub fn suggest_section(names: &[String]) -> String {
+    if names.is_empty() {
+        return "Intro".into();
+    }
+    let count = |base: &str| names.iter().filter(|n| n.to_lowercase().starts_with(&base.to_lowercase())).count();
+    let (verses, choruses) = (count("Verse"), count("Chorus"));
+    if verses <= choruses {
+        format!("Verse {}", verses + 1)
+    } else {
+        format!("Chorus {}", choruses + 1)
     }
 }
 
@@ -101,6 +265,36 @@ pub fn step(sections: &[usize], at: Place, forward: bool) -> Place {
             cue: count(at.song - 1) - 1,
         },
         _ => at,
+    }
+}
+
+/// Where a followed show puts the sheet: song `song` of the set at the
+/// cue for `section` (its name, any case, spaces at either end aside), or
+/// the song's first cue when no section is said (a song just come). None
+/// when the section said isn't one of the song's cues: the patch playing
+/// stays.
+#[must_use]
+pub fn followed_place(cues: &[Cue], song: usize, section: Option<&str>) -> Option<Place> {
+    let Some(section) = section else { return Some(Place { song, cue: 0 }) };
+    let section = section.trim();
+    cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)).map(|cue| Place { song, cue })
+}
+
+/// Program mode's edit: the show in section `section` of a song whose
+/// cues are `cues`, patch `patch` pressed. The section's cue plays it when
+/// the song has the section (its name any case); else the section is
+/// added, playing it, after cue `after` (the one the show was in; none:
+/// first). Done with [`apply`], as every edit is.
+#[must_use]
+pub fn programmed(cues: &[Cue], section: &str, patch: &str, after: Option<usize>) -> CueEdit {
+    let section = section.trim();
+    match cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)) {
+        Some(at) => CueEdit::SetPatch { section: at, patch: patch.to_owned() },
+        None => CueEdit::Add {
+            at: after.map_or(0, |after| (after + 1).min(cues.len())),
+            section: section.to_owned(),
+            patch: patch.to_owned(),
+        },
     }
 }
 
@@ -233,6 +427,109 @@ impl Gestures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sheet() -> CueSheet {
+        CueSheet::parse(r#"{"songs":{"Washed":[{"section":"Verse","patch":"Clean"},{"section":"Chorus","patch":"Drive"}]}}"#).expect("a sheet")
+    }
+
+    fn names(sheet: &CueSheet, title: &str) -> Vec<String> {
+        sheet.cues(title).iter().map(|cue| format!("{}={}", cue.section, cue.patch)).collect()
+    }
+
+    fn edited(edit: CueEdit) -> Vec<String> {
+        let mut s = sheet();
+        apply(&mut s, "washed", &edit).expect("the edit");
+        assert_eq!(s.songs.len(), 1, "edited under the song's own entry, any case");
+        names(&s, "Washed")
+    }
+
+    fn refused(edit: CueEdit) -> CueError {
+        let mut s = sheet();
+        let why = apply(&mut s, "Washed", &edit).expect_err("refused");
+        assert_eq!(s, sheet(), "a refused edit changes nothing");
+        why
+    }
+
+    #[test]
+    fn set_patch_gives_a_section_its_patch() {
+        assert_eq!(edited(CueEdit::SetPatch { section: 1, patch: "Lead".into() }), ["Verse=Clean", "Chorus=Lead"]);
+    }
+
+    #[test]
+    fn rename_names_a_section() {
+        assert_eq!(edited(CueEdit::Rename { section: 0, name: " Verse 1 ".into() }), ["Verse 1=Clean", "Chorus=Drive"]);
+    }
+
+    #[test]
+    fn add_puts_a_section_at_its_place() {
+        assert_eq!(edited(CueEdit::Add { at: 2, section: "Bridge".into(), patch: String::new() }), ["Verse=Clean", "Chorus=Drive", "Bridge="]);
+        assert_eq!(edited(CueEdit::Add { at: 0, section: "Intro".into(), patch: "Swell".into() }), ["Intro=Swell", "Verse=Clean", "Chorus=Drive"]);
+        let mut s = sheet();
+        apply(&mut s, "New Song", &CueEdit::Add { at: 0, section: "Intro".into(), patch: String::new() }).expect("a song with none gets its first");
+        assert_eq!(names(&s, "New Song"), ["Intro="]);
+    }
+
+    #[test]
+    fn delete_removes_a_section() {
+        assert_eq!(edited(CueEdit::Delete { section: 0 }), ["Chorus=Drive"]);
+    }
+
+    #[test]
+    fn move_takes_a_section_to_another_place() {
+        assert_eq!(edited(CueEdit::Move { from: 1, to: 0 }), ["Chorus=Drive", "Verse=Clean"]);
+    }
+
+    #[test]
+    fn an_edit_of_a_section_not_there_is_refused() {
+        let none = |section| CueError::NoSection { song: "Washed".into(), section, count: 2 };
+        assert_eq!(refused(CueEdit::SetPatch { section: 2, patch: "Lead".into() }), none(2));
+        assert_eq!(refused(CueEdit::Rename { section: 5, name: "Tag".into() }), none(5));
+        assert_eq!(refused(CueEdit::Add { at: 3, section: "Tag".into(), patch: String::new() }), none(3));
+        assert_eq!(refused(CueEdit::Delete { section: 2 }), none(2));
+        assert_eq!(refused(CueEdit::Move { from: 0, to: 2 }), none(2));
+        assert_eq!(refused(CueEdit::Move { from: 4, to: 0 }), none(4));
+    }
+
+    #[test]
+    fn a_section_with_no_name_is_refused() {
+        assert_eq!(refused(CueEdit::Rename { section: 0, name: "  ".into() }), CueError::NoName);
+        assert_eq!(refused(CueEdit::Add { at: 0, section: String::new(), patch: String::new() }), CueError::NoName);
+    }
+
+    #[test]
+    fn a_new_section_is_named_the_next_of_the_usual_run() {
+        assert_eq!(suggest_section(&[]), "Intro");
+        assert_eq!(suggest_section(&["Intro".into(), "Verse 1".into()]), "Chorus 1");
+        assert_eq!(suggest_section(&["Intro".into()]), "Verse 1");
+    }
+
+    #[test]
+    fn programming_a_patch_changes_the_sections_cue_or_adds_it_after_where_the_show_was() {
+        let mut sheet = CueSheet::default();
+        let mut program = |section: &str, patch: &str, after: Option<usize>| {
+            let edit = programmed(sheet.cues("Fire"), section, patch, after);
+            apply(&mut sheet, "Fire", &edit).expect("applies");
+            edit
+        };
+        program("Intro", "Clean", None);
+        program("Chorus", "Drive", Some(0));
+        program("Verse", "Crunch", Some(0));
+        assert_eq!(program(" chorus ", "Lead", Some(1)), CueEdit::SetPatch { section: 2, patch: "Lead".into() }, "changed, not added");
+        let order: Vec<(&str, &str)> = sheet.cues("Fire").iter().map(|cue| (cue.section.as_str(), cue.patch.as_str())).collect();
+        assert_eq!(order, [("Intro", "Clean"), ("Verse", "Crunch"), ("Chorus", "Lead")]);
+    }
+
+    #[test]
+    fn a_followed_section_finds_its_cue_and_an_unknown_one_keeps_the_patch() {
+        let cues = [
+            Cue { section: "Intro".into(), patch: "Clean".into(), alternate: None },
+            Cue { section: "Chorus 1".into(), patch: "Drive".into(), alternate: None },
+        ];
+        assert_eq!(followed_place(&cues, 3, None), Some(Place { song: 3, cue: 0 }), "a song come: its first");
+        assert_eq!(followed_place(&cues, 3, Some(" chorus 1 ")), Some(Place { song: 3, cue: 1 }));
+        assert_eq!(followed_place(&cues, 3, Some("Bridge")), None, "not on the sheet");
+        assert_eq!(followed_place(&[], 0, Some("Intro")), None);
+    }
 
     #[test]
     fn steps_through_sections_and_on_into_the_next_song() {

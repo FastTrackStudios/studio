@@ -1,0 +1,26 @@
+[package]
+name = "signal-arrangement-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Signal's arrangement: the song on (its reference waveform, sections and markers, as the shared song-arrangement draws them) with a Patches lane of the cue sheet's patch changes, added, moved and deleted by hand; a click places the song and plays the section's patch"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# The shared arrangement and its lanes.
+song-arrangement.workspace = true
+timeline-lanes.workspace = true
+# The song read from its session (its base), and its waveforms' peaks.
+song-base.workspace = true
+media.workspace = true
+# The cue sheet: each section and the patch it plays.
+signal-cues.workspace = true
+# Signal's look.
+signal-live-view.workspace = true
+# Signal's own clock: the cursor moved on each frame.
+futures-timer.workspace = true
+web-time.workspace = true

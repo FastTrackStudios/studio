@@ -1,7 +1,9 @@
 //! Block presets: a block's parameters (and whether it's on), saved by
 //! name per kind of block, one JSON file each under
-//! `home()/presets/blocks/<kind>/<name>.json`. Saved atomically, as the
-//! profile is; a deleted preset is kept aside, never removed.
+//! `home()/presets/blocks/<kind>/<name>.json`; module presets (the blocks
+//! a module sets) the same way under `home()/presets/modules/<module>/`.
+//! Saved atomically, as the profile is; a deleted preset is kept aside,
+//! never removed.
 
 use std::{
     fs,
@@ -9,6 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use serde::de::DeserializeOwned;
 use signal_performance::{PresetError, presets::BlockPreset};
 
 use crate::write_json;
@@ -53,6 +56,16 @@ pub fn list(root: &Path, kind: &str) -> Vec<String> {
 ///
 /// It couldn't be read, or isn't a preset.
 pub fn load(root: &Path, kind: &str, name: &str) -> Result<BlockPreset, PresetError> {
+    read(root, kind, name)
+}
+
+/// Preset `name` of kind (or module) `kind`, as a `T`: a block preset, a
+/// module preset.
+///
+/// # Errors
+///
+/// It couldn't be read, or isn't a `T`.
+pub fn read<T: DeserializeOwned>(root: &Path, kind: &str, name: &str) -> Result<T, PresetError> {
     serde_json::from_slice(&fs::read(file(root, kind, name)).map_err(files)?).map_err(files)
 }
 
@@ -61,9 +74,24 @@ pub fn load(root: &Path, kind: &str, name: &str) -> Result<BlockPreset, PresetEr
 /// # Errors
 ///
 /// A name that isn't a plain file name, or it couldn't be written.
-pub fn save(root: &Path, kind: &str, name: &str, preset: &BlockPreset) -> Result<(), PresetError> {
+pub fn save(root: &Path, kind: &str, name: &str, preset: &impl serde::Serialize) -> Result<(), PresetError> {
     check_name(name)?;
     write_json(&file(root, kind, name), preset).map_err(files)
+}
+
+/// The kinds (or modules) under `root` that have a folder, in order.
+#[must_use]
+pub fn kinds(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
 }
 
 /// Rename preset `from` to `to`; refused when `to` is taken.
@@ -122,6 +150,19 @@ mod tests {
         assert!(kept.exists());
         assert_eq!(list(root, "eq"), ["Warmer"]);
         assert!(list(root, "comp").is_empty());
+        assert_eq!(kinds(root), ["eq"]);
+    }
+
+    #[test]
+    fn a_module_preset_keeps_its_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut delay = signal::Block::signal("delay", "delay");
+        delay.params.insert("mix".into(), 0.3);
+        let time = signal_performance::presets::ModulePreset { blocks: vec![delay, signal::Block::signal("verb", "reverb")] };
+        save(dir.path(), "Time", "Ambience · Hall", &time).unwrap();
+        assert_eq!(kinds(dir.path()), ["Time"]);
+        assert_eq!(list(dir.path(), "Time"), ["Ambience · Hall"]);
+        assert_eq!(read::<signal_performance::presets::ModulePreset>(dir.path(), "Time", "Ambience · Hall").unwrap(), time);
     }
 
     #[test]

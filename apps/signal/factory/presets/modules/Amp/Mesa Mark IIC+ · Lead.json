@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Mesa Mark IIC+ · Mesa Boogie IIC_ Deth Lead",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -20.995332717895508
+      },
+      "state": "{captures}/Mesa Mark IIC+/Mesa Boogie IIC_ Deth Lead.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Mesa Mark IIC+/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

@@ -104,30 +104,6 @@ pub const IGNITION: Palette = Palette {
     err_strong: "#f8495a",
 };
 
-/// Signal: modern greens. Its success is a cyan-green, so a status is never
-/// the accent.
-pub const SIGNAL: Palette = Palette {
-    desk: "#050a06",
-    sheet: "#0a100b",
-    surface: "#0e1610",
-    surface_2: "#18211a",
-    rule: "#283029",
-    rule_soft: "#1d251f",
-    pill: "#141c15",
-    ink: "#edf1ee",
-    ink_2: "#b9c0ba",
-    ink_3: "#99a19a",
-    accent: "#2fd673",
-    accent_hover: "#61eb8f",
-    accent_press: "#00bf5d",
-    accent_soft: "rgba(47,214,115,.14)",
-    accent_ink: "#051309",
-    ok: "#43d5dc",
-    warn: "#fac053",
-    err: "#fd7273",
-    err_soft: "#fcc0bc",
-    err_strong: "#f75c61",
-};
 
 /// `app`'s palette; Studio has none (it keeps the shell's own).
 #[must_use]
@@ -136,7 +112,8 @@ pub fn palette(app: App) -> Option<&'static Palette> {
         App::Studio => None,
         App::Session => Some(&SESSION),
         App::Ignition => Some(&IGNITION),
-        App::Signal => Some(&SIGNAL),
+        // Signal keeps old Signal's own colours (its frame's tokens), no tint.
+        App::Signal => None,
     }
 }
 
@@ -191,7 +168,7 @@ pub fn css(app: App) -> String {
 mod tests {
     use super::*;
 
-    const THEMED: [App; 3] = [App::Session, App::Ignition, App::Signal];
+    const THEMED: [App; 2] = [App::Session, App::Ignition];
 
     /// WCAG relative luminance of `#rrggbb`.
     fn luminance(hex: &str) -> f64 {
@@ -215,6 +192,13 @@ mod tests {
     fn studio_keeps_the_shells_own_look() {
         assert!(palette(App::Studio).is_none());
         assert!(css(App::Studio).is_empty());
+    }
+
+    #[test]
+    fn signal_wears_no_tint() {
+        // Old Signal's own colours, from its frame's tokens: no app palette.
+        assert!(palette(App::Signal).is_none());
+        assert!(css(App::Signal).is_empty());
     }
 
     #[test]
@@ -262,10 +246,9 @@ mod tests {
     }
 
     #[test]
-    fn the_three_apps_differ_in_accent_and_in_ground() {
-        let [a, b, c] = THEMED.map(|app| palette(app).unwrap());
-        assert!(a.accent != b.accent && b.accent != c.accent && a.accent != c.accent);
-        assert!(a.desk != b.desk && b.desk != c.desk && a.desk != c.desk);
+    fn the_themed_apps_differ_in_accent_and_in_ground() {
+        let [a, b] = THEMED.map(|app| palette(app).unwrap());
+        assert!(a.accent != b.accent && a.desk != b.desk);
     }
 
     #[test]

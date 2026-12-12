@@ -32,7 +32,7 @@ pub fn tuner_rule(shown: bool, outcome: &Outcome) -> (bool, bool) {
         Outcome::Tuner => (!shown, false),
         Outcome::Tap if shown => (false, false),
         Outcome::Play(_) => (false, true),
-        Outcome::Tap | Outcome::Toggle { .. } | Outcome::Nothing => (shown, true),
+        Outcome::Tap | Outcome::Toggle { .. } | Outcome::Song | Outcome::Moved(_) | Outcome::Nothing => (shown, true),
     }
 }
 

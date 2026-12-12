@@ -47,6 +47,12 @@ pub(crate) struct Mix {
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
     pub(crate) keep_pitch: audio_item_player::KeepPitch,
+    /// The transport chases a leader over the show link (`Engine::chase`):
+    /// its rate is a correction, kept from pitch as a followed clock's is.
+    pub(crate) chasing: bool,
+    /// The reference monitor (this device's setting): in reference mode,
+    /// heard or silent, and on which output pair.
+    pub(crate) monitor: audio_device::ReferenceMonitor,
     /// The click, on the project's tempo map.
     pub(crate) metronome: metronome::MetronomeController,
     pub(crate) faders: BTreeMap<TrackId, Fader>,
@@ -471,9 +477,25 @@ impl Mix {
             return heard.clone();
         }
         let kinds = &self.kinds;
-        let heard = Some(Arc::new(set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide())));
+        let mut playback = set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide());
+        if let Some(first) = self.monitor.outputs {
+            // The monitor's pair: the master out there alone.
+            playback.mixer.master_outputs = vec![mixer::MasterOutput { outputs: routing::Channels { start: first.saturating_sub(1), count: 2 }, ..mixer::MasterOutput::default() }];
+        }
+        let heard = Some(Arc::new(playback));
         self.heard = Some((project.clone(), heard.clone()));
         heard
+    }
+
+    /// The reference monitor as `monitor` says, `project` followed again
+    /// with it (the reference's graph made again for another pair).
+    pub(crate) fn monitor(&mut self, monitor: audio_device::ReferenceMonitor, project: &ProjectState) {
+        if self.monitor == monitor {
+            return;
+        }
+        self.monitor = monitor;
+        self.heard = None;
+        self.follow(project);
     }
 
     /// Hear songs `by` from now: the song open followed again as it's now
@@ -584,7 +606,7 @@ impl Mix {
         // Reference mode is the references alone: no click.
         self.metronome.silence(self.following || self.hearing == setlist::Hearing::Reference);
         let mut master = automate::master_settings(project);
-        master.silent |= self.following;
+        master.silent |= self.following || (self.hearing.is_reference() && !self.monitor.on);
         self.master.follow(master, automate::master_lanes(project));
         self.follow_inputs(project);
         for (id, fader) in &mut self.faders {

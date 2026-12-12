@@ -69,6 +69,7 @@
 //! on the engine's device as it is.
 
 mod drive;
+pub mod last_set;
 #[cfg(feature = "window")]
 mod native;
 mod splash;
@@ -273,7 +274,7 @@ impl Product {
     pub fn defaults(self) -> Vec<String> {
         match self {
             Product::Studio | Product::Session | Product::Signal => Vec::new(),
-            Product::Ignition => ["--null", "--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
+            Product::Ignition => ["--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
 
@@ -300,8 +301,16 @@ pub fn app() -> launcher_model::navigation::App {
 
 // layout:allow(static) which app this process is, set once by its `main` before anything reads it
 static PRODUCT: OnceLock<Product> = OnceLock::new();
+// layout:allow(static) whether this launch opens a set (named, or Ignition's last), set once by `main_as` before the window
+static OPENS_SET: OnceLock<bool> = OnceLock::new();
 // layout:allow(static) where Home opens as the app's launch asks (`STUDIO_LAUNCHER_AT`'s words), set once before the window
 static OPENS_AT: OnceLock<String> = OnceLock::new();
+
+/// Whether this process was started on a set (`--setlist`): what
+/// Ignition's starting screen waits for.
+pub fn opens_set() -> bool {
+    OPENS_SET.get().copied().unwrap_or(false)
+}
 
 /// Where Home opens as this app's launch asks, in `STUDIO_LAUNCHER_AT`'s
 /// words (a split app: the set's Overview); none for Studio.
@@ -347,7 +356,17 @@ pub fn main_as(product: Product) -> ExitCode {
     } else {
         product.defaults()
     };
-    let mut args: Vec<String> = if command { given } else { defaults.into_iter().chain(given).collect() };
+    let mut args: Vec<String> = if command { given.clone() } else { defaults.into_iter().chain(given.iter().cloned()).collect() };
+    // Ignition started plainly opens the set it last had open, from the
+    // library it came from (`last_set`); none remembered: Home.
+    let remembered = if product == Product::Ignition && !command && !cfg!(feature = "phone") {
+        last_set::file().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| last_set::parse(&text))
+    } else {
+        None
+    };
+    let (opened, remembered) = last_set::opened(args, &given, remembered);
+    args = opened;
+    let _ = OPENS_SET.set(args.iter().any(|arg| arg == "--setlist")); // Once, here, before the window reads it.
     // A phone: its pacing, safe area, crashes and folders, before any
     // thread; its launch arguments are its own (`phone::opening`).
     #[cfg(feature = "phone")]
@@ -381,7 +400,8 @@ pub fn main_as(product: Product) -> ExitCode {
     if std::env::args_os().next().is_some_and(|me| Path::new(&me).file_stem().is_some_and(|name| name == "studio-mcp")) {
         args.insert(0, "mcp".to_owned());
     }
-    match run(&args, &|name| std::env::var(name).ok()) {
+    let env = move |name: &str| std::env::var(name).ok().or_else(|| remembered.as_ref().and_then(|last| last.env(name)));
+    match run(&args, &env) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{}: {why}", product.name().to_lowercase());
@@ -487,7 +507,10 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     if product() != Product::Studio
         && let Some(setlist) = options.setlists.last()
     {
-        let _ = OPENS_AT.set(format!("setlist={setlist}")); // Once, at launch: nothing read it yet.
+        // Ignition goes on into its own page (the laptop layout): a show
+        // machine opens ready.
+        let at = if product() == Product::Ignition { format!("setlist={setlist},tab=ignition") } else { format!("setlist={setlist}") };
+        let _ = OPENS_AT.set(at); // Once, at launch: nothing read it yet.
     }
     // Signal Live plays through the rig's interface, as the setup says.
     let interface = signal.as_ref().map(|signal| signal.interface(&studio_assembly::rig::open_setup(&studio_assembly::rig::home())));
@@ -576,14 +599,29 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     } else if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
         follow_ableton(engine.clone(), host);
     }
-    // The Session app hosts the show link: where its set plays, for the
-    // apps that follow it.
-    if product() == Product::Session
+    // The show link: where this app's set plays, for the apps that follow
+    // it (Signal, on this machine or a phone). Session hosts it; so do
+    // Ignition and Studio unless they follow another's (`--follow-session`).
+    // Following Live, Live leads: the followers' presses aren't done here.
+    // On its own clock this app leads, and does them.
+    let follows_live = options.follow_ableton.is_some() && options.follow_session.is_none();
+    let hosts = match product() {
+        Product::Session => true,
+        Product::Ignition | Product::Studio => options.follow_session.is_none(),
+        Product::Signal => false,
+    };
+    if hosts
         && joining.is_none()
         && env("STUDIO_SHOW_LINK").as_deref() != Some("0")
         && let Some(file) = crate::show_follow::pass_file(crate::library::platform().data_dir)
     {
-        crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env))?;
+        let hosted = crate::show_follow::host(engine.clone(), &file, crate::show_follow::port(env), !follows_live);
+        match hosted {
+            // Session's is its job; anyone else's is for Signal, and the
+            // lights never wait on it (another app may hold the port).
+            Err(why) if product() != Product::Session => eprintln!("{}: no show link for Signal ({why}); carrying on", product().name().to_lowercase()),
+            hosted => hosted?,
+        }
     }
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
@@ -626,8 +664,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The setlists asked for, through the hub (what the setlist bar shows):
     // the last one shown, its first song loaded.
     if joining.is_none() {
+        if product() == Product::Ignition {
+            last_set::keep_folders(config.songs.clone(), config.setlists.clone());
+        }
         for setlist in &options.setlists {
             open_setlist(&mut hub.borrow_mut(), setlist)?;
+            last_set::remember(setlist);
             // Its outside player's table, when one was written beside it.
             if crate::follow_table::load(&engine, &config, setlist)? {
                 eprintln!("studio: setlist {setlist}: following an outside player reads {}", crate::follow_table::table_file(&config, setlist).display());

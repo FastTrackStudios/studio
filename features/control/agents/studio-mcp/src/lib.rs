@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 mod signal;
-pub use signal::{SIGNAL, SIGNAL_INSTRUCTIONS, signal_prompts};
+pub use signal::{SIGNAL, SIGNAL_INSTRUCTIONS, SIGNAL_WINDOW, SIGNAL_WINDOW_INSTRUCTIONS, WINDOW_KIND, attached, signal_prompts, window_prompts};
 
 pub use architect_mcp::{HttpReply, HttpRequest, Server, Session};
 use architect_mcp::{Alias, Prompt, Scripts, ToolSet};
@@ -222,6 +222,11 @@ pub const SETS: &[Set] = &[
             "project_file.save_session",
             "watch.changes_since",
         ],
+    },
+    Set {
+        name: "signal_live",
+        about: "Signal's window, live (what `signal mcp` offers attached to the running window): the set's songs and where it is, the rig loaded or not and the patch playing, the profile's patches, each song's cues; choosing a song, stepping or going to a section, playing a patch, Load and Unload, a song's cues rewritten",
+        ops: &["signal_live"],
     },
     Set {
         name: "signal_chain",

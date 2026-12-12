@@ -87,6 +87,17 @@ fn tap_tempo_and_tuner() {
 }
 
 #[test]
+fn a_song_switch_asks_for_the_next_song_and_changes_nothing() {
+    let mut profile = worship_bass(CAPTURES);
+    profile.switches.hold[2] = Switch::Song;
+    profile.switches.main[3] = Switch::Song;
+    let before = profile.clone();
+    assert_eq!(profile.apply(PerformAction::Hold { switch: 2 }), Ok(Outcome::Song));
+    assert_eq!(profile.apply(PerformAction::Press { switch: 3, hold: false }), Ok(Outcome::Song));
+    assert_eq!(profile, before, "the rig only says so: the app steps the set");
+}
+
+#[test]
 fn unknown_stack_patch_or_switch_is_refused() {
     let mut profile = worship_bass(CAPTURES);
     assert_eq!(
@@ -211,7 +222,7 @@ fn worship_guitar_validates() {
             "{}: its amp under the captures",
             patch.name
         );
-        assert!((12..=15).contains(&chain.macros.len()), "{}: {} macros", patch.name, chain.macros.len());
+        assert_eq!(chain.macros.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), signal_performance::macros::NAMES, "{}", patch.name);
         for knob in &chain.macros {
             assert!((0.0..=1.0).contains(&knob.value.get()), "{} {}", patch.name, knob.name);
             for target in &knob.targets {
@@ -224,7 +235,7 @@ fn worship_guitar_validates() {
     let names: Vec<&str> = clean.macros.iter().map(|knob| knob.name.as_str()).collect();
     assert_eq!(
         names,
-        ["Input", "Gate", "Pre-Comp", "Drive", "Gain", "Tone", "Comp", "Mod", "Boost", "Delay", "Space", "Width", "Output"]
+        ["Gate", "Pre-Comp", "Pitch", "Drive", "Gain", "Tone", "Comp", "Mod", "Motion", "Boost", "Delay", "Reverb", "Space", "Clarity", "Width", "Output"]
     );
     let delay = clean.macros.iter().find(|knob| knob.name == "Delay").unwrap();
     assert!((delay.value.get() - 0.5).abs() < 1e-6, "a wet knob rests in the middle");
@@ -238,5 +249,65 @@ fn the_guitar_hold_row_boosts_tunes_and_taps() {
     assert_eq!(profile.apply(PerformAction::Hold { switch: 4 }), Ok(Outcome::Tap));
     assert_eq!(profile.apply(tap(0)), Ok(Outcome::Play(playing("clean", "clean-verb"))), "Clean again: its next patch");
     let moved = profile.set_macro("Tone", 1.0).unwrap();
-    assert_eq!(moved, vec![("ampeq".to_owned(), "gain_2".to_owned(), 6.0), ("ampeq".to_owned(), "gain_1".to_owned(), -4.0)]);
+    // Old Signal's tilt: the top band up 9 dB as the bottom one comes down.
+    assert_eq!(moved, vec![("ampeq".to_owned(), "gain_2".to_owned(), 9.0), ("ampeq".to_owned(), "gain_1".to_owned(), -9.0)]);
+}
+
+#[test]
+fn old_signals_knobs_at_rest_leave_every_starter_patch_as_it_sounds() {
+    let profile = signal_performance::worship_guitar(CAPTURES);
+    for patch in profile.stacks.iter().flat_map(|s| &s.patches) {
+        let blocks: Vec<&signal::Block> = patch.chain.lanes.iter().flat_map(|l| &l.blocks).collect();
+        for knob in &patch.chain.macros {
+            for target in &knob.targets {
+                let block = blocks.iter().find(|b| b.id == target.block).unwrap();
+                let now = block.params[&target.param];
+                let at = f64::from(target.at(knob.value));
+                assert!((at - now).abs() < 1e-4, "{} {}: {} {} at rest is {at}, the patch has {now}", patch.name, knob.name, target.block, target.param);
+            }
+        }
+    }
+}
+
+#[test]
+fn turning_delay_moves_the_delays_feedback_and_mix() {
+    let mut profile = signal_performance::worship_guitar(CAPTURES);
+    let patch = profile.playing.clone();
+    let blocks = profile.stacks.iter().flat_map(|s| &s.patches).find(|p| p.id == patch.patch).unwrap().chain.lanes[0].blocks.clone();
+    let delay = blocks.iter().find(|b| b.id == "delay").unwrap();
+    let knob = profile.playing_patch().chain.macros.iter().find(|m| m.name == "Delay").unwrap().clone();
+    assert!(knob.targets.iter().any(|t| t.block == "delay" && t.param == "mix"), "{knob:?}");
+    let moved = profile.set_macro("Delay", 1.0).unwrap();
+    let mix = moved.iter().find(|(b, p, _)| b == "delay" && p == "mix").unwrap().2;
+    assert!(mix > delay.params["mix"], "full Delay: more of the delay ({mix} over {})", delay.params["mix"]);
+    let saved = profile.playing_patch().chain.lanes[0].blocks.iter().find(|b| b.id == "delay").unwrap().params["mix"];
+    assert!((saved - mix).abs() < 1e-6, "the profile keeps it");
+}
+
+#[test]
+fn an_old_saved_position_turns_its_knob_and_its_targets() {
+    let mut chain = signal_performance::worship_guitar(CAPTURES).stacks[0].patches[0].chain.clone();
+    let before = chain.lanes[0].blocks.iter().find(|b| b.id == "limit").unwrap().params["in_gain"];
+    assert!(signal_performance::macros::set_offset(&mut chain, "output", 0.5));
+    let after = chain.lanes[0].blocks.iter().find(|b| b.id == "limit").unwrap().params["in_gain"];
+    assert!((after - before - 3.0).abs() < 1e-4, "half way up: +3 of its ±6 dB ({before} → {after})");
+    assert!(!signal_performance::macros::set_offset(&mut chain, "nope", 0.5));
+}
+
+#[test]
+fn a_guitar_profile_saved_with_the_bass_knobs_gets_old_signals_sixteen_and_the_bass_keeps_its_own() {
+    let mut guitar = worship_guitar(CAPTURES);
+    for patch in guitar.stacks.iter_mut().flat_map(|s| s.patches.iter_mut()) {
+        // What an earlier build filled in: the bass's knobs a guitar chain had.
+        patch.chain.macros.retain(|m| ["Gate", "Comp", "Boost", "Output"].contains(&m.name.as_str()));
+    }
+    let before = guitar.clone();
+    assert!(guitar.fill_in());
+    let names: Vec<&str> = guitar.playing_patch().chain.macros.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, signal_performance::macros::NAMES);
+    assert_eq!(guitar.blocks(), before.blocks(), "the sound as it was");
+    let mut bass = worship_bass(CAPTURES);
+    let kept = bass.clone();
+    bass.fill_in();
+    assert_eq!(bass.playing_patch().chain.macros, kept.playing_patch().chain.macros);
 }

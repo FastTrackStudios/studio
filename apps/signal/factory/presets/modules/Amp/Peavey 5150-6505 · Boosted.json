@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Peavey 5150/6505 · Boosted-6505_-A2-Chugs-FullRig",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -9.89437484741211
+      },
+      "state": "{captures}/Peavey 5150-6505/Boosted-6505_-A2-Chugs-FullRig.nam",
+      "bypass": false
+    }
+  ]
+}

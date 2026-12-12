@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Deluxe Reverb · Fender Deluxe Reverb - V5_ T6_ B4_ Klon Gain 10_ SM57 - Standard",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -1.0479965209960938
+      },
+      "state": "{captures}/Fender Deluxe Reverb/Fender Deluxe Reverb - V5_ T6_ B4_ Klon Gain 10_ SM57 - Standard.nam",
+      "bypass": false
+    }
+  ]
+}

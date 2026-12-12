@@ -10,8 +10,12 @@
 //! signal --control rig.local [--rig-pass P]     # a controller of the device's rig
 //!   [--setlist NAME] [--profile NAME] [--load] [--size WxH]
 //!                                               # --load: the rig loaded at once
-//! signal shot OUT.png [flags] [--click SELECTOR]...
+//! signal shot OUT.png [flags] [--click SELECTOR|@X,Y]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
+//! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
+//!                                               # old Signal's rig into a Signal home (`import_old`)
+//! signal factory-build OLD-RIG-DIR apps/signal/factory
+//!                                               # its presets and Worship profile as the factory library
 //! ```
 //!
 //! The library is Studio's (`studio-config`: `STUDIO_SONGS`,
@@ -31,6 +35,10 @@ use signal_pages::{HostRef, Mode, SignalApp};
 
 /// The window's first size, logical px.
 const SIZE: (u32, u32) = (1280, 820);
+/// The room a Mac's close / minimise / zoom buttons take at the top left,
+/// in points.
+#[cfg(target_os = "macos")]
+const MAC_BUTTONS: u32 = 76;
 /// The profile Load plays when none is named.
 const PROFILE: &str = "Worship Guitar";
 
@@ -44,6 +52,12 @@ pub fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|first| first == "import-old") {
+        return crate::import_old::run(&args[1..]);
+    }
+    if args.first().is_some_and(|first| first == "factory-build") {
+        return crate::import_old::factory_build(&args[1..]);
+    }
     let (shot_to, args) = match args.split_first() {
         Some((first, rest)) if first == "shot" => match rest.split_first() {
             Some((out, rest)) => (Some(PathBuf::from(out)), rest.to_vec()),
@@ -54,26 +68,113 @@ pub fn main() -> ExitCode {
         },
         _ => (None, args),
     };
+    let shooting = shot_to.is_some();
     let options = match Options::parse(&args) {
-        Ok(options) => options,
+        // A shot is drawn with no screen and plays nothing: it never loads a
+        // rig, whatever launch.json says (the interface may be the live one's).
+        Ok(options) => {
+            let options = options.with_launch(&Launch::read(&signal_assembly::signal_home()));
+            Options {
+                into_rig: options.load,
+                load: options.load && !shooting,
+                ..options
+            }
+        }
         Err(why) => {
             eprintln!("signal: {why}");
             return ExitCode::from(2);
         }
     };
-    let host = match open(&options) {
-        Ok(host) => host,
+    // The factory library into Signal's home (the user's own files win).
+    if !matches!(options.mode, Mode::Controller { .. })
+        && let Some(factory) = crate::factory::bundled()
+    {
+        match crate::factory::install(&factory, &signal_assembly::signal_home()) {
+            Ok(done) => tracing::info!(factory = %factory.display(), written = done.written, kept = done.kept, "signal: the factory library installed"),
+            Err(why) => tracing::warn!(%why, "signal: the factory library wasn't installed"),
+        }
+    }
+    let desktop = match open(&options) {
+        Ok(desktop) => desktop,
         Err(why) => {
             eprintln!("signal: {why}");
             return ExitCode::FAILURE;
         }
     };
+    // The window's control socket, while it's open: `signal mcp` attaches
+    // to it and drives the window (`signal_live.*`, docs/signal/mcp.md). A
+    // controller drives a device's rig, and a shot is drawn and gone: neither
+    // serves one.
+    #[cfg(all(unix, feature = "agent"))]
+    let _served = (shot_to.is_none() && !matches!(options.mode, Mode::Controller { .. }))
+        .then(|| signal_assembly::serve_agents(&desktop))
+        .and_then(|served| {
+            served
+                .inspect(|serving| tracing::info!(socket = %serving.socket().display(), "signal: agents reach the window"))
+                .map_err(|why| tracing::warn!(%why, "signal: the window serves no control socket"))
+                .ok()
+        });
+    let host = HostRef(desktop);
     match shot_to {
         Some(out) => shot(host, &out, options.size, &options.clicks),
         None => {
             window(host, options.size);
             ExitCode::SUCCESS
         }
+    }
+}
+
+/// How Signal opens when it's started with nothing said (from the Dock or
+/// Finder): `launch.json` in Signal's home, Signal's own file. Flags and
+/// `STUDIO_SONGS`/`STUDIO_SETLISTS` say otherwise when given.
+#[derive(Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+struct Launch {
+    /// The library's songs and setlists folders.
+    songs: Option<PathBuf>,
+    setlists: Option<PathBuf>,
+    /// The set to open on.
+    setlist: Option<String>,
+    /// Load the rig at once.
+    load: bool,
+    /// The last rig chosen (`last-rig.json`, written as a rig starts): a
+    /// plain start loads it and opens into it.
+    #[serde(skip)]
+    last_rig: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct LastRig {
+    profile: String,
+}
+
+impl Launch {
+    /// The file in Signal's home `home` (none when it isn't there or doesn't read).
+    fn read(home: &Path) -> Launch {
+        let last_rig = std::fs::read_to_string(home.join(signal_assembly::LAST_RIG))
+            .ok()
+            .and_then(|text| serde_json::from_str::<LastRig>(&text).ok())
+            .map(|last| last.profile)
+            .filter(|name| !name.trim().is_empty());
+        Launch {
+            last_rig,
+            ..Launch::read_file(home)
+        }
+    }
+
+    fn read_file(home: &Path) -> Launch {
+        let path = home.join("launch.json");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Launch::parse(&text).unwrap_or_else(|why| {
+                tracing::warn!(path = %path.display(), %why, "signal: launch.json doesn't read");
+                Launch::default()
+            }),
+            Err(_) => Launch::default(),
+        }
+    }
+
+    fn parse(text: &str) -> Result<Launch, String> {
+        serde_json::from_str(text).map_err(|why| why.to_string())
     }
 }
 
@@ -85,8 +186,15 @@ struct Options {
     session_pass: Option<String>,
     rig_pass: Option<String>,
     load: bool,
+    /// `--profile` was given.
+    profile_named: bool,
+    /// Open into the rig (a shot draws it without loading one).
+    into_rig: bool,
     size: (u32, u32),
     clicks: Vec<String>,
+    /// The library's folders from `launch.json`, under the environment's.
+    songs: Option<PathBuf>,
+    setlists: Option<PathBuf>,
 }
 
 impl Options {
@@ -99,15 +207,22 @@ impl Options {
             session_pass: None,
             rig_pass: None,
             load: false,
+            profile_named: false,
+            into_rig: false,
             size: SIZE,
             clicks: Vec::new(),
+            songs: None,
+            setlists: None,
         };
         let mut rest = rest.iter();
         while let Some(arg) = rest.next() {
             let mut value = || rest.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
             match arg.as_str() {
                 "--setlist" => options.setlist = Some(value()?),
-                "--profile" => options.profile = value()?,
+                "--profile" => {
+                    options.profile = value()?;
+                    options.profile_named = true;
+                }
                 "--session-pass" => options.session_pass = Some(value()?),
                 "--rig-pass" => options.rig_pass = Some(value()?),
                 "--click" => options.clicks.push(value()?),
@@ -124,11 +239,26 @@ impl Options {
         }
         Ok(options)
     }
+
+    /// `launch` filling in what wasn't asked for: a set named, Load, the
+    /// library's folders. Started with any flag, only its folders count.
+    fn with_launch(self, launch: &Launch) -> Options {
+        let bare = self.setlist.is_none() && !self.load && matches!(self.mode, Mode::Standalone);
+        let remembered = launch.last_rig.clone().filter(|_| bare && !self.profile_named);
+        Options {
+            setlist: self.setlist.or_else(|| launch.setlist.clone().filter(|_| bare)),
+            load: self.load || (bare && (launch.load || remembered.is_some())),
+            profile: remembered.unwrap_or(self.profile),
+            songs: launch.songs.clone(),
+            setlists: launch.setlists.clone(),
+            ..self
+        }
+    }
 }
 
 /// Signal on this computer, as `options` say: the library's folders, the
 /// rig on the sound card, the links of the mode.
-fn open(options: &Options) -> Result<HostRef, String> {
+fn open(options: &Options) -> Result<Rc<Desktop>, String> {
     let env = |name: &str| std::env::var(name).ok();
     let platform = studio_config::Platform {
         config_dir: dirs::config_dir(),
@@ -141,6 +271,12 @@ fn open(options: &Options) -> Result<HostRef, String> {
         Err(why) => Err(why),
     };
     let config = studio_config::load(&env, &platform, &read).map_err(|why| why.to_string())?;
+    // The environment's folders, else `launch.json`'s, else the config's.
+    let config = studio_config::Config {
+        songs: env("STUDIO_SONGS").map(PathBuf::from).or_else(|| options.songs.clone()).unwrap_or(config.songs),
+        setlists: env("STUDIO_SETLISTS").map(PathBuf::from).or_else(|| options.setlists.clone()).unwrap_or(config.setlists),
+        ..config
+    };
     #[cfg(feature = "phone")]
     let config = phone_library(config);
     let home = signal_assembly::signal_home();
@@ -159,9 +295,10 @@ fn open(options: &Options) -> Result<HostRef, String> {
         rig_pass: options.rig_pass.clone(),
         rig_port: signal_assembly::RIG_PORT,
         load: options.load,
+        into_rig: options.into_rig,
     })?;
     tracing::info!(mode = options.mode.kind(), "signal: opened");
-    Ok(HostRef(Rc::new(desktop)))
+    Ok(Rc::new(desktop))
 }
 
 /// A phone's library: the app's Documents (what the Files app shows of it;
@@ -200,6 +337,15 @@ fn window(host: HostRef, size: (u32, u32)) {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title("Signal")
         .with_surface_size(dioxus_native::LogicalSize::new(f64::from(size.0), f64::from(size.1)));
+    // A Mac's title bar drawn through: the app's own top bar under the
+    // window's buttons (old Studio's window, `engine-host`'s `native`).
+    #[cfg(target_os = "macos")]
+    let attributes = attributes.with_platform_attributes(Box::new(
+        dioxus_native::winit::platform::macos::WindowAttributesMacOS::default()
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true),
+    ));
     dioxus_native::launch_cfg_with_props(
         Window,
         WindowProps {
@@ -221,6 +367,21 @@ fn Window(host: HostRef, width: f64) -> Element {
         if size > 0 { f64::from(size) } else { width }
     });
     let mut scale = use_signal(|| window.scale_factor().max(1.0));
+    // The title bar is drawn through on a Mac: the top bars leave the
+    // window's buttons their room, and a press on their empty stretch moves
+    // the window.
+    #[cfg(target_os = "macos")]
+    {
+        use_context_provider(|| signal_live_view::WindowButtons(MAC_BUTTONS));
+        let dragged = window.clone();
+        use_context_provider(move || {
+            signal_live_view::WindowDrag(EventHandler::new(move |()| {
+                if let Err(why) = dragged.drag_window() {
+                    tracing::debug!(%why, "signal: the window didn't move");
+                }
+            }))
+        });
+    }
     // iOS: winit's window handed to the app's scene, or it is never shown.
     #[cfg(target_os = "ios")]
     {
@@ -248,7 +409,13 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitC
     let mut window = headless_window::Headless::new(vdom, size, now());
     window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     for click in clicks {
-        let Some(at) = window.middle(click) else {
+        // Painted first, as a window paints every frame: a canvas learns its
+        // size from its paint (the arrangement's clicks land by it).
+        let _ = window.pixels();
+        window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
+        // `@X,Y`: a point (on a canvas, where no selector reaches).
+        let point = click.strip_prefix('@').and_then(|xy| xy.split_once(',')).and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)));
+        let Some(at) = point.or_else(|| window.middle(click)) else {
             eprintln!("signal shot: nothing matches {click}");
             return ExitCode::FAILURE;
         };
@@ -263,5 +430,38 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitC
             eprintln!("signal shot: {}: {why}", out.display());
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    fn options(args: &[&str]) -> Options {
+        Options::parse(&args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).expect("flags")
+    }
+
+    #[test]
+    fn a_bare_start_takes_launch_json_and_flags_win() {
+        let launch = Launch::parse(r#"{"songs": "/lib/Songs", "setlists": "/lib/Setlists", "setlist": "recital", "load": true}"#).expect("a launch");
+        let bare = options(&[]).with_launch(&launch);
+        assert_eq!(bare.setlist.as_deref(), Some("recital"));
+        assert!(bare.load);
+        assert_eq!(bare.songs.as_deref(), Some(Path::new("/lib/Songs")));
+        let asked = options(&["--setlist", "sunday"]).with_launch(&launch);
+        assert_eq!(asked.setlist.as_deref(), Some("sunday"));
+        assert!(!asked.load, "a start with flags loads only when asked");
+        let none = options(&[]).with_launch(&Launch::default());
+        assert!(none.setlist.is_none() && !none.load && none.songs.is_none());
+        let remembered = Launch {
+            last_rig: Some("Worship Bass".into()),
+            ..Launch::default()
+        };
+        let plain = options(&[]).with_launch(&remembered);
+        assert!(plain.load, "a remembered rig loads on a plain start");
+        assert_eq!(plain.profile, "Worship Bass");
+        let named = options(&["--profile", "Rock"]).with_launch(&remembered);
+        assert_eq!(named.profile, "Rock", "--profile wins");
+        assert!(Launch::parse("[").is_err());
     }
 }

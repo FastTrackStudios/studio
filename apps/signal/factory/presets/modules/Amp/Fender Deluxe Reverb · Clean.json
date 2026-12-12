@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Deluxe Reverb · FNDR BFDRI VB Clean BAL2 CAB",
+      "params": {
+        "input_db": -3.0,
+        "output_db": -4.002870559692383
+      },
+      "state": "{captures}/Fender Deluxe Reverb/FNDR BFDRI VB Clean BAL2 CAB.nam",
+      "bypass": false
+    }
+  ]
+}

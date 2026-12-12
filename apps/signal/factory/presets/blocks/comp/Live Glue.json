@@ -1,0 +1,12 @@
+{
+  "params": {
+    "attack": 20.0,
+    "knee": 8.0,
+    "makeup": 2.0,
+    "mix": 1.0,
+    "ratio": 2.0,
+    "release": 400.0,
+    "threshold": -22.0
+  },
+  "bypass": false
+}

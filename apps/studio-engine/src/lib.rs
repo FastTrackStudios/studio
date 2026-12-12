@@ -672,6 +672,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         lead: Lead::default(),
         kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch),
         keep_pitch,
+        monitor: audio_device::ReferenceMonitor::default(),
+        chasing: false,
         lighting,
         lights: lights.clone(),
         pictures: pictures.clone(),
@@ -1002,6 +1004,8 @@ impl Engine {
             | Action::ProjectFile(_)
             | Action::ProjectFileRead(_) => self.run_session(&action, asked),
             Action::ProjectExport(_) => self.run_import_export(&action, asked),
+            // Signal's window's own (its live rig, set and cue sheet): served by that window alone.
+            Action::SignalLive(_) => Err(actions::Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
         };
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);

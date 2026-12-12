@@ -442,7 +442,7 @@ impl Screen {
 
     /// The engine's peak store and media store, when the engine is in
     /// this process.
-    fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
+    pub(crate) fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
         self.platform.hub.as_ref().map(|hub| {
             let hub = hub.borrow();
             (hub.engine().peaks.clone(), hub.engine().media.clone())
@@ -881,6 +881,11 @@ impl Screen {
         self.show_which_key(&context);
         *self.typed_in.borrow_mut() = context;
         taken
+    }
+
+    /// Whether a panel said the key going down is in it ([`Screen::key_in`]).
+    pub fn key_claimed(&self) -> bool {
+        self.key_context.borrow().is_some()
     }
 
     /// A panel saying a key going down is in it: the bindings of `context`
@@ -1623,6 +1628,19 @@ impl Screen {
         }
     }
 
+    /// The follow offset set to `ms` (a nudge's), as the mode menu's
+    /// offset buttons set it: saved with the setlist's follow table.
+    pub fn set_follow_offset(&self, ms: f64) {
+        let Some(hub) = &self.platform.hub else { return };
+        let by = self.platform.studio.borrow().who().author;
+        let done = hub.borrow().engine().run(Request { by, action: Action::TransportLink(transport_link::LinkAction::SetFollowOffset { ms }) });
+        if let Err(why) = done {
+            let mut refused = self.refused;
+            refused.set(Some(why.to_string()));
+        }
+        self.follow_link();
+    }
+
     /// A pick of the mode selector's: the link's actions on the engine,
     /// then how songs are heard (reference mode).
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
@@ -1799,7 +1817,9 @@ pub fn App() -> Element {
                     }
                     // Home isn't a session: no transport, no which-key; its
                     // own fields take the typing.
-                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                    // (A panel that said the key is its own, Ignition's arrangement
+                    // there, takes the profile's keys all the same.)
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
                         return;
                     }
                     // Typing, then the focused panel's tools (a key one used
@@ -1824,7 +1844,9 @@ pub fn App() -> Element {
                 move |e: KeyboardEvent| {
                     // A key a panel used while it was down (the zoom tool
                     // dragged with `z`) comes with its default prevented.
-                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                    // (A panel that said the key is its own, Ignition's arrangement
+                    // there, takes the profile's keys all the same.)
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
                         return;
                     }
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
@@ -1913,8 +1935,9 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
-            // Not on Home: the mode is a session's.
-            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) {
+            // Not on Home: the mode is a session's. Ignition's whole window
+            // is Home, and its following is what the lights hang on.
+            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) || crate::launch::product() == crate::launch::Product::Ignition {
                 crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
             }
         }

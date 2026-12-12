@@ -238,6 +238,7 @@ mod dom {
         let id = cell.id.clone();
         rsx! {
             div {
+                "data-block": "{cell.id}",
                 style: "width: 96px; min-height: 64px; padding: 6px 8px; box-sizing: border-box; border: {width}px {style} {cell.colour}; border-radius: 8px; opacity: {opacity}; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between;",
                 onclick: move |e: MouseEvent| {
                     e.stop_propagation();
@@ -656,6 +657,21 @@ mod native {
             .ok()
     }
 
+    /// The labels' fonts: the computer's (old Signal's `system-ui`), else
+    /// frame's Inter — a computer whose fonts fontique can't reach (a Linux
+    /// with no fontconfig to open, a headless shot) still reads its labels.
+    fn fonts() -> FontContext {
+        let mut fonts = FontContext::new();
+        if fonts.collection.family_names().next().is_none() {
+            let blob = parley::fontique::Blob::new(std::sync::Arc::new(frame::render::font_book::INTER));
+            let ids: Vec<_> = fonts.collection.register_fonts(blob, None).into_iter().map(|(id, _)| id).collect();
+            for generic in [parley::fontique::GenericFamily::SystemUi, parley::fontique::GenericFamily::SansSerif] {
+                fonts.collection.append_generic_families(generic, ids.iter().copied());
+            }
+        }
+        fonts
+    }
+
     type Shared = Rc<RefCell<State>>;
 
     pub(super) fn canvas(
@@ -684,7 +700,7 @@ mod native {
                 hits: Vec::new(),
                 picks: Vec::new(),
                 dirty: true,
-                fonts: FontContext::new(),
+                fonts: fonts(),
                 layouts: LayoutContext::new(),
                 texts: HashMap::new(),
                 block_faces: load_block_faces(),

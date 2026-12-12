@@ -369,9 +369,10 @@ pub const SIGNAL_MCP_HELP: &str = "signal mcp: Signal's MCP server on stdio, att
   signal mcp --library <folder> [--setlist <id>]
   signal mcp --offline [--session <folder>]
 
-  --tools a,b      the tool sets offered from the start (default: signal); every action is reachable through
-                   `run` whatever the sets. Sets: signal, signal_chain, signal_layers, signal_routing,
-                   signal_automation, setlist, transport, session, listen, all
+  --tools a,b      the tool sets offered from the start (default: signal; attached to Signal's open window,
+                   signal_live); every action is reachable through `run` whatever the sets. Sets: signal,
+                   signal_live, signal_chain, signal_layers, signal_routing, signal_automation, setlist,
+                   transport, session, listen, all
   --socket         attach to the app serving that control socket (default: the newest running Signal; a Studio,
                    Session or Ignition running beside it is never chosen)
   --start          start a headless Signal when none is running
@@ -443,7 +444,7 @@ fn profile() -> &'static studio_mcp::Profile {
 
 /// `studio mcp …` (and `ignition mcp …`, with Ignition's profile).
 pub fn mcp(args: &[String]) -> Result<(), String> {
-    let profile = profile();
+    let mut profile = profile();
     let me = profile.name.to_lowercase();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{}", match profile.name {
@@ -454,9 +455,6 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         });
         return Ok(());
     }
-    // Studio adds its windows' set; an app of one domain starts with its own.
-    let defaults: Vec<String> = profile.default_sets.iter().map(|set| (*set).to_owned()).chain((profile.name == "Studio").then(|| "window".to_owned())).collect();
-    let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or(defaults);
     // `--library`: a headless app of its own over that library, stopped
     // when the server ends. With a relay (`--relay`), no app on this
     // machine is no failure: the devices are reached through it.
@@ -468,6 +466,8 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         match attach(args) {
             Ok((client, child)) => {
                 started = child;
+                // Signal's window serves its live tools, a headless Signal a song's session.
+                profile = studio_mcp::attached(profile, client.hello());
                 Some(surface(client))
             }
             Err(why) if !relays.is_empty() => {
@@ -477,6 +477,9 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
             Err(why) => return Err(why),
         }
     };
+    // Studio adds its windows' set; an app of one domain starts with its own.
+    let defaults: Vec<String> = profile.default_sets.iter().map(|set| (*set).to_owned()).chain((profile.name == "Studio").then(|| "window".to_owned())).collect();
+    let sets: Vec<String> = flag(args, "--tools").map(|sets| sets.split(',').map(str::to_owned).collect()).unwrap_or(defaults);
     // Every call to the device chosen (studio.use_device), else this machine's app.
     let surface = crate::agent_devices::targeted(local, &relays, &format!("{me} mcp"))?;
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));

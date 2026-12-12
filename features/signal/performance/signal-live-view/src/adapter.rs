@@ -15,7 +15,7 @@ use std::{
 use dioxus::prelude::*;
 use web_time::Instant;
 use parameters::{Normalized, Parameter};
-use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Profile, ProfileDocument, RigFiles, StackId};
+use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Playing, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
 
 use crate::logic;
@@ -189,6 +189,12 @@ pub struct Rig {
     /// The block preset last applied to each block (by block id): what the
     /// preset bar names, and what its dot compares against.
     pub applied: Signal<std::collections::BTreeMap<String, (String, signal_performance::presets::BlockPreset)>>,
+    /// The module preset last applied, by module (`Time` → `Ambience · Hall`):
+    /// what the browser marks as playing.
+    pub modules_applied: Signal<std::collections::BTreeMap<String, String>>,
+    /// Program mode: a patch pressed on the screen while following is
+    /// written into the section the show is in (the app's `program`).
+    pub program: Signal<bool>,
 }
 
 impl PartialEq for Rig {
@@ -211,6 +217,8 @@ impl Rig {
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
             applied: Signal::new(std::collections::BTreeMap::new()),
+            modules_applied: Signal::new(std::collections::BTreeMap::new()),
+            program: Signal::new(false),
         }
     }
 
@@ -228,7 +236,8 @@ impl Rig {
         let press = pressed.take();
         if let Some(press) = press.filter(|press| press.switch == switch && !press.held) {
             let hold = logic::is_hold(press.at.elapsed());
-            self.perform(PerformAction::Press { switch, hold });
+            let played = self.perform(PerformAction::Press { switch, hold });
+            self.pressed_here(played);
         }
     }
 
@@ -242,15 +251,47 @@ impl Rig {
 
     /// A hold-row tile tapped: that switch's hold.
     pub fn hold(&self, switch: usize) {
-        self.perform(PerformAction::Press { switch, hold: true });
+        let played = self.perform(PerformAction::Press { switch, hold: true });
+        self.pressed_here(played);
     }
 
+    /// A stack pressed on the screen.
     pub fn play_stack(&self, stack: &StackId) {
-        self.perform(PerformAction::PlayStack { stack: stack.clone() });
+        let played = self.perform(PerformAction::PlayStack { stack: stack.clone() });
+        self.pressed_here(played);
     }
 
+    /// A patch pressed on the screen (a stack's row, the browser).
     pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
-        self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        let played = self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        self.pressed_here(played);
+    }
+
+    /// A patch played by a press on the screen (never the pedal's): in
+    /// program mode, while following, it's written into the section the
+    /// show is in, and the toast says so, or why not.
+    fn pressed_here(&self, played: Option<Playing>) {
+        let Some(playing) = played else { return };
+        if !*self.program.peek() {
+            return;
+        }
+        let Some(host) = crate::tablet::program_now() else { return };
+        if !host.following {
+            self.say("Not programmed: Signal isn't following another system");
+            return;
+        }
+        let name = self
+            .profile
+            .peek()
+            .stacks
+            .iter()
+            .flat_map(|stack| &stack.patches)
+            .find(|patch| patch.id == playing.patch)
+            .map_or_else(|| playing.patch.0.clone(), |patch| patch.name.clone());
+        match host.program.call(playing.patch.0.clone()) {
+            Ok(()) => self.say(format!("Programmed: {name}")),
+            Err(why) => self.say(format!("Not programmed: {why}")),
+        }
     }
 
     /// Pick a block in the chain (`None`: let it go).
@@ -260,7 +301,8 @@ impl Rig {
     }
 
     /// Does `action` on the profile, and what it says on the rig.
-    pub fn perform(&self, action: PerformAction) {
+    /// What it played, when it played a patch.
+    pub fn perform(&self, action: PerformAction) -> Option<Playing> {
         let mut profile = self.profile;
         let outcome = profile.write().apply(action.clone());
         if let Ok(outcome) = &outcome {
@@ -270,7 +312,7 @@ impl Rig {
                 self.show_tuner(after);
             }
             if !carry {
-                return;
+                return None;
             }
         }
         match outcome {
@@ -280,6 +322,7 @@ impl Rig {
                 if !self.live.rig.play(&id) {
                     tracing::warn!(%id, "the rig has no such patch");
                 }
+                return Some(playing);
             }
             Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
             Ok(Outcome::Tap) => {
@@ -289,9 +332,16 @@ impl Rig {
                     profile.write().tempo_bpm = bpm;
                 }
             }
+            Ok(Outcome::Song) => match crate::tablet::song_now() {
+                Some(song) => song.next.call(()),
+                None => tracing::info!("a Song switch with no set open"),
+            },
+            // An agent's turn of a macro: as the bar's.
+            Ok(Outcome::Moved(moved)) => self.send_moved(&moved),
             Ok(Outcome::Tuner | Outcome::Nothing) => {}
             Err(why) => tracing::warn!(%why, ?action, "refused"),
         }
+        None
     }
 
     /// Show the tuner (the instrument muted into the chain, its tails ringing
@@ -333,9 +383,21 @@ impl Rig {
         let mut signal = self.profile;
         let moved = signal.write().set_macro(name, value);
         match moved {
-            Ok(_) => self.say_refused(self.edit()),
+            Ok(moved) => self.send_moved(&moved),
             Err(why) => tracing::warn!(%why, %name, "macro not turned"),
         }
+    }
+
+    /// What a macro moved, on the rig now (a standalone rig hears only what
+    /// it's sent: the document only saves) and saved with the profile.
+    fn send_moved(&self, moved: &[(String, String, f64)]) {
+        let id = self.profile.peek().playing_id();
+        for (block, parameter, value) in moved {
+            if !self.live.rig.set(&id, block, parameter, *value) {
+                tracing::debug!(%id, %block, %parameter, "the rig has no such parameter");
+            }
+        }
+        self.say_refused(self.edit());
     }
 
     /// Where macro `name` rests in the playing scene: its value in the
@@ -369,6 +431,68 @@ impl Rig {
         self.set_bypass(block, Some(preset.bypass));
         let mut applied = self.applied;
         applied.write().insert(block.to_owned(), (name.to_owned(), preset));
+    }
+
+    /// Module preset `name` of module `module` on the playing patch: each of
+    /// its blocks takes its values, one the patch hasn't is added
+    /// ([`crate::library::apply_module`]); the profile edited and saved, the
+    /// rig given the patch.
+    pub fn apply_module_preset(&self, module: &str, name: &str) {
+        let preset = match self.live.files.load_module_preset(module, name) {
+            Ok(preset) => preset,
+            Err(why) => return self.say(format!("{module} {name} didn't load: {why}")),
+        };
+        let changed = self.change_playing(|chain| Ok(crate::library::apply_module(chain, &preset)));
+        if let Ok(ids) = changed {
+            tracing::info!(%module, %name, blocks = ?ids, "module preset applied");
+            let mut applied = self.modules_applied;
+            applied.write().insert(module.to_owned(), name.to_owned());
+            self.say(format!("{module}: {name}"));
+        }
+    }
+
+    /// Block preset `name` of kind `kind` on the playing patch: the picked
+    /// block when it's of that kind, else its first of that kind, else a
+    /// new one added ([`crate::library::apply_block`]); the profile edited
+    /// and saved, the rig given the patch.
+    pub fn apply_block_preset_to_patch(&self, kind: &str, name: &str) {
+        let preset = match self.live.files.load_preset(kind, name) {
+            Ok(preset) => preset,
+            Err(why) => return self.say(format!("Preset {name} didn't load: {why}")),
+        };
+        let target = self.selected.peek().clone();
+        if let Ok(id) = self.change_playing(|chain| crate::library::apply_block(chain, kind, &preset, target.as_deref())) {
+            let mut applied = self.applied;
+            applied.write().insert(id.clone(), (name.to_owned(), preset));
+            self.say(format!("{name} on {id}"));
+        }
+    }
+
+    /// The playing patch's chain changed by `change`: in the profile (saved
+    /// through the document), and on the rig (`replace_patch`, its blocks
+    /// rebuilt). What `change` says, or why it was refused (said too).
+    fn change_playing<T>(&self, change: impl FnOnce(&mut signal::Chain) -> Result<T, String>) -> Result<T, ()> {
+        let (id, mut chain) = {
+            let profile = self.profile.peek();
+            (profile.playing_id(), profile.playing_patch().chain.clone())
+        };
+        let out = match change(&mut chain) {
+            Ok(out) => out,
+            Err(why) => {
+                self.say(why);
+                return Err(());
+            }
+        };
+        let mut signal = self.profile;
+        if let Some(patch) = signal.write().playing_patch_mut() {
+            patch.chain = chain.clone();
+        }
+        if let Err(why) = self.live.rig.replace_patch(&id, &chain) {
+            tracing::warn!(%why, %id, "the rig didn't take the patch");
+            self.say(format!("Not on the rig: {why}"));
+        }
+        self.say_refused(self.edit());
+        Ok(out)
     }
 
     /// The playing patch's block `block` as a preset: its values and on/off.
@@ -433,7 +557,15 @@ impl Rig {
             return;
         };
         found.bypass = bypass.unwrap_or(!found.bypass);
+        let now = found.bypass;
+        let id = profile.playing_id();
         drop(profile);
+        // On the rig playing too: a document only saves, and a desktop rig
+        // hears only what it's sent (the owner bypassed every block and
+        // heard no change).
+        if !self.live.rig.bypass(&id, block, now) {
+            tracing::warn!(%id, %block, "the rig has no such block to bypass");
+        }
         self.say_refused(self.edit());
     }
 
@@ -444,7 +576,12 @@ impl Rig {
         let mut profile = signal.write();
         let Some(found) = profile.block_mut(block) else { return };
         found.params.insert(key.to_owned(), value);
+        let id = profile.playing_id();
         drop(profile);
+        // On the rig playing too (the document only saves).
+        if !self.live.rig.set(&id, block, key, value) {
+            tracing::debug!(%id, %block, %key, "the rig has no such parameter");
+        }
         self.say_refused(self.edit());
     }
 
@@ -538,7 +675,8 @@ impl Rig {
             && logic::is_hold(press.at.elapsed())
         {
             pressed.set(Some(Press { held: true, ..press }));
-            self.perform(PerformAction::Press { switch: press.switch, hold: true });
+            let played = self.perform(PerformAction::Press { switch: press.switch, hold: true });
+            self.pressed_here(played);
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -590,6 +728,11 @@ mod tests {
     /// The screen's rig on fakes, `gesture` run on it inside a screen; the
     /// document and the rig after.
     fn after(gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+        after_on(profile, gesture)
+    }
+
+    /// [`after`] on the profile `profile` makes.
+    fn after_on(profile: fn() -> Profile, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
         let document = Rc::new(FakeDocument::holding(profile()));
         let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
         let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
@@ -626,9 +769,62 @@ mod tests {
         assert_eq!(document.profile(), Some(shown));
     }
 
+    fn guitar() -> Profile {
+        signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    /// The delay's values as the rig has them, and as the profile does.
+    fn delay(rig: &FakeRig, shown: &Profile) -> (std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, f64>) {
+        let told = rig.told();
+        let on_rig = told.values.get(&(shown.playing_id(), "delay".to_owned())).cloned().unwrap_or_default();
+        let saved = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params.into_iter().collect()).unwrap_or_default();
+        (on_rig, saved)
+    }
+
+    #[test]
+    fn turning_delay_on_the_bar_moves_the_delay_on_the_rig_and_in_the_profile() {
+        let (document, rig, shown) = after_on(guitar, |rig, _| rig.set_macro("Delay", 1.0));
+        let (on_rig, saved) = delay(&rig, &shown);
+        let before = guitar().blocks().into_iter().find(|b| b.id == "delay").unwrap().params;
+        assert!(on_rig["mix"] > before["mix"] && on_rig["feedback"] > before["feedback"], "the rig hears more delay: {on_rig:?} from {before:?}");
+        assert_eq!(on_rig["mix"], saved["mix"], "the profile keeps what the rig plays");
+        assert_eq!(document.edits().len(), 1, "saved");
+    }
+
+    #[test]
+    fn an_agents_macro_turn_is_the_bars() {
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 });
+        });
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
+        assert_eq!(saved["mix"], 0.0);
+    }
+
+    #[test]
+    fn a_bypass_and_a_parameter_edited_on_screen_reach_the_rig_playing() {
+        // The owner bypassed every block and heard no change: the screen
+        // only saved the document. Every block of the playing patch,
+        // bypassed on screen, is bypassed on the rig.
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            let ids: Vec<String> = crate::rig::blocks(&rig.profile.peek()).into_iter().map(|block| block.id).collect();
+            for id in ids {
+                rig.set_bypass(&id, Some(true));
+            }
+            rig.set_parameter("delay", "mix", 0.25);
+        });
+        let id = shown.playing_id();
+        for block in crate::rig::blocks(&shown) {
+            assert!(block.bypass, "{} saved bypassed", block.id);
+            assert_eq!(signal_performance::LiveRig::bypassed(&*rig, &id, &block.id), Some(true), "{} bypassed on the rig", block.id);
+        }
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!((on_rig["mix"], saved["mix"]), (0.25, 0.25), "the parameter on the rig and saved");
+    }
+
     #[test]
     fn a_patch_switched_plays_and_isnt_an_edit() {
-        let (document, rig, shown) = after(|rig, _| rig.perform(PerformAction::Press { switch: 1, hold: false }));
+        let (document, rig, shown) = after(|rig, _| { rig.perform(PerformAction::Press { switch: 1, hold: false }); });
         assert!(document.edits().is_empty(), "playing, not editing");
         assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
         assert_ne!(shown.playing, profile().playing);
@@ -754,6 +950,13 @@ impl Live {
         let playing = Mutex::new(patches.first().cloned().unwrap_or_default());
         let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
         Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, "Not running".to_owned(), 0, profile.clone(), profile)
+    }
+    /// `profile` with no engine under it, its edits in `document` and its
+    /// presets and captures in `files`: a rig not loaded yet, its patches
+    /// built from the library all the same.
+    #[must_use]
+    pub fn unplugged_with(profile: Profile, document: Rc<dyn ProfileDocument>, files: Arc<dyn RigFiles>) -> Live {
+        Live { document, files, ..Live::unplugged(profile) }
     }
     /// `profile` playing on `rig` (a browser's worklet, through a link),
     /// kept in memory: no session holds it, no files are saved.

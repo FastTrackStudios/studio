@@ -349,6 +349,7 @@ pub const TOKENS: &[Token] = &[
     color("score.staff", To("text.dim"), "an engraved MIDI item's staff lines"),
     color("score.paper", To("surface.sunken"), "the ground behind an engraved MIDI item's staff"),
     color("score.playing", To("playhead"), "a note's light while it plays"),
+    color("notation.cursor", Is("#3b82f6"), "the playback blue on the engraved page: the bar playing and the beat sounding (on white paper, whatever the play line's colour)"),
     color("lane.ground", To("surface.sunken"), "an automation lane"),
     color("lane.volume", To("meter.safe"), "a volume envelope"),
     color("lane.pan", To("pan"), "a pan envelope"),
@@ -663,6 +664,7 @@ pub const PARTS: &[Part] = &[
     drawn("notation.caret", "where the next chord or note goes on the engraved page, the staff's height", &["typing"], &[], &[]),
     drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed"], &[], &[]),
     drawn("notation.playing", "the bar playing on the engraved page (a Music Stand following the song)", &[], &[], &[]),
+    drawn("notation.beat", "the beat sounding in the bar playing, the playback cursor: the slot's box padded, past the staff's top and bottom", &[], &[], &[]),
     drawn("notation.status", "the engraved page's status line: where the selection is, what is typed, why an edit was refused", &["status.text"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
     page("editor.bar", "the tool bar"),

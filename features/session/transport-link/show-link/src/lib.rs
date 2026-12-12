@@ -119,11 +119,13 @@ impl ShowHost {
     }
 }
 
-/// Whether `next` says something `last` doesn't: another song, playing or
-/// stopped, another rate, or a place that isn't where `last` ran on to.
+/// Whether `next` says something `last` doesn't: another song or section,
+/// playing or stopped, another rate, or a place that isn't where `last`
+/// ran on to.
 fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
     let (a, b) = (&last.position, &next.position);
     last.entry != next.entry
+        || last.section != next.section
         || a.song != b.song
         || a.playing != b.playing
         || (a.rate - b.rate).abs() > 1e-6
@@ -220,6 +222,20 @@ impl ShowLink {
     pub fn wanted(&self, now: f64) -> Option<Wanted> {
         let cue = self.cue.as_ref()?;
         Some(Wanted { entry: cue.entry, seconds: cue.position.at(now + self.offset()), playing: cue.position.playing })
+    }
+
+    /// The section the coordinator said is playing, by name, as of its
+    /// last cue: none until one is heard, or when it didn't say (between
+    /// sections, a song with none, a host from before sections travelled).
+    #[must_use]
+    pub fn section(&self) -> Option<&str> {
+        self.cue.as_ref()?.section.as_deref()
+    }
+
+    /// The playback rate the coordinator last said (1: as recorded).
+    #[must_use]
+    pub fn rate(&self) -> f64 {
+        self.cue.as_ref().map_or(1.0, |cue| cue.position.rate)
     }
 
     /// How the link stands at `now`.

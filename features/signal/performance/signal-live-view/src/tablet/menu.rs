@@ -387,6 +387,7 @@ fn MenuPanel(
                         rsx! {
                             div { key: "{i}",
                                 button {
+                                    "data-menu-item": "{id}",
                                     disabled: off,
                                     style: "{row(false)} color: {pick(off, INK_3, INK)};",
                                     onclick: move |_| {

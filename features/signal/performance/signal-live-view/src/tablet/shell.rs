@@ -87,6 +87,18 @@ pub fn Main(children: Element) -> Element {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowButtons(pub u32);
 
+/// What a press on an empty stretch of the top bar does in a window whose
+/// title bar is drawn through: moves the window (none on an iPad or a page).
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowDrag(pub EventHandler<()>);
+
+/// A press on the bar's empty stretch: the window moved, when it can be.
+pub fn drag_window() {
+    if let Some(WindowDrag(drag)) = try_consume_context::<WindowDrag>() {
+        drag.call(());
+    }
+}
+
 /// The window's buttons' room ([`WindowButtons`]), 0 when none was given.
 #[must_use]
 pub fn window_buttons() -> u32 {
@@ -400,7 +412,7 @@ pub fn FootButton(
     on: bool,
     pin: bool,
     #[props(default)] grouped: bool,
-    /// What a script calls it (`data-foot`).
+    /// What a script calls it (`data-foot`); its label when not said.
     #[props(default)] mark: &'static str,
     onclick: EventHandler<MouseEvent>,
     children: Element,
@@ -412,12 +424,14 @@ pub fn FootButton(
     } else {
         pick(pin, PIN_MARGIN, TAB_MARGIN)
     };
+    // `box-sizing: border-box`: what WebKit gives a button, where old
+    // Signal drew it (64 wide); Blitz's buttons are content-box (84).
     rsx! {
         button {
             title: "{label}",
             "aria-pressed": "{on}",
-            "data-foot": mark,
-            style: "position: relative; min-width: 64px; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
+            "data-foot": if mark.is_empty() { label } else { mark },
+            style: "position: relative; min-width: 64px; box-sizing: border-box; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
             if !pin && on {
                 span { style: "position: absolute; top: 0; left: 12px; right: 12px; height: 3px; border-radius: 0 0 3px 3px; background: {INK};" }

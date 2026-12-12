@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "EVH 5150 III · 5150 Stealth 100w Blue Mesa OS - jp_is_out_of_tune",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -0.32042884826660156
+      },
+      "state": "{captures}/EVH 5150 III/5150 Stealth 100w Blue Mesa OS - jp_is_out_of_tune.nam",
+      "bypass": false
+    }
+  ]
+}

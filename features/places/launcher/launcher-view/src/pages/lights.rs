@@ -20,6 +20,19 @@ use crate::icons::{I, Icon};
 /// The feed's shape: 16:9.
 pub const FEED_ASPECT: (u32, u32) = (16, 9);
 
+/// A laptop's layout of an Ignition tab ([`LightsView`]'s `arrangement`):
+/// the controls a column on the left, the stage 16:9 over the arrangement
+/// on the right.
+const WIDE_STYLE: &str = "
+.ln-lights-wide { position:absolute; inset:0; display:flex; flex-direction:row; gap:10px; padding:10px; box-sizing:border-box; background:#0b0b0c; --sa-ground:#121213; --sa-button:#1c1c1e; --sa-line:#2c2c2f; --sa-ink:#ece6da; --sa-dim:#9b958a; --sa-accent:#ffb02e; --sa-on-accent:#161208; }
+.ln-lw-controls { position:relative; flex:1 1 0px; min-width:380px; min-height:0; overflow:hidden; border-radius:8px; }
+.ln-lw-controls > .cn, .ln-lw-controls > .bk-surface { position:absolute; inset:0; }
+.ln-lw-controls.busk { flex:1.15 1 0px; min-width:720px; overflow:visible; }
+.ln-lw-right { flex:1.45 1 0px; min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px; }
+.ln-lw-feed { position:relative; width:100%; aspect-ratio:16 / 9; flex:none; border-radius:8px; overflow:hidden; background:#000; }
+.ln-lw-arrangement { position:relative; flex:1 1 0px; min-height:140px; }
+";
+
 /// The feed's height for a panel `width` wide (a phone's 402 pt, 226 pt).
 #[must_use]
 pub fn feed_height(width: f64) -> f64 {
@@ -123,6 +136,11 @@ pub fn LightsView(
     /// The venue the stage is (the Console's venue button).
     #[props(default)]
     venue: Option<String>,
+    /// A laptop's layout (a window past a phone's width): the controls
+    /// down the left, the stage (16:9) at the top right and this, the
+    /// song's arrangement, under it. None: the phone's page.
+    #[props(default)]
+    arrangement: Option<Element>,
 ) -> Element {
     let mut settings = use_signal(|| false);
     // Ignition's first tab: its way of running the lights, kept here so the
@@ -135,6 +153,11 @@ pub fn LightsView(
         }
     });
     let lit = on_light.is_some();
+    let desk_press = use_callback(move |press: DeskPress| {
+        if let Some(on_desk) = on_desk {
+            on_desk.call(press);
+        }
+    });
     let mut shown = visualizer.unwrap_or(own);
     let toggle = move |()| {
         let now = !shown();
@@ -154,6 +177,36 @@ pub fn LightsView(
     // Queued and Blind outline the screen (the Console draws its own).
     let view = crate::pages::live::use_busk().read().view;
     let busking = tab == Tab::Ignition && matches!(ig.read().mode(), Mode::Manual | Mode::Auto);
+    if let Some(arrangement) = arrangement {
+        // The stage always shows on the right: nothing to hide it with.
+        // Ignition's tab: the busking controls alone, whatever the mode (the
+        // top bar and the arrangement say where the song is).
+        let busk_side = tab == Tab::Ignition && lit;
+        let controls = if busk_side {
+            let mode = ig.read().mode();
+            rsx! { crate::pages::busk_side::BuskSide { desk: desk.clone().unwrap_or_default(), on_light: light, desk_press, venue, shows, on_press: press, mode } }
+        } else {
+            rsx! { LightControls { tab, status, feed_shown: false, on_toggle_feed: move |()| {}, shows, at, on_ask, on_light, start, desk, on_desk, patch, on_address, tested, on_test, ig: Some(ig) } }
+        };
+        return rsx! {
+            style { {WIDE_STYLE} }
+            div { class: "ln-lights-wide", "data-home-lights": "{tab.name()}", "data-lights-layout": "laptop",
+                if view != launcher_model::busk::View::Live && !busk_side {
+                    div { class: "lv-edge v{view.name().to_lowercase()}", "data-lights-edge": "{view.name()}" }
+                }
+                div { class: if busk_side { "ln-lw-controls busk" } else { "ln-lw-controls" }, "data-lights-controls-side": "", {controls} }
+                div { class: "ln-lw-right",
+                    div { class: "ln-lw-feed", "data-lights-feed": "",
+                        {feed}
+                        if lit {
+                            div { class: "lv-badge-at", crate::pages::live::ViewBadge { on_light: light } }
+                        }
+                    }
+                    div { class: "ln-lw-arrangement", "data-lights-arrangement": "", {arrangement} }
+                }
+            }
+        };
+    }
     if busking && lit {
         return rsx! {
             div { class: "ln-lights", "data-home-lights": "{tab.name()}", "data-lights-feed-shown": "{shown}",

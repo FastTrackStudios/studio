@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "5150 III + Recto · 5150 Stealth 100w Red Mesa OS - jp_is_out_of_tune",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -1.8037567138671875
+      },
+      "state": "{captures}/5150 III + Recto/5150 Stealth 100w Red Mesa OS - jp_is_out_of_tune.nam",
+      "bypass": false
+    }
+  ]
+}

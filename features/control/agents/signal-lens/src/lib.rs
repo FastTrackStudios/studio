@@ -409,6 +409,8 @@ impl Lens {
             },
             stacks,
             tempo_bpm: 0.0,
+            // None: the grid draws the guitar rig's.
+            layout: Vec::new(),
         };
         profile
             .validate()

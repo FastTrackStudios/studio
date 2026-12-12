@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Diezel VH4 · _AMP_ DiZLVH4-CH4 Lead the Way - BLEND _1",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -22.667890548706055
+      },
+      "state": "{captures}/Diezel VH4/_AMP_ DiZLVH4-CH4 Lead the Way - BLEND _1.nam",
+      "bypass": false
+    },
+    {
+      "id": "cab",
+      "kind": {
+        "signal": "cab"
+      },
+      "name": "Cab",
+      "asset": {
+        "path": "{captures}/Diezel VH4/V30 UL 4FB 4x12 SM57 0.50in 0.0in SA73.wav"
+      },
+      "bypass": false
+    }
+  ]
+}

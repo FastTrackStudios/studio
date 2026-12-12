@@ -1,0 +1,22 @@
+[package]
+name = "follower"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Every app's one follower of the show: a source (Studio over the show link, Ableton through Studio Link), how the link stands, where the show is and its section"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The bytes between the devices.
+carrier.workspace = true
+# The follower's side of the show link.
+show-link.workspace = true
+# What travels, and the rule an engine steers by.
+show-follow.workspace = true
+
+[dev-dependencies]
+carrier-fake.workspace = true
+show-position.workspace = true

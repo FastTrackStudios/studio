@@ -15,7 +15,7 @@ use crate::Profile;
 /// What a Signal agent is told when it connects (docs/signal/mcp.md).
 pub const SIGNAL_INSTRUCTIONS: &str = "Signal, the rig app: the rigs on a song's tracks (stacks of patches), the patch changes that switch them at sections and bars as the song plays, each patch's chain of blocks, presets, scenes, and the notes kept for the song. \
 Everything is a named action (`contract.action`); `actions` searches them, `describe` gives one's schema, `run` calls any, `batch` makes several one undo step. \
-Offered now: `signal` (the lens, chain reads and a block's common edits, presets, scenes, notes, playing, undo, save); `tools` adds `signal_chain` (replacing a chain or a block whole, macros, moving blocks between chains), `signal_layers` (layers, modules, phases), `signal_routing` (sends and outputs), `signal_automation`, `setlist`, `transport`, `session`, `listen` (measuring). \
+Offered now: `signal` (the lens, chain reads and a block's common edits, presets, scenes, notes, playing, undo, save); attached to Signal's open window instead, `signal_live` (its set, sections, patches and rig, live). `tools` adds `signal_chain` (replacing a chain or a block whole, macros, moving blocks between chains), `signal_layers` (layers, modules, phases), `signal_routing` (sends and outputs), `signal_automation`, `setlist`, `transport`, `session`, `listen` (measuring). \
 Workflow for a song: \
 1. `studio_use_song {song: \"<title>\"}` points every later call at a song, open or not (none: the open one, which is the one the transport plays); read_get_setlist lists the set's songs. \
 2. `signal_song`: the sections in bars, beats and seconds, where the song is, and for each rig the patch playing now, the patch next and what each section opens on; `signal_rigs`: the rigs, their stacks, patches and blocks. No rig yet: `signal_set_rig {name, stacks: [{name, patches: [{name, blocks: [{kind}]}]}]}` makes a live instrument track with one. \
@@ -34,6 +34,7 @@ pub const SIGNAL: Profile = Profile {
     scheme: "signal",
     offers: Some(&[
         "signal",
+        "signal_live",
         "signal_chain",
         "signal_layers",
         "signal_routing",
@@ -48,6 +49,67 @@ pub const SIGNAL: Profile = Profile {
     instructions: SIGNAL_INSTRUCTIONS,
     prompts: signal_prompts,
 };
+
+/// The `kind` Signal's window gives its one window in a control socket's
+/// `hello` (`signal_live::WINDOW_KIND`): the window serves `signal_live.*`,
+/// a headless Signal a song's session.
+pub const WINDOW_KIND: &str = "signal-window";
+
+/// What an agent is told attached to Signal's window (docs/signal/mcp.md).
+pub const SIGNAL_WINDOW_INSTRUCTIONS: &str = "Signal's window, live: the rig the owner plays through, the set open in it, where the set is (a song and a section, as the foot pedal steps them) and the cue sheet (each song's sections and the patch each plays). \
+Offered now: `signal_live`. Every call acts on the running window at once: what you do is heard. \
+1. Read first: `signal_live_get_state` (the set's songs with their numbers, where the set is, the rig loaded or not, the patch playing); `signal_live_get_profile` (the stacks and patches, by name and id); `signal_live_get_cues {song}` (a song's sections and patches). \
+2. Move through the set: `signal_live_choose_song {song: <number | title>}` goes to its first section and plays its patch; `signal_live_step_section` (`back: true` to go back) is the pedal's step; `signal_live_go_to_section {song?, section: <number | name>, nth?}` jumps. \
+3. Sound: `signal_live_play_patch {patch: <name | id>}` plays a patch now; `signal_live_load_rig` / `signal_live_unload_rig` are Load and Unload (unloading stops the sound: only when asked). \
+4. Cues: `signal_live_edit_cues {song, edit}` changes one section (`set_patch`, `rename`, `add`, `delete`, `move`); `signal_live_set_song_cues {song, cues: [{section, patch, alternate?: {every, with}}]}` rewrites a song's whole (Signal's cues.json, the file before kept as a backup); a patch the profile lacks is refused. Sections are the song document's: a repeated name's second is `\"Tag (2)\"`. `alternate` (or the edit `alternate {section, every, with}`) makes patches take turns inside a section every `every` bars. \
+5. Patch changes fire as the followed show plays into each section; a patch played by hand holds until the next change point. `signal_live_get_tempo` says the tempo synced delays play at and its source (the followed show, else the song's tempo map). `signal_live_get_changes {song}` lists them (section, bar, seconds, patch). `signal_live_auto_patches {on?, now?}` reads or turns them on and off (off: none fire; back on: nothing until the next change point, unless `now`). \
+6. Macros (old Signal's bar: Gate, Pre-Comp, Pitch, Drive, Gain, Tone, Comp, Mod, Motion, Boost, Delay, Reverb, Space, Clarity, Width, Output): `signal_live_get_macros` (each one's value 0–1 and the block parameters it moves); `signal_live_set_macro {name, value: 0..1}` turns one as the bar does, heard and saved. \
+A song's session (its tracks' rigs, patch changes on the timeline, presets) isn't the window's: `signal mcp --start` serves those from a headless Signal. A refusal says `class`, `detail` and `see` (what to read first).";
+
+/// Signal attached to its window: the window's live tools alone at the start.
+pub const SIGNAL_WINDOW: Profile = Profile {
+    default_sets: &["signal_live"],
+    instructions: SIGNAL_WINDOW_INSTRUCTIONS,
+    prompts: window_prompts,
+    ..SIGNAL
+};
+
+/// The profile to serve for an app `profile` names, attached to the app
+/// whose control socket said `hello`: Signal's window has a profile of its
+/// own ([`SIGNAL_WINDOW`]); everything else is served as named.
+#[must_use]
+pub fn attached(profile: &'static Profile, hello: &serde_json::Value) -> &'static Profile {
+    let window = hello["windows"].as_array().is_some_and(|windows| windows.iter().any(|window| window["kind"] == WINDOW_KIND));
+    if profile.name == SIGNAL.name && window { &SIGNAL_WINDOW } else { profile }
+}
+
+/// The prompts attached to the window: running the show, and setting a
+/// song's cues.
+pub fn window_prompts() -> Vec<Prompt> {
+    let song = || ("song".to_owned(), "The song's title or number in the set (signal_live_get_state lists them).".to_owned(), true);
+    vec![
+        Prompt {
+            name: "run-the-show".into(),
+            description: "Follow the set live in Signal's window: say where it is, go to a song or section, step on, play a patch.".into(),
+            arguments: vec![("where".into(), "Where to go, in words (e.g. song 3, the second chorus).".into(), false)],
+            text: "Drive Signal's window: {{where}}.\n\n\
+1. signal_live_get_state: the set's songs, where it is now, whether the rig is loaded and what plays. No rig loaded and sound wanted: signal_live_load_rig.\n\
+2. signal_live_choose_song {song} for a song's start; signal_live_go_to_section {song, section, nth} for a place in it; signal_live_step_section (back: true) to step as the pedal does.\n\
+3. A sound the cues don't give: signal_live_play_patch {patch} (signal_live_get_profile names them).\n\
+4. signal_live_get_state again, and report the song, the section and the patch playing.".into(),
+        },
+        Prompt {
+            name: "set-song-cues".into(),
+            description: "Write a song's cues: which patch each section plays, as the pedal steps through it.".into(),
+            arguments: vec![song(), ("cues".into(), "What to change, in words: a section's patch, a section added, renamed, moved or taken out.".into(), true)],
+            text: "Change the cues of {{song}}: {{cues}}.\n\n\
+1. signal_live_get_profile: the patches there are, by name. signal_live_get_cues {song: \"{{song}}\"}: its sections now, numbered from 1.\n\
+2. One change at a time: signal_live_edit_cues {song: \"{{song}}\", edit: {edit: \"set_patch\", section: 2, patch: \"<patch>\"}} (also `rename` {section, name}, `add` {at, section, patch}, `delete` {section}, `move` {section, to}). A song with none yet, or rewritten whole: signal_live_set_song_cues {song, cues: [{section: \"Intro\", patch: \"<patch>\"}, …]}. A patch the profile lacks is refused, naming those it has.\n\
+3. signal_live_get_cues to read it back; signal_live_go_to_section {song, section: 1} to hear the first. Report the cues.".into(),
+        },
+        crate::prompts().into_iter().find(|prompt| prompt.name == "explain-refusal").expect("Studio's prompts explain a refusal"),
+    ]
+}
 
 /// The prompts for Signal's jobs: build a rig, make a preset, program a
 /// song's changes, check a rig.

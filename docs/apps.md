@@ -337,8 +337,16 @@ presses drive is the clock's:
 | Clock | The presses and seeks go to | Ignition hears |
 |---|---|---|
 | Own (`--own-clock`; the phone) | Ignition's own engine | each song's reference, on this device |
-| Follow Ableton (the desktop's default) | Ableton, through Studio Link (Ignition is Live's remote: `route`, `remote_perform`) | nothing (`--null`) |
-| Follow Session (`--follow-session`) | Session, over the show link (`show_link::Ask`; the engine's `Leader`) | nothing |
+| Follow Ableton (the desktop's default) | Ableton, through Studio Link (Ignition is Live's remote: `route`, `remote_perform`) | each song's reference, locked to Live (the reference monitor: `audio_output.set_reference_monitor {on, outputs}`; `--null` for none) |
+| Follow Session (`--follow-session`) | Session, over the show link (`show_link::Ask`; the engine's `Leader`) | each song's reference, chasing Session (`follower::Chaser`, `ChaseRules::AUDIO`: bent up to 1 % kept from pitch, a jump past 150 ms) |
+
+The reference monitor is this device's setting (kept with the output
+choice, never in a song): on unless turned off, on the master's outputs
+unless a pair is named (`outputs: 3` is outputs 3-4; `master: true` puts it
+back). It only acts in reference mode, so a follower hears whether it's in
+time. Every follower's following is the `follower` crate's
+(`features/session/transport-link/follower`): the source, how the link
+stands, where the show is and its section, and the chase.
 
 On a seek the lights are the show's state at that point, not its hits
 replayed (`apps/ignition/tests/seek.rs`, on the recital). The phone build
@@ -589,7 +597,7 @@ the three new apps each).
 (the combined Studio, kept as the show's fallback). The Ignition app for
 Saturday (2026-12-12) is a thin binary over that library with Ignition's
 launch profile (`studio::launch::main_as(Product::Ignition)`): the recital's
-sessions and sidecars loaded, no track audio (`--null`, reference mode), its
+sessions and sidecars loaded, each song's reference heard (reference mode, the reference monitor), its
 timeline locked to Ableton through the link (Ableton as the source of the session's transport,
 today the engine's `transport_link`), the busk, sACN, the stage, the lights
 link. Its one layout exception, `ignition → studio` (app on app), is the

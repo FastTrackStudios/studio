@@ -805,3 +805,28 @@
    bar there, their height too (the bar ~50px, the transport 44px, gaps). */
 .ln[data-home-transport="on"] .cn .cn-footspace { height: calc(var(--ln-foot-low, 14px) + 62px + 116px); }
 .ln[data-home-transport="on"] .cn .cn-ctl { min-height: calc(456px + var(--ln-foot-low, 14px) + 62px + 116px); }
+
+/* A laptop's Ignition tab (pages/lights.rs, `LightsView`'s arrangement):
+   the song's progress bar across the top, the page, then the foot as a
+   row under it rather than floating over it, so nothing covers the
+   arrangement. */
+.ln-main.laptop { display: flex; flex-direction: column; background: #0b0b0c; }
+.ln-main.laptop > .ln-top-progress { flex: none; padding: 6px 12px 2px; }
+.ln-main.laptop > .content { position: relative; inset: auto; flex: 1 1 0px; min-height: 0; }
+/* The foot as a status bar the window's width: the pages as flat tabs
+   (icon and name on one line), the round button small at its end, no
+   floating pill, no transport (the arrangement has it), no set dots. */
+.ln-main.laptop > .ln-foot { position: relative; left: auto; right: auto; bottom: auto; flex: none; flex-direction: row; justify-content: flex-start; align-items: stretch; gap: 0; height: 34px; padding: 0 8px; background: #121213; border-top: 1px solid #262629; }
+.ln-main.laptop > .ln-foot .ln-transport, .ln-main.laptop > .ln-foot .ln-setdots, .ln-main.laptop > .ln-foot .ln-foot-progress { display: none; }
+.ln-main.laptop > .ln-foot .ln-footrow { flex: 1 1 0px; gap: 6px; align-items: stretch; }
+.ln-main.laptop > .ln-foot .ln-tabs { display: flex; flex-direction: row; gap: 2px; height: 34px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; animation: none; }
+.ln-main.laptop > .ln-foot .tab { flex: none; height: 34px; border-radius: 0; padding: 0 14px; flex-direction: row; gap: 7px; font-size: 12px; color: #9b958a; border-top: 2px solid transparent; box-sizing: border-box; }
+.ln-main.laptop > .ln-foot .tab svg { width: 15px; height: 15px; }
+.ln-main.laptop > .ln-foot .tab span { font-size: 12px; }
+.ln-main.laptop > .ln-foot .tab[aria-current="page"] { background: #1c1c1e; color: #ffb02e; border-top-color: #ffb02e; }
+.ln-main.laptop > .ln-foot .round { width: 34px; height: 34px; border-radius: 0; margin-left: auto; background: none; border: 0; box-shadow: none; color: #9b958a; }
+.ln-main.laptop > .ln-foot .round svg { width: 17px; height: 17px; }
+.ln-main.laptop > .ln-foot .ln-back { margin-left: 0; }
+.ln-main.laptop .cn .cn-footspace { height: 12px; }
+.ln-main.laptop .cn .cn-ctl { min-height: 0; }
+.ln-main.laptop .bk { padding-bottom: 16px; }

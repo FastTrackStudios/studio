@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "id": "amp",
+      "kind": {
+        "signal": "nam"
+      },
+      "name": "Fender Bassman · Fender Bassman 5F6A - Pushed",
+      "params": {
+        "input_db": 0.0,
+        "output_db": -8.384416580200195
+      },
+      "state": "{captures}/Fender Bassman/Fender Bassman 5F6A - Pushed.nam",
+      "bypass": false
+    }
+  ]
+}

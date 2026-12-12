@@ -129,7 +129,16 @@ impl FolderLocks {
 /// playback taken to a cue). Under [`crate::lights_busk::use_ignition`]'s
 /// contexts, as the launcher gives them.
 #[component]
-pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Element, status: String, #[props(default)] venue: Option<String>) -> Element {
+pub fn IgnitionHere(
+    tab: Tab,
+    shows: launcher_model::ignition::Shows,
+    feed: Element,
+    status: String,
+    #[props(default)] venue: Option<String>,
+    /// A laptop's window: the stage and the song's arrangement on the right.
+    #[props(default)]
+    wide: bool,
+) -> Element {
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
@@ -218,8 +227,9 @@ pub fn IgnitionHere(tab: Tab, shows: launcher_model::ignition::Shows, feed: Elem
             {sheet}
         };
     }
+    let arrangement = wide.then(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} });
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
+        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue, arrangement }
     }
 }
 
@@ -427,7 +437,10 @@ fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<Ent
     let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
     let hearing = hub.engine().hearing();
     let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
-    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))
+    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))?;
+    // Ignition's next plain start opens this one (`launch::last_set`).
+    crate::launch::last_set::remember(&setlist.0);
+    Ok(())
 }
 
 /// Listen to `setlist` from `from`: heard by its references; the song
@@ -808,7 +821,7 @@ pub fn LauncherPanel() -> Element {
             },
         }
     } else {
-        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind())
+        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
     };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
@@ -821,10 +834,41 @@ pub fn LauncherPanel() -> Element {
     } else {
         rsx! { progress_view::ProgressBar { project: file_song, playhead: start, on_seek: move |_| {}, height: "2.25rem".to_owned(), compact: true } }
     });
+    // Ignition starting: its lamp over the page until the set's song is in
+    // the engine (or a while has passed: a start with no set, a set that
+    // can't load), then faded off the page as it is.
+    let mut waited = use_signal(|| false);
+    use_hook(move || {
+        spawn(async move {
+            futures_timer::Delay::new(std::time::Duration::from_secs(STARTING_AT_MOST_S)).await;
+            waited.set(true);
+        });
+    });
+    let over = (crate::launch::product() == crate::launch::Product::Ignition).then(|| {
+        let set = screen.set.read();
+        let loaded = set.current.is_some() && !screen.project.read().tracks.all().is_empty();
+        // Started with no set: nothing more to wait for.
+        let ready = (waited() || loaded || !crate::launch::opens_set()) && !holds_starting();
+        let words = match (order.read().as_ref(), set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry))) {
+            (_, Some(song)) => format!("Loading {}…", song.title),
+            (Some(order), None) => format!("Opening {}…", order.name),
+            (None, None) => "Starting…".to_owned(),
+        };
+        rsx! { launcher_view::IgnitionStarting { ready, words } }
+    });
     rsx! {
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, over }
     }
 }
+
+/// Ignition's starting screen kept up (`IGNITION_STARTING=hold`): for
+/// looking at it, a gallery's shot.
+fn holds_starting() -> bool {
+    std::env::var("IGNITION_STARTING").is_ok_and(|value| value == "hold")
+}
+
+/// The longest Ignition's starting screen waits for the set's song, s.
+const STARTING_AT_MOST_S: u64 = 25;
 
 /// The venue Ignition shows for a song paired with none: on a phone, the
 /// rehearsal room ([`crate::stage_pane::REALTIME_VENUE`], the one the
@@ -890,7 +934,7 @@ fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut read
 /// place; else as its `.session` file has them (a project of its own open
 /// in the window), or why there's none. On Lights, the 3D stage on the
 /// venue the song's session is paired with (the stage-viz pane), its view kept still in BLIND (`blind`).
-fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool) -> Element {
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool, wide: bool) -> Element {
     let width = width as f32;
     // The page each tab shows: the table the phone app routes by too.
     match (live, PhonePage::of(tab)) {
@@ -985,6 +1029,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                         },
                         status: format!("{name} · this Studio's lights"),
                         venue: Some(venue.file_stem().map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into_owned())),
+                        wide,
                     }
                 }
             }
@@ -998,6 +1043,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                     } else {
                         format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)
                     },
+                    wide,
                 }
             },
         },

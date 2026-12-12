@@ -226,6 +226,10 @@ midi-editor-canvas.workspace = true
 mixer-view-model.workspace = true
 transport-bar.workspace = true
 progress-view.workspace = true
+# Ignition's arrangement on a laptop: the shared one, with the song's lighting lanes.
+song-arrangement.workspace = true
+lighting-lane.workspace = true
+timeline-lanes.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
 # A GPU device of its own for the 3D pane drawn headless (stage_pane.rs), and
@@ -278,6 +282,8 @@ ignition-library.workspace = true
 ignition-link.workspace = true
 # Session's place to Ignition: the coordinator's show link (`show_follow`).
 show-link.workspace = true
+# Every app's one follower of the show (its source, the link, where the show is).
+follower.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
 launcher-view.workspace = true

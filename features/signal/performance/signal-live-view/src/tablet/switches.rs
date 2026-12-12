@@ -362,6 +362,7 @@ fn MiniTile(no: u32, switch: Switch, place: Place, down: bool) -> Element {
             (name.clone(), bg.to_owned(), on)
         }
         Switch::Tuner => ("Tuner".to_owned(), "#facc15".to_owned(), rig.tuner.read().shown),
+        Switch::Song => ("Song".to_owned(), SONG_BG.to_owned(), super::song_now().is_some()),
     };
     let bg = if lit { colour.clone() } else { dim(&colour, 0.22) };
     let ink = if lit { ink_on(&colour).to_owned() } else { IDLE_INK.to_owned() };
@@ -401,6 +402,13 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: b
             rsx! { FnTile { no, title: name, subtitle, bg, lit: on, gig, place } }
         }
         Switch::Tuner => rsx! { TunerTile { no, muted: rig.tuner.read().shown, gig, place } },
+        // Old Signal's Song switch: the song on, lit while a set is open; a
+        // press is the set's next song (the app's).
+        Switch::Song => {
+            let song = super::song_now();
+            let subtitle = song.as_ref().and_then(|song| song.title.clone()).unwrap_or_else(|| "—".to_owned());
+            rsx! { FnTile { no, title: "Song".to_owned(), subtitle, bg: SONG_BG, lit: song.is_some(), gig, place } }
+        }
     }
 }
 
@@ -504,6 +512,8 @@ fn FnTile(
         button {
             "aria-pressed": "{lit}",
             "aria-label": "Switch {no}, {title}: {subtitle}",
+            "data-switch-title": "{title}",
+            "data-switch-lit": "{lit}",
             style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 0; padding: 0 8px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; background: {tile_bg}; color: {ink}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| on_click.call(e),
             onpointerdown: move |e| on_down.call(e),
