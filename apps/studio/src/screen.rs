@@ -883,6 +883,11 @@ impl Screen {
         taken
     }
 
+    /// Whether a panel said the key going down is in it ([`Screen::key_in`]).
+    pub fn key_claimed(&self) -> bool {
+        self.key_context.borrow().is_some()
+    }
+
     /// A panel saying a key going down is in it: the bindings of `context`
     /// are looked in first (the arrangement's, the MIDI editor's).
     pub fn key_in(&self, context: key_bindings::Context) {
@@ -1812,7 +1817,9 @@ pub fn App() -> Element {
                     }
                     // Home isn't a session: no transport, no which-key; its
                     // own fields take the typing.
-                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                    // (A panel that said the key is its own, Ignition's arrangement
+                    // there, takes the profile's keys all the same.)
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
                         return;
                     }
                     // Typing, then the focused panel's tools (a key one used
@@ -1837,7 +1844,9 @@ pub fn App() -> Element {
                 move |e: KeyboardEvent| {
                     // A key a panel used while it was down (the zoom tool
                     // dragged with `z`) comes with its default prevented.
-                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+                    // (A panel that said the key is its own, Ignition's arrangement
+                    // there, takes the profile's keys all the same.)
+                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
                         return;
                     }
                     if let Some(key) = crate::keys::released(&e.key().to_string()) {
