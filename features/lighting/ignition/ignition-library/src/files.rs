@@ -15,6 +15,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("library.json", include_str!("../library/library.json")),
     ("looks/black-out.json", include_str!("../library/looks/black-out.json")),
     ("looks/blue-out.json", include_str!("../library/looks/blue-out.json")),
+    ("looks/changeover.json", include_str!("../library/looks/changeover.json")),
     ("looks/cinematic-hang.json", include_str!("../library/looks/cinematic-hang.json")),
     ("looks/dramatic-silhouette.json", include_str!("../library/looks/dramatic-silhouette.json")),
     ("looks/driving-chorus.json", include_str!("../library/looks/driving-chorus.json")),

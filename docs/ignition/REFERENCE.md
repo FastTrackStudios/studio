@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.10.2** · 13 looks, 3 holds, 1 overlays · 27 colour presets · 261 effects (261 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.12.1** · 13 looks, 4 holds, 1 overlays · 27 colour presets · 261 effects (261 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -29,6 +29,7 @@ Files: looks, presets, roles, venues, plans and cues are `features/lighting/igni
 |---|---|---|---|---|---|
 | [Black Out](#black-out) | hold | Black | dark | night | every show |
 | [Blue Out](#blue-out) | hold | Blue | dark | night | every show |
+| [Changeover](#changeover) | hold | Changeover | lead | night | the senior recital (2026-12-12): every changeover |
 | [Cinematic Hang](#cinematic-hang) | look | Glow · Bloom · Bright · Slam | dark | night | DTLA Cinematic Intro 29–58; Drive To LA 5–20; Know Me intro; Not Too Much Longer intro |
 | [Dramatic Silhouette](#dramatic-silhouette) | look | Embers · Drive · Slam | silhouette | red | Sleeptalker; Sad But True storm; Seven Nation Army verses; WORST PART OF YOU instrumental and outro; Fire chorus 1; Know Me keytar; Hey! 31; Heart Isn't Ready chorus 1 |
 | [Driving Chorus](#driving-chorus) | look | Chorus · Bigger · Biggest | all | warm | 17 of 18 recital songs |
@@ -97,6 +98,34 @@ Steps: **Blue**: the bluest wash at 20%
 | silhouette | front off, back lifted so the band reads as shapes |
 | ambient | key low (about 30%) on everyone |
 | lead | key full on the lead point(s), the rest at ambient |
+| all | key full on the whole band |
+
+Hit strength by energy: 0→0.
+
+### Changeover <a id="changeover"></a>
+
+`looks/changeover.json` · hold
+
+**Intent.** Between songs: a subtle special on the lead and a soft blue-out on everything else, never black, so the room stays with the artist while the band resets.
+
+**When.** Every song-to-song transition: the count-in before a song and the tail after its last hit. A recital or a singer-songwriter set, where the artist stays on stage.
+
+**Avoid.** Fast changes: it fades in over a bar or more, because tower blinders and other slow lamps can't follow a cut. Use Blue Out when the lead leaves the stage too.
+
+| Role | Does | Slot | Changeover (0) |
+|---|---|---|---|
+| key | the lead only, warm and low (about 30%) | front | 0.3 |
+| wash | per the hold | accent | 0.2 |
+| back | per the hold | back | 0.2 |
+
+Steps: **Changeover**: the lead in a warm special at 30%, the rest of the rig in deep blue at 20%
+
+| Focus | Does |
+|---|---|
+| dark | no front light at all: the look's back and beams only |
+| silhouette | front off, back lifted so the band reads as shapes |
+| ambient | key low (about 30%) on everyone |
+| lead (opens here) | key full on the lead point(s), the rest at ambient |
 | all | key full on the whole band |
 
 Hit strength by energy: 0→0.
