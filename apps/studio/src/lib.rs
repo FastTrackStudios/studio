@@ -45,6 +45,8 @@ pub mod trace;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
 pub mod agent;
+/// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
+pub mod agent_devices;
 pub mod gallery;
 pub mod scripting;
 pub mod benchrun;

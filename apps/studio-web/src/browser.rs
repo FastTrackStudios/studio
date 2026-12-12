@@ -16,6 +16,10 @@ pub struct Config {
     /// Where the issuer comes back to (a path): `/studio/auth/callback`.
     #[serde(default = "callback")]
     pub callback: String,
+    /// The device relay (`wss://…/devices`): agents reach this page
+    /// through it when its owner lets them (docs/mcp/devices.md).
+    #[serde(default)]
+    pub devices: Option<String>,
 }
 
 fn callback() -> String {

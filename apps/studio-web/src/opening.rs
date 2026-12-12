@@ -33,6 +33,9 @@ pub struct Opening {
     pub fixture: bool,
     /// The device playing the set, followed: its show link's WebSocket URL.
     pub follow: Option<String>,
+    /// The relay an agent reaches this page through, when its owner lets
+    /// agents in (`?device=ws://…`; else the deploy's `config.json`).
+    pub device: Option<String>,
     /// How much engine this page starts with (`?mode=synced|follow|full`;
     /// Control: none), until the Session page's switch says otherwise.
     pub mode: launcher_model::device_mode::Mode,
@@ -50,6 +53,7 @@ impl Default for Opening {
             org: None,
             fixture: false,
             follow: None,
+            device: None,
             // A page opens hearing nothing: listening is a choice.
             mode: launcher_model::device_mode::Mode::Control,
         }
@@ -136,6 +140,7 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             "org" => opening.org = Some(value),
             "fixture" => opening.fixture = true,
             "follow" => opening.follow = Some(value),
+            "device" => opening.device = Some(value),
             "mode" => opening.mode = crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?,
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}

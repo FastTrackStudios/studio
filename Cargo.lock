@@ -5953,6 +5953,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-link"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tungstenite 0.30.0",
+]
+
+[[package]]
+name = "device-relay"
+version = "26.12.3"
+dependencies = [
+ "device-link",
+ "reqwest 0.13.5",
+ "serde_json",
+ "telemetry",
+ "tokio",
+]
+
+[[package]]
 name = "device-settings"
 version = "26.12.3"
 dependencies = [
@@ -10610,6 +10634,7 @@ name = "ignition"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "device-link",
  "dioxus",
  "headless-window",
  "ignition-link",
@@ -20843,6 +20868,7 @@ dependencies = [
  "comping",
  "crash-report",
  "desk-view",
+ "device-link",
  "dioxus",
  "dioxus-native",
  "dioxus-native-dom",
@@ -21389,6 +21415,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "device-link",
  "dioxus",
  "drive-access",
  "futures-channel",
@@ -23669,6 +23696,7 @@ dependencies = [
  "rustls-pki-types",
  "sha1 0.11.0",
  "thiserror 2.0.21",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

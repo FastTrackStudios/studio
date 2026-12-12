@@ -28,6 +28,8 @@ pub struct Ready {
     pub note: Option<String>,
     /// Whether edits are saved to Drive (signed in; a link writes nothing yet).
     pub writes: bool,
+    /// The device relay, when one is named (src/device.rs).
+    pub relay: Option<String>,
 }
 
 impl PartialEq for Ready {
@@ -170,7 +172,8 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (setlist, ..) => setlist,
     };
     let start = Where { app: product.app, ..opening.at(setlist) };
-    Ok(Ready { start, library, players, note, writes })
+    let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone()));
+    Ok(Ready { start, library, players, note, writes, relay })
 }
 
 /// The setlist a split app lands on: the first Home lists from today
@@ -184,7 +187,9 @@ fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, players, note, writes } = ready;
+    let Ready { library, start, players, note, writes, relay } = ready;
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = relay; // Only a browser links.
     #[cfg(not(feature = "session-pages"))]
     let _ = writes; // Only the Session views edit: nothing else writes.
     let player: Rc<dyn ShowPlayer> = players.clone();
@@ -259,6 +264,20 @@ pub fn Studio(ready: Ready) -> Element {
     // Drive's changes and saves land in drive-client's callbacks, outside
     // Dioxus: each enters the page's runtime before it touches a signal.
     let runtime = dioxus::core::Runtime::current();
+    // The page as a device an agent elsewhere can reach, when its owner
+    // lets agents in (src/device.rs): kept for the page's life.
+    #[cfg(target_arch = "wasm32")]
+    use_hook({
+        let page: Rc<dyn crate::device::Page> = Rc::new(DevicePage { player: player.clone(), store: store.clone(), order, runtime: runtime.clone() });
+        move || {
+            spawn(async move {
+                let token = studio_web_assembly::sign_in::fresh_token(60_000.0).await;
+                if let Some(link) = crate::device::start(relay, token, crate::product::get().app.name(), page) {
+                    std::mem::forget(link);
+                }
+            });
+        }
+    });
     let refresh = {
         let (store, read_shown, runtime) = (store.clone(), read_shown.clone(), runtime.clone());
         move || {
@@ -561,5 +580,31 @@ pub fn App() -> Element {
             div { "data-opening-failed": "", style: "position:fixed; inset:0; background:#000; color:#dfe2e8; display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
         },
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
+    }
+}
+
+/// What the page holds, as the device link asks for it (src/device.rs).
+#[cfg(target_arch = "wasm32")]
+struct DevicePage {
+    player: Rc<dyn ShowPlayer>,
+    store: Rc<studio_web_assembly::Store>,
+    order: Signal<Option<RunningOrder>>,
+    runtime: Rc<dioxus::core::Runtime>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl crate::device::Page for DevicePage {
+    fn player(&self) -> &dyn ShowPlayer {
+        &*self.player
+    }
+    fn order(&self) -> Option<RunningOrder> {
+        let _inside = dioxus::core::RuntimeGuard::new(self.runtime.clone());
+        self.order.peek().clone()
+    }
+    fn lights(&self, order: &RunningOrder) -> Vec<(setlist::EntryId, launcher_model::SongLights)> {
+        launcher_home::song_lights(&library::InMemory(&self.store), order)
+    }
+    fn now(&self) -> f64 {
+        show::now_ms()
     }
 }

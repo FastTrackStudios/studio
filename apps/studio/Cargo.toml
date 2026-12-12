@@ -133,6 +133,8 @@ history.workspace = true
 # What an agent acts through (control.rs, agent.rs): the control socket, the
 # action table as a surface, the MCP server.
 agent-socket.workspace = true
+# Devices elsewhere, reached through a relay (docs/mcp/devices.md).
+device-link = { workspace = true, features = ["native"] }
 action-surface.workspace = true
 studio-mcp.workspace = true
 # Luau over every action: `studio script`, `script.run`, MCP's `script` tool.
