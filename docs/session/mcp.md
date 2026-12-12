@@ -38,7 +38,7 @@ claude mcp add session -- session mcp
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (43 tools, about 29,000 characters) |
+| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
 | `songs` | the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
 | `edit`, `comp`, `midi`, `chart` | items, tempo, markers, computed edits, takes, lanes and comps, MIDI notes, the chart and its lyrics | no |
@@ -114,24 +114,6 @@ The skill was written against old Studio's MCP; each name is a Session tool now
 | `SESSION_HISTORY_RESTORE` | `project_history_restore_history` |
 | `listen_ab` | not carried (`listen_render_mix` twice and `mix_read_compare_mixes`) |
 
-## Notes on a song (shared)
-
-`song_notes_write {song, text, section?, bar?, replace?}` and `song_notes_read
-{song, section?, bar?}` are the same contract in every app's MCP (`song_notes`
-in the `song` crate, in the actions table): "Bridge: drums too loud in the
-monitors" is `song_notes_write {song: "Fire", text: "drums too loud in the
-monitors", section: "Bridge"}`. `song` is the song's id or title; the song needn't
-be open. Notes are gig-prep notes (FastTrackStudio's domain, docs/apps.md) and
-live where a song's notes always did: the `notes` of the song's own file
-(`Songs/<song>/<song>.song`), one note a line, an anchor in brackets
-(`[Bridge] …`, `[bar 12] …`, `[Bridge, bar 3] …`); a line with no anchor is a
-note on the whole song, so a song's old free text reads as notes and is kept.
-`replace: true` makes the note the only one at that anchor. A read with a
-`section` (any case) or `bar` answers only those. Refused: no words, a bar 0,
-a section with a comma or a bracket, a song the library doesn't have. A
-section isn't checked against the song's sections (the contract has no
-session).
-
 ## Plug-ins and Signal on tracks
 
 A track's chain is `effects_*`, owned by `{track: <id>}` (or `{input}`, `{item}`,
@@ -170,7 +152,6 @@ so and pass.
 - **update-chart-and-lyrics**: Fire's chart read (`source: chart`), a lyric and
   a section's name changed, the name undone, the lyric kept; saved to the
   session; found again.
-- **song notes**: written at a section, a bar and the whole song, read back whole and by anchor (a section's case doesn't matter, the song by its id), one replaced and the rest kept, refusals read, the lines in the song's own file; a fresh server read them again.
 - `session mcp` with none running says `no Session is running`; with one, it
   attaches to it and leaves it running.
 

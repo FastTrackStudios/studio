@@ -972,7 +972,6 @@ impl Engine {
             Action::Read(ReadAction::GetChart | ReadAction::GetChartAt { .. }) => self.run_part(engine_part::CHART, &action),
             Action::Setlist(_)
             | Action::Library(_)
-            | Action::SongNotes(_)
             | Action::SetlistLighting(_)
             | Action::SetPlayback(_)
             | Action::Perform(_)
