@@ -30,7 +30,25 @@ the playhead) and its chart, synced to Session's transport: the player
 sees where they are and what comes next while Signal fires its patch
 changes live at the right section or bar. The chart comes from the same
 crates as Session's and FastTrackStudio's; Signal displays it, it doesn't
-edit it.
+edit it. (Built: the patch changes. Not yet built in the Signal app: the
+progress bar and the chart, which wait for Signal to carry the launcher's
+Chart tab and progress slot.)
+
+**Signal's layout is old Signal's (owner, 2026-12-11).** On an iPad, a
+desktop and the web (any width past a phone's) Signal's view is the old
+Studio's Signal screen, from `legacy` (`guitar-ui/src/tablet`): a **top
+row** of the sidebar's toggle and tabs (Preset · Profile · Setlist), then
+the audio settings (the interface and its rate, round trip and xruns, the
+MIDI and Audio lights, the meters; Load rig where the old had Start
+audio); a **sidebar** (the profile's stacks and patches, or the set and
+the song Session plays); the macro bar, the block view and the switches in
+the middle; and the **foot bar** of docks (Routing · Browser, Macros,
+Switches · FX), with the way back to the Overview at its left. A phone
+keeps the launcher's pages (Signal · Switches · Macros · Browser).
+`signal-live-view`'s `SignalLive` is that screen; `signal-pages` lends it
+the mode, the link, the set and the way out (`Around`). Its colours are
+`signal-live-view`'s `tokens`, one file: Blitz draws no `var()` in an SVG
+paint, so the tokens are values, not CSS variables.
 
 ## FastTrackStudio: the organizational app (owner, 2026-12-11)
 

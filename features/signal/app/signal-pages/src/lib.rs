@@ -5,7 +5,11 @@
 //!   each one's rig, [`song_rig`]); Open goes into Signal's view (Signal ·
 //!   Switches · Macros · Browser, `signal-live-view`'s pages), Back comes
 //!   out ([`navigation`]). A mode bar along the top says the mode, the
-//!   link and the song Session plays, with Load and Unload.
+//!   link and the song Session plays, with Load and Unload. Past a phone's
+//!   width Signal's view is the rig's whole screen, old Signal's iPad
+//!   layout (top bar of audio settings and meters, sidebar, foot bar of
+//!   docks), with the mode, link and song in its top bar and the Overview
+//!   one press away at the foot bar's left.
 //! - [`Mode`]: standalone, a remote device (following Session, served to
 //!   controllers), or a controller of a device. In every mode a rig loads
 //!   only when the user presses Load.
@@ -14,6 +18,7 @@
 
 mod app;
 mod host;
+mod setlist_side;
 pub mod mode;
 pub mod navigation;
 pub mod song_rig;

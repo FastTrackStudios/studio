@@ -169,6 +169,7 @@ pub fn SideTab(
         button {
             "aria-label": "{aria}",
             "aria-pressed": "{on}",
+            "data-side-tab": "{label}",
             style: "position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; border: none; background: transparent; font-size: 15px; font-weight: {pick(on, 750, 600)}; color: {tone}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
             span { style: "display: flex; align-items: center; gap: 7px;",
@@ -399,6 +400,8 @@ pub fn FootButton(
     on: bool,
     pin: bool,
     #[props(default)] grouped: bool,
+    /// What a script calls it (`data-foot`).
+    #[props(default)] mark: &'static str,
     onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
@@ -413,6 +416,7 @@ pub fn FootButton(
         button {
             title: "{label}",
             "aria-pressed": "{on}",
+            "data-foot": mark,
             style: "position: relative; min-width: 64px; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
             if !pin && on {

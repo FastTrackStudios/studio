@@ -28,7 +28,7 @@ pub mod sidebar;
 #[allow(dead_code)]
 mod switches;
 #[allow(dead_code)]
-mod tokens;
+pub mod tokens;
 mod topbar;
 mod tuner;
 
@@ -58,15 +58,33 @@ impl PartialEq for LiveRef {
     }
 }
 
+/// What the app around the screen lends it, for a screen that is the whole
+/// window (Signal, the app): the way out and its own status. Without it
+/// the screen is the rig's alone, as a panel of Session has it.
+#[derive(Clone, PartialEq)]
+pub struct Around {
+    /// The way out, a button at the foot bar's left: its name and its press.
+    pub way_out: Option<(&'static str, EventHandler<()>)>,
+    /// The window is narrow (a tablet held upright): the top bar keeps to
+    /// what a player reads at a glance.
+    pub narrow: bool,
+    /// The sidebar's Setlist tab, the app's: the set and where Session is in
+    /// it. Without it the sidebar is the profile alone.
+    pub setlist: Option<Element>,
+    /// The app's status, in the top bar beside the mode tabs: where it runs,
+    /// the link, the song Session plays.
+    pub status: Element,
+}
+
 /// Signal Live's whole screen, filling what it's put in: the top bar, the
 /// sidebar (the profile) beside the main area (the macro bar, the block
 /// view or the browser, the tuner over them), the switches or the FX row
 /// docked at its foot, the foot bar.
 #[component]
-pub fn SignalLive(live: LiveRef) -> Element {
+pub fn SignalLive(live: LiveRef, #[props(default)] around: Option<Around>) -> Element {
     rsx! {
         div { "data-signal-live": "screen", style: "position:relative; flex:1; width:100%; height:100%; display:flex;",
-            Root { live }
+            Root { live, around }
         }
     }
 }
@@ -147,7 +165,7 @@ fn PhoneRig(live: LiveRef, children: Element) -> Element {
 }
 
 #[component]
-fn Root(live: LiveRef) -> Element {
+fn Root(live: LiveRef, around: Option<Around>) -> Element {
     let rig = use_context_provider(|| Rig::new(live.0.clone()));
     let ticking = rig.clone();
     use_future(move || {
@@ -168,13 +186,13 @@ fn Root(live: LiveRef) -> Element {
             onpointermove: move |e| bus.root_move(&e),
             onpointerup: move |_| bus.root_up(),
             onpointercancel: move |_| bus.root_up(),
-            TabletRemote {}
+            TabletRemote { around }
         }
     }
 }
 
 #[component]
-fn TabletRemote() -> Element {
+fn TabletRemote(around: Option<Around>) -> Element {
     let rig = use_context::<Rig>();
     let mut sidebar = use_signal(|| true);
     let mut docked = use_signal(|| true);
@@ -198,17 +216,37 @@ fn TabletRemote() -> Element {
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
+    let (status, way_out, narrow, setlist) = match around {
+        Some(Around { way_out, narrow, setlist, status }) => (status, way_out, narrow, setlist),
+        None => (rsx! {}, None, false, None),
+    };
+    // The sidebar's tab: the profile (the switches' own), or the set.
+    let mut side_mode = use_signal(|| 1_u32);
+    let has_setlist = setlist.is_some();
+    let setlist_shown = has_setlist && side_mode() == 2;
     rsx! {
         Frame {
             topbar::TopBar {
                 sidebar: sidebar(),
                 on_sidebar: move |()| sidebar.toggle(),
+                status,
+                narrow,
+                mode: if setlist_shown { 2 } else { 1 },
+                on_mode: move |mode: u32| {
+                    if mode == 1 || (mode == 2 && has_setlist) {
+                        side_mode.set(mode);
+                    }
+                },
             }
             Middle {
                 if sidebar() {
                     Sidebar {
                         div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                            sidebar::ProfileView {}
+                            if let (true, Some(setlist)) = (setlist_shown, setlist.clone()) {
+                                {setlist}
+                            } else {
+                                sidebar::ProfileView {}
+                            }
                         }
                     }
                 }
@@ -237,6 +275,7 @@ fn TabletRemote() -> Element {
                 }
             }
             TabletFoot {
+                way_out,
                 browser: browser(),
                 on_routing: move |()| browser.set(false),
                 on_browser: move |()| browser.toggle(),
@@ -274,10 +313,18 @@ fn TabletRemote() -> Element {
 /// middle holds, the routing or the browser; and the dock's two toggles
 /// (the switches or the FX row, one at a time).
 #[component]
-fn TabletFoot(browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
+fn TabletFoot(way_out: Option<(&'static str, EventHandler<()>)>, browser: bool, on_routing: EventHandler<()>, on_browser: EventHandler<()>, macros: bool, on_macros: EventHandler<()>, switches: bool, on_switches: EventHandler<()>, fx: bool, on_fx: EventHandler<()>) -> Element {
     let perform = true;
     rsx! {
         FootBar {
+            // The app's way out (Signal's Overview), a view's tab to the left
+            // of Perform: a press leaves the stage.
+            if let Some((label, on_out)) = way_out {
+                FootButton { label, on: false, pin: false, mark: "way-out", onclick: move |_| on_out.call(()),
+                    path { d: "M11 3.5 5.5 9l5.5 5.5", fill: "none", stroke: ink(false), stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+                }
+                Rule {}
+            }
             FootButton { label: "Perform", on: perform, pin: false, onclick: move |_| {},
                 path { d: "M5 3.5v11l9-5.5Z", fill: ink(perform) }
             }
