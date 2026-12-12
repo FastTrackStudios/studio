@@ -13,7 +13,7 @@ use carrier::{CarrierRef, PeerId};
 use launcher_model::{Launcher, RowKind, RunningOrder};
 use setlist::{EntryId, SetlistId, SetlistStore as _};
 use setlist_files::FolderStore;
-use show_link::{ShowLink, Status};
+use follower::{Follower, SyncStatus};
 use signal_live_view::Live;
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_pages::{Link, Mode, RigNow, SignalHost, SongSection, Tick};
@@ -84,7 +84,7 @@ enum Links {
 }
 
 struct Follow {
-    show: ShowLink,
+    show: Follower,
     link: lan_carrier::Link,
 }
 
@@ -105,6 +105,9 @@ struct State {
     /// The songs of the set open: each entry's session folder.
     folders: Vec<(EntryId, Option<String>)>,
     following: Option<(EntryId, bool)>,
+    /// The song and section the followed show last said (a change plays
+    /// the section's patch).
+    heard: Option<(EntryId, Option<String>)>,
     /// The set's songs, in order: each entry's title.
     songs: Vec<(EntryId, String)>,
     /// Where the pedal has the set (none till a set is open).
@@ -177,7 +180,7 @@ impl Desktop {
                         let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass)
                             .map_err(|why| format!("following Session at {address}: {why}"))?;
                         Some(Follow {
-                            show: ShowLink::new(traced(link.clone())),
+                            show: Follower::studio(with_port(address, SHOW_PORT), traced(link.clone())),
                             link,
                         })
                     }
@@ -231,6 +234,7 @@ impl Desktop {
                 links,
                 folders: Vec::new(),
                 following: None,
+                heard: None,
                 songs: Vec::new(),
                 place: None,
                 cue: None,
@@ -269,6 +273,32 @@ impl Desktop {
         let at = signal_cues::step(&sections, state.place.unwrap_or_default(), forward);
         state.place = Some(at);
         self.cue(state);
+    }
+
+    /// The followed show's song and section (`said`), its patch played
+    /// when either changed: the song's first section's when it came with
+    /// none said, nothing when the section isn't on the sheet. The pedal
+    /// still steps between.
+    fn follow_section(&self, state: &mut State, said: (EntryId, Option<String>)) {
+        if state.heard.as_ref() == Some(&said) {
+            return;
+        }
+        let song_came = state.heard.as_ref().map(|(entry, _)| *entry) != Some(said.0);
+        let (entry, section) = said.clone();
+        state.heard = Some(said);
+        if section.is_none() && !song_came {
+            return;
+        }
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let title = state.songs[song].1.clone();
+        let Some(place) = signal_cues::followed_place(state.sheet.cues(&title), song, section.as_deref()) else {
+            tracing::info!(song = %title, section = ?section, "signal: following, a section not on the sheet: the patch stays");
+            return;
+        };
+        if state.place != Some(place) {
+            state.place = Some(place);
+            self.cue(state);
+        }
     }
 
     /// The place's patch played (handed to the rig's pages), its song
@@ -621,6 +651,7 @@ impl SignalHost for Desktop {
         let mut link = Link::None;
         let mut asked = Vec::new();
         let mut wanted = None;
+        let mut source = None;
         let (mut changed, mut answered) = (false, false);
         match &mut state.links {
             Links::None => {}
@@ -630,14 +661,13 @@ impl SignalHost for Desktop {
                 }
                 if let Some(follow) = follow {
                     follow.show.poll(now);
-                    link = match follow.show.status(now) {
-                        Status::Waiting => Link::Waiting {
-                            why: trouble(&follow.link),
-                        },
-                        Status::Up { rtt_ms } => Link::Up { rtt_ms },
-                        Status::Lost { .. } => Link::Lost,
+                    link = match follow.show.sync(now, trouble(&follow.link)) {
+                        SyncStatus::Waiting { why } => Link::Waiting { why },
+                        SyncStatus::Up { rtt_ms } => Link::Up { rtt_ms },
+                        SyncStatus::Lost { .. } => Link::Lost,
                     };
-                    wanted = follow.show.wanted(now);
+                    source = Some(follow.show.source().label());
+                    wanted = follow.show.followed(now);
                 }
             }
             Links::Controller { dial, link: carried, .. } => {
@@ -668,6 +698,8 @@ impl SignalHost for Desktop {
                 Asked::Unload => Self::stop(&mut state),
             }
         }
+        let seconds = wanted.as_ref().map(|wanted| wanted.seconds);
+        let said = wanted.as_ref().and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone())));
         let followed = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
         let following = followed.or(state.following);
         if followed.is_some()
@@ -681,10 +713,16 @@ impl SignalHost for Desktop {
             self.start(&mut state, profile);
         }
         state.following = following;
+        // After the song's rig: the section's patch plays on the rig it's for.
+        if let Some(said) = said {
+            self.follow_section(&mut state, said);
+        }
         Tick {
             rig_changed: std::mem::take(&mut state.changed),
             link,
             following,
+            source,
+            seconds,
             cue: state.cue.clone(),
             place: state.place.and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
         }

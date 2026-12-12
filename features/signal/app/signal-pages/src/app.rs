@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{Opened, Where};
 use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RunningOrder, SessionFacts, SongSheet};
-use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET};
+use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::{Around, LiveRef, RigHere, RigState};
 
 use crate::host::{HostRef, RigNow};
@@ -43,6 +43,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // pages are made again from the host.
     let mut made = use_signal(|| 0_u32);
     let mut link = use_signal(|| Link::None);
+    let mut source = use_signal(|| None::<String>);
     let mut playing = use_signal(|| None::<(setlist::EntryId, bool)>);
     let mut cue = use_signal(|| None::<String>);
     let mut place = use_signal(|| None::<(setlist::EntryId, usize)>);
@@ -64,6 +65,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }
                     if *link.peek() != tick.link {
                         link.set(tick.link);
+                    }
+                    if *source.peek() != tick.source {
+                        source.set(tick.source);
                     }
                     if *playing.peek() != tick.following {
                         playing.set(tick.following);
@@ -165,7 +169,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 },
             } }),
             status: rsx! {
-                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
+                Status { mode: mode.name(), kind: mode.kind(), words: mode.words(), link: link(), source: source(), following: following.clone(), cue: cue.clone(), on_step: stepper.clone(), bar: true, narrow }
             },
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
@@ -182,6 +186,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     kind: mode.kind(),
                     words: mode.words(),
                     link: link(),
+                    source: source(),
                     following,
                     cue,
                     on_step: stepper,
@@ -216,6 +221,7 @@ fn Status(
     kind: &'static str,
     words: String,
     link: Link,
+    #[props(default)] source: Option<String>,
     following: Option<(String, bool)>,
     #[props(default)] cue: Option<String>,
     #[props(default)] on_step: Option<EventHandler<bool>>,
@@ -236,8 +242,15 @@ fn Status(
                 b { style: "color:{LIVE}; font-weight:700;", "Signal" }
             }
             span { "data-signal-mode-name": "", style: "padding:2px 8px; border-radius:10px; background:{LIVE_BG}; color:{LIVE};", "{mode}" }
-            if link != Link::None && !narrow {
-                span { "data-signal-link": link.kind(), style: "color:{INK_3};", "{link.words()}" }
+            if link == Link::Lost {
+                // Lost sync is never quiet: the patches stop following.
+                span { "data-signal-link": link.kind(), "data-signal-source": source.clone().unwrap_or_default(), style: "color:{WARN}; font-weight:700;",
+                    if narrow { "SYNC LOST" } else { "SYNC LOST · {link.words()}" }
+                }
+            } else if link != Link::None && !narrow {
+                span { "data-signal-link": link.kind(), "data-signal-source": source.clone().unwrap_or_default(), style: "color:{INK_3};",
+                    if let Some(source) = source.as_ref() { "Following {source} · {link.words()}" } else { "{link.words()}" }
+                }
             }
             if let (Some((title, _)), Some(cue)) = (following.as_ref(), cue.as_ref()) {
                 span { "data-signal-following": "{title}", style: "color:{INK}; overflow:hidden; text-overflow:ellipsis;",
@@ -266,6 +279,7 @@ fn ModeBar(
     kind: &'static str,
     words: String,
     link: Link,
+    source: Option<String>,
     following: Option<(String, bool)>,
     cue: Option<String>,
     on_step: Option<EventHandler<bool>>,
@@ -284,7 +298,7 @@ fn ModeBar(
     rsx! {
         div {
             style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px 0 {12 + buttons}px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
-            Status { mode, kind, words, link, following, cue, on_step }
+            Status { mode, kind, words, link, source, following, cue, on_step }
             span { style: "flex:1; align-self:stretch;", onmousedown: move |_| signal_live_view::drag_window() }
             span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
             button {

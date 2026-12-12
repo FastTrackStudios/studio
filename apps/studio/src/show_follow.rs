@@ -24,9 +24,11 @@ use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
 // `::`: this module shares the contract's name.
 use ::show_follow::{Ask, Cue, Here, Step};
-use show_link::{ShowHost, ShowLink, Status};
+use follower::{Follower, Sections, Span, Steering, SyncStatus};
+use show_link::ShowHost;
 use show_position::{ShowPosition, SongOf};
 use studio_engine::Engine;
+use project::Project as _;
 use transport::{Transport as _, TransportAction};
 
 /// How often each side looks.
@@ -38,10 +40,6 @@ pub const PORT: u16 = 47_711;
 fn follower_peer() -> PeerId {
     PeerId(1_000 + u64::from(std::process::id()))
 }
-/// A song asked for isn't asked for again sooner (it may still be loading).
-const SONG_AGAIN: Duration = Duration::from_secs(2);
-/// A seek isn't sent again sooner (the transport takes it on a block).
-const SEEK_AGAIN: Duration = Duration::from_millis(250);
 
 /// Where this machine's show-link pass is kept: `<data>/studio/show-link.pass`.
 #[must_use]
@@ -77,42 +75,15 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
         song: performance.playable.iter().position(|entry| *entry == performance.current).unwrap_or(0),
     });
     let entry = performance.map(|performance| performance.current.0);
-    let section = section_at(sections.of(engine, entry), seconds).map(str::to_owned);
+    let spans = sections.of(entry, now, || {
+        let project = engine.project.state();
+        song_base::sections(&project.marks).into_iter().map(|region| Span { start: region.start, end: region.end, name: region.name.clone() }).collect()
+    });
     Cue {
         entry,
         position: ShowPosition { song, seconds, stamp: now, playing, ..ShowPosition::default() },
-        section,
+        section: follower::section_at(spans, seconds).map(str::to_owned),
     }
-}
-
-/// The open song's sections (start, end, name), read again when the song
-/// changes and every [`SECTIONS_AGAIN`] (an edit to its markers): reading
-/// them copies the project, too much for every tick.
-#[derive(Default)]
-struct Sections {
-    read: Option<(Option<u64>, Instant)>,
-    spans: Vec<(f64, f64, String)>,
-}
-
-/// How long a song's sections are kept before they're read again.
-const SECTIONS_AGAIN: Duration = Duration::from_secs(2);
-
-impl Sections {
-    fn of(&mut self, engine: &Engine, entry: Option<u64>) -> &[(f64, f64, String)] {
-        let fresh = self.read.is_some_and(|(read, at)| read == entry && at.elapsed() < SECTIONS_AGAIN);
-        if !fresh {
-            let project = engine.project.state();
-            self.spans = song_base::sections(&project.marks).into_iter().map(|region| (region.start, region.end, region.name.clone())).collect();
-            self.read = Some((entry, Instant::now()));
-        }
-        &self.spans
-    }
-}
-
-/// The name of the section `seconds` falls in (its start in, its end
-/// out); none before the first, after the last, or between two.
-fn section_at(spans: &[(f64, f64, String)], seconds: f64) -> Option<&str> {
-    spans.iter().find(|(start, end, _)| *start <= seconds && seconds < *end).map(|(_, _, name)| name.as_str())
 }
 
 /// The coordinator's side: the link opened on `port` behind the pass kept
@@ -168,9 +139,9 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
     std::thread::Builder::new()
         .name("show follow".into())
         .spawn(move || {
-            let mut link = ShowLink::new(dial.carrier());
+            let mut link = Follower::studio(address.clone(), dial.carrier());
             let mut steering = Steering::default();
-            let mut was = Status::Waiting;
+            let mut was = "waiting";
             let mut trouble = None;
             loop {
                 let now = clock();
@@ -183,21 +154,21 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     }
                     trouble = now_trouble;
                 }
-                let status = link.status(now);
-                joined.store(matches!(status, Status::Up { .. }), Ordering::Relaxed);
+                let status = link.sync(now, None);
+                joined.store(matches!(status, SyncStatus::Up { .. }), Ordering::Relaxed);
                 for ask in asked.try_iter() {
                     if !link.ask(ask) {
                         tracing::info!(?ask, "following the session: not joined, the press is nobody's");
                     }
                 }
-                if std::mem::discriminant(&status) != std::mem::discriminant(&was) {
-                    tracing::info!(?status, "the session link");
-                    eprintln!("ignition: the session link: {status:?}");
-                    was = status;
+                if status.kind() != was {
+                    tracing::info!(?status, source = %link.source().label(), "the session link");
+                    eprintln!("ignition: following {}: {status:?}", link.source().label());
+                    was = status.kind();
                 }
-                if let Some(wanted) = link.wanted(now) {
+                if let Some(followed) = link.followed(now) {
                     STEERING.with(|on| on.set(true));
-                    steering.steer(&engine, wanted);
+                    steer(&engine, &mut steering, followed.wanted(), now);
                     STEERING.with(|on| on.set(false));
                 }
                 std::thread::sleep(TICK);
@@ -221,39 +192,19 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
     studio_assembly::link_pass(file).map_err(|why| format!("the show link's pass in {}: {why}", file.display()))
 }
 
-/// The follower's moves, not repeated while one is still landing.
-#[derive(Default)]
-struct Steering {
-    song_asked: Option<(u64, Instant)>,
-    seeked: Option<Instant>,
-}
-
-impl Steering {
-    fn steer(&mut self, engine: &Engine, wanted: ::show_follow::Wanted) {
-        let entry = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.current.0);
-        let (seconds, playing) = playhead(engine);
-        for step in ::show_follow::steer(Here { entry, seconds, playing }, wanted) {
-            let action = match step {
-                Step::GoToSong { entry } => {
-                    if self.song_asked.is_some_and(|(asked, at)| asked == entry && at.elapsed() < SONG_AGAIN) {
-                        return;
-                    }
-                    self.song_asked = Some((entry, Instant::now()));
-                    Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) })
-                }
-                Step::Seek { seconds } => {
-                    if self.seeked.is_some_and(|at| at.elapsed() < SEEK_AGAIN) {
-                        continue;
-                    }
-                    self.seeked = Some(Instant::now());
-                    Action::Transport(TransportAction::Seek { seconds })
-                }
-                Step::Play => Action::Transport(TransportAction::Play),
-                Step::Stop => Action::Transport(TransportAction::Stop),
-            };
-            if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
-                tracing::warn!(?step, ?why, "following the session: refused");
-            }
+/// `engine` moved to where `wanted` is, by `steering`'s steps.
+fn steer(engine: &Engine, steering: &mut Steering, wanted: ::show_follow::Wanted, now: f64) {
+    let entry = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.current.0);
+    let (seconds, playing) = playhead(engine);
+    for step in steering.steps(Here { entry, seconds, playing }, wanted, now) {
+        let action = match step {
+            Step::GoToSong { entry } => Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) }),
+            Step::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
+            Step::Play => Action::Transport(TransportAction::Play),
+            Step::Stop => Action::Transport(TransportAction::Stop),
+        };
+        if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
+            tracing::warn!(?step, ?why, "following the session: refused");
         }
     }
 }

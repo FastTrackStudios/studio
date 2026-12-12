@@ -47,6 +47,11 @@ pub struct Tick {
     /// The song Session plays (its set's entry) and whether it plays,
     /// when following.
     pub following: Option<(EntryId, bool)>,
+    /// What's followed, as a person reads it ("Studio @ voyager:47711"),
+    /// when following.
+    pub source: Option<String>,
+    /// Seconds into the followed song now (the chart's cursor), once heard.
+    pub seconds: Option<f64>,
     /// The section on and its patch, in words, when the set is stepped
     /// through from the foot.
     pub cue: Option<String>,

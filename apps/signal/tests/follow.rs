@@ -119,3 +119,80 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
     );
     assert_eq!(rigs.borrow().len(), 2, "nothing more was made");
 }
+
+/// Whether the mode bar says song `title` is on, at `cue`.
+fn shows(run: &common::Run, title: &str, cue: &str) -> bool {
+    run.values("data-signal-following").iter().any(|(on, text)| on == title && text.contains(cue))
+}
+
+/// Following, the show's section plays its patch from the cue sheet: the
+/// section said moves the sheet there, a song come with none said is its
+/// first, a section not on the sheet leaves the patch, and the mode bar
+/// names what's followed.
+#[test]
+fn it_plays_the_patch_of_the_section_the_show_is_in() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
+    let home = root.path().join("signal-home");
+    std::fs::create_dir_all(&home).expect("Signal's home");
+    let sheet = serde_json::json!({
+        "pedal": "",
+        "songs": {
+            one.1.clone(): [{"section": "Intro", "patch": "Clean Verb"}, {"section": "Chorus", "patch": "Drive"}],
+            two.1.clone(): [{"section": "Verse", "patch": "crunch"}],
+        }
+    });
+    std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
+    let mut session = session();
+    let mode = Mode::Device {
+        session: Some(session.address.clone()),
+    };
+    let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
+    let mut run = Run::open(host, DESKTOP);
+    let mut publish = |run: &mut Run, cue: &Cue| {
+        let now = run.now();
+        session.host.poll(now);
+        session.host.publish(cue.clone(), now);
+    };
+    let at = |entry: setlist::EntryId, seconds: f64, now: f64, section: &str| Cue {
+        section: Some(section.to_owned()),
+        ..cue(entry, seconds, now)
+    };
+
+    run.step = "the show in song one's chorus";
+    let mut playing = at(one.0, 40.0, 0.0, "Chorus");
+    run.until_with(
+        "song one's chorus patch",
+        Duration::from_secs(20),
+        |run| publish(run, &playing),
+        |run| run.has("[data-signal-link=up]") && shows(run, &one.1, "Chorus · Drive (2/2)"),
+    );
+    assert!(run.text("[data-signal-link]").contains("Following Studio @ "), "the bar names what's followed: {}", run.text("[data-signal-link]"));
+
+    run.step = "a section not on the sheet";
+    playing = at(one.0, 60.0, run.now(), "Bridge");
+    for _ in 0..20 {
+        publish(&mut run, &playing);
+        run.frame();
+    }
+    assert!(shows(&run, &one.1, "Chorus · Drive (2/2)"), "the patch stays");
+
+    run.step = "song two, no section said";
+    playing = cue(two.0, 0.0, run.now());
+    run.until_with(
+        "song two's first patch",
+        Duration::from_secs(10),
+        |run| publish(run, &playing),
+        |run| shows(run, &two.1, "Verse · crunch (1/1)"),
+    );
+
+    run.step = "back to song one's intro";
+    playing = at(one.0, 1.0, run.now(), "intro");
+    run.until_with(
+        "song one's intro patch",
+        Duration::from_secs(10),
+        |run| publish(run, &playing),
+        |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"),
+    );
+}
