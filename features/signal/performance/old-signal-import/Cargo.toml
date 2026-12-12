@@ -14,6 +14,8 @@ kind = "library"
 signal-performance.workspace = true
 signal.workspace = true
 signal-cues.workspace = true
+# A macro's value.
+parameters.workspace = true
 # The library side: songs and setlists.
 song.workspace = true
 song-key.workspace = true
