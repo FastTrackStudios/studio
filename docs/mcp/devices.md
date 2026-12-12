@@ -322,3 +322,62 @@ path (`--issuer`), not against the real server.
    requests stay.
 6. `session mcp` and `signal mcp` get the same `--relay` (they use
    `server_as` and `agent.rs`, so it's their flags only).
+
+## The iPad on the venue's network (built 2026-12-12, not shipped)
+
+The owner's path for an iPad with no internet: the stage computer (Voyager)
+runs Signal beside Ignition and is the rendezvous; the iPad's Signal links
+to it; an agent reaches the iPad through `signal mcp` on the stage computer.
+
+```
+ agent ──ssh──► signal mcp --relay ws://127.0.0.1:4719 --relay-token-file <pass file>   (stage computer)
+                 │ studio_devices / studio_use_device ipad / signal_live.*
+                 └── the hub: Signal --hub (device_link::relay::hub, 0.0.0.0:4719, the show's pass)
+                          └─► the iPad's Signal: --agents control (or launch.json `agents`)
+                              device_link::link::spawn, answered on the window's tick
+```
+
+| piece | where |
+|---|---|
+| the hub: a relay for one owner on a LAN, its token the show's pass | `device_link::relay::hub` |
+| an app linking itself (a thread of its own, stopped when dropped) | `device_link::link::spawn` / `Linked` |
+| a surface answered on the app's own thread | `device_link::queued` (`Queued`, `Inbox`) |
+| Signal's window as a device: `signal_live.*` only, the owner's access checked against each action's catalog effect | `signal_assembly::device` |
+| `--agents off\|read\|control`, `--relay <host>`, `--device-name`, `--hub`; on the iPad the same from `launch.json` (`follow`, `session_pass`, `agents`, `relay`, `device_name`, `hub`) | `apps/signal/src/app.rs` |
+| an op only the chosen device serves reaches it; a device's own ops are listed | `studio_mcp::devices::Targeted::call`, `agent_devices::served_op` |
+
+Proved by `apps/signal/tests/ipad.rs` (loopback only, also run under
+`unshare -rn` with no route out): the agent lists "Signal on the iPad"
+(online, control), picks it, writes a cue and steps a section there; the
+iPad plays it (≈0.3 s for the whole conversation).
+
+**Not done**: an in-app screen on the iPad to set the computer, the pass
+and the access (today `launch.json` in Signal's home); applying a change
+without a restart; the device's `open` (it says only `{"app": "Signal"}`);
+a TestFlight build. The iPad is off tonight's path (the owner plays FM9).
+
+### iroh: one connection for follow and agents (designed)
+
+Tonight's path is two TCP links to the stage computer (show-link on 47711,
+the hub on 4719) and a pass typed once. The owner's design is one iroh
+connection carrying both:
+
+1. **One endpoint per app.** Each app runs an `iroh::Endpoint` with local
+   discovery (mDNS on the LAN, no internet); the relay/VPS path is a
+   fallback only. The stage computer's id is shown as a QR/code to pair.
+2. **Pairing is the grant.** The iPad's owner allows the stage computer
+   once (the access: read or control), stored on the iPad; it can be taken
+   back there. Nothing is open by default. Later: fts-auth device access
+   (architect's devices, `Principal::Host`) instead of a pass.
+3. **Two ALPNs on the one connection.** `fts/show/1` carries the show
+   link's frames (the `carrier` trait is the seam: an iroh carrier beside
+   `lan_carrier`, so `show-link`/`follower` don't change), and
+   `fts/device/1` carries the device frames above (the requests don't
+   change: `ops`, `op`, `group`, `run`).
+4. **Where the code goes.** An `iroh-carrier` impl in
+   `features/session/transport-link/`, and the device link's transport
+   behind a small trait in `device-link`, so apps only pick a transport.
+5. **iOS.** Local network permission (already declared) covers it; mDNS
+   browsing from Rust needs the multicast entitlement, so discovery on iOS
+   goes through `NWBrowser` (Bonjour, `NSBonjourServices`) or a typed
+   address until that's granted.
