@@ -238,6 +238,7 @@ mod dom {
         let id = cell.id.clone();
         rsx! {
             div {
+                "data-block": "{cell.id}",
                 style: "width: 96px; min-height: 64px; padding: 6px 8px; box-sizing: border-box; border: {width}px {style} {cell.colour}; border-radius: 8px; opacity: {opacity}; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between;",
                 onclick: move |e: MouseEvent| {
                     e.stop_propagation();

@@ -18,7 +18,11 @@ use std::{
 };
 
 use serde::Serialize;
-use signal_performance::{PresetError, Profile, RigFiles, presets::BlockPreset, setup::Setup};
+use signal_performance::{
+    PresetError, Profile, RigFiles,
+    presets::{BlockPreset, ModulePreset},
+    setup::Setup,
+};
 
 pub mod presets;
 
@@ -240,6 +244,10 @@ impl Files {
     fn presets_root(&self) -> PathBuf {
         self.home.join("presets").join("blocks")
     }
+
+    fn modules_root(&self) -> PathBuf {
+        self.home.join("presets").join("modules")
+    }
 }
 
 impl RigFiles for Files {
@@ -314,6 +322,22 @@ impl RigFiles for Files {
 
     fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError> {
         presets::delete(&self.presets_root(), kind, name).map(|_| ())
+    }
+
+    fn preset_kinds(&self) -> Vec<String> {
+        presets::kinds(&self.presets_root())
+    }
+
+    fn modules(&self) -> Vec<String> {
+        presets::kinds(&self.modules_root())
+    }
+
+    fn module_presets(&self, module: &str) -> Vec<String> {
+        presets::list(&self.modules_root(), module)
+    }
+
+    fn load_module_preset(&self, module: &str, name: &str) -> Result<ModulePreset, PresetError> {
+        presets::read(&self.modules_root(), module, name)
     }
 }
 
