@@ -19611,6 +19611,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-arrangement-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "media",
+ "signal-cues",
+ "signal-live-view",
+ "song-arrangement",
+ "song-base",
+ "timeline-lanes",
+]
+
+[[package]]
 name = "signal-assembly"
 version = "26.12.3"
 dependencies = [
@@ -19627,25 +19640,31 @@ dependencies = [
  "eq-engine",
  "follower",
  "gate-engine",
+ "hound",
  "lan-carrier",
  "launcher-model",
  "limiter-engine",
+ "media",
  "midi-device",
  "midi-ports",
  "modulation-engine",
  "nam-engine",
  "parameters",
+ "peak-store",
  "pitch-engine",
  "plugin-host",
  "processor",
  "project",
  "reverb-engine",
+ "rpp",
  "saturation-engine",
+ "serde",
  "serde_json",
  "session-text",
  "setlist",
  "setlist-files",
  "signal",
+ "signal-arrangement-view",
  "signal-cues",
  "signal-dsp",
  "signal-engine",
@@ -19655,9 +19674,12 @@ dependencies = [
  "signal-performance-conformance",
  "signal-performance-store",
  "signal-rig-link",
+ "song-base",
+ "song-base-project",
  "sound-card",
  "tempfile",
  "time 26.12.3",
+ "timeline-lanes",
  "tracing",
  "transient-engine",
  "unison-engine",
@@ -19834,6 +19856,7 @@ dependencies = [
  "project",
  "serde_json",
  "setlist",
+ "signal-arrangement-view",
  "signal-cues",
  "signal-live-view",
  "signal-performance",

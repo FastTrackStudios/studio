@@ -65,7 +65,19 @@ project.workspace = true
 session-text.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
+# The Arrangement view's song, read from its session with no engine: the
+# text parsed, its base and markers, its reference's peaks (read from the
+# caches, made from a WAV into Signal's home); the cue sheet written back.
+song-base-project.workspace = true
+timeline-lanes.workspace = true
+media.workspace = true
+rpp.workspace = true
+peak-store.workspace = true
+hound.workspace = true
+serde.workspace = true
+signal-arrangement-view.workspace = true
 
 [dev-dependencies]
 signal-performance-conformance.workspace = true
 tempfile = "3"
+song-base.workspace = true

@@ -10,7 +10,7 @@
 //! signal --control rig.local [--rig-pass P]     # a controller of the device's rig
 //!   [--setlist NAME] [--profile NAME] [--load] [--size WxH]
 //!                                               # --load: the rig loaded at once
-//! signal shot OUT.png [flags] [--click SELECTOR]...
+//! signal shot OUT.png [flags] [--click SELECTOR|@X,Y]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
 //! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
 //!                                               # old Signal's rig into a Signal home (`import_old`)
@@ -395,7 +395,13 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitC
     let mut window = headless_window::Headless::new(vdom, size, now());
     window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     for click in clicks {
-        let Some(at) = window.middle(click) else {
+        // Painted first, as a window paints every frame: a canvas learns its
+        // size from its paint (the arrangement's clicks land by it).
+        let _ = window.pixels();
+        window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
+        // `@X,Y`: a point (on a canvas, where no selector reaches).
+        let point = click.strip_prefix('@').and_then(|xy| xy.split_once(',')).and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)));
+        let Some(at) = point.or_else(|| window.middle(click)) else {
             eprintln!("signal shot: nothing matches {click}");
             return ExitCode::FAILURE;
         };

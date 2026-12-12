@@ -31,7 +31,7 @@ pub fn SongArrangement(
     arrangement: ReadSignal<Rc<Arrangement>>,
     position: ReadSignal<f64>,
     playing: bool,
-    #[props(default)] looping: Option<(f64, f64)>,
+    #[props(default)] looping: bool,
     on_ask: EventHandler<Ask>,
     /// The lanes' name panel width, pixels.
     #[props(default = 112.0)]
@@ -70,7 +70,7 @@ pub fn SongArrangement(
         let next = zoomed(view.peek().as_ref(), end, *width.peek(), factor, *position.peek());
         view.set(Some(next));
     };
-    let looped = looping.is_some();
+    let looped = looping;
     rsx! {
         style { {STYLE} }
         div { class: "sa", "data-song-arrangement": "",

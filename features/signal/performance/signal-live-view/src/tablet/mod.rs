@@ -267,6 +267,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
         Some((view, tools)) => (Some(view), Some(tools)),
         None => (None, None),
     };
+    // The main area's third view, the app's arrangement, when it gives one.
+    let mut arranged = use_signal(|| false);
+    let has_arrangement = arrangement.is_some();
     // The sidebar's tab: the profile (the switches' own), or the set.
     // On the set when there is one: a show is played from it.
     let has_setlist = setlist.is_some();
