@@ -13,6 +13,7 @@
 //! - [`section_at`], [`loop_press`], [`zoomed`], [`followed`]: every
 //!   gesture's maths, as pure functions.
 
+pub mod keys;
 mod view;
 
 use std::sync::Arc;

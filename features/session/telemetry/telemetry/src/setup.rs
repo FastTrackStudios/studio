@@ -3,10 +3,15 @@
 //! Library crates only use `tracing`. An app calls [`init`] first thing in
 //! `main` and keeps the guard until it exits.
 
-use opentelemetry::{global, trace::TracerProvider};
-use opentelemetry_otlp::{MetricExporter, SpanExporter};
+use std::collections::HashMap;
+
+use opentelemetry::{KeyValue, global, trace::TracerProvider};
+use opentelemetry_otlp::{MetricExporter, SpanExporter, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::{Resource, metrics::SdkMeterProvider, propagation::TraceContextPropagator, trace::SdkTracerProvider};
 use tracing_subscriber::{EnvFilter, Layer, filter::LevelFilter, fmt::format::FmtSpan, layer::SubscriberExt, util::SubscriberInitExt};
+
+use crate::crash;
+use crate::privacy::{self, Consent};
 
 /// Flushes what's still queued when dropped. Keep it alive for the whole of `main`.
 pub struct Telemetry {
@@ -21,13 +26,25 @@ pub struct TelemetryError(#[from] opentelemetry_otlp::ExporterBuildError);
 /// closes; `RUST_LOG` chooses how much.
 ///
 /// Spans at info and above, and every metric, are also exported over OTLP
-/// (HTTP) to the collector on this machine, which forwards them to
-/// OpenObserve. The address is `OTEL_EXPORTER_OTLP_ENDPOINT` when set, and
-/// otherwise OTLP's default, `http://localhost:4318`. `OTEL_SDK_DISABLED=true`
-/// turns exporting off: tests, and machines with no collector. So does a
-/// collector that doesn't answer at start (nothing listening there within
-/// [`PROBE`]): said once, instead of every batch failing ("export
-/// exhausted") for the whole run.
+/// (HTTP). Where to is [`destination`]'s decision:
+///
+/// - a collector the environment names (`OTEL_EXPORTER_OTLP_ENDPOINT`, with
+///   `OTEL_EXPORTER_OTLP_HEADERS` for its credentials): a developer's own
+///   collector. It is probed at start, and not used if nothing listens there
+///   within [`PROBE`]: said once, instead of every batch failing ("export
+///   exhausted") for the whole run;
+/// - otherwise [`DEFAULT_ENDPOINT`], with the ingest key this build carries
+///   ([`BAKED_INGEST_KEY`], or `FTS_OTLP_INGEST_KEY` at run time): every
+///   install's default;
+/// - a build with no key and no named collector exports nothing, and says so
+///   once.
+///
+/// `OTEL_SDK_DISABLED=true`, `DO_NOT_TRACK=1` and `FTS_TELEMETRY=off` turn
+/// exporting off (tests, and anyone who asks not to be measured).
+///
+/// Offline never stalls the app: spans queue in a bounded batch (a full one
+/// drops), exports run on their own threads, and each gives up after
+/// [`EXPORT_TIMEOUT`], so even quitting offline waits that long at most.
 pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
     // RUST_LOG decides what's printed. It doesn't change what's exported.
     let printed = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
@@ -38,24 +55,94 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
     // What a watched thread (a window's) ran, for its late frames to name.
     let registry = tracing_subscriber::registry().with(console).with(crate::hitch::Watch);
 
-    if !exporting(std::env::var("OTEL_SDK_DISABLED").ok().as_deref()) {
+    // The person's choice, and the install's random id (not made for someone who said no).
+    let dir = privacy::config_dir();
+    let consent = dir.as_deref().map_or(Consent::Unasked, Consent::read);
+    let install_id = match (&dir, consent) {
+        (Some(dir), consent) if consent.allows_export() => privacy::install_id(dir),
+        _ => "none".to_string(),
+    };
+    // A panic leaves a crash file whatever the choice (it stays on the machine); it is sent only when exporting.
+    let crash = crash::Context {
+        app: service,
+        version: env!("CARGO_PKG_VERSION"),
+        commit: COMMIT,
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        install_id: install_id.clone(),
+    };
+    crash::install_hook(crash.clone(), dir);
+    if !consent.allows_export() {
         registry.init();
-        return Ok(Telemetry { export: None });
-    }
-    let endpoint = endpoint(|name| std::env::var(name).ok());
-    if !answers(&endpoint) {
-        registry.init();
-        tracing::info!(%endpoint, "telemetry not exported: no collector answers there (OTEL_EXPORTER_OTLP_ENDPOINT names one)");
         return Ok(Telemetry { export: None });
     }
 
-    let resource = Resource::builder().with_service_name(service).build();
+    let (traces_exporter, metrics_exporter) = match destination(|name| std::env::var(name).ok(), BAKED_INGEST_KEY) {
+        Destination::Off(Why::Disabled) => {
+            registry.init();
+            return Ok(Telemetry { export: None });
+        }
+        Destination::Off(Why::NoKey) => {
+            registry.init();
+            tracing::warn!("telemetry off: this build has no ingest key (FTS_OTLP_INGEST_KEY) and OTEL_EXPORTER_OTLP_ENDPOINT names no collector");
+            return Ok(Telemetry { export: None });
+        }
+        Destination::Named(endpoint) => {
+            if !answers(&endpoint) {
+                registry.init();
+                tracing::info!(%endpoint, "telemetry not exported: no collector answers there (OTEL_EXPORTER_OTLP_ENDPOINT names one)");
+                return Ok(Telemetry { export: None });
+            }
+            (SpanExporter::builder().with_http().build()?, MetricExporter::builder().with_http().build()?)
+        }
+        Destination::Default { key } => {
+            // No probe: the app starts at once whether or not the network is up.
+            let header = || HashMap::from([(KEY_HEADER.to_string(), key.0.clone())]);
+            (
+                SpanExporter::builder()
+                    .with_http()
+                    .with_endpoint(format!("{DEFAULT_ENDPOINT}/v1/traces"))
+                    .with_headers(header())
+                    .with_timeout(EXPORT_TIMEOUT)
+                    .build()?,
+                MetricExporter::builder()
+                    .with_http()
+                    .with_endpoint(format!("{DEFAULT_ENDPOINT}/v1/metrics"))
+                    .with_headers(header())
+                    .with_timeout(EXPORT_TIMEOUT)
+                    .build()?,
+            )
+        }
+    };
+
+    // What an install says about itself: its random id, the build, the OS. Never a host name or account.
+    // `FTS_MACHINE_LABEL` ("voyager") is for our own machines to set, so an agent can ask for "Signal on
+    // Voyager"; an install doesn't set it, and nothing is made from the host name.
+    let machine = std::env::var("FTS_MACHINE_LABEL").ok().map(|label| label.trim().to_string()).filter(|label| !label.is_empty());
+    let resource = Resource::builder()
+        .with_service_name(service)
+        .with_attributes(
+            [
+                KeyValue::new("service.version", crash.version),
+                KeyValue::new("fts.commit", crash.commit),
+                KeyValue::new("os.type", crash.os),
+                KeyValue::new("host.arch", crash.arch),
+                KeyValue::new("fts.install_id", install_id),
+            ]
+            .into_iter()
+            .chain(machine.map(|label| KeyValue::new("fts.machine", label))),
+        )
+        .build();
     let traces = SdkTracerProvider::builder()
-        .with_batch_exporter(SpanExporter::builder().with_http().build()?)
+        .with_batch_exporter(traces_exporter)
         .with_resource(resource.clone())
         .build();
+    let flushing = traces.clone();
+    crash::set_flush(move || {
+        let _ = flushing.force_flush(); // at a crash there's nobody to tell if it fails
+    });
     let metrics = SdkMeterProvider::builder()
-        .with_periodic_exporter(MetricExporter::builder().with_http().build()?)
+        .with_periodic_exporter(metrics_exporter)
         .with_resource(resource)
         .build();
     global::set_text_map_propagator(TraceContextPropagator::new());
@@ -95,13 +182,82 @@ fn probe() -> std::time::Duration {
         .map_or(PROBE, std::time::Duration::from_millis)
 }
 
-/// Where spans and metrics are sent, as the exporters read it from `var`:
-/// the traces' own endpoint, else the shared one, else OTLP's default.
-fn endpoint(var: impl Fn(&str) -> Option<String>) -> String {
-    ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"]
-        .into_iter()
-        .find_map(|name| var(name).filter(|value| !value.trim().is_empty()))
-        .unwrap_or_else(|| "http://localhost:4318".into())
+/// Where an install's telemetry goes unless the environment names a collector.
+/// Public by design: it is in every build, so nothing here is a secret.
+pub const DEFAULT_ENDPOINT: &str = "https://otel.fasttrackstudio.app";
+
+/// The header the ingest key travels in.
+pub const KEY_HEADER: &str = "X-Ingest-Key";
+
+/// The commit a release was built from (`FTS_COMMIT`, set by `scripts/bundle`),
+/// for crash reports and the resource. A dev build has none.
+const COMMIT: &str = match option_env!("FTS_COMMIT") {
+    Some(commit) => commit,
+    None => "dev",
+};
+
+/// The ingest key this build carries: `FTS_OTLP_INGEST_KEY` as it was when
+/// the build ran (never committed; `docs/telemetry.md` says where each build
+/// path reads it from). `None` when the build had none, and then nothing is
+/// exported unless the environment names a collector. The key can only write
+/// telemetry (no read, no admin); rotating it is a new key in infra and a new
+/// build.
+pub const BAKED_INGEST_KEY: Option<&str> = option_env!("FTS_OTLP_INGEST_KEY");
+
+/// How long one export may take before it is given up. Short, so that
+/// quitting offline never makes the app wait on the network.
+pub const EXPORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The ingest key, which never prints: it is in `Debug` output (a failed
+/// assertion, a logged value) as `<redacted>`.
+#[derive(PartialEq, Eq)]
+struct IngestKey(String);
+
+impl std::fmt::Debug for IngestKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IngestKey(<redacted>)")
+    }
+}
+
+/// Why nothing is exported.
+#[derive(Debug, PartialEq, Eq)]
+enum Why {
+    /// Someone asked: `OTEL_SDK_DISABLED`, `DO_NOT_TRACK` or `FTS_TELEMETRY`.
+    Disabled,
+    /// No collector named, and no key to send to the default one.
+    NoKey,
+}
+
+/// Where spans and metrics go.
+#[derive(Debug, PartialEq, Eq)]
+enum Destination {
+    Off(Why),
+    /// The collector the environment names (its address as given): the
+    /// exporters read its credentials from `OTEL_EXPORTER_OTLP_HEADERS`.
+    Named(String),
+    /// [`DEFAULT_ENDPOINT`], with this key in [`KEY_HEADER`].
+    Default { key: IngestKey },
+}
+
+/// Where telemetry goes, from the environment (`var`) and the key the build
+/// carries (`baked`). Someone's "off" wins over everything; then a named
+/// collector (the traces' own address first); then the default endpoint, if
+/// there is a key for it (`FTS_OTLP_INGEST_KEY` at run time, else the baked one).
+fn destination(var: impl Fn(&str) -> Option<String>, baked: Option<&str>) -> Destination {
+    let set = |name: &str| var(name).map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    let asked_off = !exporting(var("OTEL_SDK_DISABLED").as_deref())
+        || set("DO_NOT_TRACK").is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        || set("FTS_TELEMETRY").is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"));
+    if asked_off {
+        return Destination::Off(Why::Disabled);
+    }
+    if let Some(endpoint) = ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"].into_iter().find_map(set) {
+        return Destination::Named(endpoint);
+    }
+    match set("FTS_OTLP_INGEST_KEY").or_else(|| baked.map(str::trim).filter(|key| !key.is_empty()).map(String::from)) {
+        Some(key) => Destination::Default { key: IngestKey(key) },
+        None => Destination::Off(Why::NoKey),
+    }
 }
 
 /// The host and port an endpoint URL names (`http://host:4318/v1/traces`
@@ -163,18 +319,67 @@ impl Drop for Telemetry {
 mod tests {
     use super::exporting;
 
-    /// The endpoint the exporters use, and the address probed for it.
+    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+    }
+
+    fn key(text: &str) -> super::IngestKey {
+        super::IngestKey(text.to_string())
+    }
+
+    /// Where telemetry goes: off when asked, else the collector the
+    /// environment names, else the default endpoint with a key, else off.
     #[test]
-    fn the_collector_probed_is_the_one_exported_to() {
-        use super::{endpoint, host_and_port};
-        assert_eq!(endpoint(|_| None), "http://localhost:4318", "OTLP's default");
-        assert_eq!(endpoint(|name| (name == "OTEL_EXPORTER_OTLP_ENDPOINT").then(|| "http://box:4318".into())), "http://box:4318");
+    fn it_goes_where_the_environment_and_the_build_say() {
+        use super::{Destination::*, Why, destination};
+        let default = |text: &str| Default { key: key(text) };
+
+        assert_eq!(destination(env(&[]), Some("baked")), default("baked"), "an install: the default endpoint, the key it carries");
+        assert_eq!(destination(env(&[("FTS_OTLP_INGEST_KEY", "run")]), Some("baked")), default("run"), "a run-time key beats the baked one");
+        assert_eq!(destination(env(&[("FTS_OTLP_INGEST_KEY", "run")]), None), default("run"), "and stands in for a build with none");
+        assert_eq!(destination(env(&[]), None), Off(Why::NoKey), "no key, no collector: off");
+        assert_eq!(destination(env(&[]), Some("  ")), Off(Why::NoKey), "a blank key is none");
+
+        let named = |pairs: &[(&str, &str)]| destination(env(pairs), Some("baked"));
+        assert_eq!(named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318")]), Named("http://box:4318".into()), "a named collector beats the default");
         assert_eq!(
-            endpoint(|name| Some(if name.contains("TRACES") { "http://traces:1".into() } else { "http://box:4318".into() })),
-            "http://traces:1",
+            named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318"), ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://traces:1")]),
+            Named("http://traces:1".into()),
             "the traces' own first"
         );
-        assert_eq!(endpoint(|_| Some("  ".into())), "http://localhost:4318", "empty is unset");
+        assert_eq!(named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "  ")]), default("baked"), "an empty endpoint is unset");
+
+        for off in [("OTEL_SDK_DISABLED", "true"), ("OTEL_SDK_DISABLED", " TRUE "), ("DO_NOT_TRACK", "1"), ("DO_NOT_TRACK", "true"), ("FTS_TELEMETRY", "off"), ("FTS_TELEMETRY", "OFF"), ("FTS_TELEMETRY", "0")] {
+            assert_eq!(named(&[off]), Off(Why::Disabled), "{off:?}");
+            assert_eq!(named(&[off, ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318")]), Off(Why::Disabled), "off wins over a named collector: {off:?}");
+        }
+        assert_eq!(named(&[("DO_NOT_TRACK", "0"), ("FTS_TELEMETRY", "on"), ("OTEL_SDK_DISABLED", "false")]), default("baked"), "the other values leave it on");
+    }
+
+    /// What an install says about itself carries no host name, user or process:
+    /// the SDK's default detectors add none (a new SDK that does fails this).
+    #[test]
+    fn the_resource_has_no_host_or_user() {
+        let resource = super::Resource::builder().with_service_name("signal").build();
+        let keys: Vec<String> = resource.iter().map(|(key, _)| key.as_str().to_string()).collect();
+        for key in &keys {
+            assert!(!["host.name", "host.id", "user.", "process.", "os.description", "device.id"].iter().any(|bad| key.starts_with(bad)), "{key} in {keys:?}");
+        }
+        assert!(keys.iter().any(|key| key == "service.name"), "{keys:?}");
+    }
+
+    /// The key is in `Debug` output (a failed assertion, a log) never.
+    #[test]
+    fn the_key_never_prints() {
+        let shown = format!("{:?}", super::Destination::Default { key: key("s3cret-value") });
+        assert!(!shown.contains("s3cret"), "{shown}");
+        assert!(shown.contains("redacted"), "{shown}");
+    }
+
+    /// The address probed for a named collector.
+    #[test]
+    fn the_collector_probed_is_the_one_exported_to() {
+        use super::host_and_port;
         assert_eq!(host_and_port("http://localhost:4318").as_deref(), Some("localhost:4318"));
         assert_eq!(host_and_port("http://box:4318/v1/traces").as_deref(), Some("box:4318"));
         assert_eq!(host_and_port("https://otel.example").as_deref(), Some("otel.example:443"));
@@ -186,6 +391,7 @@ mod tests {
     /// Nothing listening: not exported. A listener: exported.
     #[test]
     fn a_collector_that_answers_is_exported_to_and_one_that_doesnt_isnt() {
+        let _alone = crate::SPAWN_AND_SOCKETS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let open = format!("http://{}", listener.local_addr().unwrap());
         assert!(super::answers(&open));

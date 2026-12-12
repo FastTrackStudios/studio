@@ -12,6 +12,17 @@ use timeline::View;
 
 use crate::gesture;
 
+/// A click on the timeline, right of the panel: the second under it, the
+/// lane under it (an index into the lanes it was built from; none over the
+/// ruler and the bands) and where it was, in the timeline's pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Press {
+    pub seconds: f64,
+    pub lane: Option<usize>,
+    pub x: f64,
+    pub y: f64,
+}
+
 /// The timeline: `lanes` (built by [`crate::lanes`]) in a box that fills
 /// its parent, fitted to `end` seconds once it knows its width; `play` is
 /// where the play cursor is (fed from the transport), `onseek` told the
@@ -23,6 +34,9 @@ pub fn Timeline(
     end: f64,
     #[props(default)] play: Option<arrangement_canvas::cursor::Play>,
     #[props(default)] onseek: Option<EventHandler<f64>>,
+    /// Told each click with the lane it's on, as well as `onseek`.
+    #[props(default)]
+    onpress: Option<EventHandler<Press>>,
     #[props(default)] style: String,
     /// The view, when its owner moves it too (zoom buttons, following the
     /// playhead); none: this timeline's own. `None` inside: fitted.
@@ -53,9 +67,16 @@ pub fn Timeline(
             style: "position:relative; width:100%; height:100%; overflow:hidden; {style}",
             onclick: move |evt: MouseEvent| {
                 let at = evt.element_coordinates();
-                let (Some(camera), Some(onseek)) = (camera, onseek) else { return };
+                let Some(camera) = camera else { return };
                 if at.x > panel {
-                    onseek.call(gesture::seconds_at(&camera, at.x - panel));
+                    let seconds = gesture::seconds_at(&camera, at.x - panel);
+                    if let Some(onseek) = onseek {
+                        onseek.call(seconds);
+                    }
+                    if let Some(onpress) = onpress {
+                        let lane = gesture::row_at(&lanes.peek(), camera.top, at.y);
+                        onpress.call(Press { seconds, lane, x: at.x, y: at.y });
+                    }
                 }
             },
             onwheel: move |evt: WheelEvent| {

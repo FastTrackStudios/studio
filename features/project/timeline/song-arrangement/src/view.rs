@@ -9,7 +9,7 @@ use arrangement_canvas::Play;
 use dioxus::prelude::*;
 use theme::current::use_look;
 use timeline::View;
-use timeline_lanes::{Layout, Timeline};
+use timeline_lanes::{Layout, Press, Timeline};
 
 use crate::{Arrangement, Ask, NUDGE_FIRST, ZOOM_STEP, clock, followed, loop_press, next_nudge, section_step, zoomed};
 
@@ -42,6 +42,15 @@ pub fn SongArrangement(
     /// Where the nudges have put it, in words (`+40 ms`), when the app keeps one.
     #[props(default)]
     nudged: Option<String>,
+    /// Its own keys ([`crate::keys`]: the shipped profile's arrangement
+    /// bindings), for an app with no keymap of its own; else (Ignition in
+    /// Studio's window) the window's keymap takes them as they bubble on.
+    #[props(default)]
+    keys: bool,
+    /// A click on a lane (an index into the arrangement's lanes: 0 is the
+    /// reference) told here instead of seeking; none: every click seeks.
+    #[props(default)]
+    on_lane: Option<EventHandler<Press>>,
 ) -> Element {
     let mut nudge = use_signal(|| NUDGE_FIRST);
     let look = use_look();
@@ -78,6 +87,36 @@ pub fn SongArrangement(
         view.set(Some(next));
     };
     let looped = looping;
+    // A key sequence's first keys (`z` of `z z`), while it's waiting.
+    let mut pending = use_signal(Vec::<key_bindings::Chord>::new);
+    let keymap = use_hook(|| Rc::new(crate::keys::Keymap::shipped()));
+    let on_key = move |event: KeyboardEvent| {
+        if !keys {
+            return;
+        }
+        let held = event.modifiers();
+        let Some(chord) = crate::keys::chord(&event.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta()) else { return };
+        let mut sequence = pending.peek().clone();
+        sequence.push(chord);
+        match keymap.pressed(&sequence) {
+            crate::keys::Pressed::Wait => {
+                event.prevent_default();
+                pending.set(sequence);
+            }
+            crate::keys::Pressed::Nothing => pending.set(Vec::new()),
+            crate::keys::Pressed::Command(command) => {
+                event.prevent_default();
+                pending.set(Vec::new());
+                let shown = arrangement.peek();
+                match crate::keys::answer(command, &shown.song, shown.end(), *position.peek(), playing, looping) {
+                    Some(crate::keys::Answer::Ask(ask)) => on_ask.call(ask),
+                    Some(crate::keys::Answer::Zoom(factor)) => zoom(factor),
+                    Some(crate::keys::Answer::Fit) => view.set(None),
+                    None => {}
+                }
+            }
+        }
+    };
     // Keys land here once it's pressed anywhere (a bar button included,
     // so Space isn't that button's): the app's keymap takes them as they
     // bubble on (Space plays and stops, the arrows, markers, undo).
@@ -94,6 +133,7 @@ pub fn SongArrangement(
         div { class: "sa", "data-song-arrangement": "", tabindex: "0",
             onmounted: move |event: MountedEvent| root.set(Some(event.data())),
             onpointerup: move |_| take_focus(),
+            onkeydown: on_key,
             div { class: "sa-bar",
                 button { title: "The section before", "data-arrangement-press": "section-back",
                     onclick: move |_| {
@@ -148,7 +188,10 @@ pub fn SongArrangement(
                     lanes: painted,
                     end,
                     play: Some(play.clone()),
-                    onseek: move |at: f64| on_ask.call(Ask::Seek(at)),
+                    onpress: move |press: Press| match (on_lane, press.lane) {
+                        (Some(on_lane), Some(_)) => on_lane.call(press),
+                        _ => on_ask.call(Ask::Seek(press.seconds)),
+                    },
                     view: Some(view),
                     onwidth: move |now: f64| width.set(now),
                 }

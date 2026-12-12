@@ -95,3 +95,78 @@ fn drive_to_la_fires_its_sections_from_wherever_the_set_starts_it() {
         eprintln!("from {start} s: {fired:?}");
     }
 }
+
+/// A chain with one synced dotted-eighth delay (old Signal's Crunch
+/// Dotted: `div_l` 10, 350 ms free).
+fn dotted_eighth() -> signal::Chain {
+    let mut chain: signal::Chain = serde_json::from_value(serde_json::json!({
+        "name": "Edge Dotted",
+        "lanes": [{ "name": "Main", "blocks": [{ "id": "delay", "kind": { "signal": "delay" }, "name": "DLY 1",
+            "params": { "time_sync": 1.0, "div_l": 10.0, "div_r": 10.0, "link": 1.0, "time_l": 350.0, "time_r": 350.0 } }] }]
+    }))
+    .expect("a chain");
+    chain.name = "Edge Dotted".into();
+    chain
+}
+
+fn delay_ms(bpm: f64) -> f64 {
+    let times = signal_cues::synced_times(&dotted_eighth(), bpm);
+    assert_eq!(times.len(), 2, "left and right");
+    assert_eq!(times[0].note, "1/8D");
+    assert_eq!(times[0].ms, times[1].ms, "linked");
+    times[0].ms
+}
+
+/// Heart Isn't Ready's dotted-eighth delay is 0.75 × 60 / BPM at the
+/// song's tempo where the show is, and moves at a tempo change.
+#[test]
+fn a_dotted_eighth_follows_the_songs_tempo_and_its_changes() {
+    // 107 bpm, then 120 from bar 59 (4/4: 58 bars × 4 beats at 107).
+    let change = 58.0 * 4.0 * 60.0 / 107.0;
+    let base = SongBase {
+        start: 0.0,
+        end: 200.0,
+        sections: vec![section("Verse 1", 4.49, change), section("Build", change, 200.0)],
+        tempo: TempoMap::from_points(107.0, TimeSignature::default(), [tempo_map::TempoPoint::new(change, 120.0)]),
+        reference: Vec::new(),
+    };
+    let before = delay_ms(super::followed_bpm(&base, 60.0, 1.0));
+    assert!((before - 0.75 * 60.0 / 107.0 * 1e3).abs() < 1e-6, "{before}");
+    let after = delay_ms(super::followed_bpm(&base, change + 1.0, 1.0));
+    assert!((after - 0.75 * 60.0 / 120.0 * 1e3).abs() < 1e-6, "{after}");
+    // The show's own rate wins: the followed tempo, not the file's alone.
+    let faster = delay_ms(super::followed_bpm(&base, 60.0, 1.05));
+    assert!((faster - 0.75 * 60.0 / (107.0 * 1.05) * 1e3).abs() < 1e-6, "{faster}");
+    // The real Heart Isn't Ready, when a copy is named.
+    if let Some(songs) = std::env::var_os("RECITAL_SONGS") {
+        let file = std::path::Path::new(&songs).join("Heart Isn't Ready").join("Heart Isn't Ready.session");
+        let text = std::fs::read_to_string(&file).expect("the session");
+        let base = song_base_project::base_of(&session_text::from_text(&text).expect("it parses"));
+        let bpm = super::followed_bpm(&base, 60.0, 1.0);
+        assert!((bpm - 107.0).abs() < 0.01, "Heart Isn't Ready is 107 bpm: {bpm}");
+        assert!((delay_ms(bpm) - 0.75 * 60.0 / bpm * 1e3).abs() < 1e-6);
+        eprintln!("Heart Isn't Ready: {bpm} bpm, dotted 1/8 = {:.2} ms", delay_ms(bpm));
+    }
+}
+
+/// Each recital song's tempo map, as Signal reads it (`RECITAL_SONGS`).
+#[test]
+fn the_recital_songs_tempos() {
+    let Some(songs) = std::env::var_os("RECITAL_SONGS") else { return };
+    for entry in std::fs::read_dir(&songs).expect("the songs").flatten() {
+        let Some(file) = std::fs::read_dir(entry.path()).ok().into_iter().flatten().flatten().map(|each| each.path()).find(|path| path.extension().is_some_and(|x| x == "session")) else { continue };
+        let base = song_base_project::base_of(&session_text::from_text(&std::fs::read_to_string(&file).expect("reads")).expect("parses"));
+        let start = base.sections.first().map_or(0.0, |each| each.start);
+        let mut changes: Vec<String> = Vec::new();
+        let mut last = 0.0;
+        for section in &base.sections {
+            let bpm = (base.tempo.tempo_at(time::Seconds(section.start)) * 10.0).round() / 10.0;
+            if (bpm - last).abs() > 0.05 {
+                changes.push(format!("{bpm} at {} (bar {})", section.name, base.tempo.bar_at(time::Seconds(section.start)).bar));
+                last = bpm;
+            }
+        }
+        eprintln!("TEMPO {} | {}", entry.file_name().to_string_lossy(), changes.join(", "));
+        let _ = start;
+    }
+}

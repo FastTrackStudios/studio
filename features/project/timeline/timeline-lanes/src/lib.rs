@@ -27,7 +27,7 @@ mod view;
 pub mod waveform;
 
 pub use self::lane::{Item, Lane, Layout, Song, bars, lanes, tempo_chips};
-pub use self::view::Timeline;
+pub use self::view::{Press, Timeline};
 
 /// A number that differs when any of `parts` does.
 pub(crate) fn key_of(parts: impl std::hash::Hash) -> u64 {

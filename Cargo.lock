@@ -14939,7 +14939,6 @@ dependencies = [
  "facet",
  "facet-styx",
  "modulation",
- "parameters",
  "reverb",
  "serde",
  "serde_json",
@@ -17025,6 +17024,7 @@ version = "0.11.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "getrandom 0.4.3",
  "lru-slab",
@@ -17722,6 +17722,7 @@ dependencies = [
  "native-tls",
  "percent-encoding",
  "pin-project-lite",
+ "quinn",
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
@@ -19620,12 +19621,14 @@ name = "signal-arrangement-view"
 version = "26.12.3"
 dependencies = [
  "dioxus",
+ "futures-timer",
  "media",
  "signal-cues",
  "signal-live-view",
  "song-arrangement",
  "song-base",
  "timeline-lanes",
+ "web-time",
 ]
 
 [[package]]
@@ -19693,6 +19696,7 @@ dependencies = [
  "timeline-lanes",
  "tracing",
  "transient-engine",
+ "transport-link",
  "unison-engine",
 ]
 
@@ -19707,8 +19711,10 @@ dependencies = [
 name = "signal-cues"
 version = "26.12.3"
 dependencies = [
+ "dsp-core",
  "serde",
  "serde_json",
+ "signal",
  "signal-performance",
 ]
 
@@ -20387,6 +20393,8 @@ version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
  "dioxus",
+ "key-bindings",
+ "key-profiles",
  "media",
  "reference-lane",
  "song-base",

@@ -1823,10 +1823,18 @@ actions! {
         SetSongCues "set_song_cues" Changes,
         AutoPatches "auto_patches" Changes,
         GetChanges "get_changes" Reads,
+        GetTempo "get_tempo" Reads,
         ProfilePutPatch "profile_put_patch" Changes,
         ProfileSetSwitches "profile_set_switches" Changes,
         ProfileRemove "profile_remove" Destroys,
         ChooseRig "choose_rig" Changes,
+        GetMacros "get_macros" Reads,
+        SetMacro "set_macro" Changes,
+        ProfileSimplify "profile_simplify" Changes,
+        ProfileSetLevel "profile_set_level" Changes,
+        ProfileCheck "profile_check" Reads,
+        ModulePresetSave "module_preset_save" Changes,
+        ModulePresetSet "module_preset_set" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

@@ -96,19 +96,13 @@ fn an_agent_drives_the_window_and_every_refusal_says_why() {
     assert_eq!(read["song"]["title"], json!(first), "{read}");
 
     // Load: the rig plays, once.
-    // The rig is made on a worker thread (the loading screen's): it plays
-    // once a tick takes it in.
+    // The rig is made on a worker thread: asked at once, playing a tick or so later.
     let loaded = must(&desktop, LiveAction::LoadRig);
-    assert!(loaded["rig"]["rig"] == "playing" || loaded["rig"]["rig"] == "asked", "{loaded}");
-    let started = std::time::Instant::now();
-    loop {
-        signal_pages::SignalHost::tick(&*desktop);
-        let state = must(&desktop, LiveAction::GetState);
-        if state["rig"]["rig"] == "playing" {
-            break;
-        }
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "the rig never played: {state}");
-        std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(matches!(loaded["rig"]["rig"].as_str(), Some("asked" | "playing")), "{loaded}");
+    let until = Instant::now() + Duration::from_secs(5);
+    while must(&desktop, LiveAction::GetState)["rig"]["rig"] != "playing" {
+        assert!(Instant::now() < until, "the rig never played");
+        std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(rigs.borrow().len(), 1);
     assert!(matches!(ask(&desktop, LiveAction::LoadRig), Err(LiveError::AlreadyLoaded { .. })));

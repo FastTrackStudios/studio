@@ -32,6 +32,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 enter_dev_shell "$@"
+load_ingest_key
 cd "$ROOT"
 
 triple=aarch64-apple-darwin

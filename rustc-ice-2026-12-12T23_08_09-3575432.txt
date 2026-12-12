@@ -1,0 +1,41 @@
+thread 'opt d15rc344z38p38malz6qg7vhe' panicked at /rustc-dev/58cf8f9c35b355199727627d07ae34a4e2846d67/compiler/rustc_codegen_ssa/src/back/write.rs:862:21:
+Error writing pre-lto-bitcode file `/run/media/Development/t3-worktrees/rewrite/signal-recital-168a49db4facbad4/target/debug/incremental.kache-auto/v2/756d615e9606fbdf6d6038cc1430ab2e4da737f7081da1b177b4d144b1fadd84/rustc.deferred/signal-27ey3rrha0s10/s-hp0w3on4j7-1clo34v-working/d15rc344z38p38malz6qg7vhe.pre-lto.bc`: No space left on device (os error 28)
+stack backtrace:
+   0:     0x714ab90fd815 - <std[68c81ae915296b05]::backtrace::Backtrace>::create
+   1:     0x714ab90fd765 - <std[68c81ae915296b05]::backtrace::Backtrace>::force_capture
+   2:     0x714ab808a39e - std[68c81ae915296b05]::panicking::update_hook::<alloc[c23e483dde3f7cfb]::boxed::Box<rustc_driver_impl[adbd623b30937d3b]::install_ice_hook::{closure#1}>>::{closure#0}
+   3:     0x714ab9113bc2 - std[68c81ae915296b05]::panicking::panic_with_hook
+   4:     0x714ab90f2992 - std[68c81ae915296b05]::panicking::panic_handler::{closure#0}
+   5:     0x714ab90e9879 - std[68c81ae915296b05]::sys::backtrace::__rust_end_short_backtrace::<std[68c81ae915296b05]::panicking::panic_handler::{closure#0}, !>
+   6:     0x714ab90f439d - __rustc[3d2f79520d6fa809]::rust_begin_unwind
+   7:     0x714ab54dcccc - core[efd5e57aef94d71e]::panicking::panic_fmt
+   8:     0x714aba90c440 - std[68c81ae915296b05]::sys::backtrace::__rust_begin_short_backtrace::<rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::spawn_work<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>::{closure#0}, ()>
+   9:     0x714aba90b9eb - <std[68c81ae915296b05]::thread::lifecycle::spawn_unchecked<rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::spawn_work<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>::{closure#0}, ()>::{closure#1} as core[efd5e57aef94d71e]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  10:     0x714abac0c607 - <std[68c81ae915296b05]::sys::thread::unix::Thread>::new::thread_start
+  11:     0x714ab3e9ce73 - start_thread
+  12:     0x714ab3f242bc - __clone3
+  13:                0x0 - <unknown>
+
+
+rustc version: 1.99.1 (58cf8f9c3 2026-10-13)
+platform: x86_64-unknown-linux-gnuthread 'coordinator' panicked at /rustc-dev/58cf8f9c35b355199727627d07ae34a4e2846d67/compiler/rustc_codegen_ssa/src/back/write.rs:1731:29:
+/rustc-dev/58cf8f9c35b355199727627d07ae34a4e2846d67/compiler/rustc_codegen_ssa/src/back/write.rs:1731:29: worker thread panicked
+stack backtrace:
+   0:     0x714ab90fd815 - <std[68c81ae915296b05]::backtrace::Backtrace>::create
+   1:     0x714ab90fd765 - <std[68c81ae915296b05]::backtrace::Backtrace>::force_capture
+   2:     0x714ab808a39e - std[68c81ae915296b05]::panicking::update_hook::<alloc[c23e483dde3f7cfb]::boxed::Box<rustc_driver_impl[adbd623b30937d3b]::install_ice_hook::{closure#1}>>::{closure#0}
+   3:     0x714ab9113bc2 - std[68c81ae915296b05]::panicking::panic_with_hook
+   4:     0x714ab8653d5b - std[68c81ae915296b05]::panicking::begin_panic::<alloc[c23e483dde3f7cfb]::string::String>::{closure#0}
+   5:     0x714ab863993e - std[68c81ae915296b05]::sys::backtrace::__rust_end_short_backtrace::<std[68c81ae915296b05]::panicking::begin_panic<alloc[c23e483dde3f7cfb]::string::String>::{closure#0}, !>
+   6:     0x714ab8632221 - std[68c81ae915296b05]::panicking::begin_panic::<alloc[c23e483dde3f7cfb]::string::String>
+   7:     0x714ab8654156 - rustc_middle[a1b25c71ebdbabb6]::util::bug::opt_span_bug_fmt::<rustc_span[8115d814b104bfef]::span_encoding::Span>::{closure#0}
+   8:     0x714ab8654542 - rustc_middle[a1b25c71ebdbabb6]::ty::context::tls::with_opt::<rustc_middle[a1b25c71ebdbabb6]::util::bug::opt_span_bug_fmt<rustc_span[8115d814b104bfef]::span_encoding::Span>::{closure#0}, !>::{closure#0}
+   9:     0x714ab863ea1b - rustc_middle[a1b25c71ebdbabb6]::ty::context::tls::with_context_opt::<rustc_middle[a1b25c71ebdbabb6]::ty::context::tls::with_opt<rustc_middle[a1b25c71ebdbabb6]::util::bug::opt_span_bug_fmt<rustc_span[8115d814b104bfef]::span_encoding::Span>::{closure#0}, !>::{closure#0}, !>
+  10:     0x714ab66a41f4 - rustc_middle[a1b25c71ebdbabb6]::util::bug::bug_fmt
+  11:     0x714abaafdf94 - rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::start_executing_work::<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>::{closure#3}
+  12:     0x714abaafc2e5 - std[68c81ae915296b05]::sys::backtrace::__rust_begin_short_backtrace::<rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::start_executing_work<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>::{closure#3}, core[efd5e57aef94d71e]::result::Result<rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::MaybeLtoModules<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>, ()>>
+  13:     0x714abac0c3b7 - <std[68c81ae915296b05]::thread::lifecycle::spawn_unchecked<rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::start_executing_work<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>::{closure#3}, core[efd5e57aef94d71e]::result::Result<rustc_codegen_ssa[cc6f8b589fa938a3]::back::write::MaybeLtoModules<rustc_codegen_llvm[6bba22b1a0bc0647]::LlvmCodegenBackend>, ()>>::{closure#1} as core[efd5e57aef94d71e]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  14:     0x714abac0c607 - <std[68c81ae915296b05]::sys::thread::unix::Thread>::new::thread_start
+  15:     0x714ab3e9ce73 - start_thread
+  16:     0x714ab3f242bc - __clone3
+  17:                0x0 - <unknown>

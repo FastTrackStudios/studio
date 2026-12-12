@@ -56,6 +56,36 @@ fn cues_of(sheet: &signal_cues::CueSheet, title: &str) -> Vec<signal_live::Cue> 
         .collect()
 }
 
+/// Profile `profile` checked for a show: each patch's links, captures
+/// playing, output level and what's wrong ([`signal_cues::check`]).
+fn check_answer(profile: &Profile) -> Value {
+    let patches: Vec<Value> = profile
+        .stacks
+        .iter()
+        .flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)))
+        .map(|(stack, patch)| {
+            let captures: Vec<String> = patch
+                .chain
+                .lanes
+                .iter()
+                .flat_map(|lane| &lane.blocks)
+                .filter(|block| !block.bypass && block.kind == signal::BlockKind::Signal("nam".to_owned()))
+                .map(|block| format!("{}: {}", block.id, block.name))
+                .collect();
+            json!({
+                "stack": stack.name,
+                "patch": patch.name,
+                "links": patch.modules.iter().map(|link| format!("{}/{}", link.module, link.preset)).collect::<Vec<_>>(),
+                "captures": captures,
+                "gain_db": patch.chain.lanes.last().map_or(0.0, |lane| lane.gain_db),
+                "problems": signal_cues::check(&patch.chain),
+            })
+        })
+        .collect();
+    let problems = patches.iter().filter(|each| each["problems"].as_array().is_some_and(|found| !found.is_empty())).count();
+    json!({ "profile": profile.name, "patches": patches, "patches_with_problems": problems })
+}
+
 /// A profile with nothing in it yet, named `name`.
 fn empty_profile(name: &str) -> Profile {
     Profile {
@@ -70,6 +100,7 @@ fn empty_profile(name: &str) -> Profile {
             patch: PatchId(String::new()),
         },
         tempo_bpm: 120.0,
+        layout: Vec::new(),
     }
 }
 
@@ -100,7 +131,7 @@ fn slug(text: &str) -> String {
 
 /// Patch `name` playing `chain` on stack `stack` of `profile` (the stack
 /// made when there's none, a patch of that name replaced).
-fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>) {
+fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>, modules: Vec<signal_performance::presets::ModuleLink>) {
     let at = match profile.stacks.iter().position(|each| each.name.eq_ignore_ascii_case(stack) || each.id.0.eq_ignore_ascii_case(stack)) {
         Some(at) => at,
         None => {
@@ -118,7 +149,7 @@ fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chai
     if let Some(colour) = colour {
         own.colour = colour.to_owned();
     }
-    let patch = signal_performance::Patch {
+    let patch = signal_performance::Patch { modules: Default::default(),
         id: PatchId(slug(name)),
         name: name.to_owned(),
         chain: signal::Chain { name: name.to_owned(), ..chain },
@@ -160,6 +191,14 @@ fn settle(profile: &mut Profile) {
             stack: stack.id.clone(),
             patch: stack.patches[0].id.clone(),
         };
+    }
+}
+
+/// The tempo the synced delays play at, and where it came from.
+fn tempo_words(tempo: Option<&super::TempoNow>) -> Value {
+    match tempo {
+        Some(tempo) => json!({ "bpm": (tempo.bpm * 100.0).round() / 100.0, "source": tempo.source }),
+        None => json!({ "bpm": Value::Null, "source": "no song placed yet: the delays play their own times" }),
     }
 }
 
@@ -242,6 +281,7 @@ impl Desktop {
         let patches = named(&profile);
         let names: Vec<PatchName> = patches.iter().map(|each| each.name.clone()).collect();
         let rig = self.rig_now();
+        let macros: Vec<String> = profile.playing_patch().chain.macros.iter().map(|knob| knob.name.clone()).collect();
         let checked = {
             let state = self.state.borrow();
             let songs: Vec<String> = state.songs.iter().map(|(_, title)| title.clone()).collect();
@@ -250,6 +290,7 @@ impl Desktop {
                 at: state.place.map(|at| At { song: at.song, cue: at.cue }),
                 rig: &rig,
                 patches: &names,
+                macros: &macros,
             };
             action.check(window, &|title| cues_of(&state.sheet, title))?
         };
@@ -267,6 +308,7 @@ impl Desktop {
             }
             Checked::Cues(song) => return Ok(self.cues_answer(song)),
             Checked::Changes(song) => return Ok(self.changes_answer(song)),
+            Checked::Tempo => return Ok(self.tempo_answer()),
             Checked::Song(song) => self.go(Place { song, cue: 0 }),
             Checked::Section(at) => self.go(Place { song: at.song, cue: at.cue }),
             Checked::Step { back } => {
@@ -303,8 +345,31 @@ impl Desktop {
                 self.save_song_cues(song, edit.as_ref(), cues)?;
                 return Ok(self.cues_answer(song));
             }
+            Checked::Macros => return Ok(Self::macros_answer(&profile)),
+            Checked::Macro(at, value) => return Ok(Self::macros_answer(&self.turn_macro(profile, &macros[at], value))),
         }
         Ok(self.state_answer())
+    }
+
+    /// Module `module`'s preset `preset` from Signal's library.
+    fn module_preset(&self, module: &str, preset: &str) -> Result<signal_performance::presets::ModulePreset, LiveError> {
+        signal_performance_store::presets::read(&self.home.join("presets").join("modules"), module.trim(), preset.trim()).map_err(|why| LiveError::BadProfile {
+            why: format!("no module preset {module}/{preset} in Signal's library ({why})"),
+        })
+    }
+
+    /// `made` saved as module `module`'s preset `preset` (the file before
+    /// kept beside it).
+    fn save_module_preset(&self, module: &str, preset: &str, made: &signal_performance::presets::ModulePreset) -> Result<(), LiveError> {
+        let root = self.home.join("presets").join("modules");
+        let file = root.join(module).join(format!("{preset}.json"));
+        if file.is_file() {
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
+            let _ = std::fs::copy(&file, file.with_extension(format!("json.bak-{secs}")));
+        }
+        signal_performance_store::presets::save(&root, module, preset, made).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
+        tracing::info!(%module, %preset, "signal: a module preset saved by an agent");
+        Ok(())
     }
 
     /// Profile `name` from Signal's home.
@@ -321,18 +386,86 @@ impl Desktop {
     fn edit_profile(&self, edit: &LiveAction) -> Result<Value, LiveError> {
         let bad = |why: String| LiveError::BadProfile { why };
         let (name, changed) = match edit {
-            LiveAction::ProfilePutPatch { profile, stack, patch, from, modules, colour } => {
+            LiveAction::ProfilePutPatch { profile, stack, patch, from, modules, colour, simple, bypass } => {
                 let mut target = self.profile_named(profile).unwrap_or_else(|_| empty_profile(profile.trim()));
                 let source = if from.profile.trim().eq_ignore_ascii_case(profile.trim()) { target.clone() } else { self.profile_named(&from.profile)? };
                 let mut chain = find_in(&source, &from.patch).ok_or_else(|| bad(format!("{} has no patch {}", source.name, from.patch)))?;
+                let mut links = Vec::new();
                 for each in modules {
-                    let (module, preset) = each.split_once('/').unwrap_or((each, ""));
-                    let found: signal_performance::presets::ModulePreset =
-                        signal_performance_store::presets::read(&self.home.join("presets").join("modules"), module.trim(), preset.trim()).map_err(|why| bad(format!("module preset {each}: {why}")))?;
-                    signal_live_view::library::apply_module(&mut chain, &found);
+                    let link = signal_performance::presets::link_of(each).ok_or_else(|| bad(format!("{each:?}: a module preset is `<module>/<preset>`")))?;
+                    // Each preset found now, so a link to nothing is refused.
+                    self.module_preset(&link.module, &link.preset)?;
+                    links.push(link);
                 }
-                put_patch(&mut target, stack.trim(), patch.trim(), chain, colour.as_deref());
+                let missing = signal_performance::presets::compose(&mut chain, &links, &|module, preset| self.module_preset(module, preset).ok());
+                debug_assert!(missing.is_empty());
+                if *simple {
+                    signal_cues::simplify(&mut chain);
+                }
+                for id in bypass {
+                    let found = chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).filter(|block| block.id == id.trim()).map(|block| block.bypass = true).count();
+                    if found == 0 {
+                        return Err(bad(format!("the patch has no block {id} to bypass")));
+                    }
+                }
+                put_patch(&mut target, stack.trim(), patch.trim(), chain, colour.as_deref(), links);
                 (target.name.clone(), target)
+            }
+            LiveAction::ProfileSimplify { profile } => {
+                let mut target = self.profile_named(profile)?;
+                for patch in target.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()) {
+                    signal_cues::simplify(&mut patch.chain);
+                }
+                (target.name.clone(), target)
+            }
+            LiveAction::ProfileSetLevel { profile, patch, gain_db } => {
+                let mut target = self.profile_named(profile)?;
+                let found = target
+                    .stacks
+                    .iter_mut()
+                    .flat_map(|stack| stack.patches.iter_mut())
+                    .find(|each| each.name.eq_ignore_ascii_case(patch.trim()) || each.id.0.eq_ignore_ascii_case(patch.trim()))
+                    .ok_or_else(|| bad(format!("{} has no patch {patch}", target.name)))?;
+                let lane = found.chain.lanes.last_mut().ok_or_else(|| bad(format!("{patch} has no lanes")))?;
+                lane.gain_db = *gain_db as f32;
+                (target.name.clone(), target)
+            }
+            LiveAction::ProfileCheck { profile } => {
+                let target = self.profile_named(profile)?;
+                return Ok(check_answer(&target));
+            }
+            LiveAction::ModulePresetSave { module, preset, from, blocks, set, on } => {
+                let source = self.profile_named(&from.profile)?;
+                let chain = find_in(&source, &from.patch).ok_or_else(|| bad(format!("{} has no patch {}", source.name, from.patch)))?;
+                let mut made = signal_performance::presets::ModulePreset::default();
+                for id in blocks {
+                    let mut block = chain
+                        .lanes
+                        .iter()
+                        .flat_map(|lane| &lane.blocks)
+                        .find(|block| block.id == id.trim())
+                        .cloned()
+                        .ok_or_else(|| bad(format!("{} has no block {id}", from.patch)))?;
+                    if let Some(values) = set.get(&block.id) {
+                        block.params.extend(values.iter().map(|(key, value)| (key.clone(), *value)));
+                    }
+                    if let Some(on) = on.get(&block.id) {
+                        block.bypass = !on;
+                    }
+                    made.blocks.push(block);
+                }
+                self.save_module_preset(module.trim(), preset.trim(), &made)?;
+                return Ok(json!({ "module": module.trim(), "preset": preset.trim(), "blocks": made.blocks.iter().map(|block| json!({ "id": block.id, "kind": block.kind, "on": !block.bypass, "params": block.params })).collect::<Vec<_>>() }));
+            }
+            LiveAction::ModulePresetSet { module, preset, block, params, on } => {
+                let mut made = self.module_preset(module.trim(), preset.trim())?;
+                let here = made.blocks.iter_mut().find(|each| each.id == block.trim()).ok_or_else(|| bad(format!("{module}/{preset} has no block {block}")))?;
+                here.params.extend(params.iter().map(|(key, value)| (key.clone(), *value)));
+                if let Some(on) = on {
+                    here.bypass = !on;
+                }
+                self.save_module_preset(module.trim(), preset.trim(), &made)?;
+                return Ok(json!({ "module": module.trim(), "preset": preset.trim(), "blocks": made.blocks.iter().map(|block| json!({ "id": block.id, "on": !block.bypass, "params": block.params })).collect::<Vec<_>>() }));
             }
             LiveAction::ProfileSetSwitches { profile, main, hold } => {
                 let mut target = self.profile_named(profile)?;
@@ -499,7 +632,34 @@ impl Desktop {
             "profile": profile.name,
             "playing": Self::playing_answer(&state, &patches),
             "auto_patches": auto_words(&state.auto),
+            "tempo": tempo_words(state.tempo.as_ref()),
         })
+    }
+
+    /// The tempo, its source, and the synced delays of the patch playing
+    /// with their note values and times.
+    fn tempo_answer(&self) -> Value {
+        let state = self.state.borrow();
+        let delays: Vec<Value> = match (&state.tempo, &state.playing) {
+            (Some(tempo), Some(playing)) => {
+                let id = playing.rig.playing();
+                playing
+                    .profile
+                    .stacks
+                    .iter()
+                    .flat_map(|stack| stack.patches.iter().map(move |patch| (patch_id(&stack.id.0, &patch.id.0), patch)))
+                    .find(|(each, _)| *each == id)
+                    .map(|(_, patch)| {
+                        signal_cues::synced_times(&patch.chain, tempo.bpm)
+                            .into_iter()
+                            .map(|each| json!({ "block": each.block, "parameter": each.parameter, "note": each.note, "ms": (each.ms * 100.0).round() / 100.0 }))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        json!({ "tempo": tempo_words(state.tempo.as_ref()), "synced_delays": delays })
     }
 
     /// Auto patches, as an agent reads them.
@@ -548,6 +708,51 @@ impl Desktop {
             .map(|span| signal_cues::section_key(&span.name, span.nth))
             .collect();
         json!({ "song": { "number": song + 1, "title": title }, "changes": changes, "sections_with_no_cue": uncued })
+    }
+
+    /// Macro `name` of the playing patch turned to `value`, as the bar turns
+    /// it: what it moves sent to the rig playing (here or on the device),
+    /// the profile saved (a controller's is the device's to save), and the
+    /// screen told, so its profile follows. The profile after.
+    fn turn_macro(&self, mut profile: Profile, name: &str, value: f64) -> Profile {
+        let Ok(moved) = profile.set_macro(name, value) else { return profile };
+        let id = profile.playing_id();
+        let mut state = self.state.borrow_mut();
+        if let Some(rig) = Self::live_rig(&state) {
+            for (block, parameter, plain) in &moved {
+                rig.set(&id, block, parameter, *plain);
+            }
+        }
+        if let Some(playing) = state.playing.as_mut() {
+            playing.profile = profile.clone();
+        }
+        let controller = matches!(state.links, Links::Controller { .. });
+        drop(state);
+        if !controller {
+            self.files(&profile).save_profile(&profile);
+        }
+        self.pedal.act(PerformAction::SetMacro { name: name.to_owned(), value });
+        profile
+    }
+
+    /// The playing patch's macros: each one's name, where it is and what it
+    /// moves.
+    fn macros_answer(profile: &Profile) -> Value {
+        let patch = profile.playing_patch();
+        let macros: Vec<Value> = patch
+            .chain
+            .macros
+            .iter()
+            .map(|knob| {
+                let targets: Vec<Value> = knob
+                    .targets
+                    .iter()
+                    .map(|t| json!({ "block": t.block, "parameter": t.param, "at_0": t.min, "at_1": t.max, "now": t.at(knob.value) }))
+                    .collect();
+                json!({ "name": knob.name, "value": knob.value.get(), "moves": targets })
+            })
+            .collect();
+        json!({ "profile": profile.name, "patch": { "id": profile.playing_id(), "name": patch.name }, "macros": macros })
     }
 
     /// Song `song`'s cues, and which the set is at.

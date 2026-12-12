@@ -106,9 +106,33 @@ fn captures_in(home: &Path) -> String {
 ///
 /// It couldn't be read, isn't a profile, or isn't a valid one.
 pub fn load_profile(path: impl AsRef<Path>) -> Result<Profile, FileError> {
-    let profile: Profile = serde_json::from_slice(&fs::read(path)?)?;
+    let path = path.as_ref();
+    let mut profile: Profile = serde_json::from_slice(&fs::read(path)?)?;
+    // A profile's home is the folder above its `profiles/`: its patches'
+    // linked module presets are laid on them from there.
+    if let Some(home) = path.parent().and_then(Path::parent) {
+        compose_links(&mut profile, &home.join("presets").join("modules"));
+    }
     profile.validate()?;
     Ok(profile)
+}
+
+/// Each patch of `profile` with its linked module presets (read from
+/// `modules`, a module's presets in a folder of its name) laid on it; a
+/// link whose preset isn't there leaves the patch as saved.
+pub fn compose_links(profile: &mut Profile, modules: &Path) {
+    let find = |module: &str, preset: &str| presets::read::<signal_performance::presets::ModulePreset>(modules, module, preset).ok();
+    for stack in &mut profile.stacks {
+        for patch in &mut stack.patches {
+            if patch.modules.is_empty() {
+                continue;
+            }
+            let missing = signal_performance::presets::compose(&mut patch.chain, &patch.modules, &find);
+            for link in missing {
+                tracing::warn!(patch = %patch.name, module = %link.module, preset = %link.preset, "signal: a linked module preset isn't in the library: the patch plays as saved");
+            }
+        }
+    }
 }
 
 /// Writes `profile` as pretty JSON to `path` atomically.

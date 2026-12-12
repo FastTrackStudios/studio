@@ -360,7 +360,7 @@ impl Lens {
                         made
                     })
                     .collect();
-                patches.push(Patch {
+                patches.push(Patch { modules: Default::default(),
                     id: PatchId(slug(patch_name)),
                     name: patch_name.to_owned(),
                     chain: signal::Chain::serial(patch_name, blocks),
@@ -409,6 +409,8 @@ impl Lens {
             },
             stacks,
             tempo_bpm: 0.0,
+            // None: the grid draws the guitar rig's.
+            layout: Vec::new(),
         };
         profile
             .validate()

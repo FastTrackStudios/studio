@@ -78,3 +78,36 @@ fn the_nudge_amount_steps_round() {
     assert_eq!(next_nudge(NUDGE_FIRST), 50.0);
     assert_eq!(next_nudge(100.0), 5.0);
 }
+
+/// What `key` (as a window reports it) does, pressed alone, at `at`.
+fn key(key: &str, shift: bool, at: f64, playing: bool) -> Option<keys::Answer> {
+    let map = keys::Keymap::shipped();
+    let song = Arrangement::of(&base(), vec![Marker { name: "Hit".into(), at: 12.0, colour: None }], &|_| None, Vec::new()).song;
+    let chord = keys::chord(key, false, false, shift, false)?;
+    match map.pressed(&[chord]) {
+        keys::Pressed::Command(command) => keys::answer(command, &song, 40.0, at, playing, false),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_arrangement_keys_are_the_shipped_profiles() {
+    assert_eq!(key(" ", false, 10.0, false), Some(keys::Answer::Ask(Ask::Play)), "Space plays");
+    assert_eq!(key(" ", false, 10.0, true), Some(keys::Answer::Ask(Ask::Pause)), "and stops");
+    assert_eq!(key(" ", true, 10.0, true), Some(keys::Answer::Ask(Ask::Pause)), "Shift-Space pauses");
+    assert_eq!(key("Enter", false, 10.0, false), Some(keys::Answer::Ask(Ask::Seek(0.0))), "Enter: the start");
+    assert_eq!(key(".", false, 10.0, false), Some(keys::Answer::Ask(Ask::Seek(12.0))), ". the next marker");
+    assert_eq!(key(".", false, 12.0, false), Some(keys::Answer::Ask(Ask::Seek(24.0))), "or section");
+    assert_eq!(key(",", false, 10.0, false), Some(keys::Answer::Ask(Ask::Seek(8.0))), ", the one before");
+    assert_eq!(key("r", false, 10.0, false), None, "record: not the arrangement's");
+}
+
+#[test]
+fn a_zoom_sequence_waits_for_its_second_key() {
+    let map = keys::Keymap::shipped();
+    let z = keys::chord("z", false, false, false, false).expect("z");
+    assert_eq!(map.pressed(std::slice::from_ref(&z)), keys::Pressed::Wait);
+    let song = Arrangement::of(&base(), Vec::new(), &|_| None, Vec::new()).song;
+    let keys::Pressed::Command(command) = map.pressed(&[z.clone(), keys::chord("x", false, false, false, false).expect("x")]) else { panic!("z x is bound") };
+    assert_eq!(keys::answer(command, &song, 40.0, 0.0, false, false), Some(keys::Answer::Fit));
+}

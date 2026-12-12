@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use signal_performance::{PatchId, PerformAction, Profile, StackId};
 
 mod auto;
+mod tempo;
+mod simple;
+pub use simple::{RUNAWAY_FEEDBACK, SLAP_MS, Simplified, check, simplify};
+pub use tempo::{SyncedTimeOf, note_label, note_ms, synced_times};
 pub use auto::{AutoPatches, Change, ChangePoint, Hold, Planned, SectionSpan, Spot, change_point, planned, section_key};
 
 /// How many switches step and pick stacks (the main row).

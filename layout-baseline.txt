@@ -7,7 +7,7 @@
 7	account-local: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	account-local: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 22	account: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-47	action-call: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+50	action-call: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 11	action-surface: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 17	actions: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 5	agent-socket: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -71,7 +71,7 @@
 4	desk-view: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 7	device-input: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	device-input: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-9	device-link: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
+10	device-link: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 0	device-relay: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 7	device-settings-file: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	device-settings-file: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -95,7 +95,7 @@
 10	drum-trigger-engine: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 10	drum-trigger-engine: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 32	drum-trigger: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-94	dsp-core: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+96	dsp-core: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 35	dynamics-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 18	dynamics-view: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 29	edit-classes-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -160,8 +160,8 @@
 7	job-board: an implementation, and editing it recompiles. Only an assembly may depend on it, with few apps on that assembly
 7	job-board: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 24	jobs: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-42	key-bindings: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-5	key-profiles: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+45	key-bindings: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
+9	key-profiles: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 4	key-sequence: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 5	keyboard-focus: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 10	keyflow-annotate: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
