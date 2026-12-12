@@ -301,7 +301,10 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     if fx_on() {
                         Dock { fx_row::FxRow {} }
                     } else if docked() {
-                        Dock { switches::TouchSwitches {} }
+                        // Condensed, as old Signal's iPad had them under the
+                        // chart (its `TouchSwitches` Compact: both rows, 38
+                        // + 58), the owner's reference (2026-12-12).
+                        Dock { switches::TouchSwitches { compact: true } }
                     }
                 }
             }
