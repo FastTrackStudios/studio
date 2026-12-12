@@ -160,8 +160,20 @@ mod views {
     /// The views of song `song` (its session `project`) for `tab`.
     #[component]
     pub fn SessionViews(tab: Tab, project: ProjectState, song: SongOf, played: Played) -> Element {
-        // Made again for each song and view: a one-item keyed list remounts.
-        let key = format!("{}-{}-{}", song.setlist, song.song, tab.name());
+        // Made again for each song and view: a one-item keyed list remounts. And again when
+        // the project handed down changes: that is another device's edit, read from Drive
+        // (the page's own edits are the view's and don't change it), which an open view
+        // would otherwise never show (the demo's visitors edit one session together).
+        let seen = use_hook(|| Rc::new(RefCell::new((project.clone(), 0_u32))));
+        let revision = {
+            let mut seen = seen.borrow_mut();
+            if seen.0 != project {
+                seen.0 = project.clone();
+                seen.1 += 1;
+            }
+            seen.1
+        };
+        let key = format!("{}-{}-{}-{revision}", song.setlist, song.song, tab.name());
         rsx! {
             for key in [key] {
                 ViewsOf { key: "{key}", view: view_of(tab), project: project.clone(), song: song.clone(), played: played.clone() }

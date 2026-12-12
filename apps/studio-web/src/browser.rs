@@ -20,6 +20,35 @@ pub struct Config {
     /// through it when its owner lets them (docs/mcp/devices.md).
     #[serde(default)]
     pub devices: Option<String>,
+    /// The public demo's space on Drive (`/demo`: a live sandbox, no sign-in;
+    /// docs/apps.md). None: this site has no demo.
+    #[serde(default)]
+    pub demo: Option<DemoConfig>,
+}
+
+/// The demo's space, and where Drive's API for it is (config.json: a bare
+/// space name, or `{"space": …, "api": "/demo/api"}`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(untagged)]
+pub enum DemoConfig {
+    Space(String),
+    Where { space: String, #[serde(default)] api: Option<String> },
+}
+
+impl DemoConfig {
+    pub fn space(&self) -> &str {
+        match self {
+            DemoConfig::Space(space) | DemoConfig::Where { space, .. } => space,
+        }
+    }
+
+    /// Drive's API for the demo: its own, else the deploy's.
+    pub fn api<'a>(&'a self, deploy: &'a str) -> &'a str {
+        match self {
+            DemoConfig::Where { api: Some(api), .. } => api,
+            _ => deploy,
+        }
+    }
 }
 
 fn callback() -> String {
@@ -54,6 +83,34 @@ pub async fn config() -> Option<Config> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     None
+}
+
+/// `url`'s body as text when it answers well (the demo's status), else none.
+pub async fn get_text(url: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        let window = web_sys::window()?;
+        let response = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url)).await.ok()?;
+        let response: web_sys::Response = response.dyn_into().ok()?;
+        if !response.ok() {
+            return None;
+        }
+        wasm_bindgen_futures::JsFuture::from(response.text().ok()?).await.ok()?.as_string()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = url;
+        None
+    }
+}
+
+/// The page loaded again (the demo's layer was thrown away).
+pub fn reload() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().reload();
+    }
 }
 
 /// A panic, on the page: the splash (if it is still up) says "couldn't open", else
@@ -177,7 +234,19 @@ impl Drop for Cancel {
 
 #[cfg(test)]
 mod tests {
-    use super::home_for;
+    use super::{Config, home_for};
+
+    #[test]
+    fn the_demo_is_a_space_alone_or_with_its_own_api() {
+        let bare: Config = serde_json::from_str(r#"{"drive":"/studio/api","demo":"demo"}"#).unwrap();
+        let demo = bare.demo.unwrap();
+        assert_eq!((demo.space(), demo.api("/studio/api")), ("demo", "/studio/api"));
+        let own: Config = serde_json::from_str(r#"{"drive":"/studio/api","callback":"/auth/callback","demo":{"space":"demo","api":"/demo/api"}}"#).unwrap();
+        let demo = own.demo.unwrap();
+        assert_eq!((demo.space(), demo.api("/studio/api")), ("demo", "/demo/api"));
+        let none: Config = serde_json::from_str(r#"{"drive":"/studio/api"}"#).unwrap();
+        assert_eq!(none.demo, None);
+    }
 
     #[test]
     fn home_is_a_named_route_on_a_domain_of_its_own_and_the_apps_folder_otherwise() {
