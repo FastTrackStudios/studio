@@ -32,7 +32,7 @@ fn count_item_lanes(rpp: &str) -> usize {
 #[test]
 fn wonder_session_playlists_become_fixed_lanes() {
     let path = format!("{FIXTURES}wonder-session.ptx");
-    let rpp = project_conversion::protools_to_rpp(&path).unwrap_or_else(|e| panic!("{path}: ptx→rpp failed: {e}"));
+    let rpp = daw_convert_protools::protools_to_rpp(&path).unwrap_or_else(|e| panic!("{path}: ptx→rpp failed: {e}"));
 
     assert!(count_token(&rpp, "FIXEDLANES") > 0, "wonder-session: expected FIXEDLANES markup");
     assert!(
@@ -51,7 +51,7 @@ fn wonder_session_playlists_become_fixed_lanes() {
 #[test]
 fn routing_examples_has_no_fixed_lanes() {
     let path = format!("{FIXTURES}routing-examples.ptx");
-    let rpp = project_conversion::protools_to_rpp(&path).unwrap_or_else(|e| panic!("{path}: ptx→rpp failed: {e}"));
+    let rpp = daw_convert_protools::protools_to_rpp(&path).unwrap_or_else(|e| panic!("{path}: ptx→rpp failed: {e}"));
 
     assert_eq!(
         count_token(&rpp, "FIXEDLANES"),

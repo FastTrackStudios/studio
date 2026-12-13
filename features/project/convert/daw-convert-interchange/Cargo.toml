@@ -1,0 +1,21 @@
+[package]
+name = "daw-convert-interchange"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An AAF or DAWproject file converted to a REAPER project"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["aaf", "dawproject"]
+aaf = ["interchange/aaf"]
+dawproject = ["interchange/dawproject"]
+
+[dependencies]
+daw-convert-rpp.workspace = true
+interchange = { workspace = true, default-features = false }
+rpp.workspace = true
+tracing.workspace = true

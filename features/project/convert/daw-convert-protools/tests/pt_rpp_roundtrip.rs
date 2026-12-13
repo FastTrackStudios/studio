@@ -27,7 +27,7 @@ const SESSIONS: &[&str] = &[
 ];
 
 fn convert_and_parse(path: &str) -> ReaperProject {
-    let rpp = project_conversion::protools_to_rpp(path).unwrap_or_else(|e| panic!("{path}: ptx→rpp failed: {e}"));
+    let rpp = daw_convert_protools::protools_to_rpp(path).unwrap_or_else(|e| panic!("{path}: ptx→rpp failed: {e}"));
     let rpp_proj = rpp::parse_rpp_file(&rpp).unwrap_or_else(|e| panic!("{path}: rpp parse failed: {e}"));
     ReaperProject::from_rpp_project(&rpp_proj).unwrap_or_else(|e| panic!("{path}: typed decode failed: {e}"))
 }
@@ -129,7 +129,7 @@ fn conversion_preserves_track_state() {
 fn ptx_to_rpp_to_ptx_via_converter() {
     pro_tools::write::find_converter_binary().expect("this test needs the PT Reaper Converter");
     let src = format!("{FIXTURES}TestPTX.ptx");
-    let rpp = project_conversion::protools_to_rpp(&src).expect("ptx→rpp");
+    let rpp = daw_convert_protools::protools_to_rpp(&src).expect("ptx→rpp");
     let ours = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&rpp).expect("parse")).expect("decode");
 
     let tmp = tempfile::tempdir().unwrap();
@@ -138,7 +138,12 @@ fn ptx_to_rpp_to_ptx_via_converter() {
     pro_tools::write::rpp_to_ptx_via_converter(&rpp_path, &ptx_path).expect("rpp→ptx via converter");
 
     let session = pro_tools::read_session(ptx_path.to_str().unwrap(), 0).unwrap();
-    let mut back: Vec<&str> = session.audio_tracks.iter().chain(&session.midi_tracks).map(|t| t.name.as_str()).collect();
+    let mut back: Vec<&str> = session
+        .audio_tracks
+        .iter()
+        .chain(&session.midi_tracks)
+        .map(|t| t.name.as_str())
+        .collect();
     let mut wrote: Vec<&str> = ours.tracks.iter().map(|t| t.name.as_str()).collect();
     back.sort_unstable();
     wrote.sort_unstable();

@@ -112,7 +112,7 @@ fn set_audio(set: &AbletonLiveSet, map: &TempoMap) -> Vec<SetAudio> {
         else {
             continue;
         };
-        // As the import reads it (project-conversion): a warped clip's file
+        // As the import reads it (daw-convert-ableton): a warped clip's file
         // through its warp markers, an unwarped one's in seconds.
         let lead = (clip.common.current_start - clip.common.time).max(0.0);
         let beats = clip.common.current_end - clip.common.current_start;

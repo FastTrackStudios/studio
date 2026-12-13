@@ -4,7 +4,7 @@
 |---|---|---|
 | `rpp` | library | REAPER's `.rpp`, read into types and written back |
 | `rpp-to-project` | library | a `.rpp` opened as Studio's project: the actions that make it, and what isn't carried, said |
-| `project-conversion` | library | Pro Tools, Ableton and DAWproject written out as `.rpp` |
+| `daw-convert` and its crates, in [`../convert`](../convert/README.md) | library | Pro Tools, Ableton, AAF and DAWproject written out as `.rpp` |
 | `pro-tools`, `ableton`, `logic`, `interchange` (AAF, DAWproject) | library | those formats' readers |
 
 ## The corpus
