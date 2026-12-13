@@ -2002,6 +2002,7 @@ actions! {
         SelectEntry "select_entry" Changes,
         ReleaseColumn "release_column" Changes,
         FlashEntry "flash_entry" Changes,
+        FlashEffect "flash_effect" Changes,
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,

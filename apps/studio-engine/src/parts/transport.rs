@@ -45,8 +45,8 @@ impl Engine {
                 Ok(None)
             }
             // Ableton Live by its address, and the Lives on the network.
-            Action::TransportLink(transport_link::LinkAction::ConnectAbleton { host, port, listen, seconds }) => {
-                self.connect_ableton(host, *port, *listen, *seconds).map(|connected| answer(serde_json::to_value(connected)))
+            Action::TransportLink(transport_link::LinkAction::ConnectAbleton { host, port, listen, seconds, password }) => {
+                self.connect_ableton(host, *port, *listen, *seconds, password.as_deref()).map(|connected| answer(serde_json::to_value(connected)))
             }
             Action::TransportLink(change @ transport_link::LinkAction::FindAbleton { port, seconds }) => {
                 transport_link::Link::default().apply(change).map_err(Refusal::TransportLink)?;
@@ -125,28 +125,38 @@ impl Engine {
 
     /// Studio Ableton Live's remote by Live's address
     /// ([`ConnectAbleton`](transport_link::LinkAction::ConnectAbleton)):
-    /// follow it over OSC on `listen` and control it, and tell its Studio
-    /// Link where Studio is until its transport is heard here (role remote,
-    /// locked; the link ticked from a control loop, as following always
-    /// is). No `port`: the hello goes to every one of
-    /// [`COMMAND_PORTS`](transport_link::COMMAND_PORTS), and Live is
-    /// controlled on the one it answers on. Not heard within `seconds`, the
+    /// follow it over OSC on `listen` (listen only: role follow, never
+    /// remote unless `password` unlocks it), and tell its Studio Link where
+    /// Studio is until its transport is heard here (locked; the link ticked
+    /// from a control loop, as following always is). No `port`: the hello
+    /// goes to every one of [`COMMAND_PORTS`](transport_link::COMMAND_PORTS),
+    /// and Live's commands port is the one it answers on. Not heard within `seconds`, the
     /// link is as it was. Waits, so never call it from the loop that ticks
     /// the link.
-    pub(crate) fn connect_ableton(&self, host: &str, port: Option<u16>, listen: u16, seconds: f64) -> Result<transport_link::Connected, actions::Refusal> {
-        use transport_link::{LinkAction, Lock, Role};
-        let change = LinkAction::ConnectAbleton { host: host.to_string(), port, listen, seconds };
+    pub(crate) fn connect_ableton(
+        &self,
+        host: &str,
+        port: Option<u16>,
+        listen: u16,
+        seconds: f64,
+        password: Option<&str>,
+    ) -> Result<transport_link::Connected, actions::Refusal> {
+        use transport_link::{LinkAction, LinkMode, Lock, Role};
+        let password = password.map(String::from);
+        let change = LinkAction::ConnectAbleton { host: host.to_string(), port, listen, seconds, password: password.clone() };
         let before = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
         // The rule, then Live's address, before anything changes.
         before.apply(&change).map_err(actions::Refusal::TransportLink)?;
         let host = host.trim();
         let ports = transport_link::command_ports(port);
         let live = ableton_remote::live_address(host, ports[0]).map_err(actions::Refusal::TransportLink)?;
+        // Looked up once, here: commands never look it up again.
+        self.link.lock().unwrap_or_else(PoisonError::into_inner).addresses.found(host, live);
         let lives: Vec<std::net::SocketAddr> = ports.iter().map(|port| std::net::SocketAddr::new(live.ip(), *port)).collect();
         self.transport_link(&change)?;
         let heard = || {
             let following = self.following();
-            following.role == Role::Remote && following.lock == Some(Lock::Locked)
+            following.role != Role::Local && following.lock == Some(Lock::Locked)
         };
         let connected = ableton_remote::connect(host, &lives, listen, std::time::Duration::from_secs_f64(seconds), heard);
         // One wide event a connect: where, from where, and how it went.
@@ -159,10 +169,12 @@ impl Engine {
             link.refused = connected.as_ref().err().map(ToString::to_string),
             "connect ableton"
         );
-        // Live answered on another of the ports: controlled there.
+        // Live answered on another of the ports: its commands port is
+        // that one (kept; sent to only in role remote, with the password).
         let connected = connected.map_err(actions::Refusal::TransportLink).and_then(|done| {
             if done.live.port != ports[0] {
-                self.transport_link(&LinkAction::ControlRemote { remote: Some(done.live.clone()) })?;
+                let mode = if password.is_some() { LinkMode::Remote } else { LinkMode::Follow };
+                self.transport_link(&LinkAction::SetMode { mode, port: None, host: None, remote_port: Some(done.live.port), password: password.clone() })?;
             }
             Ok(done)
         });
@@ -649,6 +661,9 @@ pub(crate) struct LinkHost {
     pub(crate) entry: Option<u64>,
     /// The socket commands go out on (made on the first).
     pub(crate) commands: Option<std::net::UdpSocket>,
+    /// The remote's address as last looked up (host, port, where), never
+    /// on the engine's path: at connect, or in the background on a miss.
+    pub(crate) addresses: Addresses,
     /// The command sent and not yet heard done.
     pub(crate) asked: Option<Pending>,
     /// The last command was never heard done.
@@ -732,8 +747,68 @@ fn set_beats(host: &LinkHost, project: &ProjectRef, seconds: f64) -> Option<f64>
 }
 
 /// Send `command` to the remote; refused (busy) when it can't go.
+/// Where a remote's name points, looked up off the engine's path: an IP
+/// address as it is, a name from what connect (or a lookup in the
+/// background) found; never a lookup where a command is sent.
+#[derive(Default, Clone)]
+pub(crate) struct Addresses(Arc<Mutex<AddressBook>>);
+
+#[derive(Default)]
+struct AddressBook {
+    found: Option<(String, u16, std::net::SocketAddr)>,
+    looking: Option<String>,
+}
+
+impl Addresses {
+    /// `host`'s address on `port`, found already: an IP address as it
+    /// is. A name not found yet: looked up in the background, and None.
+    pub(crate) fn of(&self, host: &str, port: u16) -> Option<std::net::SocketAddr> {
+        let host = host.trim();
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            return Some(std::net::SocketAddr::new(ip, port));
+        }
+        let mut book = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((name, _, address)) = &book.found
+            && name == host
+        {
+            return Some(std::net::SocketAddr::new(address.ip(), port));
+        }
+        if book.looking.as_deref() != Some(host) {
+            book.looking = Some(host.to_string());
+            let (book, host) = (self.0.clone(), host.to_string());
+            let _ = std::thread::Builder::new().name("remote lookup".into()).spawn(move || {
+                let found = ableton_remote::live_address(&host, port).ok();
+                let mut book = book.lock().unwrap_or_else(PoisonError::into_inner);
+                if book.looking.as_deref() == Some(host.as_str()) {
+                    book.looking = None;
+                    if let Some(address) = found {
+                        book.found = Some((host, port, address));
+                    }
+                }
+            });
+        }
+        None
+    }
+
+    /// `host` is at `address` (connect looked it up).
+    pub(crate) fn found(&self, host: &str, address: std::net::SocketAddr) {
+        let mut book = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        book.found = Some((host.trim().to_string(), address.port(), address));
+        book.looking = None;
+    }
+
+    /// A send there failed: looked up again (in the background) next time.
+    pub(crate) fn forget(&self, host: &str) {
+        let mut book = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if book.found.as_ref().is_some_and(|(name, _, _)| name == host.trim()) {
+            book.found = None;
+        }
+    }
+}
+
 fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), transport::TransportError> {
-    let remote = host.link.commands().cloned().ok_or(transport::TransportError::Busy)?;
+    use transport::TransportError;
+    let remote = host.link.commands().cloned().ok_or(TransportError::NotControlling)?;
     let span = tracing::info_span!(
         "transport_link.command",
         command.verb = command.verb(),
@@ -743,15 +818,23 @@ fn send(host: &mut LinkHost, command: midi_sync::osc::Command) -> Result<(), tra
     );
     let _entered = span.enter();
     if host.commands.is_none() {
-        host.commands = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok();
+        host.commands = Some(std::net::UdpSocket::bind(("0.0.0.0", 0)).map_err(|why| {
+            tracing::warn!(error = %why, "no socket to send Live's commands from");
+            TransportError::RemoteUnsent
+        })?);
     }
-    let sent = host
-        .commands
-        .as_ref()
-        .ok_or(transport::TransportError::Busy)?
-        .send_to(&midi_sync::osc::encode_command(command), (remote.host.as_str(), remote.port));
-    span.record("outcome", if sent.is_ok() { "sent" } else { "unsent" });
-    sent.map_err(|_| transport::TransportError::Busy)?;
+    // Never a name looked up here: the engine's path doesn't wait on DNS.
+    let Some(address) = host.addresses.of(&remote.host, remote.port) else {
+        span.record("outcome", "unknown");
+        return Err(TransportError::RemoteUnknown);
+    };
+    let sent = host.commands.as_ref().map(|socket| socket.send_to(&midi_sync::osc::encode_command(command), address));
+    span.record("outcome", if matches!(sent, Some(Ok(_))) { "sent" } else { "unsent" });
+    if let Some(Err(why)) = sent {
+        host.addresses.forget(&remote.host);
+        tracing::warn!(error = %why, to = %address, "a command to Live wasn't sent");
+        return Err(TransportError::RemoteUnsent);
+    }
     host.asked = Some(Pending { command, sent: std::time::Instant::now() });
     Ok(())
 }
@@ -884,5 +967,48 @@ impl<T: transport::Transport> transport::Transport for Heard<T> {
 
     fn states(&self) -> architect::Subscription<transport::TransportState> {
         self.inner.states()
+    }
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::{LinkHost, send};
+    use midi_sync::osc::Command;
+    use transport::TransportError;
+    use transport_link::{LinkAction, Remote, Source};
+
+    fn controlling(host: &str) -> LinkHost {
+        let link = transport_link::Link::default().apply(&LinkAction::FollowClock { source: Source::Osc { port: 9000 } }).unwrap();
+        let link = link.apply(&LinkAction::ControlRemote { remote: Some(Remote { host: host.into(), port: 9001 }), password: Some(transport_link::REMOTE_PASSWORD.into()) }).unwrap();
+        LinkHost { link, ..LinkHost::default() }
+    }
+
+    /// A name not looked up yet is refused at once, saying so: the
+    /// engine's path never waits on DNS (an mDNS name could stall it).
+    #[test]
+    fn a_command_to_a_name_not_looked_up_is_refused_at_once() {
+        let mut host = controlling("no-such-live.invalid");
+        let started = std::time::Instant::now();
+        assert_eq!(send(&mut host, Command::Play), Err(TransportError::RemoteUnknown));
+        assert_eq!(send(&mut host, Command::Stop), Err(TransportError::RemoteUnknown), "still unknown: it never resolves");
+        assert!(started.elapsed() < std::time::Duration::from_millis(50), "waited {:?}", started.elapsed());
+    }
+
+    /// An IP address is sent to as it is; a name connect found, there.
+    #[test]
+    fn an_address_or_a_name_found_at_connect_is_sent_to() {
+        let mut by_ip = controlling("127.0.0.1");
+        assert_eq!(send(&mut by_ip, Command::Play), Ok(()));
+        let mut by_name = controlling("live.example");
+        by_name.addresses.found("live.example", "127.0.0.1:9001".parse().unwrap());
+        assert_eq!(send(&mut by_name, Command::Play), Ok(()));
+    }
+
+    /// Following only (not controlling), a command says so.
+    #[test]
+    fn following_only_a_command_says_it_isnt_controlling() {
+        let link = transport_link::Link::default().apply(&LinkAction::FollowClock { source: Source::Osc { port: 9000 } }).unwrap();
+        let mut host = LinkHost { link, ..LinkHost::default() };
+        assert_eq!(send(&mut host, Command::Play), Err(TransportError::NotControlling));
     }
 }

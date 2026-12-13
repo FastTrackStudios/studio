@@ -629,6 +629,10 @@ pub struct ColumnState {
     /// where a flashed one-shot starts. None while nothing is held.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flashed: Option<f64>,
+    /// Library effects flashed over it now, by name
+    /// ([`PlaybackAction::FlashEffect`]), from `flashed`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<String>,
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -708,6 +712,11 @@ pub enum PlaybackAction {
     ReleaseColumn { column: ColumnId },
     /// A flash entry held (`down`) or let go.
     FlashEntry { column: ColumnId, entry: EntryId, down: bool },
+    /// Library effect `effect` flashed over `column` (`down`) or let go:
+    /// a busk one-shot the column has no entry for, played from when it
+    /// went down, the desk unchanged (no entry added, nothing to save) and
+    /// the column's owner untouched.
+    FlashEffect { column: ColumnId, effect: String, down: bool },
     /// One parameter of `column`'s live entries.
     SetColumnParam { column: ColumnId, param: Param, value: f32 },
     /// Whether a hand's hold of `column` outlasts the next clip.
@@ -956,7 +965,21 @@ impl Live {
                 if *down {
                     state.held.push(*which);
                     state.flashed = since;
-                } else if state.held.is_empty() {
+                } else if state.held.is_empty() && state.effects.is_empty() {
+                    state.flashed = None;
+                }
+            }
+            PlaybackAction::FlashEffect { column: id, effect, down } => {
+                column(*id)?;
+                if effect.trim().is_empty() {
+                    return Err(PlaybackError::NoName);
+                }
+                let state = next.columns.entry(*id).or_default();
+                state.effects.retain(|e| e != effect);
+                if *down {
+                    state.effects.push(effect.clone());
+                    state.flashed = since;
+                } else if state.held.is_empty() && state.effects.is_empty() {
                     state.flashed = None;
                 }
             }

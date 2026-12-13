@@ -344,9 +344,10 @@ fn run_fx(engine: &Engine, runs: Vec<FxRun>) {
                 }
             }
             FxRun::AddFlashed { column, effect } => {
-                if let Some(entry) = add_effect_entry(engine, column, &effect) {
-                    run_desk_press(engine, DeskPress::Flash { column, entry, down: true });
-                }
+                run_action(engine, Action::Playback(PlaybackAction::FlashEffect { column: playback::ColumnId(column), effect, down: true }));
+            }
+            FxRun::FlashEffectOff { column, effect } => {
+                run_action(engine, Action::Playback(PlaybackAction::FlashEffect { column: playback::ColumnId(column), effect, down: false }));
             }
         }
     }

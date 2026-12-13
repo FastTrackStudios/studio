@@ -348,6 +348,15 @@ pub fn main_as(product: Product) -> ExitCode {
     // heard here), not Ableton's or Session's.
     let own_clock = given.iter().any(|arg| arg == "--own-clock");
     let given: Vec<String> = given.into_iter().filter(|arg| arg != "--own-clock").collect();
+    // Ignition started plainly opens the set it last had open, from the
+    // library it came from, set up for the show as it last was (`last_set`);
+    // none remembered: Home.
+    let remembered = if product == Product::Ignition && !command && !cfg!(feature = "phone") {
+        last_set::file().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| last_set::parse(&text))
+    } else {
+        None
+    };
+    let (restored, own_clock) = remembered.as_ref().map_or((Vec::new(), own_clock), |last| last.setup.restored(&given, own_clock));
     // A phone's launch arguments are its own (`phone::opening`): no desktop defaults.
     let defaults = if cfg!(feature = "phone") {
         Vec::new()
@@ -356,14 +365,10 @@ pub fn main_as(product: Product) -> ExitCode {
     } else {
         product.defaults()
     };
-    let mut args: Vec<String> = if command { given.clone() } else { defaults.into_iter().chain(given.iter().cloned()).collect() };
-    // Ignition started plainly opens the set it last had open, from the
-    // library it came from (`last_set`); none remembered: Home.
-    let remembered = if product == Product::Ignition && !command && !cfg!(feature = "phone") {
-        last_set::file().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| last_set::parse(&text))
-    } else {
-        None
-    };
+    let mut args: Vec<String> = if command { given.clone() } else { defaults.into_iter().chain(restored).chain(given.iter().cloned()).collect() };
+    if product == Product::Ignition && !command {
+        last_set::keep_setup(last_set::Setup::of(&args, own_clock));
+    }
     let (opened, remembered) = last_set::opened(args, &given, remembered);
     args = opened;
     let _ = OPENS_SET.set(args.iter().any(|arg| arg == "--setlist")); // Once, here, before the window reads it.

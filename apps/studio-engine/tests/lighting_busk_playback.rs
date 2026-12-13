@@ -289,7 +289,9 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
     let effect = launcher_model::live_fx::FxItem::Effect("flash".into());
     for (name, item) in [("hit", items.hit.item.clone()), ("fill", items.fill.clone()), ("flash effect", effect)] {
         let before = owners(&busked);
+        let show_before = busked.project.state().show.clone();
         apply_shaped(&busked, &item, true, &groups, 0.6);
+        assert!(busked.project.state().show == show_before, "{name}: the press edited the song's desk or palettes (a save, and a whole show rebuilt)");
         let mut changed = false;
         for _ in 0..6 {
             step_both(&reference, &busked, 1);
