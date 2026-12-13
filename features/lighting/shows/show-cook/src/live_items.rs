@@ -127,6 +127,11 @@ impl Played {
 /// rebuilding the programmed show.
 #[derive(Clone)]
 pub struct DeskOverlay {
+    /// How the show is seen under it (`playback::Live`'s `over_show` and
+    /// `manual`), and over how many seconds it crossfades back in from by
+    /// hand (a hold let go cuts back to it).
+    show: ShowAs,
+    resync: f32,
     item: Option<(Item, LightingItem)>,
     clips: Vec<Prepared>,
     triggers: TriggerBus,
@@ -137,6 +142,8 @@ pub struct DeskOverlay {
 impl Default for DeskOverlay {
     fn default() -> Self {
         Self {
+            show: ShowAs::Seen,
+            resync: 0.0,
             item: None,
             clips: Vec::new(),
             triggers: TriggerBus::new(Vec::new()),
@@ -176,12 +183,54 @@ pub fn prepare_overlay(stage: &Arc<Stage>, lists: &Lists, item: Option<Item>, te
         .map(|effects| Playing::new(effects, stage.music.as_deref()));
     let [entry] = slice;
     DeskOverlay {
+        show: ShowAs::Seen,
+        resync: 0.0,
         item: Some(entry),
         clips,
         triggers,
         has_triggers: has_one_shot,
         per_frame,
     }
+}
+
+impl DeskOverlay {
+    /// This overlay with the show seen `how` under it, crossfading back in
+    /// over `resync` seconds when it's seen again.
+    #[must_use]
+    pub fn showing(mut self, how: ShowAs, resync: f32) -> DeskOverlay {
+        self.show = how;
+        self.resync = resync;
+        self
+    }
+}
+
+/// How the programmed show is seen under the desk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShowAs {
+    /// Played, the desk's over it.
+    #[default]
+    Seen,
+    /// Out of the lights: the desk's alone (a hold over the show).
+    Hidden,
+    /// Held where it was when it stopped being seen (the lights by hand).
+    Held,
+}
+
+/// How the show is seen now, in the frames: what [`ShowAs`] asks, as it
+/// has come about. The show is evaluated on underneath either way (its cue
+/// stack, its clock), so seen again it's where it would have been.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Shown {
+    #[default]
+    All,
+    /// The desk's alone.
+    Only,
+    /// The show held where it was (`at`, the playhead of the first frame
+    /// held), the desk's played over it as time goes on.
+    Held { at: Option<Seconds> },
+    /// Crossfading back to the show from the frame sent before
+    /// (`ItemLights::from`), over `frames` from `since`.
+    Returning { since: u64, frames: u64 },
 }
 
 /// What a frame reads and changes, besides its working memory.
@@ -222,6 +271,8 @@ struct State {
     /// The live desk overlay, swapped lock-free on busk presses without
     /// rebuilding the show.
     overlay: DeskOverlay,
+    /// How the show is seen now.
+    shown: Shown,
 }
 
 /// How far before a jump's frame the hits are replayed, in frames: a hit
@@ -243,6 +294,9 @@ pub struct ItemLights {
     byte_safety: Vec<(usize, Vec<usize>, light_safety_engine::SafetyState)>,
     arena: Arena,
     frame: Frame,
+    /// What a crossfade back to the show starts from: the frame sent
+    /// before it began (made room for off the audio thread).
+    from: Frame,
 }
 
 /// A copy (a setlist song's lights built ahead, offered each time the song
@@ -257,6 +311,7 @@ impl Clone for ItemLights {
             byte_safety: self.byte_safety.clone(),
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
+            from: self.from.clone(),
         }
     }
 }
@@ -449,6 +504,7 @@ impl ItemLights {
             silent: false,
             per_frame,
             overlay: DeskOverlay::default(),
+            shown: Shown::All,
         };
         let frame = Frame::new(&stage.table.universes());
         let mut trial = ItemLights {
@@ -457,6 +513,7 @@ impl ItemLights {
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
+            from: frame.clone(),
             frame,
         };
         let Some((at_least, spans)) = sized else {
@@ -521,6 +578,7 @@ impl ItemLights {
             silent: true,
             per_frame: None,
             overlay: DeskOverlay::default(),
+            shown: Shown::All,
         };
         ItemLights {
             safety: None,
@@ -529,6 +587,7 @@ impl ItemLights {
             state,
             arena: Arena::new(),
             frame: Frame::new(&[]),
+            from: Frame::new(&[]),
         }
     }
 
@@ -607,6 +666,37 @@ impl ItemLights {
             self.state.replay_hits(k, &mut self.arena);
         }
         self.arena.reset();
+        // How the show is seen, as the overlay asks: hidden or held at
+        // once; seen again, crossfaded from the frame sent last.
+        self.state.shown = match (self.state.shown, self.state.overlay.show) {
+            (_, ShowAs::Hidden) => Shown::Only,
+            (held @ Shown::Held { .. }, ShowAs::Held) => held,
+            (_, ShowAs::Held) => Shown::Held { at: None },
+            // A hold over the show let go: the show at once, exactly.
+            (Shown::Only, ShowAs::Seen) => Shown::All,
+            // Resynced from by hand: crossfaded back in.
+            (Shown::Held { .. }, ShowAs::Seen) => {
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a fade's frames")]
+                let frames = (f64::from(self.state.overlay.resync.max(0.0)) * f64::from(self.state.hz)).round() as u64;
+                if frames == 0 || self.from.numbers != self.frame.numbers {
+                    Shown::All
+                } else {
+                    self.from.levels.copy_from_slice(&self.frame.levels[..]);
+                    Shown::Returning { since: k, frames }
+                }
+            }
+            (Shown::Returning { since, frames }, ShowAs::Seen) if k.saturating_sub(since) < frames => Shown::Returning { since, frames },
+            (_, ShowAs::Seen) => Shown::All,
+        };
+        // How much of the show is seen (0: none), where it's held, and how
+        // far a crossfade back to it is.
+        let (seen, held_at, crossfade) = match &mut self.state.shown {
+            Shown::All => (true, None, None),
+            Shown::Only => (false, None, None),
+            Shown::Held { at: held } => (true, Some(*held.get_or_insert(at)), None),
+            #[expect(clippy::cast_precision_loss, reason = "frames of a fade")]
+            Shown::Returning { since, frames } => (true, None, Some(k.saturating_sub(*since) as f32 / (*frames).max(1) as f32)),
+        };
         let alloc = Alloc::Arena(&self.arena);
         #[expect(clippy::cast_precision_loss, reason = "frames a second")]
         let frame_seconds = 1.0 / self.state.hz.max(1) as f32;
@@ -649,7 +739,8 @@ impl ItemLights {
                 overlay.triggers.advance(position, clock);
             }
         }
-        let ringing = triggers.output_in(&show, clock);
+        // The show's hits ring only where it's seen and plays; the desk's always.
+        let ringing = if seen && held_at.is_none() { triggers.output_in(&show, clock) } else { alloc.map() };
         let overlay_ringing = overlay.has_triggers.then(|| overlay.triggers.output_in(&show, clock));
         // Every contribution, in stacking order: by priority, then items
         // and their clips as walked (a stable sort, by insertion).
@@ -659,9 +750,11 @@ impl ItemLights {
                 f(read);
             }
         };
-        for &index in playable_items.iter() {
+        // Held by hand: the show where it was; hidden: none of it.
+        let show_at = held_at.unwrap_or(at);
+        for &index in playable_items.iter().filter(|_| seen) {
             let (item, read) = &items[index];
-            read.visit(item, at, tempo, &nested, &mut |c: ContributionRef<'_>| {
+            read.visit(item, show_at, tempo, &nested, &mut |c: ContributionRef<'_>| {
                 let stacked = match c.path {
                     [id] => stacks.iter().position(|s| s.clips.binary_search(&(index, *id)).is_ok()),
                     _ => None,
@@ -889,7 +982,7 @@ impl ItemLights {
         }
         // The hand take, over everything: the latest for what it sets, the
         // higher of the two for a dimmer.
-        if let Some(hand) = hand.as_mut() {
+        if let Some(hand) = hand.as_mut().filter(|_| seen && held_at.is_none()) {
             hand.elapsed += wall_dt.max(0.0);
             hand.player.set_elapsed(hand.elapsed);
             hand.player.set_clock(clock);
@@ -949,6 +1042,17 @@ impl ItemLights {
                 *byte = level;
             }
         }
+        // Back to the show: from the frame sent before, byte by byte.
+        if let Some(t) = crossfade {
+            let t = t.clamp(0.0, 1.0);
+            for (levels, old) in frame.levels.iter_mut().zip(self.from.levels.iter()) {
+                for (byte, was) in levels.iter_mut().zip(old.iter()) {
+                    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a byte between two bytes")]
+                    let mixed = (f32::from(*was) + (f32::from(*byte) - f32::from(*was)) * t).round() as u8;
+                    *byte = mixed;
+                }
+            }
+        }
         if let Some((rules, _)) = self.safety.as_ref() {
             for (slot, dimmers, state) in &mut self.byte_safety {
                 light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
@@ -973,6 +1077,16 @@ impl crate::tick::Evaluate for ItemLights {
             && new.cue == old.cue
         {
             new.elapsed = old.elapsed;
+        }
+        // Hidden, held where it was, or crossfading back: as it was.
+        self.state.shown = older.state.shown;
+        if self.from.numbers == older.from.numbers {
+            self.from.levels.copy_from_slice(&older.from.levels[..]);
+        } else {
+            self.state.shown = match self.state.shown {
+                Shown::Returning { .. } => Shown::All,
+                other => other,
+            };
         }
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {

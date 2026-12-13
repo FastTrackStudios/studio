@@ -1510,3 +1510,100 @@ fn a_frame_effect_hears_the_kicks_and_the_section_while_playing() {
         "not red outside it: {frames:?}"
     );
 }
+
+/// [`desk_engine`] played two seconds, the Left pars' red in, the Right's
+/// blue not yet (it comes at 3 s).
+fn two_seconds_in() -> studio_engine::Engine {
+    let engine = desk_engine();
+    render_for(&engine, 2.0);
+    engine
+}
+
+/// The lights by hand (`playback.set_manual`): the show stops changing
+/// them while the transport runs. Held two seconds over the Right pars'
+/// blue coming in, the frame is the one manual was taken on, where the
+/// show alone has the blue.
+#[test]
+fn manual_stops_the_show_changing_the_lights() {
+    let engine = two_seconds_in();
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": true }));
+    render_for(&engine, 0.1);
+    let taken = universe_one(&engine);
+    render_for(&engine, 2.0);
+    let held = universe_one(&engine);
+    assert_eq!(held[..16], taken[..16], "the show changes nothing by hand");
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
+    assert_eq!(state["manual"], serde_json::json!(true), "{state}");
+
+    let show = two_seconds_in();
+    render_for(&show, 2.1);
+    let played = universe_one(&show);
+    assert!(played[8] > 100 && played[11] > 200, "the show alone: the Right pars' blue by now: {:?}", &played[..16]);
+    assert!(held[8] < 10, "by hand, the Right pars stayed dark: {:?}", &held[..16]);
+}
+
+/// A desk press by hand plays over the held show, and resynced, the lights
+/// land on the show's frame at the playhead within the crossfade
+/// (`playback::RESYNC_SECONDS`), exactly as the show alone has it.
+#[test]
+fn resync_lands_on_the_playheads_frame_within_the_crossfade() {
+    let engine = two_seconds_in();
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": true }));
+    render_for(&engine, 1.0);
+    press(&engine, serde_json::json!({ "action": "playback.select_entry", "column": 1, "entry": 1 }));
+    render_for(&engine, 1.0);
+    let by_hand = universe_one(&engine);
+    assert!(by_hand[3] > 200 && by_hand[1] < 30, "the desk's Blue over the held show: {:?}", &by_hand[..16]);
+    press(&engine, serde_json::json!({ "action": "playback.release_column", "column": 1 }));
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": false }));
+    render_for(&engine, 0.2);
+    let mid = universe_one(&engine);
+    render_for(&engine, f64::from(playback::RESYNC_SECONDS) + 0.1 - 0.2);
+    let landed = universe_one(&engine);
+
+    let show = two_seconds_in();
+    render_for(&show, 2.0);
+    render_for(&show, f64::from(playback::RESYNC_SECONDS) + 0.1);
+    let played = universe_one(&show);
+    assert_eq!(landed[..16], played[..16], "resynced: the show's frame at the playhead");
+    assert_ne!(mid[..16], played[..16], "crossfaded, not cut: {:?} on the way to {:?}", &mid[..16], &played[..16]);
+}
+
+/// Manual outlasts another song: the timeline's item replaced (what a
+/// song change is to the lights), the lights are still by hand and the
+/// new song's show changes nothing until resynced.
+#[test]
+fn manual_survives_a_song_change() {
+    use project::Project as _;
+    let engine = two_seconds_in();
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": true }));
+    render_for(&engine, 0.1);
+    let taken = universe_one(&engine);
+    let next = pressing(1, "Blue", 0.0, 16.0, 0.0);
+    engine.project.execute(item::ItemAction::AddItem { item: next.item(ItemId(2), TrackId(1), 0.0, 16.0) }.into()).unwrap();
+    engine.project.execute(item::ItemAction::RemoveItem { id: ItemId(1) }.into()).unwrap();
+    render_for(&engine, 1.0);
+    let state = press(&engine, serde_json::json!({ "action": "playback_read.desk_state" }));
+    assert_eq!(state["manual"], serde_json::json!(true), "{state}");
+    assert_eq!(universe_one(&engine)[..16], taken[..16], "the next song's show changes nothing by hand");
+    press(&engine, serde_json::json!({ "action": "playback.set_manual", "on": false }));
+    render_for(&engine, 1.0);
+    assert_ne!(universe_one(&engine)[..16], taken[..16], "resynced: the new song's show");
+}
+
+/// A hold over the show (`playback.hold_over_show`), let go, ends on the
+/// show's frame at the playhead, as if it never happened.
+#[test]
+fn a_hold_let_go_ends_on_the_shows_frame() {
+    let engine = two_seconds_in();
+    press(&engine, serde_json::json!({ "action": "playback.hold_over_show", "on": true }));
+    render_for(&engine, 1.0);
+    assert!(universe_one(&engine)[..16].iter().all(|b| *b == 0), "held over the show, nothing of it: {:?}", &universe_one(&engine)[..16]);
+    press(&engine, serde_json::json!({ "action": "playback.hold_over_show", "on": false }));
+    render_for(&engine, 1.0);
+    let after = universe_one(&engine);
+    let show = two_seconds_in();
+    render_for(&show, 2.0);
+    assert_eq!(after[..16], universe_one(&show)[..16], "let go: the show's frame");
+}
+

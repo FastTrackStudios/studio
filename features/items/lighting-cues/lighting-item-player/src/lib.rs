@@ -32,7 +32,7 @@ use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
-use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, prepare_overlay};
+use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, ShowAs, prepare_overlay};
 use show_cook::tick::{self, Control, Running, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
@@ -268,6 +268,24 @@ struct Shared {
     /// clips cut by `desk_items::holds`: if true, releasing or changing those
     /// holds requires a full rebuild so cut timeline clips reappear.
     live_cut_timeline: bool,
+    /// The leader's track, when what it plays was handed over with the
+    /// lights by hand (the show held): a change of song then waits for
+    /// the resync (`held_stale`), so manual stays the song before's look.
+    manual_on: Option<TrackId>,
+    /// The timeline changed while held by hand: built whole at the resync.
+    held_stale: bool,
+}
+
+/// How `live` has the show seen under the desk: hidden under a hold over
+/// it, held by hand, or played.
+fn show_as(live: &playback::Live) -> ShowAs {
+    if live.over_show {
+        ShowAs::Hidden
+    } else if live.manual {
+        ShowAs::Held
+    } else {
+        ShowAs::Seen
+    }
 }
 
 impl Shared {
@@ -423,7 +441,8 @@ impl LightingSource {
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
         let Some(leader) = shared.items.keys().next().copied() else { return };
-        if shared.last_timeline.is_none() || shared.offered.is_some() || shared.stage_changed {
+        let stale = shared.held_stale && !(shared.live.manual && !shared.live.over_show);
+        if shared.last_timeline.is_none() || shared.offered.is_some() || shared.stage_changed || stale {
             shared.whole = true;
             drop(shared);
             self.rebuild();
@@ -440,6 +459,8 @@ impl LightingSource {
         }
         let desk_item = desk_items::item(&shared.desk, &shared.live, &shared.palettes, &holds, &tempo, DESK);
         let show_start = shared.show_start;
+        let how = show_as(&shared.live);
+        shared.manual_on = (how == ShowAs::Held).then_some(leader);
         let leader_core = shared
             .players
             .iter()
@@ -448,7 +469,7 @@ impl LightingSource {
         drop(shared);
         let Some(player) = leader_core else { return };
         let lighting = self.get();
-        let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item, &tempo, show_start);
+        let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item, &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
         if player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish_overlay(overlay).is_err() {
             self.lock().whole = true;
             self.rebuild();
@@ -577,7 +598,7 @@ impl LightingSource {
             },
             0,
         );
-        let overlay = prepare_overlay(&stage, &lists, desk_item, tempo, lights.start());
+        let overlay = prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&made_from.live), playback::RESYNC_SECONDS);
         let lights = lights.with_overlay(overlay).with_safety(safety);
         let played = lights.played();
         Cooked { made_from, lights, played }
@@ -626,6 +647,19 @@ impl LightingSource {
         let before = shared.played.clone();
         let (desk, live, palettes) = (shared.desk.clone(), shared.live.clone(), shared.palettes.clone());
         let (has_presses, starts) = (shared.has_presses, shared.press_starts.clone());
+        // By hand, and by hand before on this leader: the show stays the
+        // one held (the song before's, after a song change); only the
+        // desk's overlay goes over, and the resync builds it whole.
+        let how = show_as(&live);
+        let kept_held = how == ShowAs::Held && leader.is_some() && shared.manual_on == leader && !shared.stage_changed;
+        if kept_held {
+            offered = None;
+            shared.held_stale = true;
+            shared.whole = true;
+        } else {
+            shared.held_stale = false;
+        }
+        shared.manual_on = if how == ShowAs::Held { leader } else { None };
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
             tempo: tempo.clone(),
@@ -664,6 +698,12 @@ impl LightingSource {
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
+            if kept_held && track.is_some() && track == leader {
+                let show_start = self.lock().show_start;
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
+                let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish_overlay(overlay);
+                continue;
+            }
             let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
                 let mut shared = self.lock();
                 shared.taken += 1;
@@ -703,7 +743,7 @@ impl LightingSource {
                     shared.live_cut_timeline = cuts_now;
                 }
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
-                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start);
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
                 built
                     .with_overlay(overlay)
                     // The safety stage, last before the wire: the project's own

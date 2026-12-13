@@ -2005,6 +2005,8 @@ actions! {
         SetColumnParam "set_column_param" Changes,
         LockColumn "lock_column" Changes,
         ReleaseAll "release_all" Changes,
+        HoldOverShow "hold_over_show" Changes,
+        SetManual "set_manual" Changes,
         RecallLook "recall_look" Changes,
         SetMasters "set_masters" Changes,
         Freeze "freeze" Changes,

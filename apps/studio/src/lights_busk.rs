@@ -445,6 +445,9 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
+            // A hold let go: only what it took, and the show seen again (no
+            // release-all: the show's lanes, a freeze and the masters stay).
+            Drive::HoldOff { hold } => hold_off(screen, desk(), hold),
             Drive::Talking(true) => {}
             Drive::Talking(false) => talking(screen, busk, desk(), false),
             Drive::Hit { item, down } | Drive::Fill { item, down } => {
@@ -518,6 +521,22 @@ fn lock_held(screen: &Screen) {
     for lock in locks {
         let _ = screen.run_playback(lock);
     }
+    let _ = screen.run_playback(PlaybackAction::HoldOverShow { on: true });
+}
+
+/// A hold let go: the columns it took (every locked one: a hold's look
+/// replaced the hands' and locked all it lit) released to the timeline,
+/// then the show seen again, crossfading back in at the playhead.
+fn hold_off(screen: &Screen, desk: &PhoneDesk, hold: launcher_model::busk::Hold) {
+    let live = screen.desk_live();
+    let mut columns: Vec<u32> = live.columns.iter().filter(|(_, c)| c.locked).map(|(id, _)| id.0).collect();
+    columns.extend(desk.hold_columns(hold));
+    columns.sort_unstable();
+    columns.dedup();
+    for column in columns {
+        press(screen, DeskPress::Release { column });
+    }
+    let _ = screen.run_playback(PlaybackAction::HoldOverShow { on: false });
 }
 
 /// What the busk holds on the desk locked against the song's next press,
@@ -846,7 +865,8 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                     match hold {
                         None => hold_laid = false,
                         Some(hold) => {
-                            let locked = screen.desk_live().columns.values().any(|column| column.locked);
+                            let live = screen.desk_live();
+                            let locked = live.over_show && live.columns.values().any(|column| column.locked);
                             if locked {
                                 hold_laid = true;
                             } else if hold_laid {

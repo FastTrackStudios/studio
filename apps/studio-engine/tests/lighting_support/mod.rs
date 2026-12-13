@@ -386,6 +386,18 @@ pub fn apply_drives(engine: &Engine, desk: &PhoneDesk, drives: Vec<Drive>) {
                 }
             }
             Drive::Release => run_desk_press(engine, DeskPress::ReleaseAll),
+            // As `lights_busk::hold_off`: what the hold took, then the show seen.
+            Drive::HoldOff { hold } => {
+                let live = desk_live(engine);
+                let mut columns: Vec<u32> = live.columns.iter().filter(|(_, c)| c.locked).map(|(id, _)| id.0).collect();
+                columns.extend(desk.hold_columns(hold));
+                columns.sort_unstable();
+                columns.dedup();
+                for column in columns {
+                    run_desk_press(engine, DeskPress::Release { column });
+                }
+                run_action(engine, Action::Playback(PlaybackAction::HoldOverShow { on: false }));
+            }
             Drive::Hit { item, down } | Drive::Fill { item, down } => {
                 run_fx(engine, desk.item_presses(&item, down));
             }
@@ -435,6 +447,7 @@ pub fn apply_drives(engine: &Engine, desk: &PhoneDesk, drives: Vec<Drive>) {
         for lock in locks {
             run_action(engine, Action::Playback(lock));
         }
+        run_action(engine, Action::Playback(PlaybackAction::HoldOverShow { on: true }));
     }
 }
 

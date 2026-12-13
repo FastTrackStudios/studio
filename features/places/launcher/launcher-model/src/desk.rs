@@ -543,17 +543,19 @@ impl PhoneDesk {
 
     /// The presses that hold the stage when the show has no saved look of
     /// `hold`'s name, made from what the desk has (never an effect of its
-    /// own): every column given back, then
+    /// own), laid over what plays (nothing given back: the engine hides the
+    /// show under a hold, and letting go gives back these columns alone,
+    /// [`PhoneDesk::hold_columns`]):
     /// - walk-in: the washes in their warmest colour at about a third, a
-    ///   slow breathing effect on them when the desk has one;
-    /// - blue out: the washes in their bluest colour, dim;
+    ///   slow breathing effect on them when the desk has one, the rest out;
+    /// - blue out: the washes in their bluest colour, dim, the rest out;
     /// - black out: every group's level column out.
     ///
     /// `fade`: seconds each select fades in over.
     #[must_use]
     pub fn hold_presses(&self, hold: crate::busk::Hold, fade: f32) -> Vec<DeskPress> {
         use crate::busk::Hold;
-        let mut out = vec![DeskPress::ReleaseAll];
+        let mut out = Vec::new();
         let washes = self.wash_groups();
         let colour = |out: &mut Vec<DeskPress>, score: fn(&DeskEntry) -> f32| {
             // Each wash by its own best, so a group without the colour the
@@ -577,22 +579,40 @@ impl PhoneDesk {
                 colour(&mut out, blueness);
                 out.extend(self.level_presses(&washes, BLUE_OUT_LEVEL));
             }
-            Hold::BlackOut => {
-                for group in &self.groups {
-                    let Some(column) = group.column(Family::Level) else { continue };
-                    match column.entries.iter().find(|entry| entry.off) {
-                        Some(off) => out.push(DeskPress::Select { column: column.id, entry: off.id }),
-                        None => out.push(DeskPress::Param { column: column.id, param: DeskParam::Level, value: 0.0 }),
-                    }
-                }
+            Hold::BlackOut => {}
+        }
+        // Every other group out (all of them, a black out).
+        let lit: Vec<usize> = if hold == Hold::BlackOut { Vec::new() } else { washes.clone() };
+        for (_, group) in self.groups.iter().enumerate().filter(|(n, _)| !lit.contains(n)) {
+            let Some(column) = group.column(Family::Level) else { continue };
+            match column.entries.iter().find(|entry| entry.off) {
+                Some(off) => out.push(DeskPress::Select { column: column.id, entry: off.id }),
+                None => out.push(DeskPress::Param { column: column.id, param: DeskParam::Level, value: 0.0 }),
             }
         }
         if fade > 0.0 {
             let selected: Vec<u32> = out.iter().filter_map(|press| if let DeskPress::Select { column, .. } = press { Some(*column) } else { None }).collect();
             let fades = selected.into_iter().map(|column| DeskPress::Param { column, param: DeskParam::Fade, value: fade });
-            out = std::iter::once(DeskPress::ReleaseAll).chain(fades).chain(out.into_iter().skip(1)).collect();
+            out = fades.chain(out).collect();
         }
         out
+    }
+
+    /// The columns `hold`'s presses take ([`PhoneDesk::hold_presses`]):
+    /// what letting it go gives back, and nothing else.
+    #[must_use]
+    pub fn hold_columns(&self, hold: crate::busk::Hold) -> Vec<u32> {
+        let mut columns: Vec<u32> = self
+            .hold_presses(hold, 0.0)
+            .iter()
+            .filter_map(|press| match press {
+                DeskPress::Select { column, .. } | DeskPress::Param { column, .. } => Some(*column),
+                _ => None,
+            })
+            .collect();
+        columns.sort_unstable();
+        columns.dedup();
+        columns
     }
 
     /// Every effect running: each group's FX column with an entry live.

@@ -202,6 +202,9 @@ pub fn IgnitionHere(
         Ask::Load(name) if name == IN_THE_SONG => {}
         Ask::Load(name) => asking.run_action(actions::Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name: Some(name) })),
         Ask::Cue(seconds) => asking.run_action(actions::Action::Transport(transport::TransportAction::Seek { seconds: seconds.max(0.0) })),
+        Ask::Manual(on) => {
+            let _ = asking.run_playback(playback::PlaybackAction::SetManual { on });
+        }
     };
     // A phone linked to a lights machine drives that machine's Ignition:
     // its busk and desk shown, every press and ask sent there

@@ -666,6 +666,9 @@ pub enum Drive {
     Look { look: String, energy: f32, focus: f32, fade: f32 },
     /// No look and no hold: every column given back.
     Release,
+    /// A hold let go: its columns alone given back (to the show, or to
+    /// whatever the busk held under it), the show seen again.
+    HoldOff { hold: Hold },
     /// The talking light laid over the stage (`true`), at its own level
     /// whatever the energy and focus, or taken off it (`false`). On, it
     /// goes back over the stage after every drive that replaces the stage
@@ -745,13 +748,13 @@ impl Busk {
             // the look that played before, if one did.
             BuskPress::Hold(hold) if self.hold == Some(hold) => {
                 self.hold = None;
-                out.push(Drive::Release);
-                if self.look.is_some() {
-                    out.extend(self.back(true));
-                }
+                out.push(Drive::HoldOff { hold });
+                out.extend(self.back(false));
             }
             BuskPress::Hold(hold) => {
-                self.hold = Some(hold);
+                if let Some(was) = self.hold.replace(hold) {
+                    out.push(Drive::HoldOff { hold: was });
+                }
                 out.push(Drive::Hold { hold, fade: 0.0 });
             }
             BuskPress::Change { change, at } => match (self.took(&change), self.go, self.next_downbeat(at)) {
@@ -1010,7 +1013,10 @@ impl Busk {
         while self.due.first().is_some_and(|(at, _)| *at <= now) {
             let (_, drive) = self.due.remove(0);
             if let Drive::Hold { hold, .. } = drive {
-                self.hold = Some(hold);
+                // One hold at a time: the one before let go first.
+                if let Some(was) = self.hold.replace(hold).filter(|was| *was != hold) {
+                    out.push(Drive::HoldOff { hold: was });
+                }
                 if hold == Hold::WalkIn {
                     // The ending's done.
                     self.ending = None;
@@ -1184,9 +1190,11 @@ impl Busk {
         }
         if let Some(look) = changes.look {
             self.look = look;
-            // A look lets a hold go: its locked columns released first.
-            if self.look.is_some() && self.hold.take().is_some() {
-                out.push(Drive::Release);
+            // A look lets a hold go: its columns given back first.
+            if self.look.is_some()
+                && let Some(hold) = self.hold.take()
+            {
+                out.push(Drive::HoldOff { hold });
             }
         }
         if let Some(energy) = changes.energy {

@@ -1831,6 +1831,19 @@ pub fn App() -> Element {
                         screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
                         return;
                     }
+                    // Ctrl (⌘) and Shift and L, in Ignition: the lights
+                    // to manual, or back in sync with the show.
+                    if (held.ctrl() || held.meta())
+                        && held.shift()
+                        && e.key().to_string().eq_ignore_ascii_case("l")
+                        && crate::launch::product() == crate::launch::Product::Ignition
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        let on = !screen.desk_live().manual;
+                        let _ = screen.run_playback(playback::PlaybackAction::SetManual { on });
+                        return;
+                    }
                     // Home isn't a session: no transport, no which-key; its
                     // own fields take the typing.
                     // (A panel that said the key is its own, Ignition's arrangement
@@ -1931,11 +1944,17 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
     let ignition = crate::launch::product() == crate::launch::Product::Ignition;
-    let audio_width = if ignition { crate::audio_face::WIDTH } else { 0.0 };
+    let audio_width = if ignition { crate::audio_face::WIDTH + crate::lights_sync::WIDTH } else { 0.0 };
     let reading = screen.clone();
     let read_audio = use_callback(move |()| reading.audio_now());
     let monitoring = screen.clone();
     let on_monitor = move |on: bool| monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
+    let syncing = screen.clone();
+    let read_manual = use_callback(move |()| syncing.desk_live().manual);
+    let turning = screen.clone();
+    let on_manual = move |on: bool| {
+        let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
+    };
     rsx! {
         div {
             style: "width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
@@ -1957,6 +1976,7 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             // on): on every screenset, Home and Venue too.
             crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
             if ignition {
+                crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
                 crate::audio_face::AudioFace { read: read_audio, on_monitor }
             }
             // The mode selector, at the bar's right end (old Studio's
