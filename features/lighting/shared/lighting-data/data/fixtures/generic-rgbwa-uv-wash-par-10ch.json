@@ -122,7 +122,7 @@
       },
       {
         "channel": 7,
-        "attribute": "UV",
+        "attribute": "Special",
         "ranges": [
           {
             "from": 0,
@@ -132,9 +132,11 @@
           {
             "from": 1,
             "to": 255,
-            "meaning": "UV dark to bright"
+            "meaning": "UV LEDs dark to bright"
           }
-        ]
+        ],
+        "note": "The UV LEDs. Named Special, not UV, so the colour solve never mixes UV into a colour: it rests at 0, and is used only on purpose.",
+        "default": 0
       },
       {
         "channel": 8,

@@ -182,9 +182,11 @@ fn a_rockstrip_driven_flat_out_never_leaves_dimmer_mode() {
 /// Room 138's six RGBWA+UV washes (10ch: dimmer, R, G, B, W, A, UV,
 /// strobe, program, speed). Program (ch 9) or speed (ch 10) above 0 hands
 /// a par to its own programs, so at rest and driven flat out they stay at
-/// 0. A full red lands on the dimmer and red (channels 1 and 2), and no
+/// 0. A full red drives the dimmer and red full (channels 1 and 2), and no
 /// colour, white included, reaches 9 or 10 (the colour solve may add the
-/// par's white, amber and UV, channels 5 to 7, to match a colour). Wash 1
+/// par's white and amber, channels 5 and 6, to match a colour). The UV
+/// LEDs (channel 7) stay out of the colour mix: no colour lights them, so
+/// UV is only ever used on purpose. Wash 1
 /// (251) and Wash 4 (261) are separate fixtures: lighting one leaves the
 /// other's ten bytes dark.
 #[test]
@@ -216,9 +218,10 @@ fn a_wash_driven_flat_out_never_starts_its_own_program() {
     for (_, address) in washes {
         let bytes = |dmx: &Universes| -> Vec<u8> { (address..address + 10).map(|c| dmx.byte(1, c)).collect() };
         assert_eq!(bytes(&at_rest)[8..], [0, 0], "Wash at {address}: program and speed rest at 0");
-        assert_eq!(bytes(&red)[..4], [255, 255, 0, 0], "Wash at {address}: dimmer and red full: {:?}", bytes(&red));
+        assert_eq!(bytes(&red)[..2], [255, 255], "Wash at {address}: dimmer and red full: {:?}", bytes(&red));
         for dmx in [&red, &white] {
             assert_eq!(bytes(dmx)[8..], [0, 0], "Wash at {address}: a colour never starts a program: {:?}", bytes(dmx));
+            assert_eq!(bytes(dmx)[6], 0, "Wash at {address}: a colour never lights the UV: {:?}", bytes(dmx));
         }
         assert_eq!(bytes(&flat_out)[8..], [0, 0], "Wash at {address}: flat out, still manual: {:?}", bytes(&flat_out));
     }
