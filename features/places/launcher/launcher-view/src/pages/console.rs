@@ -622,6 +622,8 @@ pub fn Console(
                                     class: format!("cn-hk {}{}{}", ["s12", "s3", "s4"][n], if on { " on" } else { "" }, if arming == Some(key) { " arming" } else { "" }),
                                     style: "--c:{hold_colour(hold)}; --hold:{HOLD_MS}ms;",
                                     "data-console-hold": "{hold_word(hold)}",
+                                    // One word, for a selector (`look --press`).
+                                    "data-console-hold-id": hold_word(hold).to_lowercase().replace(' ', "-"),
                                     onpointerdown: move |_| arm.call((key, HOLD_MS, fire)),
                                     onpointerup: move |_| disarm.call((key, Some(format!("Hold {} to fire it", hold_word(hold))))),
                                     onpointerleave: move |_| disarm.call((key, None)),

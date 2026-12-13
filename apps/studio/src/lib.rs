@@ -58,6 +58,7 @@ pub mod freezes;
 pub mod devices;
 #[cfg(feature = "window")]
 pub mod audio_face;
+pub mod lights_sync;
 pub mod ignition_arrangement;
 pub mod launcher;
 pub mod lights_busk;

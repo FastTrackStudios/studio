@@ -23,7 +23,7 @@ fn tagged(name: &str, tags: &[&str]) -> Tagged {
 #[test]
 fn a_look_plays_at_the_energy_and_focus_moved() {
     let mut busk = Busk::default();
-    assert_eq!(busk.press(BuskPress::Change { change: Change::Look(Some("Verse".into())), at: 0.0 }), vec![Drive::Release, look_at(1.0 / 3.0, 1.0)], "the walk-in let go, then the look");
+    assert_eq!(busk.press(BuskPress::Change { change: Change::Look(Some("Verse".into())), at: 0.0 }), vec![Drive::HoldOff { hold: Hold::WalkIn }, look_at(1.0 / 3.0, 1.0)], "the walk-in let go (its columns alone), then the look");
     assert_eq!(busk.hold, None, "playing a look lets the walk-in go");
     assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 0.0 }), vec![look_at(3.0 / 3.0, 1.0)]);
     assert_eq!(busk.press(BuskPress::Change { change: Change::Focus(0.75), at: 0.0 }), vec![look_at(3.0 / 3.0, 0.75)]);
@@ -31,7 +31,7 @@ fn a_look_plays_at_the_energy_and_focus_moved() {
     // Under a hold, the look waits for it to be let go.
     busk.press(BuskPress::Hold(Hold::BlackOut));
     assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(0.0 / 3.0), at: 0.0 }), vec![]);
-    assert_eq!(busk.press(BuskPress::Hold(Hold::BlackOut)), vec![Drive::Release, look_at(0.0 / 3.0, 0.75)]);
+    assert_eq!(busk.press(BuskPress::Hold(Hold::BlackOut)), vec![Drive::HoldOff { hold: Hold::BlackOut }, look_at(0.0 / 3.0, 0.75)]);
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn an_ending_tapped_is_the_whole_end() {
     let tap = busk.press(BuskPress::EndingUp { final_hit: Some(last.clone()), at: 100.0 });
     assert_eq!(tap, vec![Drive::BuildEnd { item: swell }, Drive::Hit { item: last.item.clone(), down: true }]);
     assert_eq!(busk.tick(1_100.0), vec![Drive::Hit { item: last.item.clone(), down: false }, Drive::Hold { hold: Hold::BlackOut, fade: 0.0 }], "two beats on");
-    assert_eq!(busk.tick(3_100.0), vec![Drive::Hold { hold: Hold::WalkIn, fade: 2.0 }], "dark four beats, the walk-in up over four");
+    assert_eq!(busk.tick(3_100.0), vec![Drive::HoldOff { hold: Hold::BlackOut }, Drive::Hold { hold: Hold::WalkIn, fade: 2.0 }], "dark four beats, the walk-in up over four");
     assert_eq!((busk.hold, busk.ending_on()), (Some(Hold::WalkIn), false));
 }
 
@@ -223,7 +223,7 @@ fn an_ending_held_swells_crashes_and_goes_on_until_let_go() {
     busk.press(BuskPress::EndingUp { final_hit: None, at: 5_000.0 });
     assert_eq!(busk.tick(5_300.0), vec![]);
     assert_eq!(busk.tick(5_400.0), vec![Drive::BuildEnd { item: swell }, Drive::Hold { hold: Hold::BlackOut, fade: 0.0 }]);
-    assert_eq!(busk.tick(7_400.0), vec![Drive::Hold { hold: Hold::WalkIn, fade: 2.0 }]);
+    assert_eq!(busk.tick(7_400.0), vec![Drive::HoldOff { hold: Hold::BlackOut }, Drive::Hold { hold: Hold::WalkIn, fade: 2.0 }]);
 }
 
 #[test]
@@ -440,20 +440,21 @@ fn walk_in_is_made_from_the_desks_warm_colour_a_low_level_and_a_breathing_effect
     assert_eq!(
         walk_in,
         vec![
-            DeskPress::ReleaseAll,
             DeskPress::Select { column: 2, entry: 201 },
             DeskPress::Select { column: 1, entry: 100 },
             DeskPress::Param { column: 1, param: DeskParam::Level, value: 0.7 },
             DeskPress::Select { column: 3, entry: 300 },
+            DeskPress::Param { column: 5, param: DeskParam::Level, value: 0.0 },
         ],
-        "amber, Half brought to 35%, Breathe"
+        "amber, Half brought to 35%, Breathe, the movers out; laid over what plays, nothing given back"
     );
+    assert_eq!(desk.hold_columns(Hold::WalkIn), vec![1, 2, 3, 5], "what letting go gives back");
     let blue = desk.hold_presses(Hold::BlueOut, 0.0);
     assert!(blue.contains(&DeskPress::Select { column: 2, entry: 202 }), "the blue by its swatch");
     let black = desk.hold_presses(Hold::BlackOut, 0.0);
-    assert_eq!(black, vec![DeskPress::ReleaseAll, DeskPress::Select { column: 1, entry: 102 }, DeskPress::Param { column: 5, param: DeskParam::Level, value: 0.0 }], "OFF, or the master down");
+    assert_eq!(black, vec![DeskPress::Select { column: 1, entry: 102 }, DeskPress::Param { column: 5, param: DeskParam::Level, value: 0.0 }], "OFF, or the master down");
     let faded = desk.hold_presses(Hold::WalkIn, 2.0);
-    assert!(faded.contains(&DeskPress::Param { column: 2, param: DeskParam::Fade, value: 2.0 }) && faded[0] == DeskPress::ReleaseAll);
+    assert!(faded.contains(&DeskPress::Param { column: 2, param: DeskParam::Fade, value: 2.0 }) && !faded.contains(&DeskPress::ReleaseAll), "never a release of everything");
 }
 
 #[test]

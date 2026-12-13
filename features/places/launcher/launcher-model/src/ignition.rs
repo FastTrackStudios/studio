@@ -294,8 +294,16 @@ impl Ignition {
                     return Some(Ask::Load(name));
                 }
             }
-            IgnitionPress::TakeOver => self.taken_over = true,
-            IgnitionPress::Resume => self.taken_over = false,
+            // The lights off the show by hand (desync), or back on it
+            // (resync): the engine's, so it outlasts a song change.
+            IgnitionPress::TakeOver => {
+                self.taken_over = true;
+                return Some(Ask::Manual(true));
+            }
+            IgnitionPress::Resume => {
+                self.taken_over = false;
+                return Some(Ask::Manual(false));
+            }
             IgnitionPress::Synced(on) => self.synced = on && self.shows.playback,
             IgnitionPress::Go => {
                 let last = self.shows.cues.len().checked_sub(1)?;
@@ -354,4 +362,7 @@ pub enum Ask {
     Load(String),
     /// Play the lights as they are this many seconds into the song.
     Cue(f64),
+    /// The lights by hand alone, off the show (`true`), or synced to it
+    /// again where the playhead is (`false`).
+    Manual(bool),
 }

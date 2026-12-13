@@ -766,8 +766,8 @@ fn busking_starts_on_walk_in_and_a_hold_pressed_again_gives_the_stage_back() {
     busk.press(BuskPress::Auto);
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);
-    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::Hold { hold: Hold::BlueOut, fade: 0.0 }], "one hold at a time");
-    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::Release], "no look: everything given back");
+    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::HoldOff { hold: Hold::WalkIn }, Drive::Hold { hold: Hold::BlueOut, fade: 0.0 }], "one hold at a time");
+    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::HoldOff { hold: Hold::BlueOut }], "let go: its columns given back, nothing else");
     assert_eq!(busk.hold, None);
     busk.press(BuskPress::Section(1));
     busk.press(BuskPress::Section(1));

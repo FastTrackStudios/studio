@@ -635,6 +635,25 @@ pub struct Live {
     pub columns: BTreeMap<ColumnId, ColumnState>,
     #[serde(default, skip_serializing_if = "Masters::is_full")]
     pub masters: Masters,
+    /// A hold over the programmed show (Walk-in, Blue Out, Black Out): the
+    /// show plays on underneath, unheard, and the desk alone is seen, until
+    /// the hold is let go ([`PlaybackAction::HoldOverShow`]).
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub over_show: bool,
+    /// The lights taken off the show by hand (desync): the show plays on
+    /// underneath, unseen, and the desk alone drives the lights, until
+    /// synced again ([`PlaybackAction::SetManual`]), when the show is
+    /// crossfaded back in where the playhead is. Apart from the holds.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub manual: bool,
+}
+
+impl Live {
+    /// Whether the programmed show is seen: no hold over it, not manual.
+    #[must_use]
+    pub fn show_seen(&self) -> bool {
+        !self.over_show && !self.manual
+    }
 }
 
 /// The busk's masters: the grand master (every intensity, the timeline's
@@ -669,6 +688,10 @@ impl Masters {
     }
 }
 
+/// How long a resync crossfades the show back in, seconds
+/// ([`PlaybackAction::SetManual`]).
+pub const RESYNC_SECONDS: f32 = 0.5;
+
 /// A press on the desk (the engine's, not the document's): `playback.*`.
 /// Each says who presses ([`Owner`]); a person's press takes the column.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -687,6 +710,14 @@ pub enum PlaybackAction {
     LockColumn { column: ColumnId, on: bool },
     /// Every column but the protected released.
     ReleaseAll,
+    /// The desk alone over the programmed show (`on`), or the show seen
+    /// again under it: what a hold (Walk-in, Blue Out, Black Out) takes.
+    /// The show plays on underneath either way.
+    HoldOverShow { on: bool },
+    /// The lights by hand alone, off the show (`on`: desync), or synced to
+    /// it again (`off`: the show crossfaded back in where the playhead is,
+    /// over [`RESYNC_SECONDS`]). The show plays on underneath either way.
+    SetManual { on: bool },
     /// Saved look `look` played at `energy` on its fader (0 to 1) and
     /// `focus`: every column but the protected released, the recorded
     /// cells either side tweened ([`tween`]) and played.
@@ -939,7 +970,13 @@ impl Live {
                 column(*id)?;
                 next.columns.entry(*id).or_default().locked = *on;
             }
-            PlaybackAction::ReleaseAll => next.release_all(desk),
+            // Everything let go, a hold over the show too (back to the song).
+            PlaybackAction::ReleaseAll => {
+                next.release_all(desk);
+                next.over_show = false;
+            }
+            PlaybackAction::HoldOverShow { on } => next.over_show = *on,
+            PlaybackAction::SetManual { on } => next.manual = *on,
             PlaybackAction::RecallLook { look, energy, focus, fade } => {
                 let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
                 if let Some(value) = [*energy, *focus].into_iter().find(|v| !v.is_finite()) {
