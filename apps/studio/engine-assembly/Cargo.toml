@@ -357,6 +357,8 @@ render-conformance.workspace = true
 marker.workspace = true
 # The instruments' parameter numbers (tests/instruments.rs).
 time-conformance.workspace = true
+# The media contract's promises, run over the store it hands out (load_feed).
+media-conformance.workspace = true
 # The song's key, set in the derived chart's test.
 song-key.workspace = true
 tempo-map.workspace = true

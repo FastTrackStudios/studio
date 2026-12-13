@@ -420,6 +420,15 @@ impl MediaStore for Reporting {
 mod tests {
     use super::*;
 
+    // The store the engine hands out while a song loads keeps the media
+    // contract's promises: reporting changes what the feed shows, never
+    // what a load returns.
+    media_conformance::suite!(|rate| {
+        let feed = Feed::default();
+        feed.begin("Song", Opening::Session);
+        Reporting { inner: Arc::new(media_store::FileStore::new(time::SampleRate::constant(rate))), feed, folder: Mutex::new(PathBuf::new()) }
+    });
+
     #[test]
     fn a_load_counts_each_file_once_and_keeps_its_problems_going_on() {
         let feed = Feed::default();
