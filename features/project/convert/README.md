@@ -21,4 +21,6 @@ never had one. What they have in common is `daw-convert-rpp`.
 default); the source crates depend on `daw-convert-rpp`, never on
 `daw-convert`.
 
+The command is `daw-convert convert <input> <output.rpp>` (`apps/daw-convert-cli`).
+
 This was the `project-conversion` crate, split by source DAW.

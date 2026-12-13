@@ -99,3 +99,16 @@ pub fn protools_to_rpp(path: &str) -> Result<String, Box<dyn std::error::Error>>
 pub fn protools_to_rpp_with_audio_base(path: &str, audio_base: &str) -> Result<String, Box<dyn std::error::Error>> {
     daw_convert_protools::protools_to_rpp_with_audio_base(path, audio_base)
 }
+
+/// Convert a Logic Pro project (a `.logicx` bundle) at `path` to a REAPER `.rpp` string.
+#[cfg(feature = "logic")]
+pub fn logic_to_rpp(path: &str) -> Result<String, Box<dyn std::error::Error>> {
+    daw_convert_logic::logic_to_rpp(path)
+}
+
+/// Like [`logic_to_rpp`], but name every audio file under `audio_base`: pass the
+/// project folder as it exists on the machine that will open the `.rpp`.
+#[cfg(feature = "logic")]
+pub fn logic_to_rpp_with_audio_base(path: &str, audio_base: &str) -> Result<String, Box<dyn std::error::Error>> {
+    daw_convert_logic::logic_to_rpp_with_audio_base(path, audio_base)
+}
