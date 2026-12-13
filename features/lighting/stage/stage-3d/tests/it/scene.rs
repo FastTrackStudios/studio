@@ -84,16 +84,17 @@ fn patched(venue: &Venue) -> BTreeSet<usize> {
 #[test]
 fn room138_spawns_a_fixture_for_every_patched_fixture() {
     let venue = room138();
-    // The recital rig (voyager, f2941105): RockStrips as 8 sections each.
-    assert_eq!(venue.fixtures.len(), 88, "room138's fixtures.json");
-    let resolved = (0..88).filter(|i| venue.patch().get(*i).is_some()).count();
-    assert_eq!(resolved, 88, "every fixture in room138 resolves to a channel map");
+    // The recital rig (voyager, f2941105): RockStrips as 8 sections each,
+    // and the six floor washes.
+    assert_eq!(venue.fixtures.len(), 94, "room138's fixtures.json");
+    let resolved = (0..94).filter(|i| venue.patch().get(*i).is_some()).count();
+    assert_eq!(resolved, 94, "every fixture in room138 resolves to a channel map");
     // Four towers are patched lamp by lamp: each tower's own record (lamp
     // 0) is its level and colour, drawn by its lamps.
     let lamp_zero = venue.fixtures.iter().filter(|f| f.cell == Some(0)).count();
     assert_eq!(lamp_zero, 4);
     let expected = patched(&venue);
-    assert_eq!(expected.len(), 84);
+    assert_eq!(expected.len(), 90);
 
     let mut app = scene(venue, &DmxUniverses::new());
     app.update();

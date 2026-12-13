@@ -103,6 +103,7 @@ pub const FIXTURES: &[(&str, &str)] = &[
     ("chauvet-slimpar-tri-7-irc.json", include_str!("../data/fixtures/chauvet-slimpar-tri-7-irc.json")),
     ("czgor-15w2p-pinspot.json", include_str!("../data/fixtures/czgor-15w2p-pinspot.json")),
     ("endyshow-pl-32m.json", include_str!("../data/fixtures/endyshow-pl-32m.json")),
+    ("generic-rgbwa-uv-wash-par-10ch.json", include_str!("../data/fixtures/generic-rgbwa-uv-wash-par-10ch.json")),
     ("hazebase-base-hazer-1500.json", include_str!("../data/fixtures/hazebase-base-hazer-1500.json")),
     ("led-mini-beam-wh.json", include_str!("../data/fixtures/led-mini-beam-wh.json")),
     ("mini-derby-9ch.json", include_str!("../data/fixtures/mini-derby-9ch.json")),

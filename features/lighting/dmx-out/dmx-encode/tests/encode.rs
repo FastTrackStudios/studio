@@ -179,6 +179,61 @@ fn a_rockstrip_driven_flat_out_never_leaves_dimmer_mode() {
     }
 }
 
+/// Room 138's six RGBWA+UV washes (10ch: dimmer, R, G, B, W, A, UV,
+/// strobe, program, speed). Program (ch 9) or speed (ch 10) above 0 hands
+/// a par to its own programs, so at rest and driven flat out they stay at
+/// 0. A full red drives the dimmer and red full (channels 1 and 2), and no
+/// colour, white included, reaches 9 or 10 (the colour solve may add the
+/// par's white and amber, channels 5 and 6, to match a colour). The UV
+/// LEDs (channel 7) stay out of the colour mix: no colour lights them, so
+/// UV is only ever used on purpose. Wash 1
+/// (251) and Wash 4 (261) are separate fixtures: lighting one leaves the
+/// other's ten bytes dark.
+#[test]
+fn a_wash_driven_flat_out_never_starts_its_own_program() {
+    let text = std::fs::read_to_string(lighting_data::root().join("data/venues/room138-cbu/fixtures.json")).unwrap();
+    let records: Vec<VenueFixture> = serde_json::from_str(&text).unwrap();
+    let table = PatchTable::from_venue(&records, &library());
+    let washes: [(ChanId, u16); 6] = [(93, 251), (94, 271), (95, 281), (96, 261), (97, 291), (98, 351)];
+    for (chan, address) in washes {
+        let wash = table.by_chan(chan).unwrap_or_else(|| panic!("Wash at {address} resolves to its document"));
+        assert_eq!((wash.address.start_channel, wash.map.footprint), (address, 10), "Wash at {address}: 10ch");
+    }
+
+    let at_rest = values_only(&table, &table.defaults());
+    let (mut red, mut white) = (table.defaults(), table.defaults());
+    let mut flat_out = table.defaults();
+    for (key, value) in &mut flat_out {
+        if !matches!(key.1, Attribute::Custom(_)) {
+            *value = 1.0;
+        }
+    }
+    for (chan, _) in washes {
+        for (values, (r, g, b)) in [(&mut red, (1.0, 0.0, 0.0)), (&mut white, (1.0, 1.0, 1.0))] {
+            values.insert((chan, Attribute::Dimmer), 1.0);
+            values.extend(rgb_output(chan, r, g, b));
+        }
+    }
+    let (red, white, flat_out) = (values_only(&table, &red), values_only(&table, &white), values_only(&table, &flat_out));
+    for (_, address) in washes {
+        let bytes = |dmx: &Universes| -> Vec<u8> { (address..address + 10).map(|c| dmx.byte(1, c)).collect() };
+        assert_eq!(bytes(&at_rest)[8..], [0, 0], "Wash at {address}: program and speed rest at 0");
+        assert_eq!(bytes(&red)[..2], [255, 255], "Wash at {address}: dimmer and red full: {:?}", bytes(&red));
+        for dmx in [&red, &white] {
+            assert_eq!(bytes(dmx)[8..], [0, 0], "Wash at {address}: a colour never starts a program: {:?}", bytes(dmx));
+            assert_eq!(bytes(dmx)[6], 0, "Wash at {address}: a colour never lights the UV: {:?}", bytes(dmx));
+        }
+        assert_eq!(bytes(&flat_out)[8..], [0, 0], "Wash at {address}: flat out, still manual: {:?}", bytes(&flat_out));
+    }
+
+    let mut wash_1 = table.defaults();
+    wash_1.insert((93, Attribute::Dimmer), 1.0);
+    wash_1.extend(rgb_output(93, 1.0, 0.0, 0.0));
+    let dmx = values_only(&table, &wash_1);
+    assert_eq!((dmx.byte(1, 251), dmx.byte(1, 252)), (255, 255), "Wash 1 lit red");
+    assert_eq!((261..271).map(|c| dmx.byte(1, c)).collect::<Vec<_>>(), [0; 10], "Wash 4 untouched by Wash 1");
+}
+
 /// A rest byte turns back into the value that writes it, through any curve.
 #[test]
 fn a_rest_byte_reads_back_through_its_curve() {

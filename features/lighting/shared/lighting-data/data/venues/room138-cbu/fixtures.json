@@ -3430,5 +3430,233 @@
     ],
     "universe": 1,
     "wired_as": "RockStrip 252 28ch"
+  },
+  {
+    "address": 251,
+    "beam_angle_deg": 25.0,
+    "chan": 93,
+    "eulers": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "global_address": 251,
+    "manufacturer": "",
+    "mode": "10ch",
+    "model": "LED Wash Par RGBWA+UV",
+    "name": "Wash 1",
+    "patched": true,
+    "position": {
+      "x": -3.0,
+      "y": -2.3,
+      "z": 0.25
+    },
+    "quat": {
+      "w": 0.5778339667240199,
+      "x": 0.4754253622497449,
+      "y": -0.663384226394993,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.2,
+      "y": 0.2,
+      "z": 0.24
+    },
+    "tags": [
+      "Luminaire_LED_Wash",
+      "Washes",
+      "Washes L"
+    ],
+    "universe": 1
+  },
+  {
+    "address": 271,
+    "beam_angle_deg": 25.0,
+    "chan": 94,
+    "eulers": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "global_address": 271,
+    "manufacturer": "",
+    "mode": "10ch",
+    "model": "LED Wash Par RGBWA+UV",
+    "name": "Wash 2",
+    "patched": true,
+    "position": {
+      "x": -2.2,
+      "y": -2.3,
+      "z": 0.25
+    },
+    "quat": {
+      "w": 0.5525958523046918,
+      "x": 0.5825252131349309,
+      "y": -0.5960723111148131,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.2,
+      "y": 0.2,
+      "z": 0.24
+    },
+    "tags": [
+      "Luminaire_LED_Wash",
+      "Washes",
+      "Washes L"
+    ],
+    "universe": 1
+  },
+  {
+    "address": 281,
+    "beam_angle_deg": 25.0,
+    "chan": 95,
+    "eulers": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "global_address": 281,
+    "manufacturer": "",
+    "mode": "10ch",
+    "model": "LED Wash Par RGBWA+UV",
+    "name": "Wash 3",
+    "patched": true,
+    "position": {
+      "x": -1.4,
+      "y": -2.3,
+      "z": 0.25
+    },
+    "quat": {
+      "w": 0.5234567887473606,
+      "x": 0.7140181307456248,
+      "y": -0.464942038625058,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.2,
+      "y": 0.2,
+      "z": 0.24
+    },
+    "tags": [
+      "Luminaire_LED_Wash",
+      "Washes",
+      "Washes L"
+    ],
+    "universe": 1
+  },
+  {
+    "address": 261,
+    "beam_angle_deg": 25.0,
+    "chan": 96,
+    "eulers": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "global_address": 261,
+    "manufacturer": "",
+    "mode": "10ch",
+    "model": "LED Wash Par RGBWA+UV",
+    "name": "Wash 4",
+    "patched": true,
+    "position": {
+      "x": 1.4,
+      "y": -2.3,
+      "z": 0.25
+    },
+    "quat": {
+      "w": 0.5234567887473606,
+      "x": 0.7140181307456248,
+      "y": 0.464942038625058,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.2,
+      "y": 0.2,
+      "z": 0.24
+    },
+    "tags": [
+      "Luminaire_LED_Wash",
+      "Washes",
+      "Washes R"
+    ],
+    "universe": 1
+  },
+  {
+    "address": 291,
+    "beam_angle_deg": 25.0,
+    "chan": 97,
+    "eulers": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "global_address": 291,
+    "manufacturer": "",
+    "mode": "10ch",
+    "model": "LED Wash Par RGBWA+UV",
+    "name": "Wash 5",
+    "patched": true,
+    "position": {
+      "x": 2.2,
+      "y": -2.3,
+      "z": 0.25
+    },
+    "quat": {
+      "w": 0.5525958523046918,
+      "x": 0.5825252131349309,
+      "y": 0.5960723111148131,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.2,
+      "y": 0.2,
+      "z": 0.24
+    },
+    "tags": [
+      "Luminaire_LED_Wash",
+      "Washes",
+      "Washes R"
+    ],
+    "universe": 1
+  },
+  {
+    "address": 351,
+    "beam_angle_deg": 25.0,
+    "chan": 98,
+    "eulers": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "global_address": 351,
+    "manufacturer": "",
+    "mode": "10ch",
+    "model": "LED Wash Par RGBWA+UV",
+    "name": "Wash 6",
+    "patched": true,
+    "position": {
+      "x": 3.0,
+      "y": -2.3,
+      "z": 0.25
+    },
+    "quat": {
+      "w": 0.5778339667240199,
+      "x": 0.4754253622497449,
+      "y": 0.663384226394993,
+      "z": 0.0
+    },
+    "size": {
+      "x": 0.2,
+      "y": 0.2,
+      "z": 0.24
+    },
+    "tags": [
+      "Luminaire_LED_Wash",
+      "Washes",
+      "Washes R"
+    ],
+    "universe": 1
   }
 ]

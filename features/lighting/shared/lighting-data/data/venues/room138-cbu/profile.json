@@ -45,7 +45,14 @@
       "Group": "Tower Lamps"
     },
     "Wash": {
-      "Group": "Towers"
+      "Union": [
+        {
+          "Group": "Towers"
+        },
+        {
+          "Group": "Washes"
+        }
+      ]
     }
   },
   "profile": "Ignition"
