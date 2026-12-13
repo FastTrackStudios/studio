@@ -1,5 +1,7 @@
-//! `cargo xtask new <kind> <name> [<area>/<feature>]`: the right kind of
-//! crate, in the right folder, is the easy one to make.
+//! `cargo xtask new <kind> <name> [<area>/<feature> | <app>]`: the right
+//! kind of crate, in the right folder, is the easy one to make. An assembly
+//! names the app it wires: `cargo xtask new assembly session-web-assembly
+//! session` makes `apps/session/web-assembly`.
 //!
 //! The workspace's `members` are globs over the three folders, so a new
 //! crate is a member as soon as its folder exists. The one edit to the root
@@ -54,6 +56,9 @@ fn folder(kind: Kind, name: &str, feature: Option<&str>) -> Result<String, Strin
             "\"{name}\" isn't a crate name: lower case words joined by dashes, like `audio-item-player`"
         ));
     }
+    if kind == Kind::Assembly {
+        return assembly_folder(name, feature);
+    }
     if let Some(feature) = feature {
         let parts: Vec<&str> = feature.split('/').collect();
         if parts.len() != 2 || !parts.iter().all(|p| is_name(p)) {
@@ -73,10 +78,24 @@ fn folder(kind: Kind, name: &str, feature: Option<&str>) -> Result<String, Strin
             kind.name(),
             kind.name()
         )),
-        (Kind::Assembly | Kind::App, None) => Ok(format!("apps/{name}")),
-        (Kind::Assembly | Kind::App, Some(_)) => Err(format!("an {} lives in apps/, not in a feature", kind.name())),
+        (Kind::App, None) => Ok(format!("apps/{name}")),
+        (Kind::App, Some(_)) => Err("an app lives in apps/, not in a feature".into()),
+        (Kind::Assembly, _) => unreachable!("handled above"),
         (Kind::Tool, _) => Err("xtask is the one tool".into()),
     }
+}
+
+/// An assembly lives in the app it wires, one per platform:
+/// `session-web-assembly` for `session` is `apps/session/web-assembly`.
+fn assembly_folder(name: &str, app: Option<&str>) -> Result<String, String> {
+    let Some(app) = app.filter(|app| is_name(app)) else {
+        return Err(format!("an assembly lives in the app it wires: cargo xtask new assembly {name} <app>"));
+    };
+    if !name.ends_with("assembly") {
+        return Err(format!("an assembly says it's one, and for which platform: `{app}-<platform>-assembly`, not `{name}`"));
+    }
+    let folder = name.strip_prefix(&format!("{app}-")).unwrap_or(name);
+    Ok(format!("apps/{app}/{folder}"))
 }
 
 /// Lower case letters and digits, in words joined by single dashes.
@@ -222,7 +241,12 @@ mod tests {
             folder(Kind::Ui, "reverb-face", Some("dsp/reverb")).unwrap(),
             "features/dsp/reverb/reverb-face"
         );
-        assert_eq!(folder(Kind::Assembly, "studio-engine", None).unwrap(), "apps/studio-engine");
+        assert_eq!(
+            folder(Kind::Assembly, "session-web-assembly", Some("session")).unwrap(),
+            "apps/session/web-assembly"
+        );
+        assert!(folder(Kind::Assembly, "session-web-assembly", None).is_err(), "it names its app");
+        assert!(folder(Kind::Assembly, "session-engine", Some("session")).is_err(), "and says it's an assembly");
         assert_eq!(folder(Kind::App, "engine", None).unwrap(), "apps/engine");
     }
 
