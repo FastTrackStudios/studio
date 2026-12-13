@@ -235,7 +235,14 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
 /// ([`holds`]); a locked one, or one no lane plays, never ends by itself.
 #[must_use]
 pub fn expire(live: &Live, items: &[item::Item], tempo: &TempoMap, now: f64) -> Live {
-    let ended: Vec<ColumnId> = holds(live, &press_starts(items, tempo), tempo).into_iter().filter(|(_, hold)| hold.until <= now).map(|(column, _)| column).collect();
+    expire_from(live, &press_starts(items, tempo), tempo, now)
+}
+
+/// [`expire`], from the items' [`press_starts`] already worked out (a
+/// batch of presses works them out once).
+#[must_use]
+pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMap, now: f64) -> Live {
+    let ended: Vec<ColumnId> = holds(live, starts, tempo).into_iter().filter(|(_, hold)| hold.until <= now).map(|(column, _)| column).collect();
     let mut next = live.clone();
     for column in ended {
         if let Some(state) = next.columns.get_mut(&column) {

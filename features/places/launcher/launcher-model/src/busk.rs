@@ -741,9 +741,14 @@ impl Busk {
                     }
                 }
             }
+            // Let go: the hold's locked columns released (to the show), then
+            // the look that played before, if one did.
             BuskPress::Hold(hold) if self.hold == Some(hold) => {
                 self.hold = None;
-                out.extend(self.back(true));
+                out.push(Drive::Release);
+                if self.look.is_some() {
+                    out.extend(self.back(true));
+                }
             }
             BuskPress::Hold(hold) => {
                 self.hold = Some(hold);
@@ -1179,8 +1184,9 @@ impl Busk {
         }
         if let Some(look) = changes.look {
             self.look = look;
-            if self.look.is_some() {
-                self.hold = None;
+            // A look lets a hold go: its locked columns released first.
+            if self.look.is_some() && self.hold.take().is_some() {
+                out.push(Drive::Release);
             }
         }
         if let Some(energy) = changes.energy {

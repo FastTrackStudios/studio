@@ -114,6 +114,12 @@ use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
+/// The rate `output` (empty: the system's default output) runs at now,
+/// if it's there: what an engine on it should run at.
+#[must_use]
+pub fn output_rate(output: &str) -> Option<u32> {
+    sound_card::output_rate(output)
+}
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
 use automate::Fader;
@@ -369,6 +375,11 @@ pub struct Engine {
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
     frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
+    /// What a desk press reads of the project (the desk, the lighting
+    /// items' press starts, the tempo), kept while a batch of presses is
+    /// held (`hold_lighting_builds`): read once for the batch, not cloned
+    /// whole for each press. Any other action lets it go.
+    press_reads: std::sync::Arc<Mutex<parts::lighting::PressReads>>,
     /// Whether the transport was playing when the control loop last
     /// looked: a start lets go of a freeze (`let_freeze_go_on_play`).
     played_when_looked: std::sync::atomic::AtomicBool,
@@ -871,6 +882,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
         frozen: Mutex::new(None),
+        press_reads: std::sync::Arc::default(),
         played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
         songs_seen: warmed(opens_at_start),
@@ -910,6 +922,9 @@ impl Engine {
                 self.record(request.by, vec![action.name().to_string()], None);
             }
             return ran;
+        }
+        if !matches!(action, Action::Playback(_) | Action::PlaybackRead(_)) {
+            self.press_reads_stale();
         }
         let ran = match &action {
             Action::Track(_)
