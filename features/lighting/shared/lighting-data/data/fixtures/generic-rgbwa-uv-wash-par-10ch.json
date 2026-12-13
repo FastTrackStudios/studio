@@ -1,0 +1,188 @@
+{
+  "console_name": "LED Wash Par RGBWA+UV",
+  "manufacturer": "Generic",
+  "model": "RGBWA+UV LED wash par, 10-channel mode",
+  "sources": [],
+  "physical": {
+    "width_mm": null,
+    "length_mm": null,
+    "height_mm": null,
+    "weight_kg": null,
+    "power_w": null
+  },
+  "optics": {
+    "beam_angle_deg": 25,
+    "field_angle_deg": null,
+    "lumens_or_lux": null,
+    "source": "RGBWA+UV LEDs (six emitters: red, green, blue, white, amber, UV)",
+    "emitters": [
+      "R",
+      "G",
+      "B",
+      "W",
+      "A",
+      "UV"
+    ],
+    "field_angle_note": "Beam ~25 deg as given for the recital's pars; field angle not published."
+  },
+  "movement": null,
+  "wheels": null,
+  "modes": {
+    "10ch": [
+      {
+        "channel": 1,
+        "attribute": "Dimmer",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 255,
+            "meaning": "Master dimmer, dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 2,
+        "attribute": "Red",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "Red off"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "Red dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 3,
+        "attribute": "Green",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "Green off"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "Green dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 4,
+        "attribute": "Blue",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "Blue off"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "Blue dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 5,
+        "attribute": "White",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "White off"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "White dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 6,
+        "attribute": "Amber",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "Amber off"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "Amber dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 7,
+        "attribute": "UV",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "UV off"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "UV dark to bright"
+          }
+        ]
+      },
+      {
+        "channel": 8,
+        "attribute": "Strobe",
+        "ranges": [
+          {
+            "from": 0,
+            "to": 7,
+            "meaning": "No strobe"
+          },
+          {
+            "from": 8,
+            "to": 255,
+            "meaning": "Strobe slow to fast"
+          }
+        ]
+      },
+      {
+        "channel": 9,
+        "attribute": "Macro",
+        "default": 0,
+        "ranges": [
+          {
+            "from": 0,
+            "to": 0,
+            "meaning": "Manual control (CH1-CH8), no program"
+          },
+          {
+            "from": 1,
+            "to": 255,
+            "meaning": "Built-in programs"
+          }
+        ]
+      },
+      {
+        "channel": 10,
+        "attribute": "Speed",
+        "default": 0,
+        "ranges": [
+          {
+            "from": 0,
+            "to": 255,
+            "meaning": "Program speed (with CH9 above 0)"
+          }
+        ]
+      }
+    ]
+  },
+  "confidence": "listing only",
+  "notes": "Six of these wash the band from the floor in Room 138 (Wash 1-6). The channel chart is the one the owner gave (2026-12); no manual or listing is linked yet, so the physical size and power are unknown. CH9 (Program, resolved as Macro) and CH10 (Speed) rest at 0 and are never driven by colour or level programming: anything above 0 on CH9 hands the par to its own programs."
+}

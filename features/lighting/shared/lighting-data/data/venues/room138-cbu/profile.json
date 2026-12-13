@@ -27,7 +27,14 @@
       "Group": "Drum Towers"
     },
     "Fill": {
-      "Group": "Tree Colour"
+      "Union": [
+        {
+          "Group": "Tree Colour"
+        },
+        {
+          "Group": "Washes"
+        }
+      ]
     },
     "Floor": {
       "Group": "RockStrips"
