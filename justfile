@@ -505,7 +505,7 @@ signal-into out:
     mkdir -p {{out}}
     cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal/web-assembly/js/signal_rig.js apps/signal/web-assembly/js/signal_processor.js apps/signal/web-assembly/js/signal_module.js {{out}}/
 
-# The web audio engine (apps/studio-web-engine) copied to the page's public/engine/,
+# The web audio engine (apps/studio-web/engine-assembly) copied to the page's public/engine/,
 # with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
 web-engine: (engine-into "apps/studio-web/public/engine")
 
@@ -517,7 +517,7 @@ engine-into out:
     cp web/engine/dist/studio-web-engine.wasm web/engine/dist/*.js {{out}}/
     cp web/engine/dist/fixture/*.wav {{out}}/media/
 
-# Ignition's stage (apps/stage-page, its own wasm, bundled by dx) beside the
+# Ignition's stage (apps/studio-web/stage-page, its own wasm, bundled by dx) beside the
 # page's (stage/), with the stage's own meshes (stage/meshes/) and, for the
 # made-up library, Room 138, its profiles and its recording laid out
 # as lighting-data's data/ (what Drive's Studio/Lighting/ holds), with
@@ -528,7 +528,7 @@ web-stage: (stage-into "apps/studio-web/public/stage" "studio/stage")
 # Studio's /studio/stage/), with its meshes and data, into `out`.
 stage-into out base:
     rm -rf target/dx/stage-page/release/web/public
-    cd apps/stage-page && dx bundle --platform web -p stage-page --release --base-path {{base}}
+    cd apps/studio-web/stage-page && dx bundle --platform web -p stage-page --release --base-path {{base}}
     rm -rf {{out}} && mkdir -p {{out}}/data/venues {{out}}/data/profiles {{out}}/data/goldens
     cp -r target/dx/stage-page/release/web/public/. {{out}}/
     cp -r features/lighting/stage/stage-3d/assets {{out}}/meshes

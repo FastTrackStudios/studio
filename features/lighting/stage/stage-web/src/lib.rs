@@ -13,7 +13,7 @@
 //!   effect library's Luau) run in the page, the stage's source once the
 //!   holding page presses something.
 //!
-//! The crate is built into its own page (apps/stage-page), which studio-web
+//! The crate is built into its own page (apps/studio-web/stage-page), which studio-web
 //! shows in a frame from one lazy component (`IgnitionStage`): Bevy can't
 //! share a wasm with studio-web's Frame views (docs/web.md), and the shell
 //! downloads none of this until an Ignition tab opens.

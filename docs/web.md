@@ -85,7 +85,7 @@ page (main thread)                 Workers (2)                    AudioWorklet (
         └──────── land (chunk, transferred) ──────────────────────▶ └ WebMedia: chunks → windows
 ```
 
-- **Crate:** `apps/studio-web-engine` (assembly). It is the desktop's playback
+- **Crate:** `apps/studio-web/engine-assembly` (assembly). It is the desktop's playback
   path wired the same way:
   - `project-graph` describes the graph and `graph-engine` runs it;
   - the transport, the click, each track's trim, pre-FX and fader, its
@@ -305,7 +305,7 @@ The first download is 41% smaller (brotli). What it still carries is
 mostly the Chart: the engraver with printpdf's layout, usvg and the
 SMuFL font. Ignition's chunk holds the Lights pages and the stage's
 frame; the stage itself (Bevy, Ignition's engine, Luau) is its own page
-(`stage/`, apps/stage-page), fetched by that frame, so it is in neither.
+(`stage/`, apps/studio-web/stage-page), fetched by that frame, so it is in neither.
 
 **The pattern, for a tab set's code** (Ignition's desk and busk
 included): wasm-split moves into a chunk every function reachable
@@ -542,7 +542,7 @@ and saving (`RigFiles` over Drive).
 ### Ignition's stage, its engine, Luau
 
 The Lights tab draws the venue in 3D under Ignition's pages: **its own
-page** (`apps/stage-page`, bundled by dx into `stage/` beside the app,
+page** (`apps/studio-web/stage-page`, bundled by dx into `stage/` beside the app,
 `just web-stage`) in a frame the lazy `IgnitionStage` component
 (`apps/studio-web/src/lights.rs`) makes. The shell downloads none of it
 until a Lights tab opens.

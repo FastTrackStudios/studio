@@ -9,4 +9,4 @@ description = "The web engine as the module the AudioWorklet instantiates"
 crate-type = ["cdylib"]
 
 [dependencies]
-studio-web-engine = { path = "../../../apps/studio-web-engine" }
+studio-web-engine = { path = "../../../apps/studio-web/engine-assembly" }
