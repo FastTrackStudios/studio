@@ -160,7 +160,7 @@ pub fn fit(now: Framed, lanes: &Lanes, time: Option<(f64, f64)>, rows: Option<(f
     to
 }
 
-pub use timeline_view_model::commands::song_end;
+use timeline_view_model::commands::song_end;
 
 /// The least start and the most end of `spans`.
 fn span(spans: impl Iterator<Item = (f64, f64)>) -> Option<(f64, f64)> {

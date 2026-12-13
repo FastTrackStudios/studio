@@ -316,7 +316,6 @@
 18	setlist-files: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 4	setlist-import: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 44	setlist: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-0	setlist: re-exports `people` at features/setlists/setlists/setlist/src/lib.rs. Whoever needs `people` should depend on it
 27	show-cook: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 18	show-import: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 28	show-player: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -402,7 +401,6 @@
 0	studio-web-engine: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 3	studio-web: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 3	studio: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-0	studio: re-exports `timeline_view_model` at apps/studio/src/keys/zoom.rs. Whoever needs `timeline_view_model` should depend on it
 7	surface-host: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 37	sync: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 9	synth-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit

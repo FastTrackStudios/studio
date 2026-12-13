@@ -45,7 +45,8 @@ use navigation::{More, Opened, Place, Tab, TabSet, Where};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use setlist::{Availability, Date, EntryId, Event, EventId, OrgId, PersonKey, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
+use people::{OrgId, PersonKey};
+use setlist::{Availability, Date, EntryId, Event, EventId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
 pub const MAX_RECENT: usize = 12;

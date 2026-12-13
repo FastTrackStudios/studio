@@ -120,7 +120,7 @@ impl SongViews {
 #[must_use]
 pub fn span_of(part: Option<(f64, f64)>, project: &project::ProjectState) -> Option<(f64, f64)> {
     let arrived = !project.items.all().is_empty() || !project.marks.regions().is_empty() || !project.marks.markers().is_empty();
-    arrived.then(|| part.unwrap_or((0.0, crate::keys::zoom::song_end(project))))
+    arrived.then(|| part.unwrap_or((0.0, timeline_view_model::commands::song_end(project))))
 }
 
 #[cfg(test)]

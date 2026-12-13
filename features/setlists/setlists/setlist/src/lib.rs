@@ -42,7 +42,7 @@ extern crate alloc;
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 use people::{Person, Team, TeamId};
-pub use people::{Org, OrgId, PersonKey};
+use people::{Org, OrgId, PersonKey};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use song::{Library, SongError, SongId, is_id};

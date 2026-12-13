@@ -12,6 +12,8 @@ kind = "library"
 [dependencies]
 # The setlists Home lists and the running order a setlist shows.
 setlist.workspace = true
+# Who's in an org and who plays: the keys a setlist names people by.
+people.workspace = true
 # Each song's artist, from the library, where its entry names none.
 song.workspace = true
 # The recent projects' file.
@@ -22,6 +24,4 @@ serde_json.workspace = true
 ignition-library.workspace = true
 
 [dev-dependencies]
-# A person's name for Teams' test.
-people.workspace = true
 song-key.workspace = true

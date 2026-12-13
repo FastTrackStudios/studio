@@ -8,7 +8,8 @@
 //! Studio): [`Where::show_place`] (`showTab`), [`Where::push`],
 //! [`Where::pop`], [`Where::show_tab`] (`setView`).
 
-use setlist::{EventId, OrgId, SetlistId};
+use people::OrgId;
+use setlist::{EventId, SetlistId};
 
 /// The places, in the sidebar and the phone's tab pill. Which an app has
 /// is [`App::places`], the one table: Home and Setlists are every app's,

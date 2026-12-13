@@ -727,8 +727,8 @@ fn a_series_opens_on_today_else_the_next_date_else_the_last() {
 
 #[test]
 fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
-    let church = setlist::OrgId("church".into());
-    let show = |name: &str, org: Option<&setlist::OrgId>, with_me: bool| crate::ShowCard {
+    let church = people::OrgId("church".into());
+    let show = |name: &str, org: Option<&people::OrgId>, with_me: bool| crate::ShowCard {
         id: setlist::EventId(name.into()),
         name: name.into(),
         recurs: None,
@@ -951,7 +951,7 @@ fn teams_are_the_sets_band_then_its_nights_crew_by_name() {
     keys.songs = vec![EntryId(2)];
     sunday.details.lineup = Lineup {
         positions: vec![Position::held("vocals", "ana"), keys, Position { holders: Vec::new(), ..Position::held("drums", "x") }],
-        players: vec![Player { person: setlist::PersonKey::new("ana"), monitor: "IEM 1".into(), notes: String::new() }],
+        players: vec![Player { person: people::PersonKey::new("ana"), monitor: "IEM 1".into(), notes: String::new() }],
     };
     sunday.details.event = Some(EventId("night".into()));
     let mut night = Event::named("night", "Sunday night");
