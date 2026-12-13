@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# "Studio Link for Ableton.dmg": the Ableton connector as a double-clickable
-# installer for a friend's Mac, signed with the Developer ID and notarized.
+# Studio-Connect-Ableton.dmg: the Ableton connector as a double-clickable
+# installer for a friend's Mac, signed with the Developer ID, notarized and
+# stapled (no Gatekeeper steps for whoever opens it).
 #
-#   just studio-connect-ableton-mac             # the universal program first
-#   scripts/desktop/studio-link-dmg.sh          # -> target/studio-connect-ableton/Studio Link for Ableton.dmg
+#   just studio-connect-ableton-dmg     # builds the universal program, then this
+#   scripts/desktop/studio-connect-ableton-dmg.sh   # -> target/studio-connect-ableton/Studio-Connect-Ableton.dmg
+#
+# On airlock, one macOS bundle at a time: take studio-bundle's lock (lockf on
+# <studio-build>/target/.build.lock) around it, in the persistent checkout at
+# the pushed commit; see docs/apps.md or apps/studio-connect-ableton/README.md.
 #
 # "Install Studio Link.app" is an AppleScript applet (osacompile, Apple's own
 # signed-able stub, so it never opens Terminal): it runs the program beside it
 # (Contents/MacOS/studio-connect-ableton --no-pause), then shows what it did
-# and the next steps in a dialog. Beside it in the image, "How to install.txt".
+# and the next steps in a dialog. Beside it in the image, "Read me.txt".
 #
 # Env: KEYCHAIN (fts-build.keychain), KEYCHAIN_PW (fts-build), SIGN=0 to
 # build unsigned (the keychain unavailable), NOTARIZE=0 to sign only.
@@ -19,7 +24,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/target/studio-connect-ableton"
 BIN="$OUT/studio-connect-ableton"
 APPNAME="Install Studio Link"
-DMG="$OUT/Studio Link for Ableton.dmg"
+DMG="$OUT/Studio-Connect-Ableton.dmg"
 KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
 KEYCHAIN_PW="${KEYCHAIN_PW:-fts-build}"
 SIGN="${SIGN:-1}"
@@ -48,7 +53,7 @@ set nextSteps to "Next:" & return & ¬
 if ok then
     display dialog "Studio Link is installed." & return & return & said & return & return & nextSteps buttons {"Done"} default button "Done" with title "Studio Link for Ableton" with icon note
 else
-    display dialog "Studio Link couldn't be installed:" & return & return & said & return & return & "See \"How to install.txt\" for the manual way." buttons {"Done"} default button "Done" with title "Studio Link for Ableton" with icon caution
+    display dialog "Studio Link couldn't be installed:" & return & return & said & return & return & "See \"Read me.txt\" for the manual way." buttons {"Done"} default button "Done" with title "Studio Link for Ableton" with icon caution
 end if
 APPLESCRIPT
 osacompile -o "$APP" "$STAGE/install.applescript"
@@ -71,7 +76,7 @@ xattr -cr "$APP"
 
 # How to install, beside it.
 mkdir -p "$STAGE/dmg"
-cat > "$STAGE/dmg/How to install.txt" <<'TEXT'
+cat > "$STAGE/dmg/Read me.txt" <<'TEXT'
 Studio Link for Ableton: let Studio (on another computer) follow your Live set.
 You need Ableton Live 11 or later, and both computers on the same network.
 
@@ -83,7 +88,9 @@ You need Ableton Live 11 or later, and both computers on the same network.
 4. Send this computer's IP address to the person running Studio:
    System Settings > Wi-Fi (or Network) > Details… next to your network.
    If your firewall asks whether Live may accept incoming network
-   connections, click Allow (Studio Link listens on UDP port 9001).
+   connections, click Allow. Studio Link listens on UDP port 9001, or the
+   first free of 47201-47203 if something else has it (Live shows which in
+   its status bar and Log.txt); Studio finds it on whichever it took.
 
 The manual way (if the installer can't): copy the "Studio_Link" folder into
   ~/Music/Ableton/User Library/Remote Scripts/
@@ -104,7 +111,7 @@ if [ "$SIGN" = 1 ]; then
 fi
 cp -R "$APP" "$STAGE/dmg/"
 rm -f "$DMG"
-hdiutil create -volname "Studio Link for Ableton" -srcfolder "$STAGE/dmg" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Studio Connect Ableton" -srcfolder "$STAGE/dmg" -ov -format UDZO "$DMG" >/dev/null
 if [ "$SIGN" != 1 ]; then
     echo "=== SIGN=0: unsigned: $DMG ==="
     exit 0
@@ -118,9 +125,11 @@ if [ "$NOTARIZE" = 1 ]; then
     xcrun stapler staple "$DMG"
 fi
 echo "=== Gatekeeper ==="
-spctl -a -vv -t open --context context:primary-signature "$DMG" || true
+spctl -a -vv -t install "$DMG"
+xcrun stapler validate "$DMG"
 MNT="$STAGE/mnt"; mkdir -p "$MNT"
 hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT" >/dev/null
-spctl -a -vv "$MNT/$APPNAME.app" || true
+spctl -a -vv -t exec "$MNT/$APPNAME.app"
 hdiutil detach "$MNT" >/dev/null
 echo "dmg=$DMG"
+shasum -a 256 "$DMG"

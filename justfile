@@ -481,6 +481,11 @@ studio-connect-ableton-mac:
     cd target/studio-connect-ableton && rm -f studio-connect-ableton-macos.zip && ditto -c -k studio-connect-ableton studio-connect-ableton-macos.zip
     @echo "target/studio-connect-ableton/studio-connect-ableton-macos.zip"
 
+# On a Mac with the Developer ID (airlock): target/studio-connect-ableton/Studio-Connect-Ableton.dmg, the
+# universal installer as a double-clickable app, signed, notarized and stapled (NOTARIZE=0 signs only).
+studio-connect-ableton-dmg: studio-connect-ableton-mac
+    bash scripts/desktop/studio-connect-ableton-dmg.sh
+
 # On Windows: target\x86_64-pc-windows-msvc\release\studio-connect-ableton.exe
 studio-connect-ableton-windows:
     rustup target add x86_64-pc-windows-msvc

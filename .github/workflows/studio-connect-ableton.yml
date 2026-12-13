@@ -8,8 +8,10 @@
 #   studio-connect-ableton-macos.zip    the universal binary, zipped with ditto (keeps it executable)
 #   studio-connect-ableton-windows.zip  studio-connect-ableton.exe
 #
-# Unsigned: the friend's instructions say how to get past Gatekeeper and
-# SmartScreen (features/session/transport-link/midi-sync/ableton/FRIEND-SETUP.md).
+# These are unsigned (the zip's program is ad hoc signed): the Mac friend gets
+# the signed, notarized Studio-Connect-Ableton.dmg instead, built on airlock
+# (`just studio-connect-ableton-dmg`). Windows: SmartScreen steps are in
+# features/session/transport-link/midi-sync/ableton/FRIEND-SETUP.md.
 name: studio-connect-ableton
 on:
   workflow_call:

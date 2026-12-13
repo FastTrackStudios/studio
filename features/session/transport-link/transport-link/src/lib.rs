@@ -1017,6 +1017,12 @@ mod tests {
     }
 
     #[test]
+    fn a_connect_with_no_port_tries_the_list_in_order_and_an_explicit_port_only_itself() {
+        assert_eq!(command_ports(None), vec![9001, 47201, 47202, 47203]);
+        assert_eq!(command_ports(Some(9101)), vec![9101]);
+    }
+
+    #[test]
     fn a_connect_needs_a_host_ports_and_a_wait() {
         let connect = |host: &str, port, listen, seconds| Link::default().apply(&LinkAction::ConnectAbleton { host: host.into(), port, listen, seconds });
         assert_eq!(connect(" ", None, 9000, 3.0), Err(LinkError::NoRemote));

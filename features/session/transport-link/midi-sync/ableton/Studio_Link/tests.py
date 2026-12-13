@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import socket
 import struct
 import sys
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import osc  # noqa: E402
+import ports  # noqa: E402
 import settings  # noqa: E402
 
 
@@ -89,6 +91,59 @@ class Kept(unittest.TestCase):
 
     def test_the_file_is_beside_the_script(self):
         self.assertEqual(settings.path_beside(os.path.join(self.folder, "studio_link.py")), self.path)
+
+
+class Ports(unittest.TestCase):
+    def setUp(self):
+        # Three ports free right now, found by asking the system, then let go.
+        self.ports = []
+        for _ in range(3):
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.bind(("0.0.0.0", 0))
+            self.ports.append(probe.getsockname()[1])
+            probe.close()
+        self.held = []
+
+    def tearDown(self):
+        for held in self.held:
+            held.close()
+
+    def occupy(self, port):
+        held = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        held.bind(("0.0.0.0", port))
+        self.held.append(held)
+
+    def test_the_first_port_when_it_is_free(self):
+        index, port, taken = ports.first_free(self.ports)
+        self.held.append(taken)
+        self.assertEqual((index, port), (0, self.ports[0]))
+
+    def test_one_port_occupied_the_next_is_used(self):
+        self.occupy(self.ports[0])
+        index, port, taken = ports.first_free(self.ports)
+        self.held.append(taken)
+        self.assertEqual((index, port), (1, self.ports[1]))
+        self.assertEqual(taken.getsockname()[1], self.ports[1], "bound, not only chosen")
+
+    def test_two_occupied_the_third_is_used(self):
+        self.occupy(self.ports[0])
+        self.occupy(self.ports[1])
+        index, port, taken = ports.first_free(self.ports)
+        self.held.append(taken)
+        self.assertEqual((index, port), (2, self.ports[2]))
+
+    def test_all_occupied_is_none(self):
+        for port in self.ports:
+            self.occupy(port)
+        self.assertIsNone(ports.first_free(self.ports))
+
+    def test_only_the_earlier_ones_are_tried_again(self):
+        # Holding the second, looking at the first only: still taken is none.
+        self.occupy(self.ports[0])
+        self.assertIsNone(ports.first_free(self.ports, 1))
+        index, port, taken = ports.first_free(self.ports, 2)
+        self.held.append(taken)
+        self.assertEqual(port, self.ports[1])
 
 
 if __name__ == "__main__":
