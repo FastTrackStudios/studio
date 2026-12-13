@@ -1974,6 +1974,7 @@ actions! {
         RemoveOutput "remove_output" Changes,
         SetUniverseEnabled "set_universe_enabled" Changes,
         SetEnabled "set_enabled" Changes,
+        SetBlind "set_blind" Changes,
     }
     AutomationWriting("automation_writing", automation_writing::WritingAction, automation_writing::WritingAction) {
         BeginTouch "begin_touch" Changes,

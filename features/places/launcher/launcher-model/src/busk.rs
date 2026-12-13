@@ -523,13 +523,14 @@ pub struct Busk {
 }
 
 impl Default for Busk {
-    /// The walk-in held: what the stage shows until someone plays. AUTO
-    /// off: the operator turns it on.
+    /// No hold: the programmed show is what the stage shows (a hold over
+    /// it, Walk-in included, only while someone holds it). AUTO off: the
+    /// operator turns it on.
     fn default() -> Self {
         Busk {
             auto: false,
             talking: false,
-            hold: Some(Hold::WalkIn),
+            hold: None,
             energy: 1.0 / 3.0,
             focus: 1.0,
             leads: Vec::new(),

@@ -28,6 +28,15 @@
 //! set at any time ([`Target`]): nothing, the in-memory fake in tests, or
 //! Art-Net and sACN (`dmx-artnet`) when an output is configured.
 //!
+//! **Blind** ([`Target::blind`]): the room's lights parked on one frame
+//! while everything else (the show, the desk, the visualizer, every read
+//! of the lights) goes on with what *would* go out. Only what's offered to
+//! the output service is parked, so the wire holds the parked frame and
+//! [`Source::lights`] is the live one. Back to live, the wire crossfades
+//! from the parked frame to the live one over [`BLIND_RETURN_SECONDS`]. A
+//! panic (the safety rules) is never parked: it goes out at once. Never
+//! remembered: a new engine is live.
+//!
 //! **Held bytes** ([`Source::hold`]): a fixture under test (`playback`'s
 //! `Tests`) is a few channels held at bytes above everything, laid over
 //! the universes each time the control side reads them
@@ -241,11 +250,75 @@ impl DmxOutletProcessor {
     }
 }
 
-/// Where the outlet's DMX is sent; set at any time. Cheap to clone.
+/// Where the outlet's DMX is sent, and whether the room is blind to it;
+/// set at any time. Cheap to clone.
 #[derive(Clone, Default)]
-pub struct Target(Arc<RwLock<Option<DmxOutRef>>>);
+pub struct Target(Arc<RwLock<Option<DmxOutRef>>>, Arc<RwLock<Blinding>>);
+
+/// How long the wire takes back from a blind's parked frame to the live
+/// one, seconds.
+pub const BLIND_RETURN_SECONDS: f64 = 0.5;
+
+/// What the wire holds instead of the live frame.
+#[derive(Debug, Default)]
+struct Blinding {
+    /// Blind: this goes out, whatever plays.
+    parked: Option<Box<Lights>>,
+    /// Back to live: from this frame, since the first offer after (its
+    /// time, once known).
+    returning: Option<(Box<Lights>, Option<f64>)>,
+}
 
 impl Target {
+    /// Blind on `parked` (the room holds it, whatever plays), or back to
+    /// live (`None`: a crossfade from what was parked). Blind again while
+    /// blind keeps the first frame parked.
+    pub fn blind(&self, parked: Option<Lights>) {
+        let mut blinding = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        match (parked, blinding.parked.take()) {
+            (Some(_), Some(was)) => blinding.parked = Some(was),
+            (Some(parked), None) => {
+                blinding.parked = Some(Box::new(parked));
+                blinding.returning = None;
+            }
+            (None, Some(was)) => blinding.returning = Some((was, None)),
+            (None, None) => {}
+        }
+    }
+
+    /// The frame parked, while blind.
+    #[must_use]
+    pub fn blinded(&self) -> Option<Lights> {
+        self.1.read().unwrap_or_else(PoisonError::into_inner).parked.as_deref().copied()
+    }
+
+    /// What goes on the wire at `at` for `live` (what plays): the parked
+    /// frame while blind, a crossfade back from it, else `live`. A panic
+    /// goes out as it is, never parked.
+    #[must_use]
+    pub fn wire(&self, live: Option<Lights>, at: f64, panic: bool) -> Option<Lights> {
+        if panic {
+            return live;
+        }
+        {
+            let blinding = self.1.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some(parked) = &blinding.parked {
+                return Some(**parked);
+            }
+            if blinding.returning.is_none() {
+                return live;
+            }
+        }
+        let mut blinding = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        let Some((from, since)) = &mut blinding.returning else { return live };
+        let since = *since.get_or_insert(at);
+        let share = ((at - since) / BLIND_RETURN_SECONDS).clamp(0.0, 1.0);
+        if share >= 1.0 {
+            blinding.returning = None;
+            return live;
+        }
+        Some(between(from, &live.unwrap_or_default(), share))
+    }
     /// Send to `out` from now on; `None` sends nowhere.
     pub fn set(&self, out: Option<DmxOutRef>) {
         *self.0.write().unwrap_or_else(PoisonError::into_inner) = out;
@@ -375,6 +448,12 @@ impl Source {
         now.master = (level < 1.0).then_some((level.clamp(0.0, 1.0), channels));
     }
 
+    /// Whether the safety rules' panic is on.
+    #[must_use]
+    pub fn panicked(&self) -> bool {
+        self.1.read().unwrap_or_else(PoisonError::into_inner).panic
+    }
+
     /// The safety rules over what's held, from the next frame: `panic`
     /// lets none of it through (the show's own frame is dark then), and
     /// with `strobes` off its strobe channels are closed.
@@ -385,10 +464,31 @@ impl Source {
     }
 }
 
-/// Offer `source`'s universes to `target` once: what the forwarding thread
-/// does each tick, for a test to call by hand.
+/// `from` brought `share` of the way to `to`, universe by universe (one
+/// only in `from` goes to dark, one only in `to` comes up from dark).
+fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
+    let mut mixed = *to;
+    for number in from.numbers.iter().filter(|n| **n != 0) {
+        if to.universe(*number).is_none() {
+            mixed.hold(&[(*number, 0, 0)]);
+        }
+    }
+    for (slot, number) in mixed.numbers.into_iter().enumerate().filter(|(_, n)| *n != 0) {
+        let was = from.universe(number).copied().unwrap_or([0; CHANNELS]);
+        let now = to.universe(number).copied().unwrap_or([0; CHANNELS]);
+        for (channel, byte) in mixed.levels[slot].iter_mut().enumerate() {
+            let (a, b) = (f64::from(was[channel]), f64::from(now[channel]));
+            *byte = (a + (b - a) * share).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    mixed
+}
+
+/// Offer `source`'s universes to `target` once (parked while blind): what
+/// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
-    if let (Some(lights), Some(out)) = (source.lights(), target.get()) {
+    let Some(out) = target.get() else { return };
+    if let Some(lights) = target.wire(source.lights(), at, source.panicked()) {
         out.send(lights.frame(at));
     }
 }
@@ -469,5 +569,35 @@ mod master {
         lights.hold(&[(1, 0, 200), (1, 1, 100)]);
         lights.scale(&[(1, 0), (7, 3)], 0.5);
         assert_eq!((lights.universe(1).unwrap()[0], lights.universe(1).unwrap()[1]), (100, 100), "the dimmer halved, the pan as it was");
+    }
+}
+
+#[cfg(test)]
+mod blind {
+    use super::{BLIND_RETURN_SECONDS, Lights, Target};
+
+    fn lit(byte: u8) -> Lights {
+        let mut lights = Lights::default();
+        lights.hold(&[(1, 0, byte), (1, 1, byte)]);
+        lights
+    }
+
+    #[test]
+    fn blind_parks_the_wire_and_live_comes_back_over_a_crossfade() {
+        let target = Target::default();
+        assert_eq!(target.wire(Some(lit(10)), 0.0, false), Some(lit(10)), "live by default");
+        target.blind(Some(lit(200)));
+        for (at, live) in [(1.0, 0), (2.0, 90), (3.0, 255)] {
+            assert_eq!(target.wire(Some(lit(live)), at, false), Some(lit(200)), "parked whatever plays");
+        }
+        target.blind(Some(lit(5)));
+        assert_eq!(target.blinded(), Some(lit(200)), "blind again keeps the first parked");
+        assert_eq!(target.wire(Some(lit(100)), 4.0, true), Some(lit(100)), "a panic is never parked");
+        target.blind(None);
+        assert_eq!(target.blinded(), None);
+        assert_eq!(target.wire(Some(lit(100)), 10.0, false), Some(lit(200)), "the return starts from the parked frame");
+        assert_eq!(target.wire(Some(lit(100)), 10.0 + BLIND_RETURN_SECONDS / 2.0, false), Some(lit(150)), "halfway");
+        assert_eq!(target.wire(Some(lit(100)), 10.0 + BLIND_RETURN_SECONDS, false), Some(lit(100)), "live again");
+        assert_eq!(target.wire(Some(lit(40)), 20.0, false), Some(lit(40)));
     }
 }

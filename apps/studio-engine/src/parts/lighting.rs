@@ -43,6 +43,15 @@ impl Engine {
                 }
                 Ok(answer(serde_json::to_value(answered)))
             }
+            // Blind: the wire parked on the frame going out now (the room
+            // holds it), everything else live; off, back over a crossfade.
+            // Held by the engine, never saved: every start is live.
+            Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }) => {
+                let parked = on.then(|| self.dmx.wire(self.lights.lights(), 0.0, false).unwrap_or_default());
+                self.dmx.blind(parked);
+                tracing::info!(dmx.blind = *on, "dmx output blind");
+                Ok(answer(Ok(serde_json::json!({ "blind": self.dmx.blinded().is_some() }))))
+            }
             // Where the lights go out (WIRING.md 2): refused as not served
             // when no DMX output is configured.
             Action::DmxOutput(output) => match self.dmx_out() {
@@ -59,7 +68,9 @@ impl Engine {
                 }
                 (Some(out), dmx_out::OutputRead::OutputStatus) => {
                     use dmx_out::DmxOut as _;
-                    Ok(answer(serde_json::to_value(out.status())))
+                    let mut status = out.status();
+                    status.blind = self.dmx.blinded().is_some();
+                    Ok(answer(serde_json::to_value(status)))
                 }
                 // The bytes on the wire, so what a fixture receives.
                 (Some(out), dmx_out::OutputRead::SentFrame { universe, from, count }) => {
@@ -646,6 +657,11 @@ impl Engine {
     /// patched to one (`dmx_out::OutputAction`).
     pub fn dmx_out(&self) -> Option<DmxOutRef> {
         self.dmx.get()
+    }
+
+    /// Whether the room is blind to the lights (`dmx_output.set_blind`).
+    pub fn dmx_blind(&self) -> bool {
+        self.dmx.blinded().is_some()
     }
 
     /// Offer the lighting outlet's universes to the DMX output now, stamped

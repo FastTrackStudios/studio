@@ -173,9 +173,7 @@ pub fn IgnitionHere(
         crate::lights_busk::ask(&lighting, busk, open, asked);
         crate::lights_busk::refresh_live(&lighting, live);
     };
-    // Walk-in by default: on opening Ignition with nothing else playing
-    // (no show loaded, nothing taken on the desk, the transport stopped),
-    // the walk-in goes up; else it isn't held.
+    // No hold at launch, whatever the busk says: the show is seen.
     let walked = try_use_context::<crate::lights_busk::WalkedIn>().map(|crate::lights_busk::WalkedIn(done)| done);
     {
         let screen = screen.clone();
@@ -186,12 +184,12 @@ pub fn IgnitionHere(
                 return;
             }
             walked.set(true);
+            // Never a hold at launch: the show is what the lights show
+            // (over_show off) until someone presses one. A hold laid here
+            // with an empty desk left the room dark (26.12.14).
+            let _ = (&screen, loaded);
             let mut busk = busk;
-            let quiet = !loaded && phone_desk(&screen).taken() == 0 && !screen.transport.peek().playing;
-            if quiet && busk.peek().hold == Some(launcher_model::busk::Hold::WalkIn) {
-                let now = busk.peek().clone();
-                crate::lights_busk::drive(&screen, &now, vec![launcher_model::busk::Drive::Hold { hold: launcher_model::busk::Hold::WalkIn, fade: 0.0 }]);
-            } else {
+            if busk.peek().hold.is_some() {
                 busk.write().hold = None;
             }
         });

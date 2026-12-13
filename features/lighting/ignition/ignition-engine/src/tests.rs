@@ -26,8 +26,11 @@ fn a_desk_is_made_from_the_rig() {
 }
 
 #[test]
-fn opening_puts_up_the_walk_in_and_black_out_takes_it_down() {
+fn opening_holds_nothing_over_the_show_and_a_walk_in_pressed_then_black_out_takes_it_down() {
     let mut ignition = room();
+    assert_eq!(ignition.busk().hold, None, "no hold at launch: the show is seen");
+    assert!(!ignition.live().over_show, "nothing over the show at launch");
+    ignition.busk_press(BuskPress::Hold(Hold::WalkIn));
     let walk_in = (1..=40).map(|i| lit(&mut ignition, f64::from(i) * 25.0)).max().unwrap_or(0);
     ignition.busk_press(BuskPress::Hold(Hold::BlackOut));
     let black = (41..=200).map(|i| lit(&mut ignition, f64::from(i) * 25.0)).last().unwrap_or(0);
