@@ -4,8 +4,6 @@
 //! 1182.75 and the ramp back to 116 over beats 1224..1264) and its vocals
 //! (three clips, split at the steps), with the set's tempo automation.
 
-#![cfg(feature = "ableton")]
-
 use rpp::types::ReaperProject;
 
 fn fixture() -> String {
@@ -54,7 +52,7 @@ fn timeline_seconds(item: &rpp::types::Item, source: f64) -> f64 {
 /// timeline, within 1 ms. Returns how many items the clips became.
 fn beats_hold(stem: &str) -> usize {
     let set = ableton::read_live_set(fixture()).expect("the fixture reads");
-    let rpp = project_conversion::convert_to_rpp(&fixture()).expect("it converts");
+    let rpp = daw_convert_ableton::ableton_to_rpp(&fixture()).expect("it converts");
     let project = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&rpp).expect("it parses")).expect("it decodes");
     let track = set
         .audio_tracks
@@ -96,7 +94,7 @@ fn stems_split_at_the_steps_follow_the_ramp_too() {
 
 #[test]
 fn a_clip_at_one_speed_keeps_one_rate() {
-    let rpp = project_conversion::convert_to_rpp(&fixture()).expect("it converts");
+    let rpp = daw_convert_ableton::ableton_to_rpp(&fixture()).expect("it converts");
     let project = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&rpp).expect("it parses")).expect("it decodes");
     let vocals = &project.tracks.iter().find(|t| t.name == "Vocals").expect("vocals").items;
     // The first vocal clip ends at the step: 116 bpm audio at 116 bpm.
@@ -108,7 +106,7 @@ fn a_clip_at_one_speed_keeps_one_rate() {
 #[test]
 fn only_re_pitch_moves_the_pitch() {
     for (mode, keeps) in [(0, true), (1, true), (2, true), (3, false), (4, true), (6, true)] {
-        assert_eq!(project_conversion::keeps_pitch(mode), keeps, "warp mode {mode}");
+        assert_eq!(daw_convert_ableton::keeps_pitch(mode), keeps, "warp mode {mode}");
     }
 }
 
@@ -117,7 +115,7 @@ fn a_complex_pro_clip_keeps_its_pitch() {
     let set = ableton::read_live_set(fixture()).expect("the fixture reads");
     let drums = set.audio_tracks.iter().find(|t| t.common.effective_name == "Drums").expect("drums");
     assert_eq!(drums.arrangement_clips[0].warp_mode, 6, "the fixture's drums are Complex Pro");
-    let rpp = project_conversion::convert_to_rpp(&fixture()).expect("it converts");
+    let rpp = daw_convert_ableton::ableton_to_rpp(&fixture()).expect("it converts");
     let project = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&rpp).expect("it parses")).expect("it decodes");
     for stem in ["Drums", "Vocals"] {
         for item in &project.tracks.iter().find(|t| t.name == stem).expect("the stem").items {

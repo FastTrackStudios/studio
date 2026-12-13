@@ -7,7 +7,12 @@ use rpp::{ReaperProject, parse_rpp_file};
 
 fn convert(name: &str) -> ReaperProject {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
-    let text = project_conversion::convert_to_rpp(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let text = if name.ends_with(".aaf") {
+        daw_convert_interchange::aaf_to_rpp(&path)
+    } else {
+        daw_convert_interchange::dawproject_to_rpp(&path)
+    }
+    .unwrap_or_else(|e| panic!("{name}: {e}"));
     assert!(text.starts_with("<REAPER_PROJECT"), "{name}: not an RPP");
     let parsed = parse_rpp_file(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
     ReaperProject::from_rpp_project(&parsed).unwrap_or_else(|e| panic!("{name}: {e}"))

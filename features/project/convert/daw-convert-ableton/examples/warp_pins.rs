@@ -1,7 +1,7 @@
 //! Every audio clip of a Live set, where it plays and how it is warped, one
 //! JSON object a line: what a repair of an older import compares against.
 //!
-//! `cargo run -p project-conversion --example warp_pins -- <set.als>`
+//! `cargo run -p daw-convert-ableton --example warp_pins -- <set.als>`
 //!
 //! `start` and `length` are the item's seconds on the converted timeline,
 //! `pins` its `(timeline seconds, seconds into its audio)` from
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 source,
                 clip.warp_mode,
                 clip.is_warped,
-                project_conversion::keeps_pitch(clip.warp_mode),
+                daw_convert_ableton::keeps_pitch(clip.warp_mode),
                 start,
                 length,
                 pins.join(","),

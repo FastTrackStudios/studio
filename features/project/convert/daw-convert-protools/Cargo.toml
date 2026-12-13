@@ -1,0 +1,20 @@
+[package]
+name = "daw-convert-protools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A Pro Tools session (.ptx, .ptf, .pts) converted to a REAPER project, playlists as fixed lanes"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+daw-convert-rpp.workspace = true
+pro-tools.workspace = true
+rpp.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The converter round trip writes into a folder of its own (tests/pt_rpp_roundtrip.rs).
+tempfile = "3.8"

@@ -5722,6 +5722,54 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "daw-convert"
+version = "26.12.3"
+dependencies = [
+ "daw-convert-ableton",
+ "daw-convert-interchange",
+ "daw-convert-protools",
+ "daw-convert-rpp",
+]
+
+[[package]]
+name = "daw-convert-ableton"
+version = "26.12.3"
+dependencies = [
+ "ableton",
+ "daw-convert-rpp",
+ "rpp",
+ "tracing",
+]
+
+[[package]]
+name = "daw-convert-interchange"
+version = "26.12.3"
+dependencies = [
+ "daw-convert-rpp",
+ "interchange",
+ "rpp",
+ "tracing",
+]
+
+[[package]]
+name = "daw-convert-protools"
+version = "26.12.3"
+dependencies = [
+ "daw-convert-rpp",
+ "pro-tools",
+ "rpp",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "daw-convert-rpp"
+version = "26.12.3"
+dependencies = [
+ "rpp",
+]
+
+[[package]]
 name = "dbus"
 version = "0.9.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16687,18 +16735,6 @@ dependencies = [
  "timebase",
  "track",
  "vocal-leveling",
-]
-
-[[package]]
-name = "project-conversion"
-version = "26.12.3"
-dependencies = [
- "ableton",
- "interchange",
- "pro-tools",
- "rpp",
- "tempfile",
- "tracing",
 ]
 
 [[package]]
