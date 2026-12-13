@@ -1,7 +1,7 @@
 //! Ignition's tabs on the web: the Lights page (launcher-view's
 //! `LightsView`) with the 3D stage as its feed.
 //!
-//! The stage is a page of its own (`apps/stage-page`, served at
+//! The stage is a page of its own (`apps/studio-web/stage-page`, served at
 //! `stage/`), held in a frame and fetched only when an Ignition tab first
 //! opens. It can't be a wasm-split chunk of this page: Bevy and Frame's
 //! GPU renderer don't build into one binary (docs/web.md, "Ignition's

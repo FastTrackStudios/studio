@@ -1,4 +1,4 @@
-//! The set heard: the web audio engine (`apps/studio-web-engine`, served
+//! The set heard: the web audio engine (`apps/studio-web/engine-assembly`, served
 //! at `<base>/engine/` by `just web-engine`) as the page's [`ShowPlayer`],
 //! for the modes that need sound (Synced, Follow, Full: the Session page's
 //! switch, or `?mode=`; Control, the default, fetches none of it). It opens on the first press that plays

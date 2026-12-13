@@ -12,7 +12,7 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 | App | Folders |
 |---|---|
 | Session | `apps/session` (package `session-app`), web `apps/session-web` |
-| Ignition | `apps/ignition`, web `apps/ignition-web`, the 3D stage's page `apps/stage-page`, its viewer `apps/stage-viz` |
+| Ignition | `apps/ignition`, web `apps/ignition-web`, the 3D stage's page `apps/studio-web/stage-page`, its viewer `apps/stage-viz` |
 | Signal | `apps/signal` (package `signal-app`), desktop wiring `apps/signal/desktop-assembly`, web `apps/signal-web-app`, the rig's browser module `apps/signal/web-assembly` |
 | FastTrackStudio | not started: `apps/fasttrackstudio` doesn't exist yet (designed in `docs/apps.md`) |
 
@@ -23,7 +23,7 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 - `features/<area>/<feature>/<crate>`: contracts, implementations and screens, by area (`session`, `lighting`, `signal`, `engine`, `ui`, `control`, `project`…). The screens of Signal are `features/signal/app/signal-pages`.
 - `foundation/`: the contracts everything stands on (`time`, `processor`, `audio`, `dmx`, `midi`…).
 - The engine: `features/engine/` (graph, clock, devices, set playback…), assembled by `apps/studio/engine-assembly` and run as a process by `apps/studio/engine`.
-- Assemblies (`kind = "assembly"`): `apps/studio/desktop-assembly`, `apps/signal/desktop-assembly`, `apps/studio-web-assembly`, `apps/studio/ios-assembly`, `apps/studio/engine-assembly`, `apps/signal/web-assembly`, `apps/studio-web-engine`.
+- Assemblies (`kind = "assembly"`): `apps/studio/desktop-assembly`, `apps/signal/desktop-assembly`, `apps/studio-web/web-assembly`, `apps/studio/ios-assembly`, `apps/studio/engine-assembly`, `apps/signal/web-assembly`, `apps/studio-web/engine-assembly`.
 
 **Building an app** (each app's `README.md` has its own line):
 

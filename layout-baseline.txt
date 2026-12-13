@@ -389,16 +389,14 @@
 6	studio-mcp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 44	studio-utils: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	studio-web implements show-position::ShowPlayer, but `show-position` has no conformance suite. Add a `show-position-conformance` crate with the contract's promises, or mark the trait `// conformance:none.` with the reason
-0	studio-web-assembly (assembly) is in apps/studio-web-assembly/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 0	studio-web-assembly implements drive-access::DriveAccess but doesn't run its promises: add `drive-access-conformance` to its [dev-dependencies]
 0	studio-web-assembly implements drive-access::DriveAccess but doesn't run its promises: call `drive_access_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 5	studio-web-assembly: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
-0	studio-web-assembly: re-exports `drive_access_fake` at apps/studio-web-assembly/src/lib.rs. Whoever needs `drive_access_fake` should depend on it
-0	studio-web-assembly: re-exports `setlist_files` at apps/studio-web-assembly/src/lib.rs. Whoever needs `setlist_files` should depend on it
-0	studio-web-assembly: re-exports `signal_rig_link` at apps/studio-web-assembly/src/lib.rs. Whoever needs `signal_rig_link` should depend on it
-0	studio-web-assembly: re-exports `web_drive_access` at apps/studio-web-assembly/src/lib.rs. Whoever needs `web_drive_access` should depend on it
+0	studio-web-assembly: re-exports `drive_access_fake` at apps/studio-web/web-assembly/src/lib.rs. Whoever needs `drive_access_fake` should depend on it
+0	studio-web-assembly: re-exports `setlist_files` at apps/studio-web/web-assembly/src/lib.rs. Whoever needs `setlist_files` should depend on it
+0	studio-web-assembly: re-exports `signal_rig_link` at apps/studio-web/web-assembly/src/lib.rs. Whoever needs `signal_rig_link` should depend on it
+0	studio-web-assembly: re-exports `web_drive_access` at apps/studio-web/web-assembly/src/lib.rs. Whoever needs `web_drive_access` should depend on it
 0	studio-web-engine (assembly) -> studio-engine (assembly): not allowed. A assembly may depend on: contract, library, impl, fake, ui
-0	studio-web-engine (assembly) is in apps/studio-web-engine/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 0	studio-web-engine implements media::Frames but doesn't run its promises: add `media-conformance` to its [dev-dependencies]
 0	studio-web-engine implements media::Frames but doesn't run its promises: call `media_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 0	studio-web-engine: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
