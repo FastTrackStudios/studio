@@ -261,6 +261,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("random-jump.luau", include_str!("../library/random-jump.luau")),
     ("random-strobe-pops.luau", include_str!("../library/random-strobe-pops.luau")),
     ("random-strobe.luau", include_str!("../library/random-strobe.luau")),
+    ("rhythm-sparkle.luau", include_str!("../library/rhythm-sparkle.luau")),
     ("rig-build.luau", include_str!("../library/rig-build.luau")),
     ("rig-chase.luau", include_str!("../library/rig-chase.luau")),
     ("ring-out.luau", include_str!("../library/ring-out.luau")),
