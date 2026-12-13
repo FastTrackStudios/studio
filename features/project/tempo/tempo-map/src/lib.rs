@@ -478,17 +478,23 @@ impl TempoMap {
         }
         let mut cursor = Cursor::new(self.signature);
         let mut previous = 0.0;
-        for (change, signature) in self.meter_changes() {
+        let mut done = None;
+        self.for_each_meter_change(|change, signature| {
             if change <= previous + SAME_TIME {
                 cursor.change_meter(signature);
-                continue;
+                return true;
             }
             cursor.advance(target.min(change) - previous);
             if target < change - SAME_TIME {
-                return cursor.position();
+                done = Some(cursor.position());
+                return false;
             }
             previous = change;
             cursor.change_meter(signature);
+            true
+        });
+        if let Some(pos) = done {
+            return pos;
         }
         cursor.advance(target - previous);
         cursor.position()
@@ -503,35 +509,52 @@ impl TempoMap {
         let from_cursor = |cursor: &Cursor| {
             f64::from(target_bar - cursor.bar) * cursor.bar_length + target_beats * cursor.beat_length - cursor.offset
         };
-        for (change, signature) in self.meter_changes() {
+        let mut done = None;
+        self.for_each_meter_change(|change, signature| {
             let offset = target_beats * cursor.beat_length;
             if target_bar < cursor.bar || (target_bar == cursor.bar && offset <= cursor.offset) {
-                return Beats(previous);
+                done = Some(Beats(previous));
+                return false;
             }
             let segment = (change - previous).max(0.0);
             let wanted = from_cursor(&cursor);
             if wanted <= segment + SAME_TIME {
-                return Beats(previous + wanted.max(0.0));
+                done = Some(Beats(previous + wanted.max(0.0)));
+                return false;
             }
             cursor.advance(segment);
             previous = change;
             cursor.change_meter(signature);
+            true
+        });
+        if let Some(beats) = done {
+            return beats;
         }
         Beats(previous + from_cursor(&cursor).max(0.0))
     }
 
-    /// Where each meter change is, in quarter notes; two at one place are one.
-    fn meter_changes(&self) -> Vec<(f64, TimeSignature)> {
-        let mut changes: Vec<(f64, TimeSignature)> = Vec::new();
+    /// Visit each meter change in quarter notes without allocating; two at one
+    /// place coalesce to the last. Stops early when `f` returns `false`.
+    fn for_each_meter_change(&self, mut f: impl FnMut(f64, TimeSignature) -> bool) {
+        let mut pending: Option<(f64, TimeSignature)> = None;
         for point in &self.points {
             let Some(signature) = point.signature else { continue };
             let at = self.beats_at(Seconds(point.at)).0;
-            match changes.last_mut() {
+            match &mut pending {
                 Some((last, kept)) if (at - *last).abs() <= SAME_TIME => *kept = signature,
-                _ => changes.push((at, signature)),
+                Some((last, kept)) => {
+                    let prev = (*last, *kept);
+                    pending = Some((at, signature));
+                    if !f(prev.0, prev.1) {
+                        return;
+                    }
+                }
+                None => pending = Some((at, signature)),
             }
         }
-        changes
+        if let Some((at, signature)) = pending {
+            let _ = f(at, signature);
+        }
     }
 }
 

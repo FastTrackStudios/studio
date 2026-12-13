@@ -117,7 +117,7 @@ impl Engine {
             Action::PlaybackRead(playback::PlaybackRead::FixtureTests) => Ok(answer(serde_json::to_value(self.fixture_tests.lock().unwrap_or_else(PoisonError::into_inner).clone()))),
             Action::Playback(press) => {
                 let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
-                let reads = self.press_reads();
+                let reads = self.press_reads(&lighting);
                 let by = playback::Owner::Hand { by: format!("person {}", request.by.person.0) };
                 let was = lighting.live().masters.intensity;
                 let next = self.live_from(&lighting, &reads).apply(&reads.desk, press, &by, self.playhead()).map_err(Refusal::Playback)?;
@@ -515,12 +515,15 @@ impl Engine {
     /// (#1149 step 5), so what's read and what's pressed next agree with
     /// what plays.
     fn live_now(&self, lighting: &lighting_item_player::LightingSource) -> playback::Live {
-        self.live_from(lighting, &self.press_reads())
+        self.live_from(lighting, &self.press_reads(lighting))
     }
 
     /// [`live_now`](Self::live_now) from `reads`.
     fn live_from(&self, lighting: &lighting_item_player::LightingSource, reads: &PressRead) -> playback::Live {
         let live = lighting.live();
+        if reads.starts.is_empty() && live.columns.values().all(|s| s.live.is_empty()) {
+            return live;
+        }
         let now = desk_items::expire_from(&live, &reads.starts, &reads.tempo, self.playhead());
         if now != live {
             lighting.set_live(now.clone());
@@ -529,20 +532,26 @@ impl Engine {
     }
 
     /// What a press reads of the project: the batch's, while one is held
-    /// and nothing else ran since; else read now (once, not per use).
-    fn press_reads(&self) -> std::sync::Arc<PressRead> {
+    /// and nothing else ran since; else taken from `lighting`'s cached
+    /// context (no full project clone or JSON parse) when available, falling
+    /// back to reading the project directly before any track has followed.
+    fn press_reads(&self, lighting: &lighting_item_player::LightingSource) -> std::sync::Arc<PressRead> {
         let mut held = self.press_reads.lock().unwrap_or_else(PoisonError::into_inner);
         if held.depth > 0
             && let Some(reads) = &held.reads
         {
             return reads.clone();
         }
-        let project = self.project.state();
-        let reads = std::sync::Arc::new(PressRead {
-            starts: desk_items::press_starts(project.items.all(), &project.tempo),
-            desk: project.show.desk,
-            tempo: project.tempo,
-        });
+        let reads = if let Some((desk, starts, tempo)) = lighting.playback_context() {
+            std::sync::Arc::new(PressRead { desk, starts, tempo })
+        } else {
+            let project = self.project.state();
+            std::sync::Arc::new(PressRead {
+                starts: std::sync::Arc::new(desk_items::press_starts(project.items.all(), &project.tempo)),
+                desk: project.show.desk,
+                tempo: project.tempo,
+            })
+        };
         if held.depth > 0 {
             held.reads = Some(reads.clone());
         }
@@ -767,7 +776,11 @@ impl Engine {
     /// What's held over the outlet: the frozen stage at its level, then
     /// the fixtures under test over it.
     fn hold_output(&self, tests: &playback::Tests) {
-        let (tested, strobes) = held_bytes(&show_import::pairing::rig(&self.project.state()), tests);
+        let (tested, strobes) = if tests.fixtures.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            held_bytes(&show_import::pairing::rig(&self.project.state()), tests)
+        };
         let mut held = self.frozen.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(bytes, level)| frozen_at(bytes, *level)).unwrap_or_default();
         held.extend(tested);
         self.lights.hold(held, strobes);
@@ -836,10 +849,15 @@ impl Engine {
         use actions::{Action, Refusal};
         use project::HistoryAction;
         use show_import::pairing;
+        match action {
+            Action::History(HistoryAction::Undo | HistoryAction::Redo)
+            | Action::Fixture(fixture::FixtureAction::AddType { .. } | fixture::FixtureAction::ReplaceType { .. }) => {}
+            Action::Patch(edit) if !matches!(edit, patch::PatchAction::SetVenue { .. } | patch::PatchAction::SetBindings { .. }) => {}
+            _ => return None,
+        }
         let unreadable = |why: pairing::PairError| Refusal::PatchImport(patch::PatchImportError::Unreadable { why: why.to_string() });
         let mut guard = self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner);
         let steps = &mut *guard;
-        let state = self.project.state();
         match action {
             Action::History(HistoryAction::Undo | HistoryAction::Redo) => {
                 let undo = matches!(action, Action::History(HistoryAction::Undo));
@@ -853,10 +871,12 @@ impl Engine {
                 from.pop();
                 to.push(Step::Venue { dir: back.0, files: now });
                 drop(guard);
+                let state = self.project.state();
                 self.mix.lock().unwrap_or_else(PoisonError::into_inner).follow(&state);
                 Some(Ok(None))
             }
             Action::Patch(edit) if !matches!(edit, patch::PatchAction::SetVenue { .. } | patch::PatchAction::SetBindings { .. }) => {
+                let state = self.project.state();
                 let link = pairing::link(&state)?.to_string();
                 let ran = (|| {
                     let venue = pairing::read(&link, &state.show.profile).map_err(unreadable)?;
@@ -876,6 +896,7 @@ impl Engine {
                 Some(ran)
             }
             Action::Fixture(edit @ (fixture::FixtureAction::AddType { fixture_type } | fixture::FixtureAction::ReplaceType { fixture_type, .. })) => {
+                let state = self.project.state();
                 let link = pairing::link(&state)?.to_string();
                 let replacing = match edit {
                     fixture::FixtureAction::ReplaceType { name, .. } => name.as_str(),
@@ -1013,6 +1034,6 @@ pub struct PressReads {
 /// What a desk press reads of the project.
 pub(crate) struct PressRead {
     desk: playback::Desk,
-    starts: std::collections::BTreeMap<playback::ColumnId, Vec<f64>>,
+    starts: std::sync::Arc<std::collections::BTreeMap<playback::ColumnId, Vec<f64>>>,
     tempo: tempo_map::TempoMap,
 }

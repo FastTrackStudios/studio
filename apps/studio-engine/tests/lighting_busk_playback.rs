@@ -1,0 +1,263 @@
+//! Regression tests: busking during active programmed-show playback.
+//!
+//! Every busk operation (Hit, Fill, Build, Stop, Stop groove, Blue Out,
+//! Black Out, Walk-in) must:
+//! 1. layer over / override the running programmed show while active;
+//! 2. never clear or corrupt the show's items, lanes, or underlying state;
+//! 3. return to the EXACT DMX frame the show alone outputs at that playhead
+//!    once the one-shot ends or the toggle is released.
+
+#[path = "lighting_support/mod.rs"]
+mod support;
+mod studio_parts;
+
+use project::Project as _;
+use studio_engine::{Config, Engine, EngineAction, Output};
+use support::{
+    BuskItems, BuskOp, apply_drives, desk_live, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show,
+    phone_desk, release, synced_busk,
+};
+use transport::TransportAction;
+
+const RATE: u64 = 48_000;
+const HZ: u64 = 40;
+/// Samples per 40 Hz DMX frame (1200 at 48 kHz).
+const DMX_FRAME_SAMPLES: u64 = RATE / HZ;
+
+/// Advance two engines in exact sample lockstep by `frames` DMX frames.
+fn step_both(a: &Engine, b: &Engine, frames: usize) {
+    let mut scratch = Vec::new();
+    for _ in 0..frames {
+        a.render_into(DMX_FRAME_SAMPLES, &mut scratch).expect("render reference");
+        b.render_into(DMX_FRAME_SAMPLES, &mut scratch).expect("render busked");
+    }
+}
+
+fn verify_all_busk_ops_during_playback(convert_show: bool) {
+    let imported = import_out_of_the_black();
+    let effects_ref = tempfile::tempdir().expect("effects tempdir");
+    let effects_busk = tempfile::tempdir().expect("effects tempdir");
+
+    let cfg = Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    };
+    let reference = studio_parts::start(cfg.clone()).expect("start reference engine");
+    let busked = studio_parts::start(cfg).expect("start busked engine");
+
+    load_show(&reference, &imported, effects_ref.path(), convert_show);
+    load_show(&busked, &imported, effects_busk.path(), convert_show);
+
+    let items_before = busked.project.state().items.clone();
+    let desk = phone_desk(&busked);
+    let items = BuskItems::pick(&desk);
+    let mut busk = synced_busk();
+
+    // Seek into an actively lit chorus section (~30s into Out of the Black)
+    // and start playback on both engines in exact lockstep.
+    let seek = EngineAction::Transport(TransportAction::SeekNow { seconds: 30.0 });
+    reference.execute(seek.clone()).expect("seek reference");
+    busked.execute(seek).expect("seek busked");
+    reference.execute(EngineAction::Transport(TransportAction::Play)).expect("play reference");
+    busked.execute(EngineAction::Transport(TransportAction::Play)).expect("play busked");
+
+    // Warm up several DMX frames so the show is actively outputting DMX.
+    step_both(&reference, &busked, 8);
+    let ref_initial = reference.lights().expect("reference lights");
+    let busk_initial = busked.lights().expect("busked lights");
+    assert!(
+        dmx_energy(&ref_initial) > 0,
+        "programmed show must be actively lit at 30s (energy=0)"
+    );
+    assert_eq!(
+        diff_lights(&busk_initial, &ref_initial),
+        None,
+        "busked engine must match reference before any busk operation"
+    );
+
+    let mut now_ms = 30_000.0;
+
+    for op in BuskOp::ALL {
+        // 1. Before: confirm lockstep equality with reference show.
+        step_both(&reference, &busked, 4);
+        now_ms += 4.0 * 25.0;
+        let ref_before = reference.lights().expect("ref before");
+        let busk_before = busked.lights().expect("busk before");
+        assert_eq!(
+            diff_lights(&busk_before, &ref_before),
+            None,
+            "[convert={convert_show}] before {}: DMX diverged from reference",
+            op.name()
+        );
+
+        // 2. Engage the busk operation during active playback.
+        let drives = engage(&mut busk, &items, op, now_ms);
+        apply_drives(&busked, &desk, drives);
+
+        // Advance while the busk operation is active; for time-driven ops
+        // (Build, Stop, StopGroove), also drive `Busk::tick`.
+        let mut saw_effect = false;
+        let active_frames: usize = match op {
+            // Stop needs > 1 beat + 120ms (~620ms at 120 BPM) to hit + settle to STOP_LOW freeze.
+            BuskOp::Stop => 32,
+            // StopGroove needs several ticks to decay audibly/visibly below the frozen frame.
+            BuskOp::StopGroove => 16,
+            // Build ramps across ticks.
+            BuskOp::Build => 12,
+            _ => 6,
+        };
+        for frame in 0..active_frames {
+            step_both(&reference, &busked, 1);
+            now_ms += 25.0;
+            if matches!(op, BuskOp::Build | BuskOp::Stop | BuskOp::StopGroove) {
+                let tick_drives = busk.tick(now_ms);
+                apply_drives(&busked, &desk, tick_drives);
+            }
+            if op == BuskOp::Build && frame == 6 {
+                let ramp = busk.press(launcher_model::busk::BuskPress::BuildFader(1.0));
+                apply_drives(&busked, &desk, ramp);
+            }
+            let r = reference.lights().expect("ref during");
+            let b = busked.lights().expect("busk during");
+            if diff_lights(&b, &r).is_some() {
+                saw_effect = true;
+            }
+        }
+        assert!(
+            saw_effect,
+            "[convert={convert_show}] during {}: DMX never differed from reference (busk was a no-op?)",
+            op.name()
+        );
+
+        // 3. Release / end the busk operation.
+        let end_drives = release(&mut busk, op, now_ms);
+        apply_drives(&busked, &desk, end_drives);
+
+        // 4. After return: step through multiple subsequent DMX frames and
+        //    assert exact frame-by-frame equality with the untouched show.
+        // Allow 1 frame for the newly swapped state to flush through Stamp -> DmxOutlet,
+        // then assert exact equality on every following frame.
+        step_both(&reference, &busked, 2);
+        now_ms += 50.0;
+        for check_frame in 0..10 {
+            step_both(&reference, &busked, 1);
+            now_ms += 25.0;
+            let r = reference.lights().expect("ref after");
+            let b = busked.lights().expect("busk after");
+            if let Some(diff) = diff_lights(&b, &r) {
+                panic!(
+                    "[convert={convert_show}] after releasing {} (frame +{check_frame}): DMX did not return to show! diff: {diff}",
+                    op.name()
+                );
+            }
+        }
+
+        // Verify the show's items were untouched and no live/held columns remain stuck.
+        assert_eq!(
+            busked.project.state().items,
+            items_before,
+            "[convert={convert_show}] {} mutated or cleared the show's lighting items!",
+            op.name()
+        );
+        let live = desk_live(&busked);
+        let stuck: Vec<_> = live
+            .columns
+            .iter()
+            .filter(|(_, s)| !s.live.is_empty() || !s.held.is_empty())
+            .collect();
+        assert!(
+            stuck.is_empty(),
+            "[convert={convert_show}] after releasing {}: stuck desk columns remain active: {stuck:?}",
+            op.name()
+        );
+    }
+}
+
+#[test]
+fn every_busk_operation_during_show_playback_takes_effect_and_returns_exact_show_dmx() {
+    verify_all_busk_ops_during_playback(false);
+}
+
+#[test]
+fn every_busk_operation_on_converted_press_show_returns_exact_show_dmx() {
+    verify_all_busk_ops_during_playback(true);
+}
+
+#[test]
+fn chained_busk_operations_back_to_back_preserve_show_state() {
+    let imported = import_out_of_the_black();
+    let effects_ref = tempfile::tempdir().expect("effects tempdir");
+    let effects_busk = tempfile::tempdir().expect("effects tempdir");
+
+    let cfg = Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    };
+    let reference = studio_parts::start(cfg.clone()).expect("start reference");
+    let busked = studio_parts::start(cfg).expect("start busked");
+    load_show(&reference, &imported, effects_ref.path(), false);
+    load_show(&busked, &imported, effects_busk.path(), false);
+
+    let desk = phone_desk(&busked);
+    let items = BuskItems::pick(&desk);
+    let mut busk = synced_busk();
+
+    let seek = EngineAction::Transport(TransportAction::SeekNow { seconds: 45.0 });
+    reference.execute(seek.clone()).expect("seek ref");
+    busked.execute(seek).expect("seek busk");
+    reference.execute(EngineAction::Transport(TransportAction::Play)).expect("play ref");
+    busked.execute(EngineAction::Transport(TransportAction::Play)).expect("play busk");
+    step_both(&reference, &busked, 6);
+
+    let mut now_ms = 45_000.0;
+    // Rapidly overlap and chain busk actions: Hit while Blue Out, switch to Black Out,
+    // toggle off, run Stop Groove over a Build, release both.
+    let d = engage(&mut busk, &items, BuskOp::BlueOut, now_ms);
+    apply_drives(&busked, &desk, d);
+    step_both(&reference, &busked, 3);
+    now_ms += 75.0;
+
+    let d = engage(&mut busk, &items, BuskOp::Hit, now_ms);
+    apply_drives(&busked, &desk, d);
+    step_both(&reference, &busked, 2);
+    now_ms += 50.0;
+
+    let d = release(&mut busk, BuskOp::Hit, now_ms);
+    apply_drives(&busked, &desk, d);
+    let d = engage(&mut busk, &items, BuskOp::BlackOut, now_ms);
+    apply_drives(&busked, &desk, d);
+    step_both(&reference, &busked, 3);
+    now_ms += 75.0;
+
+    let d = release(&mut busk, BuskOp::BlackOut, now_ms);
+    apply_drives(&busked, &desk, d);
+    step_both(&reference, &busked, 4);
+    now_ms += 100.0;
+
+    let d = engage(&mut busk, &items, BuskOp::Build, now_ms);
+    apply_drives(&busked, &desk, d);
+    let d = engage(&mut busk, &items, BuskOp::StopGroove, now_ms);
+    apply_drives(&busked, &desk, d);
+    for _ in 0..8 {
+        step_both(&reference, &busked, 1);
+        now_ms += 25.0;
+        let td = busk.tick(now_ms);
+        apply_drives(&busked, &desk, td);
+    }
+    let d = release(&mut busk, BuskOp::StopGroove, now_ms);
+    apply_drives(&busked, &desk, d);
+    let d = release(&mut busk, BuskOp::Build, now_ms);
+    apply_drives(&busked, &desk, d);
+
+    step_both(&reference, &busked, 2);
+    for f in 0..20 {
+        step_both(&reference, &busked, 1);
+        let r = reference.lights().expect("ref");
+        let b = busked.lights().expect("busk");
+        if let Some(diff) = diff_lights(&b, &r) {
+            panic!("chained busk return mismatch at frame +{f}: {diff}");
+        }
+    }
+}

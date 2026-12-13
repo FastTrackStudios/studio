@@ -190,8 +190,7 @@ impl LightingItem {
             return;
         }
         for lane in self.lanes.iter().filter(|lane| !lane.muted) {
-            let playing = |clip: &&Clip| !clip.muted && beat.is_none_or(|beat| clip.start <= beat && beat < clip.end());
-            for clip in self.clips_in_order(lane.id).filter(playing) {
+            let mut visit_clip = |clip: &Clip| {
                 let (at, level, fade) = match beat {
                     Some(beat) => {
                         let t = beat - clip.start;
@@ -219,7 +218,7 @@ impl LightingItem {
                 match &clip.content {
                     ClipContent::Item { item } => {
                         if outer.visited[..outer.depth].contains(item) {
-                            continue;
+                            return;
                         }
                         let mut visited = outer.visited;
                         visited[outer.depth] = *item;
@@ -248,6 +247,34 @@ impl LightingItem {
                         priority: clip.priority,
                         fan: clip.fan.as_ref(),
                     }),
+                }
+            };
+            if let Some(beat) = beat {
+                // Real-time path (zero allocations): filter to clips active at
+                // `beat` *before* picking the next in start-time order, so a
+                // lane with hundreds of clips does O(N) instead of O(N^2).
+                let mut last: Option<&Clip> = None;
+                while let Some(next) = self
+                    .clips
+                    .values()
+                    .filter(|clip| {
+                        clip.lane == lane.id
+                            && !clip.muted
+                            && clip.start <= beat
+                            && beat < clip.end()
+                            && last.is_none_or(|prev| clip.start.total_cmp(&prev.start).then(clip.id.cmp(&prev.id)).is_gt())
+                    })
+                    .min_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)))
+                {
+                    last = Some(next);
+                    visit_clip(next);
+                }
+            } else {
+                // Control-side `leaves()` walk: O(N log N) sort instead of O(N^2).
+                let mut lane_clips: Vec<&Clip> = self.clips.values().filter(|clip| clip.lane == lane.id && !clip.muted).collect();
+                lane_clips.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+                for clip in lane_clips {
+                    visit_clip(clip);
                 }
             }
         }

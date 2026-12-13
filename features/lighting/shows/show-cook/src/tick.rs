@@ -26,9 +26,9 @@
 //! fixed pool of boxes going round, versions and hand takes come back on a
 //! queue to be freed where they were made.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::thread::JoinHandle;
+use std::thread::{JoinHandle, Thread};
 use std::time::Duration;
 
 use dmx::DmxEvent;
@@ -139,6 +139,7 @@ pub struct Control<E: Evaluate> {
     hands: Producer<Box<E::Hand>>,
     garbage: Consumer<Garbage<E>>,
     shared: Arc<Shared>,
+    waker: Arc<OnceLock<Thread>>,
 }
 
 /// The lighting tick: owns what plays, evaluates frames as they come due.
@@ -151,6 +152,7 @@ pub struct Tick<E: Evaluate> {
     frames: Producer<Box<Stamped>>,
     free: Consumer<Box<Stamped>>,
     shared: Arc<Shared>,
+    waker: Arc<OnceLock<Thread>>,
     rate: u32,
     hz: u32,
     /// The newest place the processor reported.
@@ -220,11 +222,13 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
         }));
     }
     let shared = Arc::new(Shared::default());
+    let waker = Arc::new(OnceLock::new());
     let control = Control {
         versions,
         hands,
         garbage,
         shared: shared.clone(),
+        waker: waker.clone(),
     };
     let tick = Tick {
         lights: None,
@@ -235,6 +239,7 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
         frames: frames_tx,
         free: free_rx,
         shared: shared.clone(),
+        waker,
         rate: rate.max(1),
         hz: hz.max(1),
         at: None,
@@ -281,7 +286,11 @@ impl<E: Evaluate> Control<E> {
     /// tick isn't running).
     pub fn publish(&mut self, lights: E) -> Result<(), E> {
         self.collect();
-        self.versions.push(Box::new(lights)).map_err(|rtrb::PushError::Full(back)| *back)
+        self.versions.push(Box::new(lights)).map_err(|rtrb::PushError::Full(back)| *back)?;
+        if let Some(thread) = self.waker.get() {
+            thread.unpark();
+        }
+        Ok(())
     }
 
     /// Hand over a hand take (as [`publish`](Self::publish)).
@@ -290,7 +299,11 @@ impl<E: Evaluate> Control<E> {
     /// `hand` itself, when too many are still waiting.
     pub fn publish_hand(&mut self, hand: E::Hand) -> Result<(), E::Hand> {
         self.collect();
-        self.hands.push(Box::new(hand)).map_err(|rtrb::PushError::Full(back)| *back)
+        self.hands.push(Box::new(hand)).map_err(|rtrb::PushError::Full(back)| *back)?;
+        if let Some(thread) = self.waker.get() {
+            thread.unpark();
+        }
+        Ok(())
     }
 
     /// Free what came back.
@@ -499,6 +512,7 @@ pub fn spawn<E: Evaluate>(mut tick: Tick<E>) -> Running {
     let thread = std::thread::Builder::new()
         .name("lighting tick".into())
         .spawn(move || {
+            let _ = tick.waker.set(std::thread::current());
             while !stopping.load(Ordering::Relaxed) {
                 if !tick.step() {
                     std::thread::park_timeout(REST);

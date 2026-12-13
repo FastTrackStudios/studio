@@ -122,6 +122,68 @@ impl Played {
     }
 }
 
+/// A live desk overlay prepared on the control side and swapped lock-free into
+/// a running [`ItemLights`] via [`crate::tick::Control::publish_hand`] without
+/// rebuilding the programmed show.
+#[derive(Clone)]
+pub struct DeskOverlay {
+    item: Option<(Item, LightingItem)>,
+    clips: Vec<Prepared>,
+    triggers: TriggerBus,
+    has_triggers: bool,
+    per_frame: Option<Playing>,
+}
+
+impl Default for DeskOverlay {
+    fn default() -> Self {
+        Self {
+            item: None,
+            clips: Vec::new(),
+            triggers: TriggerBus::new(Vec::new()),
+            has_triggers: false,
+            per_frame: None,
+        }
+    }
+}
+
+/// Prepare a single desk item (from `desk_items::item`) as a lock-free
+/// [`DeskOverlay`] against `stage`, `lists`, `tempo`, and the show's `start`
+/// time. `None` returns an empty overlay immediately.
+#[must_use]
+pub fn prepare_overlay(stage: &Arc<Stage>, lists: &Lists, item: Option<Item>, tempo: &TempoMap, start: f64) -> DeskOverlay {
+    let Some(item) = item else {
+        return DeskOverlay::default();
+    };
+    let Some(read) = LightingItem::from_data(&item.data).map(|read| stage.looks_named(read)) else {
+        return DeskOverlay::default();
+    };
+    let slice = [(item, read)];
+    let clips = prepare(stage, lists, &slice, tempo, start);
+    let has_one_shot = slice[0].1.clips.values().any(|clip| {
+        !clip.muted
+            && matches!(&clip.content, ClipContent::Effect { effect, .. } if stage.profile.effects.get(effect).is_some_and(|s| s.timing.once))
+    });
+    let triggers = if has_one_shot {
+        let song = crate::list::song_tempo(tempo);
+        hits(stage, &slice, tempo, &song)
+    } else {
+        TriggerBus::new(Vec::new())
+    };
+    let per_frame = stage
+        .per_frame
+        .clone()
+        .filter(|_| clips.iter().any(|c| c.per_frame.is_some()))
+        .map(|effects| Playing::new(effects, stage.music.as_deref()));
+    let [entry] = slice;
+    DeskOverlay {
+        item: Some(entry),
+        clips,
+        triggers,
+        has_triggers: has_one_shot,
+        per_frame,
+    }
+}
+
 /// What a frame reads and changes, besides its working memory.
 #[derive(Clone)]
 struct State {
@@ -135,6 +197,10 @@ struct State {
     speeds: SpeedMasters,
     /// The lighting items, each read.
     items: Vec<(Item, LightingItem)>,
+    /// Indices into `items` that have at least one prepared clip, stack clip,
+    /// or nested item reference: pure drum-hit items (whose hits live in
+    /// `triggers`) are skipped on every frame.
+    playable_items: Vec<usize>,
     /// A cue taken by hand (GO, back, go to), over every clip.
     hand: Option<HandTake>,
     /// Every clip that can play, by item and path.
@@ -153,6 +219,9 @@ struct State {
     silent: bool,
     /// The per-frame effects' player, when a clip plays one.
     per_frame: Option<Playing>,
+    /// The live desk overlay, swapped lock-free on busk presses without
+    /// rebuilding the show.
+    overlay: DeskOverlay,
 }
 
 /// How far before a jump's frame the hits are replayed, in frames: a hit
@@ -224,6 +293,8 @@ enum Source {
     Clip(usize),
     /// An item's cue stack, by index.
     Stack(usize),
+    /// A prepared clip from the live desk overlay, by index.
+    Overlay(usize),
 }
 
 /// One contribution found in a frame: what it plays from, where in its
@@ -286,6 +357,21 @@ impl ItemLights {
         Played::of(&self.state.stacks, (self.state.rate, self.state.hz, self.state.start))
     }
 
+    /// Attach a prepared live desk overlay to these lights before handing them
+    /// to the tick.
+    #[must_use]
+    pub fn with_overlay(mut self, overlay: DeskOverlay) -> ItemLights {
+        self.state.overlay = overlay;
+        self
+    }
+
+    /// The show's timeline start time in seconds (`items::show_start`), needed
+    /// to prepare a matching [`DeskOverlay`].
+    #[must_use]
+    pub fn start(&self) -> f64 {
+        self.state.start
+    }
+
     /// The working memory this build sized (what [`ItemLights::rebuild`]
     /// takes next).
     #[must_use]
@@ -337,6 +423,13 @@ impl ItemLights {
             .clone()
             .filter(|_| clips.iter().any(|c| c.per_frame.is_some()))
             .map(|effects| Playing::new(effects, stage.music.as_deref()));
+        let playable_items: Vec<usize> = (0..items.len())
+            .filter(|&index| {
+                clips.iter().any(|c| c.item == index)
+                    || stacks.iter().any(|s| s.clips.iter().any(|(i, _)| *i == index))
+                    || items[index].1.clips.values().any(|c| matches!(c.content, ClipContent::Item { .. }))
+            })
+            .collect();
         let state = State {
             stage: stage.clone(),
             defaults: GlobalMap::collect(stage.defaults.iter().map(|(k, v)| (k.clone(), *v))),
@@ -346,6 +439,7 @@ impl ItemLights {
             hz: *hz,
             speeds: default_speeds(),
             items,
+            playable_items,
             clips,
             stacks,
             hand,
@@ -354,15 +448,16 @@ impl ItemLights {
             last_k: None,
             silent: false,
             per_frame,
+            overlay: DeskOverlay::default(),
         };
         let frame = Frame::new(&stage.table.universes());
         let mut trial = ItemLights {
             safety: None,
             byte_safety: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
-            state: state.clone(),
+            state,
             arena: Arena::new(),
-            frame: frame.clone(),
+            frame,
         };
         let Some((at_least, spans)) = sized else {
             // Off the audio thread: its working memory grows as frames need.
@@ -370,7 +465,8 @@ impl ItemLights {
         };
         // The most a frame needs, from 256 frames spread through the show
         // or 16 through each span edited (twice that, and never less than
-        // the build before needed).
+        // the build before needed). Sized directly on `trial` without cloning
+        // the entire show's players or recompiling Luau effects, then reset.
         let frames = crate::list::frames_for(end, *rate, *hz) + 1;
         let mut most = at_least / 2;
         if spans.is_empty() {
@@ -389,14 +485,17 @@ impl ItemLights {
                 most = most.max(trial.arena.allocated_bytes());
             }
         }
-        ItemLights {
-            safety: None,
-            byte_safety: Vec::new(),
-            reading: light_safety_engine::SafetyReading::default(),
-            state,
-            arena: Arena::with_capacity(most.saturating_mul(2).max(1 << 20)),
-            frame,
+        trial.state.last_k = None;
+        if let Some(hand) = trial.state.hand.as_mut() {
+            hand.elapsed = 0.0;
         }
+        let target_cap = most.saturating_mul(2).max(1 << 20);
+        if trial.arena.allocated_bytes() < target_cap {
+            trial.arena = Arena::with_capacity(target_cap);
+        } else {
+            trial.arena.reset();
+        }
+        trial
     }
 
     /// Lights that send nothing at all: a track whose items another
@@ -412,6 +511,7 @@ impl ItemLights {
             hz,
             speeds: default_speeds(),
             items: Vec::new(),
+            playable_items: Vec::new(),
             clips: Vec::new(),
             stacks: Vec::new(),
             hand: None,
@@ -420,6 +520,7 @@ impl ItemLights {
             last_k: None,
             silent: true,
             per_frame: None,
+            overlay: DeskOverlay::default(),
         };
         ItemLights {
             safety: None,
@@ -516,12 +617,14 @@ impl ItemLights {
             song,
             speeds,
             items,
+            playable_items,
             clips,
             stacks,
             hand,
             triggers,
             start,
             per_frame,
+            overlay,
             ..
         } = &mut self.state;
         let bpm = tempo.tempo_at(at);
@@ -538,11 +641,16 @@ impl ItemLights {
         // The show's own time (#1160); the hand take, played over it, on it too.
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let clock = (at.0 - *start) as f32;
+        let position = bars_at(tempo, at);
         // The hits: what rings, added over everything below.
         if !again {
-            triggers.advance(bars_at(tempo, at), clock);
+            triggers.advance(position, clock);
+            if overlay.has_triggers {
+                overlay.triggers.advance(position, clock);
+            }
         }
         let ringing = triggers.output_in(&show, clock);
+        let overlay_ringing = overlay.has_triggers.then(|| overlay.triggers.output_in(&show, clock));
         // Every contribution, in stacking order: by priority, then items
         // and their clips as walked (a stable sort, by insertion).
         let mut found: List<'_, Found> = alloc.list();
@@ -551,7 +659,8 @@ impl ItemLights {
                 f(read);
             }
         };
-        for (index, (item, read)) in items.iter().enumerate() {
+        for &index in playable_items.iter() {
+            let (item, read) = &items[index];
             read.visit(item, at, tempo, &nested, &mut |c: ContributionRef<'_>| {
                 let stacked = match c.path {
                     [id] => stacks.iter().position(|s| s.clips.binary_search(&(index, *id)).is_ok()),
@@ -580,14 +689,39 @@ impl ItemLights {
                 );
             });
         }
+        if let Some((desk_item, desk_read)) = &overlay.item {
+            desk_read.visit(desk_item, at, tempo, &nested, &mut |c: ContributionRef<'_>| {
+                let Ok(clip) = overlay.clips.binary_search_by(|p| (p.item, p.path.as_slice()).cmp(&(0, c.path))) else {
+                    return;
+                };
+                let place = found.iter().rposition(|f| f.priority <= c.priority).map_or(0, |p| p + 1);
+                found.insert(
+                    place,
+                    Found {
+                        clip: Source::Overlay(clip),
+                        at: c.at,
+                        level: c.level,
+                        fade: c.fade,
+                        blend: c.blend,
+                        priority: c.priority,
+                    },
+                );
+            });
+        }
         // Within a priority, an effect after what it plays over.
-        found.sort_by_key(|f| (f.priority, matches!(f.clip, Source::Clip(clip) if clips[clip].modulates)));
+        found.sort_by_key(|f| {
+            let modulates = match f.clip {
+                Source::Clip(clip) => clips[clip].modulates,
+                Source::Overlay(clip) => overlay.clips[clip].modulates,
+                Source::Stack(_) => false,
+            };
+            (f.priority, modulates)
+        });
         let seconds_per_beat = 60.0 / bpm.max(1.0);
         let mut out: Map<'_, (ChanId, Attribute), f32> = alloc.map();
         let mut intents = alloc.map();
         let mut dimmed: Map<'_, ChanId, u8> = alloc.map();
         let (none, floor) = (alloc.set(), alloc.map());
-        let position = bars_at(tempo, at);
         // Where the song is, for what per-frame effects hear of it.
         let song_beat = tempo.beats_at(at).0;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -601,6 +735,7 @@ impl ItemLights {
             // Fixtures this effect recoloured: their colour is its triple.
             let mut recoloured = alloc.set();
             let mut played_per_frame = false;
+            let mut from_overlay = false;
             let (player, on) = match found.clip {
                 Source::Clip(clip) => {
                     let prepared = &mut clips[clip];
@@ -609,6 +744,35 @@ impl ItemLights {
                     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
                     let elapsed = (found.at * seconds_per_beat) as f32;
                     if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), per_frame.as_mut()) {
+                        let Playing {
+                            player, values, scratch, ..
+                        } = playing;
+                        let music = match stage.music.as_deref() {
+                            Some(music) => music.at(song_beat, scratch),
+                            None => crate::per_frame::MusicAt::default(),
+                        };
+                        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                        let at = PerFrameAt {
+                            secs: elapsed,
+                            beats: found.at as f32,
+                            bar_phase,
+                            tempo: bpm as f32,
+                            music,
+                        };
+                        player.frame(clip, at, values);
+                        played_per_frame = true;
+                    }
+                    prepared.player.set_elapsed(elapsed);
+                    (&mut prepared.player, prepared.on.as_deref())
+                }
+                Source::Overlay(clip) => {
+                    let prepared = &mut overlay.clips[clip];
+                    relative = prepared.relative;
+                    modulates = prepared.modulates;
+                    from_overlay = true;
+                    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                    let elapsed = (found.at * seconds_per_beat) as f32;
+                    if let (Some(clip), Some(playing)) = (prepared.per_frame.as_deref(), overlay.per_frame.as_mut().or(per_frame.as_mut())) {
                         let Playing {
                             player, values, scratch, ..
                         } = playing;
@@ -644,7 +808,12 @@ impl ItemLights {
                 below.extend(defaults.get().iter().map(|(k, v)| (k.clone(), *v)));
                 below.extend(out.iter().map(|(k, v)| (k.clone(), *v)));
             }
-            let (values, own) = match per_frame.as_ref().filter(|_| played_per_frame) {
+            let active_playing = if from_overlay {
+                overlay.per_frame.as_ref().or(per_frame.as_ref())
+            } else {
+                per_frame.as_ref()
+            };
+            let (values, own) = match active_playing.filter(|_| played_per_frame) {
                 // A per-frame effect's values; a relative one over what
                 // the layers below show.
                 Some(playing) => {
@@ -752,6 +921,17 @@ impl ItemLights {
         for (key, delta) in ringing {
             *out.entry(key).or_insert(0.0) += delta;
         }
+        if let Some(ringing) = overlay_ringing {
+            for (chan, attr) in ringing.keys() {
+                if matches!(attr, Attribute::ColorAdd { .. }) {
+                    intents.remove(chan);
+                }
+            }
+            for (key, delta) in ringing {
+                *out.entry(key).or_insert(0.0) += delta;
+            }
+            overlay.triggers.retire(&show, clock);
+        }
         triggers.retire(&show, clock);
         let parked = std::collections::BTreeMap::new();
         if let Some((rules, safety)) = self.safety.as_mut() {
@@ -779,7 +959,7 @@ impl ItemLights {
 }
 
 impl crate::tick::Evaluate for ItemLights {
-    type Hand = ();
+    type Hand = DeskOverlay;
     fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
         ItemLights::evaluate_with(self, k, wall_dt)
     }
@@ -795,7 +975,9 @@ impl crate::tick::Evaluate for ItemLights {
             new.elapsed = old.elapsed;
         }
     }
-    fn take_hand(&mut self, (): &mut ()) {}
+    fn take_hand(&mut self, hand: &mut DeskOverlay) {
+        std::mem::swap(&mut self.state.overlay, hand);
+    }
     fn silent(&self) -> bool {
         self.state.silent
     }
@@ -807,7 +989,11 @@ impl State {
     /// nothing.
     fn replay_hits(&mut self, k: u64, arena: &mut Arena) {
         let from = k.saturating_sub(HIT_TAIL);
-        self.triggers.locate(bars_at(&self.tempo, seconds_of(from.saturating_sub(1), self.rate, self.hz)));
+        let before = bars_at(&self.tempo, seconds_of(from.saturating_sub(1), self.rate, self.hz));
+        self.triggers.locate(before);
+        if self.overlay.has_triggers {
+            self.overlay.triggers.locate(before);
+        }
         for j in from..k {
             let at = seconds_of(j, self.rate, self.hz);
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -815,7 +1001,11 @@ impl State {
             if let Some(song) = self.speeds.get_mut("Song") {
                 *song = bpm;
             }
-            self.triggers.advance(bars_at(&self.tempo, at), clock);
+            let pos = bars_at(&self.tempo, at);
+            self.triggers.advance(pos, clock);
+            if self.overlay.has_triggers {
+                self.overlay.triggers.advance(pos, clock);
+            }
             arena.reset();
             let show = Show {
                 tempo: Some(&self.song),
@@ -823,6 +1013,9 @@ impl State {
                 ..self.stage.show(&self.speeds)
             };
             self.triggers.retire(&show, clock);
+            if self.overlay.has_triggers {
+                self.overlay.triggers.retire(&show, clock);
+            }
         }
     }
 }
@@ -840,8 +1033,12 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
     let mut triggers = Vec::new();
     for (item, read) in items {
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let mut lane_clips: Vec<&lighting_item::Clip> = Vec::new();
         for lane in read.lanes.iter().filter(|lane| !lane.muted) {
-            for clip in read.clips_in_order(lane.id).filter(|clip| !clip.muted) {
+            lane_clips.clear();
+            lane_clips.extend(read.clips.values().filter(|clip| clip.lane == lane.id && !clip.muted));
+            lane_clips.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+            for clip in &lane_clips {
                 let ClipContent::Effect { effect, .. } = &clip.content else { continue };
                 let Some(target) = clip.target.as_ref().or(lane.target.as_ref()) else { continue };
                 let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else { continue };
@@ -858,13 +1055,13 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
                 let bars = bars_at(tempo, at);
                 let mut recipe = shape.clone();
                 recipe.target = target.selection();
-                let trigger = serde_json::json!({
-                    "at": { "bar": bars.bar, "beat": bars.beat },
-                    "name": effect,
-                    "hold": false,
-                    "recipe": recipe,
+                triggers.push(light_show::Trigger {
+                    at: song_map::Position::Absolute(bars),
+                    resolved: None,
+                    recipe,
+                    name: effect.clone(),
+                    hold: false,
                 });
-                triggers.extend(serde_json::from_value::<light_show::Trigger>(trigger).ok());
             }
         }
     }
