@@ -19,10 +19,10 @@
 //! Agents drive the window through [`Agents`] (`signal_live.*`): asked from
 //! any thread, answered on the window's tick.
 
-#[path = "../../signal-web/src/effects.rs"]
+#[path = "../../web-assembly/src/effects.rs"]
 #[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
 mod effects;
-#[path = "../../signal-web/src/rig.rs"]
+#[path = "../../web-assembly/src/rig.rs"]
 #[allow(dead_code, reason = "signal-web's whole module, of which a desktop rig uses part")]
 mod rig;
 

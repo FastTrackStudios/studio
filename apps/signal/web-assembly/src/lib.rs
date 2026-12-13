@@ -17,7 +17,7 @@
 //! - `abi` (wasm only): the module's exports, no bindgen.
 //!
 //! Build: `cargo build -p signal-web --target wasm32-unknown-unknown --profile release`,
-//! then `apps/signal-web/js/` beside the `.wasm` (`scripts/build.sh`).
+//! then `apps/signal/web-assembly/js/` beside the `.wasm` (`scripts/build.sh`).
 
 pub mod command;
 pub mod effects;

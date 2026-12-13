@@ -1,7 +1,7 @@
 //! What Signal's pages need from the machine: the set and its songs' rigs,
 //! the rig (loaded, unloaded, played here or on the device), and the links
 //! the mode keeps. The pages know it only through [`SignalHost`]; an
-//! assembly implements it per platform (`apps/signal-assembly`).
+//! assembly implements it per platform (`apps/signal/desktop-assembly`).
 
 use std::rc::Rc;
 

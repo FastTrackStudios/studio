@@ -17,7 +17,7 @@ const repo = resolve(root, '../..');
 // The session's views page (web-canvas's example, built by dx): `/views/…`.
 const views = process.env.VIEWS_DIR ?? join(repo, 'target/dx/views/release/web/public');
 const signal = {
-  js: join(repo, 'apps/signal-web/js'),
+  js: join(repo, 'apps/signal/web-assembly/js'),
   wasm: join(repo, 'target/wasm32-unknown-unknown/release/signal_web.wasm'),
 };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.wav': 'audio/wav', '.f32': 'application/octet-stream', '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Signal in a browser: the set's Overview with each song's rig, opening into Signal · Switches · Macros · Browser over a rig in the page's AudioWorklet (apps/signal-web); studio-web's shell as Signal"
+description = "Signal in a browser: the set's Overview with each song's rig, opening into Signal · Switches · Macros · Browser over a rig in the page's AudioWorklet (apps/signal/web-assembly); studio-web's shell as Signal"
 
 [package.metadata.style]
 kind = "app"

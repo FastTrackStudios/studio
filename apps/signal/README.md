@@ -2,7 +2,7 @@
 
 **Shipped app: Signal, the rig.** Current. The package is `signal-app`. Desktop (`signal`) and iOS (`signal-ios`, feature `phone`); the web build is `apps/signal-web-app`.
 
-A set's songs and their rigs, shown in Signal's view (Signal · Switches · Macros · Browser). It runs standalone, as the show's Signal device following Session, or as a controller of that device. The screens are `features/signal/app/signal-pages`; the desktop wiring is `apps/signal-assembly`. `signal mcp` and `signal do <action>` serve agents.
+A set's songs and their rigs, shown in Signal's view (Signal · Switches · Macros · Browser). It runs standalone, as the show's Signal device following Session, or as a controller of that device. The screens are `features/signal/app/signal-pages`; the desktop wiring is `apps/signal/desktop-assembly`. `signal mcp` and `signal do <action>` serve agents.
 
 - Also here: `factory/` (the shipped block library, see `docs/signal/factory.md`) and `plans/` (a show's rig as data, `docs/signal/plans.md`).
 - Build: `APP=signal scripts/bundle/macos.sh` (macOS; signs and notarizes), `APP=signal scripts/bundle/ios.sh sim|device`. Bundle id `app.fasttrackstudio.signal`.

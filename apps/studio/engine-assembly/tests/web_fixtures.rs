@@ -1,10 +1,10 @@
 //! The browser's rig held to this engine's: every block a browser makes
-//! (`apps/signal-web`), rendered here by this engine's own rig
+//! (`apps/signal/web-assembly`), rendered here by this engine's own rig
 //! (`rig::build`, the registry making each block) with the same input and
 //! the same live changes (a value set, a bypass, a patch switched
 //! mid-sound). With `SIGNAL_WEB_FIXTURES=<dir>` each case is written there
 //! (the rig, its files, the changes, the input and this engine's output)
-//! for `apps/signal-web/scripts/test.sh` to run through the wasm module, in
+//! for `apps/signal/web-assembly/scripts/test.sh` to run through the wasm module, in
 //! node and in a headless browser, and compare. With
 //! `SIGNAL_WEB_CAPTURE=<a .nam>` a real capture is a case too.
 

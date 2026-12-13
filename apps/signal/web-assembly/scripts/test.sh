@@ -8,13 +8,13 @@
 #
 # SIGNAL_WEB_CAPTURE=<a .nam> adds a real capture to every step (none is in the repo).
 #
-#   apps/signal-web/scripts/test.sh [chrome binary]
+#   apps/signal/web-assembly/scripts/test.sh [chrome binary]
 #
 # CHROME defaults to Playwright's headless shell. The server is this
 # script's own, stopped by its pid when the script ends.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-root="$(cd "$here/../.." && pwd)"
+root="$(cd "$here/../../.." && pwd)"
 work="$(mktemp -d)"
 server=""
 cleanup() { [ -n "$server" ] && kill "$server" 2>/dev/null; rm -rf "$work"; }

@@ -696,8 +696,8 @@ Signal on the web is two things, loaded only when Signal's tab is opened
 
 | Piece | Where |
 |---|---|
-| The rig in wasm: the registry's browser half, the patches run a block at a time, the module's exports | `apps/signal-web` (assembly; `cdylib`) |
-| The worklet processor, the module wrapper, the page side | `apps/signal-web/js/` |
+| The rig in wasm: the registry's browser half, the patches run a block at a time, the module's exports | `apps/signal/web-assembly` (assembly; `cdylib`) |
+| The worklet processor, the module wrapper, the page side | `apps/signal/web-assembly/js/` |
 | The controller: `LiveRig` over messages (`Command`), state mirrored | `features/signal/performance/signal-rig-link` |
 | The pages, building for wasm (the routing grid in the DOM there, the tuner without a thread) | `features/signal/performance/signal-live-view` |
 
@@ -792,7 +792,7 @@ native Signal machine with the browser as controller is the setup.
 
 ### Open: layout rule 8
 
-`apps/signal-web` is a second assembly over the effect engines
+`apps/signal/web-assembly` is a second assembly over the effect engines
 (`reverb-engine`, `nam-engine`, …): editing one of them now recompiles four
 crates (engine, studio, studio-engine, signal-web), one over
 `impl-recompile-limit` (3). Any browser build of the engines will do this.
@@ -802,9 +802,9 @@ move the registry into a shared crate both assemblies use.
 ### Blocks that run in the browser
 
 Every built-in a rig's blocks use, made as `studio-engine`'s registry makes
-them (`apps/signal-web/src/effects.rs` ports it).
+them (`apps/signal/web-assembly/src/effects.rs` ports it).
 `apps/studio/engine-assembly/tests/web_fixtures.rs` renders each through the
-desktop engine's own rig, and `apps/signal-web/scripts/test.sh` holds the
+desktop engine's own rig, and `apps/signal/web-assembly/scripts/test.sh` holds the
 wasm build to those renders, in node and in headless Chromium's worklet:
 17 of 20 cases bit for bit; the three with NAM within -115 dBFS (fused
 on x86 against unfused in wasm). The ported registry itself was bit for

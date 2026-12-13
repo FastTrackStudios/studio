@@ -324,7 +324,6 @@
 6	showcase-kit: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	signal-app (app) -> studio (app): not allowed. A app may depend on: contract, library, ui, assembly
 3	signal-arrangement-view: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
-0	signal-assembly (assembly) is in apps/signal-assembly/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 5	signal-cues: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 11	signal-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 4	signal-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
@@ -343,7 +342,6 @@
 15	signal-support: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 19	signal-view-model: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 17	signal-view: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-0	signal-web (assembly) is in apps/signal-web/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 0	signal-web-app (app) -> studio-web (app): not allowed. A app may depend on: contract, library, ui, assembly
 0	signal-web-app: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 0	signal-web: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`

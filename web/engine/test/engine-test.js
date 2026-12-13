@@ -85,7 +85,7 @@ async function nulls(media) {
 
 Object.assign(window.tests, {
   /**
-   * Signal's real rig ('signal-rig', apps/signal-web) mounted in the
+   * Signal's real rig ('signal-rig', apps/signal/web-assembly) mounted in the
    * engine's graph as docs/web.md says: a tone through an EQ with +4 dB of
    * output gain, into input 2, heard through the armed track. Against the
    * tone straight into input 2: 4 dB louder.

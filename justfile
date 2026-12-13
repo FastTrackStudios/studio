@@ -496,14 +496,14 @@ studio-connect-ableton-windows:
 bundle-web: web-signal web-engine web-stage
     cd apps/studio-web && dx bundle --platform web -p studio-web --release --features split --wasm-split
 
-# Signal's browser rig (apps/signal-web) copied to the page's public/signal/.
+# Signal's browser rig (apps/signal/web-assembly) copied to the page's public/signal/.
 web-signal: (signal-into "apps/studio-web/public/signal")
 
-# Signal's browser rig (apps/signal-web): its module and scripts, into `out`.
+# Signal's browser rig (apps/signal/web-assembly): its module and scripts, into `out`.
 signal-into out:
     cargo build -q -p signal-web --target wasm32-unknown-unknown --release
     mkdir -p {{out}}
-    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal-web/js/signal_rig.js apps/signal-web/js/signal_processor.js apps/signal-web/js/signal_module.js {{out}}/
+    cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal/web-assembly/js/signal_rig.js apps/signal/web-assembly/js/signal_processor.js apps/signal/web-assembly/js/signal_module.js {{out}}/
 
 # The web audio engine (apps/studio-web-engine) copied to the page's public/engine/,
 # with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.
