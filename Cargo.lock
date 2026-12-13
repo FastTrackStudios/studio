@@ -7060,6 +7060,7 @@ name = "drive-access-conformance"
 version = "26.12.3"
 dependencies = [
  "drive-access",
+ "pollster",
 ]
 
 [[package]]
@@ -21638,6 +21639,7 @@ name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
  "drive-access",
+ "drive-access-conformance",
  "drive-access-fake",
  "pollster",
  "setlist",

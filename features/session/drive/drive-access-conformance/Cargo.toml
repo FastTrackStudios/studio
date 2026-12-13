@@ -11,3 +11,5 @@ kind = "conformance"
 
 [dependencies]
 drive-access.workspace = true
+# `suite!` runs the async promises in a plain #[test].
+pollster.workspace = true

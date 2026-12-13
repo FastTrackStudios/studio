@@ -1,10 +1,14 @@
 //! What every [`DriveAccess`] promises, as one async check an
 //! implementation's test runs over itself, seeded with [`fixture`].
 //!
+//! An implementation runs them with one line in a test file, given a way
+//! to make one seeded with the fixture, and a way to rewrite a file in it:
+//!
 //! ```ignore
-//! let fixture = drive_access_conformance::fixture();
-//! let drive = seed_mine(&fixture);
-//! block_on(drive_access_conformance::every_promise(&drive, &fixture, |org, path| touch_mine(&drive, org, path)));
+//! drive_access_conformance::suite!(|fixture: &drive_access_conformance::Fixture| {
+//!     let drive = seed_mine(fixture);
+//!     (drive.clone(), move |org: &OrgId, path: &DocPath| touch_mine(&drive, org, path))
+//! });
 //! ```
 
 use std::cell::RefCell;
@@ -135,4 +139,21 @@ async fn writes<D: DriveAccess>(drive: &D, org: &OrgId) {
     let second = drive.write(org, &file, b"version 1\nname Rewritten\n".to_vec(), Some(&first)).await.expect("a write over what's there");
     assert_ne!(second, first, "a new version, a new hash");
     assert_eq!(drive.read(org, &file).await.expect("it reads"), b"version 1\nname Rewritten\n");
+}
+
+#[doc(hidden)]
+pub use pollster::block_on as __block_on;
+
+/// Every promise as a `#[test]`, over what `$seed` makes from the
+/// [`fixture`]: `(the drive, a way to rewrite one of its files)`.
+#[macro_export]
+macro_rules! suite {
+    ($seed:expr) => {
+        #[test]
+        fn it_keeps_every_drive_access_promise() {
+            let fixture = $crate::fixture();
+            let (drive, touch) = ($seed)(&fixture);
+            $crate::__block_on($crate::every_promise(&drive, &fixture, touch));
+        }
+    };
 }

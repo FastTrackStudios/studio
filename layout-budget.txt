@@ -95,6 +95,7 @@
    3 dmx-outlet
    1 dock
    2 dock-model
+   2 drive-access-conformance
   10 drum-hits
   18 drum-trigger
    7 drum-trigger-dsp
@@ -187,8 +188,8 @@
    3 lighting-item-document
    3 lighting-item-player
   21 lighting-item-preview
-  15 lighting-lane
   10 lighting-item-view
+  15 lighting-lane
    4 lighting-lens
    3 lighting-pictures
    8 lights
@@ -385,10 +386,10 @@
   16 song
   27 song-base
    0 song-base-project
-   8 song-template
   62 song-chart
   68 song-key
   19 song-map
+   8 song-template
    3 sound-card
    1 sound-space
   14 sound-tags
