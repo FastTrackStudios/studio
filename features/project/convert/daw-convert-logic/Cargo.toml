@@ -1,0 +1,18 @@
+[package]
+name = "daw-convert-logic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A Logic Pro project (.logicx) converted to a REAPER project"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+daw-convert-rpp.workspace = true
+logic.workspace = true
+rpp.workspace = true
+
+[dev-dependencies]
+tempfile = "3.8"

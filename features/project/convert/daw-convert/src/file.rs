@@ -29,7 +29,7 @@ impl std::error::Error for ConvertError {}
 /// on file extensions.
 ///
 /// Supported today: any of `.ptx` / `.ptf` / `.pts` (Pro Tools), `.als`
-/// (Ableton), `.aaf`, `.dawproject` **→ `.rpp` (REAPER)**. Other output
+/// (Ableton), `.logicx` (Logic Pro), `.aaf`, `.dawproject` **→ `.rpp` (REAPER)**. Other output
 /// formats return [`ConvertError::UnsupportedOutput`]; unsupported inputs
 /// surface as [`ConvertError::Convert`]. Each input format needs its feature
 /// (all on by default).

@@ -11,14 +11,16 @@ kind = "library"
 
 [features]
 default = ["all-formats"]
-all-formats = ["protools", "ableton", "aaf", "dawproject"]
+all-formats = ["protools", "ableton", "logic", "aaf", "dawproject"]
 protools = ["dep:daw-convert-protools"]
 ableton = ["dep:daw-convert-ableton"]
+logic = ["dep:daw-convert-logic"]
 aaf = ["dep:daw-convert-interchange", "daw-convert-interchange?/aaf"]
 dawproject = ["dep:daw-convert-interchange", "daw-convert-interchange?/dawproject"]
 
 [dependencies]
 daw-convert-ableton = { workspace = true, optional = true }
 daw-convert-interchange = { workspace = true, optional = true, default-features = false }
+daw-convert-logic = { workspace = true, optional = true }
 daw-convert-protools = { workspace = true, optional = true }
 daw-convert-rpp.workspace = true

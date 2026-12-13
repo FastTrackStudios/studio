@@ -74,8 +74,9 @@
    0 daw-convert
    1 daw-convert-ableton
    1 daw-convert-interchange
+   1 daw-convert-logic
    1 daw-convert-protools
-   4 daw-convert-rpp
+   5 daw-convert-rpp
   55 delay
   41 delay-dsp
   10 delay-engine
@@ -213,7 +214,7 @@
    7 live-tap
    8 loading
    4 loading-view
-   0 logic
+   2 logic
    7 loopback-carrier
   14 loro-project
   31 luau-web
@@ -337,7 +338,7 @@
    0 room-fake
    7 room-files
  107 routing
-  23 rpp
+  24 rpp
   13 rpp-to-project
   20 sample-stream
   22 sampler
@@ -460,11 +461,11 @@
    8 system-video-writer
   29 telemetry
    0 tempo-detect
- 185 tempo-map
+ 186 tempo-map
    3 test-plugins
   56 theme
   20 theme-widget
- 249 time
+ 250 time
    2 time-conformance
  175 timebase
   11 timecode

@@ -8,10 +8,11 @@ One folder, one crate per source DAW, and the pieces they share.
 | `daw-convert-rpp` | library | what every conversion shares: REAPER colours, deterministic GUIDs, takes on fixed lanes, plug-in blocks |
 | `daw-convert-ableton` | library | an Ableton Live set (`.als`) |
 | `daw-convert-protools` | library | a Pro Tools session (`.ptx`, `.ptf`, `.pts`): playlists become fixed lanes |
+| `daw-convert-logic` | library | a Logic Pro project (`.logicx`): tempo and meter maps, markers, tracks with fader and pan, audio and MIDI regions, take folders as fixed lanes, plug-ins listed in the track notes. Not converted: plug-in state, automation, routing and summing-stack nesting, colours, mute and solo, Flex |
 | `daw-convert-interchange` | library | AAF and DAWproject |
 
 Each source crate reads its format with the reader in [`../import`](../import/README.md)
-(`ableton`, `pro-tools`, `interchange`) and writes `.rpp` text through `rpp`'s
+(`ableton`, `pro-tools`, `logic`, `interchange`) and writes `.rpp` text through `rpp`'s
 builder. They map a reader's types straight to the builder: there is no
 neutral session model between the two, because the existing conversions
 never had one. What they have in common is `daw-convert-rpp`.
