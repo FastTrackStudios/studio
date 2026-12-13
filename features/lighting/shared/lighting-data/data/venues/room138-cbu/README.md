@@ -93,7 +93,7 @@ Bars`) — which is the reason there are two and not one. `Solena Max Bar
 sees it, RGBWA+UV pars in their 10ch mode (`LED Wash Par RGBWA+UV`,
 `data/fixtures/generic-rgbwa-uv-wash-par-10ch.json`): dimmer, R, G, B,
 W, A, UV, strobe, program, speed. Program and speed rest at 0 and
-nothing drives them. They take the `Fill` role with Tree Colour. Groups:
+nothing drives them. They take the `Wash` role with the towers, so the Console's busk looks drive them. Groups:
 `Washes` (all six), `Washes L` (1-3, audience left), `Washes R` (4-6).
 Each has its own address: Wash 1, 2, 3 at 251, 271, 281 and Wash 4, 5, 6
 at 261, 291, 351, so the audience-left trio's first and the
@@ -134,8 +134,8 @@ room is entirely what these say:
 | Role | Group | |
 |---|---|---|
 | `Key` | Tree Faces | two pars a side, on the singer and the lead guitarist, kept white |
-| `Fill` | Tree Colour + Washes | the other two pars a side and the six floor washes, free to take the song's colour |
-| `Wash` | Towers | the main colourable surface, and the show's biggest target |
+| `Fill` | Tree Colour | the other two pars a side, free to take the song's colour |
+| `Wash` | Towers + Washes | the main colourable surface (the towers) and the six floor washes, the show's biggest target |
 | `Back` | Wall Bars | up the wall behind the band |
 | `Bars` | Bars | all four |
 | `Floor` | Wall Bars | the uplight package |

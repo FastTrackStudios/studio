@@ -27,14 +27,7 @@
       "Group": "Drum Towers"
     },
     "Fill": {
-      "Union": [
-        {
-          "Group": "Tree Colour"
-        },
-        {
-          "Group": "Washes"
-        }
-      ]
+      "Group": "Tree Colour"
     },
     "Floor": {
       "Group": "RockStrips"
@@ -52,7 +45,14 @@
       "Group": "Tower Lamps"
     },
     "Wash": {
-      "Group": "Towers"
+      "Union": [
+        {
+          "Group": "Towers"
+        },
+        {
+          "Group": "Washes"
+        }
+      ]
     }
   },
   "profile": "Ignition"
