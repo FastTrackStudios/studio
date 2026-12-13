@@ -369,6 +369,11 @@ libc.workspace = true
 song.workspace = true
 # The drums preset (tests/editing.rs).
 edit-classes-dsp.workspace = true
+# Ignition realtime perf bench and busk-during-playback regression tests.
+flate2 = "1"
+launcher-model.workspace = true
+light-safety.workspace = true
+effect-library-show.workspace = true
 
 [[bench]]
 name = "overhead"
@@ -376,4 +381,8 @@ harness = false
 
 [[bench]]
 name = "mix"
+harness = false
+
+[[bench]]
+name = "ignition"
 harness = false

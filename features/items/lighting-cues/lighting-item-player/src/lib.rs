@@ -32,7 +32,7 @@ use item::{Item, ItemId, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::Stage;
 use show_cook::items::{Lists, lists};
-use show_cook::live_items::{ItemLights, Played, PlayingItems};
+use show_cook::live_items::{DeskOverlay, ItemLights, Played, PlayingItems, prepare_overlay};
 use show_cook::tick::{self, Control, Running, Stamp, Tick};
 use std::sync::atomic::Ordering;
 use tempo_map::TempoMap;
@@ -98,6 +98,14 @@ impl LightingItemPlayerController {
     /// `lights` itself, when the tick hasn't taken the builds before it.
     pub fn publish(&mut self, lights: ItemLights) -> Result<(), ItemLights> {
         self.control.publish(lights)
+    }
+
+    /// Hand a live desk overlay to the tick without rebuilding the show.
+    ///
+    /// # Errors
+    /// `overlay` itself, when the tick hasn't drained previous overlays.
+    pub fn publish_overlay(&mut self, overlay: DeskOverlay) -> Result<(), DeskOverlay> {
+        self.control.publish_hand(overlay)
     }
 
     /// The timeline frame last shown.
@@ -217,8 +225,10 @@ struct Shared {
     /// Held ([`LightingSource::hold`]): changes wait for the hold to end,
     /// and are built then, once.
     held: usize,
-    /// A change came while held.
+    /// A full-show change (items, stage, desk, safety, hand) came while held.
     pending: bool,
+    /// A live desk change (`set_live`) came while held.
+    pending_live: bool,
     /// What items play against was set since the last build.
     stage_changed: bool,
     /// The project's safety rules (the strobe ceiling, protected
@@ -245,6 +255,38 @@ struct Shared {
     /// What the last build's cue stack played (`ItemLights::played`): an
     /// edit to items alone plays on from the last take it can't change.
     played: Played,
+    /// Cached timeline press starts and whether any timeline item holds a
+    /// `ClipContent::Press` clip. Recomputed only when timeline items or tempo
+    /// change, never on live busk presses.
+    press_starts: Arc<BTreeMap<playback::ColumnId, Vec<f64>>>,
+    has_presses: bool,
+    press_starts_dirty: bool,
+    /// The last built leader's `show_start`, used to prepare `DeskOverlay`
+    /// with matching clock timing.
+    show_start: f64,
+    /// Whether the currently-published leader build had any timeline `Press`
+    /// clips cut by `desk_items::holds`: if true, releasing or changing those
+    /// holds requires a full rebuild so cut timeline clips reappear.
+    live_cut_timeline: bool,
+}
+
+impl Shared {
+    fn refresh_press_cache(&mut self, tempo: &TempoMap) {
+        if !self.press_starts_dirty {
+            return;
+        }
+        let timeline: Vec<Item> = self.items.values().flatten().cloned().collect();
+        self.has_presses = timeline.iter().any(|item| {
+            item.kind == lighting_item::KIND
+                && lighting_item::LightingItem::from_data(&item.data).is_some_and(|l| desk_items::presses(&l))
+        });
+        self.press_starts = if self.has_presses {
+            Arc::new(desk_items::press_starts(&timeline, tempo))
+        } else {
+            Arc::new(BTreeMap::new())
+        };
+        self.press_starts_dirty = false;
+    }
 }
 
 /// While it lives, the players' builds wait: every track follows, then the
@@ -257,10 +299,18 @@ impl Drop for Hold {
     fn drop(&mut self) {
         let mut shared = self.source.lock();
         shared.held = shared.held.saturating_sub(1);
-        let build = shared.held == 0 && std::mem::take(&mut shared.pending);
+        let (build, live_only) = if shared.held == 0 {
+            let build = std::mem::take(&mut shared.pending);
+            let live_only = !build && std::mem::take(&mut shared.pending_live);
+            (build, live_only)
+        } else {
+            (false, false)
+        };
         drop(shared);
         if build {
             self.source.rebuild();
+        } else if live_only {
+            self.source.apply_live();
         }
     }
 }
@@ -335,23 +385,74 @@ impl LightingSource {
         }
     }
 
+    /// Cached desk, timeline press starts, and tempo for live busk presses:
+    /// avoids cloning the project and re-parsing every lighting item from JSON
+    /// on each press. Returns `None` before any lighting track has followed.
+    #[must_use]
+    pub fn playback_context(&self) -> Option<(playback::Desk, Arc<BTreeMap<playback::ColumnId, Vec<f64>>>, TempoMap)> {
+        let mut shared = self.lock();
+        let tempo = shared.tempo.clone()?;
+        shared.refresh_press_cache(&tempo);
+        Some((shared.desk.clone(), shared.press_starts.clone(), tempo))
+    }
+
     /// What's pressed on the desk from the next frame (a press is applied
     /// by the contract's rule, `playback::Live::apply`, and handed here):
-    /// every player builds again now (when the builds are held, once the
-    /// hold ends).
+    /// updates the live desk overlay lock-free when no timeline presses are
+    /// cut, or rebuilds when timeline presses must be cut/restored (when the
+    /// builds are held, once the hold ends).
     pub fn set_live(&self, live: playback::Live) {
         let mut shared = self.lock();
         if shared.live == live {
             return;
         }
         shared.live = live;
-        shared.whole = true;
         if shared.held > 0 {
-            shared.pending = true;
+            shared.pending_live = true;
             return;
         }
         drop(shared);
-        self.rebuild();
+        self.apply_live();
+    }
+
+    /// Push the current live desk state to the leader: lock-free via
+    /// [`DeskOverlay`] when neither the previous nor new live state cuts any
+    /// timeline `Press` clips, otherwise falls back to [`Self::rebuild`].
+    fn apply_live(&self) {
+        let mut shared = self.lock();
+        shared.players.retain(|player| player.strong_count() > 0);
+        let Some(tempo) = shared.tempo.clone() else { return };
+        let Some(leader) = shared.items.keys().next().copied() else { return };
+        if shared.last_timeline.is_none() || shared.offered.is_some() || shared.stage_changed {
+            shared.whole = true;
+            drop(shared);
+            self.rebuild();
+            return;
+        }
+        shared.refresh_press_cache(&tempo);
+        let holds = desk_items::holds(&shared.live, &shared.press_starts, &tempo);
+        let cuts_now = shared.has_presses && holds.keys().any(|col| shared.press_starts.contains_key(col));
+        if cuts_now || shared.live_cut_timeline {
+            shared.whole = true;
+            drop(shared);
+            self.rebuild();
+            return;
+        }
+        let desk_item = desk_items::item(&shared.desk, &shared.live, &shared.palettes, &holds, &tempo, DESK);
+        let show_start = shared.show_start;
+        let leader_core = shared
+            .players
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|player| *player.track.lock().unwrap_or_else(PoisonError::into_inner) == Some(leader));
+        drop(shared);
+        let Some(player) = leader_core else { return };
+        let lighting = self.get();
+        let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item, &tempo, show_start);
+        if player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish_overlay(overlay).is_err() {
+            self.lock().whole = true;
+            self.rebuild();
+        }
     }
 
     /// What's pressed on the desk now.
@@ -405,18 +506,24 @@ impl LightingSource {
         if let Some(track) = items.first().map(|item| item.track) {
             *own = Some(track);
         }
-        let mut changed = shared.tempo.as_ref() != Some(tempo);
-        shared.whole |= changed;
+        let tempo_changed = shared.tempo.as_ref() != Some(tempo);
+        let mut changed = tempo_changed;
+        shared.whole |= tempo_changed;
+        let mut items_changed = false;
         if let Some(track) = *own {
             let was = shared.items.get(&track);
-            changed |= was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
+            items_changed = was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
+            changed |= items_changed;
             if items.is_empty() {
                 shared.items.remove(&track);
-            } else if changed {
+            } else if items_changed {
                 shared.items.insert(track, items.iter().map(|item| (*item).clone()).collect());
             }
         }
         drop(own);
+        if items_changed || tempo_changed {
+            shared.press_starts_dirty = true;
+        }
         // A player new to the source has nothing to play until it's built.
         changed |= !core.built.swap(true, std::sync::atomic::Ordering::Relaxed);
         // What items play against changed (`set`).
@@ -449,8 +556,29 @@ impl LightingSource {
         let (desk, palettes) = (desk.clone(), palettes.clone());
         let made_from = MadeFrom { timeline, tempo: tempo.clone(), hand, safety: safety.clone(), desk, palettes, live, rate, hz };
         let lists = lists(show);
-        let all = desk_items::played(&made_from.timeline, &made_from.desk, &made_from.live, &made_from.palettes, tempo, DESK);
-        let lights = ItemLights::rebuild(&PlayingItems { stage: Arc::new(stage), lists: &lists, items: &all, tempo, rate, hz, hand }, 0).with_safety(safety);
+        let stage = Arc::new(stage);
+        let starts = desk_items::press_starts(&made_from.timeline, tempo);
+        let holds = desk_items::holds(&made_from.live, &starts, tempo);
+        let resolved: Vec<Item> = made_from
+            .timeline
+            .iter()
+            .map(|item| desk_items::resolve_item(item, &made_from.desk, &made_from.palettes, &holds, tempo))
+            .collect();
+        let desk_item = desk_items::item(&made_from.desk, &made_from.live, &made_from.palettes, &holds, tempo, DESK);
+        let lights = ItemLights::rebuild(
+            &PlayingItems {
+                stage: stage.clone(),
+                lists: &lists,
+                items: &resolved,
+                tempo,
+                rate,
+                hz,
+                hand,
+            },
+            0,
+        );
+        let overlay = prepare_overlay(&stage, &lists, desk_item, tempo, lights.start());
+        let lights = lights.with_overlay(overlay).with_safety(safety);
         let played = lights.played();
         Cooked { made_from, lights, played }
     }
@@ -480,6 +608,7 @@ impl LightingSource {
         let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
+        shared.refresh_press_cache(&tempo);
         let hand = shared.hand;
         let safety = shared.safety.clone();
         let leader = shared.items.keys().next().copied();
@@ -496,6 +625,7 @@ impl LightingSource {
         shared.last_timeline = Some(timeline.clone());
         let before = shared.played.clone();
         let (desk, live, palettes) = (shared.desk.clone(), shared.live.clone(), shared.palettes.clone());
+        let (has_presses, starts) = (shared.has_presses, shared.press_starts.clone());
         let now = |rate: SampleRate, hz: u32| MadeFrom {
             timeline: timeline.clone(),
             tempo: tempo.clone(),
@@ -518,7 +648,19 @@ impl LightingSource {
         if offered.as_ref().is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref()) {
             offered = None;
         }
-        let all = if offered.is_some() { Vec::new() } else { desk_items::played(&timeline, &desk, &live, &palettes, &tempo, DESK) };
+        let holds = desk_items::holds(&live, &starts, &tempo);
+        let cuts_now = has_presses && holds.keys().any(|col| starts.contains_key(col));
+        let (resolved, desk_item) = if offered.is_some() {
+            (Vec::new(), None)
+        } else {
+            let resolved = if has_presses {
+                timeline.iter().map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo)).collect()
+            } else {
+                timeline
+            };
+            let desk_item = desk_items::item(&desk, &live, &palettes, &holds, &tempo, DESK);
+            (resolved, desk_item)
+        };
         let lighting = self.get();
         for player in players {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
@@ -526,6 +668,8 @@ impl LightingSource {
                 let mut shared = self.lock();
                 shared.taken += 1;
                 shared.played = cooked.played;
+                shared.show_start = cooked.lights.start();
+                shared.live_cut_timeline = cuts_now;
                 cooked.lights
             } else if track.is_some() && track == leader {
                 self.lock().built += 1;
@@ -535,7 +679,7 @@ impl LightingSource {
                 let playing = PlayingItems {
                     stage: lighting.stage.clone(),
                     lists: &lighting.lists,
-                    items: &all,
+                    items: &resolved,
                     tempo: &tempo,
                     rate: player.rate,
                     hz: player.hz,
@@ -551,13 +695,21 @@ impl LightingSource {
                         (built, played)
                     }
                 };
-                self.lock().played = played;
+                let show_start = built.start();
+                {
+                    let mut shared = self.lock();
+                    shared.played = played;
+                    shared.show_start = show_start;
+                    shared.live_cut_timeline = cuts_now;
+                }
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start);
                 built
-                // The safety stage, last before the wire: the project's own
-                // rules (`set_safety`; the default until the assembly sets
-                // them), a venue's ceiling among them.
-                .with_safety(&safety)
+                    .with_overlay(overlay)
+                    // The safety stage, last before the wire: the project's own
+                    // rules (`set_safety`; the default until the assembly sets
+                    // them), a venue's ceiling among them.
+                    .with_safety(&safety)
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
             };

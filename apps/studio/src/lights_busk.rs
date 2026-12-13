@@ -397,8 +397,24 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
     if drives.is_empty() {
         return;
     }
-    let mut desk = crate::launcher::phone_desk(screen);
-    fill(screen, &mut desk);
+    let needs_desk = drives.iter().any(|d| {
+        !matches!(
+            d,
+            Drive::Freeze(_) | Drive::Release | Drive::Masters(_) | Drive::View(_) | Drive::Audition(_) | Drive::SongCues(_)
+        )
+    });
+    // Built once, before the batch's presses, when any drive reads it; a
+    // batch of the others (freeze, release, masters) skips the cost. An arm
+    // that reaches for it anyway builds it then, so this list is only a
+    // saving, never a way to panic on stage.
+    let fresh = || {
+        let mut desk = crate::launcher::phone_desk(screen);
+        fill(screen, &mut desk);
+        desk
+    };
+    let built = needs_desk.then(fresh);
+    let late = std::cell::OnceCell::new();
+    let desk = || built.as_ref().unwrap_or_else(|| late.get_or_init(fresh));
     // Song cues switched in this batch: their locks are laid even under All.
     let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
     // Talking on: laid over the stage again after anything that set it.
@@ -413,50 +429,62 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 Some(look) => {
                     let _ = screen.run_playback(PlaybackAction::RecallLook { look, energy: busk.energy, focus: busk.focus, fade: (fade > 0.0).then_some(fade) });
                 }
-                None => desk.hold_presses(hold, fade).into_iter().for_each(|one| press(screen, one)),
+                None => desk().hold_presses(hold, fade).into_iter().for_each(|one| press(screen, one)),
             },
             Drive::Look { look, energy, focus, fade } => {
                 let Some(id) = look_id(screen, &look) else { continue };
                 let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade) });
+                let desk = desk();
                 // The front layer by focus, unless the look has its own at
                 // this focus.
                 let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
                 if !own {
-                    let leads = lead_groups(screen, &desk, &busk.leads);
+                    let leads = lead_groups(screen, desk, &busk.leads);
                     desk.focus_layer(focus, &leads).into_iter().for_each(|one| press(screen, one));
                     desk.lead_aim(&busk.leads).into_iter().for_each(|one| press(screen, one));
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
             Drive::Talking(true) => {}
-            Drive::Talking(false) => talking(screen, busk, &desk, false),
-            Drive::Hit { item, down } | Drive::Fill { item, down } => match shape.cloned().or_else(|| shaped(screen, busk)) {
-                // A library look's hit: on the roles the energy and focus
-                // reach, as strong as its curve says at the energy.
-                Some((groups, strength)) => {
-                    run_fx(screen, desk.item_presses_on(&item, down, &groups));
-                    let mut now = crate::launcher::phone_desk(screen);
-                    fill(screen, &mut now);
-                    let level = if down { strength } else { 1.0 };
-                    now.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
+            Drive::Talking(false) => talking(screen, busk, desk(), false),
+            Drive::Hit { item, down } | Drive::Fill { item, down } => {
+                let desk = desk();
+                match shape.cloned().or_else(|| shaped(screen, busk)) {
+                    // A library look's hit: on the roles the energy and focus
+                    // reach, as strong as its curve says at the energy.
+                    Some((groups, strength)) => {
+                        let runs = desk.item_presses_on(&item, down, &groups);
+                        let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. }));
+                        run_fx(screen, runs);
+                        let level = if down { strength } else { 1.0 };
+                        if added {
+                            let mut now = crate::launcher::phone_desk(screen);
+                            fill(screen, &mut now);
+                            now.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
+                        } else {
+                            desk.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
+                        }
+                    }
+                    None => run_fx(screen, desk.item_presses(&item, down)),
                 }
-                None => run_fx(screen, desk.item_presses(&item, down)),
-            },
+            }
             Drive::Build { item, strength } => {
+                let desk = desk();
                 if strength <= 0.0 {
                     run_fx(screen, desk.item_presses(&item, true));
                 }
                 desk.strength_presses(&item, strength).into_iter().for_each(|one| press(screen, one));
             }
-            Drive::BuildEnd { item } => run_fx(screen, desk.item_presses(&item, false)),
+            Drive::BuildEnd { item } => run_fx(screen, desk().item_presses(&item, false)),
             Drive::Freeze(level) => {
                 let _ = screen.run_playback(PlaybackAction::Freeze { level });
             }
-            Drive::Colour { preset, colour } => colour_preset(screen, &desk, preset, colour),
-            Drive::Speed(by) => desk.speed_presses(by).into_iter().for_each(|one| press(screen, one)),
+            Drive::Colour { preset, colour } => colour_preset(screen, desk(), preset, colour),
+            Drive::Speed(by) => desk().speed_presses(by).into_iter().for_each(|one| press(screen, one)),
             Drive::Desk(presses) => presses.into_iter().for_each(|one| press(screen, one)),
             Drive::Leads(leads) => {
-                let lit = lead_groups(screen, &desk, &leads);
+                let desk = desk();
+                let lit = lead_groups(screen, desk, &leads);
                 desk.focus_layer(busk.focus, &lit).into_iter().for_each(|one| press(screen, one));
                 desk.lead_aim(&leads).into_iter().for_each(|one| press(screen, one));
             }
@@ -472,7 +500,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         }
     }
     if relay {
-        talking(screen, busk, &desk, true);
+        talking(screen, busk, desk(), true);
     }
     if switched || busk.cues != launcher_model::busk::SongCues::All {
         song_cues(screen, busk.cues);
