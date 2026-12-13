@@ -333,6 +333,11 @@ fn run_fx(screen: &Screen, runs: Vec<FxRun>) {
                     let _ = screen.run_playback(PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(id) });
                 }
             }
+            FxRun::AddFlashed { column, effect } => {
+                if let Some(id) = add_effect_entry(screen, column, &effect) {
+                    let _ = screen.run_playback(PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(id), down: true });
+                }
+            }
         }
     }
 }
@@ -457,7 +462,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     // reach, as strong as its curve says at the energy.
                     Some((groups, strength)) => {
                         let runs = desk.item_presses_on(&item, down, &groups);
-                        let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. }));
+                        let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. } | FxRun::AddFlashed { .. }));
                         run_fx(screen, runs);
                         let level = if down { strength } else { 1.0 };
                         if added {

@@ -625,6 +625,10 @@ pub struct ColumnState {
     /// hold of the override rule starts. None while the timeline owns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<f64>,
+    /// When its held entries last went down, in seconds of the timeline:
+    /// where a flashed one-shot starts. None while nothing is held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flashed: Option<f64>,
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -943,14 +947,17 @@ impl Live {
             }
             PlaybackAction::FlashEntry { column: id, entry: which, down } => {
                 let column = column(*id)?;
-                if entry(column, *which)?.mode == Mode::Latch {
-                    return Err(PlaybackError::LatchFlashed { column: id.0, entry: which.0 });
-                }
-                // A flash never changes who owns the column.
+                entry(column, *which)?;
+                // A flash never changes who owns the column: a latching
+                // entry flashed (a busk one-shot's) plays over the show
+                // while it's down, and takes nothing from it.
                 let state = next.columns.entry(*id).or_default();
                 state.held.retain(|e| e != which);
                 if *down {
                     state.held.push(*which);
+                    state.flashed = since;
+                } else if state.held.is_empty() {
+                    state.flashed = None;
                 }
             }
             PlaybackAction::SetColumnParam { column: id, param, value } => {
@@ -961,10 +968,10 @@ impl Live {
                 if pinned(column) {
                     return Err(PlaybackError::PinnedColumn { column: id.0 });
                 }
-                let state = next.columns.entry(*id).or_default();
-                state.params.set(*param, *value);
-                state.owner = by.clone();
-                state.since = since;
+                // A parameter moves how the column plays, not who plays it:
+                // a busk's strength on a column the show plays leaves it the
+                // show's.
+                next.columns.entry(*id).or_default().params.set(*param, *value);
             }
             PlaybackAction::LockColumn { column: id, on } => {
                 column(*id)?;

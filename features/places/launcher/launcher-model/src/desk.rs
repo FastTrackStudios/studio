@@ -497,6 +497,9 @@ pub enum FxRun {
     /// The column has no entry running library effect `effect`: add one
     /// (a desk change, one undo step), then select it.
     Add { column: u32, effect: String },
+    /// As `Add`, then flash it down: a one-shot's, over the show, the
+    /// column's owner untouched.
+    AddFlashed { column: u32, effect: String },
 }
 
 impl PhoneDesk {
@@ -769,7 +772,7 @@ impl PhoneDesk {
         self.item_presses(item, down)
             .into_iter()
             .filter(|run| match run {
-                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column }) | FxRun::Add { column, .. } => allowed.contains(column),
+                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column }) | FxRun::Add { column, .. } | FxRun::AddFlashed { column, .. } => allowed.contains(column),
                 FxRun::Press(_) => true,
             })
             .collect()
@@ -822,11 +825,13 @@ impl PhoneDesk {
         };
         self.item_entries(item)
             .into_iter()
-            .map(|(column, entry, flash)| match (entry, flash, down) {
-                (Some(entry), true, down) => FxRun::Press(DeskPress::Flash { column, entry, down }),
-                (Some(entry), false, true) => FxRun::Press(DeskPress::Select { column, entry }),
-                (None, _, true) => FxRun::Add { column, effect: effect.clone().unwrap_or_default() },
-                (_, _, false) => FxRun::Press(DeskPress::Release { column }),
+            // Flashed, a latching entry too: a hit, fill or build plays over
+            // the show while it's down and takes no column from it (a select
+            // would, and a release would leave it the hand's).
+            .filter_map(|(column, entry, _)| match (entry, down) {
+                (Some(entry), down) => Some(FxRun::Press(DeskPress::Flash { column, entry, down })),
+                (None, true) => Some(FxRun::AddFlashed { column, effect: effect.clone().unwrap_or_default() }),
+                (None, false) => None,
             })
             .collect()
     }

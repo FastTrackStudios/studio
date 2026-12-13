@@ -481,10 +481,11 @@ fn an_item_flashes_selects_or_adds_and_a_build_sets_its_strength() {
     let white = FxItem::Entry("White flash".into());
     assert_eq!(desk.item_presses(&white, true), vec![FxRun::Press(DeskPress::Flash { column: 4, entry: 400, down: true }), FxRun::Press(DeskPress::Flash { column: 7, entry: 700, down: true })]);
     let strobe = FxItem::Entry("Strobe".into());
-    assert_eq!(desk.item_presses(&strobe, true), vec![FxRun::Press(DeskPress::Select { column: 3, entry: 301 })]);
-    assert_eq!(desk.item_presses(&strobe, false), vec![FxRun::Press(DeskPress::Release { column: 3 })]);
+    // A latching entry flashed too: over the show, the column not taken.
+    assert_eq!(desk.item_presses(&strobe, true), vec![FxRun::Press(DeskPress::Flash { column: 3, entry: 301, down: true })]);
+    assert_eq!(desk.item_presses(&strobe, false), vec![FxRun::Press(DeskPress::Flash { column: 3, entry: 301, down: false })]);
     let rise = FxItem::Effect("rise".into());
-    assert_eq!(desk.item_presses(&rise, true), vec![FxRun::Add { column: 3, effect: "rise".into() }], "added where there's none");
+    assert_eq!(desk.item_presses(&rise, true), vec![FxRun::AddFlashed { column: 3, effect: "rise".into() }], "added where there's none, flashed");
     assert_eq!(desk.strength_presses(&strobe, 0.4), vec![DeskPress::Param { column: 3, param: DeskParam::Level, value: 0.4 }, DeskPress::Param { column: 3, param: DeskParam::Size, value: 0.4 }]);
     assert_eq!(desk.library_run(&[0, 1], "strobe"), vec![FxRun::Press(DeskPress::Select { column: 3, entry: 301 })], "Movers has no FX column");
 }
@@ -599,6 +600,7 @@ mod auto {
 fn song_cues_travel_to_the_desk_and_back_to_song_lets_go_of_everything() {
     use crate::busk::{Busk, BuskPress, Change, Drive, Hold, SongCues};
     let mut busk = Busk::default();
+    busk.auto = true;
     assert_eq!(busk.cues, SongCues::All, "the song's lighting plays by default");
     assert_eq!(busk.press(BuskPress::SongCues(SongCues::Hits)), vec![Drive::SongCues(SongCues::Hits)]);
     assert_eq!(busk.cues, SongCues::Hits);

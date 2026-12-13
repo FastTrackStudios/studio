@@ -165,7 +165,7 @@ fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
     let by = Owner::Hand { by: "busk".into() };
     for run in desk.item_presses_on(&item, true, &groups) {
         let (column, entry) = match run {
-            FxRun::Add { column, effect } => {
+            FxRun::AddFlashed { column, effect } | FxRun::Add { column, effect } => {
                 // As lights_busk::add_effect_entry: an FX palette and an entry.
                 let palette = palette::Palette::new(effect.clone(), Body::Fx(palette::Fx { effect: effect.clone(), ..palette::Fx::default() }));
                 if let Ok(with) = played.apply(&project::ProjectAction::Palette(palette::PaletteAction::AddPalette { palette })) {
@@ -176,10 +176,10 @@ fn a_library_look_seeded_onto_room_138_plays_by_energy_and_focus() {
                 played = played.apply(&project::ProjectAction::Desk(playback::DeskAction::AddDeskEntry { column: ColumnId(column), entry, index: usize::MAX })).unwrap();
                 (column, id)
             }
-            FxRun::Press(DeskPress::Select { column, entry }) => (column, entry),
+            FxRun::Press(DeskPress::Select { column, entry } | DeskPress::Flash { column, entry, .. }) => (column, entry),
             other => panic!("{other:?}"),
         };
-        live = live.apply(&played.show.desk, &PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) }, &by, 0.0).unwrap();
+        live = live.apply(&played.show.desk, &PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down: true }, &by, 0.0).unwrap();
     }
     let hit_columns: Vec<u32> = phone(&played).strength_presses_on(&item, strength, &groups).iter().filter_map(|p| match p {
         DeskPress::Param { column, param: DeskParam::Level, value } => {

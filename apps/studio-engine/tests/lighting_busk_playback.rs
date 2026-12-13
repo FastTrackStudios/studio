@@ -14,7 +14,7 @@ mod studio_parts;
 use project::Project as _;
 use studio_engine::{Config, Engine, EngineAction, Output};
 use support::{
-    BuskItems, BuskOp, apply_drives, desk_live, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show,
+    BuskItems, BuskOp, apply_drives, apply_shaped, desk_live, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show,
     phone_desk, release, synced_busk,
 };
 use transport::TransportAction;
@@ -259,5 +259,55 @@ fn chained_busk_operations_back_to_back_preserve_show_state() {
         if let Some(diff) = diff_lights(&b, &r) {
             panic!("chained busk return mismatch at frame +{f}: {diff}");
         }
+    }
+}
+
+/// Hit and Fill as the app plays them under a library look (on the roles
+/// reached, at the look's strength, an effect added where a column has
+/// none) layer over the playing show: they change the DMX while down, and
+/// after it's exactly the show's, every column's owner as it was before.
+#[test]
+fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
+    let imported = import_out_of_the_black();
+    let effects_ref = tempfile::tempdir().expect("effects tempdir");
+    let effects_busk = tempfile::tempdir().expect("effects tempdir");
+    let cfg = Config { output: Output::Offline, block_frames: 480, ..Config::default() };
+    let reference = studio_parts::start(cfg.clone()).expect("start reference");
+    let busked = studio_parts::start(cfg).expect("start busked");
+    load_show(&reference, &imported, effects_ref.path(), true);
+    load_show(&busked, &imported, effects_busk.path(), true);
+    let desk = phone_desk(&busked);
+    let items = BuskItems::pick(&desk);
+    let groups: Vec<String> = desk.groups.iter().map(|g| g.name.clone()).collect();
+    let seek = EngineAction::Transport(TransportAction::SeekNow { seconds: 30.0 });
+    reference.execute(seek.clone()).expect("seek ref");
+    busked.execute(seek).expect("seek busk");
+    reference.execute(EngineAction::Transport(TransportAction::Play)).expect("play ref");
+    busked.execute(EngineAction::Transport(TransportAction::Play)).expect("play busk");
+    step_both(&reference, &busked, 8);
+    let owners = |engine: &Engine| desk_live(engine).columns.iter().map(|(c, s)| (*c, s.owner.clone())).collect::<Vec<_>>();
+    let effect = launcher_model::live_fx::FxItem::Effect("flash".into());
+    for (name, item) in [("hit", items.hit.item.clone()), ("fill", items.fill.clone()), ("flash effect", effect)] {
+        let before = owners(&busked);
+        apply_shaped(&busked, &item, true, &groups, 0.6);
+        let mut changed = false;
+        for _ in 0..6 {
+            step_both(&reference, &busked, 1);
+            changed |= diff_lights(&busked.lights().unwrap(), &reference.lights().unwrap()).is_some();
+        }
+        assert!(changed, "{name}: the DMX never changed while it was down");
+        apply_shaped(&busked, &item, false, &groups, 0.6);
+        step_both(&reference, &busked, 2);
+        for frame in 0..10 {
+            step_both(&reference, &busked, 1);
+            if let Some(diff) = diff_lights(&busked.lights().unwrap(), &reference.lights().unwrap()) {
+                panic!("{name}: after it (frame +{frame}) not the show's DMX: {diff}");
+            }
+        }
+        let after = owners(&busked);
+        let hand = |o: &[(playback::ColumnId, playback::Owner)]| o.iter().filter(|(_, w)| *w != playback::Owner::Timeline).count();
+        assert_eq!(hand(&after), hand(&before), "{name}: it took columns from the show: {after:?}");
+        let stuck: Vec<_> = desk_live(&busked).columns.into_iter().filter(|(_, s)| !s.live.is_empty() || !s.held.is_empty()).collect();
+        assert!(stuck.is_empty(), "{name}: left on the desk: {stuck:?}");
     }
 }

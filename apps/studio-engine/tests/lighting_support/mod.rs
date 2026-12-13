@@ -343,6 +343,11 @@ fn run_fx(engine: &Engine, runs: Vec<FxRun>) {
                     run_desk_press(engine, DeskPress::Select { column, entry });
                 }
             }
+            FxRun::AddFlashed { column, effect } => {
+                if let Some(entry) = add_effect_entry(engine, column, &effect) {
+                    run_desk_press(engine, DeskPress::Flash { column, entry, down: true });
+                }
+            }
         }
     }
 }
@@ -612,4 +617,17 @@ pub fn dmx_energy(lights: &dmx_outlet::Lights) -> u64 {
         .flat_map(|(_, levels)| levels.iter())
         .map(|b| u64::from(*b))
         .sum()
+}
+
+/// A hit or fill as `lights_busk::drive_with` plays one under a library
+/// look: its entries on `groups` (an effect added where a column has none),
+/// as strong as `strength` while down, full again when up.
+pub fn apply_shaped(engine: &Engine, item: &FxItem, down: bool, groups: &[String], strength: f32) {
+    let _built_once = engine.hold_lighting_builds();
+    let desk = phone_desk(engine);
+    run_fx(engine, desk.item_presses_on(item, down, groups));
+    let now = phone_desk(engine);
+    for one in now.strength_presses_on(item, if down { strength } else { 1.0 }, groups) {
+        run_desk_press(engine, one);
+    }
 }

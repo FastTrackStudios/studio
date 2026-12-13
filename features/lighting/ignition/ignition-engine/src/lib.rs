@@ -246,6 +246,15 @@ impl Ignition {
                     }
                 }
                 Drive::Release => self.desk_press(DeskPress::ReleaseAll),
+                // A hold let go: what it took, then the show seen again.
+                Drive::HoldOff { hold } => {
+                    let mut columns: Vec<u32> = self.live.columns.iter().filter(|(_, c)| c.locked).map(|(id, _)| id.0).collect();
+                    columns.extend(desk.hold_columns(hold));
+                    columns.sort_unstable();
+                    columns.dedup();
+                    columns.into_iter().for_each(|column| self.desk_press(DeskPress::Release { column }));
+                    self.quietly(&PlaybackAction::HoldOverShow { on: false });
+                }
                 Drive::Hit { item, down } | Drive::Fill { item, down } => self.run_fx(desk.item_presses(&item, down)),
                 Drive::Build { item, strength } => {
                     if strength <= 0.0 {
@@ -278,6 +287,11 @@ impl Ignition {
                 FxRun::Add { column, effect } => {
                     if let Some(entry) = self.add_effect_entry(column, &effect) {
                         self.quietly(&PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) });
+                    }
+                }
+                FxRun::AddFlashed { column, effect } => {
+                    if let Some(entry) = self.add_effect_entry(column, &effect) {
+                        self.quietly(&PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down: true });
                     }
                 }
             }
