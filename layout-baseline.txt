@@ -151,7 +151,7 @@
 0	ignition (app) -> lan-carrier (impl): not allowed. A app may depend on: contract, library, ui, assembly
 0	ignition (app) -> studio (app): not allowed. A app may depend on: contract, library, ui, assembly
 2	ignition-engine: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
-21	ignition-library: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
+22	ignition-library: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 6	ignition-link: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 0	ignition-web (app) -> studio-web (app): not allowed. A app may depend on: contract, library, ui, assembly
 0	ignition-web: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
@@ -171,7 +171,7 @@
 0	launcher-dev (app) -> setlist-files (impl): not allowed. A app may depend on: contract, library, ui, assembly
 0	launcher-dev: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 8	launcher-home: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-20	launcher-model: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
+21	launcher-model: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 11	launcher-view: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 21	level-scale: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 4	library-bundle: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
