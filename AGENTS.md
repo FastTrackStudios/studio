@@ -60,7 +60,7 @@ just check       # clippy for every target with -D warnings, and cargo xtask lay
 just fmt         # cargo fmt --all -- --check
 just ci          # fmt, check, test: the whole, strict version
 just ci-pr       # what a pull request's `PR checks` runs (see below)
-just new <kind> <name> [<area>/<feature>]    # a new crate, in the right folder
+just new <kind> <name> [<area>/<feature> | <app>]    # a new crate, in the right folder
 just rebuilds    # how many crates recompile when each crate is edited
 just engine      # run the engine (it exports to the collector on :4318)
 ```
@@ -98,7 +98,7 @@ anything else.
 |---|---|
 | `foundation/<crate>` | the contracts everything stands on (`time`, `processor`, `audio`…). Contracts only. Hardly ever edited |
 | `features/<area>/<feature>/<crate>` | a feature's contract, its implementations and its screens, side by side. What every feature in an area shares goes in `features/<area>/shared/` |
-| `apps/<crate>` | the binaries, and the assemblies that wire them |
+| `apps/<app>` | an app's binary; `apps/<app>/<platform>-assembly` its wiring on one platform, `apps/<app>/<program>` another program it ships. An app uses only its own assemblies (the style guide's crate-layout, "Several apps, several platforms") |
 | `xtask/` | the one tool |
 
 Names are what a person would call the thing, with no abbreviations. Inside a
@@ -122,7 +122,8 @@ The line that does the work: **an implementation is used by assemblies only**,
 so editing one recompiles itself, an assembly and the apps. `cargo xtask layout`
 also fails when an implementation recompiles **more than three crates**.
 
-Make every crate with `cargo xtask new <kind> <name> [<area>/<feature>]`. It
+Make every crate with `cargo xtask new <kind> <name> [<area>/<feature>]` (an
+assembly: `cargo xtask new assembly <app>-<platform>-assembly <app>`). It
 writes the manifest with its kind, the starting `lib.rs` or `main.rs`, and the
 crate's one line in the root manifest.
 

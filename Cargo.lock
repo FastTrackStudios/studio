@@ -11554,8 +11554,8 @@ dependencies = [
 
 [[package]]
 name = "layout"
-version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?rev=8067eba49a3e4dc19a385dcee6a5871ebe470126#8067eba49a3e4dc19a385dcee6a5871ebe470126"
+version = "0.2.0"
+source = "git+https://github.com/Codys-Wright/rust-best-practices?rev=7574c0b99cb5569b4c5126cc742590abaf69916c#7574c0b99cb5569b4c5126cc742590abaf69916c"
 dependencies = [
  "serde_json",
 ]

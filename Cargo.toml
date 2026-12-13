@@ -544,7 +544,7 @@ architect-process-view = { git = "https://github.com/FastTrackStudios/architect"
 architect-surface = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
 architect-mcp = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
 architect-luau = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
-layout = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" } # lean-0.1.1 + the state-read fix + surface, MCP and Luau (branch lean-mcp-and-scripting, on lean-transport-fix); back to a tag once the owner cuts one
+layout = { git = "https://github.com/Codys-Wright/rust-best-practices", rev = "7574c0b99cb5569b4c5126cc742590abaf69916c", package = "layout" } # the style guide's tools/layout 0.2.0: several apps, an assembly per app and platform
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 # Old Studio's song store read from its bytes (old-session): zstd in pure
