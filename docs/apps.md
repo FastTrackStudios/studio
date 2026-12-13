@@ -30,9 +30,10 @@ the playhead) and its chart, synced to Session's transport: the player
 sees where they are and what comes next while Signal fires its patch
 changes live at the right section or bar. The chart comes from the same
 crates as Session's and FastTrackStudio's; Signal displays it, it doesn't
-edit it. (Built: the patch changes. Not yet built in the Signal app: the
-progress bar and the chart, which wait for Signal to carry the launcher's
-Chart tab and progress slot.)
+edit it. (Built: the patch changes, and, since 2026-12-12 (#1179), the
+progress bar and the chart on the desktop's rig screen: the song strip
+around Session's `progress_view::ProgressBar` and the chart pane,
+`features/signal/app/signal-pages` (`song_strip.rs`, `chart_pane.rs`).)
 
 **Signal's layout is old Signal's (owner, 2026-12-11).** On an iPad, a
 desktop and the web (any width past a phone's) Signal's view is the old
@@ -74,8 +75,9 @@ Follows from this:
 - Teams, events/lineups and setlist editing move out of Session (and the
   combined Studio) into FastTrackStudio; the Overview in each app becomes a
   read of the set it pulled.
-- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`),
-  web first (fasttrackstudio.app), then desktop and iOS, built from the same
+- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`,
+  not started: the folder doesn't exist yet), web first
+  (fasttrackstudio.app), then desktop and iOS, built from the same
   crates (setlists, teams, people, shares, the listen/render path for
   reviews).
 - FastTrackStudio plays: the reference audio of each song, synced with its

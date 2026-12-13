@@ -1,23 +1,44 @@
-# Studio, rebuilt
+# FastTrackStudio
 
-![Three people on one project: Cody in the Studio look soloing from the track panel, Ana in the Ableton look adding, moving and deleting notes in the MIDI editor, Sam in the Pro Tools look at the mixer](docs/showcase/three-clients.gif)
+A family of apps for preparing and playing a live show. **Session** holds the songs, the timeline and the tracks; **Ignition** plays the lights and **Signal** the rig against that same timeline. All join one shared session, each in its own domain and each able to run alone. A fourth app, **FastTrackStudio**, for teams, setlist planning and client reviews, is designed and not built yet.
 
-*Three people in one session, each in their own window, theme and screenset: real windows drawn headless,
-every step a pointer or a key through the views, each person's edits arriving in the others' windows.
-Made by `just showcase-publish` from `apps/showcase/scripts/three-clients.styx`: 29 steps, all 29
-through the UI. A red line is a step the UI can't do yet; an orange "via action" badge is one done by
-naming the action instead.*
+Status: in development. One CalVer version for every app (`26.12.N`), Rust 1.99.1. This is the Studio rewrite, which became `main` on 2026-12-11; the old `main` is the `legacy` branch.
 
-This branch (`rewrite`) is Studio rebuilt on the FastTrackStudios Rust style guide:
-the same functionality, far fewer lines, and a crate graph where an edit recompiles
-what it touches. It started empty and shares no history with `main`.
+## The apps
 
-- The plan: `proposals/studio/README.md` in `Codys-Wright/rust-best-practices`.
-- The state of the work: `proposals/studio/REPORT.md` there (branch `studio-rewrite`).
-- Work lands here from `rw/<task>` branches, only after their checks pass.
+| App | What it does | Runs on | Code | Web address |
+|---|---|---|---|---|
+| **Session** | the coordinator: setlists, songs, charts, the timeline and its playback, the mixer and editor; the show link the others follow | desktop, iOS, web | [`apps/session`](apps/session/README.md), web [`apps/session-web`](apps/session-web/README.md) | `session.fasttrackstudio.app` |
+| **Ignition** | lights: each song's light show on its timeline, the busk, DMX out, the 3D stage; `ignition mcp` for agents | desktop, iOS, web | [`apps/ignition`](apps/ignition/README.md), web [`apps/ignition-web`](apps/ignition-web/README.md) | `ignition.fasttrackstudio.app` |
+| **Signal** | the rig: profiles, patches and the live rig, patch changes following the song; loads inside Session like a plugin | desktop, iOS, web | [`apps/signal`](apps/signal/README.md), web [`apps/signal-web-app`](apps/signal-web-app/README.md) | `signal.fasttrackstudio.app` |
+| **FastTrackStudio** | the organizational app: teams, events and setlist planning, shares, client mix reviews | web first, then desktop and iOS (designed) | not started: `apps/fasttrackstudio` doesn't exist | `fasttrackstudio.app` |
 
-Nothing here replaces `main` until every item of the gate in the plan's
-`ORCHESTRATION.md` is met.
+Studio, the combined app (`apps/studio`, web at `/studio/`), is kept as the show's fallback, and Session, Ignition and Signal are thin binaries over its library until each has crates of its own. The three web builds are `apps/studio-web`'s shell launched as each app.
+
+- **What each app is, and how they share one song document:** [`docs/apps.md`](docs/apps.md).
+- **What every folder in `apps/` is** (apps, web builds, assemblies, engine, dev tools): [`apps/README.md`](apps/README.md).
+- **Working in the repo, with the commands and rules:** [`AGENTS.md`](AGENTS.md).
+
+## Run it
+
+```sh
+devenv shell -- just studio    # the combined app in a window (a session folder or a .rpp as argument)
+devenv shell -- just engine    # the engine process, serving on 127.0.0.1:7410
+```
+
+The environment is the devenv shell (Rust 1.99.1, mold, kache); `.envrc` loads it through direnv. Each app's folder says how to build and bundle it; [`AGENTS.md`](AGENTS.md) has the table.
+
+## Where the code is
+
+- `apps/`: the binaries and the assemblies that wire them.
+- `features/<area>/<feature>/<crate>`: the shared crates every app is built from (contracts, implementations, screens), in areas such as `session`, `lighting`, `signal`, `engine`, `ui`.
+- `foundation/`: the contracts everything stands on (`time`, `processor`, `audio`, `dmx`, `midi`…).
+- `docs/`: [`apps.md`](docs/apps.md), [`ignition/`](docs/ignition/README.md), [`signal/`](docs/signal/mcp.md), [`session/`](docs/session/mcp.md), [`mcp/`](docs/mcp/devices.md), [`web.md`](docs/web.md), [`telemetry.md`](docs/telemetry.md).
+- `xtask/`: the one tool (`cargo xtask layout`, `cargo xtask new`).
+
+## For coding agents
+
+[`AGENTS.md`](AGENTS.md) is the entry: what is where, the commands, the crate layout rules and how a change lands. The `rust-style` skill is the style guide as a review; load it before writing Rust here.
 
 ## Following Ableton Live on another computer
 
@@ -35,6 +56,14 @@ studio find-ableton                   # the Lives with Studio Link on this netwo
 Everything below is made by scripts, not by hand: `apps/showcase/README.md` says how, and
 `just showcase-publish` makes it all again. The looks are the theme packs' (`just themes` fetches
 them).
+
+![Three people on one project: one in the Studio look soloing from the track panel, one in the Ableton look adding, moving and deleting notes in the MIDI editor, one in the Pro Tools look at the mixer](docs/showcase/three-clients.gif)
+
+*Three people in one session, each in their own window, theme and screenset: real windows drawn headless,
+every step a pointer or a key through the views, each person's edits arriving in the others' windows.
+Made by `just showcase-publish` from `apps/showcase/scripts/three-clients.styx`: 29 steps, all 29
+through the UI. A red line is a step the UI can't do yet; an orange "via action" badge is one done by
+naming the action instead.*
 
 ### The arrangement
 

@@ -1,5 +1,7 @@
 # engine
 
+**Engine process and its command line.** Current. `just engine` runs it; `apps/studio-engine` is the assembly it is built from, not this process.
+
 The engine process, serving its actions over HTTP and MCP, and the command line that talks to it.
 
 ```bash

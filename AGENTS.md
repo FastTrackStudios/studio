@@ -1,18 +1,56 @@
-# Studio, the rewrite: how to work here
+# Studio: how to work here
 
-This branch (`rewrite` of FastTrackStudios/studio) is Studio rebuilt on the
-FastTrackStudios Rust style guide: the same functionality, far fewer lines, and
-a crate graph where an edit recompiles what it touches. It started empty and
-shares no history with `main`; nothing here replaces `main` until every item
-of the swap gate in the plan is met.
+This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios style guide: the same functionality as the old Studio in far fewer lines, and a crate graph where an edit recompiles what it touches. [`README.md`](README.md) is the front door; [`docs/apps.md`](docs/apps.md) says what each app is and how they share one song document.
 
-- The plan: `proposals/studio/README.md` in `Codys-Wright/rust-best-practices`
-  (branch `studio-rewrite`); the brief every worker follows is
-  `proposals/studio/ORCHESTRATION.md` there.
-- The style guide: `docs/content/` in that repository, and the `rust-style`
-  skill, which is the guide as a review. Load it before writing Rust here.
-- Work lands on `rewrite` from `rw/<task>` branches, merged by the integrator
-  only after CI is green. Never push to `main`.
+- The style guide: `docs/content/` in the `rust-best-practices` repository, and the `rust-style` skill, which is the guide as a review. Load it before writing Rust here.
+- The rewrite's plan and the brief its workers followed: `proposals/studio/README.md` and `proposals/studio/ORCHESTRATION.md` in that repository.
+
+## What's here
+
+**The four apps and their folders** (every folder of `apps/` is described in [`apps/README.md`](apps/README.md), and has its own `README.md`):
+
+| App | Folders |
+|---|---|
+| Session | `apps/session` (package `session-app`), web `apps/session-web` |
+| Ignition | `apps/ignition`, web `apps/ignition-web`, the 3D stage's page `apps/stage-page`, its viewer `apps/stage-viz` |
+| Signal | `apps/signal` (package `signal-app`), desktop wiring `apps/signal-assembly`, web `apps/signal-web-app`, the rig's browser module `apps/signal-web` |
+| FastTrackStudio | not started: `apps/fasttrackstudio` doesn't exist yet (designed in `docs/apps.md`) |
+
+`apps/studio` is the older combined app and also the library Session, Ignition and Signal launch (`studio::launch::main_as(Product::…)`), so an edit there reaches all three. `apps/studio-web` is the web shell every web build runs in.
+
+**The shared layers** the apps are built from:
+
+- `features/<area>/<feature>/<crate>`: contracts, implementations and screens, by area (`session`, `lighting`, `signal`, `engine`, `ui`, `control`, `project`…). The screens of Signal are `features/signal/app/signal-pages`.
+- `foundation/`: the contracts everything stands on (`time`, `processor`, `audio`, `dmx`, `midi`…).
+- The engine: `features/engine/` (graph, clock, devices, set playback…), assembled by `apps/studio-engine` and run as a process by `apps/engine`.
+- Assemblies (`kind = "assembly"`): `apps/studio-assembly`, `apps/signal-assembly`, `apps/studio-web-assembly`, `apps/studio-ios-assembly`, `apps/studio-engine`, `apps/signal-web`, `apps/studio-web-engine`.
+
+**Building an app** (each app's `README.md` has its own line):
+
+| Target | Command |
+|---|---|
+| macOS app (signs and notarizes on the build host; `NOTARIZE=0` signs only) | `APP=<studio\|ignition\|session\|signal> scripts/bundle/macos.sh` |
+| iPhone app | `APP=<studio\|ignition\|session\|signal> scripts/bundle/ios.sh sim\|device`; TestFlight upload: `APP=<ignition\|session\|signal> scripts/bundle/testflight.sh` |
+| Linux (Studio) | `just bundle-linux` |
+| Web, one app | `just web-app-session`, `just web-app-ignition`, `just web-app-signal` (or `just web-apps`; `just web-apps-check` walks them in headless Chrome); Studio: `just bundle-web` |
+| Run in a window | `just studio`; the engine alone: `just engine` |
+
+These are `dx bundle` underneath (each app's `Dioxus.toml`); the scripts add signing, notarizing and what iOS can't take.
+
+**Where the docs are:**
+
+- Apps and the shared session: [`docs/apps.md`](docs/apps.md); devices, modes and roles: [`docs/devices-and-modes.md`](docs/devices-and-modes.md).
+- Ignition: [`docs/ignition/`](docs/ignition/README.md). Signal: `docs/signal/` (`mcp.md`, `factory.md`, `plans.md`). Session: [`docs/session/mcp.md`](docs/session/mcp.md). Each app's MCP server is `<app> mcp`.
+- MCP across devices: [`docs/mcp/devices.md`](docs/mcp/devices.md). The web builds and landing pages: [`docs/web.md`](docs/web.md), `docs/web/landing.md`.
+- Telemetry and observing the apps: [`docs/telemetry.md`](docs/telemetry.md), `docs/agents/`. Tests: `TESTS.md`; performance baselines: `PERF.md`.
+
+## Branches and merging
+
+`main` is the one long-lived branch. The rewrite became `main` on 2026-12-11 (#1161); the old `main` is kept unchanged as the branch `legacy`.
+
+- Work on a short-lived branch from `origin/main` (`<type>/<slug>`, for example `docs/app-map`), open a pull request into `main` and title it as a conventional commit, as `git log` shows (`feat(signal): …`, `fix(ci): …`, `docs: …`). A lone PR is squash-merged.
+- `main` takes changes only by pull request. Its ruleset requires the `PR checks` status (next section); the full suite runs on `main` after each merge.
+- Releases are tags of `main`, one CalVer version (`YY.M.MICRO`) for every app (`docs/apps.md`, "Versions"); the fleet's `release-workflow` skill has the steps.
 
 ## Commands
 
@@ -168,7 +206,7 @@ Every service is wrapped in `architect::Traced` once, in its assembly.
 
 - A worker owns one folder (a feature, or one crate) and edits nothing outside it.
 - **The shared files are edited only by the integrator**: the root `Cargo.toml`,
-  the assemblies (`apps/studio-engine`, and later `apps/studio-screens`), and
+  the assemblies (the `kind = "assembly"` crates of `apps/`), and
   `layout-budget.txt`. The one exception is the line `cargo xtask new` adds to
   the root manifest for a new crate; say so in the report.
 - A recompile count that goes up needs `cargo xtask layout --record` and a
