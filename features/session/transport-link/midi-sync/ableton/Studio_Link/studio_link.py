@@ -29,7 +29,7 @@ import time
 import Live
 from _Framework.ControlSurface import ControlSurface
 
-from . import osc, settings
+from . import osc, ports, settings
 from .config import COMMANDS, MEASURE
 
 #: The command ports, in the order they're wanted (a lone port still works).
@@ -91,20 +91,20 @@ class StudioLink(ControlSurface):
         try the earlier ones again (and keep the later one too, so a Studio
         already on it isn't cut off)."""
         best = PORTS.index(self._commands[0][0]) if self._commands else len(PORTS)
-        for index, port in enumerate(PORTS[:best]):
-            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            try:
-                probe.bind(("0.0.0.0", port))
-            except (OSError, socket.error):
-                probe.close()
-                continue
-            probe.setblocking(False)
-            self._commands.insert(0, (port, probe))
-            taken = [p for p, _ in self._commands]
-            if index > 0:
-                self.log_message("Studio Link: port %s taken by something else, commands on %d" % (", ".join(str(p) for p in PORTS[:index]), port))
-            self.log_message("Studio Link: Studio's commands are ours (port %s)" % ", ".join(str(p) for p in taken))
+        found = ports.first_free(PORTS, best)
+        if found is None:
             return
+        index, port, probe = found
+        self._commands.insert(0, (port, probe))
+        taken = [p for p, _ in self._commands]
+        if index > 0:
+            self.log_message("Studio Link: port %s taken by something else, commands on %d" % (", ".join(str(p) for p in PORTS[:index]), port))
+        self.log_message("Studio Link: Studio's commands are ours (port %s)" % ", ".join(str(p) for p in taken))
+        # Live's status bar, where someone setting this up looks first.
+        try:
+            self.show_message("Studio Link: listening on port %d" % port)
+        except Exception:
+            pass
 
     def _active(self):
         return not self._device

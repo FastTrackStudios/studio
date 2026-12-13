@@ -119,6 +119,20 @@ fn a_connect_says_hello_with_studios_own_address_and_is_done_once_live_is_heard(
 }
 
 #[test]
+fn a_connect_with_no_port_tries_each_port_of_the_list_until_live_answers() {
+    // The first ports of the list are taken by something that says nothing
+    // (here: held, silent); Studio Link answers on a later one.
+    let silent_a = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+    let silent_b = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+    let live = FakeLive::start(false);
+    let ports = [silent_a.local_addr().expect("bound"), silent_b.local_addr().expect("bound"), live.address];
+    let (follow, listen) = listening();
+    let connected = connect("localhost", &ports, listen, Duration::from_secs(3), hears(&follow)).expect("heard on the third");
+    assert_eq!(connected.live, Remote { host: "localhost".into(), port: live.address.port() }, "controls Live on the port that answered");
+    assert_eq!(live.told(), Some(("127.0.0.1".to_string(), listen)));
+}
+
+#[test]
 fn nothing_on_lives_port_is_said() {
     // A port just let go of: nothing takes it.
     let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port").local_addr().expect("bound");

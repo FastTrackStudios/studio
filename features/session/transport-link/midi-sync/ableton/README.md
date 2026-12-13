@@ -15,7 +15,7 @@ track, Studio Link sends nothing; without it, Studio Link sends (it looks
 every second). Commands are done by whichever holds the command port
 (9001); both do them alike. If something else holds 9001, Studio Link takes
 the first free of 47201, 47202, 47203 (`config.py` `COMMANDS`, the same list
-as `transport_link::COMMAND_PORTS`) and logs which.
+as `transport_link::COMMAND_PORTS`), logs which and shows it in Live's status bar (`ports.py`, tested in `tests.py`).
 
 Measured on voyager (Live 12.4.16, 48 kHz, one recording of both, Studio's
 follower run on each against the device):

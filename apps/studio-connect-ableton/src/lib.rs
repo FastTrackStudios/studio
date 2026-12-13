@@ -32,7 +32,7 @@ macro_rules! script {
 }
 
 /// The script, every file Live loads (not its tests).
-pub const FILES: &[(&str, &[u8])] = script!["__init__.py", "config.py", "osc.py", "settings.py", "studio_link.py"];
+pub const FILES: &[(&str, &[u8])] = script!["__init__.py", "config.py", "osc.py", "ports.py", "settings.py", "studio_link.py"];
 
 /// Which computer this is, for where Live keeps things.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

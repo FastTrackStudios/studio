@@ -8,33 +8,28 @@ Live brings everything the script needs.
 You need Ableton Live 11 or later, and both computers on the same network
 (the same Wi-Fi, or a cable).
 
-## 1. Download
+## 1. Get the installer
 
-Use the file you were sent for your computer:
+**Mac:** you were sent **Studio-Connect-Ableton.dmg** (Apple silicon and
+Intel Macs alike). It is signed and notarized by Apple's check, so macOS
+opens it without any warning or workaround. Double-click it.
 
-- **Mac:** `studio-connect-ableton-macos.zip` (works on Apple silicon and Intel Macs)
-- **Windows:** `studio-connect-ableton-windows.zip`
-
-Unzip it (double-click it).
+**Windows:** you were sent `studio-connect-ableton-windows.zip`. Unzip it
+(double-click it).
 
 ## 2. Run it
 
-**Mac:** double-click `studio-connect-ableton`. It isn't signed yet, so the
-first time macOS says it "can't be opened" or "cannot verify the developer":
-
-1. Click **Done** (or **Cancel**).
-2. Open **System Settings > Privacy & Security**, scroll down, and next to
-   *"studio-connect-ableton" was blocked* click **Open Anyway**, then
-   **Open Anyway** again and enter your password.
-   (On older macOS: right-click the file, choose **Open**, then **Open**.)
+**Mac:** in the window that opens, double-click **Install Studio Link**. A
+box says where it installed Studio Link and what to do next. (Nothing to
+allow in Privacy & Security: it is signed.) You can eject the disk after.
 
 **Windows:** double-click `studio-connect-ableton.exe`. If a blue
 *"Windows protected your PC"* box appears, click **More info**, then
-**Run anyway**.
+**Run anyway**. A window opens and says where it installed Studio Link;
+it ends with *Press Enter to close*.
 
-A window opens, says where it installed Studio Link, and ends with
-*Press Enter to close*. If you had installed it before, the old copy is kept
-in `User Library/Studio Link backups`.
+If you had installed it before, the old copy is kept in
+`User Library/Studio Link backups`. Running it again is safe.
 
 ## 3. Restart Live and pick Studio Link
 
@@ -58,8 +53,9 @@ when they press play in Studio.
 
 If your firewall asks whether Live may accept incoming network
 connections, click **Allow**. Studio Link listens on UDP port 9001 (or,
-if something else has it, the first free of 47201-47203; Live's Log.txt says
-which) and sends to Studio's port 9000.
+if something else has it, the first free of 47201-47203; Live's status bar
+and Log.txt say which; Studio finds it on whichever it took) and sends to
+Studio's port 9000.
 
 ## To remove it
 
