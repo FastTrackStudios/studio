@@ -22,7 +22,9 @@ pub mod chunk;
 pub mod interpret;
 
 use crate::error::LogicResult;
-use crate::types::LogicSession;
+use crate::rec;
+use crate::timeline::{PPQ, Timeline};
+use crate::types::{LogicMarker, LogicSession, LogicTempoEvent};
 use std::path::Path;
 
 /// Parse a `.logicx` bundle at `path` into a [`LogicSession`].
@@ -34,7 +36,28 @@ pub fn parse_session(path: &Path) -> LogicResult<LogicSession> {
     let chunks = chunk::parse_chunks(&bundle.project_data)?;
 
     // Stage 3: interpret chunks into session data
-    let session = interpret::build_session(bundle.meta, chunks);
+    let mut session = interpret::build_session(bundle.meta, chunks);
+
+    // The timeline is read by the verified decoders (see `crate::timeline`),
+    // positions in quarter notes.
+    let timeline = Timeline::of(&rec::records(&bundle.project_data)?);
+    let beats = |tick: i64| tick as f64 / f64::from(PPQ);
+    session.markers = timeline
+        .markers
+        .iter()
+        .map(|m| LogicMarker {
+            position_beats: beats(m.tick),
+            name: m.name.clone(),
+        })
+        .collect();
+    session.tempo_events = timeline
+        .tempo_map
+        .iter()
+        .map(|t| LogicTempoEvent {
+            position_beats: beats(t.tick),
+            bpm: t.bpm,
+        })
+        .collect();
 
     Ok(session)
 }

@@ -40,8 +40,8 @@
 //! | Track names and kinds (from mixer Envi chunks) | ✓ partial |
 //! | Summing groups | ✓ partial |
 //! | Chunk inventory | ✓ (always populated) |
-//! | Arrangement markers | TODO |
-//! | Tempo change events | TODO |
+//! | Arrangement markers | ✓ ([`timeline`]) |
+//! | Tempo and meter maps | ✓ ([`timeline`]; [`timemap`] turns ticks into seconds and bars) |
 //! | Audio clips (name, duration, source offset) | ✓ partial |
 //! | Automation | TODO |
 //! | Write / export | TODO |
@@ -65,6 +65,9 @@ pub mod convert;
 pub mod error;
 pub mod io;
 pub mod parse;
+pub mod rec;
+pub mod timeline;
+pub mod timemap;
 pub mod types;
 
 // ── Public API ────────────────────────────────────────────────────────────────
