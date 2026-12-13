@@ -22,8 +22,8 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 
 - `features/<area>/<feature>/<crate>`: contracts, implementations and screens, by area (`session`, `lighting`, `signal`, `engine`, `ui`, `control`, `project`…). The screens of Signal are `features/signal/app/signal-pages`.
 - `foundation/`: the contracts everything stands on (`time`, `processor`, `audio`, `dmx`, `midi`…).
-- The engine: `features/engine/` (graph, clock, devices, set playback…), assembled by `apps/studio-engine` and run as a process by `apps/engine`.
-- Assemblies (`kind = "assembly"`): `apps/studio-assembly`, `apps/signal-assembly`, `apps/studio-web-assembly`, `apps/studio-ios-assembly`, `apps/studio-engine`, `apps/signal-web`, `apps/studio-web-engine`.
+- The engine: `features/engine/` (graph, clock, devices, set playback…), assembled by `apps/studio/engine-assembly` and run as a process by `apps/studio/engine`.
+- Assemblies (`kind = "assembly"`): `apps/studio/desktop-assembly`, `apps/signal-assembly`, `apps/studio-web-assembly`, `apps/studio/ios-assembly`, `apps/studio/engine-assembly`, `apps/signal-web`, `apps/studio-web-engine`.
 
 **Building an app** (each app's `README.md` has its own line):
 

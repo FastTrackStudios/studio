@@ -1,6 +1,6 @@
 # engine
 
-**Engine process and its command line.** Current. `just engine` runs it; `apps/studio-engine` is the assembly it is built from, not this process.
+**Engine process and its command line.** Current. `just engine` runs it; `apps/studio/engine-assembly` is the assembly it is built from, not this process.
 
 The engine process, serving its actions over HTTP and MCP, and the command line that talks to it.
 
@@ -29,7 +29,7 @@ An agent lights a rig and reads back what the rig got with `lights_read`:
 The whole walk (a fixture type, two pars patched, hung and grouped, a colour in the show's library, a lighting item with one lane and one clip, play, read back) is the test `an_agent_lights_a_rig_over_mcp_and_reads_it_back` in `tests/engine.rs`, and the same walk against a real-time engine sending sACN to this machine is `examples/light_a_rig.sh`:
 
 ```bash
-devenv shell -- apps/engine/examples/light_a_rig.sh target/light-a-rig.png   # PROFILE=dev for the debug build
+devenv shell -- apps/studio/engine/examples/light_a_rig.sh target/light-a-rig.png   # PROFILE=dev for the debug build
 ```
 
 It prints `lights_read.frame` (both pars red at half) and writes the stage picture to `target/light-a-rig.png`.

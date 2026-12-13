@@ -53,7 +53,7 @@ before the next.
 | Edited | Recompiled | Time | Command |
 |---|---|---|---|
 | `system-clock` (an implementation) | system-clock, studio-engine, engine | 0.30 s | `echo "// probe $(date +%s%N)" >> features/engine/clock/system-clock/src/lib.rs && cargo build --workspace` |
-| `studio-engine` (the assembly) | studio-engine, engine | 0.27 s | the same, on `apps/studio-engine/src/lib.rs` |
+| `studio-engine` (the assembly) | studio-engine, engine | 0.27 s | the same, on `apps/studio/engine-assembly/src/lib.rs` |
 | `telemetry` (a library) | telemetry, engine | 0.97 s | the same, on `features/session/telemetry/telemetry/src/lib.rs` |
 | `time` (a contract) | time, system-clock, studio-engine, engine | 0.76 s | the same, on `foundation/time/src/lib.rs` |
 
@@ -94,7 +94,7 @@ overhead per processor per block is (graph − fixed chain) / processors.
 | | `clock_twice` (timing one processor) | 41.36 ns | | |
 
 The spike measured 108 to 114 ns at 64 frames and 220 to 246 ns at 512; the
-bound that keeps it true is `apps/studio-engine/tests/graph/overhead.rs`.
+bound that keeps it true is `apps/studio/engine-assembly/tests/graph/overhead.rs`.
 
 ### The engine
 
@@ -201,7 +201,7 @@ first thing to do if that ever matters. The rest is per-connection copying
 
 An edit to the document is heard from the **first block that starts after
 `execute` returns**: on the offline output exactly that block (proved by
-`apps/studio-engine/tests/project.rs`,
+`apps/studio/engine-assembly/tests/project.rs`,
 `an_edit_while_playing_lands_on_the_next_block_and_rendering_allocates_nothing`);
 on a sound card, at most one block late (the block in progress finishes
 first): 5.3 ms at 256 frames. The control side's work for one edit to a
@@ -495,7 +495,7 @@ while 533 edits were built and handed over.
 the engine CLI's and the app's): a debug build on a busy machine made them
 noise, and the rule that counts a block over (its time against its length
 at its rate) is tested with given numbers in
-`apps/studio-engine/tests/graph/meters.rs`. The claim itself is this run's,
+`apps/studio/engine-assembly/tests/graph/meters.rs`. The claim itself is this run's,
 with its bound: **in the release profile, rendering offline, no
 processor's block takes longer than the block lasts** (the wake-up
 lateness meter aside: offline, nothing wakes).

@@ -131,6 +131,8 @@
 8	hits-dsp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	ignition (app) -> lan-carrier (impl): not allowed. A app may depend on: contract, library, ui, assembly
 0	ignition (app) -> studio (app): not allowed. A app may depend on: contract, library, ui, assembly
+0	ignition (app) -> studio-assembly (assembly): another app's wiring. An app uses its own assemblies (apps/ignition/); to embed studio, its assembly names studio's implementations, through a contract ignition defines
+0	ignition (app) -> studio-engine (assembly): another app's wiring. An app uses its own assemblies (apps/ignition/); to embed studio, its assembly names studio's implementations, through a contract ignition defines
 2	ignition-engine: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 22	ignition-library: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 6	ignition-link: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
@@ -377,17 +379,14 @@
 7	strip-fader: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 7	strip-meter: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	studio (app) -> lan-carrier (impl): not allowed. A app may depend on: contract, library, ui, assembly
-0	studio-assembly (assembly) is in apps/studio-assembly/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 6	studio-assembly: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 12	studio-config: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	studio-connect-ableton: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
-0	studio-engine (assembly) is in apps/studio-engine/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 0	studio-engine implements media::MediaStore but doesn't run its promises: add `media-conformance` to its [dev-dependencies]
 0	studio-engine implements media::MediaStore but doesn't run its promises: call `media_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 0	studio-engine implements transport::Transport but doesn't run its promises: add `transport-conformance` to its [dev-dependencies]
 0	studio-engine implements transport::Transport but doesn't run its promises: call `transport_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 6	studio-engine: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-0	studio-ios-assembly (assembly) is in apps/studio-ios-assembly/: an assembly lives in the app it wires: apps/<app>/<platform>-assembly (or apps/<app>/assembly)
 0	studio-ios-assembly: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 6	studio-mcp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 44	studio-utils: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit

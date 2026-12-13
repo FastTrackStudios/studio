@@ -29,7 +29,7 @@ refusal arm beside `LightSafety(light_safety::SafetyError)`:
 `"effect_library"` in the refusal names list. The writes change files in the
 user's library folder, not the project: no undo step.
 
-## 2. The engine (`apps/studio-engine`)
+## 2. The engine (`apps/studio/engine-assembly`)
 
 - `Cargo.toml`: `effect-library.workspace = true`, `effect-library-folder.workspace = true`.
 - Hold one `effect_library_folder::FolderLibrary::new(<studio data>/lighting/effects)`

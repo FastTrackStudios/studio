@@ -9,7 +9,7 @@ headless in a few lines. The view code is the same as in `apps/studio`.
 | `bench/view-shell` | the thin window: one view, a line with its frame rate and the last refusal |
 | `bench/view-test` | a view mounted headless in Blitz: gestures in, actions, state, snapshots and render counts out |
 | `apps/view-bench` | the binary: a fixture or a session's file |
-| `apps/view-bench-join` | the binary joined to a running Studio's session |
+| `apps/studio/view-bench-join` | the binary joined to a running Studio's session |
 
 ## Run one view
 

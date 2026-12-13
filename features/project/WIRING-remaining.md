@@ -10,7 +10,7 @@
 - **Services, view and device state, in the table only, not stored** (the engine answers each "not served" until its service is built): `transport_preferences`, `room`, `listen`, `streaming`, `plugin_query`, `workspace`, `dock`, `windows`, `arrangement`, `comp_analysis` (`{group, …}`), `project_history`, `project_history_read`, `project_file`, `project_file_read`, `jobs`, `render_ahead`, `audio_output`, `mix_read`, and the reads `get_rooms`, `get_chart`, `get_chart_at`, `get_performance`, `get_audio_health`, `resolve_span` (`ReadAction` is no longer `Copy`). `recorder` (one `RecorderAction`, with `toggle_recording`) needs editing, as proposed here.
 - **Batch and watch** were a proposal for `actions`; not done here.
 
-This branch added contracts and their tests only. Nothing here is wired into `project`, `loro-project`, `session-text`, `apps/studio-engine` or the `actions` table: those belong to `rw/wire-remaining`. This page says exactly what each needs. The proposed coverage judgments are in `reference/6985ad98f/coverage-proposed.tsv` (157 rows, one per old row this branch owned).
+This branch added contracts and their tests only. Nothing here is wired into `project`, `loro-project`, `session-text`, `apps/studio/engine-assembly` or the `actions` table: those belong to `rw/wire-remaining`. This page says exactly what each needs. The proposed coverage judgments are in `reference/6985ad98f/coverage-proposed.tsv` (157 rows, one per old row this branch owned).
 
 ## Rules every section follows
 
@@ -221,7 +221,7 @@ Dependencies to add to `actions`: `render.workspace = true`, `media-streaming.wo
 
 Listening's "changes" (cache limit, taps) touch neither the song nor playback (old: read-only), hence `Reads`. `needs_const`: none for `listen` and `streaming` (what's one's own: this engine's analysis, this device's setting); `editing` for `plugin_query` (a reload swaps what everyone hears). `Refusal` gains `Listen(render::ListenError)`, `Streaming(media_streaming::StreamingError)` and `PluginQuery(plugin_host::ReloadError)` (with their `from_errors!` lines); `Action::project()` lists the three under `=> return None`.
 
-### Engine (`apps/studio-engine`)
+### Engine (`apps/studio/engine-assembly`)
 
 - `Engine::run` places `Action::Listen` on a `render::ListeningRef` (each request's `ListenAction::check` first), `Action::Streaming` on a `media_streaming::StreamingRef`, and `Action::PluginQuery`: `ListEffects` from the project's `fx_chain` slots joined with `PluginHost::parameters(..).len()`; `ListEffectParameters` by `PluginHost::parameters`, `value`, `value_text` into `plugin_host::ParameterListing::of`, kept by `plugin_host::keeps(filter, name)`; `ReloadPlugin` on a `plugin_host::ReloadingRef`.
 - Each service wrapped in `architect::Traced` once, in the assembly.
@@ -243,7 +243,7 @@ Nothing here is document state: no `project`/`loro-project`/`session-text` chang
   - `Dock("dock", workspace::DockAction, workspace::DockAction)`: `MovePanel "move_panel" Changes, AttachPanel "attach_panel" Changes, OpenPanel "open_panel" Changes, DuplicatePanel "duplicate_panel" Changes, ClosePanel "close_panel" Changes, ShowPanel "show_panel" Changes, MaximizePanel "maximize_panel" Changes, TogglePanelKind "toggle_panel_kind" Changes, SetStackChrome "set_stack_chrome" Changes, SetSplitShare "set_split_share" Changes, SetFloatBounds "set_float_bounds" Changes,`
   - `Windows("windows", workspace::WindowsAction, workspace::WindowsAction)`: `NoteWindow "note_window" Changes, TargetWindow "target_window" Changes,`
 - `actions` Cargo.toml: `workspace.workspace = true`.
-- `apps/studio-engine` `Engine::run`: add `Action::Workspace(_) | Action::Dock(_) | Action::Windows(_)` to the `NotServed` arm beside `Action::Timeline(_)` (held by a window or a device).
+- `apps/studio/engine-assembly` `Engine::run`: add `Action::Workspace(_) | Action::Dock(_) | Action::Windows(_)` to the `NotServed` arm beside `Action::Timeline(_)` (held by a window or a device).
 - `dock-model` (its owner): `impl From<workspace::DockAction> for DockIntent`; the host runs `DockAction::check` first and answers missing ids as `workspace::DockError::{NoPanel,NoStack,NoSplit,NoFloat}`.
 - `layout-budget.txt`: record `workspace` (recompiles 0).
 

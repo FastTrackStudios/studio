@@ -647,7 +647,7 @@ fn tool(engine: &Engine, name: &str, arguments: Value) -> Value {
 /// red at half; play, and a second of it rendered. Then the lights read
 /// back: both pars red at half (`lights_read.frame`), and the stage drawn
 /// (`lights_read.picture`) red at half where a par hangs. The same walk,
-/// for a person to watch: `apps/engine/examples/light_a_rig.sh`.
+/// for a person to watch: `apps/studio/engine/examples/light_a_rig.sh`.
 #[test]
 fn an_agent_lights_a_rig_over_mcp_and_reads_it_back() {
     let engine = Engine::start();

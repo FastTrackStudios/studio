@@ -1,5 +1,5 @@
 //! The registry's browser half: which processor a rig's block runs, made
-//! as `studio-engine`'s registry makes it (`apps/studio-engine/src/effects.rs`,
+//! as `studio-engine`'s registry makes it (`apps/studio/engine-assembly/src/effects.rs`,
 //! ported as it is), less what a browser hasn't:
 //!
 //! - **files on disk.** A capture (`nam`), an amp-sim rig's amp and cabinet,

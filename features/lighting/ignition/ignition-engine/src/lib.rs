@@ -4,7 +4,7 @@
 //! evaluated to DMX frames by the same evaluator the engine plays the desk
 //! by (`show_cook::live_items`, the desk as one more item: `desk_items`).
 //!
-//! The engine's lighting part (apps/studio-engine `parts/lighting.rs`,
+//! The engine's lighting part (apps/studio/engine-assembly `parts/lighting.rs`,
 //! `lighting_item_player::LightingSource`) does this beside a song's
 //! timeline and the DMX wire; here there is no song: the desk is the show,
 //! and time is the page's clock.

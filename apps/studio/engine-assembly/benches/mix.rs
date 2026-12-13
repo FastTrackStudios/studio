@@ -631,7 +631,7 @@ fn main() {
     }
     println!("{}", report.line());
     if a.record {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../perf/results").join(format!("{}.jsonl", report.machine));
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../perf/results").join(format!("{}.jsonl", report.machine));
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("perf/results");
         let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&file).expect("the results file");
         writeln!(out, "{}", report.line()).expect("the line written");

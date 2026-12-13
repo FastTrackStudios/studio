@@ -76,7 +76,7 @@
 //!   MIDI muted with its fader, an effect's MIDI into the instruments after
 //!   it on its own track.
 //!
-//! Moved from `apps/studio-engine` (`Mix::follow`, `route` and `strip`),
+//! Moved from `apps/studio/engine-assembly` (`Mix::follow`, `route` and `strip`),
 //! where it was spread over the code that made the processors.
 
 use audio::Audio;

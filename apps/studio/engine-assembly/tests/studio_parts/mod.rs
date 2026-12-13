@@ -8,21 +8,21 @@
 
 /// Studio's built-in effects: the assembly's own source, so the engine's
 /// tests make effects as Studio does without depending on an assembly.
-#[path = "../../../studio-assembly/src/effects.rs"]
+#[path = "../../../desktop-assembly/src/effects.rs"]
 pub mod built_in_effects;
 
 /// Signal's core and its files: the assembly's own source too.
-#[path = "../../../studio-assembly/src/signal.rs"]
+#[path = "../../../desktop-assembly/src/signal.rs"]
 pub mod signal;
-#[path = "../../../studio-assembly/src/rig.rs"]
+#[path = "../../../desktop-assembly/src/rig.rs"]
 pub mod rig;
 
 /// Studio's video: the assembly's own source too.
-#[path = "../../../studio-assembly/src/video.rs"]
+#[path = "../../../desktop-assembly/src/video.rs"]
 pub mod video;
 
 /// REAPER projects and old Studio's songs: the assembly's own source too.
-#[path = "../../../studio-assembly/src/import.rs"]
+#[path = "../../../desktop-assembly/src/import.rs"]
 pub mod import;
 
 use audio_device::DeviceError;

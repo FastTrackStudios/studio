@@ -2,7 +2,7 @@
 //!
 //! The golden template names its effects and their settings in old
 //! Studio's words: `FTS Reverb`, `"Decay Div" "1/4"`. Each plug-in maps to
-//! an effect id the engine makes (`apps/studio-engine/src/effects.rs`) and
+//! an effect id the engine makes (`apps/studio/engine-assembly/src/effects.rs`) and
 //! its contract's parameter list (`reverb::parameters()`…), whose position
 //! is a slot's parameter index. A setting maps by its name, the same in
 //! both nearly everywhere (both were written from the same plug-ins);

@@ -2,7 +2,7 @@
 
 `golden-template` prepares a project with old Studio's golden template
 (`golden_template::prepare`, served by `Engine::prepare` in
-`apps/studio-engine`). It is reachable today from the command line
+`apps/studio/engine-assembly`). It is reachable today from the command line
 (`engine open <file> --prepare`), HTTP (`POST /open {"path": …, "prepare":
 true}`) and the engine's MCP `open` tool (`"prepare": true`). What it lacks is
 a name in the named dispatch, because every name is a line in
@@ -26,7 +26,7 @@ Prepare,
 ```
 
 ```rust
-// apps/studio-engine/src/lib.rs, Engine::run
+// apps/studio/engine-assembly/src/lib.rs, Engine::run
 Action::Prepare => self.prepare().map(|report| answer(serde_json::to_value(report))).map_err(|why| Refusal::from(EngineError::from(why))),
 ```
 

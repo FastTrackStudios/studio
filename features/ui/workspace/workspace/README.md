@@ -57,7 +57,7 @@ them), not depended on.
       TargetWindow "target_window" Changes,
   }
   ```
-- `apps/studio-engine`: like `Action::Timeline`, these are held by a window or a device, not the
+- `apps/studio/engine-assembly`: like `Action::Timeline`, these are held by a window or a device, not the
   engine: answer `NotServed` until the screens' assembly serves them (`Windows` is the one the
   engine itself would hold, once it has several windows).
 - Not `project`, `loro-project` or `session-text`: no `.session` section.

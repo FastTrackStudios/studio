@@ -6,12 +6,12 @@
 # (`an_agent_lights_a_rig_over_mcp_and_reads_it_back`) does, then prints
 # `lights_read.frame` and writes `lights_read.picture` to a PNG.
 #
-#   devenv shell -- apps/engine/examples/light_a_rig.sh [picture.png]
+#   devenv shell -- apps/studio/engine/examples/light_a_rig.sh [picture.png]
 #   (PROFILE=dev for the debug build; release-fast by default)
 #
 # Needs curl and python3. Stops the engine when it's done.
 set -euo pipefail
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../../.."
 
 picture=${1:-target/light-a-rig.png}
 addr=${STUDIO_ENGINE_ADDR:-127.0.0.1:7410}
