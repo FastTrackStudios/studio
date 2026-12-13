@@ -19,5 +19,7 @@ setlist-files.workspace = true
 signal-rig-link.workspace = true
 
 [dev-dependencies]
+# The contract's promises, run over AnyDrive (tests/conformance.rs).
+drive-access-conformance.workspace = true
 setlist.workspace = true
 pollster.workspace = true

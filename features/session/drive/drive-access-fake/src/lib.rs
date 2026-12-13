@@ -216,9 +216,7 @@ impl FakeDrive {
 mod tests {
     use super::*;
 
-    #[test]
-    fn it_keeps_every_promise() {
-        let fixture = drive_access_conformance::fixture();
+    drive_access_conformance::suite!(|fixture: &drive_access_conformance::Fixture| {
         let drive = FakeDrive::new();
         drive.add_org(fixture.org.clone());
         for (path, bytes) in &fixture.files {
@@ -227,12 +225,12 @@ mod tests {
         drive.share(fixture.share.0.clone(), fixture.share.1.clone());
         let touching = drive.clone();
         let files = fixture.files.clone();
-        pollster::block_on(drive_access_conformance::every_promise(&drive, &fixture, move |org, path| {
+        (drive, move |org: &OrgId, path: &DocPath| {
             let mut bytes = files.iter().find(|(each, _)| each == path).map(|(_, bytes)| bytes.clone()).unwrap_or_default();
             bytes.push(b'\n');
             touching.put(org, path, bytes);
-        }));
-    }
+        })
+    });
 
     #[test]
     fn a_comment_link_takes_notes_on_its_files_only() {

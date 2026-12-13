@@ -71,9 +71,6 @@
 33	dmx: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 5	dock-model: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 4	dock: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
-0	drive-access-conformance: no `suite!` macro to run its promises
-1	drive-access-conformance: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
-0	drive-access-fake implements drive-access::DriveAccess but doesn't run its promises: call `drive_access_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 6	drive-access-fake: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 9	drive-access: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 19	drum-hits: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
@@ -388,8 +385,6 @@
 6	studio-mcp: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 44	studio-utils: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	studio-web implements show-position::ShowPlayer, but `show-position` has no conformance suite. Add a `show-position-conformance` crate with the contract's promises, or mark the trait `// conformance:none.` with the reason
-0	studio-web-assembly implements drive-access::DriveAccess but doesn't run its promises: add `drive-access-conformance` to its [dev-dependencies]
-0	studio-web-assembly implements drive-access::DriveAccess but doesn't run its promises: call `drive_access_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 5	studio-web-assembly: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
 0	studio-web-assembly: re-exports `drive_access_fake` at apps/studio-web/web-assembly/src/lib.rs. Whoever needs `drive_access_fake` should depend on it
 0	studio-web-assembly: re-exports `setlist_files` at apps/studio-web/web-assembly/src/lib.rs. Whoever needs `setlist_files` should depend on it
