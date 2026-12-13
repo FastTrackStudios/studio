@@ -523,10 +523,11 @@ pub struct Busk {
 }
 
 impl Default for Busk {
-    /// The walk-in held: what the stage shows until someone plays.
+    /// The walk-in held: what the stage shows until someone plays. AUTO
+    /// off: the operator turns it on.
     fn default() -> Self {
         Busk {
-            auto: true,
+            auto: false,
             talking: false,
             hold: Some(Hold::WalkIn),
             energy: 1.0 / 3.0,

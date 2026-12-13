@@ -762,8 +762,7 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
 fn busking_starts_on_walk_in_and_a_hold_pressed_again_gives_the_stage_back() {
     use crate::busk::{Busk, BuskPress, Drive, Hold};
     let mut busk = Busk::default();
-    assert!(busk.auto && !busk.talking && busk.hold == Some(Hold::WalkIn) && busk.focus == 1.0, "walk-in by default");
-    busk.press(BuskPress::Auto);
+    assert!(!busk.auto && !busk.talking && busk.hold == Some(Hold::WalkIn) && busk.focus == 1.0, "walk-in by default, AUTO off");
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);
     assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::HoldOff { hold: Hold::WalkIn }, Drive::Hold { hold: Hold::BlueOut, fade: 0.0 }], "one hold at a time");
@@ -815,14 +814,14 @@ fn ignition_is_one_of_four_ways_by_the_show_playback_and_the_auto_switch() {
     assert_eq!(Ignition::new(recital_song(true)).mode(), Mode::Synced, "a show with playback follows it");
     assert_eq!(Ignition::new(recital_song(false)).mode(), Mode::Cues, "a show with nothing to follow is stepped");
     let mut nothing = Ignition::new(Shows::default());
-    assert_eq!(nothing.mode(), Mode::Auto, "nothing planned: the auto mode busks");
+    assert_eq!(nothing.mode(), Mode::Manual, "nothing planned, AUTO off by default: by hand");
     nothing.press(IgnitionPress::Busk(BuskPress::Auto));
-    assert_eq!(nothing.mode(), Mode::Manual, "auto off: by hand");
+    assert_eq!(nothing.mode(), Mode::Auto, "AUTO turned on: the auto mode busks");
     let mut show = Ignition::new(recital_song(true));
     show.press(IgnitionPress::Synced(false));
     assert_eq!(show.mode(), Mode::Cues, "unsynced: its cue list");
     show.press(IgnitionPress::TakeOver);
-    assert_eq!(show.mode(), Mode::Auto, "taken over: busking, the show still loaded");
+    assert_eq!(show.mode(), Mode::Manual, "taken over: busking by hand (AUTO off), the show still loaded");
     assert_eq!(show.shows.loaded.as_deref(), Some("Main"));
     show.press(IgnitionPress::Resume);
     assert_eq!(show.mode(), Mode::Cues, "back to the show where it was");

@@ -130,7 +130,10 @@ fn a_select_in_an_exclusive_column_releases_the_one_before_and_is_the_same_twice
 fn a_flash_is_held_never_selected_and_never_takes_the_column() {
     let live = press(&Live::default(), PlaybackAction::SelectEntry { column: WASH, entry: EntryId(1) }, &Owner::Auto);
     assert_eq!(live.apply(&desk(), &PlaybackAction::SelectEntry { column: HITS, entry: EntryId(1) }, &hand(), 0.0), Err(PlaybackError::FlashSelected { column: 2, entry: 1 }));
-    assert_eq!(live.apply(&desk(), &PlaybackAction::FlashEntry { column: WASH, entry: EntryId(1), down: true }, &hand(), 0.0), Err(PlaybackError::LatchFlashed { column: 1, entry: 1 }));
+    // A latching entry flashed (a busk one-shot) plays held, the column's owner untouched.
+    let over = press(&live, PlaybackAction::FlashEntry { column: WASH, entry: EntryId(1), down: true }, &hand());
+    assert_eq!(over.columns[&WASH].held, vec![EntryId(1)]);
+    assert_eq!(over.columns[&WASH].owner, live.columns[&WASH].owner, "a flash takes no column");
     let held = press(&live, PlaybackAction::FlashEntry { column: HITS, entry: EntryId(1), down: true }, &hand());
     assert_eq!(held.columns[&HITS].held, vec![EntryId(1)]);
     assert_eq!(held.columns[&HITS].owner, Owner::Timeline, "a flash doesn't change the owner");

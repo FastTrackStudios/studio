@@ -275,7 +275,9 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             None => (0.0, FOREVER_BEATS),
         };
         let selected = state.live.iter().map(|id| (id, held));
-        let flashed = state.held.iter().map(|id| (id, (0.0, FOREVER_BEATS)));
+        // Held from when it went down (a one-shot plays from there).
+        let down = state.flashed.map_or(0.0, beat);
+        let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS)));
         for (id, time) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };
             let Some(content) = content(entry, column.family, palettes) else { continue };
