@@ -89,22 +89,6 @@ so his face is lit from both sides rather than flat from one (`Key
 Bars`) — which is the reason there are two and not one. `Solena Max Bar
 28 RGB`, 6 ch.
 
-**6 floor washes.** `Wash 1` to `Wash 6`, left to right as the audience
-sees it, RGBWA+UV pars in their 10ch mode (`LED Wash Par RGBWA+UV`,
-`data/fixtures/generic-rgbwa-uv-wash-par-10ch.json`): dimmer, R, G, B,
-W, A, UV, strobe, program, speed. Program and speed rest at 0 and
-nothing drives them. They take the `Wash` role with the towers, so the Console's busk looks drive them. Groups:
-`Washes` (all six), `Washes L` (1-3, audience left), `Washes R` (4-6).
-Each has its own address: Wash 1, 2, 3 at 251, 271, 281 and Wash 4, 5, 6
-at 261, 291, 351, so the audience-left trio's first and the
-audience-right trio's first are the two addresses the pars use today
-(three set to 251 and three to 261, mirroring Wash 1 and Wash 4);
-setting each unit to its own address later needs no change here. Their
-place is an assumption the owner hasn't confirmed: on the floor just
-downstage of the RockStrips (y = -2.3, z = 0.25), at x = -3.0, -2.2,
--1.4 and +1.4, +2.2, +3.0, aimed up and upstage at `Stage Wide` (0,
--0.15, 1.55). Added to the JSON by hand, not by the script.
-
 ## The band
 
 Left and right below are the **audience's**, which is the reading of
@@ -135,7 +119,7 @@ room is entirely what these say:
 |---|---|---|
 | `Key` | Tree Faces | two pars a side, on the singer and the lead guitarist, kept white |
 | `Fill` | Tree Colour | the other two pars a side, free to take the song's colour |
-| `Wash` | Towers + Washes | the main colourable surface (the towers) and the six floor washes, the show's biggest target |
+| `Wash` | Towers | the main colourable surface, and the show's biggest target |
 | `Back` | Wall Bars | up the wall behind the band |
 | `Bars` | Bars | all four |
 | `Floor` | Wall Bars | the uplight package |

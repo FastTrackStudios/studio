@@ -383,35 +383,5 @@
     ],
     "label": "RockStrips",
     "target": "28"
-  },
-  {
-    "channels": [
-      "93",
-      "94",
-      "95",
-      "96",
-      "97",
-      "98"
-    ],
-    "label": "Washes",
-    "target": "29"
-  },
-  {
-    "channels": [
-      "93",
-      "94",
-      "95"
-    ],
-    "label": "Washes L",
-    "target": "30"
-  },
-  {
-    "channels": [
-      "96",
-      "97",
-      "98"
-    ],
-    "label": "Washes R",
-    "target": "31"
   }
 ]

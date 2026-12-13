@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.12.1",
+  "version": "2026.12.12.2",
   "items": {
     "action/build": "b0228b62930de67e",
     "action/ending": "ca129a7d19410eae",
@@ -201,6 +201,7 @@
     "effect/random jump": "51127cde3a819f54",
     "effect/random strobe": "6d82ccb0f3ce790b",
     "effect/random strobe pops": "f36eee28a3c3b32a",
+    "effect/rhythm sparkle": "ced1908cb5016c5a",
     "effect/rig build": "55a39c5287d2bc42",
     "effect/rig chase": "243c1f23fb14a8b3",
     "effect/ring out": "ac32efc2daeed028",

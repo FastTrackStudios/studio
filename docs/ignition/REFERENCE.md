@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.12.1** · 13 looks, 4 holds, 1 overlays · 27 colour presets · 261 effects (261 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.12.2** · 13 looks, 4 holds, 1 overlays · 27 colour presets · 262 effects (262 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -169,7 +169,7 @@ Under it: `glow`/`ember` on back, towers from Glow; `beams`/`drift` on beams fro
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0–0.6 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0–0.6 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.55–0.9 | medium | soft-bump, colour-bump, back-stab | back stab, colour bump |
 | hit | 0.85–1 | heavy | flash, blast | blast, blinder hit, flash, lightning strike, ootb reveal, sa explode … (10 in all) |
 | fill | 0–0.4 | light | fill | call response, tilt ripple |
@@ -224,7 +224,7 @@ Under it: `lightning`/`storm`/`back` on back from Slam; `drums`/`snare` on back,
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.48 | light | glimmer, radio | bar sparkle, colour sparkle, dtla glow, dtla radio, fy embers, glimmer … (16 in all) |
+| hit | 0.2–0.48 | light | glimmer, radio | bar sparkle, colour sparkle, dtla glow, dtla radio, fy embers, glimmer … (17 in all) |
 | hit | 0.44–0.76 | medium | back-stab, mover-pop | back stab, drive tilt drop, fly in, mover pop |
 | hit | 0.72–1 | heavy | back-stab, lightning | lightning strike |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -279,7 +279,7 @@ Under it: `pulse`/`beat` on back, wash from Chorus; `beams`/`fan` on beams from 
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.32–0.64 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.6–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -333,8 +333,8 @@ Under it: `ember`/`sparkle` on back, towers, bars from Coals.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–1 | light | glimmer, sparkle, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (20 in all) |
-| fill | 0.2–1 | light | sparkle, fill | bar sparkle, call response, colour sparkle, dark sparkle, fy embers, glint … (14 in all) |
+| hit | 0.2–1 | light | glimmer, sparkle, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| fill | 0.2–1 | light | sparkle, fill | bar sparkle, call response, colour sparkle, dark sparkle, fy embers, glint … (15 in all) |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
 | build | 0.48–0.76 | medium | build, riser | beam rise, build, hir circle, sa tempo chase, spiral, staircase … (8 in all) |
 | build | 0.72–1 | heavy | build, riser | dtla jitter build, fire wobble, fy strobe build, hir eighth build, ootb charge, rig build … (8 in all) |
@@ -383,7 +383,7 @@ Under it: `fire`/`flicker`/`warm` on back, towers from Embers; `sparkle`/`glimme
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.44–0.76 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.72–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -438,7 +438,7 @@ Under it: `drums`/`kick`/`floor` on floor from Groove; `drums`/`snare` on towers
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.44–0.76 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.72–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -519,7 +519,7 @@ Under it: `breathe` on back from Bare; `beams`/`circle` on beams from Lifted.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.68 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.68 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.64–1 | medium | soft-bump, colour-bump | colour bump |
 | fill | 0.2–1 | light | fill, ripple | call response, hey kalimba, hir ripple, tilt ripple |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
@@ -571,7 +571,7 @@ Under it: `beams`/`searchlight` on beams, movers from Hush; `negative`/`diagonal
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.76 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.76 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.72–1 | medium | mover-pop, soft-bump | drive tilt drop, fly in, mover pop |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
 | fill | 0.48–0.76 | medium | fill | meteor, paparazzi, random strobe pops |
@@ -625,7 +625,7 @@ Under it: `colour`/`fade` on wash, back from Warm; `beams`/`sweep` on beams from
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.36 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.32–0.6 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.56–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -734,7 +734,7 @@ Under it: `riff`/`fall`/`march` on back, towers from Pump; `bass`/`pump` on wash
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.4 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.4 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.36–0.68 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.64–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -787,7 +787,7 @@ Steps: **Low**: a dim held picture; **Mid**: the picture at half; **Full**: the 
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.6 | light | glimmer, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dtla chord swell, dtla glow … (18 in all) |
+| hit | 0.2–0.6 | light | glimmer, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dtla chord swell, dtla glow … (19 in all) |
 | hit | 0.56–1 | medium | soft-bump, back-stab | back stab |
 | fill | 0.2–1 | light | fill | call response, tilt ripple |
 | build | 0.2–0.52 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
@@ -839,7 +839,7 @@ Under it: `wave`/`tide` on back, towers from Swell; `sparkle`/`glimmer`/`bars` o
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (21 in all) |
+| hit | 0.2–0.48 | light | glimmer, sparkle, radio, bloom | bar sparkle, bloom, colour sparkle, cyc wave, dark sparkle, dtla chord swell … (22 in all) |
 | hit | 0.44–0.76 | medium | soft-bump, colour-bump, back-stab, mover-pop | back stab, colour bump, drive tilt drop, fly in, mover pop |
 | hit | 0.72–1 | heavy | flash, blast, blinder | blast, blinder chase, blinder hit, flash, lightning strike, ootb reveal … (11 in all) |
 | fill | 0.2–0.52 | light | fill | call response, tilt ripple |
@@ -1200,6 +1200,7 @@ The hit ladder, light to heavy (the names a look's hit bands pick from):
 | rainbow | medium | colour, rainbow, party | colour | recipe |  | yes | the spectrum laid along the wash and rolling across it over four bars — outros and party choruses |
 | rainbow scroll | medium | colour, rainbow, bars, party | strip | recipe |  | yes | red, green and blue bands scrolling along the bars every two bars — party choruses and outros |
 | ramp pulse | heavy | pulse, beat, drop, kick | intensity | recipe |  | yes | the wash snapping up on every beat and fading out before the next — drops and last choruses, a kick drum in light |
+| rhythm sparkle | light | sparkle, rhythm, glimmer, figure | intensity | per frame |  | yes | a scattered few glinting on a rhythm (default beats 1, 2.5 and 4 of every bar), over the look — a track figure in a down chorus or an intro |
 | rig chase | heavy | chase, all | intensity | recipe |  | yes | one point of light travelling across every layer of the rig every two bars — last choruses, the biggest chase there is |
 | running sines | light | bars, wave | strip | recipe |  | yes | two soft bumps of light gliding along the bars every two bars — verses and outros |
 | sa pump | medium | pump, beat, bass | intensity | per frame | She's American | yes | a push on every beat that sags before the next — the chorus pump (as hard as the low end once the song is analysed) |
