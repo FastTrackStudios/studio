@@ -45,6 +45,8 @@
 //! | Tempo and meter maps | ✓ ([`timeline`]; [`timemap`] turns ticks into seconds and bars) |
 //! | Audio clips (name, duration, source offset) | ✓ partial |
 //! | Audio regions: file, track, position, start in file, length, fades; MIDI notes | ✓ ([`regions`]) |
+//! | Take folders, takes and Quick Swipe comps, as playlists | ✓ ([`takes`]) |
+//! | The whole session for a converter (`read_model`) | ✓ ([`model`]) |
 //! | Automation | TODO |
 //! | Write / export | TODO |
 //!
@@ -66,9 +68,11 @@
 pub mod convert;
 pub mod error;
 pub mod io;
+pub mod model;
 pub mod parse;
 pub mod rec;
 pub mod regions;
+pub mod takes;
 pub mod timeline;
 pub mod tracks;
 pub mod timemap;
