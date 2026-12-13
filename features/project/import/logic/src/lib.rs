@@ -44,6 +44,7 @@
 //! | Arrangement markers | ✓ ([`timeline`]) |
 //! | Tempo and meter maps | ✓ ([`timeline`]; [`timemap`] turns ticks into seconds and bars) |
 //! | Audio clips (name, duration, source offset) | ✓ partial |
+//! | Audio regions: file, track, position, start in file, length, fades; MIDI notes | ✓ ([`regions`]) |
 //! | Automation | TODO |
 //! | Write / export | TODO |
 //!
@@ -67,6 +68,7 @@ pub mod error;
 pub mod io;
 pub mod parse;
 pub mod rec;
+pub mod regions;
 pub mod timeline;
 pub mod tracks;
 pub mod timemap;
