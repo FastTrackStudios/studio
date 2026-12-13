@@ -5743,6 +5743,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "daw-convert-cli"
+version = "26.12.3"
+dependencies = [
+ "daw-convert",
+ "telemetry",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "daw-convert-interchange"
 version = "26.12.3"
 dependencies = [

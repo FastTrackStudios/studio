@@ -1,6 +1,6 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
-   7 ableton
+   8 ableton
    7 ableton-remote
   22 account
    0 account-auth
@@ -71,12 +71,13 @@
    4 crash-report
  175 curve
    0 daslight
-   0 daw-convert
-   1 daw-convert-ableton
-   1 daw-convert-interchange
-   1 daw-convert-logic
-   1 daw-convert-protools
-   5 daw-convert-rpp
+   1 daw-convert
+   2 daw-convert-ableton
+   0 daw-convert-cli
+   2 daw-convert-interchange
+   2 daw-convert-logic
+   2 daw-convert-protools
+   6 daw-convert-rpp
   55 delay
   41 delay-dsp
   10 delay-engine
@@ -166,7 +167,7 @@
   22 ignition-library
    6 ignition-link
    0 ignition-web
-   2 interchange
+   3 interchange
  174 item
    7 job-board
   24 jobs
@@ -214,7 +215,7 @@
    7 live-tap
    8 loading
    4 loading-view
-   2 logic
+   3 logic
    7 loopback-carrier
   14 loro-project
   31 luau-web
@@ -303,7 +304,7 @@
   12 plugin-processors
   22 preset-browser
    7 preset-library
-   2 pro-tools
+   3 pro-tools
  232 processor
   40 processor-conformance
   20 progress-view
@@ -338,7 +339,7 @@
    0 room-fake
    7 room-files
  107 routing
-  24 rpp
+  25 rpp
   13 rpp-to-project
   20 sample-stream
   22 sampler
@@ -459,13 +460,13 @@
    7 system-clock
    8 system-video-decoder
    8 system-video-writer
-  29 telemetry
+  30 telemetry
    0 tempo-detect
- 186 tempo-map
+ 187 tempo-map
    3 test-plugins
   56 theme
   20 theme-widget
- 250 time
+ 251 time
    2 time-conformance
  175 timebase
   11 timecode
