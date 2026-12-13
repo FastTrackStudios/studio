@@ -110,6 +110,7 @@ daslight = { path = "features/lighting/daslight/daslight" }
 daw-convert = { path = "features/project/convert/daw-convert" }
 daw-convert-ableton = { path = "features/project/convert/daw-convert-ableton" }
 daw-convert-interchange = { path = "features/project/convert/daw-convert-interchange" }
+daw-convert-logic = { path = "features/project/convert/daw-convert-logic" }
 daw-convert-protools = { path = "features/project/convert/daw-convert-protools" }
 daw-convert-rpp = { path = "features/project/convert/daw-convert-rpp" }
 delay = { path = "features/dsp/delay/delay" }

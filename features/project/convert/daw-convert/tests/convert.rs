@@ -25,3 +25,12 @@ fn unsupported_input_errors() {
     let err = daw_convert::convert_to_rpp("song.mp3").unwrap_err();
     assert!(err.to_string().contains("Unsupported input format"), "{err}");
 }
+
+#[test]
+fn a_logic_bundle_goes_to_the_logic_converter_trailing_slash_or_not() {
+    // No such bundle: the error is the Logic reader's, so the extension was routed to it.
+    for path in ["missing.logicx", "missing.logicx/"] {
+        let err = daw_convert::convert_to_rpp(path).unwrap_err().to_string();
+        assert!(err.contains("not a valid .logicx bundle"), "{path}: {err}");
+    }
+}

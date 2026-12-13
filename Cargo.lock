@@ -5727,6 +5727,7 @@ version = "26.12.3"
 dependencies = [
  "daw-convert-ableton",
  "daw-convert-interchange",
+ "daw-convert-logic",
  "daw-convert-protools",
  "daw-convert-rpp",
 ]
@@ -5749,6 +5750,16 @@ dependencies = [
  "interchange",
  "rpp",
  "tracing",
+]
+
+[[package]]
+name = "daw-convert-logic"
+version = "26.12.3"
+dependencies = [
+ "daw-convert-rpp",
+ "logic",
+ "rpp",
+ "tempfile",
 ]
 
 [[package]]

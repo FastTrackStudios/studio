@@ -8,6 +8,7 @@
 //! |---|---|
 //! | `.als` (Ableton Live) | `daw-convert-ableton` |
 //! | `.ptx`, `.ptf`, `.pts` (Pro Tools) | `daw-convert-protools` |
+//! | `.logicx` (Logic Pro) | `daw-convert-logic` |
 //! | `.aaf`, `.dawproject` | `daw-convert-interchange` |
 //!
 //! What they share (colours, GUIDs, takes on fixed lanes) is in
@@ -30,7 +31,7 @@ pub type ConvertFx<'a> = &'a dyn Fn(&()) -> Option<ConvertedFx>;
 
 /// Convert any supported project file to REAPER RPP text, dispatching on the
 /// file extension. Supported inputs: Pro Tools (`.ptx`/`.ptf`/`.pts`),
-/// Ableton (`.als`), AAF (`.aaf`), and dawproject (`.dawproject`).
+/// Ableton (`.als`), Logic Pro (`.logicx`), AAF (`.aaf`), and dawproject (`.dawproject`).
 ///
 /// This is the shared entry point behind both the REAPER import hook and the
 /// public [`file::convert`] file API.
@@ -59,6 +60,13 @@ pub fn convert_to_rpp_with_fx(path: &str, convert_fx: ConvertFx<'_>) -> Result<S
         return daw_convert_protools::protools_to_rpp_with_fx(path, None, convert_fx);
         #[cfg(not(feature = "protools"))]
         return Err(format!("Pro Tools (.ptx/.ptf/.pts) support not compiled in (enable the `protools` feature): {path}").into());
+    }
+    // A `.logicx` is a folder, so a path may come with its trailing slash.
+    if lower.trim_end_matches('/').ends_with(".logicx") {
+        #[cfg(feature = "logic")]
+        return daw_convert_logic::logic_to_rpp(path.trim_end_matches('/'));
+        #[cfg(not(feature = "logic"))]
+        return Err(format!("Logic Pro (.logicx) support not compiled in (enable the `logic` feature): {path}").into());
     }
     if lower.ends_with(".aaf") {
         #[cfg(feature = "aaf")]
