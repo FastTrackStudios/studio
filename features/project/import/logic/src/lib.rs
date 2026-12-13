@@ -38,6 +38,7 @@
 //! |---------|--------|
 //! | Project metadata (BPM, time sig, key, sample rate) | ✓ |
 //! | Track names and kinds (from mixer Envi chunks) | ✓ partial |
+//! | Arrange tracks: channel name, strip kind, fader, pan, colour index, plug-in inserts | ✓ ([`tracks`]) |
 //! | Summing groups | ✓ partial |
 //! | Chunk inventory | ✓ (always populated) |
 //! | Arrangement markers | ✓ ([`timeline`]) |
@@ -67,6 +68,7 @@ pub mod io;
 pub mod parse;
 pub mod rec;
 pub mod timeline;
+pub mod tracks;
 pub mod timemap;
 pub mod types;
 
