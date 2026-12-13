@@ -497,9 +497,12 @@ pub enum FxRun {
     /// The column has no entry running library effect `effect`: add one
     /// (a desk change, one undo step), then select it.
     Add { column: u32, effect: String },
-    /// As `Add`, then flash it down: a one-shot's, over the show, the
-    /// column's owner untouched.
+    /// The column has no entry running library effect `effect`: flash it
+    /// down by name (`playback.flash_effect`), a one-shot's, over the show;
+    /// the desk and the column's owner untouched.
     AddFlashed { column: u32, effect: String },
+    /// That flash let go.
+    FlashEffectOff { column: u32, effect: String },
 }
 
 impl PhoneDesk {
@@ -772,7 +775,7 @@ impl PhoneDesk {
         self.item_presses(item, down)
             .into_iter()
             .filter(|run| match run {
-                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column }) | FxRun::Add { column, .. } | FxRun::AddFlashed { column, .. } => allowed.contains(column),
+                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column }) | FxRun::Add { column, .. } | FxRun::AddFlashed { column, .. } | FxRun::FlashEffectOff { column, .. } => allowed.contains(column),
                 FxRun::Press(_) => true,
             })
             .collect()
@@ -831,7 +834,7 @@ impl PhoneDesk {
             .filter_map(|(column, entry, _)| match (entry, down) {
                 (Some(entry), down) => Some(FxRun::Press(DeskPress::Flash { column, entry, down })),
                 (None, true) => Some(FxRun::AddFlashed { column, effect: effect.clone().unwrap_or_default() }),
-                (None, false) => None,
+                (None, false) => effect.clone().map(|effect| FxRun::FlashEffectOff { column, effect }),
             })
             .collect()
     }

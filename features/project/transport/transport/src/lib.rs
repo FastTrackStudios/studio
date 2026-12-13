@@ -476,6 +476,12 @@ pub enum TransportError {
     PlayRateNotPlayed { rate: f64 },
     #[error("the engine is busy, try again")]
     Busy,
+    #[error("Live's address isn't known yet (not connected; its name is being looked up): connect to it by its IP address, or try again in a moment")]
+    RemoteUnknown,
+    #[error("couldn't send to Live: the network refused the command (its address may have changed; it's looked up again)")]
+    RemoteUnsent,
+    #[error("not controlling Live: following it, detached, or none connected (role remote controls it)")]
+    NotControlling,
 }
 
 /// The JSON Schema of [`TransportAction`]: every action, its fields and its

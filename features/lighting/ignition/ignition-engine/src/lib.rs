@@ -289,11 +289,8 @@ impl Ignition {
                         self.quietly(&PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) });
                     }
                 }
-                FxRun::AddFlashed { column, effect } => {
-                    if let Some(entry) = self.add_effect_entry(column, &effect) {
-                        self.quietly(&PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down: true });
-                    }
-                }
+                FxRun::AddFlashed { column, effect } => self.quietly(&PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: true }),
+                FxRun::FlashEffectOff { column, effect } => self.quietly(&PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: false }),
             }
         }
     }

@@ -1660,8 +1660,14 @@ impl Screen {
     /// A pick of the mode selector's: the link's actions on the engine,
     /// then how songs are heard (reference mode).
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
+        self.choose_link_mode_with(choice, None);
+    }
+
+    /// A choice with the password Remote Ableton asks for (wrong or none:
+    /// refused, following stays).
+    pub fn choose_link_mode_with(&self, choice: crate::link_mode::Choice, password: Option<&str>) {
         let Some(hub) = &self.platform.hub else { return };
-        let (changes, hearing) = crate::link_mode::actions(choice, *self.link_offset.peek());
+        let (changes, hearing) = crate::link_mode::actions(choice, *self.link_offset.peek(), password);
         let by = self.platform.studio.borrow().who().author;
         let mut refused = self.refused;
         for change in changes {
@@ -1910,6 +1916,10 @@ pub fn App() -> Element {
                     let screen = screen.clone();
                     move |choice| screen.choose_link_mode(choice)
                 },
+                on_unlock: {
+                    let screen = screen.clone();
+                    move |password: String| screen.choose_link_mode_with(crate::link_mode::Choice::Remote, Some(&password))
+                },
             }
         }
     }
@@ -1984,7 +1994,16 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             // Not on Home: the mode is a session's. Ignition's whole window
             // is Home, and its following is what the lights hang on.
             if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) || crate::launch::product() == crate::launch::Product::Ignition {
-                crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+                crate::link_mode::Face {
+                    following: screen.link,
+                    hearing: screen.hearing,
+                    song: screen.link_song,
+                    open: screen.link_menu,
+                    on_choose: {
+                        let screen = screen.clone();
+                        move |choice| screen.choose_link_mode(choice)
+                    },
+                }
             }
         }
     }

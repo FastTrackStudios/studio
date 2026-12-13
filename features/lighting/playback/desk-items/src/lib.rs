@@ -278,6 +278,20 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
         // Held from when it went down (a one-shot plays from there).
         let down = state.flashed.map_or(0.0, beat);
         let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS)));
+        // Library effects flashed with no entry: each as its own effect clip.
+        for effect in &state.effects {
+            let content = ClipContent::Effect {
+                effect: effect.clone(),
+                bars: None,
+                params: BTreeMap::new(),
+                tricks: None,
+                trick_preset: None,
+                timing: lighting_item::TimingOverride::default(),
+            };
+            let made = clip(next, column, content, &state.params, &live.masters, (down, FOREVER_BEATS), 0.0);
+            clips.insert(made.id, made);
+            next += 1;
+        }
         for (id, time) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };
             let Some(content) = content(entry, column.family, palettes) else { continue };

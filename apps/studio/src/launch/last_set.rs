@@ -3,6 +3,10 @@
 //! start (no `--setlist`, no session named) opens it again, those folders
 //! the library's unless the environment names others. Nothing remembered:
 //! Home, the main area. `--setlist` always wins.
+//!
+//! With it, the show's setup it last ran with (the USB DMX port, the Live
+//! it followed, or its own clock): a plain start (double-clicking the app)
+//! is show-ready as the last one was; a flag given wins.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -18,6 +22,53 @@ pub struct LastSet {
     pub songs: Option<PathBuf>,
     #[serde(default)]
     pub setlists: Option<PathBuf>,
+    #[serde(default, flatten)]
+    pub setup: Setup,
+}
+
+/// The show's setup a launch ran with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Setup {
+    /// The USB DMX port (`--dmx-usb`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dmx_usb: Option<String>,
+    /// The Live followed (`--follow-ableton`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_ableton: Option<String>,
+    /// Its own clock (`--own-clock`): following nothing.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub own_clock: bool,
+}
+
+impl Setup {
+    /// The setup `args` (a launch's, defaults first: the last of a flag
+    /// wins) run with, on its own clock or not.
+    #[must_use]
+    pub fn of(args: &[String], own_clock: bool) -> Setup {
+        let last = |flag: &str| args.iter().rposition(|arg| arg == flag).and_then(|at| args.get(at + 1)).cloned();
+        Setup { dmx_usb: last("--dmx-usb"), follow_ableton: if own_clock { None } else { last("--follow-ableton") }, own_clock }
+    }
+
+    /// For a plain start (`given` names no set or session): the flags of
+    /// this setup `given` doesn't have, and whether it's on its own clock.
+    /// Not a plain start: nothing, as given.
+    #[must_use]
+    pub fn restored(&self, given: &[String], own_clock: bool) -> (Vec<String>, bool) {
+        if !bare(given) {
+            return (Vec::new(), own_clock);
+        }
+        let has = |flag: &str| given.iter().any(|arg| arg == flag);
+        let follows = has("--follow-ableton") || has("--follow-session");
+        let own_clock = own_clock || (self.own_clock && !follows);
+        let mut flags = Vec::new();
+        if let Some(port) = self.dmx_usb.as_ref().filter(|_| !has("--dmx-usb")) {
+            flags.extend(["--dmx-usb".to_owned(), port.clone()]);
+        }
+        if let Some(host) = self.follow_ableton.as_ref().filter(|_| !follows && !own_clock) {
+            flags.extend(["--follow-ableton".to_owned(), host.clone()]);
+        }
+        (flags, own_clock)
+    }
 }
 
 impl LastSet {
@@ -70,6 +121,14 @@ pub fn opened(args: Vec<String>, given: &[String], last: Option<LastSet>) -> (Ve
 // layout:allow(static) the library folders this Ignition opened, set once at launch, read each time a set opens to remember it with them
 static FOLDERS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
 
+// layout:allow(static) the show setup this Ignition launched with, set once at launch, written beside the last set each time one opens
+static SETUP: OnceLock<Setup> = OnceLock::new();
+
+/// This process's show setup, remembered with each set opened.
+pub fn keep_setup(setup: Setup) {
+    let _ = SETUP.set(setup); // Once: set at launch.
+}
+
 /// This process remembers sets from now on, with these library folders
 /// (Ignition's launch, once its configuration is read).
 pub fn keep_folders(songs: PathBuf, setlists: PathBuf) {
@@ -81,7 +140,7 @@ pub fn keep_folders(songs: PathBuf, setlists: PathBuf) {
 /// that fails is said in the log and changes nothing else.
 pub fn remember(setlist: &str) {
     let (Some((songs, setlists)), Some(path)) = (FOLDERS.get(), file()) else { return };
-    let last = LastSet { setlist: setlist.to_owned(), songs: Some(songs.clone()), setlists: Some(setlists.clone()) };
+    let last = LastSet { setlist: setlist.to_owned(), songs: Some(songs.clone()), setlists: Some(setlists.clone()), setup: SETUP.get().cloned().unwrap_or_default() };
     let Ok(text) = serde_json::to_string_pretty(&last) else { return };
     if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
         return;
@@ -101,7 +160,24 @@ mod tests {
     }
 
     fn recital() -> LastSet {
-        LastSet { setlist: "recital".into(), songs: Some("/data/Songs".into()), setlists: Some("/data/Setlists".into()) }
+        LastSet { setlist: "recital".into(), songs: Some("/data/Songs".into()), setlists: Some("/data/Setlists".into()), setup: Setup::default() }
+    }
+
+    /// A show launch's setup, remembered and read back; a plain start gets
+    /// what it didn't give, a flag given wins, a named set gets nothing.
+    #[test]
+    fn a_plain_start_is_show_ready_as_the_last_launch_was() {
+        let show = strings(&["--reference", "--follow-ableton", "127.0.0.1", "--follow-ableton", "192.168.8.174", "--dmx-usb", "/dev/cu.usbserial-B003M6ML", "--setlist", "recital"]);
+        let setup = Setup::of(&show, false);
+        assert_eq!(setup, Setup { dmx_usb: Some("/dev/cu.usbserial-B003M6ML".into()), follow_ableton: Some("192.168.8.174".into()), own_clock: false });
+        let text = serde_json::to_string(&LastSet { setup: setup.clone(), ..recital() }).unwrap();
+        assert_eq!(parse(&text).unwrap().setup, setup, "kept in the same file");
+        assert_eq!(parse(r#"{"setlist":"recital"}"#).unwrap().setup, Setup::default(), "an older file reads");
+        assert_eq!(setup.restored(&[], false), (strings(&["--dmx-usb", "/dev/cu.usbserial-B003M6ML", "--follow-ableton", "192.168.8.174"]), false));
+        assert_eq!(setup.restored(&strings(&["--dmx-usb", "/dev/x"]), false).0, strings(&["--follow-ableton", "192.168.8.174"]), "a flag given wins");
+        assert_eq!(setup.restored(&strings(&["--setlist", "other"]), false), (Vec::new(), false), "a set named: as given");
+        let own = Setup::of(&strings(&["--dmx-usb", "/dev/x"]), true);
+        assert_eq!(own.restored(&[], false), (strings(&["--dmx-usb", "/dev/x"]), true), "its own clock again, following nothing");
     }
 
     #[test]

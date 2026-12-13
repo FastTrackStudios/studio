@@ -333,10 +333,13 @@ fn run_fx(screen: &Screen, runs: Vec<FxRun>) {
                     let _ = screen.run_playback(PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(id) });
                 }
             }
+            // A one-shot the column has no entry for: flashed by name, the
+            // desk (and the song) unchanged, the show not built again.
             FxRun::AddFlashed { column, effect } => {
-                if let Some(id) = add_effect_entry(screen, column, &effect) {
-                    let _ = screen.run_playback(PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(id), down: true });
-                }
+                let _ = screen.run_playback(PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: true });
+            }
+            FxRun::FlashEffectOff { column, effect } => {
+                let _ = screen.run_playback(PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: false });
             }
         }
     }
@@ -462,7 +465,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     // reach, as strong as its curve says at the energy.
                     Some((groups, strength)) => {
                         let runs = desk.item_presses_on(&item, down, &groups);
-                        let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. } | FxRun::AddFlashed { .. }));
+                        let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. }));
                         run_fx(screen, runs);
                         let level = if down { strength } else { 1.0 };
                         if added {

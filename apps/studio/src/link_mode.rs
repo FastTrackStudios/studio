@@ -83,6 +83,25 @@ pub fn dot(health: Health) -> &'static str {
     }
 }
 
+/// Detached from a link: Ignition plays on its own, Ableton left alone.
+pub const DETACHED: &str = "#60a5fa";
+
+/// The face's dot: following's health, or detached's own colour (not the
+/// grey of no link at all).
+pub fn face_colour(following: &Following) -> &'static str {
+    if mode(following) == Mode::Detached { DETACHED } else { dot(following.health()) }
+}
+
+/// What one press on the face does: Follow and Detached swap (the show's
+/// two), anything else opens the menu.
+pub fn face_press(following: &Following) -> Option<Choice> {
+    match mode(following) {
+        Mode::Follow => Some(Choice::Detached),
+        Mode::Detached => Some(Choice::Follow),
+        Mode::Remote | Mode::Local => None,
+    }
+}
+
 /// Under the mode's name on the face: where Ableton is, or "Mode";
 /// "Reference" first in reference mode.
 pub fn subtitle(following: &Following, hearing: Hearing, song: Option<&str>) -> String {
@@ -222,13 +241,14 @@ pub fn offset_words(ms: f64) -> String {
 /// What a choice does: link actions for the engine, and how songs are
 /// heard. The modes keep their settings (the port, the remote), so each
 /// is the mode alone; the offset moves a step from `offset_ms`.
-pub fn actions(choice: Choice, offset_ms: f64) -> (Vec<transport_link::LinkAction>, Option<Hearing>) {
+pub fn actions(choice: Choice, offset_ms: f64, password: Option<&str>) -> (Vec<transport_link::LinkAction>, Option<Hearing>) {
     use transport_link::LinkAction;
-    let set = |mode| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None }];
+    let set = |mode, password: Option<&str>| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: password.map(String::from) }];
     match choice {
-        Choice::Follow => (set(LinkMode::Follow), None),
-        Choice::Remote => (set(LinkMode::Remote), None),
-        Choice::Detached => (set(LinkMode::Detached), None),
+        Choice::Follow => (set(LinkMode::Follow, None), None),
+        // Refused (locked) without the password: following stays.
+        Choice::Remote => (set(LinkMode::Remote, password), None),
+        Choice::Detached => (set(LinkMode::Detached, None), None),
         Choice::Reference(on) => (Vec::new(), Some(if on { Hearing::Reference } else { Hearing::Stems })),
         Choice::Offset { later } => (
             vec![LinkAction::SetFollowOffset {
@@ -250,28 +270,52 @@ const RULE: &str = "#2a2c31";
 const TEXT: &str = "#e5e7eb";
 const DIM: &str = "#8b9099";
 const RAISED: &str = "#26292f";
+/// The face while Ignition sends Live play, stop and seek: unmistakable.
+pub const CONTROLLING: &str = "#dc2626";
 
 /// The face in the bar: the dot, the mode's name, and under it where
 /// Ableton is. Pressing it opens the menu ([`Menu`]).
 #[component]
-pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>) -> Element {
+pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>, on_choose: EventHandler<Choice>) -> Element {
     let following = following();
     let now = mode(&following);
-    let colour = dot(following.health());
+    let colour = face_colour(&following);
+    let press = face_press(&following);
     let under = subtitle(&following, hearing(), song().as_deref());
-    let (bg, fg) = if open() { (RAISED, TEXT) } else { ("transparent", DIM) };
+    let controlling = now == Mode::Remote;
+    let (bg, fg) = match (controlling, open()) {
+        (true, _) => (CONTROLLING, TEXT),
+        (false, true) => (RAISED, TEXT),
+        (false, false) => ("transparent", DIM),
+    };
+    let name = if controlling { "CONTROLLING LIVE" } else { now.label() };
     let mut open = open;
     rsx! {
         div {
             style: "flex:none; width:{FACE_WIDTH}px; height:100%; display:flex; align-items:center; gap:8px; padding:0 10px; box-sizing:border-box; \
                     border-left:1px solid #23262b; background:{bg}; color:{fg}; cursor:pointer; overflow:hidden;",
+            "data-link-mode": "{now.label()}",
+            "data-controlling-live": controlling,
+            title: if press.is_some() { "Press: Follow Ableton ⇄ Detached. ▾: the menu" } else { "The link's menu" },
             onpointerdown: move |event| event.stop_propagation(),
-            onclick: move |_| open.toggle(),
+            onclick: move |_| match press {
+                Some(choice) => on_choose.call(choice),
+                None => open.toggle(),
+            },
             div { style: "flex:none; width:10px; height:10px; border-radius:5px; background:{colour};" }
             div {
                 style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:1px; overflow:hidden;",
-                span { style: "font-size:13px; line-height:16px; font-weight:700; color:{TEXT}; white-space:nowrap; overflow:hidden;", "{now.label()}" }
+                span { style: "font-size:13px; line-height:16px; font-weight:700; color:{TEXT}; white-space:nowrap; overflow:hidden;", "{name}" }
                 span { style: "font-size:10px; line-height:12px; font-weight:600; white-space:nowrap; overflow:hidden;", "{under}" }
+            }
+            div {
+                style: "flex:none; width:18px; height:100%; display:flex; align-items:center; justify-content:center; color:{DIM};",
+                "data-link-menu": "",
+                onclick: move |event| {
+                    event.stop_propagation();
+                    open.toggle();
+                },
+                "▾"
             }
         }
     }
@@ -287,8 +331,12 @@ pub fn Menu(
     open: Signal<bool>,
     offset: ReadSignal<f64>,
     on_choose: EventHandler<Choice>,
+    on_unlock: EventHandler<String>,
 ) -> Element {
     let mut open = open;
+    // Remote Ableton asks for its password first (wrong or none: following stays).
+    let mut asking = use_signal(|| false);
+    let mut typed = use_signal(String::new);
     if !open() {
         return rsx! {};
     }
@@ -347,13 +395,53 @@ pub fn Menu(
                 button {
                     style: "{option_style(item.on, item.enabled)}",
                     disabled: !item.enabled,
-                    onclick: move |_| {
-                        if item.enabled {
-                            on_choose.call(item.choice);
-                            open.set(false);
+                    onclick: move |event| {
+                        if !item.enabled {
+                            return;
                         }
+                        if item.choice == Choice::Remote && !item.on {
+                            event.stop_propagation();
+                            typed.set(String::new());
+                            asking.set(true);
+                            return;
+                        }
+                        on_choose.call(item.choice);
+                        open.set(false);
                     },
                     "{item.label}"
+                }
+                if item.choice == Choice::Remote && asking() {
+                    div {
+                        style: "display:flex; gap:6px; padding:4px 10px 8px 10px; align-items:center;",
+                        "data-remote-password": "",
+                        onclick: move |event| event.stop_propagation(),
+                        input {
+                            r#type: "password",
+                            placeholder: "Password to control Live",
+                            autofocus: true,
+                            value: "{typed}",
+                            style: "flex:1 1 0; min-width:0; height:30px; padding:0 8px; border:1px solid {RULE}; border-radius:6px; background:#0f1012; color:{TEXT}; font-family:inherit; font-size:13px;",
+                            oninput: move |event| typed.set(event.value()),
+                            onkeydown: move |event| {
+                                if event.key().to_string() == "Enter" {
+                                    on_unlock.call(typed());
+                                    asking.set(false);
+                                    open.set(false);
+                                } else if event.key().to_string() == "Escape" {
+                                    asking.set(false);
+                                }
+                            },
+                        }
+                        button {
+                            style: "{STEP_STYLE} width:auto; padding:0 10px; background:{CONTROLLING};",
+                            onclick: move |_| {
+                                on_unlock.call(typed());
+                                asking.set(false);
+                                open.set(false);
+                            },
+                            "Control"
+                        }
+                    }
                 }
             }
         }
@@ -407,6 +495,21 @@ mod tests {
             seeks: 1,
             ..Following::default()
         }
+    }
+
+    /// The show's two modes, one press each; detached its own colour, not
+    /// the grey of no link; following, an old unheard command isn't amber.
+    #[test]
+    fn one_press_swaps_follow_and_detached_and_the_colour_says_which() {
+        let follow = Following { role: Role::Follow, ..remote() };
+        assert_eq!(face_press(&follow), Some(Choice::Detached));
+        let detached = Following { detached: true, ..follow.clone() };
+        assert_eq!(face_press(&detached), Some(Choice::Follow));
+        assert_eq!(face_press(&remote()), None, "remote: the menu");
+        assert_eq!(face_press(&Following::default()), None, "no link: the menu");
+        assert_eq!(face_colour(&detached), DETACHED);
+        assert_ne!(face_colour(&detached), face_colour(&Following::default()));
+        assert_eq!(face_colour(&Following { unheard: true, ..follow }), dot(Health::Good));
     }
 
     #[test]
@@ -483,18 +586,19 @@ mod tests {
 
     #[test]
     fn each_choice_s_actions() {
-        let set = |mode| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None }];
-        assert_eq!(actions(Choice::Follow, 0.0), (set(LinkMode::Follow), None));
-        assert_eq!(actions(Choice::Remote, 0.0), (set(LinkMode::Remote), None));
-        assert_eq!(actions(Choice::Detached, 0.0), (set(LinkMode::Detached), None));
-        assert_eq!(actions(Choice::Reference(true), 0.0), (vec![], Some(Hearing::Reference)));
-        assert_eq!(actions(Choice::Reference(false), 0.0), (vec![], Some(Hearing::Stems)));
+        let set = |mode, password: Option<&str>| vec![LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: password.map(String::from) }];
+        assert_eq!(actions(Choice::Follow, 0.0, Some("Ableton")), (set(LinkMode::Follow, None), None), "following never carries the password");
+        assert_eq!(actions(Choice::Remote, 0.0, None), (set(LinkMode::Remote, None), None), "refused by the link: locked");
+        assert_eq!(actions(Choice::Remote, 0.0, Some("Ableton")), (set(LinkMode::Remote, Some("Ableton")), None));
+        assert_eq!(actions(Choice::Detached, 0.0, None), (set(LinkMode::Detached, None), None));
+        assert_eq!(actions(Choice::Reference(true), 0.0, None), (vec![], Some(Hearing::Reference)));
+        assert_eq!(actions(Choice::Reference(false), 0.0, None), (vec![], Some(Hearing::Stems)));
         assert_eq!(
-            actions(Choice::Offset { later: true }, 60.0),
+            actions(Choice::Offset { later: true }, 60.0, None),
             (vec![LinkAction::SetFollowOffset { ms: 65.0 }], None)
         );
         assert_eq!(
-            actions(Choice::Offset { later: false }, 60.0),
+            actions(Choice::Offset { later: false }, 60.0, None),
             (vec![LinkAction::SetFollowOffset { ms: 55.0 }], None)
         );
     }
