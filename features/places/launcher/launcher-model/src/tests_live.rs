@@ -23,6 +23,7 @@ fn tagged(name: &str, tags: &[&str]) -> Tagged {
 #[test]
 fn a_look_plays_at_the_energy_and_focus_moved() {
     let mut busk = Busk::default();
+    busk.press(BuskPress::Hold(Hold::WalkIn));
     assert_eq!(busk.press(BuskPress::Change { change: Change::Look(Some("Verse".into())), at: 0.0 }), vec![Drive::HoldOff { hold: Hold::WalkIn }, look_at(1.0 / 3.0, 1.0)], "the walk-in let go (its columns alone), then the look");
     assert_eq!(busk.hold, None, "playing a look lets the walk-in go");
     assert_eq!(busk.press(BuskPress::Change { change: Change::Energy(3.0 / 3.0), at: 0.0 }), vec![look_at(3.0 / 3.0, 1.0)]);

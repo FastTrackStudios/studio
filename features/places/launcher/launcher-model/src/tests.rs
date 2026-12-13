@@ -759,10 +759,11 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
 }
 
 #[test]
-fn busking_starts_on_walk_in_and_a_hold_pressed_again_gives_the_stage_back() {
+fn busking_starts_on_the_show_and_a_hold_pressed_again_gives_the_stage_back() {
     use crate::busk::{Busk, BuskPress, Drive, Hold};
     let mut busk = Busk::default();
-    assert!(!busk.auto && !busk.talking && busk.hold == Some(Hold::WalkIn) && busk.focus == 1.0, "walk-in by default, AUTO off");
+    assert!(!busk.auto && !busk.talking && busk.hold.is_none() && busk.focus == 1.0, "no hold by default (the show is seen), AUTO off");
+    assert_eq!(busk.press(BuskPress::Hold(Hold::WalkIn)), vec![Drive::Hold { hold: Hold::WalkIn, fade: 0.0 }]);
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);
     assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::HoldOff { hold: Hold::WalkIn }, Drive::Hold { hold: Hold::BlueOut, fade: 0.0 }], "one hold at a time");

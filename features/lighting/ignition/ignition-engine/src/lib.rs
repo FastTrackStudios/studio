@@ -117,16 +117,10 @@ impl Ignition {
         ignition
     }
 
-    /// Walk-in by default (apps/studio's launcher, opening Ignition): with
-    /// nothing taken on the desk, the busk's walk-in goes up; else it
-    /// isn't held.
+    /// As apps/studio's launcher, opening Ignition: never a hold at
+    /// launch, the show is seen (a hold over it only while pressed).
     fn walk_in(&mut self) {
-        let quiet = self.phone_desk().taken() == 0;
-        if quiet && self.busk.hold == Some(launcher_model::busk::Hold::WalkIn) {
-            self.drive(vec![Drive::Hold { hold: launcher_model::busk::Hold::WalkIn, fade: 0.0 }]);
-        } else {
-            self.busk.hold = None;
-        }
+        self.busk.hold = None;
     }
 
     /// The desk.
