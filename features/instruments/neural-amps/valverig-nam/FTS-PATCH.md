@@ -34,9 +34,9 @@ be in the baseline there. wasm has none: `f32::mul_add` is a call into
 libm's software `fmaf` for each multiply-accumulate. `kernels::BASELINE_FUSED`
 is false on wasm32 too, so the browser runs the unfused kernels: a
 standard WaveNet capture 3191 -> 142 µs a 128-frame quantum in node with
-`+simd128` (`apps/signal-web/js/test/bench.mjs`). Its output then differs
+`+simd128` (`apps/signal/web-assembly/js/test/bench.mjs`). Its output then differs
 from a fused x86 machine's by the rounding of fusing (-115 dBFS on a real
-capture, `apps/signal-web` null tests), as an unfused x86 CPU's does.
+capture, `apps/signal/web-assembly` null tests), as an unfused x86 CPU's does.
 Native targets are unchanged.
 
 ## Tests

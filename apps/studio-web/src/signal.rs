@@ -1,6 +1,6 @@
 //! Signal's tab (Signal, Switches, Macros, Browser): Signal's own pages
 //! (`signal-live-view`) over the profile, unplugged (a controller) until
-//! Load starts a rig in this page's AudioWorklet (`apps/signal-web`, as
+//! Load starts a rig in this page's AudioWorklet (`apps/signal/web-assembly`, as
 //! `docs/web.md` mounts it): `SignalRig` from its `signal_rig.js`, the
 //! instrument from the audio interface, each capture the profile names
 //! read from Drive (`Studio/Signal/<path>`), and a [`LinkedRig`] the pages
@@ -23,7 +23,7 @@ use studio_web_assembly::LinkedRig;
 
 use crate::library::Library;
 
-/// Where Signal's browser rig is served: `apps/signal-web`'s module and
+/// Where Signal's browser rig is served: `apps/signal/web-assembly`'s module and
 /// scripts, copied beside the page (`just bundle-web`).
 pub fn signal_base() -> String {
     format!("{}/signal/", crate::browser::app())
@@ -194,7 +194,7 @@ async fn start(_profile: &Profile, _library: &Library, _engine: Option<crate::en
 
 #[cfg(target_arch = "wasm32")]
 mod web {
-    //! The page's side of `apps/signal-web/js/signal_rig.js`.
+    //! The page's side of `apps/signal/web-assembly/js/signal_rig.js`.
 
     use drive_access::{DocPath, DriveAccess as _};
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};

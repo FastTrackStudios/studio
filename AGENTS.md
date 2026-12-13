@@ -13,7 +13,7 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 |---|---|
 | Session | `apps/session` (package `session-app`), web `apps/session-web` |
 | Ignition | `apps/ignition`, web `apps/ignition-web`, the 3D stage's page `apps/stage-page`, its viewer `apps/stage-viz` |
-| Signal | `apps/signal` (package `signal-app`), desktop wiring `apps/signal-assembly`, web `apps/signal-web-app`, the rig's browser module `apps/signal-web` |
+| Signal | `apps/signal` (package `signal-app`), desktop wiring `apps/signal/desktop-assembly`, web `apps/signal-web-app`, the rig's browser module `apps/signal/web-assembly` |
 | FastTrackStudio | not started: `apps/fasttrackstudio` doesn't exist yet (designed in `docs/apps.md`) |
 
 `apps/studio` is the older combined app and also the library Session, Ignition and Signal launch (`studio::launch::main_as(Product::…)`), so an edit there reaches all three. `apps/studio-web` is the web shell every web build runs in.
@@ -23,7 +23,7 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 - `features/<area>/<feature>/<crate>`: contracts, implementations and screens, by area (`session`, `lighting`, `signal`, `engine`, `ui`, `control`, `project`…). The screens of Signal are `features/signal/app/signal-pages`.
 - `foundation/`: the contracts everything stands on (`time`, `processor`, `audio`, `dmx`, `midi`…).
 - The engine: `features/engine/` (graph, clock, devices, set playback…), assembled by `apps/studio/engine-assembly` and run as a process by `apps/studio/engine`.
-- Assemblies (`kind = "assembly"`): `apps/studio/desktop-assembly`, `apps/signal-assembly`, `apps/studio-web-assembly`, `apps/studio/ios-assembly`, `apps/studio/engine-assembly`, `apps/signal-web`, `apps/studio-web-engine`.
+- Assemblies (`kind = "assembly"`): `apps/studio/desktop-assembly`, `apps/signal/desktop-assembly`, `apps/studio-web-assembly`, `apps/studio/ios-assembly`, `apps/studio/engine-assembly`, `apps/signal/web-assembly`, `apps/studio-web-engine`.
 
 **Building an app** (each app's `README.md` has its own line):
 

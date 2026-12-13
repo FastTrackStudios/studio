@@ -1,6 +1,6 @@
 //! A live rig reached by messages. Signal's screen holds a
 //! [`LinkedRig`] (a `LiveRig`) when the rig isn't in its own process: in
-//! the browser's AudioWorklet (`apps/signal-web`), or on the machine that
+//! the browser's AudioWorklet (`apps/signal/web-assembly`), or on the machine that
 //! holds the Signal role (`docs/devices-and-modes.md`, Signal as a
 //! controller). Each call is answered at once from a mirror of the rig
 //! (its patches, which is playing, each block's bypass) and queued as a
