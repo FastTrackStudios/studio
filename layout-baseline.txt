@@ -376,8 +376,6 @@
 6	studio-assembly: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 12	studio-config: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit
 0	studio-connect-ableton: not in layout-budget.txt (it recompiles). Record it: `cargo xtask layout --record`
-0	studio-engine implements media::MediaStore but doesn't run its promises: add `media-conformance` to its [dev-dependencies]
-0	studio-engine implements media::MediaStore but doesn't run its promises: call `media_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 0	studio-engine implements transport::Transport but doesn't run its promises: add `transport-conformance` to its [dev-dependencies]
 0	studio-engine implements transport::Transport but doesn't run its promises: call `transport_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 6	studio-engine: editing it now recompiles. If that's intended, `cargo xtask layout --record` and say why in the commit

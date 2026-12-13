@@ -21400,6 +21400,7 @@ dependencies = [
  "mackie-control",
  "marker",
  "media",
+ "media-conformance",
  "media-store",
  "media-streaming",
  "metronome",
