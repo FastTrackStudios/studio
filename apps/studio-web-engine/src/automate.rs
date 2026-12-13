@@ -1,5 +1,5 @@
 //! What each strip's fader plays: its settings and the envelopes that move
-//! them. Ported as is from `apps/studio-engine/src/automate.rs` (the
+//! them. Ported as is from `apps/studio/engine-assembly/src/automate.rs` (the
 //! desktop engine's), less what the web engine doesn't make yet (effects'
 //! lanes, patch changes). The two must stay alike: the null test
 //! (`tests/null.rs`) hears it when they don't.

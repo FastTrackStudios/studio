@@ -59,7 +59,7 @@ Done (`rw/wire-remaining`, `rw/contracts-close`):
   `analysis.*` and `presets.*`.
 
 **Start only once `rw/effects-all` has landed** (it adds a registry line and
-an `-engine` per effect in `apps/studio-engine/src/effects.rs` and the graph).
+an `-engine` per effect in `apps/studio/engine-assembly/src/effects.rs` and the graph).
 Re-run `grep -rnE 'fx_chain::|FxChains|FxAction|ChainSlots|\.fx\b' --include=*.rs`
 first: the line numbers below are `rewrite` at `9e3f22197`, plus this branch.
 One branch, one step per numbered item, each gated.
@@ -151,7 +151,7 @@ One branch, one step per numbered item, each gated.
       one `fts:signal` node with the chain as its state, as
       `tests/signal.rs` already does. It is never split into per-block
       nodes.
-11. **`apps/studio-engine`**:
+11. **`apps/studio/engine-assembly`**:
     - **Registry:** `effects.rs` (24) builds from a block. Until the registry
       takes blocks natively, `slot_of(block)` adapts.
     - **Graph:** `lib.rs` (46, 211, 237, 441–488, 535) keys effect nodes by

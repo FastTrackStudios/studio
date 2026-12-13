@@ -11,4 +11,4 @@ Every effect is `features/dsp/<family>/` with the reverb's four crates:
 
 - The contract's `parameters()` order is a slot's numbering; ids, ranges and defaults are the plug-in's (pinned by the `-view`'s `tests/parameters.rs`).
 - The engine is a controller/processor pair: the controller turns `(number, normalized)` into plain values and publishes them; `set_all` takes a slot's whole list, so a value taken off goes back to its default. Anything that allocates in the `-dsp` (a new algorithm, a rebuilt network) is built on the controller's side and handed over by command.
-- One line in `apps/studio-engine/src/effects.rs` makes `fts:<family>`; only the assembly uses an engine (`cargo xtask layout`: editing it recompiles the assembly and the app).
+- One line in `apps/studio/engine-assembly/src/effects.rs` makes `fts:<family>`; only the assembly uses an engine (`cargo xtask layout`: editing it recompiles the assembly and the app).

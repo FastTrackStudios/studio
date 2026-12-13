@@ -4,11 +4,17 @@
 resolver = "3"
 # A crate's folder follows its kind, and `cargo xtask layout` checks it:
 # foundation/<crate> (contracts everything stands on),
-# features/<area>/<feature>/<crate>, apps/<crate> (apps and assemblies).
+# features/<area>/<feature>/<crate>, apps/<app> (apps) and their assemblies.
 # `cargo xtask new` makes a crate in the right one, so this list never changes.
 # (Cargo reads a glob that matches nothing as a literal path, so each of the
 # three folders must keep at least one crate.)
-members = ["foundation/*", "features/*/*/*", "apps/*", "xtask"]
+# An app's assemblies sit in its folder (apps/<app>/<platform>-assembly), with
+# any other program it ships (apps/<app>/<program>), listed by name.
+members = [
+  "foundation/*", "features/*/*/*", "apps/*", "apps/*/*-assembly",
+  "apps/studio/engine", "apps/studio/view-bench-join",
+  "xtask",
+]
 # Third-party crates patched for a reason their FTS-PATCH.md gives.
 exclude = ["vendor/printpdf"]
 
@@ -452,12 +458,12 @@ stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
 strip-fader = { path = "features/engine/graph/strip-fader" }
 strip-meter = { path = "features/engine/graph/strip-meter" }
-studio-assembly = { path = "apps/studio-assembly" }
+studio-assembly = { path = "apps/studio/desktop-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
-studio-engine = { path = "apps/studio-engine" }
+studio-engine = { path = "apps/studio/engine-assembly" }
 signal-web = { path = "apps/signal-web" }
 signal-rig-link = { path = "features/signal/performance/signal-rig-link" }
-studio-ios-assembly = { path = "apps/studio-ios-assembly" }
+studio-ios-assembly = { path = "apps/studio/ios-assembly" }
 studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 studio-web-engine = { path = "apps/studio-web-engine" }

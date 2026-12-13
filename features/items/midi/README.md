@@ -244,7 +244,7 @@ in blocks of 32, 64, 100, 256, 1,000 and 1,024 (`tests/play.rs`).
 Where a track's MIDI goes is `project-graph`'s: to the track's MIDI outlet,
 and into the first effect slot that takes MIDI (an instrument); with none,
 a track holding the click (`role = click`) gets the built-in click
-instrument, so the click as MIDI is heard (`apps/studio-engine/tests/midi.rs`).
+instrument, so the click as MIDI is heard (`apps/studio/engine-assembly/tests/midi.rs`).
 
 Still missing:
 

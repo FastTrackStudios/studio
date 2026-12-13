@@ -88,7 +88,7 @@ Each new contract gets a `Refusal` arm for its error (`SetlistError`,
 `SongError` (inside `SetlistError::Song` when it comes through the store),
 `PerformError`, `AccountError`), as `SetPlayback` has.
 
-## 2. The engine (`apps/studio-engine`), already done on this branch
+## 2. The engine (`apps/studio/engine-assembly`), already done on this branch
 
 `Engine::open_setlists(Folders)` makes the `FolderStore` and the `Performer`;
 `Engine::setlist_store()` and `Engine::performer()` hand out
@@ -142,7 +142,7 @@ replace the last line with `account_auth::AuthAccounts::new(Me::local(…),
 should use `accounts.state().me.person` as the person's id, so presence and
 per-person undo are the account's person.
 
-The assembly (`apps/studio-assembly`), if the app builds the engine through
+The assembly (`apps/studio/desktop-assembly`), if the app builds the engine through
 it, passes the folders the same way; it never reads the environment.
 
 ## 4. Layout budget (the integrator records)

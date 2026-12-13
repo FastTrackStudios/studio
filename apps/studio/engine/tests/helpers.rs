@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 const RECIPES_THAT_RUN_IT: [&str; 3] = ["engine", "studio", "studio-headless"];
 
 fn checkout() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 /// A recipe's header line: `name …:` and what it depends on after the colon.

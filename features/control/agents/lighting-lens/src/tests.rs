@@ -28,7 +28,7 @@ impl action_surface::Runner for Document {
             }
             "watch.changes_since" => return Ok(Some(json!({ "next": held.1.len(), "actions": [], "lost": false }))),
             "project_history.begin_history_step" | "project_history.end_history_step" => return Ok(None),
-            // The engine's starting desk, as it makes it (apps/studio-engine
+            // The engine's starting desk, as it makes it (apps/studio/engine-assembly
             // parts/lighting.rs), one step.
             "desk_convert.desk_from_rig" | "desk_convert.refresh_desk" => {
                 let refresh = name == "desk_convert.refresh_desk";
