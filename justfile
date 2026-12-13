@@ -470,7 +470,7 @@ bundle-ios mode="sim":
 
 # On a Mac: Apple silicon and Intel in one file, target/studio-connect-ableton/studio-connect-ableton-macos.zip
 studio-connect-ableton-mac:
-    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    command -v rustup >/dev/null && rustup target add aarch64-apple-darwin x86_64-apple-darwin || true
     cargo build --release -p studio-connect-ableton --target aarch64-apple-darwin
     cargo build --release -p studio-connect-ableton --target x86_64-apple-darwin --config 'target.x86_64-apple-darwin.rustflags=["-C", "target-cpu=x86-64"]'
     mkdir -p target/studio-connect-ableton
