@@ -1607,3 +1607,47 @@ fn a_hold_let_go_ends_on_the_shows_frame() {
     assert_eq!(after[..16], universe_one(&show)[..16], "let go: the show's frame");
 }
 
+
+/// Blind (`dmx_output.set_blind`): the output holds the frame going out
+/// when it was set, while the engine's own frame (what the visualizer and
+/// every read of the lights show) goes on changing; `output_status` says
+/// so. Off, the output is the live frame again.
+#[test]
+fn blind_parks_the_output_while_the_engine_s_frame_goes_on() {
+    use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Usb, UsbDevice};
+    let (engine, show) = playing_with(serde_json::json!("Black"));
+    let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+    out.execute(OutputAction::AddOutput { output: Output::new(1, OutputKind::Usb(Usb::new(UsbDevice::Path("/dev/fake".into())))) })
+        .unwrap();
+    engine.set_dmx_out(Some(out.clone()));
+    let run = |name: &str, body: serde_json::Value| {
+        let mut body = body;
+        body["action"] = serde_json::json!(name);
+        let call: action_call::Value = serde_json::from_value(body).unwrap();
+        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(call).unwrap() })
+    };
+    let blind = || run("dmx_output_read.output_status", serde_json::json!({})).unwrap().unwrap()["blind"].clone();
+    engine.send_lights(10.0);
+    assert_eq!(out.last_sent(1), Some(show), "live: the show on the output");
+    assert_eq!(blind(), serde_json::json!(false), "live by default");
+
+    run("dmx_output.set_blind", serde_json::json!({"on": true})).expect("blind");
+    assert_eq!(blind(), serde_json::json!(true));
+    // The show changes under it (stopped: black on the engine's frame).
+    stop_in_place(&engine);
+    render_for(&engine, 0.1);
+    assert_eq!(universe_one(&engine), [0; 512], "the engine's frame goes on: what would go out");
+    for at in [11.0, 12.0, 13.0] {
+        engine.send_lights(at);
+        assert_eq!(out.last_sent(1), Some(show), "blind: the room holds the parked frame at {at} s");
+    }
+    // set_enabled is another thing: blind keeps sending (keep-alives) the parked frame.
+    assert!(out.status().enabled);
+
+    run("dmx_output.set_blind", serde_json::json!({"on": false})).expect("live");
+    assert_eq!(blind(), serde_json::json!(false));
+    for step in 0..=8 {
+        engine.send_lights(14.0 + f64::from(step) * 0.1);
+    }
+    assert_eq!(out.last_sent(1), Some([0; 512]), "live again: the engine's frame on the output");
+}

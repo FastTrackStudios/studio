@@ -388,6 +388,9 @@ impl Outputs {
                     .enabled = *enabled;
             }
             OutputAction::SetEnabled { enabled } => next.enabled = *enabled,
+            // The room's view, not the outputs: held where frames leave
+            // the engine, never saved with them.
+            OutputAction::SetBlind { .. } => {}
         }
         Ok(next)
     }
@@ -417,6 +420,14 @@ pub enum OutputAction {
     /// sent again at once when it comes back on.
     SetEnabled {
         enabled: bool,
+    },
+    /// Blind (`on`): the room's lights hold the frame going out now and
+    /// don't change, while the show, the desk, the visualizer and every
+    /// read of the lights go on with what would go out. Off: live again,
+    /// over a short crossfade. Never remembered: every start is live. Not
+    /// [`SetEnabled`](OutputAction::SetEnabled), which sends nothing at all.
+    SetBlind {
+        on: bool,
     },
 }
 
@@ -556,6 +567,9 @@ pub struct UsbStatus {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct OutputStatus {
     pub enabled: bool,
+    /// Blind ([`OutputAction::SetBlind`]): the wire holds a parked frame.
+    #[serde(default)]
+    pub blind: bool,
     pub universes: Vec<UniverseStatus>,
     /// Problems, each once (a socket that won't bind, a node that's gone):
     /// status, never a crash (`r[dmx.output-toggle]`).

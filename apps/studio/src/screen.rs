@@ -1659,6 +1659,11 @@ impl Screen {
 
     /// A pick of the mode selector's: the link's actions on the engine,
     /// then how songs are heard (reference mode).
+    /// Whether the room is blind to the lights (`dmx_output.set_blind`).
+    pub fn dmx_blind(&self) -> bool {
+        self.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().dmx_blind())
+    }
+
     pub fn choose_link_mode(&self, choice: crate::link_mode::Choice) {
         self.choose_link_mode_with(choice, None);
     }
@@ -1954,7 +1959,7 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
     let ignition = crate::launch::product() == crate::launch::Product::Ignition;
-    let audio_width = if ignition { crate::audio_face::WIDTH + crate::lights_sync::WIDTH } else { 0.0 };
+    let audio_width = if ignition { crate::audio_face::WIDTH + crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH } else { 0.0 };
     let reading = screen.clone();
     let read_audio = use_callback(move |()| reading.audio_now());
     let monitoring = screen.clone();
@@ -1965,6 +1970,10 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
     let on_manual = move |on: bool| {
         let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
     };
+    let blinding = screen.clone();
+    let read_blind = use_callback(move |()| blinding.dmx_blind());
+    let turning_blind = screen.clone();
+    let on_blind = move |on: bool| turning_blind.run_action(Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }));
     rsx! {
         div {
             style: "width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
@@ -1987,6 +1996,7 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
             crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
             if ignition {
                 crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
+                crate::dmx_blind::DmxBlindFace { read: read_blind, on_blind }
                 crate::audio_face::AudioFace { read: read_audio, on_monitor }
             }
             // The mode selector, at the bar's right end (old Studio's

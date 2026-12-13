@@ -140,6 +140,9 @@ impl DmxOut for ArtnetOut {
     fn execute(&self, action: OutputAction) -> Result<(), OutputError> {
         let mut state = lock(&self.state);
         let next = state.outputs.apply(&action)?;
+        if matches!(action, OutputAction::SetBlind { .. }) {
+            return Ok(());
+        }
         self.usb.follow(&next);
         if let OutputAction::SetEnabled { enabled } = action {
             state.sender.set_enabled(enabled);
@@ -200,6 +203,7 @@ impl DmxOut for ArtnetOut {
             .collect();
         OutputStatus {
             enabled: status.enabled,
+            blind: false,
             universes,
             errors,
         }

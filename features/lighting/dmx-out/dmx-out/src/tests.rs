@@ -128,7 +128,7 @@ fn the_summary_line_reads_as_before() {
 #[test]
 fn every_action_is_in_the_schema() {
     let schema = serde_json::to_string(&action_schema()).unwrap();
-    for name in ["add_output", "replace_output", "remove_output", "set_universe_enabled", "set_enabled"] {
+    for name in ["add_output", "replace_output", "remove_output", "set_universe_enabled", "set_enabled", "set_blind"] {
         assert!(schema.contains(name), "{name}");
     }
 }

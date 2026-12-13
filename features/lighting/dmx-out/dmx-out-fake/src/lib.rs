@@ -44,6 +44,9 @@ impl DmxOut for InstantDmxOut {
     fn execute(&self, action: OutputAction) -> Result<(), OutputError> {
         let mut state = self.state();
         let next = state.outputs.apply(&action)?;
+        if matches!(action, OutputAction::SetBlind { .. }) {
+            return Ok(());
+        }
         let came_back = next.enabled && !state.outputs.enabled;
         // An output that's gone takes its limiter and history with it; one
         // that's new or changed starts afresh.
@@ -99,6 +102,7 @@ impl DmxOut for InstantDmxOut {
         let state = self.state();
         OutputStatus {
             enabled: state.outputs.enabled,
+            blind: false,
             universes: state
                 .outputs
                 .all()
