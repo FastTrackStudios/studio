@@ -114,7 +114,12 @@ use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
-pub use sound_card::output_rate;
+/// The rate `output` (empty: the system's default output) runs at now,
+/// if it's there: what an engine on it should run at.
+#[must_use]
+pub fn output_rate(output: &str) -> Option<u32> {
+    sound_card::output_rate(output)
+}
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
 use automate::Fader;
