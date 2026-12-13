@@ -1,5 +1,7 @@
 # keyflow-lsp
 
+**Editor tool (language server).** Current. Run by an editor over stdio; no crate in the workspace depends on it. The command-line tool for charts is `apps/kf`.
+
 Language Server Protocol server for [Keyflow](../..) chart notation.
 
 Wraps the `keyflow_text::ide` engine in a `tower-lsp` server that speaks LSP

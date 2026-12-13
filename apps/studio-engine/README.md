@@ -1,5 +1,7 @@
 # studio-engine
 
+**Platform assembly (the native engine), not a process.** Current. The process and its command line are `apps/engine`. Used by `apps/engine`, `apps/studio`, `apps/ignition` and `apps/studio-web-engine`.
+
 The engine: the song's graph, its device, and every action the front ends send (`Engine::run`).
 
 ## Where does X go

@@ -1,5 +1,7 @@
 # Showcase
 
+**Dev tool (gallery shots and interaction clips).** Current. `just showcase-publish` makes everything the repo's `README.md` shows.
+
 Scripted people using Studio's windows, filmed. A script is data; every step is something a
 person does (a pointer gesture on something named, a key, a screenset), sent through the same
 views, handlers and `execute` the app uses. A step the UI can't do fails loudly with what it
