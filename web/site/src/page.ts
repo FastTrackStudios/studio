@@ -22,18 +22,18 @@ function screens(id: App) {
 }
 
 function preview() {
-  return `<div class="showcase"><div id="preview">${screens("ignition")}</div>
+  return `<div class="showcase"><div id="preview">${screens("session")}</div>
 <div class="picker" role="group" aria-label="Preview an app">${apps
     .map((id) => {
       const app = products[id];
-      return `<button aria-controls="preview" aria-pressed="${id === "ignition"}" data-desktop="${app.screen}" data-alt="${app.alt}" data-phone="${app.phone}" style="--accent:${app.color}">${app.name}</button>`;
+      return `<button aria-controls="preview" aria-pressed="${id === "session"}" data-desktop="${app.screen}" data-alt="${app.alt}" data-phone="${app.phone}" style="--accent:${app.color}">${app.name}</button>`;
     })
     .join("")}</div></div>`;
 }
 
 function family(base: string) {
   return `<section id="apps" class="wrap section">
-<p class="eyebrow">The apps</p><h2>Pick your part of the show.</h2>
+<p class="eyebrow">The apps</p><h2>Tools for the studio and stage.</h2>
 <div class="family">${apps
     .map((id) => {
       const app = products[id];
@@ -44,9 +44,15 @@ function family(base: string) {
 
 function features(id: App) {
   const app = products[id];
-  return `<section id="features" class="wrap section features"><div><p class="eyebrow">Inside ${app.name}</p><h2>${{ session: "From rehearsal to showtime.", signal: "The sounds behind the set.", ignition: "From a cue to a live show." }[id]}</h2>
+  return `<section id="features" class="wrap section features"><div><p class="eyebrow">Inside ${app.name}</p><h2>${{ session: "Studio edits and live sets.", signal: "Studio tones, live switches.", ignition: "Lighting design and live control." }[id]}</h2>
  ${app.features.map(([title, copy, src], i) => `<details name="feature" ${i === 0 ? "open" : ""}><summary>${title}</summary><p>${copy}</p><div class="detail">${shot(src, title + " in " + app.name, "", true)}</div></details>`).join("")}
  </div></section>`;
+}
+
+function mix() {
+  return `<section class="wrap section demo"><div><p class="eyebrow">In the studio</p><h2>Build the mix.</h2><p>Arrange the tracks in Session, then shape the guitar tone with Signal. Automate the level so the guitar sits under the vocal in the verse and comes forward for the solo.</p>
+  <div class="actions"><a href="/session">Explore Session ${arrow}</a><a href="/signal">Explore Signal ${arrow}</a></div></div>
+  ${shot("mixer", "Color-coded channels, faders, and pan controls in the Session mixer", "mix-screen", true)}</section>`;
 }
 
 function song() {
@@ -57,7 +63,7 @@ function song() {
     ["Bridge", "Delay", "Spotlight"],
     ["Outro", "Clean", "Fade out"],
   ];
-  return `<section class="wrap section demo" id="features"><div><p class="eyebrow">Song sync</p><h2>One shared timeline.</h2><p>Session sets the tempo. Signal changes your guitar sound and Ignition brings up the next look. Choose a section to see how the cues line up.</p></div>
+  return `<section class="wrap section demo" id="features"><div><p class="eyebrow">On stage</p><h2>Run the show.</h2><p>Session sets the tempo. Signal changes your guitar sound and Ignition brings up the next look. Choose a section to see how the cues line up.</p></div>
  <div class="score"><div class="track"><strong>Example arrangement</strong><span>4/4 · 120 BPM</span></div>
  <div class="cues">${sections.map(([name, patch, light], i) => `<button type="button" aria-pressed="${i === 2}" data-patch="${patch}" data-light="${light}">${name}</button>`).join("")}</div>
  <div aria-live="polite">${apps.map((id, i) => `<div class="track" style="--accent:${products[id].color}">${icon(id)}${products[id].name}<strong data-value>${sections[2][i]}</strong></div>`).join("")}</div></div></section>`;
@@ -67,13 +73,13 @@ export function page(id: Page, standalone = false) {
   const app = id === "studio" ? null : products[id];
   const base = standalone ? domain : "";
   const name = app?.name ?? "FastTrackStudio";
-  const headline = app?.headline ?? ["Your show,", "in sync."];
+  const headline = app?.headline ?? ["In the studio.", "On stage."];
   const description =
     app?.intro ??
-    "Plan your set in FastTrackStudio. Run multitrack playback, guitar patches, and stage lighting together with Session, Signal, and Ignition.";
+    "Edit and mix multitracks in the studio. Take the same arrangement on stage to run backing tracks, guitar patches, and lights in sync.";
   const title = app
     ? name + " — " + app.category + " | FastTrackStudio"
-    : "FastTrackStudio — Live music software for bands";
+    : "FastTrackStudio — Studio production and live performance software";
   const url = standalone ? home(id) + "/" : domain + (app ? "/" + id : "/");
   const launch = `${home(id)}/home`;
   const open = `<a class="button" href="${launch}">Open ${app?.name ?? "Studio"} ${arrow}</a>`;
@@ -88,11 +94,11 @@ export function page(id: Page, standalone = false) {
  <button class="menu" aria-expanded="false" aria-controls="links">Menu</button>
  <nav id="links" aria-label="Main">${apps.map((key) => `<a ${key === id ? 'aria-current="page"' : ""} href="${base}/${key}">${products[key].name}</a>`).join("")}<a href="#downloads">Downloads</a></nav>
  <a class="github" href="${repository}">GitHub ${arrow}</a></header>
- <main id="main"><section class="hero wrap" data-enter><div class="intro"><p class="tag">${app ? `${icon(id as App)}${name}` : "Live music software"}</p>
+ <main id="main"><section class="hero wrap" data-enter><div class="intro"><p class="tag">${app ? `${icon(id as App)}${name}` : "Music software"}</p>
  <h1>${headline[0]}<br><em>${headline[1]}</em></h1><p class="lead">${description}</p>
  <div class="actions">${open}<a href="${app ? "#features" : "#apps"}">${app ? "See features" : "Explore apps"} <span aria-hidden="true">↓</span></a></div></div>
  <div class="visual">${id === "studio" ? preview() : screens(id)}</div></section>
- ${app ? features(id as App) : family(base) + song()}
+ ${app ? features(id as App) : mix() + song() + family(base)}
  ${app ? family(base) : ""}
  <section id="downloads" class="wrap section download"><div><p class="eyebrow">Downloads</p><h2>Get ${name}.</h2><p>Open the web app or check the Studio releases for available desktop builds.</p></div><div class="actions">${open}<a href="${repository}/releases">View releases ${arrow}</a></div></section>
  </main><footer class="wrap"><a class="brand" href="${base}/">${mark}</a><a href="https://codywright.info">Cody Wright ${arrow}</a><a href="${repository}">GitHub ${arrow}</a></footer></body></html>`;

@@ -193,7 +193,7 @@ h1 {
   text-wrap: balance;
 }
 .studio h1 {
-  font-size: clamp(68px, 7.6vw, 132px);
+  font-size: clamp(56px, 6.55vw, 112px);
 }
 h1 em {
   color: var(--accent);
@@ -542,7 +542,7 @@ footer {
     margin: 22px 0;
   }
   .studio h1 {
-    font-size: clamp(55px, 13.5vw, 90px);
+    font-size: clamp(45px, 13.5vw, 90px);
   }
   .visual {
     margin: 0 3% 0 7%;
@@ -716,4 +716,10 @@ body:not(.studio) .tag {
     font-size: 13px;
     padding-inline: 10px;
   }
+}
+
+.mix-screen {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }

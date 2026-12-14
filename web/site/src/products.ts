@@ -22,14 +22,19 @@ export const products: Record<App, Product> = {
   session: {
     name: "Session",
     color: "#62b8ff",
-    category: "Multitrack playback",
-    headline: ["Run the set", "from one timeline."],
+    category: "Multitrack editing, mixing & live playback",
+    headline: ["Mix the song.", "Play the set."],
     intro:
-      "Play backing tracks, mix stems, and follow charts and lyrics as the song moves. Session keeps the rig and the lights on the same beat.",
+      "Edit multitracks and mix your song in the studio. On stage, play backing tracks while the band follows the chart and lyrics.",
     screen: "arrangement",
     alt: "Color-coded multitrack arrangement in Session",
     phone: "session-phone-overview",
     features: [
+      [
+        "Edit the arrangement",
+        "Line up takes, mark song sections, and draw volume changes on the timeline. Ride the guitar up for the solo and back down under the vocal.",
+        "automation",
+      ],
       [
         "Build the set",
         "Put songs in show order and pull up the next one from the setlist. The band can follow the same running order on a phone.",
@@ -37,7 +42,7 @@ export const products: Record<App, Product> = {
       ],
       [
         "Mix the tracks",
-        "Balance backing vocals, keys, and percussion. Solo a stem to check a part or mute it when a player covers it live.",
+        "Solo the harmony parts to check their timing, then bring them back under the lead vocal. For a live set, mute the parts the band covers.",
         "session-desktop-mixer",
       ],
       [
@@ -50,10 +55,10 @@ export const products: Record<App, Product> = {
   signal: {
     name: "Signal",
     color: "#56e59b",
-    category: "Live guitar rigs",
+    category: "Guitar tones & live rigs",
     headline: ["Your rig,", "song by song."],
     intro:
-      "Build a guitar rig, save your sounds as patches, and switch them live or let Session follow the arrangement for you.",
+      "Dial in a guitar sound for the mix. Save it as a patch and bring it to the stage, with changes timed to the song in Session.",
     screen: "signal-desktop-switches",
     alt: "Signal performance switches for clean, crunch, drive, and lead patches",
     phone: "signal-phone-signal",
@@ -78,10 +83,10 @@ export const products: Record<App, Product> = {
   ignition: {
     name: "Ignition",
     color: "#ff9d49",
-    category: "Stage lighting",
+    category: "Lighting design & live control",
     headline: ["Light the stage", "to the song."],
     intro:
-      "Program lighting cues against the song timeline, preview the stage in 3D, and take over live from your phone.",
+      "Design a light show in the studio against a reference track. Preview it on a 3D stage, then run cues live from your phone.",
     screen: "ignition-desktop-looks",
     alt: "Amber and blue beams in the Ignition 3D stage preview",
     phone: "ignition-phone-ignition",
