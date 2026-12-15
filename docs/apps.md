@@ -12,9 +12,38 @@ binaries) is the foundation, only the app boundaries change.
 
 | app | its domain | holds |
 |---|---|---|
-| **Session** | the song, its timeline and sync; the coordinator | setlists, songs, sessions (tracks, timeline, structure), transport, sync across devices, the device map |
-| **Ignition** | lights | each song's light shows (`<song>/Ignition/<show>.ignition`, the sidecar its session names with `light-show "…"`), the desk, the busk, DMX out, the 3D stage |
-| **Signal** | the rig | profiles, patches, the live rig, live patch changes synced to Session with the song's progress bar and chart; inside Session it loads like a plugin |
+| **FastTrackStudio** | the organization; the hub | setlists and their planning, teams, shares, client reviews; opens the other three when they're needed (below) |
+| **Session** | the main DAW: the song, its timeline and sync; the coordinator the others open and sync with | songs and sessions (tracks, timeline, structure), recording, transport, sync across devices, the device map; makes the charts automatically |
+| **Ignition** | lights and the visualizer, synced with Session | each song's light shows (`<song>/Ignition/<show>.ignition`, the sidecar its session names with `light-show "…"`), the desk, the busk, DMX out, the 3D stage |
+| **Signal** | the rig, and all of the family's DSP | profiles, patches, the live rig, live patch changes synced to Session with the song's progress bar and chart; every effect and instrument (the sampler too), offline analysis; inside Session it loads like a plugin, and it ships as a plugin for any DAW |
+
+## No launchers; FastTrackStudio is the hub (owner, 2026-12-15)
+
+"It should just be a lighting application", and the same for Session and
+Signal, their apps and their web demos: **no app has a launcher, a Home or
+a set Overview in front of it.** Each opens straight into its main UI:
+
+- **Ignition:** the stage visualizer, the Console/busk, the transport and
+  the arrangement.
+- **Signal:** the rig screen (Perform) with its profile loaded.
+- **Session:** the DAW (arrangement, tracks, transport). With nothing to
+  open, it starts a new session.
+
+Each app remembers what it last had open (a setlist, a profile, a session)
+and opens straight into that. What it opens is chosen **inside** the main
+UI: a sidebar, a song list, an Open menu or command. A web demo opens the
+main UI with its demo content already loaded.
+
+"The full setlist integration part is going to be up to the main
+FastTrackStudio app and website. It opens everything else when needed, and
+is the central platform to manage all of these things." **Setlist planning
+and management live only in FastTrackStudio.** The other three load and
+show the set they are handed (or the last one), and follow it; they don't
+plan or manage sets.
+
+This supersedes the Overview landing described below (FastTrackStudio's
+section, the phone navigation, the web builds); the tab sets of each app's
+view still hold.
 
 **Every app plays the whole timeline.** All three read a song's session for
 its structure (sections, bars and beats, the tempo map, markers) and run
@@ -44,7 +73,8 @@ MIDI and Audio lights, the meters; Load rig where the old had Start
 audio); a **sidebar** (the profile's stacks and patches, or the set and
 the song Session plays); the macro bar, the block view and the switches in
 the middle; and the **foot bar** of docks (Routing · Browser, Macros,
-Switches · FX), with the way back to the Overview at its left. A phone
+Switches · FX), with the way back to the Overview at its left (no Overview
+since 2026-12-15: see "No launchers"). A phone
 keeps the launcher's pages (Signal · Switches · Macros · Browser).
 `signal-live-view`'s `SignalLive` is that screen; `signal-pages` lends it
 the mode, the link, the set and the way out (`Around`). Its colours are
@@ -66,8 +96,8 @@ a client sees.
 | gig prep: each song's reference audio played and synced with its chart and lyrics, and notes | Session plays the full multitracks; Ignition and Signal follow |
 
 Session, Signal and Ignition don't each carry the planning, teams and
-client UI. Each pulls the set from FastTrackStudio, lands on its Overview
-of that set, and opens into its own view (Session · Mixer · FX · Editor,
+client UI. Each pulls the set from FastTrackStudio and opens straight into
+its own view (no Overview in front since 2026-12-15, see "No launchers") (Session · Mixer · FX · Editor,
 Signal · Switches · Macros · Browser, Ignition · Looks · FX · Rig). The
 same sign-in (fts-auth) and storage (Drive, the VPS vault) cover all four.
 
@@ -215,6 +245,23 @@ contract (in-process hosting). Plug-in hosting (`clap_host`,
 rig and its pages, with an assembly per platform; Session depends on the
 Signal *contract* and the in-process hosting's assembly feature, never on
 the Signal app.
+
+**Signal is also a plugin for any DAW, and owns all DSP (owner,
+2026-12-15).**
+
+- **As a plugin:** Signal ships as an app and as a plugin (CLAP, VST3, AU)
+  that loads in any DAW, not only Session.
+- **All DSP:** it supplies all of Session's DSP, including **offline
+  analysis**: leveling, pitch analysis and rhythm-hit analysis.
+- **The sampler:** it includes the time-travelling sampler, where an
+  orchestral library starts mid-legato from what is already playing. It plays
+  our libraries through the signalpack format.
+
+In Session, the sampler gets the whole MIDI timeline and tempo map through
+the FTS `host-timeline/1` CLAP extension. In another DAW it falls back to a
+MIDI file loaded in Signal, or to reported latency. The standalone effect
+plugins (a Reverb plugin, for example) wear the same frame faces as Signal's
+blocks, one per algorithm (`docs/signal/blocks.md`, `docs/signal/faces/`).
 
 **Signal inside Session** is a compiled-in module, not dynamic loading: its
 UI crates (`signal-view`, `signal-live-view`) mount as a page of Session,
@@ -374,7 +421,9 @@ opening (a launch argument, a link, a move) ends, so a place or tab of another
 app's is Home or the set's first tab on every platform; `Where` keeps its app
 across every move. `tests_apps.rs` in launcher-model checks each app's set.
 
-**Phone navigation in the split apps (owner, 2026-12-10).** No pill
+**Phone navigation in the split apps (owner, 2026-12-10; the Overview
+landing superseded 2026-12-15 by "No launchers": each app opens into its
+view).** No pill
 swipe and no set dots. Each app lands on the Overview (Session and the
 combined Studio: Overview, Teams, Chart, Lyrics; Ignition: Overview and
 More); opening a setlist or a song (the round **Open** button, or
@@ -425,7 +474,8 @@ is a thin `main` naming its app and the pages it has.
 | Ignition | `apps/ignition-web` | `ignition.fasttrackstudio.app` | `lights-pages` | `stage/` (`apps/studio-web/stage-page`, base path `stage`) |
 | Signal | `apps/signal-web-app` (`signal-web` is the rig's module) | `signal.fasttrackstudio.app` | `signal-pages` | `signal/` (`apps/signal/web-assembly`'s rig) |
 
-- Each lands on a set's Overview (the `?setlist=` asked for, else the next
+- (Superseded 2026-12-15, "No launchers": each opens straight into its
+  main UI with the set loaded.) Each lands on a set's Overview (the `?setlist=` asked for, else the next
   one Home lists); Open goes into its view (Session · Mixer · FX · Editor,
   Ignition · Looks · FX · Rig + More, Signal · Switches · Macros ·
   Browser); Back returns. The model is launcher-model's, as on the
