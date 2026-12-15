@@ -50,8 +50,10 @@ pub mod relay;
 /// version is told by the relay's refusal of a frame it can't read.
 pub const PROTOCOL: u32 = 1;
 
-/// The largest frame either side takes.
-pub const MAX_FRAME: usize = 1 << 20;
+/// The largest frame either side takes: 8 MiB. A desktop Ignition's answer
+/// (its whole surface of actions) passed 1 MiB, and a frame over the limit
+/// ends the link, so the relay dropped the device right after it linked.
+pub const MAX_FRAME: usize = 8 << 20;
 
 /// What a device is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
