@@ -421,8 +421,9 @@ fn mods(modifiers: &Modifiers) -> Vec<&'static str> {
 /// back. Its imports are per device (the importer's own), so two windows
 /// each draw textures of their own device.
 pub fn shared_importer(session: &Arc<Session>) -> std::rc::Rc<std::cell::RefCell<Importer>> {
+    type Shared = (Arc<Session>, std::rc::Rc<std::cell::RefCell<Importer>>);
     thread_local! {
-        static SHARED: std::cell::RefCell<Option<(Arc<Session>, std::rc::Rc<std::cell::RefCell<Importer>>)>> = const { std::cell::RefCell::new(None) };
+        static SHARED: std::cell::RefCell<Option<Shared>> = const { std::cell::RefCell::new(None) };
     }
     SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();

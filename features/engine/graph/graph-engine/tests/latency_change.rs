@@ -41,7 +41,7 @@ impl Processor for Clicks {
     fn process(&mut self, block: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         for (k, sample) in out.channel_mut(0)[..block.frames as usize].iter_mut().enumerate() {
-            if (block.start + k as u64) % EVERY == 0 {
+            if (block.start + k as u64).is_multiple_of(EVERY) {
                 *sample = 1.0;
             }
         }

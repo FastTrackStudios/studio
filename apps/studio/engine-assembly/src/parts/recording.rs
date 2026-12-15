@@ -51,15 +51,13 @@ impl Engine {
                     // Armed, and recording its input: monitor-only tracks
                     // play through and write nothing.
                     .filter(|(_, strip)| strip.records())
-                    .filter_map(|(track, strip)| {
-                        Some(recorder::Armed {
-                            track,
-                            name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
-                            // An armed track with no input chosen records the
-                            // sound card's first input (REAPER's default for a
-                            // new track): arming is enough to record.
-                            input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
-                        })
+                    .map(|(track, strip)| recorder::Armed {
+                        track,
+                        name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+                        // An armed track with no input chosen records the
+                        // sound card's first input (REAPER's default for a
+                        // new track): arming is enough to record.
+                        input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
                     })
                     .collect();
                 let signature = state.tempo.signature_at(time::Seconds(at));

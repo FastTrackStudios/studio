@@ -227,9 +227,9 @@ mod tests {
     fn items_on_no_lane_or_on_a_track_without_lanes_always_sound() {
         let loose = Item { lane: None, ..take(3, 1, "c") };
         let comping = comp();
-        assert_eq!(pieces([&loose], Some(&comping), none), [loose.clone()]);
+        assert_eq!(pieces([&loose], Some(&comping), none), std::slice::from_ref(&loose));
         let laned = take(1, 1, "a");
-        assert_eq!(pieces([&laned], None, none), [laned.clone()]);
+        assert_eq!(pieces([&laned], None, none), std::slice::from_ref(&laned));
         let nothing = comp().apply(&comping::CompingAction::SetActiveComp { id: None }).unwrap();
         assert!(pieces([&laned], Some(&nothing), none).is_empty(), "a choice of nothing is silence");
     }

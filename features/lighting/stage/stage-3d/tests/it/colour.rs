@@ -40,6 +40,7 @@ fn assert_near(chan: u32, what: &str, got: f32, want: f32) {
     );
 }
 
+#[allow(dead_code, reason = "a helper beside assert_near, for the checks that read a colour mix")]
 fn assert_rgb(venue: &Venue, dmx: &DmxUniverses, chan: u32, dimmer: u8, rgb: [u8; 3]) {
     let r = resolved(venue, dmx, chan);
     assert_near(chan, "dimmer", r.dimmer, f32::from(dimmer) / 255.0);
@@ -93,6 +94,7 @@ fn the_chorus_movers_take_their_wheel_slot_colour() {
         let r = resolved(&venue, &dmx, chan);
         assert_near(chan, "dimmer", r.dimmer, byte(&venue, &dmx, chan, &Attribute::Dimmer));
         assert!(r.has_color, "chan {chan}: the wheel colours the beam");
+        #[expect(clippy::needless_range_loop, reason = "i picks the same channel of the beam and of the gel")]
         for i in 0..3 {
             assert_near(chan, "the gel", r.color[i], gel[i]);
         }

@@ -56,6 +56,7 @@ impl Catalog {
 
 /// One edit, as the view sends it.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum SignalEdit {
     /// `effects.*`: a chain action on one owner's chain.
     Effects(EffectsAction),
@@ -244,7 +245,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
         macros: chain
             .macros
             .iter()
-            .map(|each| MacroView { name: each.name.clone(), value: f64::from(each.value.get()), targets: each.targets.len() })
+            .map(|each| MacroView { name: each.name.clone(), value: each.value.get(), targets: each.targets.len() })
             .collect(),
     }
 }

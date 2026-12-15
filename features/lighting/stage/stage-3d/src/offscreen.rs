@@ -396,7 +396,7 @@ fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);
         steps.add(ms);
         steps.pictures = number;
-        if number % 150 == 0 {
+        if number.is_multiple_of(150) {
             let timing = steps.timing();
             tracing::info!(pictures = number, mean_ms = timing.mean_ms, worst_ms = timing.worst_ms, "stage-3d: frame time");
         }

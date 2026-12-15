@@ -274,6 +274,7 @@ fn half_as_fast_plays_each_frame_and_the_halfway_between_by_hand() {
     let mut player = Player::new();
     player.controller.play(clips(&[varispeed(1, 480.0, 0.5)], &media));
     let (left, _) = player.run(480);
+    #[expect(clippy::needless_range_loop, reason = "k is the frame: it indexes what was played and goes into what is expected")]
     for k in 0..480usize {
         let a = (k / 2) as f32 / 1_000.0;
         let expected = if k % 2 == 0 { a } else { a + ((k / 2 + 1) as f32 / 1_000.0 - a) * 0.5 };
@@ -537,6 +538,7 @@ fn stretch_markers_without_kept_pitch_play_the_warp_s_frames() {
     let mut player = Player::new();
     player.controller.play(clips(&[item], &media));
     let (left, _) = player.run(300);
+    #[expect(clippy::needless_range_loop, reason = "k is the frame: it indexes what was played and goes into what is expected")]
     for k in 0..300usize {
         let frame = if k <= 100 { 2 * k } else { 200 + (k - 100) };
         let expected = frame as f32 / 1_000.0;
@@ -639,6 +641,7 @@ fn a_piece_of_an_item_plays_its_envelopes_from_where_it_is_in_them() {
     let mut player = Player::new();
     player.controller.play(clips_with(&[piece], &media, &[(ItemId(1), curves)].into_iter().collect()));
     let (left, _) = player.run(480);
+    #[expect(clippy::needless_range_loop, reason = "k is the frame: it indexes what was played and goes into what is expected")]
     for k in 240..480usize {
         let gain = (1.0 - k as f64 / 480.0) as f32;
         assert_eq!(left[k], k as f32 / 1_000.0 * gain, "frame {k}");

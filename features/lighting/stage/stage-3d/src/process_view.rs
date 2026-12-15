@@ -161,7 +161,6 @@ pub struct PanePointer {
 impl PanePointer {
     /// What one of the pane's input events does to the camera: the
     /// window's [`CameraInput`]s, at `now`.
-    #[expect(clippy::arithmetic_side_effects, reason = "pointer deltas are f32")]
     pub fn input(&mut self, input: &ViewInput, now: Instant) -> Vec<CameraInput> {
         match input {
             ViewInput::PointerDown { x, y, button, .. } => {

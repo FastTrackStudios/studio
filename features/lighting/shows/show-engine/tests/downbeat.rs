@@ -178,7 +178,7 @@ fn a_cue_touching_every_channel_of_four_universes_lands_whole_on_its_downbeat() 
     for (block, ticking) in [64, 256, 1_024].into_iter().flat_map(|b| [(b, Ticking::Inline), (b, Ticking::AfterEachBlock)]) {
         let (controller, mut desk) = Desk::with(block, 64, ticking);
         let mut control = ShowControl::new(controller, RATE);
-        control.follow(four_full_universes(), &[list.clone()], &tempo, &[]).unwrap();
+        control.follow(four_full_universes(), std::slice::from_ref(&list), &tempo, &[]).unwrap();
         control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
         desk.play_to(192_000 + 48_000);
         // At 40 Hz bar 3 (sample 192,000) starts frame 160 exactly.

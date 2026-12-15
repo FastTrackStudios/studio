@@ -211,6 +211,7 @@ library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
+part-charts = { path = "features/setlists/sending/part-charts" }
 plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
 plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
@@ -549,6 +550,7 @@ vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 vst3-host = { path = "features/engine/plugin-hosting/vst3-host" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
+web-carrier = { path = "features/session/carriers/web-carrier" }
 web-drive-access = { path = "features/session/drive/web-drive-access" }
 which-key = { path = "features/ui/kit/which-key" }
 workspace = { path = "features/ui/workspace/workspace" }
@@ -604,7 +606,11 @@ rubato = "0.16.2"
 loro = "=1.18.0"
 # Drive's own client (its /sync over Loro), for the web app's live tree and
 # writes (web-drive-access, wasm only); Drive's content hash for a blob put.
-drive-client = { git = "https://github.com/FastTrackStudios/drive", rev = "034d853b4b4b575f2624f90954c10c985704b29b" }
+drive-client = { git = "https://github.com/FastTrackStudios/drive", rev = "6fc6b85031b23e974ed33454b92788b39c2058e3" }
+# Drive's files model (no storage): an org's projects and share links in its
+# registry document, read and written in the browser (web-drive-access). The
+# same rev as drive-client.
+drive-files = { git = "https://github.com/FastTrackStudios/drive", rev = "6fc6b85031b23e974ed33454b92788b39c2058e3", default-features = false }
 blake3 = "1.8"
 serde_json = "1"
 # The lighting evaluator's per-frame arena (light-arena).

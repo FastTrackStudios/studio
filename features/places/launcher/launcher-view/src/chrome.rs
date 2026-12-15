@@ -391,6 +391,10 @@ pub fn Foot(
     /// Ignition's tabs (Chart and Lyrics have theirs in the page).
     #[props(default)]
     progress: Option<Element>,
+    /// The set open, named, in an app that is its view alone (Ignition):
+    /// its button, where Back would be, puts up the sets to load.
+    #[props(default)]
+    set_open: Option<SetOpen>,
     on_press: EventHandler<Press>,
 ) -> Element {
     let transport = at.shows_transport();
@@ -413,7 +417,9 @@ pub fn Foot(
             }
         }
     };
-    let (tabs, round): (Vec<(String, I, bool, Press, &'static str)>, Option<(String, I, &str, &str)>) = match at.top() {
+    type TabPill = (String, I, bool, Press, &'static str);
+    type RoundPill<'a> = (String, I, &'a str, &'a str);
+    let (tabs, round): (Vec<TabPill>, Option<RoundPill<'_>>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
             let showing = at.tab();
             let tabs = at
@@ -450,11 +456,12 @@ pub fn Foot(
         }
         None => (Vec::new(), None),
     };
-    if tabs.is_empty() && round.is_none() && !transport && now.is_none() {
+    if tabs.is_empty() && round.is_none() && !transport && now.is_none() && set_open.is_none() {
         return rsx! {};
     }
     let at_place = at.top().is_none();
-    let in_view = at.app.view().is_some() && at.set() == at.app.view();
+    // An app that is its view alone has nothing to go back to: its set's button instead.
+    let in_view = at.app.view().is_some() && at.set() == at.app.view() && !at.app.is_its_view_alone();
     // Over Ignition's busk page the transport and the bar take the
     // Console's look (console.css), not Home's.
     let console = at.app == App::Ignition && at.tab() == Some(Tab::Ignition) && at.drives_the_engine();
@@ -488,6 +495,9 @@ pub fn Foot(
                 }
             }
             div { class: "ln-footrow",
+                if let Some(open) = set_open {
+                    SetButton { open }
+                }
                 // A split app in its own view (docs/apps.md): Back, out to
                 // the set's Overview, its pages having no bar of their own.
                 if in_view {
@@ -561,6 +571,117 @@ pub fn Foot(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The set open in an app that is its view alone, for its foot's button.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetOpen {
+    /// Its name; none: Realtime, no set.
+    pub name: Option<String>,
+    /// Told when the button is pressed: the sets to load put up.
+    pub on_choose: EventHandler<()>,
+}
+
+/// Whether the sets sheet is up, shared down the page of an app that is
+/// its view alone: its no-set panel ([`NoSetPanel`]) puts it up too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChoosingSet(pub Signal<bool>);
+
+/// Where a set's arrangement would be when none is loaded (Ignition's
+/// Realtime on a laptop): what this is, and Load a setlist.
+#[component]
+pub fn NoSetPanel() -> Element {
+    let choosing = try_use_context::<ChoosingSet>();
+    rsx! {
+        div { class: "ln-noset", "data-home-noset": "",
+            div { class: "ln-noset-words",
+                b { "No setlist loaded" }
+                span { "Busk live now, or load a setlist to play its songs' shows." }
+            }
+            button {
+                class: "ln-noset-load",
+                "data-home-press": "load-set",
+                onclick: move |_| {
+                    if let Some(ChoosingSet(mut choosing)) = choosing {
+                        choosing.set(true);
+                    }
+                },
+                Icon { name: I::Setlist, size: 18 }
+                span { "Load a setlist" }
+            }
+        }
+    }
+}
+
+/// The set open, by name, pressed to load another (Ignition's foot).
+#[component]
+fn SetButton(open: SetOpen) -> Element {
+    let name = open.name.clone().unwrap_or_else(|| "No set · Realtime".to_owned());
+    rsx! {
+        button {
+            class: if open.name.is_some() { "ln-setbtn" } else { "ln-setbtn none" },
+            "data-home-press": "sets",
+            // The set's name on the button too: a phone's hides the words.
+            "data-home-set-open": "{name}",
+            title: "{name} · load a setlist",
+            onclick: move |_| open.on_choose.call(()),
+            Icon { name: I::Setlist, size: 17 }
+            span { class: "ln-setbtn-name", "{name}" }
+            Icon { name: I::Updown, size: 14 }
+        }
+    }
+}
+
+/// A setlist the sets sheet offers: its place in the launcher's setlists
+/// (what [`Press::Setlist`] names), its name and its line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetChoice {
+    pub n: usize,
+    pub name: String,
+    pub detail: String,
+    pub open: bool,
+}
+
+/// The sets to load, up from the foot over a scrim that closes it: each
+/// setlist, and Realtime (no set). Loading only: planning sets is
+/// FastTrackStudio's.
+#[component]
+pub fn SetsSheet(choices: Vec<SetChoice>, realtime: bool, on_press: EventHandler<Press>, on_close: EventHandler<()>) -> Element {
+    let press = move |press: Press| {
+        on_close.call(());
+        on_press.call(press);
+    };
+    rsx! {
+        div { class: "scrim ln-scrim", onclick: move |_| on_close.call(()) }
+        div { class: "bsheet ln-sheet ln-sets", "data-home-sets-sheet": "",
+            div { class: "grab" }
+            div { class: "bhead", b { "Load a setlist" } }
+            if choices.is_empty() {
+                p { class: "ln-sets-none", "No setlists here yet. Plan one in FastTrackStudio; it shows here." }
+            }
+            for choice in choices {
+                button {
+                    key: "{choice.n}",
+                    class: if choice.open { "mi big on" } else { "mi big" },
+                    "data-home-set": "{choice.name}",
+                    aria_current: if choice.open { "true" } else { "false" },
+                    "data-home-set-on": if choice.open { "on" } else { "" },
+                    onclick: move |_| press(Press::Setlist(choice.n)),
+                    span { class: "ic", Icon { name: if choice.open { I::Check } else { I::Setlist }, size: 19 } }
+                    span { class: "ln-sets-name", "{choice.name}" }
+                    span { class: "nt", "{choice.detail}" }
+                }
+            }
+            button {
+                class: if realtime { "mi big on" } else { "mi big" },
+                "data-home-set": "realtime",
+                onclick: move |_| press(Press::Realtime),
+                span { class: "ic", Icon { name: I::Bulb, size: 19 } }
+                span { class: "ln-sets-name", "No set · Realtime" }
+                span { class: "nt", "busk with nothing planned" }
             }
         }
     }

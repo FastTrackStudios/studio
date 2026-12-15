@@ -165,7 +165,7 @@ fn place(inner: &Mutex<Inner>, nanos: u64, pixels: &[u8]) {
 fn rgba(format: CaptureFormat, pixels: &[u8]) -> Result<Vec<u8>, EncodeError> {
     match format.pixels {
         PixelFormat::Rgba8 => Ok(pixels.to_vec()),
-        PixelFormat::Bgra8 => Ok(pixels.chunks_exact(4).flat_map(|bgra| [bgra[2], bgra[1], bgra[0], bgra[3]]).collect()),
+        PixelFormat::Bgra8 => Ok(pixels.as_chunks::<4>().0.iter().flat_map(|bgra| [bgra[2], bgra[1], bgra[0], bgra[3]]).collect()),
         other => Err(EncodeError::NotAvailable {
             why: format!("{other:?} frames aren't converted yet (RGBA and BGRA are)"),
         }),

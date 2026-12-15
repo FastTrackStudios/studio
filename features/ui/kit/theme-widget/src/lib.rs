@@ -22,12 +22,15 @@ use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::Affine;
 use theme::pages::{Canvas, Pages, SlotAt, Values};
 
+/// Paints one slot of a page onto a canvas.
+pub type Paint = Rc<dyn Fn(&mut dyn Canvas, &SlotAt<'_>)>;
+
 /// What fills a page's slots, with a name for what it paints (a waveform's
 /// hash): two painters with one name paint the same thing.
 #[derive(Clone)]
 pub struct Slots {
     pub name: String,
-    pub paint: Rc<dyn Fn(&mut dyn Canvas, &SlotAt<'_>)>,
+    pub paint: Paint,
 }
 
 impl PartialEq for Slots {
@@ -55,13 +58,16 @@ pub struct PageState {
     pub slots: Slots,
 }
 
+/// Told when the page's size changes, once something asks to be.
+type Resized = Rc<RefCell<Option<Rc<dyn Fn((f64, f64))>>>>;
+
 /// The widget: Frame paints the page into the scene Blitz asks for.
 struct PageWidget {
     state: Rc<RefCell<Option<PageState>>>,
     /// The size it last painted at, logical px.
     size: Rc<Cell<(f64, f64)>>,
     /// Told when that size changes.
-    resized: Rc<RefCell<Option<Rc<dyn Fn((f64, f64))>>>>,
+    resized: Resized,
     /// The last drawing: what it was drawn from, at what size.
     kept: Option<(PageState, (u32, u32), anyrender::Scene)>,
 }
@@ -116,7 +122,7 @@ pub fn Page(
 ) -> Element {
     let shared = use_hook(|| Rc::new(RefCell::new(None::<PageState>)));
     let size = use_hook(|| Rc::new(Cell::new((0.0, 0.0))));
-    let resized = use_hook(|| Rc::new(RefCell::new(None::<Rc<dyn Fn((f64, f64))>>)));
+    let resized: Resized = use_hook(|| Rc::new(RefCell::new(None::<Rc<dyn Fn((f64, f64))>>)));
     // How many times what it draws has changed: the attribute that tells
     // Blitz to paint it again.
     let drawn = use_hook(|| Rc::new(Cell::new(0u64)));

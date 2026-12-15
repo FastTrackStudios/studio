@@ -17,7 +17,8 @@ someone saves the song.)
 |---|---|---|
 | `people/people` | contract | People (a name in a file), the seat vocabulary (Vocals, Guitar, Acoustic, Sax, FOH, Lights…; each seat's family is the team it's shown in: Vocals, Band, Tech), teams (rosters) |
 | `events/event-report` | library | An event's views as data and printable text: show order, tech sheet, teams, one person's schedule |
-| `songs/song` | contract | A song (id, title, artist, writers, CCLI, session folder and arrangements by relative path, key, tempo, length, tags, energy, colour, notes, chart) and the library: put, remove |
+| `songs/song` | contract | A song (id, title, artist, writers, CCLI, session folder and arrangements by relative path, key, tempo, length, tags, energy, colour, notes, its master rhythm chart and its part charts) and the library: put, remove |
+| `sending/part-charts` | library | Which charts a musician gets for a set and in what key: the master rhythm chart, and their seats' part charts, transposed for their instrument |
 | `setlists/setlist` | contract | Setlists (details, lineup, entries: songs with this set's key/arrangement/tempo, sections, items; notes, colour, stop or segue), events (show order, crew, recurring events), every setlist action; playing one (`Stage`, `PerformAction`); the `SetlistStore` and `SetPerformer` services |
 | `setlists/setlist-files` | impl | The files (Styx, like `.session`) and `FolderStore`; old Studio's `.setlist` files mapped |
 | `setlists/setlist-fake` | fake | A store in memory |
@@ -54,8 +55,19 @@ tags ("worship" "ballad")
 energy 3
 colour #ff8800
 chart "Know Me.kf"
+parts (
+    {seat bass, chart "Know Me - Bass.kf"}
+    {seat sax, chart "Know Me - Alto.kf", written eb, instead true}
+)
 notes "Capo 2 for the acoustic.\nBreak after the bridge."
 ```
+
+`chart` is the **master rhythm chart**: everyone gets it, in the set's key.
+`parts` are optional charts for one seat of the lineup's vocabulary: whoever
+plays that seat gets it as well (or, with `instead true`, instead), in their
+instrument's transposition (`written`: `concert`, the default, `bb`, `eb` or
+`f`). Which charts a musician gets for a set, and in what key, is
+`sending/part-charts`.
 
 A **setlist** is `<name>.setlist` anywhere under the setlists' folder. It names
 songs by id (with the title as it was, shown when the song isn't here), never

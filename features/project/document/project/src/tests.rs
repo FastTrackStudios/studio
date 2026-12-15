@@ -925,8 +925,7 @@ fn group_and_snapshot_refusals_are_the_projects() {
 /// The reference session `markers-only`: no items, regions to 12 s.
 #[test]
 fn a_song_of_markers_alone_ends_at_its_last_region() {
-    let mut parts = Parts::default();
-    parts.marks = Marks::from_parts([], [Region::new(MarkId(1), 0.0, 8.0, "Verse 1"), Region::new(MarkId(2), 8.0, 12.0, "Bridge")], []);
+    let parts = Parts { marks: Marks::from_parts([], [Region::new(MarkId(1), 0.0, 8.0, "Verse 1"), Region::new(MarkId(2), 8.0, 12.0, "Bridge")], []), ..Parts::default() };
     let project: ProjectState = parts.into();
     assert_eq!(project.end(), 12.0);
     assert_eq!(project.song_frames(48_000), 576_000);

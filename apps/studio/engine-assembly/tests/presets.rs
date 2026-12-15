@@ -53,7 +53,7 @@ fn engine(dir: &std::path::Path) -> Engine {
 }
 
 fn gain(engine: &Engine, value: f64) {
-    run(&engine, "effects.set_block_parameter", json!({"owner": {"track": 1}, "layer": "Main", "block": "7", "parameter": "gain", "value": value}))
+    run(engine, "effects.set_block_parameter", json!({"owner": {"track": 1}, "layer": "Main", "block": "7", "parameter": "gain", "value": value}))
         .unwrap();
 }
 

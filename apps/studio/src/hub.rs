@@ -76,13 +76,16 @@ pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
 /// A window following the engine's session, and how its copy is made.
 type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
 
+/// A session's folder and its song in the setlist.
+type Opened = (Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>);
+
 /// The windows following the engine's session, how each gets a new copy
 /// and carrier, and the session (folder and song) they follow now.
 #[derive(Default)]
 struct Following {
     windows: Vec<FollowingWindow>,
     rejoin: Option<Rejoin>,
-    session: Option<(Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>)>,
+    session: Option<Opened>,
     /// Counted up whenever what the setlist bar shows changes.
     revision: u64,
     /// How many times the windows have rejoined: each rejoin's carrier is
@@ -480,7 +483,7 @@ impl Hub {
                 shown: self.sets.shown.as_ref() == Some(&setlist.id),
             })
             .collect();
-        listed.sort_by(|a, b| (!a.open, a.name.to_lowercase()).cmp(&(!b.open, b.name.to_lowercase())));
+        listed.sort_by_key(|window| (!window.open, window.name.to_lowercase()));
         listed
     }
 

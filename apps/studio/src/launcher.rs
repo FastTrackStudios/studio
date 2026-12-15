@@ -138,6 +138,10 @@ pub fn IgnitionHere(
     /// A laptop's window: the stage and the song's arrangement on the right.
     #[props(default)]
     wide: bool,
+    /// What a laptop shows where the arrangement is when no set is loaded
+    /// (Realtime: [`launcher_view::NoSetPanel`]); none: the arrangement.
+    #[props(default)]
+    no_set: Option<Element>,
 ) -> Element {
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
@@ -228,7 +232,7 @@ pub fn IgnitionHere(
             {sheet}
         };
     }
-    let arrangement = wide.then(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} });
+    let arrangement = wide.then(|| no_set.unwrap_or_else(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} }));
     rsx! {
         launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue, arrangement }
     }
@@ -536,7 +540,8 @@ pub fn LauncherPanel() -> Element {
     let mut listed = use_signal(read.clone());
     // In this process's app (Ignition: the Overview and the lights' sets
     // alone), kept on every move (`go`).
-    let mut at = use_signal(|| Where { app: crate::launch::app(), ..Where::default() });
+    // As the app has it from the first frame: Ignition on its lighting view.
+    let mut at = use_signal(|| Where { app: crate::launch::app(), ..Where::default() }.within(crate::launch::app()));
     let mut order = use_signal(|| None::<RunningOrder>);
     let mut session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -772,6 +777,26 @@ pub fn LauncherPanel() -> Element {
             does => act(&screen, does),
         }
     };
+    // An app that is its view alone (Ignition): the set the window's title
+    // bar shows, switched, opened or closed there, is the one its view has.
+    {
+        let mut go = go.clone();
+        let setlists = screen.setlists;
+        let mut was_shown = use_signal(|| None::<SetlistId>);
+        use_effect(move || {
+            let shown = setlists.read().iter().find(|listed| listed.shown).map(|listed| listed.id.clone());
+            let before = was_shown.peek().clone();
+            if shown == before {
+                return;
+            }
+            was_shown.set(shown.clone());
+            // Read and let go before `go` writes it.
+            let here = at.peek().clone();
+            if let Some(next) = follows_shown(&here, before.as_ref(), shown) {
+                go(next);
+            }
+        });
+    }
     // The set playing on to its next song: Home's chart and lyrics follow.
     {
         let screen = screen.clone();
@@ -798,7 +823,26 @@ pub fn LauncherPanel() -> Element {
     let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
         // Realtime here: no set, so no song's venue to show yet.
         let tab = at.read().tab().unwrap_or(Tab::Ignition);
+        let alone = at.read().app.is_its_view_alone();
         match crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE) {
+            // An app that is its view alone (Ignition): its live page as a
+            // set's, the Console and the stage, the set's place offering one.
+            Some((venue, universes)) if alone => rsx! {
+                IgnitionHere {
+                    tab,
+                    shows: launcher_model::ignition::Shows::default(),
+                    feed: rsx! {
+                        div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
+                            crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
+                        }
+                    },
+                    status: "Realtime · no set loaded".to_owned(),
+                    // What the stage is, in words: not its file's id.
+                    venue: Some("Rehearsal room".to_owned()),
+                    wide: width() > launcher_view::PHONE_WIDTH,
+                    no_set: rsx! { launcher_view::NoSetPanel {} },
+                }
+            },
             Some((venue, universes)) => rsx! {
                 launcher_view::LightsView {
                     tab,
@@ -835,41 +879,11 @@ pub fn LauncherPanel() -> Element {
     } else {
         rsx! { progress_view::ProgressBar { project: file_song, playhead: start, on_seek: move |_| {}, height: "2.25rem".to_owned(), compact: true } }
     });
-    // Ignition starting: its lamp over the page until the set's song is in
-    // the engine (or a while has passed: a start with no set, a set that
-    // can't load), then faded off the page as it is.
-    let mut waited = use_signal(|| false);
-    use_hook(move || {
-        spawn(async move {
-            futures_timer::Delay::new(std::time::Duration::from_secs(STARTING_AT_MOST_S)).await;
-            waited.set(true);
-        });
-    });
-    let over = (crate::launch::product() == crate::launch::Product::Ignition).then(|| {
-        let set = screen.set.read();
-        let loaded = set.current.is_some() && !screen.project.read().tracks.all().is_empty();
-        // Started with no set: nothing more to wait for.
-        let ready = (waited() || loaded || !crate::launch::opens_set()) && !holds_starting();
-        let words = match (order.read().as_ref(), set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry))) {
-            (_, Some(song)) => format!("Loading {}…", song.title),
-            (Some(order), None) => format!("Opening {}…", order.name),
-            (None, None) => "Starting…".to_owned(),
-        };
-        rsx! { launcher_view::IgnitionStarting { ready, words } }
-    });
     rsx! {
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, over }
+        // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone") }
     }
 }
-
-/// Ignition's starting screen kept up (`IGNITION_STARTING=hold`): for
-/// looking at it, a gallery's shot.
-fn holds_starting() -> bool {
-    std::env::var("IGNITION_STARTING").is_ok_and(|value| value == "hold")
-}
-
-/// The longest Ignition's starting screen waits for the set's song, s.
-const STARTING_AT_MOST_S: u64 = 25;
 
 /// The venue Ignition shows for a song paired with none: on a phone, the
 /// rehearsal room ([`crate::stage_pane::REALTIME_VENUE`], the one the
@@ -1162,6 +1176,25 @@ pub fn PlaceRailHere() -> Element {
     }
 }
 
+/// Where an app that is its view alone goes when the set its engine shows
+/// changes from `before` to `shown`: onto `shown`; when the set it had open
+/// is closed, Realtime (an empty show). Nothing in another app, or when it
+/// has `shown` open already.
+fn follows_shown(here: &Where, before: Option<&SetlistId>, shown: Option<SetlistId>) -> Option<Where> {
+    if !here.app.is_its_view_alone() {
+        return None;
+    }
+    let open = match here.top() {
+        Some(Opened::Setlist(id)) => Some(id),
+        _ => None,
+    };
+    match shown {
+        Some(id) if open != Some(&id) => Some(here.push(Opened::Setlist(id))),
+        None if before.is_some() && open == before => Some(here.push(Opened::Realtime)),
+        _ => None,
+    }
+}
+
 /// Whether a window opens on Home: Studio started with no project, no
 /// setlist and no stage desk asked for (Signal Live, several people and a
 /// joined window open on their own screensets before this is asked).
@@ -1211,6 +1244,23 @@ fn starting_at(asked: &str) -> Option<Where> {
 mod starting {
     use launcher_model::navigation::{Opened, Tab};
     use setlist::SetlistId;
+
+    #[test]
+    fn ignition_follows_the_set_its_title_bar_shows() {
+        use launcher_model::navigation::{App, Where};
+        let (sunday, monday) = (SetlistId("sunday".into()), SetlistId("monday".into()));
+        let ignition = Where { app: App::Ignition, ..Where::default() }.within(App::Ignition);
+        let on = |at: &Where, id: &SetlistId| super::follows_shown(at, None, Some(id.clone())).expect("moved").within(App::Ignition);
+        let on_sunday = on(&ignition, &sunday);
+        assert_eq!((on_sunday.top(), on_sunday.tab()), (Some(&Opened::Setlist(sunday.clone())), Some(Tab::Ignition)));
+        assert_eq!(super::follows_shown(&on_sunday, Some(&sunday), Some(sunday.clone())), None, "the set open already");
+        assert_eq!(on(&on_sunday, &monday).stack, [Opened::Setlist(monday.clone())], "switched in the title bar");
+        let closed = super::follows_shown(&on_sunday, Some(&sunday), None).expect("closed").within(App::Ignition);
+        assert_eq!(closed.top(), Some(&Opened::Realtime), "the set closed: an empty show");
+        assert_eq!(super::follows_shown(&ignition, None, None), None);
+        let studio = Where::default();
+        assert_eq!(super::follows_shown(&studio, None, Some(sunday)), None, "Studio's Home stays where it is");
+    }
 
     #[test]
     fn home_opens_on_the_setlist_tab_and_song_asked() {

@@ -309,7 +309,6 @@ impl TrickPreset {
         Some(crate::cue::CueFan {
             delay: fan(self.delay),
             fade: fan(self.fade),
-            ..crate::cue::CueFan::default()
         })
     }
 

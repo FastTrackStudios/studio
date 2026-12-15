@@ -68,6 +68,7 @@ struct Popup {
 }
 
 impl Popup {
+    #[expect(clippy::too_many_arguments, reason = "a popup is placed and sized by its parts, by position")]
     fn new(
         x: f64,
         y: f64,

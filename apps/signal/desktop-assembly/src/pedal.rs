@@ -91,7 +91,8 @@ fn listen(wanted: &str, edges: &Sender<Edge>, connected: &Mutex<Option<String>>)
         }
     };
     let map = PedalMap::default();
-    let mut heard: Option<(midi_device::PortId, Receiver<(u64, Vec<u8>)>)> = None;
+    type Heard = (midi_device::PortId, Receiver<(u64, Vec<u8>)>);
+    let mut heard: Option<Heard> = None;
     loop {
         let _ = ports.rescan();
         let found = ports

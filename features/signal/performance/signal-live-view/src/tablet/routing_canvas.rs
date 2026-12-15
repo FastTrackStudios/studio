@@ -72,6 +72,7 @@ pub struct CanvasModule {
 }
 
 #[derive(Clone, PartialEq, Debug)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum CanvasItem {
     /// Blocks in a column, the chain running down it.
     Col(Vec<CanvasCell>),
@@ -1732,6 +1733,7 @@ mod native {
         key
     }
 
+    #[expect(clippy::too_many_arguments, reason = "a label is drawn from its scene, state, place, text and look, by position")]
     fn text(
         scene: &mut Scene,
         st: &mut State,

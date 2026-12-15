@@ -111,10 +111,9 @@ fn an_effect_the_desk_lacks_is_asked_for() {
     let library = Library::shared();
     let roles = role_groups(library, &bindings());
     let mut desk = desk();
-    for group in &mut desk.groups {
+    if let Some(group) = desk.groups.first_mut() {
         group.columns.retain(|c| c.family != Family::Fx);
         group.columns.push(column(90, Family::Fx, Vec::new()));
-        break;
     }
     let seeded = seed(library, "cinematic-hang", &desk, &roles, Some("warm")).unwrap_or_else(|| panic!("no look"));
     assert_eq!(seeded.missing, [(90, "dtla glow".to_owned())]);
@@ -287,9 +286,8 @@ mod plan {
         let mut beat = from;
         while beat <= to {
             for act in player.tick(&clock(beat), energy) {
-                match (&act, held) {
-                    (PlanAct::Energy(e) | PlanAct::Look { energy: e, .. }, None) => energy = *e,
-                    _ => {}
+                if let (PlanAct::Energy(e) | PlanAct::Look { energy: e, .. }, None) = (&act, held) {
+                    energy = *e;
                 }
                 out.push((beat, act));
             }

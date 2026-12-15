@@ -862,7 +862,7 @@ impl Items {
                 for marker in &mut item.stretch_markers {
                     marker.source += content;
                 }
-                if !(item.offset >= -1e-9) || item.takes.iter().any(|take| !(take.offset >= -1e-9)) {
+                if item.offset.is_nan() || item.offset < -1e-9 || item.takes.iter().any(|take| take.offset.is_nan() || take.offset < -1e-9) {
                     return Err(ItemError::BeforeItsContent { id: *id });
                 }
                 item.offset = item.offset.max(0.0);
@@ -1091,6 +1091,7 @@ fn check(item: &Item) -> Result<(), ItemError> {
 /// `{"action": "move_item", "id": 4, "track": 2, "position": 8.5}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum ItemAction {
     /// Add an item, of any kind, to a track.
     AddItem { item: Item },

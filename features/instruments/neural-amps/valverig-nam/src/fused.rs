@@ -823,6 +823,7 @@ mod tests {
     fn same(name: &str, doc: &Value, steps: &[Step<'_>]) {
         let want = run(&mut generic(doc), steps);
         // Every path this machine has: what it picks, then each one forced.
+        #[cfg_attr(not(target_arch = "x86_64"), allow(unused_mut, reason = "only the x86 paths are added"))]
         let mut paths: Vec<(&str, Option<Option<super::WidePath>>)> = vec![("default", None)];
         #[cfg(target_arch = "x86_64")]
         {

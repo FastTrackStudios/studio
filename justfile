@@ -534,11 +534,13 @@ bundle-web: web-signal web-engine web-stage
 # Signal's browser rig (apps/signal/web-assembly) copied to the page's public/signal/.
 web-signal: (signal-into "apps/studio-web/public/signal")
 
-# Signal's browser rig (apps/signal/web-assembly): its module and scripts, into `out`.
+# Signal's browser rig (apps/signal/web-assembly): its module and scripts, into `out`,
+# with the factory's Worship rig and the captures it names (factory/).
 signal-into out:
     cargo build -q -p signal-web --target wasm32-unknown-unknown --release
     mkdir -p {{out}}
     cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal/web-assembly/js/signal_rig.js apps/signal/web-assembly/js/signal_processor.js apps/signal/web-assembly/js/signal_module.js {{out}}/
+    bash apps/signal/web-assembly/scripts/factory-into.sh {{out}}
 
 # The web audio engine (apps/studio-web/engine-assembly) copied to the page's public/engine/,
 # with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.

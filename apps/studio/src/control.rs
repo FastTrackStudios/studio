@@ -52,6 +52,7 @@ use studio_engine::Engine;
 use crate::screen::{Platform, Screen};
 
 /// What a request asks a window for.
+#[expect(clippy::large_enum_variant, reason = "a request is built once and sent; boxing a variant would change every caller")]
 enum Ask {
     Run(Request),
     Describe,
@@ -590,7 +591,7 @@ mod tests {
     fn scaling_down_averages_each_box_and_keeps_the_proportions() {
         let half = scaled(&picture(4, 2), 0.5);
         assert_eq!((half.width, half.height), (2, 1));
-        assert_eq!(half.rgba[0], ((0 + 1 + 4 + 5) / 4) as u8);
+        assert_eq!(half.rgba[0], ((1 + 4 + 5) / 4) as u8);
         let png = png(&half);
         let back = decode(&png).unwrap();
         assert_eq!((back.width, back.height, back.rgba), (2, 1, half.rgba));

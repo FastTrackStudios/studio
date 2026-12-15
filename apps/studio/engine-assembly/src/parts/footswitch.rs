@@ -57,7 +57,8 @@ pub(crate) fn listen(ports: Arc<midi_ports::MidiPorts>, controller: Controller) 
 /// there; forget it when it's gone.
 fn look(ports: &midi_ports::MidiPorts, controller: &Controller, pressed: &Sender<Press>, connected: &Mutex<Option<String>>) {
     let wanted = controller.port.to_lowercase();
-    let mut heard: Option<(PortId, Receiver<(u64, Vec<u8>)>)> = None;
+    type Heard = (PortId, Receiver<(u64, Vec<u8>)>);
+    let mut heard: Option<Heard> = None;
     loop {
         // A port list that didn't refresh is looked through as it was.
         let _ = ports.rescan();

@@ -195,6 +195,8 @@ pub struct Rig {
     /// Program mode: a patch pressed on the screen while following is
     /// written into the section the show is in (the app's `program`).
     pub program: Signal<bool>,
+    /// The profile edits to undo and redo.
+    pub history: Signal<crate::history::History>,
 }
 
 impl PartialEq for Rig {
@@ -219,6 +221,7 @@ impl Rig {
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
             program: Signal::new(false),
+            history: Signal::new(crate::history::History::default()),
         }
     }
 
@@ -592,6 +595,52 @@ impl Rig {
         self.set_parameter(block, &key, stepped(parameter, now, delta));
     }
 
+    /// `edit` made to the profile (a stack or a patch made, renamed,
+    /// moved, deleted), kept and undoable; what it made. Refused, nothing
+    /// changes and the screen says why.
+    ///
+    /// # Errors
+    ///
+    /// The edit's rule refused it.
+    pub fn edit_profile(&self, edit: signal_performance::ProfileEdit) -> Result<signal_performance::Edited, signal_performance::EditError> {
+        let before = self.profile.peek().clone();
+        let mut next = before.clone();
+        let made = next.edit(edit).inspect_err(|why| self.say(format!("Not changed: {why}")))?;
+        let mut history = self.history;
+        history.write().did(before);
+        self.put_profile(next);
+        Ok(made)
+    }
+
+    /// The last profile edit undone; false when there's none.
+    pub fn undo(&self) -> bool {
+        let now = self.profile.peek().clone();
+        let mut history = self.history;
+        let back = history.write().undo(now);
+        back.map(|back| self.put_profile(back)).is_some()
+    }
+
+    /// The last undo done again; false when there's none.
+    pub fn redo(&self) -> bool {
+        let now = self.profile.peek().clone();
+        let mut history = self.history;
+        let forward = history.write().redo(now);
+        forward.map(|forward| self.put_profile(forward)).is_some()
+    }
+
+    /// `profile` as the one now: shown, kept, and its playing patch played
+    /// if that changed (a patch new to the rig plays once the rig reloads).
+    fn put_profile(&self, profile: Profile) {
+        let was = self.profile.peek().playing_id();
+        let now = profile.playing_id();
+        let mut signal = self.profile;
+        signal.set(profile);
+        self.say_refused(self.edit());
+        if was != now && !self.live.rig.play(&now) {
+            tracing::info!(%now, "signal: the patch plays once the rig reloads");
+        }
+    }
+
     /// The profile as it is now, edited in the session.
     fn edit(&self) -> Result<(), String> {
         self.live.document.edit(&self.profile.peek()).map_err(|why| why.to_string())
@@ -711,138 +760,6 @@ fn stepped(parameter: &Parameter, value: f64, delta: f64) -> f64 {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::{cell::RefCell, rc::Rc, sync::Arc};
-
-    use dioxus::prelude::*;
-    use signal_performance::{PerformAction, Profile, ProfileDocument as _};
-    use signal_performance_fake::{FakeDocument, FakeFiles, FakeRig};
-
-    use super::{Live, Rig};
-
-    fn profile() -> Profile {
-        signal_performance::worship_bass("/made/up/captures")
-    }
-
-    /// The screen's rig on fakes, `gesture` run on it inside a screen; the
-    /// document and the rig after.
-    fn after(gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
-        after_on(profile, gesture)
-    }
-
-    /// [`after`] on the profile `profile` makes.
-    fn after_on(profile: fn() -> Profile, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
-        let document = Rc::new(FakeDocument::holding(profile()));
-        let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
-        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
-        let shown = Rc::new(RefCell::new(None));
-        #[derive(Clone)]
-        struct Props(Rc<Live>, Rc<FakeDocument>, fn(&Rig, &FakeDocument), Rc<RefCell<Option<Profile>>>);
-        impl PartialEq for Props {
-            fn eq(&self, _: &Self) -> bool {
-                true
-            }
-        }
-        #[allow(non_snake_case)]
-        fn Screen(props: Props) -> Element {
-            let Props(live, document, gesture, shown) = props;
-            use_hook(|| {
-                let rig = Rig::new(live);
-                gesture(&rig, &document);
-                *shown.borrow_mut() = Some(rig.profile.peek().clone());
-            });
-            rsx! {}
-        }
-        let mut dom = VirtualDom::new_with_props(Screen, Props(live, document.clone(), gesture, shown.clone()));
-        dom.rebuild_in_place();
-        let shown = shown.borrow().clone().expect("the gesture ran");
-        (document, rig, shown)
-    }
-
-    #[test]
-    fn a_bypass_on_the_screen_is_an_edit_of_the_sessions_profile() {
-        let (document, _, shown) = after(|rig, _| rig.set_bypass("comp", Some(true)));
-        let edits = document.edits();
-        assert_eq!(edits.len(), 1, "one edit");
-        assert!(edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass), "the session's profile has it");
-        assert_eq!(document.profile(), Some(shown));
-    }
-
-    fn guitar() -> Profile {
-        signal_performance::worship_guitar("/made/up/captures")
-    }
-
-    /// The delay's values as the rig has them, and as the profile does.
-    fn delay(rig: &FakeRig, shown: &Profile) -> (std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, f64>) {
-        let told = rig.told();
-        let on_rig = told.values.get(&(shown.playing_id(), "delay".to_owned())).cloned().unwrap_or_default();
-        let saved = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params.into_iter().collect()).unwrap_or_default();
-        (on_rig, saved)
-    }
-
-    #[test]
-    fn turning_delay_on_the_bar_moves_the_delay_on_the_rig_and_in_the_profile() {
-        let (document, rig, shown) = after_on(guitar, |rig, _| rig.set_macro("Delay", 1.0));
-        let (on_rig, saved) = delay(&rig, &shown);
-        let before = guitar().blocks().into_iter().find(|b| b.id == "delay").unwrap().params;
-        assert!(on_rig["mix"] > before["mix"] && on_rig["feedback"] > before["feedback"], "the rig hears more delay: {on_rig:?} from {before:?}");
-        assert_eq!(on_rig["mix"], saved["mix"], "the profile keeps what the rig plays");
-        assert_eq!(document.edits().len(), 1, "saved");
-    }
-
-    #[test]
-    fn an_agents_macro_turn_is_the_bars() {
-        let (_, rig, shown) = after_on(guitar, |rig, _| {
-            rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 });
-        });
-        let (on_rig, saved) = delay(&rig, &shown);
-        assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
-        assert_eq!(saved["mix"], 0.0);
-    }
-
-    #[test]
-    fn a_bypass_and_a_parameter_edited_on_screen_reach_the_rig_playing() {
-        // The owner bypassed every block and heard no change: the screen
-        // only saved the document. Every block of the playing patch,
-        // bypassed on screen, is bypassed on the rig.
-        let (_, rig, shown) = after_on(guitar, |rig, _| {
-            let ids: Vec<String> = crate::rig::blocks(&rig.profile.peek()).into_iter().map(|block| block.id).collect();
-            for id in ids {
-                rig.set_bypass(&id, Some(true));
-            }
-            rig.set_parameter("delay", "mix", 0.25);
-        });
-        let id = shown.playing_id();
-        for block in crate::rig::blocks(&shown) {
-            assert!(block.bypass, "{} saved bypassed", block.id);
-            assert_eq!(signal_performance::LiveRig::bypassed(&*rig, &id, &block.id), Some(true), "{} bypassed on the rig", block.id);
-        }
-        let (on_rig, saved) = delay(&rig, &shown);
-        assert_eq!((on_rig["mix"], saved["mix"]), (0.25, 0.25), "the parameter on the rig and saved");
-    }
-
-    #[test]
-    fn a_patch_switched_plays_and_isnt_an_edit() {
-        let (document, rig, shown) = after(|rig, _| { rig.perform(PerformAction::Press { switch: 1, hold: false }); });
-        assert!(document.edits().is_empty(), "playing, not editing");
-        assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
-        assert_ne!(shown.playing, profile().playing);
-    }
-
-    #[test]
-    fn another_windows_edit_shows_here_and_what_plays_here_stays() {
-        let (_, _, shown) = after(|rig, document| {
-            rig.perform(PerformAction::Press { switch: 1, hold: false });
-            let mut elsewhere = profile();
-            elsewhere.stacks[0].name = "Renamed Elsewhere".into();
-            document.changed_elsewhere(elsewhere);
-            rig.tick();
-        });
-        assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
-        assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
-    }
-}
 
 /// A rig with no engine under it: `profile` as its switches show it,
 /// pressed as on stage (a stack played lights, its patch steps), but no
@@ -963,5 +880,156 @@ impl Live {
     #[must_use]
     pub fn held(rig: Arc<dyn LiveRig>, device: String, profile: Profile) -> Live {
         Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, device, 128, profile.clone(), profile)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    use dioxus::prelude::*;
+    use signal_performance::{PerformAction, Profile, ProfileDocument as _};
+    use signal_performance_fake::{FakeDocument, FakeFiles, FakeRig};
+
+    use super::{Live, Rig};
+
+    fn profile() -> Profile {
+        signal_performance::worship_bass("/made/up/captures")
+    }
+
+    /// The screen's rig on fakes, `gesture` run on it inside a screen; the
+    /// document and the rig after.
+    fn after(gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+        after_on(profile, gesture)
+    }
+
+    /// [`after`] on the profile `profile` makes.
+    fn after_on(profile: fn() -> Profile, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+        let document = Rc::new(FakeDocument::holding(profile()));
+        let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
+        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
+        let shown = Rc::new(RefCell::new(None));
+        #[derive(Clone)]
+        struct Props(Rc<Live>, Rc<FakeDocument>, fn(&Rig, &FakeDocument), Rc<RefCell<Option<Profile>>>);
+        impl PartialEq for Props {
+            fn eq(&self, _: &Self) -> bool {
+                true
+            }
+        }
+        #[allow(non_snake_case)]
+        fn Screen(props: Props) -> Element {
+            let Props(live, document, gesture, shown) = props;
+            use_hook(|| {
+                let rig = Rig::new(live);
+                gesture(&rig, &document);
+                *shown.borrow_mut() = Some(rig.profile.peek().clone());
+            });
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new_with_props(Screen, Props(live, document.clone(), gesture, shown.clone()));
+        dom.rebuild_in_place();
+        let shown = shown.borrow().clone().expect("the gesture ran");
+        (document, rig, shown)
+    }
+
+    #[test]
+    fn a_bypass_on_the_screen_is_an_edit_of_the_sessions_profile() {
+        let (document, _, shown) = after(|rig, _| rig.set_bypass("comp", Some(true)));
+        let edits = document.edits();
+        assert_eq!(edits.len(), 1, "one edit");
+        assert!(edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass), "the session's profile has it");
+        assert_eq!(document.profile(), Some(shown));
+    }
+
+    fn guitar() -> Profile {
+        signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    #[test]
+    fn a_profile_edit_is_kept_undone_and_redone_and_a_refused_one_changes_nothing() {
+        let (document, _, shown) = after_on(guitar, |rig, _| {
+            let stack = rig.profile.peek().stacks[0].id.clone();
+            rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack: stack.clone(), name: "Glass".into() }).expect("renamed");
+            assert_eq!(rig.profile.peek().stacks[0].name, "Glass");
+            assert!(rig.undo(), "undone");
+            assert_ne!(rig.profile.peek().stacks[0].name, "Glass");
+            assert!(rig.redo(), "redone");
+            assert!(!rig.redo(), "nothing more to redo");
+            let refused = rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack, name: " ".into() });
+            assert_eq!(refused, Err(signal_performance::EditError::NoName));
+        });
+        assert_eq!(shown.stacks[0].name, "Glass", "the redo stands");
+        assert_eq!(document.profile(), Some(shown), "each step kept");
+        assert_eq!(document.edits().len(), 3, "the edit, its undo and its redo");
+    }
+
+    /// The delay's values as the rig has them, and as the profile does.
+    fn delay(rig: &FakeRig, shown: &Profile) -> (std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, f64>) {
+        let told = rig.told();
+        let on_rig = told.values.get(&(shown.playing_id(), "delay".to_owned())).cloned().unwrap_or_default();
+        let saved = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params.into_iter().collect()).unwrap_or_default();
+        (on_rig, saved)
+    }
+
+    #[test]
+    fn turning_delay_on_the_bar_moves_the_delay_on_the_rig_and_in_the_profile() {
+        let (document, rig, shown) = after_on(guitar, |rig, _| rig.set_macro("Delay", 1.0));
+        let (on_rig, saved) = delay(&rig, &shown);
+        let before = guitar().blocks().into_iter().find(|b| b.id == "delay").unwrap().params;
+        assert!(on_rig["mix"] > before["mix"] && on_rig["feedback"] > before["feedback"], "the rig hears more delay: {on_rig:?} from {before:?}");
+        assert_eq!(on_rig["mix"], saved["mix"], "the profile keeps what the rig plays");
+        assert_eq!(document.edits().len(), 1, "saved");
+    }
+
+    #[test]
+    fn an_agents_macro_turn_is_the_bars() {
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 });
+        });
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
+        assert_eq!(saved["mix"], 0.0);
+    }
+
+    #[test]
+    fn a_bypass_and_a_parameter_edited_on_screen_reach_the_rig_playing() {
+        // The owner bypassed every block and heard no change: the screen
+        // only saved the document. Every block of the playing patch,
+        // bypassed on screen, is bypassed on the rig.
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            let ids: Vec<String> = crate::rig::blocks(&rig.profile.peek()).into_iter().map(|block| block.id).collect();
+            for id in ids {
+                rig.set_bypass(&id, Some(true));
+            }
+            rig.set_parameter("delay", "mix", 0.25);
+        });
+        let id = shown.playing_id();
+        for block in crate::rig::blocks(&shown) {
+            assert!(block.bypass, "{} saved bypassed", block.id);
+            assert_eq!(signal_performance::LiveRig::bypassed(&*rig, &id, &block.id), Some(true), "{} bypassed on the rig", block.id);
+        }
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!((on_rig["mix"], saved["mix"]), (0.25, 0.25), "the parameter on the rig and saved");
+    }
+
+    #[test]
+    fn a_patch_switched_plays_and_isnt_an_edit() {
+        let (document, rig, shown) = after(|rig, _| { rig.perform(PerformAction::Press { switch: 1, hold: false }); });
+        assert!(document.edits().is_empty(), "playing, not editing");
+        assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
+        assert_ne!(shown.playing, profile().playing);
+    }
+
+    #[test]
+    fn another_windows_edit_shows_here_and_what_plays_here_stays() {
+        let (_, _, shown) = after(|rig, document| {
+            rig.perform(PerformAction::Press { switch: 1, hold: false });
+            let mut elsewhere = profile();
+            elsewhere.stacks[0].name = "Renamed Elsewhere".into();
+            document.changed_elsewhere(elsewhere);
+            rig.tick();
+        });
+        assert_eq!(shown.stacks[0].name, "Renamed Elsewhere", "their edit shows");
+        assert_ne!(shown.playing, profile().playing, "the patch playing here stays");
     }
 }

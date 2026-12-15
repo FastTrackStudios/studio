@@ -2,10 +2,11 @@
 //! Kept: the sidebar toggle with the mode tabs over it, the MIDI and Audio
 //! lights, the meters, the rules between. The Audio light is the engine's
 //! health (red while an xrun is under 5 s old, as the old one went amber).
-//! Beside it, what a bass player needs to see at a glance: the interface,
-//! its block and the round trip.
-//! `narrow` (a tablet held upright) keeps the interface, its rate, the
-//! lights and the meters, and drops the rest to what is wrong (xruns).
+//! The engine's details (the interface, its block, the round trip, the
+//! xruns) and the Program button are put away behind the View menu (⋯, at
+//! the right end, [`ViewMenu`]), as is the progress bar ([`StripToggle`]
+//! too); an xrun is said whatever the menu says. `narrow` (a tablet held
+//! upright) keeps the details, when shown, to what is wrong.
 //! The old "Start audio" badge is here as "Load rig", while the app has no rig
 //! playing ([`RigHere`]).
 //! Cut: the practice player, Panic, Mute, the CPU chip (this engine reports
@@ -15,11 +16,26 @@ use dioxus::prelude::*;
 
 use super::shell::{Meters, Rule, TopBar as SignalTopBar};
 use super::sidebar::{RigHere, RigState};
+use super::menu;
+use super::prefs::ViewPrefs;
 use super::tokens::*;
 use crate::adapter::Rig;
 
 #[component]
-pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[props(default)] narrow: bool, #[props(default)] engine: Option<super::status::EngineStatus>, mode: u32, on_mode: EventHandler<u32>) -> Element {
+pub fn TopBar(
+    sidebar: bool,
+    on_sidebar: EventHandler<()>,
+    status: Element,
+    #[props(default)] narrow: bool,
+    #[props(default)] engine: Option<super::status::EngineStatus>,
+    mode: u32,
+    on_mode: EventHandler<u32>,
+    /// The player's layout choices, and where a change goes.
+    #[props(default)] prefs: ViewPrefs,
+    #[props(default)] on_prefs: Option<EventHandler<ViewPrefs>>,
+    /// The app lends a progress bar (its toggle shows).
+    #[props(default)] has_strip: bool,
+) -> Element {
     let rig = use_context::<Rig>();
     let health = rig.health.read().clone();
     let device = cut(&rig.live.device, if narrow { 12 } else { 28 });
@@ -29,6 +45,8 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
     let xruns = health.xruns.unwrap_or(0);
     let round_trip = format!("{:.1} ms", health.round_trip_ms);
     let label = format!("font-size: 13px; font-weight: 650; color: {INK_3}; white-space: nowrap; padding: 0 8px; font-variant-numeric: tabular-nums;");
+    // The engine's details, when chosen, and always while an xrun is fresh.
+    let details = prefs.details_shown || !health.ok();
     rsx! {
         SignalTopBar {
             sidebar,
@@ -37,18 +55,23 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
             span { style: "flex: 1;", onmousedown: move |_| super::shell::drag_window() }
             // The app's own switches (Signal: auto patches), at the right.
             {status}
+            if let (true, Some(on_prefs)) = (has_strip, on_prefs) {
+                StripToggle { shown: prefs.strip_shown, on_toggle: move |shown: bool| on_prefs.call(ViewPrefs { strip_shown: shown, ..prefs }) }
+            }
             LoadBadge { narrow }
-            // Upright, an interface that isn't running has no room to say so.
-            if !narrow || block > 0 {
-                span { style: "align-self: center; font-size: 14px; font-weight: 700; color: {INK}; white-space: nowrap; padding: 0 8px;", "{device}" }
-            }
-            span { style: "align-self: center; {label}", "{rate_words}" }
-            // Upright, the round trip and a clean xrun count wait for a wider bar.
-            if !narrow {
-                span { style: "align-self: center; {label}", "{round_trip}" }
-            }
-            if !narrow || xruns > 0 {
-                span { style: "align-self: center; {label} color: {pick(health.ok(), INK_3, VOID)};", "{xruns} xruns" }
+            if details {
+                // Upright, an interface that isn't running has no room to say so.
+                if !narrow || block > 0 {
+                    span { style: "align-self: center; font-size: 14px; font-weight: 700; color: {INK}; white-space: nowrap; padding: 0 8px;", "{device}" }
+                }
+                span { style: "align-self: center; {label}", "{rate_words}" }
+                // Upright, the round trip and a clean xrun count wait for a wider bar.
+                if !narrow {
+                    span { style: "align-self: center; {label}", "{round_trip}" }
+                }
+                if !narrow || xruns > 0 {
+                    span { style: "align-self: center; {label} color: {pick(health.ok(), INK_3, VOID)};", "{xruns} xruns" }
+                }
             }
             if !rig.live.autosaves {
                 {
@@ -67,24 +90,148 @@ pub fn TopBar(sidebar: bool, on_sidebar: EventHandler<()>, status: Element, #[pr
             // Old Signal's status icons (its iPad top bar's Panic glyph, MIDI
             // and Audio lights), each a press that says what's wrong; and,
             // the app's, Engine Status (what it follows).
-            if super::program_now().is_some() {
+            if prefs.program_shown && super::program_now().is_some() {
                 super::status::ProgramToggle {}
             }
             if let Some(engine) = engine.clone() {
                 super::status::EngineStatusIcon { status: engine }
             }
-            super::status::EngineWarning { failed: engine.and_then(|engine| engine.failed) }
-            super::status::MidiLight {}
+            // The warning only while something is wrong (the Audio light
+            // says a clean engine); upright, the MIDI light gives its room.
+            if !super::status::engine_warnings(engine.as_ref().and_then(|engine| engine.failed.as_deref()), &health).is_empty() {
+                super::status::EngineWarning { failed: engine.and_then(|engine| engine.failed) }
+            }
+            if !narrow {
+                super::status::MidiLight {}
+            }
             super::status::AudioLight {}
-            Rule {}
-            Meters {
-                input: 0.0,
-                output: health.level(),
-                phones_level: 0.0,
-                house: false,
-                phones: false,
+            // Upright, the meters give their room to the View menu (the
+            // Audio light still says the engine's health).
+            if !narrow {
+                Rule {}
+                Meters {
+                    input: 0.0,
+                    output: health.level(),
+                    phones_level: 0.0,
+                    house: false,
+                    phones: false,
+                }
+            }
+            if let Some(on_prefs) = on_prefs {
+                ViewMenu { prefs, has_strip, program: super::program_now().is_some(), on_prefs }
             }
         }
+    }
+}
+
+/// The progress bar's switch in the top bar: a bar with its playhead, lit
+/// while the bar shows.
+#[component]
+fn StripToggle(shown: bool, on_toggle: EventHandler<bool>) -> Element {
+    let ink = pick(shown, INK, INK_3);
+    rsx! {
+        button {
+            "data-strip-toggle": if shown { "shown" } else { "hidden" },
+            "aria-pressed": "{shown}",
+            "aria-label": if shown { "Hide the progress bar" } else { "Show the progress bar" },
+            title: if shown { "Hide the progress bar" } else { "Show the progress bar" },
+            style: "align-self: stretch; min-width: {HIT}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; background: transparent; cursor: pointer;",
+            onclick: move |_| on_toggle.call(!shown),
+            svg { key: "{shown}", width: "22", height: "18", view_box: "0 0 22 18",
+                rect { x: "1.5", y: "5", width: "19", height: "8", rx: "2", fill: "none", stroke: ink, stroke_width: "1.5" }
+                rect { x: "3.5", y: "7", width: "7", height: "4", rx: "1", fill: ink, opacity: pick(shown, "0.9", "0.5") }
+                path { d: "M11 2.5v13", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" }
+            }
+        }
+    }
+}
+
+/// The View menu's ids.
+const SHOW_STRIP: &str = "view.strip";
+const COLLAPSE_SWITCHES: &str = "view.switches";
+const SHOW_DETAILS: &str = "view.details";
+const SHOW_PROGRAM: &str = "view.program";
+
+/// The View menu's items for `prefs`, each checked when on. The progress
+/// bar's only when the app lends one; Program's only when there's one.
+fn view_items(prefs: ViewPrefs, has_strip: bool, program: bool) -> Vec<menu::Item> {
+    let mut items = vec![menu::Item::head("View")];
+    if has_strip {
+        items.push(menu::Item::run(SHOW_STRIP, "Progress bar").checked(prefs.strip_shown));
+    }
+    items.push(menu::Item::run(COLLAPSE_SWITCHES, "Collapsed switches").checked(prefs.switches_collapsed));
+    items.push(menu::Item::run(SHOW_DETAILS, "Engine details").checked(prefs.details_shown));
+    if program {
+        items.push(menu::Item::run(SHOW_PROGRAM, "Program button").checked(prefs.program_shown));
+    }
+    items
+}
+
+/// `prefs` with the item `id` turned over (unchanged for any other id).
+fn view_picked(prefs: ViewPrefs, id: &str) -> ViewPrefs {
+    let mut next = prefs;
+    match id {
+        SHOW_STRIP => next.strip_shown = !prefs.strip_shown,
+        COLLAPSE_SWITCHES => next.switches_collapsed = !prefs.switches_collapsed,
+        SHOW_DETAILS => next.details_shown = !prefs.details_shown,
+        SHOW_PROGRAM => next.program_shown = !prefs.program_shown,
+        _ => {}
+    }
+    next
+}
+
+/// The View menu at the top bar's right end: what the screen shows, each
+/// a choice the player can turn back (nothing here is gone, only put away).
+#[component]
+fn ViewMenu(prefs: ViewPrefs, has_strip: bool, program: bool, on_prefs: EventHandler<ViewPrefs>) -> Element {
+    let host = signal_widgets::PopupHost::try_use();
+    rsx! {
+        button {
+            "data-view-menu": "",
+            "aria-label": "View",
+            title: "View",
+            style: "align-self: stretch; min-width: {HIT}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; background: transparent; color: {INK_2}; font-size: 20px; font-weight: 800; letter-spacing: 1px; cursor: pointer;",
+            onclick: move |e: MouseEvent| {
+                let at = e.client_coordinates();
+                let x = (at.x - menu::MENU_W).max(8.0);
+                menu::open_menu(host, x, at.y + 18.0, view_items(prefs, has_strip, program), EventHandler::new(move |picked: menu::Picked| on_prefs.call(view_picked(prefs, &picked.id))));
+            },
+            "⋯"
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(items: &[menu::Item]) -> Vec<(String, bool)> {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                menu::Item::Run { id, checked, .. } => Some((id.clone(), *checked)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_view_menu_checks_what_shows_and_offers_only_what_is_here() {
+        let prefs = ViewPrefs::default();
+        let all = ids(&view_items(prefs, true, true));
+        assert_eq!(all, [(SHOW_STRIP.into(), true), (COLLAPSE_SWITCHES.into(), true), (SHOW_DETAILS.into(), false), (SHOW_PROGRAM.into(), false)]);
+        let bare = ids(&view_items(prefs, false, false));
+        assert_eq!(bare, [(COLLAPSE_SWITCHES.into(), true), (SHOW_DETAILS.into(), false)], "no strip lent, no Program: neither offered");
+    }
+
+    #[test]
+    fn a_pick_turns_its_choice_over_and_nothing_else() {
+        let prefs = ViewPrefs::default();
+        assert_eq!(view_picked(prefs, SHOW_STRIP), ViewPrefs { strip_shown: false, ..prefs });
+        assert_eq!(view_picked(prefs, SHOW_DETAILS), ViewPrefs { details_shown: true, ..prefs });
+        assert_eq!(view_picked(prefs, SHOW_PROGRAM), ViewPrefs { program_shown: true, ..prefs });
+        assert_eq!(view_picked(prefs, COLLAPSE_SWITCHES), ViewPrefs { switches_collapsed: false, ..prefs });
+        assert_eq!(view_picked(prefs, "other"), prefs);
     }
 }
 

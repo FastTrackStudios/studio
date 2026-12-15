@@ -82,11 +82,10 @@ impl Scale {
         if bypass_mask & (1 << nearest_pc) != 0 {
             return None;
         }
-        if let Some(prev) = prev_target {
-            if (midi - prev).abs() <= 0.5 + hysteresis_cents / 100.0 {
+        if let Some(prev) = prev_target
+            && (midi - prev).abs() <= 0.5 + hysteresis_cents / 100.0 {
                 return Some(prev);
             }
-        }
         Some(self.snap(midi))
     }
 

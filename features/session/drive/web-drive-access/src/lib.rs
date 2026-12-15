@@ -11,6 +11,7 @@
 //! | [`write`](DriveAccess::write) | `PUT /blobs/{hash}`, then the file's hash set in the tree document over `/sync` ([`tree`]) |
 //! | [`open_share`](DriveAccess::open_share) | `GET /s/{space}/{token}/grant`; its files then by `/s/{space}/{token}/file?part=&path=` |
 //! | [`comments`](DriveAccess::comments), [`comment`](DriveAccess::comment) | `GET`, `POST /s/{space}/{token}/comments` |
+//! | [`projects`](DriveAccess::projects), [`create_project`](DriveAccess::create_project), [`set_parts`](DriveAccess::set_parts), [`link_doc`](DriveAccess::link_doc), [`create_share`](DriveAccess::create_share), [`shares`](DriveAccess::shares), [`remove_share`](DriveAccess::remove_share) | the org's registry document (`{org}/drive:space`) over `/sync`, read and written with Drive's `drive_files::projects` ([`space`]); signed in only |
 //!
 //! Signed in ([`sign_in`]), each request carries the access token as
 //! `Authorization: Bearer`, refreshed first when it's about to run out; the
@@ -23,6 +24,7 @@
 #[cfg(target_arch = "wasm32")]
 mod live;
 pub mod sign_in;
+pub mod space;
 pub mod tree;
 
 use std::cell::RefCell;
@@ -30,10 +32,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use drive_access::{
-    ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, Session, ShareLink, Shared, SharedFile, SignIn,
-    SignedUrl, Subscription,
+    ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, ProjectInfo, Session, ShareInfo, ShareLink,
+    ShareRequest, Shared, SharedFile, SignIn, SignedUrl, Subscription,
 };
 use serde::Deserialize;
+
+/// Each of a shared page's files, by path, and the part of the share link it is.
+type FileParts = Rc<RefCell<BTreeMap<DocPath, String>>>;
 
 /// How long before a token runs out it's refreshed, in milliseconds.
 const FRESH_MS: f64 = 60_000.0;
@@ -70,7 +75,7 @@ pub struct WebDrive {
     /// The API's root: `/studio/api`, or a whole URL in development.
     base: String,
     /// The share link this page was opened with, and each of its files' part.
-    share: Option<(ShareLink, Rc<RefCell<BTreeMap<DocPath, String>>>)>,
+    share: Option<(ShareLink, FileParts)>,
     /// Never sends the page's sign-in (the public demo: everyone is a guest, whoever is signed in here).
     anonymous: bool,
     /// Drive's `/sync`, once something needs it.
@@ -286,8 +291,9 @@ struct Grant {
     level: Level,
     #[serde(default)]
     person: Option<String>,
+    /// ms since the epoch; 0 or none: never.
     #[serde(default)]
-    expires: Option<u64>,
+    expires: Option<i64>,
     #[serde(default)]
     files: Vec<GrantFile>,
 }
@@ -314,7 +320,8 @@ impl From<Grant> for Shared {
             project: grant.project,
             level: grant.level,
             person: grant.person.filter(|person| !person.is_empty()),
-            expires: grant.expires.filter(|at| *at > 0),
+            // Drive's grant says ms; the contract seconds.
+            expires: grant.expires.and_then(space::expiry_secs),
             files,
         }
     }
@@ -441,9 +448,67 @@ impl DriveAccess for WebDrive {
         let note = serde_json::json!({ "part": part, "path": path.as_str(), "name": name, "body": body, "at_ms": at_ms }).to_string();
         Ok(parsed::<Said>(&self.send_json("POST", &route, note, path.as_str()).await?)?.id)
     }
+
+    async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError> {
+        self.in_registry(org, |doc| Ok(space::list(doc))).await
+    }
+
+    async fn create_project(&self, org: &OrgId, name: &str, kind: &str, parts: &[DocPath]) -> Result<ProjectInfo, DriveError> {
+        self.in_registry(org, |doc| space::create(doc, name, kind, parts)).await
+    }
+
+    async fn set_parts(&self, org: &OrgId, project: &str, parts: &[DocPath]) -> Result<(), DriveError> {
+        self.in_registry(org, |doc| space::set_parts(doc, project, parts)).await
+    }
+
+    async fn link_doc(&self, org: &OrgId, project: &str, doc: &str, on: bool) -> Result<(), DriveError> {
+        self.in_registry(org, |registry| space::link_doc(registry, project, doc, on)).await
+    }
+
+    async fn create_share(&self, org: &OrgId, request: &ShareRequest) -> Result<ShareLink, DriveError> {
+        let token = space::uuid_v4(random_bytes()?);
+        self.in_registry(org, |doc| space::create_share(doc, org, &token, request)).await
+    }
+
+    async fn shares(&self, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError> {
+        self.in_registry(org, |doc| space::shares(doc, org, project)).await
+    }
+
+    async fn remove_share(&self, org: &OrgId, token: &str) -> Result<(), DriveError> {
+        self.in_registry(org, |doc| space::remove_share(doc, token)).await
+    }
+}
+
+/// 16 bytes from the OS's random source (the browser's `crypto.getRandomValues`).
+fn random_bytes() -> Result<[u8; 16], DriveError> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|why| DriveError::Unexpected { why: format!("no random source: {why}") })?;
+    Ok(bytes)
 }
 
 impl WebDrive {
+    /// `work` done on `org`'s registry (`{org}/drive:space`) once the node's
+    /// copy is here, and what it edited sent. Refused for a share link's
+    /// page and when nobody is signed in: the registry is the org's.
+    async fn in_registry<T>(&self, org: &OrgId, work: impl FnOnce(&loro::LoroDoc) -> Result<T, DriveError>) -> Result<T, DriveError> {
+        if self.share.is_some() || self.token().await.is_none() {
+            return Err(DriveError::Denied);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let (live, doc_id) = (self.live().await, space::space_doc(org));
+            let doc = live.synced_doc(&doc_id).await?;
+            let done = work(&doc)?;
+            live.commit(&doc_id);
+            Ok(done)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (org, work);
+            Err(DriveError::Unreachable { why: "only a browser reaches Drive's /sync this way".into() })
+        }
+    }
+
     /// `folder` listed again every [`POLL_MS`], what changed told.
     fn poll(&self, org: &OrgId, folder: &DocPath, mut changed: OnChange) -> Subscription {
         let (drive, org, folder) = (self.clone(), org.clone(), folder.clone());
@@ -679,7 +744,7 @@ mod tests {
         )
         .unwrap()
         .into();
-        assert_eq!(listing.entries[0].dir, true);
+        assert!(listing.entries[0].dir);
         assert_eq!((listing.entries[1].size, &listing.entries[1].hash), (3, &None));
         let shared: Shared = serde_json::from_str::<Grant>(
             r#"{"space":"cbu","project":{"id":"p","name":"Recital"},"level":"comment","person":"","kinds":[],"download":true,"comments":true,"expires":null,"files":[{"part":"set","label":"Set","path":"Setlists/R.setlist","name":"R.setlist","size":9,"mtime":0}]}"#,
@@ -724,5 +789,22 @@ mod tests {
     fn natively_every_call_says_drive_cant_be_reached() {
         let drive = WebDrive::new("/api", None);
         assert!(matches!(pollster::block_on(drive.session()), Err(DriveError::Unreachable { .. })));
+    }
+
+    #[test]
+    fn a_grants_expiry_in_ms_reads_as_seconds() {
+        let grant = r#"{"space":"cbu","project":{"id":"p","name":"R"},"level":"view","expires":1900000000000,"files":[]}"#;
+        let shared: Shared = serde_json::from_str::<Grant>(grant).unwrap().into();
+        assert_eq!(shared.expires, Some(1_900_000_000));
+    }
+
+    #[test]
+    fn projects_and_links_are_refused_to_a_share_links_page_and_to_nobody() {
+        let org = OrgId("cbu".into());
+        let link = ShareLink { org: org.clone(), token: "t".into() };
+        for drive in [WebDrive::new("/api", Some(link)), WebDrive::anonymous("/api")] {
+            assert!(matches!(pollster::block_on(drive.projects(&org)), Err(DriveError::Denied)));
+            assert!(matches!(pollster::block_on(drive.remove_share(&org, "t")), Err(DriveError::Denied)));
+        }
     }
 }

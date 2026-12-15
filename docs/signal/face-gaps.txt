@@ -1,15 +1,12 @@
 # Every block, algorithm and parameter still without a face or a binding: apps/signal/tests/blocks.rs's list.
 # Fix one and delete its line; never add one to get green.
-reverb.profile: no face control
 reverb.pre_sync: no face control
 reverb.pre_div: no face control
 reverb.width: no face control
-reverb.mix: no face control
 reverb.diffusion: no face control
 reverb.bass: no face control
 reverb.chara: no face control
 reverb.charb: no face control
-reverb.shimint: no face control
 reverb.springs: no face control
 reverb.harmonics: no face control
 reverb.singers: no face control
@@ -74,57 +71,8 @@ reverb.dq_8: no face control
 reverb.decay_mode: no face control
 reverb.decay_time: no face control
 reverb.decay_div: no face control
-reverb: bound leaf damp is not on 80-verb-room
-reverb: bound leaf density is not on 80-verb-room
-reverb: bound leaf mix is not on 80-verb-room
-reverb: bound leaf damp is not on 81-verb-hall
-reverb: bound leaf density is not on 81-verb-hall
-reverb: bound leaf mix is not on 81-verb-hall
-reverb: bound leaf damp is not on 82-verb-plate
-reverb: bound leaf density is not on 82-verb-plate
-reverb: bound leaf mix is not on 82-verb-plate
-reverb: bound leaf damp is not on 83-verb-spring
-reverb: bound leaf density is not on 83-verb-spring
-reverb: bound leaf mix is not on 83-verb-spring
-reverb: bound leaf damp is not on 84-verb-cloud
-reverb: bound leaf density is not on 84-verb-cloud
-reverb: bound leaf mix is not on 84-verb-cloud
-reverb: bound leaf damp is not on 85-verb-bloom
-reverb: bound leaf density is not on 85-verb-bloom
-reverb: bound leaf mix is not on 85-verb-bloom
-reverb: bound leaf damp is not on 86-verb-shimmer
-reverb: bound leaf density is not on 86-verb-shimmer
-reverb: bound leaf mix is not on 86-verb-shimmer
-reverb: bound leaf damp is not on 87-verb-chorale
-reverb: bound leaf density is not on 87-verb-chorale
-reverb: bound leaf mix is not on 87-verb-chorale
-reverb: bound leaf damp is not on 88-verb-magneto
-reverb: bound leaf density is not on 88-verb-magneto
-reverb: bound leaf mix is not on 88-verb-magneto
-reverb: bound leaf damp is not on 89-verb-nonlinear
-reverb: bound leaf density is not on 89-verb-nonlinear
-reverb: bound leaf mix is not on 89-verb-nonlinear
-reverb: bound leaf damp is not on 90-verb-swell
-reverb: bound leaf density is not on 90-verb-swell
-reverb: bound leaf mix is not on 90-verb-swell
-reverb: bound leaf damp is not on 91-verb-reflections
-reverb: bound leaf density is not on 91-verb-reflections
-reverb: bound leaf mix is not on 91-verb-reflections
-reverb: bound leaf damp is not on 92-verb-velvet
-reverb: bound leaf density is not on 92-verb-velvet
-reverb: bound leaf mix is not on 92-verb-velvet
-reverb: bound leaf damp is not on 93-verb-freeverb
-reverb: bound leaf density is not on 93-verb-freeverb
-reverb: bound leaf mix is not on 93-verb-freeverb
-reverb: bound leaf damp is not on 94-verb-convolution
-reverb: bound leaf density is not on 94-verb-convolution
-reverb: bound leaf mix is not on 94-verb-convolution
-reverb: bound leaf damp is not on 95-verb-random
-reverb: bound leaf density is not on 95-verb-random
-reverb: bound leaf mix is not on 95-verb-random
 delay/Pitch: no face of its own
 delay/Diffuse: no face of its own
-delay.profile: no face control
 delay.time_r: no face control
 delay.div_r: no face control
 delay.link: no face control
@@ -132,23 +80,9 @@ delay.tone: no face control
 delay.drive: no face control
 delay.wow: no face control
 delay.flutter: no face control
-delay.duck: no face control
-delay.mix: no face control
 delay.chara: no face control
 delay.charb: no face control
-delay: bound leaf mix is not on 60-dly-tape
-delay: bound leaf mix is not on 61-dly-digital
 delay: bound leaf sync is not on 61-dly-digital
-delay: bound leaf mix is not on 62-dly-analog
-delay: bound leaf mix is not on 63-dly-lo-fi
-delay: bound leaf mix is not on 64-dly-shimmer
-delay: bound leaf mix is not on 65-dly-reverse
-delay: bound leaf mix is not on 67-dly-rhythm
-delay: bound leaf mix is not on 68-dly-drum
-delay: bound leaf mix is not on 69-dly-oil-can
-delay: bound leaf mix is not on 70-dly-multitap
-delay: bound leaf mix is not on 71-dly-spectral
-delay: bound leaf mix is not on 72-dly-filter
 eq.model: no face control
 eq.output_gain: no face control
 eq.delta: no face control
@@ -617,8 +551,6 @@ comp.scshape_6: no face control
 comp.scfreq_6: no face control
 comp.scgain_6: no face control
 comp.scq_6: no face control
-comp: bound leaf hold is not on 56-comp-scope-ipad
-comp: bound leaf range is not on 56-comp-scope-ipad
 gate.reduction: no face control
 gate.length: no face control
 gate.mode: no face control
@@ -627,13 +559,7 @@ gate.ghost: no face control
 gate.output: no face control
 gate.style: no face control
 gate.key: no face control
-gate.hold: no face control
-gate.range: no face control
-gate.hysteresis: no face control
 gate.sidechain: no face control
-gate: bound leaf hold is not on 51-gate-row
-gate: bound leaf hysteresis is not on 51-gate-row
-gate: bound leaf range is not on 51-gate-row
 limiter/(one): no face
 limiter.in_gain: no face control
 limiter.ceiling: no face control

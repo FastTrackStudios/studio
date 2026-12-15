@@ -7166,7 +7166,7 @@ dependencies = [
 [[package]]
 name = "drive-client"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "drive-native",
  "drive-proto",
@@ -7191,9 +7191,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "drive-files"
+version = "0.1.0"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
+dependencies = [
+ "blake3",
+ "bytes",
+ "getrandom 0.3.4",
+ "js-sys",
+ "loro",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "drive-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "drive-proto",
  "drive-spine",
@@ -7208,7 +7223,7 @@ dependencies = [
 [[package]]
 name = "drive-proto"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "postcard",
  "serde",
@@ -7217,7 +7232,7 @@ dependencies = [
 [[package]]
 name = "drive-spine"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "loro",
 ]
@@ -15718,6 +15733,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "part-charts"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "schemars",
+ "serde",
+ "setlist",
+ "song",
+ "song-key",
+ "spelling",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19946,6 +19974,7 @@ dependencies = [
  "session-text",
  "setlist",
  "setlist-files",
+ "show-follow",
  "signal",
  "signal-arrangement-view",
  "signal-cues",
@@ -19956,6 +19985,7 @@ dependencies = [
  "signal-pages",
  "signal-performance",
  "signal-performance-conformance",
+ "signal-performance-fake",
  "signal-performance-store",
  "signal-rig-link",
  "song-base",
@@ -19969,6 +19999,7 @@ dependencies = [
  "transient-engine",
  "transport-link",
  "unison-engine",
+ "web-carrier",
 ]
 
 [[package]]
@@ -21906,6 +21937,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "carrier",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
@@ -21913,6 +21945,7 @@ dependencies = [
  "setlist",
  "setlist-files",
  "signal-rig-link",
+ "web-carrier",
  "web-drive-access",
 ]
 
@@ -25846,13 +25879,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "web-carrier"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-conformance",
+ "carrier-fake",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "tungstenite 0.30.0",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "web-drive-access"
 version = "26.12.3"
 dependencies = [
  "blake3",
  "drive-access",
  "drive-client",
+ "drive-files",
  "futures-util",
+ "getrandom 0.3.4",
  "js-sys",
  "loro",
  "pollster",

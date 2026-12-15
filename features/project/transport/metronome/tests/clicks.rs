@@ -256,7 +256,7 @@ fn a_ramp_clicks_where_the_tempo_map_puts_each_beat() {
     let wanted: Vec<(usize, bool)> = (0..)
         .map(|beat: u32| {
             let frame = (song.seconds_at(Beats(f64::from(beat))).0 * 48_000.0 - 1e-6).ceil() as usize;
-            (frame, beat % 4 == 0)
+            (frame, beat.is_multiple_of(4))
         })
         .take_while(|(frame, _)| *frame < (blocks * FRAMES) as usize)
         .collect();

@@ -675,7 +675,8 @@ pub fn tall_face() -> Face {
         let scale = Ink::new(7.0, DIM).weight(800.0).track(0.0).plain();
         let legend = Ink::new(9.5, INK).weight(900.0).track(0.18);
         let value = Ink::new(7.5, DIM).weight(700.0).track(0.02).plain();
-        let knobs: [(&str, &str, f64, f64, &[(f64, &str)]); 7] = [
+        type Knob<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
+        let knobs: [Knob<'_>; 7] = [
             ("drive", "Gain", 70.0, 62.0, parts::PCT_MARKS),
             ("tone", "Tone", 172.0, 62.0, super::TRIM_MARKS),
             ("output", "Level", 274.0, 62.0, super::OUT_MARKS),

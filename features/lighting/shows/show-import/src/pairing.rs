@@ -405,7 +405,8 @@ fn fallbacks(
     offered: &[Palette],
     chains: &BTreeMap<String, Vec<String>>,
 ) -> (Patch, Vec<Palette>, Vec<Unmapped>) {
-    let mut found: BTreeMap<(&'static str, String), (BTreeSet<String>, Option<String>)> = BTreeMap::new();
+    type Found = BTreeMap<(&'static str, String), (BTreeSet<String>, Option<String>)>;
+    let mut found: Found = BTreeMap::new();
     let mut groups: Vec<Group> = patch.groups().to_vec();
     let mut palettes: Vec<Palette> = Vec::new();
     let mut bindings = patch.bindings().clone();

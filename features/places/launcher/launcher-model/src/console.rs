@@ -297,7 +297,7 @@ impl Steps {
     /// Where the fade from dark ends: the first step.
     #[must_use]
     pub fn fade(&self) -> f32 {
-        self.0.iter().map(|(_, at)| *at).fold(f32::INFINITY, f32::min).min(1.0).max(0.0)
+        self.0.iter().map(|(_, at)| *at).fold(f32::INFINITY, f32::min).clamp(0.0, 1.0)
     }
 
     /// The step at `energy`: none in the fade.

@@ -18,3 +18,8 @@ schemars.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 architect = { workspace = true, features = ["fake"] }
+
+# `#[architect::service(fake)]` writes `cfg(feature = "fake")` into this crate, which has no such
+# feature (the fake is always built): the lint is told the value is expected.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("fake"))'] }

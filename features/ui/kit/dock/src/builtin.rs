@@ -87,7 +87,7 @@ pub mod id {
     pub const PERFORMANCE: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0x9e4f));
     pub const OVERVIEW: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0x0e4e));
     pub const SESSION: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0x5e55_1011));
-    pub const SIGNAL: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0x5197_a1));
+    pub const SIGNAL: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0x0051_97a1));
     pub const MIX: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0x0313));
     pub const EDIT: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0xed17));
     pub const CHARTS: ScreensetId = ScreensetId::from_uuid(Uuid::from_u128(0xc4a7));

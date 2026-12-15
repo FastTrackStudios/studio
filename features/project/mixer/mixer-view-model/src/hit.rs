@@ -175,6 +175,7 @@ pub enum Entry {
 
 /// What a press on a control asks the host to do.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Press {
     /// One edit, now: a button.
     Edit(Edit),

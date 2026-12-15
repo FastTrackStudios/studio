@@ -291,7 +291,6 @@ impl Window {
                         tool::Value::Text(text) => text == value,
                         tool::Value::Num(n) => n.to_string() == value,
                         tool::Value::Flag(flag) => flag.to_string() == value,
-                        _ => false,
                     }
             })
         })

@@ -34,6 +34,15 @@ enum Scale {
     /// A choice on the face whose options are these block values in turn
     /// (the manifest's `table` map); the block's value is the nearest.
     Table(&'static [f64]),
+    /// A level in dB on the face (its `level`) is the block's 0…1 mix, as
+    /// an amplitude: 0 dB is all wet, −60 dB as good as none.
+    Gain,
+    /// A choice on the face whose options are these block indices in turn,
+    /// `None` an option the block has no equal of (an edit of it changes
+    /// nothing). A block index no option names shows its family's: the
+    /// option with the greatest index below it (the contracts list a
+    /// family's members after its first: Cathedral after Concert Hall).
+    Options(&'static [Option<f64>]),
 }
 
 impl Scale {
@@ -45,6 +54,13 @@ impl Scale {
             Self::Times(k) => block / k,
             Self::Linear { slope, at } => (block - at) / slope,
             Self::Choice(n) => choice_to_face(block.round().max(0.0) as usize, n),
+            Self::Gain => (20.0 * block.max(0.001).log10()).max(-60.0),
+            Self::Options(options) => {
+                let at = options.iter().position(|o| *o == Some(block)).or_else(|| {
+                    options.iter().enumerate().filter_map(|(at, o)| o.filter(|v| *v <= block).map(|v| (at, v))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
+                });
+                choice_to_face(at.unwrap_or(0), options.len())
+            }
             Self::Table(values) => {
                 let nearest = values
                     .iter()
@@ -56,15 +72,19 @@ impl Scale {
         }
     }
 
-    fn to_block(self, face: f64) -> f64 {
-        match self {
+    /// The block's value for the face's, `None` for an option the block
+    /// has no equal of.
+    fn to_block(self, face: f64) -> Option<f64> {
+        Some(match self {
             Self::Same | Self::Capped(_) => face,
             Self::Bipolar => (face + 1.0) / 2.0,
             Self::Times(k) => face * k,
             Self::Linear { slope, at } => slope * face + at,
             Self::Choice(n) => choice_of_face(face, n) as f64,
             Self::Table(values) => values.get(choice_of_face(face, values.len())).copied().unwrap_or_default(),
-        }
+            Self::Gain => 10f64.powf(face / 20.0).min(1.0),
+            Self::Options(options) => return options.get(choice_of_face(face, options.len())).copied().flatten(),
+        })
     }
 }
 
@@ -89,36 +109,66 @@ const fn row(leaf: &'static str, key: &'static str, scale: Scale) -> Row {
     Row { leaf, key, scale }
 }
 
-/// The delay face (`dly/`) on the delay block.
+/// The delay face's Machine switch (`dly/style`, plugin-faces'
+/// `kit::DELAY_ALGOS`: Tape, Digital, Analog, Lo-Fi, Shimmer, Reverse,
+/// Ice, Rhythm, Drum, Oil Can, MultiTap, Spectral, Filter), each the delay
+/// contract's profile index. Ice has none.
+const DELAY_STYLE_OPTIONS: &[Option<f64>] = &[Some(2.0), Some(0.0), Some(4.0), Some(5.0), Some(7.0), Some(11.0), None, Some(9.0), Some(10.0), Some(3.0), Some(8.0), Some(12.0), Some(1.0)];
+
+/// The delay face's Division switch (`dly/tap_div_l`, `kit::DIVS`: 1/4,
+/// 1/8., 1/8, 1/8T, 1/16, Golden, Silver, Free, 1/4., 1/2, 1/4T), each the
+/// contract's note index (`dsp_core::time::MusicalTime::ALL`: a value's
+/// straight, dotted and triplet in turn, from the whole note). The golden
+/// and silver ratios and Free have none.
+const DELAY_DIVISIONS: &[Option<f64>] = &[Some(6.0), Some(10.0), Some(9.0), Some(11.0), Some(12.0), None, None, None, Some(7.0), Some(3.0), Some(8.0)];
+
+/// The reverb face's Algorithm switch (`verb/algorithm`, `kit::VERB_ALGOS`:
+/// Room, Hall, Plate, Spring, Cloud, Bloom, Shimmer, Chorale, Magneto,
+/// Nonlinear, Swell, Reflections, Velvet, Freeverb, Convolution, Random),
+/// each the reverb contract's profile index (a family's first).
+const REVERB_OPTIONS: &[Option<f64>] = &[Some(7.0), Some(1.0), Some(4.0), Some(10.0), Some(12.0), Some(13.0), Some(16.0), Some(17.0), Some(18.0), Some(19.0), Some(14.0), Some(20.0), Some(15.0), Some(21.0), Some(0.0), Some(22.0)];
+
+/// The delay face (`dly/`) on the delay block. Its Level is the block's
+/// mix; its Machine its profile (another machine is another face).
 const DELAY: &[Row] = &[
-    row("time", "time_l", Scale::Same),
+    row("time", "time_l", Scale::Capped(2500.0)),
     row("feedback", "feedback", Scale::Capped(0.95)),
-    row("mix", "mix", Scale::Same),
-    row("tap_div_l", "div_l", Scale::Same),
+    row("level", "mix", Scale::Gain),
+    row("tap_div_l", "div_l", Scale::Options(DELAY_DIVISIONS)),
     row("sync", "time_sync", Scale::Same),
+    row("duck_sens", "duck", Scale::Linear { slope: 1.0 / 18.0, at: 0.0 }),
+    row("style", "profile", Scale::Options(DELAY_STYLE_OPTIONS)),
 ];
 
-/// The reverb face (`verb/`) on the reverb block.
+/// The reverb face (`verb/`) on the reverb block. Its Level is the
+/// block's mix; its Algorithm its profile; its pre-delay stops at 200 ms.
 const REVERB: &[Row] = &[
     row("decay", "decay", Scale::Same),
     row("size", "size", Scale::Same),
-    row("predelay", "predelay", Scale::Same),
+    row("predelay", "predelay", Scale::Capped(200.0)),
     row("damping", "damping", Scale::Same),
-    row("damp", "damping", Scale::Same),
     row("modulation", "modulation", Scale::Same),
-    row("mix", "mix", Scale::Same),
-    row("density", "diffusion", Scale::Same),
+    row("level", "mix", Scale::Gain),
     row("tone", "tone", Scale::Bipolar),
+    row("shim_shift1", "shimint", Scale::Same),
+    row("algorithm", "profile", Scale::Options(REVERB_OPTIONS)),
 ];
 
-/// The gate and compressor faces use the contracts' own names.
-const DYNAMICS: &[Row] = &[
+/// The gate's faces use the contract's own names.
+const GATE: &[Row] = &[
     row("threshold", "threshold", Scale::Same),
     row("attack", "attack", Scale::Same),
     row("release", "release", Scale::Same),
     row("hold", "hold", Scale::Same),
     row("range", "range", Scale::Same),
     row("hysteresis", "hysteresis", Scale::Same),
+];
+
+/// The compressor's scope uses the contract's own names.
+const COMP: &[Row] = &[
+    row("threshold", "threshold", Scale::Same),
+    row("attack", "attack", Scale::Same),
+    row("release", "release", Scale::Same),
     row("ratio", "ratio", Scale::Same),
     row("knee", "knee", Scale::Same),
     row("makeup", "makeup", Scale::Same),
@@ -171,7 +221,8 @@ fn rows(namespace: &str) -> &'static [Row] {
     match namespace {
         "dly" => DELAY,
         "verb" => REVERB,
-        "gate" | "comp" => DYNAMICS,
+        "gate" => GATE,
+        "comp" => COMP,
         "dist" => DISTRESSOR,
         "precomp" => PRE_COMP_PEDAL,
         amp if AMP_FACES.contains(&amp) => AMP,
@@ -185,7 +236,7 @@ fn eq_to_block(leaf: &str, value: f64) -> Option<(String, f64)> {
     let (band, what) = leaf.strip_prefix('b')?.split_once('_')?;
     let band: usize = band.parse().ok().filter(|n| (1..=EQ_BANDS).contains(n))?;
     let r = EQ_BAND.iter().find(|r| r.leaf == what)?;
-    Some((format!("{}_{band}", r.key), r.scale.to_block(value)))
+    Some((format!("{}_{band}", r.key), r.scale.to_block(value)?))
 }
 
 /// An EQ block's band key (`freq_3`) as the face's leaves: the control, and
@@ -282,12 +333,12 @@ pub fn to_block(namespace: &str, leaf: &str, value: f64) -> Option<(String, f64)
     if namespace == "eq" {
         return eq_to_block(leaf, value);
     }
-    rows(namespace).iter().find(|r| r.leaf == leaf).map(|r| (r.key.to_string(), r.scale.to_block(value)))
+    let r = rows(namespace).iter().find(|r| r.leaf == leaf)?;
+    Some((r.key.to_string(), r.scale.to_block(value)?))
 }
 
 /// A block's parameters (by key) as the leaves a face is given, under the
-/// namespace the face's manifest entry names: a leaf with two rows (reverb's
-/// `damping` and `damp`) is given both.
+/// namespace the face's manifest entry names.
 #[must_use]
 pub fn leaves(namespace: &str, params: &[(String, f64)]) -> Vec<(String, f64)> {
     if namespace == "eq" {
@@ -302,6 +353,7 @@ pub fn leaves(namespace: &str, params: &[(String, f64)]) -> Vec<(String, f64)> {
 /// The namespace a block kind's faces use, for the grid's previews, which
 /// are given leaves before the manifest has said which face: a kind has one.
 #[must_use]
+#[expect(dead_code, reason = "the namespace of a kind, kept with the bindings it names")]
 pub fn namespace_of(kind: &str) -> Option<&'static str> {
     match kind {
         "delay" => Some("dly"),
@@ -371,10 +423,54 @@ mod tests {
 
     #[test]
     fn the_dynamics_faces_use_the_contracts_names() {
-        for leaf in ["threshold", "attack", "release", "hold", "range", "hysteresis", "ratio", "knee", "makeup"] {
+        for leaf in ["threshold", "attack", "release", "hold", "range", "hysteresis"] {
             assert_eq!(to_block("gate", leaf, 1.0), Some((leaf.to_string(), 1.0)));
+        }
+        for leaf in ["threshold", "attack", "release", "ratio", "knee", "makeup"] {
             assert_eq!(to_block("comp", leaf, 1.0), Some((leaf.to_string(), 1.0)));
         }
+        assert_eq!(to_block("comp", "hold", 1.0), None, "the scope has no hold");
+    }
+
+    #[test]
+    fn a_machine_switch_is_the_blocks_profile_and_wears_its_face() {
+        // The faces' own options, in their order (`kit::DELAY_ALGOS`, `kit::VERB_ALGOS`).
+        let delays = ["tape", "digital", "analog", "lo-fi", "shimmer", "reverse", "ice", "rhythm", "drum", "oil can", "multitap", "spectral", "filter"];
+        assert_eq!(delays.len(), DELAY_STYLE_OPTIONS.len());
+        for (at, word) in delays.iter().enumerate() {
+            let face = choice_to_face(at, delays.len());
+            let picked = to_block("dly", "style", face).map(|(_, profile)| machine("delay", None, Some(profile)));
+            assert_eq!(picked, (*word != "ice").then(|| Some((*word).to_string())), "{word}");
+            if let Some((_, profile)) = to_block("dly", "style", face) {
+                assert_eq!(to_face("dly", "profile", profile), Some(("style".to_string(), face)), "{word}");
+            }
+        }
+        let reverbs = ["room", "hall", "plate", "spring", "cloud", "bloom", "shimmer", "chorale", "magneto", "nonlinear", "swell", "reflections", "velvet", "freeverb", "convolution", "random"];
+        assert_eq!(reverbs.len(), REVERB_OPTIONS.len());
+        for (at, word) in reverbs.iter().enumerate() {
+            let (_, profile) = to_block("verb", "algorithm", choice_to_face(at, reverbs.len())).expect("every algorithm is a profile");
+            assert_eq!(machine("reverb", None, Some(profile)).as_deref(), Some(*word));
+        }
+        // Cathedral (2) shows its family's first, Hall; Vintage Spring (11) Spring.
+        assert_eq!(to_face("verb", "profile", 2.0), Some(("algorithm".to_string(), choice_to_face(1, 16))));
+        assert_eq!(to_face("verb", "profile", 11.0), Some(("algorithm".to_string(), choice_to_face(3, 16))));
+    }
+
+    #[test]
+    fn a_division_is_the_contracts_note_and_golden_is_none() {
+        // 1/8. is the contract's dotted eighth, its default note.
+        assert_eq!(to_block("dly", "tap_div_l", choice_to_face(1, 11)), Some(("div_l".to_string(), f64::from(delay::DEFAULT_NOTE))));
+        assert_eq!(to_block("dly", "tap_div_l", choice_to_face(5, 11)), None, "golden has no note");
+        assert_eq!(to_face("dly", "div_l", 6.0), Some(("tap_div_l".to_string(), 0.0)), "a quarter");
+    }
+
+    #[test]
+    fn a_level_in_db_is_the_blocks_mix() {
+        assert_eq!(to_block("verb", "level", 0.0), Some(("mix".to_string(), 1.0)));
+        assert_eq!(to_block("dly", "level", 12.0), Some(("mix".to_string(), 1.0)), "past all wet is all wet");
+        let (_, half) = to_block("dly", "level", -6.0).expect("bound");
+        assert!((half - 0.501).abs() < 1e-3);
+        assert_eq!(to_face("dly", "mix", 0.0), Some(("level".to_string(), -60.0)));
     }
 
     #[test]
@@ -382,21 +478,20 @@ mod tests {
         let params = [("damping".to_string(), 0.3), ("tone".to_string(), 0.75), ("wow".to_string(), 0.1)];
         let leaves = leaves("verb", &params);
         assert!(leaves.contains(&("damping".to_string(), 0.3)));
-        assert!(leaves.contains(&("damp".to_string(), 0.3)));
         assert!(leaves.contains(&("tone".to_string(), 0.5)));
-        assert_eq!(leaves.len(), 3);
+        assert_eq!(leaves.len(), 2);
     }
 
     #[test]
     fn every_row_round_trips() {
-        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", DYNAMICS), ("dist", DISTRESSOR), ("precomp", PRE_COMP_PEDAL), ("deluxe", AMP)] {
+        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", GATE), ("comp", COMP), ("dist", DISTRESSOR), ("precomp", PRE_COMP_PEDAL), ("deluxe", AMP)] {
             for r in table {
                 let (key, v) = to_block(namespace, r.leaf, 0.25).expect("bound");
                 assert_eq!(key, r.key);
                 let (leaf, back) = to_face(namespace, &key, v).expect("bound");
                 assert!(rows(namespace).iter().any(|x| x.leaf == leaf));
                 // A choice lands on its option, not between.
-                let exact = !matches!(r.scale, Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_));
+                let exact = !matches!(r.scale, Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_) | Scale::Options(_) | Scale::Gain);
                 assert!(!exact || (back - 0.25).abs() < 1e-9, "{namespace}/{}", r.leaf);
             }
         }

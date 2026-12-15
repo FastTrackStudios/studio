@@ -218,7 +218,8 @@ pub fn face() -> Face {
             (19.0 / 24.0, "+7"),
             (1.0, "+12"),
         ];
-        let knobs: [(&str, &str, f64, f64, &[(f64, &str)], usize); 8] = [
+        type Knob<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)], usize);
+        let knobs: [Knob<'_>; 8] = [
             ("time", "Time", 96.0, 54.0, &tm, 11),
             ("feedback", "Feedback", 200.0, 54.0, parts::FB_MARKS, 11),
             ("interval", "Interval", 330.0, 64.0, &iv, 25),

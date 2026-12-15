@@ -2153,10 +2153,6 @@ pub fn expand_recipe(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Vec<Emit> {
 // later stage reads were all produced by an earlier one in this same
 // function, which is what a helper split would have to reconstruct.
 #[must_use]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pipeline over one unit grid built at its own top; see the comment above"
-)]
 pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expansion {
     expand_recipe_in(recipe, None, show, secs).into_owned()
 }

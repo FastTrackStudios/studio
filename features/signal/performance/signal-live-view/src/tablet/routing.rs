@@ -139,7 +139,7 @@ pub(super) fn place(
     let mut taken = vec![false; blocks.len()];
     // By id: a slot's ids in order, one on before one off.
     for (at, (_, slot)) in slots.iter().enumerate() {
-        let mine = |b: &&Block| slot.blocks.iter().any(|id| *id == b.id);
+        let mine = |b: &&Block| slot.blocks.contains(&b.id);
         let pick = slot
             .blocks
             .iter()
@@ -479,6 +479,16 @@ impl Faces {
     }
 }
 
+
+/// A block's kind, lower case: its Signal kind, or its plug-in's name (what
+/// the FX row's editor is picked by).
+pub(super) fn kind(block: &signal::Block) -> String {
+    match &block.kind {
+        signal::BlockKind::Signal(kind) => kind.clone(),
+        signal::BlockKind::Plugin(plugin) => plugin.name.to_lowercase(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,14 +593,5 @@ mod tests {
         let of = |id: &str| pedal(live.iter().find(|l| l.id == id).unwrap(), &faces);
         assert_eq!(of("drive-1"), Some(("15-drive-king-of-tone".into(), "kot".into(), false)));
         assert_eq!(of("amp"), Some(("24-amp-deluxe-block".into(), "deluxe".into(), true)));
-    }
-}
-
-/// A block's kind, lower case: its Signal kind, or its plug-in's name (what
-/// the FX row's editor is picked by).
-pub(super) fn kind(block: &signal::Block) -> String {
-    match &block.kind {
-        signal::BlockKind::Signal(kind) => kind.clone(),
-        signal::BlockKind::Plugin(plugin) => plugin.name.to_lowercase(),
     }
 }

@@ -1,7 +1,8 @@
 //! The FX row. Old Studio's Perform drew the selected block in it as its
 //! face from the rig-faces set (`rig_faces`), which didn't come over:
 //! here the row (its box, `FX_H`, kept) holds the block's parameters as
-//! plain cards in the tablet's tokens.
+//! plain cards in the tablet's tokens, or the block's own frame face.
+//! Where a face is drawn is [`face_box`].
 
 use dioxus::prelude::*;
 use parameters::Parameter;
@@ -13,10 +14,39 @@ use crate::{adapter::Rig, rig};
 /// are cut from, so the dock never moves when the two swap.
 pub const FX_H: f64 = 254.0;
 
+/// The row's side panel (the block's kind, name and ON), pt: narrower when
+/// the main area is (an iPad held upright, the sidebar out).
+pub const FX_SIDE_W: f64 = 220.0;
+pub const FX_SIDE_NARROW_W: f64 = 160.0;
+/// A main area narrower than this (pt) has the narrow side panel.
+pub const FX_NARROW_BELOW: f64 = 640.0;
+/// The room around the face, each side, pt.
+pub const FX_FACE_PAD: f64 = 8.0;
+/// The line along the row's top, pt.
+const FX_RULE: f64 = 1.0;
+
+/// The side panel's width in a main area `main_width` wide.
+#[must_use]
+pub fn side_w(main_width: f64) -> f64 {
+    if main_width < FX_NARROW_BELOW { FX_SIDE_NARROW_W } else { FX_SIDE_W }
+}
+
+/// The box a block's face is drawn in, `(width, height)` pt, in a main area
+/// `main_width` wide: the row less its side panel, its top line and the
+/// face's padding. The faces' gallery draws them at this size.
+#[must_use]
+pub fn face_box(main_width: f64) -> (f64, f64) {
+    ((main_width - side_w(main_width) - 2.0 * FX_FACE_PAD).max(0.0), FX_H - FX_RULE - 2.0 * FX_FACE_PAD)
+}
+
 /// The selected block's controls, in the switches' place: its name and
 /// bypass, then a card for each parameter.
 #[component]
-pub fn FxRow() -> Element {
+pub fn FxRow(
+    /// The main area's width, pt (0: not measured, the wide panel).
+    #[props(default)]
+    main_width: f64,
+) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
     let blocks = rig::blocks(&profile);
@@ -42,9 +72,10 @@ pub fn FxRow() -> Element {
     let shown = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect::<Vec<_>>().join(";");
     let flip = rig.clone();
     let id = block.id.clone();
+    let side = if main_width > 0.0 { side_w(main_width) } else { FX_SIDE_W };
     rsx! {
         div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
-            div { style: "width: 220px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
+            div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                 span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                 span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
                 span { style: "flex: 1;" }
@@ -56,7 +87,7 @@ pub fn FxRow() -> Element {
                 }
             }
             if let Some(editor) = editor {
-                div { style: "flex: 1; min-width: 0; min-height: 0; padding: 8px; box-sizing: border-box;",
+                div { style: "flex: 1; min-width: 0; min-height: 0; padding: {FX_FACE_PAD}px; box-sizing: border-box;",
                     {editor}
                 }
             } else if parameters.is_empty() {
@@ -95,15 +126,16 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
     // ask: the block's values stand alone).
     let mut held: std::collections::BTreeMap<String, f64> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.default)).collect();
     held.extend(block.params.iter().map(|(key, value)| (key.clone(), *value)));
-    let held: Vec<(String, f64)> = held.into_iter().collect();
     let namespace = face.namespace.clone();
+    let rest = unreached(&namespace, parameters, &held);
+    let held: Vec<(String, f64)> = held.into_iter().collect();
     let values: Vec<(String, f64)> = face_binding::leaves(&namespace, &held)
         .into_iter()
         .chain([("on".to_string(), if block.bypass { 0.0 } else { 1.0 })])
         .map(|(leaf, value)| (format!("{namespace}/{leaf}"), value))
         .collect();
     let (rig, id) = (rig.clone(), block.id.clone());
-    Some(rsx! {
+    let face = rsx! {
         FrameFace {
             name: face.face,
             values,
@@ -116,7 +148,55 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
                 }
             },
         }
-    })
+    };
+    Some(rsx! { FaceAndMore { key: "{block.id}", block: block.id.clone(), rest, face } })
+}
+
+/// The parameters no control of a face under `namespace` is, each with
+/// the value the block holds (else its default): the face's More side.
+#[cfg(not(target_arch = "wasm32"))]
+fn unreached(namespace: &str, parameters: &[Parameter], held: &std::collections::BTreeMap<String, f64>) -> Vec<(Parameter, f64)> {
+    parameters
+        .iter()
+        .filter_map(|p| {
+            let key = signal::parameter_key(&p.id);
+            let value = held.get(&key).copied().unwrap_or(p.default);
+            super::face_binding::leaves(namespace, &[(key, value)]).is_empty().then(|| (p.clone(), value))
+        })
+        .collect()
+}
+
+/// A block's face and, turned over, its More side: a card for each of the
+/// block's parameters no control of the face is, so every parameter can be
+/// edited whatever the face draws.
+#[cfg(not(target_arch = "wasm32"))]
+#[component]
+fn FaceAndMore(block: String, rest: Vec<(Parameter, f64)>, face: Element) -> Element {
+    let mut more = use_signal(|| false);
+    let count = rest.len();
+    let label = if more() { String::from("FACE") } else { format!("MORE · {count}") };
+    rsx! {
+        div { style: "position: relative; width: 100%; height: 100%;",
+            if more() {
+                div { "data-fx-more-side": "{block}", style: "width: 100%; height: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 150px; gap: 1px; overflow-x: auto; background: {RULE};",
+                    for (parameter, value) in rest {
+                        ParameterCard { key: "{parameter.name}", block: block.clone(), value, parameter }
+                    }
+                }
+            } else {
+                {face}
+            }
+            if count > 0 {
+                button {
+                    "data-fx-more": "{count}",
+                    "aria-pressed": "{more()}",
+                    style: "position: absolute; right: 8px; bottom: 8px; height: 36px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 13px; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer; opacity: 0.92;",
+                    onclick: move |_| more.toggle(),
+                    "{label}"
+                }
+            }
+        }
+    }
 }
 
 /// In a browser the faces are not drawn (they are a native widget).
@@ -164,5 +244,33 @@ fn ParameterCard(block: String, parameter: Parameter, value: f64) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod box_tests {
+    use super::*;
+
+    #[test]
+    fn the_face_has_the_row_less_its_panel_line_and_padding() {
+        assert_eq!(face_box(834.0), (834.0 - 220.0 - 16.0, 254.0 - 1.0 - 16.0), "an iPad held flat, the sidebar out");
+        assert_eq!(face_box(474.0), (474.0 - 160.0 - 16.0, 237.0), "upright: the narrow panel");
+        assert_eq!(face_box(100.0).0, 0.0, "never below nothing");
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delays_more_side_is_what_its_face_has_no_control_for() {
+        let held = std::collections::BTreeMap::from([("tone".to_string(), 0.8)]);
+        let rest = unreached("dly", &delay::parameters(), &held);
+        let keys: Vec<String> = rest.iter().map(|(p, _)| signal::parameter_key(&p.id)).collect();
+        assert!(keys.contains(&"time_r".to_string()) && keys.contains(&"wow".to_string()));
+        assert!(!keys.contains(&"time_l".to_string()) && !keys.contains(&"mix".to_string()), "the face's own are on the face");
+        assert_eq!(rest.iter().find(|(p, _)| signal::parameter_key(&p.id) == "tone").map(|(_, v)| *v), Some(0.8), "the block's value");
+        assert!(unreached("nowhere", &delay::parameters(), &held).len() == delay::parameters().len(), "no face: every one");
     }
 }

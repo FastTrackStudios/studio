@@ -1185,10 +1185,7 @@ impl EngineTraits for AlgorithmType {
             // The plates (the Dattorro tank's own conversion measured 11–12 %
             // short) and the engines with their own feedback law: the span measured for
             // them (`calibration`), which the chain maps `decay` across.
-            _ => match crate::calibration::table(self, variant) {
-                Some(t) => Some(t.range()),
-                None => None,
-            },
+            _ => crate::calibration::table(self, variant).map(|t| t.range()),
         }
     }
 

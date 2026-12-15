@@ -42,7 +42,7 @@ fn phone(project: &project::ProjectState) -> PhoneDesk {
                 let (level, effect, off) = match &e.content {
                     Content::Off => (None, None, true),
                     Content::Palette { palette } => match palettes.get(palette.kind, &palette.name).map(|p| &p.body) {
-                        Some(Body::Intensity(i)) if palette.kind == PaletteKind::Intensity => (Some(i.level as f32), None, false),
+                        Some(Body::Intensity(i)) if palette.kind == PaletteKind::Intensity => (Some(i.level), None, false),
                         Some(Body::Fx(fx)) => (None, Some(fx.effect.clone()), false),
                         _ => (None, None, false),
                     },

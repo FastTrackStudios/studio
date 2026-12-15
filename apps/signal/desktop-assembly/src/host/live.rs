@@ -105,6 +105,52 @@ fn empty_profile(name: &str) -> Profile {
 }
 
 /// Patch `wanted` (its name, own id or `stack/patch`) of `profile`'s, its chain.
+/// The colour a stack an agent makes is given when it names none.
+const NEW_STACK_COLOUR: &str = "#64748b";
+
+/// An agent's `ask` of `profile`, its stacks and patches named by name or
+/// id, as the profile's edit (by ids).
+fn stack_edit(profile: &Profile, ask: &signal_live::StackEdit) -> Result<signal_performance::ProfileEdit, String> {
+    use signal_live::StackEdit as Wanted;
+    use signal_performance::{PatchFrom, ProfileEdit as Edit};
+    let stack = |name: &str| stack_named(profile, name).map(|s| s.id.clone()).ok_or_else(|| format!("no stack {name}"));
+    let patch = |in_stack: &str, name: &str| {
+        let s = stack_named(profile, in_stack).ok_or_else(|| format!("no stack {in_stack}"))?;
+        s.patches.iter().find(|p| is_named(&p.name, &p.id.0, name)).map(|p| p.id.clone()).ok_or_else(|| format!("stack {in_stack} has no patch {name}"))
+    };
+    Ok(match ask {
+        Wanted::RenameProfile { name } => Edit::RenameProfile { name: name.clone() },
+        Wanted::NewStack { name, colour } => Edit::NewStack { name: name.clone(), colour: colour.clone().unwrap_or_else(|| NEW_STACK_COLOUR.to_owned()) },
+        Wanted::RenameStack { stack: s, name } => Edit::RenameStack { stack: stack(s)?, name: name.clone() },
+        Wanted::DeleteStack { stack: s } => Edit::DeleteStack { stack: stack(s)? },
+        Wanted::MoveStack { stack: s, to } => Edit::MoveStack { stack: stack(s)?, to: *to },
+        Wanted::NewPatch { stack: s, name, copy_of } => {
+            let from = match copy_of {
+                None => PatchFrom::Empty,
+                Some(of) => {
+                    let (in_stack, p) = of.split_once('/').unwrap_or((s.as_str(), of.as_str()));
+                    PatchFrom::Copy { stack: stack(in_stack)?, patch: patch(in_stack, p)? }
+                }
+            };
+            Edit::NewPatch { stack: stack(s)?, name: name.clone(), from }
+        }
+        Wanted::RenamePatch { stack: s, patch: p, name } => Edit::RenamePatch { stack: stack(s)?, patch: patch(s, p)?, name: name.clone() },
+        Wanted::DeletePatch { stack: s, patch: p } => Edit::DeletePatch { stack: stack(s)?, patch: patch(s, p)? },
+        Wanted::MovePatch { stack: s, patch: p, into, to, copy } => Edit::MovePatch { stack: stack(s)?, patch: patch(s, p)?, into: stack(into)?, to: *to, copy: *copy },
+        Wanted::OpensOn { stack: s, patch: p } => Edit::OpensOn { stack: stack(s)?, patch: patch(s, p)? },
+    })
+}
+
+/// The stack `name` names (its name or its id, case aside).
+fn stack_named<'a>(profile: &'a Profile, name: &str) -> Option<&'a signal_performance::Stack> {
+    profile.stacks.iter().find(|s| is_named(&s.name, &s.id.0, name))
+}
+
+fn is_named(name: &str, id: &str, wanted: &str) -> bool {
+    let wanted = wanted.trim();
+    name.eq_ignore_ascii_case(wanted) || id.eq_ignore_ascii_case(wanted)
+}
+
 fn find_in(profile: &Profile, wanted: &str) -> Option<signal::Chain> {
     let wanted = wanted.trim();
     profile.stacks.iter().find_map(|stack| {
@@ -131,7 +177,7 @@ fn slug(text: &str) -> String {
 
 /// Patch `name` playing `chain` on stack `stack` of `profile` (the stack
 /// made when there's none, a patch of that name replaced).
-fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>, modules: Vec<signal_performance::presets::ModuleLink>) {
+fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>, _modules: Vec<signal_performance::presets::ModuleLink>) {
     let at = match profile.stacks.iter().position(|each| each.name.eq_ignore_ascii_case(stack) || each.id.0.eq_ignore_ascii_case(stack)) {
         Some(at) => at,
         None => {
@@ -500,6 +546,12 @@ impl Desktop {
                 }
                 (target.name.clone(), target)
             }
+            LiveAction::ProfileEdit { profile, edit } => {
+                let mut target = self.profile_named(profile)?;
+                let edit = stack_edit(&target, edit).map_err(bad)?;
+                target.edit(edit).map_err(|why| bad(why.to_string()))?;
+                (target.name.clone(), target)
+            }
             _ => return Err(bad("not a profile's edit".to_owned())),
         };
         let mut changed = changed;
@@ -510,6 +562,17 @@ impl Desktop {
             let _ = std::fs::copy(&path, kept);
         }
         signal_performance_store::save_profile(&path, &changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
+        // Renamed: the file under the old name is kept aside, not left as a
+        // second profile.
+        if let LiveAction::ProfileEdit { profile: was, .. } = edit
+            && !was.trim().eq_ignore_ascii_case(&name)
+        {
+            let old = signal_performance_store::profile_path_in(&self.home, was.trim());
+            let aside = old.with_extension(format!("json.renamed-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs())));
+            if let Err(why) = std::fs::rename(&old, &aside) {
+                tracing::warn!(%why, old = %old.display(), "signal: the profile's old file stays");
+            }
+        }
         tracing::info!(profile = %name, "signal: a profile edited by an agent");
         let plays = self.state.borrow().playing.as_ref().is_some_and(|playing| playing.profile.name == name);
         if plays {
@@ -768,5 +831,26 @@ impl Desktop {
             .collect();
         let here = state.place.filter(|at| at.song == song).map(|at| at.cue + 1);
         json!({ "song": { "number": song + 1, "title": title }, "cues": cues, "at_section": here })
+    }
+}
+
+#[cfg(test)]
+mod stack_edit_tests {
+    use signal_live::StackEdit;
+    use signal_performance::{PatchFrom, ProfileEdit};
+
+    use super::stack_edit;
+
+    #[test]
+    fn an_agents_edit_names_stacks_and_patches_by_name_or_id() {
+        let profile = signal_performance::worship_guitar("/c");
+        let stack = &profile.stacks[0];
+        let patch = &stack.patches[1];
+        let by_name = stack_edit(&profile, &StackEdit::RenamePatch { stack: stack.name.to_uppercase(), patch: patch.name.clone(), name: "X".into() });
+        assert_eq!(by_name, Ok(ProfileEdit::RenamePatch { stack: stack.id.clone(), patch: patch.id.clone(), name: "X".into() }));
+        let copy = stack_edit(&profile, &StackEdit::NewPatch { stack: stack.id.0.clone(), name: "Y".into(), copy_of: Some(format!("{}/{}", stack.name, patch.id.0)) });
+        assert_eq!(copy, Ok(ProfileEdit::NewPatch { stack: stack.id.clone(), name: "Y".into(), from: PatchFrom::Copy { stack: stack.id.clone(), patch: patch.id.clone() } }));
+        assert!(matches!(stack_edit(&profile, &StackEdit::NewStack { name: "Z".into(), colour: None }), Ok(ProfileEdit::NewStack { colour, .. }) if colour == super::NEW_STACK_COLOUR));
+        assert_eq!(stack_edit(&profile, &StackEdit::DeleteStack { stack: "nowhere".into() }), Err("no stack nowhere".to_owned()));
     }
 }

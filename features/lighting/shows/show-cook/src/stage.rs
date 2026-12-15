@@ -245,7 +245,7 @@ impl Stage {
             .palettes
             .iter()
             .filter_map(|p| match &p.body {
-                palette::Body::Position(position @ (palette::Position::Direction { .. } | palette::Position::PanTilt { .. })) => Some((p.name.clone(), position.clone())),
+                palette::Body::Position(position @ (palette::Position::Direction { .. } | palette::Position::PanTilt { .. })) => Some((p.name.clone(), *position)),
                 _ => None,
             })
             .collect();

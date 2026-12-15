@@ -5,7 +5,9 @@
 use media::MediaId;
 use system_video_writer::SystemWriter;
 use video::FrameRate;
-use video_decoder::{card, writer::VideoEncoder};
+#[cfg(target_os = "macos")]
+use video_decoder::card;
+use video_decoder::writer::VideoEncoder;
 
 #[cfg(target_os = "macos")]
 #[test]

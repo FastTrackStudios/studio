@@ -419,6 +419,8 @@ pub fn FootButton(
 ) -> Element {
     let colour = ink(on);
     let bg = if pin && on { FILL_ON } else { CLEAR };
+    let compact = try_use_context::<super::CompactFoot>().is_some_and(|c| *c.0.read());
+    let (min_width, pad) = if compact { (48, 6) } else { (64, 10) };
     let margin = if grouped {
         "0"
     } else {
@@ -431,14 +433,17 @@ pub fn FootButton(
             title: "{label}",
             "aria-pressed": "{on}",
             "data-foot": if mark.is_empty() { label } else { mark },
-            style: "position: relative; min-width: 64px; box-sizing: border-box; margin: {margin}; padding: 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
+            "aria-label": "{label}",
+            style: "position: relative; min-width: {min_width}px; flex-shrink: 0; box-sizing: border-box; margin: {margin}; padding: 0 {pad}px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: {pick(pin, 8, 0)}px; background: {bg}; color: {colour}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
             if !pin && on {
                 span { style: "position: absolute; top: 0; left: 12px; right: 12px; height: 3px; border-radius: 0 0 3px 3px; background: {INK};" }
             }
             // Keyed by its state: rebuilt, not restyled, when it changes.
             svg { key: "{on}", width: "20", height: "20", view_box: "0 0 18 18", style: "display: block;", {children} }
-            span { style: "font-size: 12px; font-weight: {pick(on, 700, 600)}; letter-spacing: 0.01em; color: {colour};", "{label}" }
+            if !compact {
+                span { style: "font-size: 12px; font-weight: {pick(on, 700, 600)}; letter-spacing: 0.01em; color: {colour};", "{label}" }
+            }
         }
     }
 }

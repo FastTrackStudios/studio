@@ -91,11 +91,14 @@ pub fn McpVolBg(props: ArtProps) -> Element {
     }
 }
 
+/// A component, by the name of the art it draws.
+pub type Art = (&'static str, fn(ArtProps) -> Element);
+
 /// Everything this crate can draw, by REAPER image name.
 ///
 /// A component is only used for a name the theme actually ships — the
 /// generator looks each one up in the source art and skips what it can't
 /// measure.
-pub fn registry() -> Vec<(&'static str, fn(ArtProps) -> Element)> {
+pub fn registry() -> Vec<Art> {
     vec![("mcp_bg", McpBg), ("mcp_volbg", McpVolBg)]
 }

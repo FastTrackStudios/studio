@@ -126,12 +126,11 @@ pub trait Collection {
 
         let default_id = self.default_variant_id();
         let found = self.variants().iter().any(|v| v.variant_id() == default_id);
-        if !found {
-            if let Some(first) = self.variants().first() {
+        if !found
+            && let Some(first) = self.variants().first() {
                 let id = first.variant_id().clone();
                 self.set_default_variant_id(id);
             }
-        }
     }
 }
 

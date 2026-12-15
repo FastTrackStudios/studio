@@ -1010,7 +1010,7 @@ impl Painter {
                 let ground = self.recorded(lanes, band.key, "band", (camera.width, band.height), &band.values, None, &mut painted);
                 scene.append_shared(&ground, device * Affine::translate((0.0, band.top)));
             }
-            for mark in &lanes.marks {
+            for (n, mark) in lanes.marks.iter().enumerate() {
                 let Some(band) = lanes.bands.get(mark.band) else { continue };
                 let x0 = camera.x_of(mark.start) + mark.nudge;
                 // A region as far as it's on screen (named where it shows);
@@ -1020,7 +1020,7 @@ impl Painter {
                         let left = x0.max(0.0);
                         (left, camera.x_of(end).min(camera.width) - left)
                     }
-                    None => (x0, mark.width.min(camera.width - x0)),
+                    None => (x0, super::model::marker_room(&lanes.marks, n, camera.zoom).min(camera.width - x0)),
                 };
                 if width < 1.0 || left > camera.width {
                     continue;

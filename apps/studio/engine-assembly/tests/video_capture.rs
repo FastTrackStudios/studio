@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use studio_engine::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use video::FrameRate;
+#[cfg(target_os = "macos")]
 use video_decoder::card;
 use video_device::{
     CaptureFormat, CaptureSource, CaptureSourceId, FrameCallback, PixelFormat, Status, VideoDevice, VideoDeviceError, fake::FakeVideoDevice,

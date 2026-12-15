@@ -57,7 +57,6 @@ fn kind_of(clip: &Clip) -> Option<Kind> {
             bars: *bars,
             params: params.clone(),
             trick_preset: trick_preset.clone(),
-            ..Fx::default()
         })),
         _ => None,
     }

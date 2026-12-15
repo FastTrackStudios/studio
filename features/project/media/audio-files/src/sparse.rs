@@ -187,7 +187,7 @@ impl SparseBytes {
         #[cfg(not(target_arch = "wasm32"))]
         if let Store::File(_, have_path) = &inner.store {
             let complete = covered(&inner.have, &(0..self.len));
-            if complete || inner.arrivals % HAVE_EVERY == 0 {
+            if complete || inner.arrivals.is_multiple_of(HAVE_EVERY) {
                 write_have(have_path, &inner.have)?;
             }
         }
@@ -584,6 +584,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::single_range_in_vec_init, reason = "a list of one range is what is asked for")]
     fn memory_is_held_in_blocks_and_what_is_let_go_is_missing_again() {
         let len = BLOCK * 10 + 100;
         let bytes = SparseBytes::in_memory(len);

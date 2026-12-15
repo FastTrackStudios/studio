@@ -26,6 +26,9 @@ use track::{Track, TrackId};
 
 use crate::{Problem, TextError, VERSION, words::Word};
 
+/// A mark's fields: its name, colour, lane and number.
+type MarkFields = (String, Option<u32>, Option<u32>, Option<u32>);
+
 /// A gain from dB.
 pub fn from_db(db: f64) -> f64 {
     10f64.powf(db / 20.0)
@@ -1027,7 +1030,7 @@ impl<'t> Reader<'t> {
             .map_err(|why| self.error(value.span, Problem::Refused { why: why.into() }))
     }
 
-    fn mark_fields(&self, fields: &mut Fields<'_>) -> Result<(String, Option<u32>, Option<u32>, Option<u32>)> {
+    fn mark_fields(&self, fields: &mut Fields<'_>) -> Result<MarkFields> {
         let name = fields.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default();
         let color = fields.take("color").map(|v| self.color(v)).transpose()?;
         let lane = fields.take("lane").map(|v| self.whole(v, "a lane")).transpose()?;

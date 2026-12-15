@@ -618,7 +618,7 @@ pub fn clip_with<M: Into<Source>>(
     voice: Option<&Arc<Voice>>,
     curves: Option<&item::ItemCurves>,
 ) -> Option<Clip> {
-    if item.kind != KIND || item.muted || !(item.rate > 0.0) {
+    if item.kind != KIND || item.muted || item.rate.is_nan() || item.rate <= 0.0 {
         return None;
     }
     let audio = AudioItem::from_data(&item.data)?;
@@ -733,6 +733,9 @@ impl Landing {
     }
 }
 
+/// An open window of a looped or reversed item: its file, the item's edit, and the window.
+type Opened = (MediaId, u64, Arc<Window>);
+
 /// Follows one track's audio items.
 struct Follower {
     controller: AudioItemPlayerController,
@@ -741,7 +744,7 @@ struct Follower {
     /// Each streamed item's window, by the media and frame it opened on:
     /// kept while the item is, so an edit elsewhere doesn't read it again.
     /// Looped and reversed items only: forward ones share their file's.
-    windows: Mutex<HashMap<ItemId, (MediaId, u64, Arc<Window>)>>,
+    windows: Mutex<HashMap<ItemId, Opened>>,
     /// One window per file the track's forward items play, shared by all
     /// of them (a drum edit's slices of one take: one open file and one
     /// read-ahead, not one a slice), kept while any item plays it.

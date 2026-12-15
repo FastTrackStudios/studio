@@ -13,6 +13,10 @@
 //!   (`Studio/Setlists/Sunday.setlist`), `/`-separated, never `..`.
 //! - A share link ([`ShareLink`]: the org and a token) opens a project's
 //!   files at a [`Level`], for a person (their parts) or everyone.
+//! - A project ([`ProjectInfo`]: a gig, a recording) is kept in the org's
+//!   registry on Drive; its parts are folders of the org's tree (a
+//!   setlist's folder, each song's), and it links app documents. Share
+//!   links are made for it ([`ShareRequest`]) and listed ([`ShareInfo`]).
 //!
 //! **What every implementation promises** (`drive-access-conformance`): a
 //! folder lists its files and folders with their sizes; a file reads back
@@ -21,7 +25,10 @@
 //! folder is told until the subscription is dropped; a share link opens
 //! its own files and an unknown one is refused; a write reads back and is
 //! told, and a write made over another version than the file's is refused
-//! ([`DriveError::Conflict`]) and changes nothing.
+//! ([`DriveError::Conflict`]) and changes nothing; a project made is
+//! listed with its parts and documents; a link made for it opens its
+//! parts' files at its level, for its person, until it is removed; an
+//! unknown project is refused ([`DriveError::NotFound`]).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -188,6 +195,67 @@ pub struct Shared {
     pub files: Vec<SharedFile>,
 }
 
+/// A project of the org (a gig, a recording), as Drive keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub id: String,
+    pub name: String,
+    /// What it is, as a schema.org type: `MusicEvent`, `MusicRecording`,
+    /// `Movie`, or plain `Project`.
+    pub kind: String,
+    /// When it was made, ms since the epoch.
+    #[serde(default)]
+    pub created: i64,
+    /// Its parts that are folders of the org's tree (parts elsewhere, on a
+    /// computer's own folders, are not listed here).
+    #[serde(default)]
+    pub parts: Vec<DocPath>,
+    /// The app documents in it (`studio:setlist:sunday`).
+    #[serde(default)]
+    pub docs: Vec<String>,
+}
+
+/// A share link to make for a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareRequest {
+    pub project: String,
+    pub level: Level,
+    /// The person it is for (their person key): an app shows their parts.
+    /// None: everyone's.
+    #[serde(default)]
+    pub person: Option<String>,
+    /// Only files of these kinds (`audio`); empty: every file.
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    /// Whether its files may be downloaded (else only played in the page).
+    #[serde(default)]
+    pub download: bool,
+    /// Seconds since the epoch, after which the link is gone.
+    #[serde(default)]
+    pub expires: Option<u64>,
+    /// Who made it, for the list of links.
+    #[serde(default)]
+    pub by: String,
+}
+
+/// A project's share link, as listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareInfo {
+    pub link: ShareLink,
+    pub project: String,
+    pub level: Level,
+    #[serde(default)]
+    pub person: Option<String>,
+    /// When it was made, ms since the epoch.
+    #[serde(default)]
+    pub created: i64,
+    /// Seconds since the epoch, after which the link is gone.
+    #[serde(default)]
+    pub expires: Option<u64>,
+    #[serde(default)]
+    pub download: bool,
+}
+
 /// A note on a shared file, from someone holding the link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Comment {
@@ -295,6 +363,55 @@ pub trait DriveAccess {
     /// A note on `path`, one of `link`'s files, by `name`, at `at_ms` into
     /// it (none: the whole file). Its id.
     async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError>;
+
+    /// The org's projects.
+    ///
+    /// # Errors
+    ///
+    /// Refused ([`DriveError::Denied`]) when nobody is signed in, or the
+    /// drive was opened with a share link; so are all of the project and
+    /// link calls below.
+    async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError>;
+
+    /// A new project named `name`, a `kind` (schema.org; empty: `Project`),
+    /// whose parts are the tree folders `parts`.
+    async fn create_project(&self, org: &OrgId, name: &str, kind: &str, parts: &[DocPath]) -> Result<ProjectInfo, DriveError>;
+
+    /// `project`'s tree parts are `parts` now (each labelled by its
+    /// folder's name); parts kept keep their ids, so links stay good.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::NotFound`] for an unknown project.
+    async fn set_parts(&self, org: &OrgId, project: &str, parts: &[DocPath]) -> Result<(), DriveError>;
+
+    /// The app document `doc` is in `project` (`on`), or taken out.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::NotFound`] for an unknown project.
+    async fn link_doc(&self, org: &OrgId, project: &str, doc: &str, on: bool) -> Result<(), DriveError>;
+
+    /// A new share link for `request.project`, its token a random UUID.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::NotFound`] for an unknown project.
+    async fn create_share(&self, org: &OrgId, request: &ShareRequest) -> Result<ShareLink, DriveError>;
+
+    /// `project`'s share links, newest first.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::NotFound`] for an unknown project.
+    async fn shares(&self, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError>;
+
+    /// The link `token` is gone: it opens nothing from now on.
+    ///
+    /// # Errors
+    ///
+    /// [`DriveError::NotFound`] for a token that isn't a link of the org.
+    async fn remove_share(&self, org: &OrgId, token: &str) -> Result<(), DriveError>;
 }
 
 #[cfg(test)]
@@ -328,5 +445,13 @@ mod tests {
         let shared: Shared =
             serde_json::from_str(r#"{"org":"cbu","project":{"id":"p1","name":"Recital"},"level":"view","files":[{"part":"charts","path":"Setlists/Recital.setlist"}]}"#).unwrap();
         assert_eq!((shared.expires, shared.files[0].size), (None, 0));
+    }
+
+    #[test]
+    fn a_share_request_and_a_project_read_with_their_defaults() {
+        let request: ShareRequest = serde_json::from_str(r#"{"project":"p1","level":"view","person":"bass"}"#).unwrap();
+        assert_eq!((request.person.as_deref(), request.download, request.expires, request.kinds.len()), (Some("bass"), false, None, 0));
+        let project: ProjectInfo = serde_json::from_str(r#"{"id":"p1","name":"Recital","kind":"MusicEvent","parts":["Studio/Setlists"]}"#).unwrap();
+        assert_eq!((project.parts[0].as_str(), project.docs.len()), ("Studio/Setlists", 0));
     }
 }

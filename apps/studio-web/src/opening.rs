@@ -185,6 +185,21 @@ impl Opening {
 
     /// Where the page opens in `app`: what the URL asks for, as `app` has it
     /// (a place or tab of another app's opens Home or the page's first tab).
+    /// Whether the address asks for nothing but the app itself (its root,
+    /// Home or the rig): what Signal's site opens straight into the rig on.
+    /// A set, a tab, a share link, the demo or another machine named is
+    /// the Launcher's to open.
+    pub fn wants_rig_first(&self) -> bool {
+        matches!(self.place, None | Some(Place::Home | Place::Rig))
+            && self.setlist.is_none()
+            && self.tab.is_none()
+            && self.share.is_none()
+            && !self.realtime
+            && !self.demo
+            && self.follow.is_none()
+            && self.device.is_none()
+    }
+
     pub fn in_app(&self, app: launcher_model::navigation::App, setlist: Option<SetlistId>) -> Where {
         self.at(setlist).within(app)
     }
@@ -212,6 +227,16 @@ impl Opening {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_root_home_or_the_rig_open_straight_into_the_rig() {
+        for (path, query) in [("/", ""), ("/home", ""), ("/rig", ""), ("/", "fixture")] {
+            assert!(parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
+        }
+        for (path, query) in [("/setlists", ""), ("/setlists/sunday", ""), ("/s/org/token", ""), ("/demo", ""), ("/", "tab=chart"), ("/", "follow=wss://x"), ("/sessions", "")] {
+            assert!(!parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
+        }
+    }
 
     #[test]
     fn no_words_open_home() {
@@ -304,7 +329,8 @@ mod apps {
         let sessions = parse("/sessions", "").unwrap();
         assert_eq!(sessions.in_app(App::Signal, None).place, Place::Home);
         assert_eq!(sessions.in_app(App::Session, None).place, Place::Sessions);
-        assert_eq!(parse("/shows", "").unwrap().in_app(App::Ignition, None).place, Place::LightShows);
+        let shows = parse("/shows", "").unwrap().in_app(App::Ignition, None);
+        assert_eq!((shows.top(), shows.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)), "Ignition shows no place: its live page");
         assert_eq!(parse("/shows", "").unwrap().in_app(App::Session, None).place, Place::Home);
     }
 
@@ -314,8 +340,16 @@ mod apps {
         for app in [App::Session, App::Signal, App::Ignition] {
             let setlist = parse("/setlists/sunday", "").unwrap().in_app(app, Some(id.clone()));
             assert_eq!((setlist.place, setlist.top(), setlist.app), (Place::Setlists, Some(&Opened::Setlist(id.clone())), app));
+        }
+        for app in [App::Session, App::Signal] {
             assert_eq!(parse("/home", "").unwrap().in_app(app, None), Where { app, ..Where::default() }, "{app:?}");
             assert_eq!(parse("/setlists", "").unwrap().in_app(app, None).place, Place::Setlists);
+        }
+        // Ignition is its live page alone: a set's opens on Ignition's tab, no set's on Realtime's.
+        assert_eq!(parse("/setlists/sunday", "").unwrap().in_app(App::Ignition, Some(id)).tab(), Some(Tab::Ignition));
+        for nowhere in ["/home", "/setlists"] {
+            let at = parse(nowhere, "").unwrap().in_app(App::Ignition, None);
+            assert_eq!((at.top(), at.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)), "{nowhere}");
         }
     }
 
@@ -324,7 +358,7 @@ mod apps {
         let id = SetlistId("sunday".into());
         let lyrics = parse("/setlists/sunday/lyrics", "").unwrap();
         assert_eq!(lyrics.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Lyrics));
-        assert_eq!(lyrics.in_app(App::Ignition, Some(id.clone())).tab(), Some(Tab::Overview), "Lyrics is Session's");
+        assert_eq!(lyrics.in_app(App::Ignition, Some(id.clone())).tab(), Some(Tab::Ignition), "Lyrics is Session's: Ignition's live page");
         assert_eq!(lyrics.in_app(App::Signal, Some(id.clone())).tab(), Some(Tab::Overview));
         let signal = parse("/setlists/sunday/switches", "").unwrap();
         assert_eq!(signal.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Overview), "Switches is Signal's");

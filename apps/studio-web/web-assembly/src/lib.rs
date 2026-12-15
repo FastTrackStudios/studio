@@ -4,11 +4,65 @@
 //! and Signal's rig in the page's worklet reached by messages
 //! (`signal-rig-link`).
 
-use drive_access::{ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+use drive_access::{
+    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink, ShareRequest, Shared, SignedUrl, Subscription,
+};
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
-pub use signal_rig_link::{Command as RigCommand, LinkedRig, RigState as LinkedRigState, builtin_parameters};
+pub use signal_rig_link::{Command as RigCommand, Dialled, LinkedRig, RigDial, RigState as LinkedRigState, builtin_parameters};
+/// Live mode's link to a machine's rig: the dial the screen polls, and the
+/// carrier and socket under it (`web-carrier`), kept by the page.
+#[cfg(target_arch = "wasm32")]
+pub struct RigLink {
+    pub dial: std::cell::RefCell<RigDial>,
+    carrier: web_carrier::WebCarrier,
+    socket: web_carrier::Socket,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl RigLink {
+    /// Into the relay of the machine whose gateway is at `url` (`wss://…`),
+    /// with its rig link's `pass`, as peer `me`.
+    ///
+    /// # Errors
+    ///
+    /// Nothing answered there, or the pass was turned away (the gateway's words).
+    pub async fn open(url: &str, pass: &str, me: u64) -> Result<RigLink, String> {
+        let (carrier, socket) = web_carrier::open(url, carrier::PeerId(me), pass).await?;
+        let dial = RigDial::new(std::sync::Arc::new(carrier.clone()), std::sync::Arc::new(builtin_parameters));
+        Ok(RigLink { dial: std::cell::RefCell::new(dial), carrier, socket })
+    }
+
+    /// The screen's calls sent and the machine's answers heard
+    /// (`RigDial::poll`), then written to the socket. Whether what the
+    /// machine plays changed.
+    pub fn poll(&self) -> bool {
+        let changed = self.dial.borrow_mut().poll();
+        self.socket.flush();
+        changed
+    }
+
+    /// Write what the dial queued (a Load, an Unload).
+    pub fn flush(&self) {
+        self.socket.flush();
+    }
+
+    /// Ask for the control link's round trip.
+    pub fn ping(&self) {
+        self.socket.ping();
+    }
+
+    /// The control link's last round trip, ms.
+    pub fn round_trip_ms(&self) -> Option<f64> {
+        self.carrier.round_trip_ms()
+    }
+
+    /// Why the connection ended, if it has.
+    pub fn ended(&self) -> Option<String> {
+        self.carrier.ended()
+    }
+}
 pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
 
 /// The setlist store the page runs: the org's folders, in memory.
@@ -95,6 +149,34 @@ impl DriveAccess for AnyDrive {
 
     async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
         either!(self, drive => drive.comment(link, path, name, body, at_ms).await)
+    }
+
+    async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError> {
+        either!(self, drive => drive.projects(org).await)
+    }
+
+    async fn create_project(&self, org: &OrgId, name: &str, kind: &str, parts: &[DocPath]) -> Result<ProjectInfo, DriveError> {
+        either!(self, drive => drive.create_project(org, name, kind, parts).await)
+    }
+
+    async fn set_parts(&self, org: &OrgId, project: &str, parts: &[DocPath]) -> Result<(), DriveError> {
+        either!(self, drive => drive.set_parts(org, project, parts).await)
+    }
+
+    async fn link_doc(&self, org: &OrgId, project: &str, doc: &str, on: bool) -> Result<(), DriveError> {
+        either!(self, drive => drive.link_doc(org, project, doc, on).await)
+    }
+
+    async fn create_share(&self, org: &OrgId, request: &ShareRequest) -> Result<ShareLink, DriveError> {
+        either!(self, drive => drive.create_share(org, request).await)
+    }
+
+    async fn shares(&self, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError> {
+        either!(self, drive => drive.shares(org, project).await)
+    }
+
+    async fn remove_share(&self, org: &OrgId, token: &str) -> Result<(), DriveError> {
+        either!(self, drive => drive.remove_share(org, token).await)
     }
 }
 

@@ -1,6 +1,8 @@
-//! Signal's window: the mode bar over the launcher's frame as Signal
-//! (`App::Signal`), the Overview its set's songs and their rigs, Signal's
-//! view the rig's pages (`signal-live-view`).
+//! Signal's window: past a phone's width, always the rig's whole screen
+//! (`signal-live-view`), the set in its sidebar and the rig chooser a
+//! panel over it: no start page (docs/apps.md). On a phone, the mode bar
+//! over the launcher's frame as Signal (`App::Signal`), opening into
+//! Signal's view when a set is open.
 
 use std::time::Duration;
 
@@ -15,12 +17,12 @@ use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwit
 use signal_arrangement_view::{SignalArrangement, SongRef};
 use signal_cues::{Cue, CueEdit};
 
-use crate::host::{Began, HostRef, RigNow};
+use crate::host::{Began, HostRef, RigNow, Transport};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
 use crate::setlist_side::{SetlistActions, SetlistSide};
 use crate::chart_pane::{ChartFoot, ChartPlace, ChartView};
-use crate::song_strip::{BarSong, SongStrip, bar_song, playhead, section_at, tempo_text};
+use crate::song_strip::{BarSong, SongStrip, StripTransport, bar_song, playhead, section_at, tempo_text};
 
 /// A section step button's look.
 const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
@@ -41,13 +43,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     }
     let home = use_signal(|| host.0.launcher());
     let opens_on = use_hook(|| host.0.opens_on());
-    // With a rig loaded (or remembered) the window opens straight into it,
-    // the set in its sidebar; with none, on the rig chooser.
-    let into_rig = use_hook(|| host.0.opens_into_rig());
-    let mut choosing = use_signal(|| !into_rig);
+    // No start page (docs/apps.md): the window opens straight into the
+    // rig, the set in its sidebar. The rig chooser is a panel over it,
+    // from the foot bar's Rigs.
+    let mut choosing = use_signal(|| false);
     let mut at = use_signal(|| {
         let at = opening(opens_on.clone());
-        if into_rig && opens_on.is_some() { arrive(at.open_view()) } else { at }
+        if opens_on.is_some() { arrive(at.open_view()) } else { at }
     });
     let mut order = use_signal(|| opens_on.as_ref().and_then(|set| host.0.order(set)));
     let session = use_signal(|| None::<SessionFacts>);
@@ -139,7 +141,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // Upright (an iPad's 820), the sidebar leaves the top bar little room.
     let narrow = shown_width() < UPRIGHT;
     let rig_tab = rig_page(at.read().tab());
-    let screen = wide.then_some(rig_tab).flatten();
+    // Wide, the rig's screen is always up (its Perform page when the
+    // place is no rig page of its own).
+    let screen = wide.then(|| rig_tab.unwrap_or(RigPage::Profile));
     let page = match rig_tab {
         Some(page) if !wide => rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: None } },
         _ => rsx! {},
@@ -215,7 +219,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         playhead(position(), &bar.read().starts, on) as f32
     });
     let strip = {
-        let (host_seek, host_step) = (host.clone(), host.clone());
+        let (host_seek, host_step, host_play, host_section) = (host.clone(), host.clone(), host.clone(), host.clone());
+        let transport = StripTransport { playing: playing().is_some_and(|(_, on)| on), linked: matches!(link(), Link::Up { .. }) };
         let row = up();
         let facts = row.as_ref().map(|(_, row)| song_facts(row)).unwrap_or_default();
         let length = progress_view_model::song(&bar_project.read()).end;
@@ -227,12 +232,25 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 project: bar_project,
                 playhead: bar_head,
                 length,
+                // Following a show, a tap is a seek of the show (the patches
+                // follow it); else the section there, played as the pedal.
                 on_seek: move |seconds: f64| {
+                    if matches!(*link.peek(), Link::Up { .. }) && host_seek.0.transport(Transport::Seek(seconds)) {
+                        return;
+                    }
                     let entry = up.peek().as_ref().map(|(_, row)| row.entry);
                     if let (Some(entry), Some(section)) = (entry, section_at(&bar.peek().starts, seconds)) {
                         host_seek.0.go_to(entry, section);
                     }
                 },
+                transport,
+                on_play: move |play: bool| {
+                    let ask = if play { Transport::Play } else { Transport::Stop };
+                    if !host_play.0.transport(ask) {
+                        tracing::info!(?ask, "signal: no show followed to ask");
+                    }
+                },
+                on_section: move |forward: bool| host_section.0.step(forward),
                 on_step: move |by: isize| {
                     let order = order.peek();
                     let Some(songs) = order.as_ref().map(RunningOrder::songs) else { return };
@@ -391,6 +409,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             // window (the rig's top bar no longer says them).
             "data-signal-on": "{on_words}",
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
+            if let Some(screen) = screen.clone() {
+                {screen}
+            }
             if choosing() {
                 RigChooser {
                     rigs: host.0.rigs(),
@@ -411,9 +432,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     },
                     on_back: move |()| choosing.set(false),
                 }
-            } else if let Some(screen) = screen {
-                {screen}
-            } else {
+            } else if screen.is_none() {
                 ModeBar {
                     mode: mode.name(),
                     kind: mode.kind(),
@@ -443,29 +462,49 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     }
 }
 
-/// The automated patch changes' switch, at the top right: ON (green, the
-/// show's changes fire; "held" while a patch played by hand holds till the
-/// next change point) or MANUAL (amber, nothing fires: the owner drives
-/// every patch). A press turns it over; back on, the patch waits for the
-/// next change point.
+/// The automated patch changes' switch in the top bar: a compact toggle,
+/// AUTO lit green while the show's changes fire (its dot amber while a
+/// patch played by hand holds till the next change point, or while back
+/// on and waiting for it), MANUAL in amber while nothing fires. A press
+/// turns it over; back on, the patch waits for the next change point. What
+/// it is doing is its title (and its `data-` attributes, for a script).
 #[component]
 fn AutoPatchesSwitch(now: crate::host::AutoNow, on_set: EventHandler<bool>) -> Element {
-    let (label, detail, colour, fill) = match (&now.on, &now.manual, now.waiting) {
-        (false, _, _) => ("AUTO PATCHES: OFF", "manual".to_owned(), WARN, "rgba(232,160,48,0.18)"),
-        (true, Some(patch), _) => ("AUTO PATCHES: ON", format!("held: {patch}"), LIVE, LIVE_BG),
-        (true, None, true) => ("AUTO PATCHES: ON", "from the next change".to_owned(), LIVE, LIVE_BG),
-        (true, None, false) => ("AUTO PATCHES: ON", "following".to_owned(), LIVE, LIVE_BG),
-    };
+    let look = auto_look(&now);
     let on = now.on;
     rsx! {
         button {
             "data-auto-patches": if on { "on" } else { "off" },
-            title: if on { "Programmed patch changes fire as the show plays. Press for manual." } else { "Manual: no programmed patch change fires. Press to follow again (from the next change)." },
-            style: "align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 8px; padding: 4px 12px; border: 2px solid {colour}; border-radius: {R_MD}; background: {fill}; color: {colour}; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; white-space: nowrap; cursor: pointer;",
+            "data-auto-detail": "{look.detail}",
+            "aria-pressed": "{on}",
+            "aria-label": "Auto patches: {look.label}, {look.detail}",
+            title: "Auto patches: {look.detail}. {look.press}",
+            style: "align-self: center; flex-shrink: 0; height: 36px; display: flex; align-items: center; gap: 8px; margin: 0 6px; padding: 0 12px; border: 1.5px solid {look.colour}; border-radius: 999px; background: {look.fill}; color: {look.colour}; font-size: 13px; font-weight: 800; letter-spacing: 0.05em; white-space: nowrap; cursor: pointer; box-sizing: border-box;",
             onclick: move |_| on_set.call(!on),
-            span { "{label}" }
-            span { style: "font-size: 11px; font-weight: 600; letter-spacing: 0; color: {INK_2};", "{detail}" }
+            span { style: "width: 8px; height: 8px; border-radius: 999px; background: {look.dot};" }
+            "{look.label}"
         }
+    }
+}
+
+/// How the Auto Patches toggle looks for `now`.
+#[derive(Debug, PartialEq)]
+struct AutoLook {
+    label: &'static str,
+    detail: String,
+    press: &'static str,
+    colour: &'static str,
+    fill: &'static str,
+    dot: &'static str,
+}
+
+fn auto_look(now: &crate::host::AutoNow) -> AutoLook {
+    const AMBER_FILL: &str = "rgba(232,160,48,0.16)";
+    match (now.on, &now.manual, now.waiting) {
+        (false, _, _) => AutoLook { label: "MANUAL", detail: "no programmed change fires".to_owned(), press: "Press to follow again, from the next change.", colour: WARN, fill: AMBER_FILL, dot: WARN },
+        (true, Some(patch), _) => AutoLook { label: "AUTO", detail: format!("{patch} held till the next change"), press: "Press for manual.", colour: LIVE, fill: LIVE_BG, dot: WARN },
+        (true, None, true) => AutoLook { label: "AUTO", detail: "from the next change".to_owned(), press: "Press for manual.", colour: LIVE, fill: LIVE_BG, dot: WARN },
+        (true, None, false) => AutoLook { label: "AUTO", detail: "following".to_owned(), press: "Press for manual.", colour: LIVE, fill: LIVE_BG, dot: LIVE },
     }
 }
 
@@ -743,8 +782,9 @@ fn RigChooser(rigs: Vec<String>, rig: RigNow, on_choose: EventHandler<String>, o
         RigNow::None { .. } | RigNow::Asked | RigNow::Loading { .. } => None,
     };
     rsx! {
-        div { "data-signal-rigs": "", style: "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:{DESK}; color:{INK}; font-family:{FONT};",
-            div { style: "width:min(560px, 100% - 32px); padding:56px 0 32px; display:flex; flex-direction:column; gap:12px;",
+        // A panel over the rig (no page of its own): the scrim behind it.
+        div { "data-signal-rigs": "", style: "position:absolute; inset:0; z-index:80; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:rgba(0,0,0,0.62); color:{INK}; font-family:{FONT};",
+            div { style: "width:min(560px, 100% - 32px); margin:56px 0 32px; padding:24px; box-sizing:border-box; border:1px solid {RULE}; border-radius:14px; background:{SHEET}; display:flex; flex-direction:column; gap:12px;",
                 div { style: "display:flex; align-items:baseline; gap:12px;",
                     span { style: "flex:1; font-size:28px; font-weight:750;", "Choose a rig" }
                     button { "data-signal-rigs-back": "", style: "padding:6px 12px; border-radius:{R_MD}; border:1px solid {RULE_STRONG}; background:{FILL}; color:{INK_2}; font:600 13px {FONT};",
@@ -773,5 +813,28 @@ fn RigChooser(rigs: Vec<String>, rig: RigNow, on_choose: EventHandler<String>, o
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::AutoNow;
+
+    fn now(on: bool, manual: Option<&str>, waiting: bool) -> AutoNow {
+        AutoNow { on, manual: manual.map(str::to_owned), waiting }
+    }
+
+    #[test]
+    fn the_auto_toggle_says_auto_or_manual_and_its_dot_what_holds() {
+        let following = auto_look(&now(true, None, false));
+        assert_eq!((following.label, following.dot, following.detail.as_str()), ("AUTO", LIVE, "following"));
+        let held = auto_look(&now(true, Some("Lead"), false));
+        assert_eq!((held.label, held.dot), ("AUTO", WARN));
+        assert!(held.detail.contains("Lead"), "the held patch is named");
+        let waiting = auto_look(&now(true, None, true));
+        assert_eq!((waiting.dot, waiting.detail.as_str()), (WARN, "from the next change"));
+        let manual = auto_look(&now(false, Some("Lead"), true));
+        assert_eq!((manual.label, manual.colour), ("MANUAL", WARN));
     }
 }

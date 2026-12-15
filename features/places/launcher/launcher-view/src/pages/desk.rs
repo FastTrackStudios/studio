@@ -253,7 +253,8 @@ fn Paint(desk: PhoneDesk, picked: Vec<usize>, families: Vec<Family>, family: Sig
     };
     // Each palette's presses, to each picked group's own column (the same
     // palette has a different number in each).
-    let rows: Vec<(DeskEntry, Vec<DeskPress>, Vec<DeskPress>, Vec<DeskPress>)> = entries
+    type Row = (DeskEntry, Vec<DeskPress>, Vec<DeskPress>, Vec<DeskPress>);
+    let rows: Vec<Row> = entries
         .into_iter()
         .map(|entry| {
             let select = desk.press_entry(&picked, now, &entry.name, |column, entry| DeskPress::Select { column, entry });

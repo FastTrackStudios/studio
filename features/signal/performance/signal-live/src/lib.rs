@@ -244,6 +244,10 @@ pub enum LiveAction {
         #[serde(default)]
         patch: Option<String>,
     },
+    /// Profile `profile` built as the screen's Build view builds it: one
+    /// edit of its stacks and patches ([`StackEdit`]), with that edit's rule.
+    /// Stacks and patches are named by name or id.
+    ProfileEdit { profile: String, edit: StackEdit },
     /// The rig plays profile `profile` (loaded in place of the one playing,
     /// and remembered for the next start), as the rig chooser does.
     ChooseRig { profile: String },
@@ -513,6 +517,10 @@ impl LiveAction {
                 named("a stack", stack)?;
                 Ok(Checked::EditProfile(self.clone()))
             }
+            LiveAction::ProfileEdit { profile, .. } => {
+                named("a profile", profile)?;
+                Ok(Checked::EditProfile(self.clone()))
+            }
             LiveAction::ChooseRig { profile } => named("a profile", profile).map(|name| Checked::Rig(name.to_string())),
             LiveAction::GetCues { song } => song_or_here(window, song.as_ref()).map(Checked::Cues),
             LiveAction::GetChanges { song } => song_or_here(window, song.as_ref()).map(Checked::Changes),
@@ -575,6 +583,29 @@ impl LiveAction {
 }
 
 /// `name`, trimmed, when it isn't blank.
+/// One edit of a profile's stacks and patches, as an agent asks it
+/// (`signal_performance::ProfileEdit`, by names): the Build view's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", tag = "edit")]
+pub enum StackEdit {
+    RenameProfile { name: String },
+    /// A stack, last, with one empty patch.
+    NewStack { name: String, #[serde(default)] colour: Option<String> },
+    RenameStack { stack: String, name: String },
+    DeleteStack { stack: String },
+    /// To place `to` (0 first).
+    MoveStack { stack: String, to: usize },
+    /// A patch, last in `stack`: empty, or a copy of `copy_of` (a patch of
+    /// this profile, `stack/patch` or a patch's name in `stack`).
+    NewPatch { stack: String, name: String, #[serde(default)] copy_of: Option<String> },
+    RenamePatch { stack: String, patch: String, name: String },
+    DeletePatch { stack: String, patch: String },
+    /// Moved (or, `copy`, copied) into stack `into` at place `to`.
+    MovePatch { stack: String, patch: String, into: String, to: usize, #[serde(default)] copy: bool },
+    /// The patch stack `stack` plays when it's chosen.
+    OpensOn { stack: String, patch: String },
+}
+
 fn named<'a>(what: &str, name: &'a str) -> Result<&'a str, LiveError> {
     let name = name.trim();
     if name.is_empty() {

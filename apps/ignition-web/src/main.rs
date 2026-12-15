@@ -1,5 +1,5 @@
-//! Ignition in a browser (docs/apps.md, "Web"): the set's Overview with
-//! each song's lighting, opening into Ignition · Looks · FX · Rig with the
+//! Ignition in a browser (docs/apps.md, "Web"): its live page on the set
+//! (Ignition · Looks · FX · Rig, nothing in front of it), with the
 //! stage's picture on top (`stage/`, lit by the song's show, by Ignition's
 //! engine in that page, or over the lights link with `?lights=wss://…`). No
 //! track audio, no DMX out of its own. studio-web's shell launched as

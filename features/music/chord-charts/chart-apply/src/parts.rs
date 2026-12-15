@@ -81,7 +81,7 @@ pub fn parts(chart: &MidiItem, bass_at: &dyn Fn(i64) -> bool) -> Vec<Part> {
     let (mut melodies, mut bass) = (MidiItem::new(), MidiItem::new());
     for (id, note) in chart.notes.iter().filter(|(_, note)| note.channel >= chart_midi::MELODY_CHANNEL) {
         let part = if bass_at(note.start) { &mut bass } else { &mut melodies };
-        part.notes.insert(*id, note.clone());
+        part.notes.insert(*id, *note);
         if let Some(notation) = chart.notation.get(id) {
             part.notation.insert(*id, notation.clone());
         }
@@ -145,7 +145,7 @@ pub fn pieces(content: &MidiItem, bars: &[i64]) -> Vec<(i64, i64, MidiItem)> {
             let (start, end) = (bars.get(first).copied().unwrap_or(0), end_of(last));
             let mut piece = MidiItem::new();
             for (id, note) in content.notes.iter().filter(|(_, note)| note.start >= start && note.start < end) {
-                piece.notes.insert(*id, Note { start: note.start - start, length: note.length.min(end - note.start).max(1), ..note.clone() });
+                piece.notes.insert(*id, Note { start: note.start - start, length: note.length.min(end - note.start).max(1), ..*note });
                 if let Some(notation) = content.notation.get(id) {
                     piece.notation.insert(*id, notation.clone());
                 }
@@ -164,13 +164,16 @@ pub fn pieces(content: &MidiItem, bars: &[i64]) -> Vec<(i64, i64, MidiItem)> {
         .collect()
 }
 
+/// Where the bass is, the bars' places and the seconds a place is at.
+type BassGrid<'a> = (&'a dyn Fn(i64) -> bool, &'a [i64], &'a dyn Fn(i64) -> f64);
+
 /// The chart's parts as items on their tracks in `folder` (each made when
 /// missing), in pieces where they play (`bars`: each bar's start, ticks;
 /// `seconds`: a tick's time on the song); a part the chart no longer has
 /// taken off its track.
 pub fn items(
     chart: &MidiItem,
-    (bass_at, bars, seconds): (&dyn Fn(i64) -> bool, &[i64], &dyn Fn(i64) -> f64),
+    (bass_at, bars, seconds): BassGrid<'_>,
     state: &ProjectState,
     folder: TrackId,
     fresh: &mut dyn FnMut() -> u64,

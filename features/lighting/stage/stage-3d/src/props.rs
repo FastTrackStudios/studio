@@ -159,7 +159,6 @@ const GLB_PROPS: &[(&str, GlbProp)] = &[
 ];
 
 /// The model for a prop name, if one is installed.
-#[must_use]
 /// Every model the props above are drawn with, by its path in the assets.
 pub fn glb_paths() -> impl Iterator<Item = &'static str> {
     GLB_PROPS.iter().map(|(_, prop)| prop.path)

@@ -105,7 +105,7 @@ pub fn edit(project: &ProjectState, title: &str, action: &ChartAction, fresh: &m
         return Ok(in_place(project, applied.actions, Relays::of(action)));
     }
     let text = chart_text(project, title).ok_or(ChartRefusal::NoChart)?;
-    let page = page_of(&text, &project.tempo, title).map_err(|why| ChartRefusal::does_not_read(why))?;
+    let page = page_of(&text, &project.tempo, title).map_err(ChartRefusal::does_not_read)?;
     page.check(action)?;
     let edited = edit_text(&text, action)?;
     let applied = chart_apply::apply(&edited, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;

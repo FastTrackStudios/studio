@@ -28,9 +28,12 @@ pub const PIECE: u64 = 4_800;
 /// to it first, and how much it reads it then.
 pub const URGENT: u64 = 1_024;
 
+/// A window and where its frames come from.
+type Reading = (Arc<Window>, Box<dyn Frames>);
+
 /// What the reader thread and the store share.
 struct Shared {
-    windows: Mutex<Vec<(Arc<Window>, Box<dyn Frames>)>>,
+    windows: Mutex<Vec<Reading>>,
     stop: AtomicBool,
     /// Underruns of the windows dropped since.
     gone: AtomicU64,

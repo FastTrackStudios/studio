@@ -188,6 +188,7 @@ impl Pages {
     /// Paint page `role` at `size` with `values` into `canvas` under `at`
     /// (canvas ← instance space), `slots` filling its slots. `ink` is a
     /// slot's colour when it names none. False: no such page.
+    #[expect(clippy::too_many_arguments, reason = "a page is painted from its parts by position; a struct would only rename them")]
     pub fn paint<C: Canvas>(&self, role: &str, size: (f64, f64), values: &Values, canvas: &mut C, at: Affine, ink: peniko::Color, slots: &mut SlotPaint<'_>) -> bool {
         let Some(theme) = self.theme_of(role) else { return false };
         theme.record_slots(role, size, values, canvas, at, &mut |canvas, slot| {

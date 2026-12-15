@@ -33,7 +33,7 @@ const FORMAT: Format = Format {
 /// Loud, with peaks, different per side.
 fn input(n: usize, channel: usize) -> f32 {
     let tone = ((n as f32) * 0.031 + channel as f32).sin() * 0.9;
-    if n % 997 == 0 { 1.6 } else { tone }
+    if n.is_multiple_of(997) { 1.6 } else { tone }
 }
 
 fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {

@@ -955,18 +955,17 @@ pub fn gate_pane(back: bool) -> Face {
 }
 
 /// Both faces.
-#[must_use]
 /// The FX row's box on an iPad: the gate made for it.
 pub const ROW: (f64, f64) = (860.0, 254.0);
 
 /// The gate for the iPad's FX row: its picture across most of the row —
 /// the level scrolling past the threshold, the attenuation hanging from the
-/// top while it is shut, the threshold a line to drag — and Attack and
-/// Release at a finger's size beside it.
+/// top while it is shut, the threshold a line to drag — and its times and
+/// depth beside it: Attack, Hold and Release over Range and Hysteresis.
 #[must_use]
 pub fn gate_row() -> Face {
     let (w, h) = ROW;
-    let side = 200.0;
+    let side = 300.0;
     let scene = canvas("Gate", move |b, root| {
         ui::fit_root(b, root, w, h);
         let mut p = draw::frame("Panel", 0.0, 0.0, w, h);
@@ -985,28 +984,16 @@ pub fn gate_row() -> Face {
             "skirt_color=#0a0b0d",
         ];
         let cx = w - side / 2.0;
-        kit::knob3d(
-            b,
-            p,
-            "gate/attack",
-            "Attack",
-            52.0,
-            (cx - 46.0, h / 2.0 + 6.0),
-            &knob,
-            INK,
-            DIM,
-        );
-        kit::knob3d(
-            b,
-            p,
-            "gate/release",
-            "Release",
-            52.0,
-            (cx + 46.0, h / 2.0 + 6.0),
-            &knob,
-            INK,
-            DIM,
-        );
+        let knobs = [
+            ("gate/attack", "Attack", (cx - 90.0, h * 0.30)),
+            ("gate/hold", "Hold", (cx, h * 0.30)),
+            ("gate/release", "Release", (cx + 90.0, h * 0.30)),
+            ("gate/range", "Range", (cx - 45.0, h * 0.72)),
+            ("gate/hysteresis", "Hysteresis", (cx + 45.0, h * 0.72)),
+        ];
+        for (addr, label, at) in knobs {
+            kit::knob3d(b, p, addr, label, 44.0, at, &knob, INK, DIM);
+        }
     });
     let params = vec![
         ui::param(
@@ -1025,9 +1012,12 @@ pub fn gate_row() -> Face {
         ui::param(
             "gate/release",
             "Release",
-            Range::log(5.0, 500.0, Unit::Milliseconds),
+            Range::log(5.0, 2000.0, Unit::Milliseconds),
             120.0,
         ),
+        ui::param("gate/hold", "Hold", Range::linear(0.0, 500.0, Unit::Milliseconds), 0.0),
+        ui::param("gate/range", "Range", Range::linear(0.0, 90.0, Unit::Db), 90.0),
+        ui::param("gate/hysteresis", "Hysteresis", Range::linear(0.0, 12.0, Unit::Db), 0.0),
         ui::toggle("gate/on", "Gate", true).featured(),
     ];
     Face {

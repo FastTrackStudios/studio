@@ -220,46 +220,6 @@ pub fn state_at(list: &CueList, show: &Show<'_>, at: Bars) -> HashMap<(ChanId, A
     player.output(show)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn bye_bye_bye() -> CueList {
-        let text = std::fs::read_to_string(lighting_data::root().join("data/songs/bye-bye-bye.json")).expect("the song's cue list");
-        serde_json::from_str(&text).expect("a cue list")
-    }
-
-    #[test]
-    fn a_real_songs_cue_list_round_trips() {
-        let list = bye_bye_bye();
-        let contract = list_to_contract(&list, CueListId(1), 1);
-        assert_eq!(contract.cues.len(), list.cues.len());
-        let back = list_from_contract(&contract).expect("reads back");
-        assert_eq!(
-            serde_json::to_value(&back).expect("json"),
-            serde_json::to_value(&list).expect("json"),
-            "nothing is lost"
-        );
-        // And the contract's own JSON reads back as itself.
-        let text = serde_json::to_string(&contract).expect("json");
-        assert_eq!(serde_json::from_str::<show::CueList>(&text).expect("reads"), contract);
-    }
-
-    #[test]
-    fn plain_effects_become_effect_parts_and_the_rest_is_carried() {
-        let contract = list_to_contract(&bye_bye_bye(), CueListId(1), 1);
-        let (mut effects, mut looks, mut carried) = (0, 0, 0);
-        for part in contract.cues.iter().flat_map(|c| &c.parts) {
-            match part {
-                Part::Effect(_) => effects += 1,
-                Part::Look { .. } => looks += 1,
-                Part::Recipe { .. } => carried += 1,
-                Part::Bundle { .. } => {}
-            }
-        }
-        assert!(effects > 0 && looks > 0 && carried > 0, "{effects} {looks} {carried}");
-    }
-}
 
 /// A profile's playable part (and a venue's palettes) as the `show`
 /// contract carries it: each effect, bundle, look and trick, and each named
@@ -528,5 +488,46 @@ pub fn bindings_from_contract(bindings: &patch::Bindings) -> crate::profile::Ven
         areas: bindings.areas.clone(),
         canvases: bindings.canvases.clone(),
         ..crate::profile::VenueProfile::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bye_bye_bye() -> CueList {
+        let text = std::fs::read_to_string(lighting_data::root().join("data/songs/bye-bye-bye.json")).expect("the song's cue list");
+        serde_json::from_str(&text).expect("a cue list")
+    }
+
+    #[test]
+    fn a_real_songs_cue_list_round_trips() {
+        let list = bye_bye_bye();
+        let contract = list_to_contract(&list, CueListId(1), 1);
+        assert_eq!(contract.cues.len(), list.cues.len());
+        let back = list_from_contract(&contract).expect("reads back");
+        assert_eq!(
+            serde_json::to_value(&back).expect("json"),
+            serde_json::to_value(&list).expect("json"),
+            "nothing is lost"
+        );
+        // And the contract's own JSON reads back as itself.
+        let text = serde_json::to_string(&contract).expect("json");
+        assert_eq!(serde_json::from_str::<show::CueList>(&text).expect("reads"), contract);
+    }
+
+    #[test]
+    fn plain_effects_become_effect_parts_and_the_rest_is_carried() {
+        let contract = list_to_contract(&bye_bye_bye(), CueListId(1), 1);
+        let (mut effects, mut looks, mut carried) = (0, 0, 0);
+        for part in contract.cues.iter().flat_map(|c| &c.parts) {
+            match part {
+                Part::Effect(_) => effects += 1,
+                Part::Look { .. } => looks += 1,
+                Part::Recipe { .. } => carried += 1,
+                Part::Bundle { .. } => {}
+            }
+        }
+        assert!(effects > 0 && looks > 0 && carried > 0, "{effects} {looks} {carried}");
     }
 }

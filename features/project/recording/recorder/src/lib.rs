@@ -162,6 +162,7 @@ pub struct StopContext<'a> {
 /// One action a finished recording leaves, in order: a lane added or
 /// chosen on a track, or an item.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum TakeAction {
     Lanes { track: TrackId, action: CompingAction },
     Item(ItemAction),

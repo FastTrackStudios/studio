@@ -10,7 +10,7 @@ use setlist::{
     Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
 use people::{Org, OrgId, Person, PersonKey, SeatId, Team, TeamId};
-use song::{Arrangement, RelativePath, Song, SongId};
+use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
 
@@ -165,6 +165,7 @@ pub fn song_to_text(song: &Song) -> String {
         colour: song_colour,
         notes,
         chart,
+        parts,
     } = song;
     // A song's file didn't change in version 2: it's still written as 1.
     let mut out = String::from("// A song: Studio reads and writes it. Paths are from this file's folder.\nversion 1\n");
@@ -218,10 +219,32 @@ pub fn song_to_text(song: &Song) -> String {
     if let Some(chart) = chart {
         line(&mut out, "chart", &quoted(chart.as_str()));
     }
+    if !parts.is_empty() {
+        out.push_str("parts (\n");
+        for one in parts {
+            let _ = writeln!(out, "    {}", part_text(one)); // writing to a String never fails
+        }
+        out.push_str(")\n");
+    }
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
     }
     out
+}
+
+/// One part chart: `{seat sax, chart "Alto.kf", written eb, instead true}`,
+/// a concert part and one given as well as the master chart leaving those
+/// out.
+fn part_text(part: &PartChart) -> String {
+    let PartChart { seat, chart, written, instead } = part;
+    let mut fields = vec![format!("seat {}", text(seat)), format!("chart {}", quoted(chart.as_str()))];
+    if *written != Written::Concert {
+        fields.push(format!("written {}", written.name()));
+    }
+    if *instead {
+        fields.push("instead true".into());
+    }
+    format!("{{{}}}", fields.join(", "))
 }
 
 /// A setlist's file.
@@ -728,6 +751,30 @@ impl<'t> Reader<'t> {
         })
     }
 
+    /// `true` or `false`, bare.
+    fn flag(&self, value: &Value, what: &'static str) -> Result<bool> {
+        match self.scalar(value, what)? {
+            ("true", ScalarKind::Bare) => Ok(true),
+            ("false", ScalarKind::Bare) => Ok(false),
+            _ => Err(self.expected(value, what)),
+        }
+    }
+
+    fn written(&self, value: &Value) -> Result<Written> {
+        const WHAT: &str = "a transposition (concert, bb, eb, f)";
+        Written::named(self.scalar(value, WHAT)?.0).ok_or_else(|| self.expected(value, WHAT))
+    }
+
+    fn part(&self, value: &Value) -> Result<PartChart> {
+        let mut fields = self.fields(value, "a part chart ({seat bass, chart \"Bass.kf\"})")?;
+        let seat = self.text(self.required(&mut fields, "seat")?)?;
+        let chart = self.path(self.required(&mut fields, "chart")?)?;
+        let written = fields.take("written").map(|v| self.written(v)).transpose()?.unwrap_or_default();
+        let instead = fields.take("instead").map(|v| self.flag(v, "true or false")).transpose()?.unwrap_or(false);
+        self.finish(fields)?;
+        Ok(PartChart { seat, chart, written, instead })
+    }
+
     fn texts(&self, value: &Value) -> Result<Vec<String>> {
         self.sequence(value, "a list ( … )")?.iter().map(|one| self.text(one)).collect()
     }
@@ -834,6 +881,13 @@ pub fn song_from_text(text: &str) -> Result<Song> {
         }
         song.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
         song.chart = fields.take("chart").map(|v| reader.path(v)).transpose()?;
+        if let Some(v) = fields.take("parts") {
+            song.parts = reader
+                .sequence(v, "a list of part charts ({seat bass, chart \"Bass.kf\"})")?
+                .iter()
+                .map(|one| reader.part(one))
+                .collect::<Result<_>>()?;
+        }
         if let Some(v) = fields.take("notes") {
             song.notes = reader.text(v)?;
         }

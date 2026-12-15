@@ -774,6 +774,7 @@ pub struct IgnitionShown(pub Signal<bool>, pub Signal<Busk>);
 /// ([`use_shown`]).
 pub fn use_window_ignition(screen: Screen) -> Signal<Busk> {
     let shown = use_signal(|| false);
+    #[expect(clippy::redundant_closure, reason = "a Signal is read by calling it, but is not a closure the memo takes")]
     let showing = use_memo(move || shown());
     let busk = use_ignition(screen, showing);
     use_context_provider(|| IgnitionShown(shown, busk));
@@ -861,14 +862,14 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                     drive(&screen, &now, drives);
                 }
                 was_playing = playing;
-                if ticks % LIVE_EVERY == 0 && *shown.peek() {
+                if ticks.is_multiple_of(LIVE_EVERY) && *shown.peek() {
                     refresh_live(&screen, live);
                 }
                 // A hold laid outlasts anything that drops what's live
                 // (another song opened, its desk with it): laid again while
                 // held. (The walk-in a busk starts on isn't laid until
                 // pressed: the show plays.)
-                if ticks % LIVE_EVERY == 0 {
+                if ticks.is_multiple_of(LIVE_EVERY) {
                     let hold = busk.peek().hold;
                     match hold {
                         None => hold_laid = false,
@@ -901,7 +902,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 }
                 // AUTO's Plan mode: the song's plan, on the transport.
                 if busk.peek().auto && busk.peek().plan_mode {
-                    if ticks % 2 == 0 {
+                    if ticks.is_multiple_of(2) {
                         play_plan(&screen, busk);
                     }
                     continue;
@@ -909,7 +910,7 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                 // AUTO thinks five times a second: it reads the whole desk.
                 // AUTO reads the desk as the pages have it (made once per
                 // change of the show or of what's live).
-                if busk.peek().auto && busk.peek().hold.is_none() && ticks % 5 == 0 {
+                if busk.peek().auto && busk.peek().hold.is_none() && ticks.is_multiple_of(5) {
                     // Off Ignition's tabs AUTO still plays: the desk made here.
                     let desk = desk.peek().clone().unwrap_or_else(|| {
                         let mut desk = crate::launcher::phone_desk(&screen);
