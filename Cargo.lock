@@ -21328,6 +21328,7 @@ dependencies = [
  "plugin-instance",
  "plugin-router",
  "plugin-sandbox",
+ "plugin-scan",
  "processor",
  "project",
  "project-document",
@@ -21359,6 +21360,7 @@ dependencies = [
  "synth-engine",
  "system-video-decoder",
  "system-video-writer",
+ "test-plugins",
  "time 26.12.3",
  "transient",
  "transient-engine",
@@ -21373,6 +21375,7 @@ dependencies = [
  "video-item-player",
  "video-making",
  "video-recorder",
+ "vst3-host",
 ]
 
 [[package]]
@@ -21536,6 +21539,7 @@ dependencies = [
  "plugin-instance",
  "plugin-router",
  "plugin-sandbox",
+ "plugin-scan",
  "preset-library",
  "processor",
  "project",
@@ -21640,6 +21644,7 @@ dependencies = [
  "video-outlet",
  "video-recorder",
  "view-fixtures",
+ "vst3-host",
 ]
 
 [[package]]

@@ -138,6 +138,29 @@ fn a_loop_wrap_mid_block_is_a_call_of_its_own_with_its_own_position() {
 }
 
 #[test]
+fn a_value_set_before_its_sound_was_made_is_heard_from_the_first_block() {
+    let host = host();
+    let instance = host.instantiate(gain_delay()).unwrap();
+    let gain = ParameterId::Number(0);
+    let minus_twelve = host.text_value(instance, gain.clone(), "-12 dB".into()).unwrap();
+    host.set_value(instance, gain, minus_twelve).unwrap();
+    host.execute(InstanceAction::Activate {
+        instance,
+        rate: RATE,
+        max_frames: BLOCK,
+    })
+    .unwrap();
+    host.execute(InstanceAction::StartProcessing { instance }).unwrap();
+    let mut sound = host.processor(instance, RATE as f32).unwrap();
+    let mut rig = Rig::new(&sound, &BUFFERS);
+    rig.clear_inputs(BLOCK);
+    rig.input::<Audio>(0).unwrap().channel_mut(0).fill(0.5);
+    rig.run(&mut sound, &Block::new(0, BLOCK, SampleRate::constant(RATE)));
+    let heard = rig.output::<Audio>(0).unwrap().channel(0)[BLOCK as usize - 1];
+    assert!((heard - 0.5 * sound::gain_factor(-12.0, false)).abs() < 1e-6, "{heard}");
+}
+
+#[test]
 fn with_no_timeline_it_is_told_no_context() {
     let host = host();
     let (instance, mut sound) = running(&host, BLOCK);

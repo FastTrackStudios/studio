@@ -305,7 +305,7 @@
   12 plugin-processors
    8 plugin-router
   10 plugin-sandbox
-   2 plugin-scan
+  10 plugin-scan
   22 preset-browser
    7 preset-library
    3 pro-tools
@@ -470,7 +470,7 @@
   31 telemetry
    0 tempo-detect
  187 tempo-map
-   5 test-plugins
+   6 test-plugins
   56 theme
   20 theme-widget
  257 time
@@ -526,7 +526,7 @@
    5 view-test
   88 vocal-leveling
   16 vocal-leveling-dsp
-   2 vst3-host
+  10 vst3-host
   31 web-canvas
    6 web-drive-access
    4 which-key
