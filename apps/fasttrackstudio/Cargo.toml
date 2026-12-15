@@ -18,10 +18,6 @@ studio-web = { path = "../studio-web", default-features = false, features = ["ch
 # Which app of the family it is.
 launcher-model.workspace = true
 
-[dev-dependencies]
-# tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
-deterministic.workspace = true
-
 # dx's renderer is chosen through the package's own dioxus: the DOM.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 dioxus = { workspace = true, features = ["web"] }

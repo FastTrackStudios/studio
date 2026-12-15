@@ -24,8 +24,9 @@ test *filter:
 test-integration *filter:
     cargo nextest run --workspace --run-ignored ignored-only -E 'binary(integration)' {{filter}}
 
-# The four first-run journeys (docs/onboarding/): Session's live tracks, the hub's rehearsal
-# charts, Signal's guitar rig, Ignition's light show, each from a fresh data folder to done.
+# The first-run journeys (docs/onboarding/): Session's live tracks, Signal's guitar rig,
+# Ignition's light show, and Keyflow's rehearsal charts and band member (apps/keyflow, run once
+# it is a crate), each from a fresh data folder to done.
 # Each prints `journey <name>: <n> steps, <t> s (budget …); todo: …`, so a red run is also
 # the list of what's left to build.
 test-onboarding:

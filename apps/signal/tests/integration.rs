@@ -3,4 +3,7 @@
 //! Each is `#[ignore = "integration: …"]`; `just test-onboarding` and
 //! `just test-integration` run them.
 
+// The program's modules sit in tests/integration/ (a file directly in tests/
+// would be a test program of its own).
+#[path = "integration/onboarding.rs"]
 mod onboarding;
