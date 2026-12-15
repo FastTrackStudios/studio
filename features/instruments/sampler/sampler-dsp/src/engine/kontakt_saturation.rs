@@ -1,7 +1,10 @@
-//! Kontakt's Saturation insert (FX kind 6), Enhanced mode (saved algorithm 2).
+//! Kontakt's Saturation insert (FX kind 6): Enhanced mode (saved algorithm 2)
+//! and Classic (algorithm 0, [`Classic`]).
 //!
-//! Decoded by KONTRA (github.com/DerpcatMusic/KONTRA, Apache-2.0, commit b6e0526,
-//! `crates/format/kontakt/src/laws/saturation.rs` and `crates/dsp/drive`) from
+//! Ported from KONTRA (FastTrackStudios/kontra, Apache-2.0, © DerpcatMusic and
+//! contributors; Enhanced @ 0d1abd138, Classic @ 2928f5687,
+//! `crates/format/kontakt/src/laws/saturation.rs` and `crates/dsp/drive`),
+//! changed: free functions over its `Curve`. Decoded there from
 //! Kontakt 8.7.1 (macOS arm64): `BParFX::SetObj` stores the saved shape's table
 //! position `(clamp(shape) + 1)/2·127`; `BEffectShaper::ProcessIntEnhanced`
 //! (0x6129bc) reads `[drive, makeup, wet]` from three 128-entry tables there
@@ -164,9 +167,84 @@ pub fn enhanced(x: f32, [drive, makeup, wet]: [f32; 3]) -> f32 {
     wet * (makeup * u * (1.0 - u.abs() * 0.0625) - x) + x
 }
 
+/// Kontakt's Saturation in Classic mode (`BEffectShaper::Process`, 8.7.1
+/// arm64 0x612338): a memoryless per-sample polynomial at the base rate, no
+/// tables, no oversampling, no smoothing. The saved shape `s` (−1..=1) picks
+/// it: below 0 a cubic expansion `(x² + q)·x/(1 + q)`; above, the soft clip
+/// `2|x| − x²` blended in up to `s = 0.25` and driven by `4s` beyond (and
+/// held at full). Identity when `|s| ≤ 1e-4` or `(s/2 + 1/2)·8` is within
+/// (3.999, 4.0001).
+///
+/// Ported from KONTRA (`crates/dsp/drive/src/shaper.rs` `Curve::Saturation`
+/// @ 2928f5687); Damage PUNISH vs Kontakt −16.5 → −18.3 dB, lag +2 → −1 frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Classic {
+    Identity,
+    Expand { q: f32 },
+    Clip { amount: f32 },
+}
+
+impl Classic {
+    /// The curve of a saved shape.
+    #[must_use]
+    pub fn new(shape: f32) -> Self {
+        let s0 = (shape * 0.5 + 0.5) * 8.0;
+        if shape.abs() <= 1e-4 || shape.is_nan() || (s0 > 3.999 && f64::from(s0) < 4.0001) {
+            Self::Identity
+        } else if shape < 0.0 {
+            Self::Expand {
+                q: 0.975 * (4.0 + 4.0 * shape.max(-1.0)) + 0.1,
+            }
+        } else {
+            Self::Clip {
+                amount: 4.0 * shape.min(1.0),
+            }
+        }
+    }
+
+    /// One sample through the curve.
+    #[inline]
+    #[must_use]
+    pub fn apply(self, x: f32) -> f32 {
+        match self {
+            Self::Identity => x,
+            Self::Expand { q } => (x * x + q) * x / (1.0 + q),
+            Self::Clip { amount } => {
+                let m = (if amount >= 1.0 { amount * x } else { x }).abs().min(1.0);
+                let bent = (2.0 * m - m * m).copysign(x);
+                if amount >= 1.0 { bent } else { (1.0 - amount) * x + amount * bent }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The polynomial's three branches and its identity window, as KONTRA's
+    /// `Curve::Saturation` (2928f5687) has them.
+    #[test]
+    fn classic_is_the_soft_polynomial_with_its_identity_window() {
+        // identity: no shape, or s0 at 4
+        assert_eq!(Classic::new(0.0), Classic::Identity);
+        assert_eq!(Classic::new(0.000_05), Classic::Identity);
+        assert_eq!(Classic::new(f32::NAN), Classic::Identity);
+        assert!((Classic::new(0.3).apply(0.3) - (2.0 * 0.36 - 0.36 * 0.36)).abs() < 1e-6);
+        // below 0: the cubic expansion, q 0.1 at −1 (an odd curve)
+        let e = Classic::new(-1.0);
+        assert!((e.apply(0.5) - (0.25 + 0.1) * 0.5 / 1.1).abs() < 1e-7);
+        assert_eq!(e.apply(-0.5), -e.apply(0.5));
+        assert_eq!(e.apply(1.0), 1.0);
+        // up to 0.25 the clip blends in: half of it at 0.125
+        let half = Classic::new(0.125).apply(0.5);
+        assert!((half - (0.5 * 0.5 + 0.5 * 0.75)).abs() < 1e-6, "{half}");
+        // beyond, driven and held at full
+        let full = Classic::new(1.0);
+        assert!((full.apply(0.1) - (2.0 * 0.4 - 0.16)).abs() < 1e-6);
+        assert_eq!(full.apply(0.9), 1.0);
+        assert_eq!(full.apply(-0.9), -1.0);
+    }
 
     #[test]
     fn the_table_ends_and_the_drive_law() {

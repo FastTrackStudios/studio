@@ -58,6 +58,9 @@ enum StageKind {
     /// Kontakt's Saturation, Enhanced mode: a memoryless curve at the base
     /// rate between the linear sections (`super::kontakt_saturation`).
     Saturation,
+    /// Kontakt's Saturation, Classic mode: the soft polynomial at the base
+    /// rate (`super::kontakt_saturation::Classic`).
+    SaturationClassic,
     /// Kontakt's classic Limiter (kind-3 group insert,
     /// `super::kontakt_limiter`): both channels at its place in the chain.
     Limiter,
@@ -88,6 +91,8 @@ struct PlanStage {
     width: f32,
     /// `Saturation`: `[drive, makeup, wet]` at the saved shape.
     sat: [f32; 3],
+    /// `SaturationClassic`: the curve at the saved shape.
+    classic: super::kontakt_saturation::Classic,
     /// `Limiter`: input gain (dB), release (ms).
     limiter: [f32; 2],
     /// The stage's output gain (linear).
@@ -185,6 +190,7 @@ fn plan_stage(s: &FxStageSpec) -> Option<PlanStage> {
         }
         "width" => StageKind::Width,
         "saturation" => StageKind::Saturation,
+        "saturation_classic" => StageKind::SaturationClassic,
         "limiter" => StageKind::Limiter,
         _ => return None,
     };
@@ -199,6 +205,7 @@ fn plan_stage(s: &FxStageSpec) -> Option<PlanStage> {
         bands,
         width: s.width,
         sat: super::kontakt_saturation::enhanced_at(s.shape),
+        classic: super::kontakt_saturation::Classic::new(s.shape),
         limiter: [s.input_db, s.release_ms],
         out_gain: 10f32.powf(s.output_db / 20.0),
     })
@@ -221,7 +228,11 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
         && s.is_none_or(|s| {
             matches!(
                 s.kind,
-                StageKind::Eq(_) | StageKind::Width | StageKind::Saturation | StageKind::Limiter
+                StageKind::Eq(_)
+                    | StageKind::Width
+                    | StageKind::Saturation
+                    | StageKind::SaturationClassic
+                    | StageKind::Limiter
             )
         })
     {
@@ -360,7 +371,11 @@ impl InsertState {
             volume: 1.0,
             amp_at: None,
         };
-        s.amp_at = s.plan.stages.iter().rposition(|st| st.kind == StageKind::Saturation);
+        s.amp_at = s
+            .plan
+            .stages
+            .iter()
+            .rposition(|st| matches!(st.kind, StageKind::Saturation | StageKind::SaturationClassic));
         s.limiter = s.plan.stages.iter().position(|st| st.kind == StageKind::Limiter).map(|i| {
             let [input_db, release_ms] = s.plan.stages[i].limiter;
             let settings = super::kontakt_limiter::KontaktSettings { input_db, release_ms };
@@ -518,8 +533,10 @@ impl InsertState {
                     *x = run(*sec, m, *x);
                 }
                 let st = &self.plan.stages[i];
-                if st.kind == StageKind::Saturation {
-                    *x = super::kontakt_saturation::enhanced(*x, st.sat);
+                match st.kind {
+                    StageKind::Saturation => *x = super::kontakt_saturation::enhanced(*x, st.sat),
+                    StageKind::SaturationClassic => *x = st.classic.apply(*x),
+                    _ => {}
                 }
                 *x *= self.gain[i];
                 if let Some((g, Some(at))) = self.pan
@@ -601,7 +618,7 @@ fn coefficients(st: &PlanStage, cutoff: f32, res: f32, db: [f32; 3], fs: f32) ->
     let r = res.clamp(0.0, 1.0);
     match st.kind {
         StageKind::Width => (out, 1.0),
-        StageKind::Saturation | StageKind::Limiter => (out, st.out_gain),
+        StageKind::Saturation | StageKind::SaturationClassic | StageKind::Limiter => (out, st.out_gain),
         StageKind::OnePole(law) => {
             let g = warp(cutoff_hz(law, cutoff), fs);
             out[0] = Section::OnePole(g / (1.0 + g));
@@ -918,5 +935,16 @@ mod tests {
         // the table's ends read as the full swing either way
         assert!((centred_key_table(&[0.0, 0.0, 1.0, 1.0, 0.0], 1.0) - 1.0).abs() < 1e-6);
         assert!((centred_key_table(&[0.0, 0.0, 1.0, 1.0, 0.0], 0.0) + 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_classic_saturation_stage_runs_its_polynomial() {
+        let mut g = spec("saturation_classic", 0.0, vec![], vec![]);
+        g.stages[0].shape = 1.0;
+        let plan = InsertPlan::new(&g, 48_000.0).unwrap();
+        let mut st = InsertState::new(plan, 48_000.0, |_| 0);
+        let (l, r) = st.tick(0.1, -0.9);
+        assert!((l - (0.8 - 0.16)).abs() < 1e-6, "{l}");
+        assert!((r + 1.0).abs() < 1e-6, "{r}");
     }
 }

@@ -28,7 +28,7 @@ fit Studio's engine:
 |---|---|---|
 | `engine/kontakt_ahdsr.rs` | the control-rate AHDSR, AHD-only, the voice ending on zero steps; envelope time routes (`routed_steps`, `ReleaseRoutes`) | `ff7cc19c8`, `058a365b1`, `ea82a47a4`, `c81bc2111`, `980aebf7e`, `bd46b014d` |
 | `engine/kontakt_limiter.rs` | the classic Limiter | `e747c01dd`, `c432e5afd` |
-| `engine/kontakt_saturation.rs` | Saturation, Enhanced mode | `0d1abd138` |
+| `engine/kontakt_saturation.rs` | Saturation, Enhanced and Classic modes | `0d1abd138`, `2928f5687` |
 | `engine/ksp_rand.rs` | KSP `random()` | `d3f7e1bb4` |
 | `engine/resample.rs` | the Normal resampler | `46eab28de`, `09ccf3c7b` |
 | `engine/tm2.rs` | Time Machine II | `af3e76604`, `f91081890` |
