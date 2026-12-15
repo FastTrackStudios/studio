@@ -121,11 +121,6 @@ impl AudioLine {
         }
         &self.out
     }
-
-    /// Whether its change is still to be made (it hasn't run a block).
-    pub(crate) fn pending(&self) -> bool {
-        self.change.as_ref().is_some_and(|change| change.held != usize::MAX)
-    }
 }
 
 /// One block through rings `delay` long, written from `at`.

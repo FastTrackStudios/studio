@@ -105,6 +105,7 @@ pub enum Layer {
 /// Everything anyone can do to a show. A cue is named by its list and id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum ShowAction {
     /// Name the show.
     RenameShow { name: String },

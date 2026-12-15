@@ -389,6 +389,10 @@ impl Mic {
     /// # Errors
     ///
     /// [`MicError::NoModel`] when not even the default mic is there.
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate, models: Models) -> Result<(MicController, MicProcessor), MicError> {
         Mic::with_values(Values::default(), rate, models)
     }

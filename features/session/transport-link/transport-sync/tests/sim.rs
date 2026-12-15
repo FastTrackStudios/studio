@@ -24,7 +24,6 @@ struct Sim {
 
 #[derive(Default)]
 struct State {
-    t: f64,
     playhead: f64,
     playing: bool,
     rate: f64,

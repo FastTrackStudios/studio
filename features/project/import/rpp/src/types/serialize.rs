@@ -1047,6 +1047,11 @@ macro_rules! parts {
     ($($v:expr),* $(,)?) => { vec![$($v.to_string()),*] };
 }
 
+/// [`parts!`] as an array, for a call that only reads the strings (`&parts_slice![…]`).
+macro_rules! parts_slice {
+    ($($v:expr),* $(,)?) => { [$($v.to_string()),*] };
+}
+
 fn quoted(s: &str) -> String {
     format!("\"{}\"", rpp_escape(s))
 }
@@ -1065,20 +1070,20 @@ fn write_envelope_block(
     match settings {
         Some(env) => {
             if let Some(guid) = &env.guid {
-                line(out, &inner, "EGUID", &parts![guid]);
+                line(out, &inner, "EGUID", &parts_slice![guid]);
             }
-            line(out, &inner, "ACT", &parts![env.active.0, env.active.1]);
-            line(out, &inner, "VIS", &parts![env.visible.0, env.visible.1, env.visible.2]);
-            line(out, &inner, "LANEHEIGHT", &parts![env.lane_height.0, env.lane_height.1]);
-            line(out, &inner, "ARM", &parts![env.armed]);
-            line(out, &inner, "DEFSHAPE", &parts![env.default_shape.0.to_value(), env.default_shape.1, env.default_shape.2]);
+            line(out, &inner, "ACT", &parts_slice![env.active.0, env.active.1]);
+            line(out, &inner, "VIS", &parts_slice![env.visible.0, env.visible.1, env.visible.2]);
+            line(out, &inner, "LANEHEIGHT", &parts_slice![env.lane_height.0, env.lane_height.1]);
+            line(out, &inner, "ARM", &parts_slice![env.armed]);
+            line(out, &inner, "DEFSHAPE", &parts_slice![env.default_shape.0.to_value(), env.default_shape.1, env.default_shape.2]);
         }
         None => {
-            line(out, &inner, "ACT", &parts![1, -1]);
-            line(out, &inner, "VIS", &parts![1, 0, 1]);
-            line(out, &inner, "LANEHEIGHT", &parts![0, 0]);
-            line(out, &inner, "ARM", &parts![0]);
-            line(out, &inner, "DEFSHAPE", &parts![0, -1, -1]);
+            line(out, &inner, "ACT", &parts_slice![1, -1]);
+            line(out, &inner, "VIS", &parts_slice![1, 0, 1]);
+            line(out, &inner, "LANEHEIGHT", &parts_slice![0, 0]);
+            line(out, &inner, "ARM", &parts_slice![0]);
+            line(out, &inner, "DEFSHAPE", &parts_slice![0, -1, -1]);
         }
     }
     body(out, &inner);
@@ -1187,17 +1192,17 @@ fn write_properties(p: &super::project::ProjectProperties, out: &mut String, inn
         let inner2 = format!("{}  ", inner);
         // Every REAPER-saved file here writes the header `6 2`; the reader keeps none of it.
         out.push_str(&format!("{}<METRONOME 6 2\n", inner));
-        line(out, &inner2, "VOL", &parts![m.volume.0, m.volume.1]);
-        line(out, &inner2, "BEATLEN", &parts![m.beat_length]);
-        line(out, &inner2, "FREQ", &parts![m.frequency.0, m.frequency.1, m.frequency.2]);
+        line(out, &inner2, "VOL", &parts_slice![m.volume.0, m.volume.1]);
+        line(out, &inner2, "BEATLEN", &parts_slice![m.beat_length]);
+        line(out, &inner2, "FREQ", &parts_slice![m.frequency.0, m.frequency.1, m.frequency.2]);
         line(out, &inner2, "SAMPLES", &[quoted(&m.samples.0), quoted(&m.samples.1), quoted(&m.samples.2), quoted(&m.samples.3)]);
-        line(out, &inner2, "SPLIGNORE", &parts![m.split_ignore.0, m.split_ignore.1]);
+        line(out, &inner2, "SPLIGNORE", &parts_slice![m.split_ignore.0, m.split_ignore.1]);
         for d in &m.split_def {
             line(out, &inner2, "SPLDEF", &[d.index.to_string(), d.frequency.to_string(), quoted(&d.sample_path), d.flags.to_string(), quoted(&d.name)]);
         }
-        line(out, &inner2, "PATTERN", &parts![m.pattern.0, m.pattern.1]);
+        line(out, &inner2, "PATTERN", &parts_slice![m.pattern.0, m.pattern.1]);
         line(out, &inner2, "PATTERNSTR", &[rpp_token(&m.pattern_string)]);
-        line(out, &inner2, "MULT", &parts![m.mult]);
+        line(out, &inner2, "MULT", &parts_slice![m.mult]);
         out.push_str(&format!("{}>\n", inner));
     }
     if let Some(env) = &p.master_play_speed_env {

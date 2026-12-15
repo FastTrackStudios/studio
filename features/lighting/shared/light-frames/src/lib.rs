@@ -339,6 +339,7 @@ pub fn flashing(golden: &Golden, kinds: &Kinds, ceiling_hz: f64) -> Vec<Flashing
     let mut flashes: Vec<Vec<bool>> = vec![vec![false; golden.frames.len()]; dimmers.len() + 1];
     for (d, (universe, channel)) in dimmers.iter().enumerate() {
         let mut lit = false;
+        #[expect(clippy::needless_range_loop, reason = "k is the frame, read from the golden and set in each flashes row")]
         for k in 0..golden.frames.len() {
             let level = golden.universe(k, *universe).map_or(0, |u| u[usize::from(*channel)]);
             if !lit && level >= 128 {

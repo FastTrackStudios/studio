@@ -602,7 +602,7 @@ fn the_invariants_hold_whatever_is_done() {
                     id: comp,
                     name: "c".to_string(),
                 },
-                5 | 6 | 7 => AddCompArea {
+                5..=7 => AddCompArea {
                     comp,
                     area: Area {
                         fade_in: 0.25,

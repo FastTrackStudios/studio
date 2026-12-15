@@ -497,7 +497,7 @@ impl History {
                 when: mark.when,
             }))
             .collect();
-        all.sort_by(|a, b| b.order().cmp(&a.order()));
+        all.sort_by_key(|moment| std::cmp::Reverse(moment.order()));
         let total = all.len();
         let moments = all.into_iter().skip(offset).take(limit).collect();
         Moments { moments, total }

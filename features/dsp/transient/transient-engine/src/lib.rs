@@ -135,6 +135,10 @@ impl Transient {
     /// A transient designer at `rate`, its parameters at their defaults
     /// (the contract's: a null).
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate) -> (TransientController, TransientProcessor) {
         Transient::with_values(Values::default(), rate)
     }

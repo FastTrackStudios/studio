@@ -215,7 +215,8 @@ impl Adaptive {
         let spacing = self.density.spacing(self.min_px)?;
         if !(whole_px.is_finite() && whole_px > 0.0)
             || !(finest.is_finite() && finest > 0.0)
-            || !(spacing > 0.0)
+            || spacing.is_nan()
+            || spacing <= 0.0
             || self.factor <= 1.0
         {
             return None;

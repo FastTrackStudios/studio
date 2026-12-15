@@ -567,7 +567,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(action, AddTrackRegion { track: KIT, region: region(9, 1.0, 2.0, grid(12)) });
-        let back = serde_json::to_value(&kit()).unwrap();
+        let back = serde_json::to_value(kit()).unwrap();
         assert_eq!(serde_json::from_value::<TrackMarks>(back).unwrap(), kit());
         assert!(TrackMarkError::NoSuchTrackMark { track: KIT, id: MarkId(4) }.to_string().contains('4'));
         assert!(track_mark_action_schema().as_object().is_some());

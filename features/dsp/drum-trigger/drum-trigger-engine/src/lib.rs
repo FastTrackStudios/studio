@@ -354,6 +354,10 @@ impl Trigger {
     /// parameters at their defaults (the peak envelope at −30 dB, playing a
     /// kick).
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (TriggerController, TriggerProcessor) {
         Trigger::with_values(Values::default(), rate, max_frames)
     }

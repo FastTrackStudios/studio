@@ -112,6 +112,7 @@ struct Tap {
     to: Producer<MidiEvent>,
 }
 
+#[expect(clippy::large_enum_variant, reason = "sent to the audio thread whole through a queue; boxing here would allocate where it is made")]
 enum ToAudio {
     Reader(InputReader, Clock),
     Writer(OutputWriter),
@@ -122,6 +123,7 @@ enum ToAudio {
     Untap(usize),
 }
 
+#[expect(clippy::large_enum_variant, reason = "handed back from the audio thread whole through a queue; boxing here would allocate there")]
 enum FromAudio {
     Tap(#[allow(dead_code)] Producer<MidiEvent>),
     Out(#[allow(dead_code)] Consumer<ToPort>),

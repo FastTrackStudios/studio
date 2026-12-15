@@ -105,6 +105,10 @@ impl Limiter {
     /// A limiter at `rate`, for blocks of up to `max_frames`, its
     /// parameters at their defaults (the contract's: -0.3 dB, true peak).
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (LimiterController, LimiterProcessor) {
         Limiter::with_values(Values::default(), rate, max_frames)
     }

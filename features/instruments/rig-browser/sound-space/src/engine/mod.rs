@@ -100,8 +100,8 @@ impl Space {
             return Err("features.bin truncated".into());
         }
         let mut feats = Vec::with_capacity(dim * count);
-        for c in body.chunks_exact(4) {
-            feats.push(f32::from_le_bytes(c.try_into().unwrap()));
+        for c in body.as_chunks::<4>().0 {
+            feats.push(f32::from_le_bytes(*c));
         }
         Ok((space, feats))
     }
