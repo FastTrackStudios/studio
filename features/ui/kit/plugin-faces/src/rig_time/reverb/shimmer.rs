@@ -810,14 +810,14 @@ pub fn tall(dark: bool) -> Face {
 
 /// Its portrait face: the same picture and knobs laid out for a room
 /// taller than wide (`kit::portrait_chrome`).
-pub fn portrait(dark: bool) -> Face {
+pub fn portrait_at(dark: bool, room: &kit::Upright) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let scene = kit::portrait_lane(NAME, |b, root| {
-        let panel = ground(b, root, kit::PORTRAIT, l);
+    let scene = kit::portrait_lane(room, NAME, |b, root| {
+        let panel = ground(b, root, (room.w, room.h), l);
         picture(
             b,
             panel,
-            kit::PORTRAIT_PICTURE,
+            room.picture,
             44.0,
             l,
         );
@@ -835,7 +835,7 @@ pub fn portrait(dark: bool) -> Face {
             bypass: ("purple", "On"),
             title_w: TITLE_W,
         };
-        kit::portrait_chrome_rows(
+        kit::portrait_chrome_rows(room, 
             b,
             panel,
             &t,
@@ -849,7 +849,17 @@ pub fn portrait(dark: bool) -> Face {
             |b, tn| title(b, tn, 30.0, 13.0, l.ink),
         );
     });
-    let mut f = kit::reverb_face(kit::portrait_file(FILE, dark), scene);
+    let mut f = kit::reverb_face(kit::portrait_file(room, FILE, dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
+}
+
+/// Its portrait face, for an upright room about as tall as wide.
+pub fn portrait(dark: bool) -> Face {
+    portrait_at(dark, &kit::UPRIGHT)
+}
+
+/// Its portrait face for a phone held upright, filling the screen.
+pub fn portrait_phone(dark: bool) -> Face {
+    portrait_at(dark, &kit::PHONE_UPRIGHT)
 }

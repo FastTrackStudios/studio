@@ -1947,38 +1947,58 @@ pub fn tall_chrome_rows(
     }
 }
 
-/// The portrait face's size: a room taller than wide (a phone held upright,
-/// an iPad's upright FX row, a narrow window, a plug-in's tall editor): the
-/// nameplate across the top, the picture under it, the Time knob, the
-/// front's knobs and the bypass in rows of three at a finger's size.
-pub const PORTRAIT_W: f64 = 390.0;
-pub const PORTRAIT_H: f64 = 460.0;
-pub const PORTRAIT: (f64, f64) = (PORTRAIT_W, PORTRAIT_H);
-/// Its picture, under the nameplate.
-pub const PORTRAIT_PICTURE: (f64, f64, f64, f64) = (10.0, 52.0, PORTRAIT_W - 20.0, 196.0);
+/// A room taller than wide a portrait face is drawn for: its size, its
+/// picture under the nameplate, how many rows of three controls it has
+/// under the picture, and its file's suffix.
+pub struct Upright {
+    pub w: f64,
+    pub h: f64,
+    pub picture: (f64, f64, f64, f64),
+    pub rows: usize,
+    pub suffix: &'static str,
+}
 
-/// A portrait face's canvas: `build` draws into the root, already
-/// [`PORTRAIT_W`] × [`PORTRAIT_H`].
-pub fn portrait_lane(name: &str, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
+/// An upright room about as tall as wide (an iPad's upright FX row, a
+/// narrow window, a plug-in's tall editor): the picture, then two rows.
+pub const UPRIGHT: Upright = Upright { w: 390.0, h: 460.0, picture: (10.0, 52.0, 370.0, 196.0), rows: 2, suffix: "portrait" };
+
+/// A phone held upright, the face filling the screen between its bars:
+/// a bigger picture, then four rows (the front's knobs and the back's).
+pub const PHONE_UPRIGHT: Upright = Upright { w: 390.0, h: 720.0, picture: (10.0, 52.0, 370.0, 292.0), rows: 4, suffix: "upright" };
+
+/// The [`UPRIGHT`] room's size and picture, for the faces built for it alone.
+pub const PORTRAIT_W: f64 = UPRIGHT.w;
+pub const PORTRAIT_H: f64 = UPRIGHT.h;
+pub const PORTRAIT: (f64, f64) = (UPRIGHT.w, UPRIGHT.h);
+pub const PORTRAIT_PICTURE: (f64, f64, f64, f64) = UPRIGHT.picture;
+
+/// A portrait face's canvas for `room`: `build` draws into the root,
+/// already `room.w × room.h`.
+pub fn portrait_lane(room: &Upright, name: &str, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
+    let (w, h) = (room.w, room.h);
     canvas(name, |b, root| {
-        ui::fit_root(b, root, PORTRAIT_W, PORTRAIT_H);
+        ui::fit_root(b, root, w, h);
         build(b, root);
-        ui::flush(b, root, PORTRAIT_W, PORTRAIT_H);
+        ui::flush(b, root, w, h);
     })
 }
 
-/// A portrait face's file: `<base>-portrait`, and its dark finish's.
+/// A portrait face's file for `room`: `<base>-<suffix>`, and its dark
+/// finish's.
 #[must_use]
-pub fn portrait_file(base: &str, dark: bool) -> &'static str {
-    Box::leak(if dark { format!("{base}-portrait-dark") } else { format!("{base}-portrait") }.into_boxed_str())
+pub fn portrait_file(room: &Upright, base: &str, dark: bool) -> &'static str {
+    let suffix = room.suffix;
+    Box::leak(if dark { format!("{base}-{suffix}-dark") } else { format!("{base}-{suffix}") }.into_boxed_str())
 }
 
-/// A portrait face's chrome on its ground `p` (the picture already drawn
-/// in [`PORTRAIT_PICTURE`]): the nameplate across the top, and under the
-/// picture, in rows of three, the Time knob, up to four of the front's
-/// knobs and the bypass. What else the face has is on its back and its
-/// host's More side. The same closures as [`tall_chrome`].
+/// A portrait face's chrome on its ground `p` (the picture already drawn in
+/// `room.picture`): the nameplate across the top, and under the picture,
+/// in rows of three at a finger's size, the Time knob, the front's knobs,
+/// the back's (as many as the room's rows hold) and the bypass last. What
+/// doesn't fit is on its back and its host's More side. The same closures
+/// as [`tall_chrome`].
 pub fn portrait_chrome(
+    room: &Upright,
     b: &mut Builder<'_>,
     p: NodeId,
     t: &Tall<'_>,
@@ -1987,24 +2007,30 @@ pub fn portrait_chrome(
     title: impl FnOnce(&mut Builder<'_>, NodeId),
 ) {
     let (ink, dim, lit, accent) = t.inks;
-    let preset_w = (PORTRAIT_W - t.title_w - 64.0).clamp(80.0, 180.0);
-    nameplate_right(b, p, t.ns, PORTRAIT_W, (12.0, 30.0), t.title_w, preset_w, 12.0, (accent, dim), title);
-    let top = PORTRAIT_PICTURE.1 + PORTRAIT_PICTURE.3 + 8.0;
-    let (cell_w, row_h) = (PORTRAIT_W / 3.0, (PORTRAIT_H - top) / 2.0);
+    let preset_w = (room.w - t.title_w - 64.0).clamp(80.0, 180.0);
+    nameplate_right(b, p, t.ns, room.w, (12.0, 30.0), t.title_w, preset_w, 12.0, (accent, dim), title);
+    let top = room.picture.1 + room.picture.3 + 8.0;
+    let rows = room.rows.max(1);
+    let (cell_w, row_h) = (room.w / 3.0, (room.h - top) / rows as f64);
     let cell = |i: usize| (cell_w * ((i % 3) as f64 + 0.5), top + row_h * (i / 3) as f64 + 38.0);
     let (tx, ty) = cell(0);
     let td = 50.0;
     time_knob(b, p, t.ns, (tx, ty - 8.0, td), 11.0, (ink, dim, lit), |b, pp, addr| time(b, pp, addr, (tx, ty - 8.0, td)));
-    for (i, (id, legend)) in t.main.iter().take(4).enumerate() {
+    // The front's knobs, then the back's, as many as fit before the bypass.
+    let more = tall_more(t.ns, t.main);
+    let room_for = rows * 3 - 2;
+    let knobs: Vec<(&str, &str)> = t.main.iter().chain(more.iter()).copied().take(room_for).collect();
+    for (i, (id, legend)) in knobs.iter().enumerate() {
         knob(b, p, &a(t.ns, id), legend, 48.0, cell(i + 1));
     }
-    let (bx, by) = cell(5);
+    let (bx, by) = cell(knobs.len() + 1);
     bypass(b, p, t.ns, bx, by, 44.0, t.bypass.0, t.bypass.1);
 }
 
 /// [`portrait_chrome`] for a face laid out with rows (`tall_chrome_rows`'):
 /// the portrait has its own.
 pub fn portrait_chrome_rows(
+    room: &Upright,
     b: &mut Builder<'_>,
     p: NodeId,
     t: &Tall<'_>,
@@ -2013,7 +2039,7 @@ pub fn portrait_chrome_rows(
     time: impl FnOnce(&mut Builder<'_>, NodeId, &str, (f64, f64, f64)),
     title: impl FnOnce(&mut Builder<'_>, NodeId),
 ) {
-    portrait_chrome(b, p, t, knob, time, title);
+    portrait_chrome(room, b, p, t, knob, time, title);
 }
 
 /// The params a tall face binds besides its block's: its nameplate's and
@@ -2118,7 +2144,7 @@ pub fn stub_tall(ns: &str, name: &str, base: &str, dark: bool) -> Face {
 /// A placeholder's portrait face, until its machine is drawn (as
 /// [`stub_tall`]).
 #[must_use]
-pub fn stub_portrait(ns: &str, name: &str, base: &str, dark: bool) -> Face {
+pub fn stub_portrait(ns: &str, name: &str, base: &str, dark: bool, room: &Upright) -> Face {
     let (ink, dim, top, bottom) = if dark {
         ("#e8e6e1", "#8a8d94", "#1d1f24", "#121317")
     } else {
@@ -2130,12 +2156,12 @@ pub fn stub_portrait(ns: &str, name: &str, base: &str, dark: bool) -> Face {
     } else {
         &[("size", "Size"), ("level", "Level")]
     };
-    let scene = portrait_lane(name, |b, root| {
-        let mut panel = draw::frame("Panel", 0.0, 0.0, PORTRAIT_W, PORTRAIT_H);
+    let scene = portrait_lane(room, name, |b, root| {
+        let mut panel = draw::frame("Panel", 0.0, 0.0, room.w, room.h);
         panel.fills = vec![draw::linear(180.0, &[(0.0, top), (1.0, bottom)])];
         panel.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
         let panel = b.add(root, panel);
-        let (px, py, pw, ph) = PORTRAIT_PICTURE;
+        let (px, py, pw, ph) = room.picture;
         let mut well = draw::frame("Picture", px, py, pw, ph);
         well.fills = vec![draw::linear(180.0, &[(0.0, "#0c0d10"), (1.0, "#16181d")])];
         well.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
@@ -2170,7 +2196,7 @@ pub fn stub_portrait(ns: &str, name: &str, base: &str, dark: bool) -> Face {
             bypass: (if ns == DLY { "blue" } else { "purple" }, "On"),
             title_w: name.chars().count() as f64 * 11.0 + 24.0,
         };
-        portrait_chrome(
+        portrait_chrome(room, 
             b,
             panel,
             &t,
@@ -2194,7 +2220,7 @@ pub fn stub_portrait(ns: &str, name: &str, base: &str, dark: bool) -> Face {
             },
         );
     });
-    let file = portrait_file(base, dark);
+    let file = portrait_file(room, base, dark);
     let mut f = if ns == DLY {
         delay_face(file, scene)
     } else {

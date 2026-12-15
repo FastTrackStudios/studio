@@ -111,28 +111,28 @@ pub fn tall_faces(dark: bool) -> Vec<Face> {
 
 /// Every one's portrait face, in the same order.
 #[must_use]
-pub fn portrait_faces(dark: bool) -> Vec<Face> {
+pub fn portrait_faces(dark: bool, phone: bool) -> Vec<Face> {
     faces(false)
         .into_iter()
         .zip(super::kit::VERB_ALGOS)
         .map(|(f, name)| match name {
-            "Room" => room::portrait(dark),
-            "Hall" => hall::portrait(dark),
-            "Plate" => plate::portrait(dark),
-            "Spring" => spring::portrait(dark),
-            "Cloud" => cloud::portrait(dark),
-            "Bloom" => bloom::portrait(dark),
-            "Shimmer" => shimmer::portrait(dark),
-            "Chorale" => chorale::portrait(dark),
-            "Magneto" => magneto::portrait(dark),
-            "NonLinear" => nonlinear::portrait(dark),
-            "Random" => random::portrait(dark),
-            "Swell" => swell::portrait(dark),
-            "Reflections" => reflections::portrait(dark),
-            "Velvet" => velvet::portrait(dark),
-            "FreeVerb" => freeverb::portrait(dark),
-            "Convolution" => convolution::portrait(dark),
-            _ => super::kit::stub_portrait(super::kit::VERB, name, f.file, dark),
+            "Room" => if phone { room::portrait_phone(dark) } else { room::portrait(dark) },
+            "Hall" => if phone { hall::portrait_phone(dark) } else { hall::portrait(dark) },
+            "Plate" => if phone { plate::portrait_phone(dark) } else { plate::portrait(dark) },
+            "Spring" => if phone { spring::portrait_phone(dark) } else { spring::portrait(dark) },
+            "Cloud" => if phone { cloud::portrait_phone(dark) } else { cloud::portrait(dark) },
+            "Bloom" => if phone { bloom::portrait_phone(dark) } else { bloom::portrait(dark) },
+            "Shimmer" => if phone { shimmer::portrait_phone(dark) } else { shimmer::portrait(dark) },
+            "Chorale" => if phone { chorale::portrait_phone(dark) } else { chorale::portrait(dark) },
+            "Magneto" => if phone { magneto::portrait_phone(dark) } else { magneto::portrait(dark) },
+            "NonLinear" => if phone { nonlinear::portrait_phone(dark) } else { nonlinear::portrait(dark) },
+            "Random" => if phone { random::portrait_phone(dark) } else { random::portrait(dark) },
+            "Swell" => if phone { swell::portrait_phone(dark) } else { swell::portrait(dark) },
+            "Reflections" => if phone { reflections::portrait_phone(dark) } else { reflections::portrait(dark) },
+            "Velvet" => if phone { velvet::portrait_phone(dark) } else { velvet::portrait(dark) },
+            "FreeVerb" => if phone { freeverb::portrait_phone(dark) } else { freeverb::portrait(dark) },
+            "Convolution" => if phone { convolution::portrait_phone(dark) } else { convolution::portrait(dark) },
+            _ => super::kit::stub_portrait(super::kit::VERB, name, f.file, dark, if phone { &super::kit::PHONE_UPRIGHT } else { &super::kit::UPRIGHT }),
         })
         .collect()
 }

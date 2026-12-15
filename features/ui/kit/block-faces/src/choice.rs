@@ -175,7 +175,7 @@ fn tiers_of(entry: &Value) -> Vec<Tier> {
     out.extend(sized(entry, "size", "face"));
     out.extend(variants(entry));
     out.extend(sized(entry, "tall_size", "tall"));
-    for room in ["ipad", "phone", "portrait"] {
+    for room in ["ipad", "phone", "portrait", "upright"] {
         if let Some(tier) = entry.get("tiers").and_then(|t| t.get(room)) {
             out.extend(sized(tier, "size", "face"));
             out.extend(variants(tier));

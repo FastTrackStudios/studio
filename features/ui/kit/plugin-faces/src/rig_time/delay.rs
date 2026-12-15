@@ -92,24 +92,24 @@ pub fn tall_faces(dark: bool) -> Vec<Face> {
 
 /// Every one's portrait face, in the same order.
 #[must_use]
-pub fn portrait_faces(dark: bool) -> Vec<Face> {
+pub fn portrait_faces(dark: bool, phone: bool) -> Vec<Face> {
     faces(false)
         .into_iter()
         .zip(super::kit::DELAY_ALGOS)
         .map(|(f, name)| match name {
-            "Tape" => tape::portrait(dark),
-            "Analog" => analog::portrait(dark),
-            "Lo-Fi" => lo_fi::portrait(dark),
-            "Shimmer" => shimmer::portrait(dark),
-            "Reverse" => reverse::portrait(dark),
-            "Ice" => ice::portrait(dark),
-            "Rhythm" => rhythm::portrait(dark),
-            "Drum" => drum::portrait(dark),
-            "Oil Can" => oil_can::portrait(dark),
-            "MultiTap" => multitap::portrait(dark),
-            "Spectral" => spectral::portrait(dark),
-            "Filter" => filter::portrait(dark),
-            _ => super::kit::stub_portrait(super::kit::DLY, name, f.file, dark),
+            "Tape" => if phone { tape::portrait_phone(dark) } else { tape::portrait(dark) },
+            "Analog" => if phone { analog::portrait_phone(dark) } else { analog::portrait(dark) },
+            "Lo-Fi" => if phone { lo_fi::portrait_phone(dark) } else { lo_fi::portrait(dark) },
+            "Shimmer" => if phone { shimmer::portrait_phone(dark) } else { shimmer::portrait(dark) },
+            "Reverse" => if phone { reverse::portrait_phone(dark) } else { reverse::portrait(dark) },
+            "Ice" => if phone { ice::portrait_phone(dark) } else { ice::portrait(dark) },
+            "Rhythm" => if phone { rhythm::portrait_phone(dark) } else { rhythm::portrait(dark) },
+            "Drum" => if phone { drum::portrait_phone(dark) } else { drum::portrait(dark) },
+            "Oil Can" => if phone { oil_can::portrait_phone(dark) } else { oil_can::portrait(dark) },
+            "MultiTap" => if phone { multitap::portrait_phone(dark) } else { multitap::portrait(dark) },
+            "Spectral" => if phone { spectral::portrait_phone(dark) } else { spectral::portrait(dark) },
+            "Filter" => if phone { filter::portrait_phone(dark) } else { filter::portrait(dark) },
+            _ => super::kit::stub_portrait(super::kit::DLY, name, f.file, dark, if phone { &super::kit::PHONE_UPRIGHT } else { &super::kit::UPRIGHT }),
         })
         .collect()
 }

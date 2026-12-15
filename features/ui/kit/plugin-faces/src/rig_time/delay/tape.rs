@@ -1035,7 +1035,7 @@ pub fn tall(dark: bool) -> Face {
 
 /// Its portrait face: the same picture and knobs laid out for a room
 /// taller than wide (`kit::portrait_chrome`).
-pub fn portrait(dark: bool) -> Face {
+pub fn portrait_at(dark: bool, room: &kit::Upright) -> Face {
     let (ink, grey, unit_fill) = if dark {
         (
             "#e8e9eb",
@@ -1049,8 +1049,8 @@ pub fn portrait(dark: bool) -> Face {
             [(0.0, "#bfc0c2"), (1.0, "#a9aaac")],
         )
     };
-    let scene = kit::portrait_lane("Tape", |b, root| {
-        let (w, h) = kit::PORTRAIT;
+    let scene = kit::portrait_lane(room, "Tape", |b, root| {
+        let (w, h) = (room.w, room.h);
         let unit = bay(b, root, "Unit", (0.0, 0.0, w, h), &unit_fill);
         let top = bay(
             b,
@@ -1234,7 +1234,7 @@ pub fn portrait(dark: bool) -> Face {
             bypass: ("blue", "On"),
             title_w: 74.0,
         };
-        kit::portrait_chrome(
+        kit::portrait_chrome(room, 
             b,
             unit,
             &t,
@@ -1265,9 +1265,19 @@ pub fn portrait(dark: bool) -> Face {
             },
         );
     });
-    let mut f = kit::delay_face(kit::portrait_file("60-dly-tape", dark), scene);
+    let mut f = kit::delay_face(kit::portrait_file(room, "60-dly-tape", dark), scene);
     f.params.extend(kit::tall_params(DLY));
     f
+}
+
+/// Its portrait face, for an upright room about as tall as wide.
+pub fn portrait(dark: bool) -> Face {
+    portrait_at(dark, &kit::UPRIGHT)
+}
+
+/// Its portrait face for a phone held upright, filling the screen.
+pub fn portrait_phone(dark: bool) -> Face {
+    portrait_at(dark, &kit::PHONE_UPRIGHT)
 }
 
 /// The routing grid's block: the VU kicking on the repeats under the head

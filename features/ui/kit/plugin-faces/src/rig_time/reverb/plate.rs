@@ -810,7 +810,7 @@ pub fn tall(dark: bool) -> Face {
 
 /// Its portrait face: the same picture and knobs laid out for a room
 /// taller than wide (`kit::portrait_chrome`).
-pub fn portrait(dark: bool) -> Face {
+pub fn portrait_at(dark: bool, room: &kit::Upright) -> Face {
     let (paint, ink, dim, well) = if dark {
         (
             "charcoal",
@@ -821,20 +821,20 @@ pub fn portrait(dark: bool) -> Face {
     } else {
         ("api", INK, DIM, [(0.0, "#6d7278"), (1.0, "#e2e5e8")])
     };
-    let scene = kit::portrait_lane("Plate", |b, root| {
+    let scene = kit::portrait_lane(room, "Plate", |b, root| {
         let panel = ui::panel(
             b,
             root,
             "panel.painted",
             paint,
-            kit::PORTRAIT_W,
-            kit::PORTRAIT_H,
+            room.w,
+            room.h,
             "none",
         );
         if let Some(n) = b.scene.node_mut(panel) {
             n.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
         }
-        let (tx, ty, tw, th) = kit::PORTRAIT_PICTURE;
+        let (tx, ty, tw, th) = room.picture;
         b.add(
             panel,
             draw::with_effects(
@@ -892,7 +892,7 @@ pub fn portrait(dark: bool) -> Face {
             bypass: ("purple", "In"),
             title_w: 84.0,
         };
-        kit::portrait_chrome(
+        kit::portrait_chrome(room, 
             b,
             panel,
             &t,
@@ -931,9 +931,19 @@ pub fn portrait(dark: bool) -> Face {
             },
         );
     });
-    let mut f = kit::reverb_face(kit::portrait_file("82-verb-plate", dark), scene);
+    let mut f = kit::reverb_face(kit::portrait_file(room, "82-verb-plate", dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
+}
+
+/// Its portrait face, for an upright room about as tall as wide.
+pub fn portrait(dark: bool) -> Face {
+    portrait_at(dark, &kit::UPRIGHT)
+}
+
+/// Its portrait face for a phone held upright, filling the screen.
+pub fn portrait_phone(dark: bool) -> Face {
+    portrait_at(dark, &kit::PHONE_UPRIGHT)
 }
 
 /// The routing grid's block: the steel plate through its window, its

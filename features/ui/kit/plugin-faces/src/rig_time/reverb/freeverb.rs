@@ -759,3 +759,8 @@ pub fn tall(dark: bool) -> Face {
 pub fn portrait(dark: bool) -> Face {
     shell::portrait(&UNIT, dark)
 }
+
+/// Its portrait face for a phone held upright.
+pub fn portrait_phone(dark: bool) -> Face {
+    shell::portrait_phone(&UNIT, dark)
+}

@@ -829,10 +829,10 @@ pub fn tall(dark: bool) -> Face {
 
 /// Its portrait face: the same picture and knobs laid out for a room
 /// taller than wide (`kit::portrait_chrome`).
-pub fn portrait(dark: bool) -> Face {
+pub fn portrait_at(dark: bool, room: &kit::Upright) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let scene = kit::portrait_lane(NAME, |b, root| {
-        let mut plate = draw::frame("Faceplate", 0.0, 0.0, kit::PORTRAIT_W, kit::PORTRAIT_H);
+    let scene = kit::portrait_lane(room, NAME, |b, root| {
+        let mut plate = draw::frame("Faceplate", 0.0, 0.0, room.w, room.h);
         plate.fills = vec![draw::linear(180.0, &l.plate)];
         plate.corner_radii = frame::document::proto::CornerRadii::uniform(4.0);
         let plate = b.add(
@@ -843,7 +843,7 @@ pub fn portrait(dark: bool) -> Face {
             .map(|i| {
                 vec![
                     (0.0, 1.0 + f64::from(i) * 2.05),
-                    (kit::PORTRAIT_W, 1.0 + f64::from(i) * 2.05),
+                    (room.w, 1.0 + f64::from(i) * 2.05),
                 ]
             })
             .collect();
@@ -851,7 +851,7 @@ pub fn portrait(dark: bool) -> Face {
             plate,
             ui::strokes("brush", &brush, 0.5, draw::solid(l.brush)),
         );
-        let (dx, dy, dw, dh) = kit::PORTRAIT_PICTURE;
+        let (dx, dy, dw, dh) = room.picture;
         let (dx, dy, dw, dh) = (dx + 4.0, dy + 4.0, dw - 8.0, dh - 8.0);
         let win = ui::display(b, plate, "Scope", dx, dy, dw, dh, LED, "crt");
         scope(b, win, &Scope::new(dw, dh, false));
@@ -869,7 +869,7 @@ pub fn portrait(dark: bool) -> Face {
             bypass: ("purple", "In"),
             title_w: 112.0,
         };
-        kit::portrait_chrome(
+        kit::portrait_chrome(room, 
             b,
             plate,
             &t,
@@ -882,7 +882,17 @@ pub fn portrait(dark: bool) -> Face {
             |b, tn| title(b, tn, (112.0, 30.0), 12.0, l.ink),
         );
     });
-    let mut f = kit::reverb_face(kit::portrait_file("89-verb-nonlinear", dark), scene);
+    let mut f = kit::reverb_face(kit::portrait_file(room, "89-verb-nonlinear", dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
+}
+
+/// Its portrait face, for an upright room about as tall as wide.
+pub fn portrait(dark: bool) -> Face {
+    portrait_at(dark, &kit::UPRIGHT)
+}
+
+/// Its portrait face for a phone held upright, filling the screen.
+pub fn portrait_phone(dark: bool) -> Face {
+    portrait_at(dark, &kit::PHONE_UPRIGHT)
 }

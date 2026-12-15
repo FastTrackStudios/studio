@@ -564,18 +564,18 @@ pub fn tall(dark: bool) -> Face {
 
 /// Its portrait face: the same picture and knobs laid out for a room
 /// taller than wide (`kit::portrait_chrome`).
-pub fn portrait(dark: bool) -> Face {
+pub fn portrait_at(dark: bool, room: &kit::Upright) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
     let (ink, dim) = (l.ink, l.dim);
-    let scene = kit::portrait_lane("Cloud", |b, root| {
-        let mut panel = draw::frame("Panel", 0.0, 0.0, kit::PORTRAIT_W, kit::PORTRAIT_H);
+    let scene = kit::portrait_lane(room, "Cloud", |b, root| {
+        let mut panel = draw::frame("Panel", 0.0, 0.0, room.w, room.h);
         panel.fills = vec![draw::linear(160.0, &l.panel)];
         panel.corner_radii = frame::document::proto::CornerRadii::uniform(10.0);
         let panel = b.add(
             root,
             draw::with_effects(panel, vec![draw::inner_shadow("#ffffff1a", 0.0, 1.0, 0.0)]),
         );
-        let (sx, sy, sw, sh) = kit::PORTRAIT_PICTURE;
+        let (sx, sy, sw, sh) = room.picture;
         let mut s = draw::frame("Sky", sx, sy, sw, sh);
         s.fills = vec![draw::linear(180.0, &l.sky)];
         s.clips_content = true;
@@ -603,7 +603,7 @@ pub fn portrait(dark: bool) -> Face {
             bypass: ("purple", "On"),
             title_w: 86.0,
         };
-        kit::portrait_chrome(
+        kit::portrait_chrome(room, 
             b,
             panel,
             &t,
@@ -620,9 +620,19 @@ pub fn portrait(dark: bool) -> Face {
             },
         );
     });
-    let mut f = kit::reverb_face(kit::portrait_file("84-verb-cloud", dark), scene);
+    let mut f = kit::reverb_face(kit::portrait_file(room, "84-verb-cloud", dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
+}
+
+/// Its portrait face, for an upright room about as tall as wide.
+pub fn portrait(dark: bool) -> Face {
+    portrait_at(dark, &kit::UPRIGHT)
+}
+
+/// Its portrait face for a phone held upright, filling the screen.
+pub fn portrait_phone(dark: bool) -> Face {
+    portrait_at(dark, &kit::PHONE_UPRIGHT)
 }
 
 /// The night sky laid out for a block (`s` square): the moon high, the

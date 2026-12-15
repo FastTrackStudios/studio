@@ -331,3 +331,8 @@ pub fn tall(dark: bool) -> Face {
 pub fn portrait(dark: bool) -> Face {
     MACHINE.portrait(dark)
 }
+
+/// Its portrait face for a phone held upright.
+pub fn portrait_phone(dark: bool) -> Face {
+    MACHINE.portrait_phone(dark)
+}
