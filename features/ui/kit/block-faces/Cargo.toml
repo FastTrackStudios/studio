@@ -10,13 +10,18 @@ description = "Which frame face a block wears and what its controls are on the b
 kind = "ui"
 
 [features]
+# A block's face drawn on the CPU and played by a pointer, from its markup
+# (`surface::FaceSurface`): what a browser draws a face with.
+face-surface = ["dep:frame", "frame/embed"]
 # A block's face as a plug-in's editor (`editor::BlockEditor`, a nice-plug
 # `EmbeddedEditor`): what an effect's plug-in build turns on.
-plugin-editor = ["dep:frame", "frame/embed", "frame/nice-plug", "frame/io"]
+plugin-editor = ["face-surface", "frame/nice-plug", "frame/io"]
 
 [dependencies]
 # The delay machines' and reverb algorithms' names, which pick the face a block wears.
 delay.workspace = true
 reverb.workspace = true
 serde_json.workspace = true
-frame = { workspace = true, optional = true }
+# Not the workspace's (its `live` is a window's, which a browser hasn't):
+# only what a feature here turns on.
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "9dbe03a964e94947a53193244d05006eb32728dd", default-features = false, optional = true }
