@@ -13407,6 +13407,7 @@ dependencies = [
  "item",
  "midi",
  "midi-item",
+ "plugin-host",
  "processor",
  "processor-conformance",
  "tempo-map",
@@ -16506,6 +16507,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "clap-extensions",
  "memmap2",
  "midi",
  "parameters",
@@ -21905,6 +21907,7 @@ version = "26.12.3"
 dependencies = [
  "au-host",
  "audio",
+ "clap-extensions",
  "clap-host",
  "plugin-audio",
  "plugin-host",

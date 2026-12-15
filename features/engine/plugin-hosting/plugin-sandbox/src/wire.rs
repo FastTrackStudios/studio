@@ -1,5 +1,8 @@
 //! What the engine and a child say over the child's pipes: small messages,
-//! one JSON line each, strictly a request then its answer.
+//! one JSON line each. The engine asks ([`Request`]) and the child answers
+//! ([`Answer`]); the other way, a plug-in in the child calls the engine's
+//! actions ([`Call`], `host-actions/1`) and the engine replies ([`Reply`]).
+//! Each kind has its own prefix, so a reader tells them apart.
 //!
 //! Every line the protocol writes starts with [`PREFIX`]; a reader skips
 //! any other line, so a plug-in that prints to the child's stdout can't
@@ -11,11 +14,13 @@ use std::{
 };
 
 use parameters::{Normalized, ParameterId};
-use plugin_host::{Descriptor, InstanceAction, PluginError, State};
+use plugin_host::{Descriptor, InstanceAction, PluginError, State, TrackTimeline};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-/// What starts every protocol line.
+/// What starts every request and answer line.
 pub const PREFIX: &str = "FTS-SANDBOX/1 ";
+/// What starts every call and reply line (the child's calls of the engine).
+pub const CALL_PREFIX: &str = "FTS-SANDBOX-CALL/1 ";
 
 /// What the engine asks a child. The child hosts one instance; the
 /// instance is never named.
@@ -44,6 +49,52 @@ pub enum Request {
     Sound { region: PathBuf, rate: f32 },
     /// Stop serving blocks: the engine dropped the sound.
     Silence,
+    /// Its track's timeline now (`host-timeline/1`).
+    SetTimeline { timeline: Option<TrackTimeline> },
+    /// Whether its plug-in claimed the timeline's playback.
+    PlaybackClaimed,
+}
+
+/// A plug-in's call of the engine's actions (`host-actions/1`), as the
+/// child forwards it. Subscriptions don't cross: a subscriber is the
+/// plug-in's, in the child (its `timeline` topic is answered there).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "call", rename_all = "snake_case")]
+pub enum Call {
+    List,
+    Describe { id: String },
+    Run { id: String, args_json: String },
+    LoadFile { reference: String, blake3: Option<String> },
+}
+
+/// Why a call failed, as `host-actions/1` says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "failed", rename_all = "snake_case")]
+pub enum CallError {
+    Unsupported,
+    NotFound { what: String },
+    Failed { why: String },
+}
+
+/// A numbered call, and its numbered reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Called {
+    pub number: u64,
+    pub call: Call,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reply {
+    pub number: u64,
+    /// Text for `list`, `describe` and `run`; bytes for `load_file`.
+    pub answer: Result<serde_json::Value, CallError>,
+}
+
+/// A line read: the main conversation's, or a call's.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line<T, U> {
+    Main(T),
+    Call(U),
 }
 
 /// An answer: the value asked for (JSON), or why not.
@@ -58,6 +109,40 @@ pub fn send(to: &mut dyn Write, message: &impl Serialize) -> io::Result<()> {
     let json = serde_json::to_string(message).map_err(io::Error::other)?;
     writeln!(to, "{PREFIX}{json}")?;
     to.flush()
+}
+
+/// Write `message` as one call or reply line.
+///
+/// # Errors
+///
+/// The pipe is closed or broken.
+pub fn send_call(to: &mut dyn Write, message: &impl Serialize) -> io::Result<()> {
+    let json = serde_json::to_string(message).map_err(io::Error::other)?;
+    writeln!(to, "{CALL_PREFIX}{json}")?;
+    to.flush()
+}
+
+/// The next line of either kind, read as `T` (the main conversation's) or
+/// `U` (a call's); `None` when the pipe has closed.
+///
+/// # Errors
+///
+/// The pipe broke, or a line isn't what its prefix says.
+pub fn receive_either<T: DeserializeOwned, U: DeserializeOwned>(from: &mut dyn BufRead) -> io::Result<Option<Line<T, U>>> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if from.read_line(&mut line)? == 0 {
+            return Ok(None);
+        }
+        let text = line.trim_end();
+        if let Some(json) = text.strip_prefix(PREFIX) {
+            return serde_json::from_str(json).map(|main| Some(Line::Main(main))).map_err(io::Error::other);
+        }
+        if let Some(json) = text.strip_prefix(CALL_PREFIX) {
+            return serde_json::from_str(json).map(|call| Some(Line::Call(call))).map_err(io::Error::other);
+        }
+    }
 }
 
 /// The next protocol line, read as `T`; `None` when the pipe has closed.

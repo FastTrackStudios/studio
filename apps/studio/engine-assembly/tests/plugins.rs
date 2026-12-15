@@ -369,3 +369,40 @@ fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
         assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
     }
 }
+
+fn both(wav: Vec<u8>) -> Vec<(f32, f32)> {
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    let samples: Vec<f32> = reader.samples::<f32>().map(|sample| sample.expect("a sample")).collect();
+    samples.chunks(2).map(|pair| (pair[0], pair[1])).collect()
+}
+
+#[test]
+fn a_plug_in_reading_its_tracks_timeline_is_given_its_notes_and_plays_them_itself() {
+    test_plugins::binary("clap-host", "clap-scan");
+    test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: BLOCK, ..Config::default() }).expect("the offline output always opens");
+    engine.host_plugins(vec![test_plugins::bundles().reading.clone()]);
+    click_track(&engine, 1);
+    add(&engine, 1, effect_block(10, &format!("clap:{}", test_plugins::TIMELINE), ""));
+    // Its claim is read on the report timer.
+    engine.report();
+    let _ = engine.transport.execute(TransportAction::Stop);
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    // It reads the timeline again on its main thread once it sees the
+    // revision move: a block or more later.
+    let mut heard = Vec::new();
+    for _ in 0..400 {
+        heard = both(engine.render_wav(u64::from(BLOCK)).unwrap());
+        if heard.last().is_some_and(|(notes, _)| *notes == 4.0) {
+            break;
+        }
+    }
+    let (notes, revision) = *heard.last().expect("a frame");
+    // The click's four notes; the host has no `echo` action, so nothing added.
+    assert_eq!(notes, 4.0, "{:?}", &heard[heard.len() - 4..]);
+    assert!(revision >= 1.0, "revision {revision}");
+    let reports = engine.effects();
+    assert!(reports.iter().any(|report| report.plays_from_timeline), "{reports:?}");
+}

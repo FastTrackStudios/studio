@@ -38,6 +38,8 @@ pub struct Backend {
     pub sound: Arc<dyn PluginSound>,
     /// Swapping rebuilt bundles in, where it can.
     pub reloading: Option<ReloadingRef>,
+    /// Giving its instances their track's timeline, where its format can.
+    pub feed: Option<plugin_host::TimelineFeedRef>,
 }
 
 /// The sandbox, and the formats it can host so far.
@@ -302,5 +304,19 @@ impl Placing for PluginRouter {
         }
         lock(&self.0.chosen).insert(id, placement);
         Ok(())
+    }
+}
+
+/// The timeline goes to the host that made the instance; a host whose
+/// format has no way to give it takes nothing and claims nothing.
+impl plugin_host::TimelineFeed for PluginRouter {
+    fn set_timeline(&self, instance: InstanceId, timeline: Option<plugin_host::TrackTimeline>) -> Result<(), PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.feed.as_ref().map_or(Ok(()), |feed| feed.set_timeline(inner, timeline))
+    }
+
+    fn playback_claimed(&self, instance: InstanceId) -> Result<bool, PluginError> {
+        let (backend, inner) = self.route(instance)?;
+        backend.feed.as_ref().map_or(Ok(false), |feed| feed.playback_claimed(inner))
     }
 }

@@ -579,6 +579,7 @@ fn hosting(
         host: Arc::clone(host) as plugin_host::PluginHostRef,
         sound: Box::new(move |instance, rate| sound(&made, instance, rate)),
         reloading: None,
+        feed: None,
     }
 }
 

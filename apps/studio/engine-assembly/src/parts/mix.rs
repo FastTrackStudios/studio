@@ -13,6 +13,7 @@ use session::SessionHost as _;
 use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
+use plugin_host::TimelineFeed as _;
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
@@ -123,6 +124,11 @@ pub(crate) struct Mix {
     /// What makes hosted plug-ins' sound, when a host runs. Shared with
     /// the mixdown, whose copies of the song host instances of their own.
     pub(crate) hosting: Option<Arc<Hosting>>,
+    /// Tracks whose hosted plug-in claimed its timeline's playback
+    /// (`host-timeline/1`): their MIDI items aren't sent to it as events.
+    pub(crate) claimed: std::collections::BTreeSet<TrackId>,
+    /// The hosted effects that claimed it.
+    pub(crate) claimed_by: std::collections::BTreeSet<Effect>,
     /// The built-in effects the app gave the engine (`register_effects`):
     /// none until it does. Shared with the mixdown too.
     pub(crate) built_ins: crate::effects::BuiltInsRef,
@@ -302,6 +308,14 @@ impl Live {
                 *held = route;
             }
         }
+    }
+}
+
+/// The track whose chain holds effect `id`, if a track's.
+fn track_of(project: &ProjectState, id: Effect) -> Option<TrackId> {
+    match project_graph::effects::find(&project.effects, id)?.owner {
+        effect_chains::Owner::Track(track) => Some(track),
+        effect_chains::Owner::Input(_) | effect_chains::Owner::Item(_) | effect_chains::Owner::Master | effect_chains::Owner::Monitoring => None,
     }
 }
 
@@ -717,11 +731,17 @@ impl Mix {
         let hold = self.lighting.hold();
         let mut checked = std::mem::take(&mut self.checked);
         let swapped = std::mem::take(&mut self.swapped);
+        self.read_claims(project);
         let following: Vec<_> = self
             .players
             .iter()
             .filter(|((id, kind), _)| !swapped.contains(&(*id, *kind)))
-            .map(|((id, kind), player)| (player, followed(project, *id, kind, &plays, &self.kinds, &mut checked)))
+            .map(|((id, kind), player)| {
+                // A plug-in playing the track's notes from its timeline isn't
+                // sent them too; live input still reaches it.
+                let claimed = *kind == midi_item::KIND && self.claimed.contains(id);
+                (player, if claimed { Vec::new() } else { followed(project, *id, kind, &plays, &self.kinds, &mut checked) })
+            })
             .collect();
         if self.loading.loading() {
             // What the audio players are about to open: the load's media.
@@ -738,8 +758,42 @@ impl Mix {
                 player.follow(&[], &song);
             }
         }
+        self.give_timelines(project, &song, &plays, &mut checked);
         self.checked = checked;
         drop(hold);
+    }
+
+    /// Every hosted plug-in on a track given its track's timeline (its MIDI
+    /// as it plays, whatever the claim; `host-timeline/1`). A timeline the
+    /// same as the last moves nothing.
+    fn give_timelines(&self, project: &ProjectState, song: &Song<'_>, plays: &[Plays], checked: &mut std::collections::HashMap<usize, (String, item::KindData, bool)>) {
+        let Some(feed) = self.hosting.as_ref().and_then(|hosting| hosting.feed.as_ref()) else { return };
+        for (id, node) in &self.effects {
+            let Some(instance) = node.instance else { continue };
+            let timeline = track_of(project, *id).and_then(|track| {
+                let items = followed(project, track, midi_item::KIND, plays, &self.kinds, checked);
+                midi_item_player::timeline(&items.iter().collect::<Vec<_>>(), song)
+            });
+            // A host that can't take it now is given it again on the next follow.
+            let _ = feed.set_timeline(instance, timeline);
+        }
+    }
+
+    /// Which tracks' hosted plug-ins have claimed their timeline's playback
+    /// now: whether that changed (the tracks' players then follow again).
+    pub(crate) fn read_claims(&mut self, project: &ProjectState) -> bool {
+        let Some(feed) = self.hosting.as_ref().and_then(|hosting| hosting.feed.clone()) else { return false };
+        let claimed_by: std::collections::BTreeSet<Effect> = self
+            .effects
+            .iter()
+            .filter(|(_, node)| node.instance.is_some_and(|instance| feed.playback_claimed(instance).unwrap_or(false)))
+            .map(|(id, _)| *id)
+            .collect();
+        let claimed: std::collections::BTreeSet<TrackId> = claimed_by.iter().filter_map(|id| track_of(project, *id)).collect();
+        let changed = claimed != self.claimed;
+        self.claimed = claimed;
+        self.claimed_by = claimed_by;
+        changed
     }
 
     /// The players of `song` (its folder; `project` its project) made ready:

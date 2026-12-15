@@ -18,9 +18,11 @@ processor.workspace = true
 midi.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
+# A track's MIDI as a hosted plug-in's timeline (`timeline`).
+plugin-host.workspace = true
+tempo-map.workspace = true
 
 [dev-dependencies]
-tempo-map.workspace = true
 track.workspace = true
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
