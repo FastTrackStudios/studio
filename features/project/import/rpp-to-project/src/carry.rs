@@ -596,6 +596,54 @@ pub(crate) fn envelopes(
 /// is where its bottom sits, so ours is REAPER's less half the amplitude.
 /// (Read from REAPER's file format; not yet checked against a file REAPER
 /// itself saved with items levelled.)
+/// An item's playing take's envelopes (REAPER keeps them in the take,
+/// timed from the item's start, as an item's are here): volume, pan and
+/// mute on the item's own targets. One of another kind (pitch, a plug-in's)
+/// is noted; so is any of an item with several takes, whose envelopes
+/// would play over every take here.
+pub(crate) fn item_envelopes(item: item::ItemId, blocks: &[String], takes: usize, numbers: &mut Numbers, place: &Place, notes: &mut Notes) -> Vec<Envelope> {
+    let mut envelopes = Vec::new();
+    for block in blocks {
+        let Some(name) = block.trim_start().strip_prefix('<').and_then(|rest| rest.split_whitespace().next()) else { continue };
+        if !name.ends_with("ENV") {
+            continue;
+        }
+        let target = match name {
+            _ if takes > 1 => None,
+            "VOLENV" => Some(Target::ItemVolume(item)),
+            "PANENV" => Some(Target::ItemPan(item)),
+            "MUTEENV" => Some(Target::ItemMute(item)),
+            _ => None,
+        };
+        let (Some(target), Ok((points, ..))) = (target, rpp::Envelope::parse_envelope_content(block)) else {
+            notes.add(place, What::Envelopes { count: 1 });
+            continue;
+        };
+        // ACT 0: switched off; DEFSHAPE: the shape a point without its own takes.
+        let field = |key: &str| block.lines().map(str::trim).find_map(|line| line.strip_prefix(key)?.split_whitespace().next()?.parse::<i32>().ok());
+        let default_shape = Shape::from_reaper(field("DEFSHAPE ").unwrap_or(0));
+        let mute = name == "MUTEENV";
+        envelopes.push(Envelope {
+            points: points
+                .iter()
+                .map(|point| Point {
+                    at: point.position,
+                    value: if mute { 1.0 - point.value.clamp(0.0, 1.0) } else { point.value },
+                    shape: match point.shape {
+                        EnvelopePointShape::Default => default_shape,
+                        shape => Shape::from_reaper(shape as i32),
+                    },
+                    tension: point.bezier_tension.unwrap_or(0.0),
+                })
+                .collect(),
+            bypassed: field("ACT ") == Some(0),
+            default_shape,
+            ..Envelope::new(numbers.envelope(), target.address())
+        });
+    }
+    envelopes
+}
+
 pub(crate) fn carry_items(from: &[rpp::types::envelope::AutomationItem], envelope: EnvelopeId, items: &mut Vec<automation::AutomationItem>) {
     for item in from {
         let id = automation::AutomationItemId(items.len() as u64 + 1);

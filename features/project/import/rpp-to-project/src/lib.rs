@@ -262,7 +262,10 @@ pub fn open(file: &ReaperProject) -> Opened {
             let next = ItemId(parts.items.len() as u64 + 1);
             // `LANE`: an index into the track's lanes, an id here.
             let lane = item.lane.and_then(|lane| usize::try_from(lane).ok()).and_then(|lane| lane_ids.get(lane).copied());
+            let take_blocks = playing_take(item).map_or(&[][..], |take| take.extra_blocks.as_slice());
+            let take_count = item.takes.len();
             if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
+                parts.envelopes.extend(carry::item_envelopes(item.id, take_blocks, take_count, &mut numbers, &place, &mut notes));
                 if let Some(comping) = takes {
                     parts.compings.push(OwnedComping {
                         owner: Owner::Item(item.id),
@@ -567,10 +570,6 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
         notes.add(place, What::TakeColor);
     }
-    let envelopes = take.extra_blocks.iter().filter(|block| is_envelope(block)).count();
-    if envelopes > 0 {
-        notes.add(place, What::Envelopes { count: envelopes });
-    }
     if !item.is_valid() {
         notes.add(place, What::Unplayable { length: from.length });
         return false;
@@ -607,15 +606,6 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
     Some((data, take_rate(take, place, notes)))
 }
 
-
-/// A take's own envelope block: `<VOLENV`, `<PANENV`, `<MUTEENV`, `<PITCHENV`.
-fn is_envelope(block: &str) -> bool {
-    block
-        .trim_start()
-        .strip_prefix('<')
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|name| name.ends_with("ENV"))
-}
 
 /// The item's volume × its take's (`VOLPAN`, `TAKEVOLPAN`): the old loader's
 /// `item.volume` and take `volume` (`project_loader.rs:540`, `:905`), which
