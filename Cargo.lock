@@ -16364,6 +16364,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-scan"
+version = "26.12.3"
+dependencies = [
+ "plugin-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21677,9 +21686,11 @@ dependencies = [
  "plugin-host",
  "plugin-host-conformance",
  "plugin-sandbox",
+ "plugin-scan",
  "processor",
  "test-plugins",
  "time 26.12.3",
+ "vst3-host",
 ]
 
 [[package]]

@@ -1,16 +1,18 @@
 //! The wiring of `sandboxed-plugin`, the program each sandboxed plug-in
-//! runs in: which host opens a plug-in of each format in the child.
-//! `plugin_sandbox::child` does the rest.
+//! runs in, and the scan's helper: which host opens a plug-in of each
+//! format in the child. `plugin_sandbox::child` and `plugin_scan` do the
+//! rest.
 
 use std::{
-    io::{self, BufReader},
-    path::PathBuf,
+    io::{self, BufReader, Write},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
-use clap_host::{ClapHost, Setup};
-use plugin_host::{Descriptor, Format, PluginError};
+use clap_host::ClapHost;
+use plugin_host::{Descriptor, Format, PluginError, PluginHost, PluginId, ScanFailure, ScanReport};
 use plugin_sandbox::child::{self, Opened};
+use vst3_host::Vst3Host;
 
 /// Serve one plug-in on this process's stdin and stdout until stdin
 /// closes.
@@ -23,6 +25,65 @@ pub fn serve() -> io::Result<()> {
     child::run(&open, &mut from, &mut io::stdout().lock())
 }
 
+/// Read one bundle of `format` (its prefix: `clap`, `vst3`) and print what
+/// it holds as the scan's one line. A plug-in that crashes here takes only
+/// this process; the scan reports it.
+///
+/// # Errors
+///
+/// Stdout is closed.
+pub fn scan(format: &str, bundle: &Path) -> io::Result<()> {
+    let report = match PluginId::parse(&format!("{format}:-")) {
+        Ok(id) => read(id.format, bundle),
+        Err(_) => ScanReport {
+            failed: vec![ScanFailure {
+                path: bundle.display().to_string(),
+                why: format!("{format} isn't a format this program reads"),
+            }],
+            ..ScanReport::default()
+        },
+    };
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", plugin_scan::helper::line(&report))?;
+    out.flush()
+}
+
+/// What `bundle` holds, read by its format's host in this process.
+fn read(format: Format, bundle: &Path) -> ScanReport {
+    let bundles = [bundle.to_path_buf()];
+    match format {
+        Format::Clap => clap_alone().scan_only(&bundles),
+        Format::Vst3 => vst3_alone().scan_only(&bundles),
+        Format::Vst | Format::Au | Format::Lv2 | Format::Js | Format::BuiltIn => ScanReport {
+            failed: vec![ScanFailure {
+                path: bundle.display().to_string(),
+                why: format!("{} plug-ins aren't read here yet", format.prefix()),
+            }],
+            ..ScanReport::default()
+        },
+    }
+}
+
+/// A CLAP host that knows only what it's told to read.
+fn clap_alone() -> ClapHost {
+    ClapHost::new(clap_host::Setup {
+        folders: Vec::new(),
+        helper: None,
+        // On macOS a plug-in's window must be made on the process's main
+        // thread, which runs no AppKit loop here yet.
+        editors: !cfg!(target_os = "macos"),
+    })
+}
+
+/// A VST3 host that knows only what it's told to read.
+fn vst3_alone() -> Vst3Host {
+    Vst3Host::new(vst3_host::Setup {
+        folders: Vec::new(),
+        editors: false,
+        find: None,
+    })
+}
+
 /// The host for `plugin`'s format, with only its bundle read (here, in the
 /// child: a plug-in that crashes as it's read takes only the child).
 fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
@@ -30,24 +91,25 @@ fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
         id: plugin.id.to_string(),
         why: why.into(),
     };
-    let bundle = plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?;
+    let bundles = [plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?];
     match plugin.id.format {
         Format::Clap => {
-            let host = ClapHost::new(Setup {
-                folders: Vec::new(),
-                helper: None,
-                // On macOS a plug-in's window must be made on the process's
-                // main thread, which runs no AppKit loop here yet.
-                editors: !cfg!(target_os = "macos"),
-            });
-            host.scan_only(&[bundle]);
+            let host = clap_alone();
+            host.scan_only(&bundles);
             Ok(Opened {
                 host: Arc::new(host.clone()),
                 sound: Arc::new(host),
             })
         }
-        Format::Vst3 | Format::Vst | Format::Au | Format::Lv2 | Format::Js | Format::BuiltIn => {
-            Err(unhosted("the sandbox doesn't host this format"))
+        Format::Vst3 => {
+            let host = vst3_alone();
+            host.scan_only(&bundles);
+            host.describe(plugin.id.clone())?;
+            Ok(Opened {
+                host: Arc::new(host.clone()),
+                sound: Arc::new(host),
+            })
         }
+        Format::Vst | Format::Au | Format::Lv2 | Format::Js | Format::BuiltIn => Err(unhosted("the sandbox doesn't host this format")),
     }
 }
