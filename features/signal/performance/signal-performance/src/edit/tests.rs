@@ -214,3 +214,18 @@ fn an_edit_reads_and_writes_as_json() {
     assert!(text.contains("\"edit\":\"move_patch\""), "{text}");
     assert_eq!(serde_json::from_str::<ProfileEdit>(&text).expect("read"), edit);
 }
+
+#[test]
+fn a_stack_duplicated_comes_just_after_it_with_every_patch_and_a_name_of_its_own() {
+    let p = rig();
+    let from = p.stacks[0].clone();
+    let (next, made) = after(&p, ProfileEdit::DuplicateStack { stack: from.id.clone(), name: "Clean Two".into() });
+    let copy = &next.stacks[1];
+    assert_eq!((copy.name.as_str(), copy.id.0.as_str()), ("Clean Two", "clean-two"));
+    assert_eq!(names(copy), names(&from), "every patch");
+    assert_eq!(copy.colour, from.colour);
+    assert_eq!(next.stacks.len(), p.stacks.len() + 1);
+    assert_eq!(made.stack, Some(sid("clean-two")));
+    refused(&p, ProfileEdit::DuplicateStack { stack: from.id.clone(), name: from.name.to_lowercase() }, EditError::Taken(from.name.to_lowercase()));
+    refused(&p, ProfileEdit::DuplicateStack { stack: sid("nope"), name: "X".into() }, EditError::NoStack(sid("nope")));
+}

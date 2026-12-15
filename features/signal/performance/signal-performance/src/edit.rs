@@ -28,6 +28,8 @@ pub enum ProfileEdit {
         from: PatchFrom,
     },
     RenameStack { stack: StackId, name: String },
+    /// A copy of `stack`, every patch of it, named `name`, just after it.
+    DuplicateStack { stack: StackId, name: String },
     /// Refused for the last stack. Its switches go empty; the playing patch,
     /// if it was here, becomes the first stack's.
     DeleteStack { stack: StackId },
@@ -113,6 +115,7 @@ impl Profile {
                 self.stacks[at].name = name;
                 Ok(about(stack, None))
             }
+            ProfileEdit::DuplicateStack { stack, name } => self.duplicate_stack(&stack, &name),
             ProfileEdit::DeleteStack { stack } => self.delete_stack(&stack),
             ProfileEdit::MoveStack { stack, to } => {
                 let at = self.stack_at(&stack)?;
@@ -169,6 +172,20 @@ impl Profile {
         let first = patch.id.clone();
         self.stacks.push(Stack { id: id.clone(), name, colour, patches: alloc::vec![patch], playing_patch: 0 });
         Ok(about(id, Some(first)))
+    }
+
+    fn duplicate_stack(&mut self, stack: &StackId, name: &str) -> Result<Edited, EditError> {
+        let name = named(name)?;
+        let at = self.stack_at(stack)?;
+        if self.stacks.iter().any(|s| same(&s.name, &name)) {
+            return Err(EditError::Taken(name));
+        }
+        let taken: Vec<&str> = self.stacks.iter().map(|s| s.id.0.as_str()).collect();
+        let id = StackId(free_id(&name, &taken));
+        let copy = Stack { id: id.clone(), name, ..self.stacks[at].clone() };
+        let opens = copy.patches.get(copy.playing_patch).map(|patch| patch.id.clone());
+        self.stacks.insert(at + 1, copy);
+        Ok(about(id, opens))
     }
 
     fn delete_stack(&mut self, stack: &StackId) -> Result<Edited, EditError> {

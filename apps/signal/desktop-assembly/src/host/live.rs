@@ -122,6 +122,7 @@ fn stack_edit(profile: &Profile, ask: &signal_live::StackEdit) -> Result<signal_
         Wanted::RenameProfile { name } => Edit::RenameProfile { name: name.clone() },
         Wanted::NewStack { name, colour } => Edit::NewStack { name: name.clone(), colour: colour.clone().unwrap_or_else(|| NEW_STACK_COLOUR.to_owned()), from: PatchFrom::Empty },
         Wanted::RenameStack { stack: s, name } => Edit::RenameStack { stack: stack(s)?, name: name.clone() },
+        Wanted::DuplicateStack { stack: s, name } => Edit::DuplicateStack { stack: stack(s)?, name: name.clone() },
         Wanted::DeleteStack { stack: s } => Edit::DeleteStack { stack: stack(s)? },
         Wanted::MoveStack { stack: s, to } => Edit::MoveStack { stack: stack(s)?, to: *to },
         Wanted::NewPatch { stack: s, name, copy_of } => {
@@ -879,5 +880,10 @@ mod stack_edit_tests {
         assert_eq!(copy, Ok(ProfileEdit::NewPatch { stack: stack.id.clone(), name: "Y".into(), from: PatchFrom::Copy { stack: stack.id.clone(), patch: patch.id.clone() } }));
         assert!(matches!(stack_edit(&profile, &StackEdit::NewStack { name: "Z".into(), colour: None }), Ok(ProfileEdit::NewStack { colour, .. }) if colour == super::NEW_STACK_COLOUR));
         assert_eq!(stack_edit(&profile, &StackEdit::DeleteStack { stack: "nowhere".into() }), Err("no stack nowhere".to_owned()));
+        let first = profile.stacks[0].clone();
+        assert_eq!(
+            stack_edit(&profile, &StackEdit::DuplicateStack { stack: first.name.clone(), name: "Twin".into() }),
+            Ok(ProfileEdit::DuplicateStack { stack: first.id, name: "Twin".into() })
+        );
     }
 }
