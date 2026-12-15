@@ -239,7 +239,7 @@ pub fn BuildSide() -> Element {
                 signal_widgets::PopupHost::try_use(),
                 adding(),
                 Item::name("stack", "New stack", new_name.clone(), "Make", taken.clone()),
-                EventHandler::new(move |picked: Picked| act(&rig, Some(ProfileEdit::NewStack { name: picked.text, colour: next_colour.to_owned() }))),
+                EventHandler::new(move |picked: Picked| act(&rig, Some(ProfileEdit::NewStack { name: picked.text, colour: next_colour.to_owned(), from: PatchFrom::Empty }))),
             );
         }
     };

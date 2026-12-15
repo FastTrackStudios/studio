@@ -233,6 +233,16 @@ pub trait RigFiles: Send + Sync {
         let _ = module;
         Err(PresetError::Files { why: alloc::format!("no module preset {name}") })
     }
+    /// Profile `name` as kept (another than the one playing, to take
+    /// patches from).
+    ///
+    /// # Errors
+    ///
+    /// There's none of that name, or it can't be read (these files keep
+    /// none).
+    fn load_profile(&self, name: &str) -> Result<crate::Profile, PresetError> {
+        Err(PresetError::Files { why: alloc::format!("no profile {name}") })
+    }
     /// A new profile, `profile`, kept under its name (beside the one
     /// playing, which this never touches).
     ///

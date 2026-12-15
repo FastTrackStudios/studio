@@ -248,6 +248,10 @@ impl RigFiles for FakeFiles {
         lock(&self.modules).get(&(module.to_owned(), name.to_owned())).cloned().ok_or_else(|| PresetError::Files { why: format!("no module preset {name}") })
     }
 
+    fn load_profile(&self, name: &str) -> Result<Profile, PresetError> {
+        lock(&self.saved).iter().rev().find(|p| p.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| PresetError::Files { why: format!("no profile {name}") })
+    }
+
     fn create_profile(&self, profile: &Profile) -> Result<(), PresetError> {
         check_name(&profile.name)?;
         if self.profiles.iter().chain(lock(&self.saved).iter().map(|p| &p.name)).any(|name| name.eq_ignore_ascii_case(&profile.name)) {

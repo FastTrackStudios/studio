@@ -6,7 +6,9 @@
 //! files' (Signal's home), read as it opens:
 //!
 //!   Patches    every stack's patches: a tap plays it
-//!   Profiles   the profiles saved in Signal's home: the loaded one marked
+//!   Profiles   the profiles saved in Signal's home: the loaded one marked;
+//!              a tap on another lists its patches to take into this one
+//!              (into a stack, or a new stack: `take`)
 //!   Modules    each module's presets (Core, Amp, Drive, Time, Delay,
 //!              Reverb…), a preset's variations beside it (old Signal's
 //!              preset columns): a tap puts the variation's blocks on the
@@ -320,6 +322,42 @@ fn applies(kind: &Kind, rig: &Rig) -> bool {
     }
 }
 
+/// Profile `name`'s patches in a menu at `(x, y)`; one picked, where it
+/// goes in the profile loaded, then it taken there (played at once).
+fn take_from(rig: &Rig, host: Option<signal_widgets::PopupHost>, name: &str, x: f64, y: f64) {
+    let source = match rig.live.files.load_profile(name) {
+        Ok(source) => source,
+        Err(why) => return rig.say(format!("{name} didn't open: {why}")),
+    };
+    let rig = rig.clone();
+    let items = super::take::source_items(&source);
+    super::menu::open_menu(
+        host,
+        x,
+        y,
+        items,
+        EventHandler::new(move |picked: super::menu::Picked| {
+            let Some((from, patch)) = super::take::source_picked(&source, &picked) else { return };
+            let (from, patch, loaded, rig) = (from.clone(), patch.clone(), rig.profile.peek().clone(), rig.clone());
+            let targets = super::take::target_items(&loaded, &from, &patch);
+            super::menu::open_menu(
+                host,
+                x,
+                y,
+                targets,
+                EventHandler::new(move |picked: super::menu::Picked| {
+                    let Some(edit) = super::take::target_picked(&loaded, &from, &patch, &picked) else { return };
+                    if let Ok(made) = rig.edit_profile(edit)
+                        && let (Some(stack), Some(patch)) = (made.stack, made.patch)
+                    {
+                        rig.play_patch(&stack, &patch);
+                    }
+                }),
+            );
+        }),
+    );
+}
+
 fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
     match kind {
         Kind::Patches => {
@@ -572,6 +610,7 @@ fn ThingList(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
 #[component]
 fn Row(kind: Kind, item: Thing, sub: String, applies: bool) -> Element {
     let rig = use_context::<Rig>();
+    let host = signal_widgets::PopupHost::try_use();
     let on = item.state.is_some();
     let bar = LIVE.to_string();
     let state_label = match item.state {
@@ -590,7 +629,14 @@ fn Row(kind: Kind, item: Thing, sub: String, applies: bool) -> Element {
             "data-browser-thing": "{thing}",
             "data-browser-playing": if on { "true" } else { "" },
             style: "position: relative; width: 100%; box-sizing: border-box; min-height: 56px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 16px; border: none; text-align: left; background: {pick(on, \"rgba(255,255,255,0.06)\", CLEAR)}; color: {INK}; font-family: {FONT}; cursor: {pick(applies, \"pointer\", \"default\")};",
-            onclick: move |_| apply(&rig, &k2, &i2),
+            onclick: move |e: MouseEvent| {
+                // Another profile: its patches to take into this one.
+                if k2 == Kind::Profiles && i2.state.is_none() {
+                    let at = e.client_coordinates();
+                    return take_from(&rig, host, &i2.name, at.x, at.y);
+                }
+                apply(&rig, &k2, &i2);
+            },
             if on {
                 span { style: "position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: {bar};" }
             }

@@ -50,14 +50,30 @@ fn the_profile_is_renamed_and_an_empty_name_refused() {
 #[test]
 fn a_new_stack_comes_last_with_one_empty_patch_and_a_taken_name_is_refused() {
     let p = rig();
-    let (next, made) = after(&p, ProfileEdit::NewStack { name: "Swell Pads".into(), colour: "#123456".into() });
+    let (next, made) = after(&p, ProfileEdit::NewStack { name: "Swell Pads".into(), colour: "#123456".into(), from: PatchFrom::Empty });
     let stack = next.stacks.last().expect("a stack");
     assert_eq!((stack.id.0.as_str(), stack.name.as_str(), stack.colour.as_str()), ("swell-pads", "Swell Pads", "#123456"));
     assert_eq!(names(stack), ["Swell Pads"]);
     assert!(stack.patches[0].chain.lanes.iter().all(|lane| lane.blocks.is_empty()), "nothing in it");
     assert_eq!(made, Edited { stack: Some(sid("swell-pads")), patch: Some(stack.patches[0].id.clone()) });
     let taken = p.stacks[0].name.to_uppercase();
-    refused(&p, ProfileEdit::NewStack { name: taken.clone(), colour: "#000000".into() }, EditError::Taken(taken));
+    refused(&p, ProfileEdit::NewStack { name: taken.clone(), colour: "#000000".into(), from: PatchFrom::Empty }, EditError::Taken(taken));
+}
+
+#[test]
+fn a_new_stack_can_start_with_a_patch_given_from_another_profile() {
+    let p = rig();
+    let from = signal_performance_given();
+    let (next, made) = after(&p, ProfileEdit::NewStack { name: "Bass".into(), colour: "#000000".into(), from: PatchFrom::Given(from.clone()) });
+    let stack = next.stacks.last().expect("a stack");
+    assert_eq!((stack.patches.len(), &stack.patches[0].name, &stack.patches[0].chain), (1, &from.name, &from.chain));
+    assert_eq!(made.patch, Some(stack.patches[0].id.clone()));
+    let text = r##"{"edit": "new_stack", "name": "X", "colour": "#000"}"##;
+    assert!(matches!(serde_json::from_str::<ProfileEdit>(text), Ok(ProfileEdit::NewStack { from: PatchFrom::Empty, .. })), "an empty patch unless said");
+}
+
+fn signal_performance_given() -> Patch {
+    crate::worship_bass("/c").stacks[0].patches[0].clone()
 }
 
 #[test]

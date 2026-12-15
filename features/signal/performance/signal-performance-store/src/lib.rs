@@ -389,6 +389,10 @@ impl RigFiles for Files {
         Ok(preset)
     }
 
+    fn load_profile(&self, name: &str) -> Result<Profile, PresetError> {
+        load_profile(profile_path_in(&self.home, name)).map_err(|why| PresetError::Files { why: format!("profile {name}: {why}") })
+    }
+
     fn create_profile(&self, profile: &Profile) -> Result<(), PresetError> {
         presets::check_name(&profile.name)?;
         let path = profile_path_in(&self.home, &profile.name);

@@ -19,8 +19,14 @@ use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch};
 pub enum ProfileEdit {
     /// The profile's own name.
     RenameProfile { name: String },
-    /// A stack, last, with one empty patch named as it is.
-    NewStack { name: String, colour: String },
+    /// A stack, last, with one patch: from `from` (an empty one by
+    /// default), named as the stack when empty, else as it is.
+    NewStack {
+        name: String,
+        colour: String,
+        #[serde(default)]
+        from: PatchFrom,
+    },
     RenameStack { stack: StackId, name: String },
     /// Refused for the last stack. Its switches go empty; the playing patch,
     /// if it was here, becomes the first stack's.
@@ -41,10 +47,11 @@ pub enum ProfileEdit {
 }
 
 /// Where a new patch comes from.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PatchFrom {
     /// Nothing in it: every module of the layout there, no blocks.
+    #[default]
     Empty,
     /// A copy of a patch of this profile.
     Copy { stack: StackId, patch: PatchId },
@@ -96,7 +103,7 @@ impl Profile {
                 self.name = named(&name)?;
                 Ok(Edited { stack: None, patch: None })
             }
-            ProfileEdit::NewStack { name, colour } => self.new_stack(&name, colour),
+            ProfileEdit::NewStack { name, colour, from } => self.new_stack(&name, colour, from),
             ProfileEdit::RenameStack { stack, name } => {
                 let name = named(&name)?;
                 let at = self.stack_at(&stack)?;
@@ -144,14 +151,21 @@ impl Profile {
         }
     }
 
-    fn new_stack(&mut self, name: &str, colour: String) -> Result<Edited, EditError> {
+    fn new_stack(&mut self, name: &str, colour: String, from: PatchFrom) -> Result<Edited, EditError> {
         let name = named(name)?;
         if self.stacks.iter().any(|s| same(&s.name, &name)) {
             return Err(EditError::Taken(name));
         }
+        let mut patch = match from {
+            PatchFrom::Empty => Patch { id: PatchId(slug(&name)), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new() },
+            PatchFrom::Copy { stack, patch } => self.patch(&stack, &patch)?.clone(),
+            PatchFrom::Given(patch) => patch,
+        };
+        if patch.id.0.is_empty() {
+            patch.id = PatchId(slug(&patch.name));
+        }
         let taken: Vec<&str> = self.stacks.iter().map(|s| s.id.0.as_str()).collect();
         let id = StackId(free_id(&name, &taken));
-        let patch = Patch { id: PatchId(slug(&name)), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new() };
         let first = patch.id.clone();
         self.stacks.push(Stack { id: id.clone(), name, colour, patches: alloc::vec![patch], playing_patch: 0 });
         Ok(about(id, Some(first)))
