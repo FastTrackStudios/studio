@@ -91,11 +91,11 @@ fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
         id: plugin.id.to_string(),
         why: why.into(),
     };
-    let bundles = [plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?];
+    let bundles = || -> Result<[PathBuf; 1], PluginError> { Ok([plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?]) };
     match plugin.id.format {
         Format::Clap => {
             let host = clap_alone();
-            host.scan_only(&bundles);
+            host.scan_only(&bundles()?);
             Ok(Opened {
                 host: Arc::new(host.clone()),
                 sound: Arc::new(host),
@@ -103,13 +103,25 @@ fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
         }
         Format::Vst3 => {
             let host = vst3_alone();
-            host.scan_only(&bundles);
+            host.scan_only(&bundles()?);
             host.describe(plugin.id.clone())?;
             Ok(Opened {
                 host: Arc::new(host.clone()),
                 sound: Arc::new(host),
             })
         }
-        Format::Vst | Format::Au | Format::Lv2 | Format::Js | Format::BuiltIn => Err(unhosted("the sandbox doesn't host this format")),
+        // An Audio Unit is the system's: found by its codes, no file read.
+        #[cfg(target_os = "macos")]
+        Format::Au => {
+            let host = au_host::AuHost::new(au_host::Setup { editors: false });
+            host.describe(plugin.id.clone())?;
+            Ok(Opened {
+                host: Arc::new(host.clone()),
+                sound: Arc::new(host),
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        Format::Au => Err(unhosted("Audio Units are macOS's")),
+        Format::Vst | Format::Lv2 | Format::Js | Format::BuiltIn => Err(unhosted("the sandbox doesn't host this format")),
     }
 }

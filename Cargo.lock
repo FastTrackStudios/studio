@@ -21305,6 +21305,7 @@ dependencies = [
  "amp-sim-engine",
  "architect",
  "arrangement-canvas",
+ "au-host",
  "audio",
  "audio-session",
  "audio-session-ios",
@@ -21430,6 +21431,7 @@ dependencies = [
  "amp-sim-engine",
  "architect",
  "architect-surface",
+ "au-host",
  "audio",
  "audio-device",
  "audio-item",
@@ -21706,6 +21708,7 @@ dependencies = [
 name = "studio-sandbox-assembly"
 version = "26.12.3"
 dependencies = [
+ "au-host",
  "audio",
  "clap-host",
  "plugin-audio",

@@ -17,6 +17,8 @@ plugin-host.workspace = true
 plugin-sandbox.workspace = true
 clap-host.workspace = true
 vst3-host.workspace = true
+# Audio Units (macOS; empty elsewhere).
+au-host.workspace = true
 # The scan's helper line.
 plugin-scan.workspace = true
 
