@@ -580,13 +580,15 @@ fn parse_header_name_file(rest: &str, plugin_type: PluginType) -> ParsedPluginHe
             }
         }
         PluginType::Js => {
-            // For JS, the name IS the script path (acts as both name and file)
-            // Custom name is the second quoted string
-            let (custom_raw, _) = extract_first_quoted(after_name);
+            // For JS, the name IS the script path (acts as both name and
+            // file), quoted or, with no space in it, bare as REAPER writes
+            // it (`<JS midi/drumtrigger ""`). The custom name follows, quoted.
+            let (path, after_path) = extract_first_token(rest);
+            let (custom_raw, _) = extract_first_quoted(after_path);
             ParsedPluginHeader {
                 plugin_type,
-                name: name.clone(),
-                file: name,
+                name: path.clone(),
+                file: path,
                 custom_name: (!custom_raw.is_empty()).then_some(custom_raw),
                 header_extra: None,
             }
@@ -1789,6 +1791,27 @@ mod tests {
         } else {
             panic!("Expected JS plugin");
         }
+    }
+
+    #[test]
+    fn a_js_path_reaper_writes_bare_is_its_name() {
+        let content = "<FXCHAIN\n  <JS midi/drumtrigger \"Kick Trig\"\n    -30 0 36\n  >\n  <JS utility/volume_pan_sample_accurate_auto \"\"\n  >\n>";
+        let chain = FxChain::parse(content).unwrap();
+        let plugins: Vec<(&str, &str, Option<&str>)> = chain
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                FxChainNode::Plugin(p) => Some((p.name.as_str(), p.file.as_str(), p.custom_name.as_deref())),
+                FxChainNode::Container(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            plugins,
+            [
+                ("midi/drumtrigger", "midi/drumtrigger", Some("Kick Trig")),
+                ("utility/volume_pan_sample_accurate_auto", "utility/volume_pan_sample_accurate_auto", None),
+            ]
+        );
     }
 
     #[test]
