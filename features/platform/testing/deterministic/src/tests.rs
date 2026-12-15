@@ -176,3 +176,69 @@ fn a_perfect_link_delivers_at_once() {
     assert_eq!(link.receive(), Some("hello"));
     assert_eq!(link.in_flight(), 0);
 }
+
+#[test]
+fn a_journey_counts_steps_and_time_on_the_clock_and_holds_them_to_its_budget() {
+    use crate::{Budget, Journey};
+    let clock = ManualClock::new();
+    let budget = Budget {
+        steps: 2,
+        time: Duration::from_secs(10),
+    };
+    let mut journey = Journey::new("rig", budget, clock.clone());
+    clock.advance(Duration::from_secs(3));
+    journey.step("press Plug in and play");
+    clock.advance(Duration::from_secs(4));
+    journey.step("press Crunch");
+    journey.done("heard Crunch");
+    let report = journey.finish();
+    assert_eq!((report.steps, report.time), (2, Duration::from_secs(7)));
+    assert!(
+        report
+            .line()
+            .starts_with("journey rig: 2 steps, 7.0 s (budget 2 steps, 10 s); done: heard Crunch")
+    );
+}
+
+#[test]
+fn a_journey_with_a_step_to_build_or_over_budget_does_not_pass() {
+    use crate::{Budget, Journey};
+    let clock = ManualClock::new();
+    let mut journey = Journey::new(
+        "lights",
+        Budget {
+            steps: 1,
+            time: Duration::from_secs(5),
+        },
+        clock.clone(),
+    );
+    journey.todo("Bring your song", "gap 3");
+    journey.done("the stage follows");
+    let report = journey.report();
+    assert!(!report.passed(), "a todo step fails it");
+    assert_eq!(report.steps, 0, "a todo step isn't counted as taken");
+    assert!(report.line().ends_with("; todo: Bring your song (gap 3)"));
+
+    let mut slow = Journey::new(
+        "slow",
+        Budget {
+            steps: 1,
+            time: Duration::from_secs(5),
+        },
+        clock.clone(),
+    );
+    clock.advance(Duration::from_secs(6));
+    slow.step("one press");
+    slow.done("done");
+    assert!(!slow.report().passed(), "six seconds is past a five-second budget");
+
+    let unfinished = Journey::new(
+        "never",
+        Budget {
+            steps: 1,
+            time: Duration::from_secs(5),
+        },
+        clock,
+    );
+    assert!(!unfinished.report().passed(), "not reaching done fails it");
+}

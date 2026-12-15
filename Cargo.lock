@@ -8402,6 +8402,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 name = "fasttrackstudio"
 version = "26.12.3"
 dependencies = [
+ "deterministic",
  "dioxus",
  "launcher-model",
  "studio-web",
@@ -10836,6 +10837,7 @@ name = "ignition"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "deterministic",
  "device-link",
  "dioxus",
  "follower",
@@ -19327,6 +19329,7 @@ dependencies = [
 name = "session-app"
 version = "26.12.3"
 dependencies = [
+ "deterministic",
  "dioxus",
  "libc",
  "serde_json",
@@ -19970,6 +19973,7 @@ dependencies = [
  "bytemuck",
  "comp",
  "delay",
+ "deterministic",
  "device-link",
  "dioxus",
  "dioxus-native",

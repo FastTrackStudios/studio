@@ -19,6 +19,18 @@ test *filter:
     cargo nextest run --workspace {{filter}}
     cargo test --workspace --doc
 
+# The opt-in whole-app tests: every app crate's one `tests/integration.rs`, each test
+# `#[ignore = "integration: …"]` (the style guide's testing page). On request and before a release.
+test-integration *filter:
+    cargo nextest run --workspace --run-ignored ignored-only -E 'binary(integration)' {{filter}}
+
+# The four first-run journeys (docs/onboarding/): Session's live tracks, the hub's rehearsal
+# charts, Signal's guitar rig, Ignition's light show, each from a fresh data folder to done.
+# Each prints `journey <name>: <n> steps, <t> s (budget …); todo: …`, so a red run is also
+# the list of what's left to build.
+test-onboarding:
+    cargo nextest run --workspace --run-ignored ignored-only --no-fail-fast --no-capture -E 'binary(integration) & test(/^onboarding::/)'
+
 # Clippy for every target, warnings as errors, the crate layout rules, and the real-time proof (rt-check)
 check:
     cargo clippy --workspace --all-targets -- -D warnings
