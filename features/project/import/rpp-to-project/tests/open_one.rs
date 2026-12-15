@@ -31,6 +31,11 @@ fn opens_the_file_rpp_file_names() {
         *targets.entry(target.split(['(', ' ']).next().unwrap_or_default().to_owned()).or_default() += 1;
     }
     println!("envelopes by target {targets:?}");
+    if std::env::var_os("RPP_ENVELOPES").is_some() {
+        for envelope in state.automation.envelopes() {
+            println!("envelope {:?}: {} points", envelope.target, envelope.points.len());
+        }
+    }
     // Each effect by its format, and how many keep their plug-in's own state.
     let mut effects: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let chains = serde_json::to_value(&state.effects).expect("JSON");

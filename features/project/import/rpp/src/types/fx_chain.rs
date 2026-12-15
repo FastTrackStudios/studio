@@ -385,6 +385,10 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
                 } else if let Some(stripped) = meta.strip_prefix("PRESETNAME ") {
                     plugin.preset_name = Some(unquote(stripped));
                     j += 1;
+                } else if meta.starts_with("MULTIFXLINK ") {
+                    // REAPER 7 writes it after every effect (0: linked to
+                    // no other instance). Not kept; what follows it is.
+                    j += 1;
                 } else if meta.starts_with("<PARMENV ") {
                     let (env_block, env_end) = extract_block(lines, j);
                     plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
@@ -776,6 +780,10 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
                     j += 1;
                 } else if let Some(stripped) = meta.strip_prefix("PRESETNAME ") {
                     plugin.preset_name = Some(unquote(stripped));
+                    j += 1;
+                } else if meta.starts_with("MULTIFXLINK ") {
+                    // REAPER 7 writes it after every effect (0: linked to
+                    // no other instance). Not kept; what follows it is.
                     j += 1;
                 } else if meta.starts_with("<PARMENV ") {
                     let (env_block, env_end) = extract_block(&inner_lines, j);
@@ -2193,6 +2201,43 @@ mod tests {
         for p in &params {
             assert_eq!(p.value, None);
         }
+    }
+
+    /// REAPER 7 writes `MULTIFXLINK` straight after every effect (849
+    /// times in the Coco mix); its preset name, id and parameter envelopes
+    /// follow it and were lost.
+    #[test]
+    fn what_follows_multifxlink_is_read() {
+        let content = r#"<FXCHAIN
+  SHOW 0
+  LASTSEL 0
+  DOCKED 0
+  BYPASS 0 0 0
+  <CLAP "CLAP: Timeless 3 (FabFilter)" com.FabFilter.preset-discovery.Timeless.3 ""
+    CFG 4 760 530 ""
+  >
+  MULTIFXLINK 0
+  PRESETNAME "Program 1"
+  FLOATPOS 2236 220 1281 506
+  FXID {319F097F}
+  <PARMENV 3:3 0 1 0.5 "Delay Sync / Timeless 3"
+    ACT 1 -1
+    VIS 0 1 1
+    PT 0 0.5 1
+  >
+  <PARMENV 2:2 0 1 0.5 "Delay Offset / Timeless 3"
+    ACT 1 -1
+    PT 0 0.5 1
+  >
+  WAK 0 0
+>"#;
+        let chain = FxChain::parse(content).unwrap();
+        let [FxChainNode::Plugin(plugin)] = chain.nodes.as_slice() else { panic!("one plug-in: {:?}", chain.nodes) };
+        assert_eq!(plugin.preset_name.as_deref(), Some("Program 1"));
+        assert_eq!(plugin.fxid.as_deref(), Some("{319F097F}"));
+        let params: Vec<u32> = plugin.param_envelopes.iter().map(|envelope| envelope.param.index).collect();
+        assert_eq!(params, [3, 2]);
+        assert_eq!(plugin.wak, Some([0, 0]));
     }
 
     #[test]
