@@ -44,7 +44,9 @@ in
 
   # The sound card (features/engine/devices/sound-card) is cpal, which links
   # ALSA on Linux and finds it with pkg-config. Today's Studio adds the same.
-  packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev ];
+  # On Linux it also links PipeWire (cpal's `pipewire` host), whose bindings
+  # are generated at build time: libclang for bindgen.
+  packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev pipewire pipewire.dev ];
 
   env = {
     # The window's loader (blitz-net) builds reqwest with native-tls:
@@ -53,6 +55,10 @@ in
     OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
     OPENSSL_NO_VENDOR = "1";
   } // lib.optionalAttrs linux {
+    # bindgen (pipewire-sys, libspa-sys) loads libclang from here.
+    LIBCLANG_PATH = "${lib.getLib pkgs.llvmPackages.libclang}/lib";
+    # libclang alone has no C library headers (inttypes.h): glibc's.
+    BINDGEN_EXTRA_CLANG_ARGS = "-isystem ${lib.getDev pkgs.glibc}/include";
     # The web build runs on Linux hosts only; keeping its wasm C++ toolchain
     # here spares macOS shells (airlock's iOS/macOS bundles) from building a
     # wasi cross toolchain they never use.
