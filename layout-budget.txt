@@ -402,7 +402,7 @@
    3 signal-arrangement-view
    1 signal-assembly
    2 signal-conformance
-   5 signal-cues
+  14 signal-cues
   11 signal-dsp
   10 signal-engine
    0 signal-fake
