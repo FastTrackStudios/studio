@@ -236,6 +236,8 @@ impl Ahead for EngineAhead {
                         metronome: state.metronome,
                         rate: 1.0,
                         fraction: 0.0,
+                        looping: Default::default(),
+                        meter: Default::default(),
                     });
                 }
             });

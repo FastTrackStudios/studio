@@ -12,7 +12,8 @@
 //! - [`Timeline`]: what the transport hands other processors each block, on
 //!   a port: where each run of frames sits on the timeline. A metronome or a
 //!   player follows it with [`Follow`], and the graph delays it like any
-//!   other media.
+//!   other media. Each run also carries the song's [`Meter`] and the loop
+//!   being played round, for plug-ins and MIDI clock.
 //! - [`TransportPreferences`]: this device's own choice of what Stop does
 //!   with the cursor ([`StopBehaviour`]), with [`play_started`] and
 //!   [`after_stop`] (old `SESSION_STOP_BEHAVIOUR`).
@@ -105,6 +106,35 @@ impl Locate {
     }
 }
 
+/// The song's time signature as the transport tells it: `numerator`
+/// beats of `1 / denominator` notes to a bar. What plug-ins and MIDI clock
+/// read; set from the song's opening meter, as the tempo is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Meter {
+    pub numerator: u16,
+    pub denominator: u16,
+}
+
+impl Meter {
+    /// 4/4.
+    pub const COMMON: Meter = Meter { numerator: 4, denominator: 4 };
+
+    /// Whether a bar can have it: 1 to [`MAX_METER_NUMERATOR`] beats, of a
+    /// whole note down to a 64th (a power of two).
+    pub const fn is_playable(self) -> bool {
+        self.numerator >= 1 && self.numerator <= MAX_METER_NUMERATOR && self.denominator.is_power_of_two() && self.denominator <= 64
+    }
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Meter::COMMON
+    }
+}
+
+/// The most beats a bar of the transport's meter holds.
+pub const MAX_METER_NUMERATOR: u16 = 64;
+
 /// A stretch of the timeline to play round and round: from `start` up to,
 /// not including, `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +165,9 @@ pub struct TransportState {
     pub loop_range: Option<LoopRange>,
     /// Whether the metronome clicks while playing.
     pub metronome: bool,
+    /// The song's time signature (4/4 until one is set).
+    #[serde(default)]
+    pub meter: Meter,
     /// The engine's sample rate: what turns seconds into samples.
     pub rate: SampleRate,
     /// A locate while playing under way ([`DECLICK_FRAMES`]), if one is:
@@ -173,6 +206,7 @@ impl TransportState {
             looping: false,
             loop_range: None,
             metronome: true,
+            meter: Meter::COMMON,
             rate,
             locating: None,
             play_rate: 1.0,
@@ -193,10 +227,10 @@ impl TransportState {
         if self.play_rate == 1.0 { samples } else { u64::try_from(-floor(-(samples as f64 / self.play_rate))).unwrap_or(0) }
     }
 
-        /// The loop playback goes round from `clock` on, if it does: playing,
+    /// The loop playback goes round from `clock` on, if it does: playing,
     /// looping, and not already past the loop's end (playing on from past
     /// the end never comes back).
-    fn active_loop(&self) -> Option<LoopRange> {
+    pub fn active_loop(&self) -> Option<LoopRange> {
         let range = self.loop_range.filter(|_| self.playing && self.looping)?;
         (self.anchor < range.end && range.length() > 0).then_some(range)
     }
@@ -397,6 +431,13 @@ impl TransportState {
             TransportAction::SetLooping { on: true } if self.loop_range.is_none() => Err(TransportError::NoLoopRange),
             TransportAction::SetLooping { on } => Ok(Self { looping: on, ..moved }),
             TransportAction::SetMetronome { on } => Ok(Self { metronome: on, ..moved }),
+            TransportAction::SetMeter { numerator, denominator } if !(Meter { numerator, denominator }).is_playable() => {
+                Err(TransportError::MeterNotPlayable { numerator, denominator })
+            }
+            TransportAction::SetMeter { numerator, denominator } => Ok(Self {
+                meter: Meter { numerator, denominator },
+                ..moved
+            }),
             // Not a number, or out of range (zero and backwards among them).
             TransportAction::SetPlayRate { rate } if !(MIN_PLAY_RATE..=MAX_PLAY_RATE).contains(&rate) => Err(TransportError::PlayRateOutOfRange { rate }),
             // From here on, at the new rate.
@@ -449,6 +490,9 @@ pub enum TransportAction {
     SetLooping { on: bool },
     /// Turn the metronome's click on or off.
     SetMetronome { on: bool },
+    /// Set the time signature: `numerator` beats (1 to 64) of
+    /// `1 / denominator` notes (1, 2, 4… 64) to a bar.
+    SetMeter { numerator: u16, denominator: u16 },
     /// Play faster or slower (varispeed), 0.25 to 4 times: 1 is as
     /// recorded.
     SetPlayRate { rate: f64 },
@@ -468,6 +512,8 @@ pub enum TransportError {
     TempoOutOfRange { bpm: f64 },
     #[error("a loop from {start} s to {end} s is shorter than {MIN_LOOP_SECONDS} s")]
     LoopTooShort { start: f64, end: f64 },
+    #[error("{numerator}/{denominator} isn't a meter a bar can have: 1 to {MAX_METER_NUMERATOR} beats of a 1, 2, 4… 64th note")]
+    MeterNotPlayable { numerator: u16, denominator: u16 },
     #[error("there's no loop range to loop: set one first")]
     NoLoopRange,
     #[error("a play rate of {rate} is outside {MIN_PLAY_RATE} to {MAX_PLAY_RATE}")]
@@ -553,6 +599,31 @@ mod tests {
         assert_eq!(sought.position_at(SECOND + DECLICK_FRAMES), Samples(96_000 + fade), "landed");
         assert_eq!(sought.position_at(SECOND + DECLICK_FRAMES + 10), Samples(96_000 + fade + 10));
         assert_eq!(sought.locate_in(SECOND, SECOND + 512), Some(SECOND + DECLICK_FRAMES));
+    }
+
+    #[test]
+    fn the_meter_is_set_to_any_a_bar_can_have_and_refused_otherwise() {
+        let six_eight = START.apply(SetMeter { numerator: 6, denominator: 8 }, 0).unwrap();
+        assert_eq!(six_eight.meter, Meter { numerator: 6, denominator: 8 });
+        assert_eq!(START.meter, Meter::COMMON, "4/4 until one is set");
+        for (numerator, denominator) in [(0, 4), (65, 4), (3, 0), (3, 6), (3, 128)] {
+            assert_eq!(
+                START.apply(SetMeter { numerator, denominator }, 0),
+                Err(TransportError::MeterNotPlayable { numerator, denominator }),
+                "{numerator}/{denominator}"
+            );
+        }
+        assert!(START.apply(SetMeter { numerator: 64, denominator: 1 }, 0).is_ok() && START.apply(SetMeter { numerator: 1, denominator: 64 }, 0).is_ok());
+    }
+
+    #[test]
+    fn the_loop_is_active_only_while_playing_round_it() {
+        let ranged = START.apply(SetLoopRange { start: 1.0, end: 2.0 }, 0).unwrap();
+        let looping = ranged.apply(SetLooping { on: true }, 0).unwrap();
+        assert_eq!(looping.active_loop(), None, "stopped");
+        let range = LoopRange { start: Samples(48_000), end: Samples(96_000) };
+        assert_eq!(looping.apply(Play, 0).unwrap().active_loop(), Some(range));
+        assert_eq!(ranged.apply(Play, 0).unwrap().active_loop(), None, "playing, not looping");
     }
 
     #[test]

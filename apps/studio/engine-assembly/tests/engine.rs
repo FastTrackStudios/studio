@@ -441,6 +441,21 @@ fn the_golden_sessions_click_lands_on_its_beats() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The song's opening time signature is the transport's (what plug-ins
+/// read), and follows an edit to it.
+#[test]
+fn the_songs_meter_is_the_transports() {
+    use project::Project as _;
+    let engine = offline();
+    assert_eq!(engine.transport.sent().meter, transport::Meter::COMMON);
+    let six_eight = tempo_map::TimeSignature { numerator: 6, denominator: 8 };
+    engine
+        .project
+        .execute_all(vec![tempo_map::TempoAction::SetSongSignature { signature: six_eight }.into()])
+        .expect("a meter of 6/8");
+    assert_eq!(engine.transport.sent().meter, transport::Meter { numerator: 6, denominator: 8 });
+}
+
 /// An edit to the tempo map is the click's from the next block: the song's
 /// tempo set to 90, a beat every 32,000 frames.
 #[test]

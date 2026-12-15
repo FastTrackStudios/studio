@@ -257,13 +257,14 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
         TransportAction::Stop => Some(Ask::Stop),
         TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Some(Ask::Seek { seconds: *seconds }),
         // The engine's own (a block's locate, a seek let go of) and this
-        // device's settings (tempo, loop, click, rate).
+        // device's settings (tempo, loop, click, meter, rate).
         TransportAction::LocateOnBlock { .. }
         | TransportAction::CancelSeek
         | TransportAction::SetTempo { .. }
         | TransportAction::SetLoopRange { .. }
         | TransportAction::SetLooping { .. }
         | TransportAction::SetMetronome { .. }
+        | TransportAction::SetMeter { .. }
         | TransportAction::SetPlayRate { .. } => None,
     }
 }

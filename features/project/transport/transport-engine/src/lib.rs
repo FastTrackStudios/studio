@@ -99,6 +99,8 @@ impl Processor for TransportProcessor {
                     // samples it is (a player that resamples reads both).
                     rate: state.play_rate,
                     fraction: (state.exact_at(at) - position.0 as f64).clamp(0.0, 1.0 - f64::EPSILON),
+                    meter: state.meter,
+                    looping: state.active_loop(),
                 }
             };
             timeline.push(event(block.start));
@@ -126,6 +128,8 @@ impl Processor for TransportProcessor {
                 metronome: state.metronome,
                 rate: 1.0,
                 fraction: 0.0,
+                meter: state.meter,
+                looping: None,
             });
         }
         // Play started (on this block's first frame): faded in from it.
@@ -138,6 +142,8 @@ impl Processor for TransportProcessor {
                 metronome: state.metronome,
                 rate: state.play_rate,
                 fraction: 0.0,
+                meter: state.meter,
+                looping: None,
             });
         }
         self.now.set(block.end());

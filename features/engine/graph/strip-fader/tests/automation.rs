@@ -57,6 +57,8 @@ fn play(settings: Settings, lanes: Lanes, size: u32, frames: usize, stopped_at: 
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             });
             rig.run(&mut fader, &block);
             let played = rig.output::<Audio>(0).unwrap();
@@ -247,6 +249,8 @@ fn block(rig: &mut Rig, fader: &mut strip_fader::StripFaderProcessor, block: &Bl
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
+            looping: Default::default(),
+            meter: Default::default(),
         });
     }
     rig.run(fader, block);

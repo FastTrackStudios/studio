@@ -221,6 +221,8 @@ impl SandboxedProcessor {
                     metronome: run.metronome,
                     rate: run.rate,
                     fraction: run.fraction,
+                    meter: run.meter,
+                    looping: run.looping,
                 },
             );
             count += 1;

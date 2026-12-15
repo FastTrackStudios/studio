@@ -53,6 +53,8 @@ fn first_sound(bpm: Option<f64>) -> usize {
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             });
         }
         rig.run(&mut reverb, &block);

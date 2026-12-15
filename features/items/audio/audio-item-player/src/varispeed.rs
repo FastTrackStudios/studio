@@ -421,7 +421,7 @@ mod tests {
         for _ in 0..20 {
             out.channels_mut().for_each(|channel| channel.fill(0.0));
             let whole = place as i64;
-            let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate: 1.003, fraction: place - whole as f64 };
+            let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate: 1.003, fraction: place - whole as f64, looping: Default::default(), meter: Default::default(), };
             history.play(&run, &mut out, ramp);
             for n in 0..128 {
                 let wanted = run.exact(n) as f32 * 1e-4;
@@ -438,7 +438,7 @@ mod tests {
         // the sample after the last played, never again from before it.
         let mut history = History::new();
         let mut out = AudioBuffer::new(2, 64);
-        let run = Run { offset: 0, frames: 64, position: Samples(1_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
+        let run = Run { offset: 0, frames: 64, position: Samples(1_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0, looping: Default::default(), meter: Default::default(), };
         ramp(&run, &mut out);
         history.keep(&run, &out);
         let mut asked = vec![];
@@ -463,7 +463,7 @@ mod tests {
             for _ in 0..2_000 {
                 out.channels_mut().for_each(|channel| channel.fill(0.0));
                 let whole = place as i64;
-                let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole as f64 };
+                let run = Run { offset: 0, frames: 128, position: Samples(whole), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole as f64, looping: Default::default(), meter: Default::default(), };
                 history.play_kept(&run, &mut out, ramp);
                 for n in 0..128 {
                     let heard = f64::from(out.channel(0)[n as usize]) * 1e4;
@@ -482,7 +482,7 @@ mod tests {
         let mut out = AudioBuffer::new(2, 64);
         for block in 0..10 {
             out.channels_mut().for_each(|channel| channel.fill(0.0));
-            let run = Run { offset: 0, frames: 64, position: Samples(1_000 + block * 64), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 };
+            let run = Run { offset: 0, frames: 64, position: Samples(1_000 + block * 64), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0, looping: Default::default(), meter: Default::default(), };
             history.play_kept(&run, &mut out, ramp);
             for n in 0..64 {
                 assert_eq!(out.channel(0)[n as usize], (run.position.0 + i64::from(n)) as f32 * 1e-4);

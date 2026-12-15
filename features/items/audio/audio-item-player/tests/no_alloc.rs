@@ -66,6 +66,8 @@ fn processing_allocates_nothing_while_the_document_changes() {
                     metronome: false,
                     rate: 1.0,
                     fraction: 0.0,
+                    looping: Default::default(),
+                    meter: Default::default(),
                 });
             }
             rig.run(&mut processor, &block);
@@ -149,7 +151,7 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 let jump = if n % 500 == 499 { 7_000 } else { 0 };
-                input.push(TimelineEvent { offset: 0, position: Samples((n * 256 + jump) % 48_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0 });
+                input.push(TimelineEvent { offset: 0, position: Samples((n * 256 + jump) % 48_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0, looping: Default::default(), meter: Default::default(), });
             }
             rig.run(&mut processor, &block);
             peak = rig.output::<audio::Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
@@ -198,7 +200,7 @@ fn pitch_kept_at_a_correction_rate_allocates_nothing() {
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 let whole = place.floor();
-                input.push(TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate: speed, fraction: place - whole });
+                input.push(TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate: speed, fraction: place - whole, looping: Default::default(), meter: Default::default(), });
             }
             rig.run(&mut processor, &block);
             place += 256.0 * speed;

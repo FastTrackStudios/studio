@@ -42,7 +42,7 @@ use alloc::boxed::Box;
 
 use audio::Audio;
 use midi::Midi;
-use plugin_host::{InstanceId, PluginError, Ports, SongPosition};
+use plugin_host::{InstanceId, LoopRange, Meter, PluginError, Ports, SongPosition, TimeSignature};
 use processor::{Port, Processor};
 use transport::{Run, Timeline};
 
@@ -86,17 +86,28 @@ pub fn ports_for(ports: &Ports) -> &'static [Port] {
 }
 
 /// Where the song is for a block whose first run of the timeline is `run`,
-/// at `rate` samples a second. The timeline carries no meter and no loop:
-/// those stay unknown.
+/// at `rate` samples a second: its place, tempo, meter (its bars counted
+/// from the song's start: the transport's meter has no pickup) and the
+/// loop being played round, in quarter notes at the run's tempo.
 #[must_use]
 pub fn song_position(run: &Run, rate: f64) -> SongPosition {
+    let quarters = |at: i64| if rate > 0.0 { at as f64 / rate * run.bpm / 60.0 } else { 0.0 };
     SongPosition {
         frame: run.position.0,
         rate,
         tempo: run.bpm,
         playing: run.playing,
-        meter: None,
-        looping: None,
+        meter: Some(Meter {
+            signature: TimeSignature {
+                numerator: run.meter.numerator,
+                denominator: run.meter.denominator,
+            },
+            origin: 0.0,
+        }),
+        looping: run.looping.map(|range| LoopRange {
+            start: quarters(range.start.0),
+            end: quarters(range.end.0),
+        }),
     }
 }
 
@@ -171,11 +182,17 @@ mod tests {
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
+            meter: transport::Meter { numerator: 6, denominator: 8 },
+            looping: Some(transport::LoopRange { start: Samples(48_000), end: Samples(144_000) }),
         };
         let position = song_position(&run, 48_000.0);
         assert_eq!(position.seconds(), 2.0);
         assert_eq!(position.beats(), 3.0);
         assert!(position.playing);
-        assert_eq!((position.meter, position.looping), (None, None));
+        let six_eight = TimeSignature { numerator: 6, denominator: 8 };
+        assert_eq!(position.meter, Some(Meter { signature: six_eight, origin: 0.0 }));
+        // One to three seconds at 90 bpm: quarter notes 1.5 to 4.5.
+        assert_eq!(position.looping, Some(LoopRange { start: 1.5, end: 4.5 }));
+        assert_eq!(position.bar().map(|bar| (bar.number, bar.start)), Some((1, 3.0)), "6/8 bars are 3 quarters");
     }
 }

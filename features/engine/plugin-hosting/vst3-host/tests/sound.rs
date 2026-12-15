@@ -84,6 +84,8 @@ fn timeline_event(offset: u32, position: i64, playing: bool) -> TimelineEvent {
         metronome: false,
         rate: 1.0,
         fraction: 0.0,
+        looping: Default::default(),
+        meter: Default::default(),
     }
 }
 

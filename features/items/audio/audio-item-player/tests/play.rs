@@ -74,6 +74,8 @@ impl Player {
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             };
             assert!(self.rig.input::<Timeline>(0).expect("a timeline input").push(event));
             self.rig.run(&mut self.processor, &block);

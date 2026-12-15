@@ -982,6 +982,7 @@ actions! {
         SetLoopRange "set_loop_range" Changes,
         SetLooping "set_looping" Changes,
         SetMetronome "set_metronome" Changes,
+        SetMeter "set_meter" Changes,
         SetPlayRate "set_play_rate" Changes,
     }
     Track("track", track::TrackAction, track::TrackAction) {
