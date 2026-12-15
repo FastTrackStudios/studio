@@ -11,6 +11,8 @@ kind = "impl"
 
 [dependencies]
 signal-performance.workspace = true
+# A block's files (its capture, its asset): src/places.rs.
+signal.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }
@@ -18,7 +20,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = "3.8"
-# A module preset's blocks, in the presets test.
-signal.workspace = true
 # The rig's files' promises (tests/it/conformance.rs).
 signal-performance-conformance.workspace = true

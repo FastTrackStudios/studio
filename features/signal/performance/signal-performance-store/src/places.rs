@@ -1,0 +1,173 @@
+//! Where a profile's files are on this machine. A profile names its
+//! captures and IRs (a NAM block's `state`, any block's `asset`) relative to
+//! Signal's home (`captures/King of Tone/Boost.nam`), or under the user's
+//! home as `~/…` (the NAM library, `~/.config/signal/nam`), so the same
+//! profile plays on every machine it is synced to. A path written by an
+//! older build, absolute in another machine's home, is re-rooted here.
+
+use std::path::{Path, PathBuf};
+
+use signal::{Block, BlockKind};
+use signal_performance::Profile;
+
+/// Signal's home under a user's home, on every system.
+pub(crate) const HOME_UNDER_USER: &str = "Library/Application Support/Signal/Studio";
+
+/// The NAM library under a user's home.
+const NAM_LIBRARY: &str = ".config/signal/nam";
+
+/// Signal's home and the user's home on this machine: what a saved path is
+/// relative to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Places {
+    /// Signal's home: a relative path is under it.
+    pub home: PathBuf,
+    /// The user's home: `~/` is it.
+    pub user: PathBuf,
+}
+
+impl Places {
+    /// Signal's home `home`, the user's home from `HOME`.
+    #[must_use]
+    pub fn with_home(home: PathBuf) -> Places {
+        Places { home, user: crate::user_home() }
+    }
+
+    /// The path `saved` names on this machine: a relative one under Signal's
+    /// home, `~/…` under the user's, an absolute one in another machine's
+    /// Signal home or NAM library re-rooted to this machine's; any other as
+    /// written (for the error to name).
+    #[must_use]
+    pub fn resolve(&self, saved: &str) -> String {
+        if let Some(rest) = saved.strip_prefix("~/") {
+            return shown(&self.user.join(rest));
+        }
+        if !Path::new(saved).has_root() {
+            return if saved.is_empty() { String::new() } else { shown(&self.home.join(saved)) };
+        }
+        if let Some(rest) = after(saved, HOME_UNDER_USER) {
+            return shown(&self.home.join(rest));
+        }
+        if let Some(rest) = after(saved, NAM_LIBRARY) {
+            return shown(&self.user.join(NAM_LIBRARY).join(rest));
+        }
+        saved.to_owned()
+    }
+
+    /// The path `here` as a profile keeps it: relative to Signal's home
+    /// when under it, `~/…` when under the user's home, else as it is.
+    #[must_use]
+    pub fn portable(&self, here: &str) -> String {
+        let path = Path::new(here);
+        if let Ok(rest) = path.strip_prefix(&self.home) {
+            return shown(rest);
+        }
+        match path.strip_prefix(&self.user) {
+            Ok(rest) if !self.user.as_os_str().is_empty() => format!("~/{}", shown(rest)),
+            _ => here.to_owned(),
+        }
+    }
+
+    /// Every file path in `profile` through `each` ([`Places::resolve`],
+    /// [`Places::portable`]).
+    pub fn map_profile(&self, profile: &mut Profile, each: impl Fn(&Places, &str) -> String) {
+        let blocks = profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches).flat_map(|patch| &mut patch.chain.lanes).flat_map(|lane| &mut lane.blocks);
+        self.map_blocks(blocks, each);
+    }
+
+    /// Every file path in `blocks` through `each`: a NAM block's capture
+    /// (its `state`), any block's asset.
+    pub fn map_blocks<'a>(&self, blocks: impl IntoIterator<Item = &'a mut Block>, each: impl Fn(&Places, &str) -> String) {
+        for block in blocks {
+            if let Some(asset) = &mut block.asset {
+                asset.path = each(self, &asset.path);
+            }
+            if is_capture_block(block)
+                && let Some(state) = &mut block.state
+            {
+                *state = each(self, state);
+            }
+        }
+    }
+}
+
+/// A NAM block: its `state` is the capture's path.
+fn is_capture_block(block: &Block) -> bool {
+    matches!(&block.kind, BlockKind::Signal(kind) if kind == "nam")
+}
+
+/// What follows `/<anchor>/` in `path`, the last time it appears.
+fn after<'a>(path: &'a str, anchor: &str) -> Option<&'a str> {
+    let marker = format!("/{anchor}/");
+    path.rfind(&marker).map(|at| &path[at + marker.len()..]).filter(|rest| !rest.is_empty())
+}
+
+/// `path` as a profile writes it: `/` between its parts.
+fn shown(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn here() -> Places {
+        Places { home: PathBuf::from("/home/me/Library/Application Support/Signal/Studio"), user: PathBuf::from("/home/me") }
+    }
+
+    #[test]
+    fn a_relative_path_is_under_signals_home() {
+        assert_eq!(here().resolve("captures/King of Tone/Boost.nam"), "/home/me/Library/Application Support/Signal/Studio/captures/King of Tone/Boost.nam");
+    }
+
+    #[test]
+    fn a_tilde_path_is_under_the_users_home() {
+        assert_eq!(here().resolve("~/.config/signal/nam/tone3000/2599/Klon.nam"), "/home/me/.config/signal/nam/tone3000/2599/Klon.nam");
+    }
+
+    #[test]
+    fn another_machines_home_is_re_rooted_here() {
+        let mac = "/Users/someone/Library/Application Support/Signal/Studio/captures/Deluxe + AC30/AC30.nam";
+        assert_eq!(here().resolve(mac), "/home/me/Library/Application Support/Signal/Studio/captures/Deluxe + AC30/AC30.nam");
+        let library = "/Users/someone/.config/signal/nam/tone3000/Klon.nam";
+        assert_eq!(here().resolve(library), "/home/me/.config/signal/nam/tone3000/Klon.nam");
+    }
+
+    #[test]
+    fn a_path_outside_both_is_left_as_written() {
+        assert_eq!(here().resolve("/opt/irs/room.wav"), "/opt/irs/room.wav");
+        assert_eq!(here().resolve(""), "");
+    }
+
+    #[test]
+    fn a_path_is_kept_relative_to_signals_home_or_the_users() {
+        let places = here();
+        assert_eq!(places.portable("/home/me/Library/Application Support/Signal/Studio/captures/a.nam"), "captures/a.nam");
+        assert_eq!(places.portable("/home/me/.config/signal/nam/b.nam"), "~/.config/signal/nam/b.nam");
+        assert_eq!(places.portable("/opt/irs/room.wav"), "/opt/irs/room.wav");
+    }
+
+    #[test]
+    fn a_kept_path_resolves_to_where_it_was() {
+        let places = here();
+        for path in ["/home/me/Library/Application Support/Signal/Studio/captures/a.nam", "/home/me/.config/signal/nam/b.nam", "/opt/c.wav"] {
+            assert_eq!(places.resolve(&places.portable(path)), path);
+        }
+    }
+
+    #[test]
+    fn only_a_nam_blocks_state_is_a_path() {
+        let mut nam = Block::signal("drive", "nam");
+        nam.state = Some("/Users/someone/Library/Application Support/Signal/Studio/captures/x.nam".into());
+        nam.asset = None;
+        let mut plugin = Block::signal("eq", "eq");
+        plugin.state = Some("/Users/someone/Library/Application Support/Signal/Studio/blob".into());
+        let mut cab = Block::signal("cab", "cab");
+        cab.asset = Some(signal::AssetRef::path("/Users/someone/Library/Application Support/Signal/Studio/captures/ir.wav"));
+        let mut blocks = vec![nam, plugin, cab];
+        here().map_blocks(&mut blocks, Places::resolve);
+        assert_eq!(blocks[0].state.as_deref(), Some("/home/me/Library/Application Support/Signal/Studio/captures/x.nam"));
+        assert_eq!(blocks[1].state.as_deref(), Some("/Users/someone/Library/Application Support/Signal/Studio/blob"));
+        assert_eq!(blocks[2].asset.as_ref().map(|a| a.path.as_str()), Some("/home/me/Library/Application Support/Signal/Studio/captures/ir.wav"));
+    }
+}
