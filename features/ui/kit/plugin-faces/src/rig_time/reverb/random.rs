@@ -574,7 +574,7 @@ pub fn face(dark: bool) -> Face {
 #[must_use]
 pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let ear_w = if small_room { 22.0 } else { 30.0 };
@@ -584,7 +584,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
         // ── The display ────────────────────────────────────────────────
         let (dx, dy) = (ear_w + 16.0, 32.0);
         let dw = if small_room {
-            kit::PHONE_PICTURE_R - dx - 4.0
+            kit::picture_r(tier) - dx - 4.0
         } else {
             282.0
         };
@@ -638,7 +638,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 (l.accent, l.dim),
                 |b, t| title(b, t, 30.0, 13.0, l.ink),
             );
-            let (tx, ty, td) = kit::PHONE_TIME;
+            let (tx, ty, td) = kit::time_spot(tier);
             kit::time_knob(
                 b,
                 plate,
@@ -650,7 +650,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                     kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
                 },
             );
-            let (xs, ky, kd) = kit::PHONE_KNOBS;
+            let (xs, ky, kd) = kit::knob_row(tier);
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
                 kit::knob3d(
                     b,
@@ -763,7 +763,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 #[must_use]
 pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let plate = faceplate(b, root, w, l, 0.0);
@@ -884,6 +884,83 @@ pub fn tall(dark: bool) -> Face {
         );
     });
     let mut f = kit::reverb_face(kit::tall_file("95-verb-random", dark), scene);
+    f.params.extend(kit::tall_params(VERB));
+    f
+}
+
+/// Its portrait face: the same picture and knobs laid out for a room
+/// taller than wide (`kit::portrait_chrome`).
+pub fn portrait(dark: bool) -> Face {
+    let l = if dark { &DARK } else { &LIGHT };
+    let scene = kit::portrait_lane(NAME, |b, root| {
+        let mut plate = draw::frame("Faceplate", 0.0, 0.0, kit::PORTRAIT_W, kit::PORTRAIT_H);
+        plate.fills = vec![draw::linear(180.0, &l.plate)];
+        plate.corner_radii = frame::document::proto::CornerRadii::uniform(4.0);
+        let plate = b.add(
+            root,
+            draw::with_effects(plate, vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
+        );
+        let grain: Vec<Vec<(f64, f64)>> = (0..110)
+            .map(|i| {
+                vec![
+                    (0.0, 1.5 + f64::from(i) * 3.0),
+                    (kit::PORTRAIT_W, 1.5 + f64::from(i) * 3.0),
+                ]
+            })
+            .collect();
+        b.add(
+            plate,
+            ui::strokes("grain", &grain, 0.6, draw::solid(l.brush)),
+        );
+        for (i, c) in [kit::PURPLE_DEEP, kit::PURPLE, kit::PURPLE_LIGHT]
+            .iter()
+            .enumerate()
+        {
+            b.add(
+                plate,
+                draw::rect(
+                    "pinstripe",
+                    0.0,
+                    kit::H + 3.0 + 2.6 * i as f64,
+                    kit::PORTRAIT_W,
+                    1.5,
+                    draw::solid(c),
+                ),
+            );
+        }
+        let (dx, dy, dw, dh) = kit::PORTRAIT_PICTURE;
+        let (dx, dy, dw, dh) = (dx + 4.0, dy + 4.0, dw - 8.0, dh - 8.0);
+        let win = ui::display(b, plate, "Display", dx, dy, dw, dh, LED, "glass");
+        display(b, win, dw, dh, false);
+        ui::glass(b, win);
+        let t = kit::Tall {
+            ns: VERB,
+            main: &[
+                ("predelay", "Pre-Delay"),
+                ("size", "Size"),
+                ("damping", "HF Damp"),
+                ("modulation", "Drift"),
+                ("level", "Level"),
+            ],
+            inks: (l.ink, l.dim, &ui::alpha(kit::PURPLE_LAMP, 0.55), l.accent),
+            scrim: if dark { "#1f2024e6" } else { "#ded6c4e6" },
+            bypass: ("purple", "In"),
+            title_w: 92.0,
+        };
+        kit::portrait_chrome(
+            b,
+            plate,
+            &t,
+            |b, p, addr, legend, d, at| {
+                kit::knob3d(b, p, addr, legend, d, at, &l.cap, l.ink, l.dim);
+            },
+            |b, p, addr, (cx, cy, d)| {
+                kit::knob3d_bare(b, p, addr, d, (cx, cy), &l.wheel);
+            },
+            |b, tn| title(b, tn, 30.0, 13.0, l.ink),
+        );
+    });
+    let mut f = kit::reverb_face(kit::portrait_file("95-verb-random", dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
 }

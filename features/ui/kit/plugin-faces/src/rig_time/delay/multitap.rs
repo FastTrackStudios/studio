@@ -336,3 +336,8 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
 pub fn tall(dark: bool) -> Face {
     MACHINE.tall(dark)
 }
+
+/// Its portrait face.
+pub fn portrait(dark: bool) -> Face {
+    MACHINE.portrait(dark)
+}

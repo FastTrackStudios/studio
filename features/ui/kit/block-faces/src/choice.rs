@@ -161,9 +161,7 @@ fn face_of(entry: &Value) -> Option<EditorFace> {
 }
 
 /// A manifest entry's versions with sizes: its own, its row's, its tall
-/// one, its phone's, and each one's proportioned variants. Not its `ipad`
-/// one: that is a desktop pane's lane (the Time faces'), whose parts are
-/// laid out past its frame, so fitted whole it is cut off.
+/// one, its iPad's and phone's, and each one's proportioned variants.
 fn tiers_of(entry: &Value) -> Vec<Tier> {
     let sized = |value: &Value, size_key: &str, face_key: &str| -> Option<Tier> {
         let size = value.get(size_key)?.as_array()?;
@@ -177,9 +175,11 @@ fn tiers_of(entry: &Value) -> Vec<Tier> {
     out.extend(sized(entry, "size", "face"));
     out.extend(variants(entry));
     out.extend(sized(entry, "tall_size", "tall"));
-    if let Some(tier) = entry.get("tiers").and_then(|t| t.get("phone")) {
-        out.extend(sized(tier, "size", "face"));
-        out.extend(variants(tier));
+    for room in ["ipad", "phone", "portrait"] {
+        if let Some(tier) = entry.get("tiers").and_then(|t| t.get(room)) {
+            out.extend(sized(tier, "size", "face"));
+            out.extend(variants(tier));
+        }
     }
     out
 }
@@ -281,7 +281,7 @@ mod tests {
             "tiers": { "ipad": { "face": "60-dly-tape-ipad", "size": [510.0, 164.0] }, "phone": { "face": "60-dly-tape-phone", "size": [760.0, 164.0] } } } ] } });
         let face = editor_face_in(&doc, "delay", named(Some("tape"))).expect("tape");
         let files: Vec<&str> = face.tiers.iter().map(|t| t.face.as_str()).collect();
-        assert_eq!(files, ["60-dly-tape", "60-dly-tape-tall", "60-dly-tape-phone"], "not the pane's lane");
+        assert_eq!(files, ["60-dly-tape", "60-dly-tape-tall", "60-dly-tape-ipad", "60-dly-tape-phone"]);
     }
 
     #[test]

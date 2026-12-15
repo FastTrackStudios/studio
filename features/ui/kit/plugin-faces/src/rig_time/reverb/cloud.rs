@@ -562,6 +562,69 @@ pub fn tall(dark: bool) -> Face {
     f
 }
 
+/// Its portrait face: the same picture and knobs laid out for a room
+/// taller than wide (`kit::portrait_chrome`).
+pub fn portrait(dark: bool) -> Face {
+    let l = if dark { &DARK } else { &LIGHT };
+    let (ink, dim) = (l.ink, l.dim);
+    let scene = kit::portrait_lane("Cloud", |b, root| {
+        let mut panel = draw::frame("Panel", 0.0, 0.0, kit::PORTRAIT_W, kit::PORTRAIT_H);
+        panel.fills = vec![draw::linear(160.0, &l.panel)];
+        panel.corner_radii = frame::document::proto::CornerRadii::uniform(10.0);
+        let panel = b.add(
+            root,
+            draw::with_effects(panel, vec![draw::inner_shadow("#ffffff1a", 0.0, 1.0, 0.0)]),
+        );
+        let (sx, sy, sw, sh) = kit::PORTRAIT_PICTURE;
+        let mut s = draw::frame("Sky", sx, sy, sw, sh);
+        s.fills = vec![draw::linear(180.0, &l.sky)];
+        s.clips_content = true;
+        s.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
+        s.effects = vec![draw::inner_shadow("#00000066", 0.0, 2.0, 8.0)];
+        let s = b.add(panel, s);
+        sky(b, s, sw, sh, l, dark);
+        let pearl = l.knob;
+        let serif = draw::Lettering::family(draw::family::PLAYFAIR_DISPLAY).weight(400.0);
+        let t = kit::Tall {
+            ns: VERB,
+            main: &[
+                ("size", "Size"),
+                ("modulation", "Drift"),
+                ("predelay", "Pre-Delay"),
+                ("level", "Level"),
+            ],
+            inks: (
+                ink,
+                dim,
+                &ui::alpha(kit::PURPLE_LAMP, 0.55),
+                if dark { kit::PURPLE_LAMP } else { "#6a3fc4" },
+            ),
+            scrim: if dark { "#141027e0" } else { "#f4f0fbe0" },
+            bypass: ("purple", "On"),
+            title_w: 86.0,
+        };
+        kit::portrait_chrome(
+            b,
+            panel,
+            &t,
+            |b, p, addr, legend, d, at| {
+                kit::knob3d(b, p, addr, legend, d, at, &pearl, ink, dim);
+            },
+            |b, p, addr, (cx, cy, d)| {
+                kit::knob3d_bare(b, p, addr, d, (cx, cy), &pearl);
+            },
+            |b, tn| {
+                crate::suite_studio_blues::parts::set(
+                    b, tn, "Cloud", 34.0, 15.0, 22.0, ink, &serif, 0.08,
+                );
+            },
+        );
+    });
+    let mut f = kit::reverb_face(kit::portrait_file("84-verb-cloud", dark), scene);
+    f.params.extend(kit::tall_params(VERB));
+    f
+}
+
 /// The night sky laid out for a block (`s` square): the moon high, the
 /// clouds — each a fraction of the block — drifting through its middle,
 /// where the block's labels leave it clear; stars and grains as on the

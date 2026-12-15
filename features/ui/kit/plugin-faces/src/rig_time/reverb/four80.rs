@@ -785,7 +785,7 @@ pub fn face(dark: bool) -> Face {
 #[must_use]
 pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let p = body(b, root, (w, kit::H), l);
@@ -910,7 +910,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 #[must_use]
 pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let p = body(b, root, (w, kit::H), l);

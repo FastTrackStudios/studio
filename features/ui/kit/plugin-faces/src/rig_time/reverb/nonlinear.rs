@@ -552,7 +552,7 @@ pub fn face(dark: bool) -> Face {
 #[must_use]
 pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let plate = faceplate(b, root, w, l);
@@ -562,7 +562,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
         // ── The scope ──────────────────────────────────────────────────
         let (dx, dy) = (16.0, 30.0);
         let dw = if small_room {
-            kit::PHONE_PICTURE_R - dx - 4.0
+            kit::picture_r(tier) - dx - 4.0
         } else {
             436.0
         };
@@ -614,7 +614,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                 (l.accent, l.dim),
                 |b, t| title(b, t, (112.0, 30.0), 12.0, l.ink),
             );
-            let (tx, ty, td) = kit::PHONE_TIME;
+            let (tx, ty, td) = kit::time_spot(tier);
             kit::time_knob(
                 b,
                 plate,
@@ -626,7 +626,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
                     kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
                 },
             );
-            let (xs, ky, kd) = kit::PHONE_KNOBS;
+            let (xs, ky, kd) = kit::knob_row(tier);
             for (i, (id, legend)) in [("size", "Size"), ("level", "Level")].iter().enumerate() {
                 kit::knob3d(
                     b,
@@ -719,7 +719,7 @@ pub fn face_at(dark: bool, tier: kit::Tier) -> Face {
 #[must_use]
 pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
     let l = if dark { &DARK } else { &LIGHT };
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(NAME, tier, |b, root| {
         let plate = faceplate(b, root, w, l);
@@ -823,6 +823,66 @@ pub fn tall(dark: bool) -> Face {
         );
     });
     let mut f = kit::reverb_face(kit::tall_file("89-verb-nonlinear", dark), scene);
+    f.params.extend(kit::tall_params(VERB));
+    f
+}
+
+/// Its portrait face: the same picture and knobs laid out for a room
+/// taller than wide (`kit::portrait_chrome`).
+pub fn portrait(dark: bool) -> Face {
+    let l = if dark { &DARK } else { &LIGHT };
+    let scene = kit::portrait_lane(NAME, |b, root| {
+        let mut plate = draw::frame("Faceplate", 0.0, 0.0, kit::PORTRAIT_W, kit::PORTRAIT_H);
+        plate.fills = vec![draw::linear(180.0, &l.plate)];
+        plate.corner_radii = frame::document::proto::CornerRadii::uniform(4.0);
+        let plate = b.add(
+            root,
+            draw::with_effects(plate, vec![draw::inner_shadow("#ffffff26", 0.0, 1.0, 0.0)]),
+        );
+        let brush: Vec<Vec<(f64, f64)>> = (0..160)
+            .map(|i| {
+                vec![
+                    (0.0, 1.0 + f64::from(i) * 2.05),
+                    (kit::PORTRAIT_W, 1.0 + f64::from(i) * 2.05),
+                ]
+            })
+            .collect();
+        b.add(
+            plate,
+            ui::strokes("brush", &brush, 0.5, draw::solid(l.brush)),
+        );
+        let (dx, dy, dw, dh) = kit::PORTRAIT_PICTURE;
+        let (dx, dy, dw, dh) = (dx + 4.0, dy + 4.0, dw - 8.0, dh - 8.0);
+        let win = ui::display(b, plate, "Scope", dx, dy, dw, dh, LED, "crt");
+        scope(b, win, &Scope::new(dw, dh, false));
+        ui::glass(b, win);
+        let t = kit::Tall {
+            ns: VERB,
+            main: &[
+                ("size", "Size"),
+                ("predelay", "Pre-Delay"),
+                ("damping", "HF Damp"),
+                ("level", "Level"),
+            ],
+            inks: (l.ink, l.dim, &ui::alpha(kit::PURPLE_LAMP, 0.55), l.accent),
+            scrim: if dark { "#1a191fe6" } else { "#d3d9e2e6" },
+            bypass: ("purple", "In"),
+            title_w: 112.0,
+        };
+        kit::portrait_chrome(
+            b,
+            plate,
+            &t,
+            |b, p, addr, legend, d, at| {
+                kit::knob3d(b, p, addr, legend, d, at, &l.cap, l.ink, l.dim);
+            },
+            |b, p, addr, (cx, cy, d)| {
+                kit::knob3d_bare(b, p, addr, d, (cx, cy), &l.wheel);
+            },
+            |b, tn| title(b, tn, (112.0, 30.0), 12.0, l.ink),
+        );
+    });
+    let mut f = kit::reverb_face(kit::portrait_file("89-verb-nonlinear", dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
 }

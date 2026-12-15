@@ -173,7 +173,7 @@ impl Machine {
     #[must_use]
     pub fn face_at(&self, dark: bool, tier: kit::Tier) -> Face {
         let l = self.look(dark);
-        let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+        let small_room = tier.small();
         let w = tier.lane_w();
         let tw = self.title_w();
         let scene = kit::tier_lane(self.name, tier, |b, root| {
@@ -181,7 +181,7 @@ impl Machine {
             let (ink, dim) = (l.ink, l.dim);
             let lit = ui::alpha(kit::BLUE, 0.5);
             let vw = if small_room {
-                kit::PHONE_PICTURE_R - 14.0
+                kit::picture_r(tier) - 14.0
             } else {
                 540.0
             };
@@ -194,7 +194,7 @@ impl Machine {
                 dark,
             );
             if small_room {
-                let (tx, ty, td) = kit::PHONE_TIME;
+                let (tx, ty, td) = kit::time_spot(tier);
                 kit::time_knob(
                     b,
                     panel,
@@ -206,7 +206,7 @@ impl Machine {
                         kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
                     },
                 );
-                let (xs, ky, kd) = kit::PHONE_KNOBS;
+                let (xs, ky, kd) = kit::knob_row(tier);
                 for (i, (id, legend)) in self.phone.iter().enumerate() {
                     kit::knob3d(b, panel, &a(id), legend, kd, (xs[i], ky), &l.knob, ink, dim);
                 }
@@ -280,7 +280,7 @@ impl Machine {
     #[must_use]
     pub fn back_at(&self, dark: bool, tier: kit::Tier) -> Face {
         let l = self.look(dark);
-        let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+        let small_room = tier.small();
         let w = tier.lane_w();
         let tw = self.title_w();
         let scene = kit::tier_lane(self.name, tier, |b, root| {
@@ -369,6 +369,48 @@ impl Machine {
             );
         });
         let mut f = kit::delay_face(kit::tall_file(self.file, dark), scene);
+        f.params.extend(kit::tall_params(DLY));
+        f
+    }
+
+    /// Its portrait face: the same picture and knobs laid out for a room
+    /// taller than wide (`kit::portrait_chrome`).
+    pub fn portrait(&self, dark: bool) -> Face {
+        let l = self.look(dark);
+        let tw = self.title_w();
+        let scene = kit::portrait_lane(self.name, |b, root| {
+            let panel = self.ground(b, root, kit::PORTRAIT, l);
+            self.well(
+                b,
+                panel,
+                kit::PORTRAIT_PICTURE,
+                l,
+                Room::Phone,
+                dark,
+            );
+            let t = kit::Tall {
+                ns: DLY,
+                main: &self.main,
+                inks: (l.ink, l.dim, &ui::alpha(kit::BLUE, 0.5), l.accent),
+                scrim: l.scrim,
+                bypass: ("blue", "On"),
+                title_w: tw,
+            };
+            kit::portrait_chrome_rows(
+                b,
+                panel,
+                &t,
+                ROWS,
+                |b, p, addr, legend, d, at| {
+                    kit::knob3d(b, p, addr, legend, d, at, &l.knob, l.ink, l.dim);
+                },
+                |b, p, addr, (cx, cy, d)| {
+                    kit::knob3d_bare(b, p, addr, d, (cx, cy), &l.wheel);
+                },
+                |b, tn| self.set_title(b, tn, 30.0, l.ink),
+            );
+        });
+        let mut f = kit::delay_face(kit::portrait_file(self.file, dark), scene);
         f.params.extend(kit::tall_params(DLY));
         f
     }

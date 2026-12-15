@@ -90,6 +90,30 @@ pub fn tall_faces(dark: bool) -> Vec<Face> {
         .collect()
 }
 
+/// Every one's portrait face, in the same order.
+#[must_use]
+pub fn portrait_faces(dark: bool) -> Vec<Face> {
+    faces(false)
+        .into_iter()
+        .zip(super::kit::DELAY_ALGOS)
+        .map(|(f, name)| match name {
+            "Tape" => tape::portrait(dark),
+            "Analog" => analog::portrait(dark),
+            "Lo-Fi" => lo_fi::portrait(dark),
+            "Shimmer" => shimmer::portrait(dark),
+            "Reverse" => reverse::portrait(dark),
+            "Ice" => ice::portrait(dark),
+            "Rhythm" => rhythm::portrait(dark),
+            "Drum" => drum::portrait(dark),
+            "Oil Can" => oil_can::portrait(dark),
+            "MultiTap" => multitap::portrait(dark),
+            "Spectral" => spectral::portrait(dark),
+            "Filter" => filter::portrait(dark),
+            _ => super::kit::stub_portrait(super::kit::DLY, name, f.file, dark),
+        })
+        .collect()
+}
+
 pub fn faces(dark: bool) -> Vec<Face> {
     vec![
         tape::face(dark),

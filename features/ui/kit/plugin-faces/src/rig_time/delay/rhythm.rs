@@ -352,3 +352,8 @@ pub fn back_at(dark: bool, tier: kit::Tier) -> Face {
 pub fn tall(dark: bool) -> Face {
     shell::tall(&DEVICE, dark)
 }
+
+/// Its portrait face.
+pub fn portrait(dark: bool) -> Face {
+    shell::portrait(&DEVICE, dark)
+}
