@@ -3,7 +3,7 @@
 //! side needs a lock and neither can see a torn handshake.
 //!
 //! The handshake is two counters. The engine writes a block (its audio,
-//! notes, automation and song position), then stores the block's number in
+//! notes, automation and the runs of its timeline), then stores the block's number in
 //! `posted` (release). The child sees it (acquire), runs the block, writes
 //! the sound out, then stores the same number in `done` (release). A block
 //! is the child's from `posted` until `done`; the engine touches nothing
@@ -18,11 +18,15 @@ use std::{
 
 use memmap2::MmapMut;
 use midi::MidiEvent;
+use transport::TimelineEvent;
 
 /// The most notes one block carries; more are dropped.
 pub const NOTES: usize = 256;
 /// The most automation values one block carries; more are dropped.
 pub const VALUES: usize = 256;
+/// The most runs of the timeline one block carries: a block is split at
+/// every locate and loop wrap, so it rarely holds more than one.
+pub const RUNS: usize = 16;
 
 /// "FTSB": a file that is a block region.
 const MAGIC: u32 = 0x4654_5342;
@@ -38,14 +42,13 @@ mod word {
     pub const RATE: usize = 6;
     /// The engine's clock at the block's first frame (two words).
     pub const START: usize = 7;
-    /// The song's position, in samples (two words).
-    pub const POSITION: usize = 9;
-    /// Quarter notes a minute, an `f64` (two words).
-    pub const TEMPO: usize = 11;
-    pub const PLAYING: usize = 13;
-    pub const NOTE_COUNT: usize = 14;
+    pub const RUN_COUNT: usize = 9;
+    /// Each run of the timeline: its offset, position (two words), playing,
+    /// tempo (two), metronome, rate (two), fraction (two).
+    pub const RUNS: usize = 10;
+    pub const NOTE_COUNT: usize = RUNS + 11 * super::RUNS;
     /// Each note: its frame, then its three bytes.
-    pub const NOTES: usize = 15;
+    pub const NOTES: usize = NOTE_COUNT + 1;
     pub const VALUE_COUNT: usize = NOTES + 2 * super::NOTES;
     /// Each value: its clock position (two words), its index, its value
     /// (an `f64`, two words).
@@ -73,9 +76,6 @@ pub struct Header {
     pub frames: u32,
     pub rate: u32,
     pub start: u64,
-    pub position: i64,
-    pub tempo: f64,
-    pub playing: bool,
 }
 
 /// One automation value: on clock position `at`, parameter `index` to
@@ -208,9 +208,6 @@ impl Region {
         self.store(word::FRAMES, header.frames.min(self.shape.max_frames));
         self.store(word::RATE, header.rate);
         self.store_u64(word::START, header.start);
-        self.store_u64(word::POSITION, header.position as u64);
-        self.store_u64(word::TEMPO, header.tempo.to_bits());
-        self.store(word::PLAYING, u32::from(header.playing));
     }
 
     pub fn header(&self) -> Header {
@@ -218,10 +215,45 @@ impl Region {
             frames: self.load(word::FRAMES).min(self.shape.max_frames),
             rate: self.load(word::RATE),
             start: self.load_u64(word::START),
-            position: self.load_u64(word::POSITION) as i64,
-            tempo: f64::from_bits(self.load_u64(word::TEMPO)),
-            playing: self.load(word::PLAYING) != 0,
         }
+    }
+
+    /// Run `n` of the block's timeline (0 is the first), as the event that
+    /// starts it; runs past [`RUNS`] are dropped. Then [`set_runs`](Self::set_runs).
+    pub fn write_run(&self, n: usize, run: &TimelineEvent) {
+        if n >= RUNS {
+            return;
+        }
+        let at = word::RUNS + 11 * n;
+        self.store(at, run.offset);
+        self.store_u64(at + 1, run.position.0 as u64);
+        self.store(at + 3, u32::from(run.playing));
+        self.store_u64(at + 4, run.bpm.to_bits());
+        self.store(at + 6, u32::from(run.metronome));
+        self.store_u64(at + 7, run.rate.to_bits());
+        self.store_u64(at + 9, run.fraction.to_bits());
+    }
+
+    /// How many runs the block's timeline has.
+    pub fn set_runs(&self, count: usize) {
+        self.store(word::RUN_COUNT, count.min(RUNS) as u32);
+    }
+
+    /// The block's timeline, one event per run, in order.
+    pub fn runs(&self) -> impl Iterator<Item = TimelineEvent> + '_ {
+        let count = (self.load(word::RUN_COUNT) as usize).min(RUNS);
+        (0..count).map(|n| {
+            let at = word::RUNS + 11 * n;
+            TimelineEvent {
+                offset: self.load(at),
+                position: time::Samples(self.load_u64(at + 1) as i64),
+                playing: self.load(at + 3) != 0,
+                bpm: f64::from_bits(self.load_u64(at + 4)),
+                metronome: self.load(at + 6) != 0,
+                rate: f64::from_bits(self.load_u64(at + 7)),
+                fraction: f64::from_bits(self.load_u64(at + 9)),
+            }
+        })
     }
 
     /// The block's notes, at most [`NOTES`]; how many were written.
@@ -331,6 +363,18 @@ mod tests {
         std::env::temp_dir().join(format!("plugin-sandbox-test-{}-{name}", std::process::id()))
     }
 
+    fn run(offset: u32, position: i64, playing: bool) -> TimelineEvent {
+        TimelineEvent {
+            offset,
+            position: time::Samples(position),
+            playing,
+            bpm: 133.25,
+            metronome: true,
+            rate: 1.0,
+            fraction: 0.5,
+        }
+    }
+
     #[test]
     fn what_one_side_writes_the_other_reads() {
         let made = Region::create(&path("roundtrip"), Shape { channels: 2, max_frames: 8 }).unwrap();
@@ -340,18 +384,20 @@ mod tests {
             frames: 8,
             rate: 48_000,
             start: 1 << 40,
-            position: -5,
-            tempo: 97.5,
-            playing: true,
         };
         made.write_header(&header);
         made.write_notes(&[MidiEvent::note_on(3, 1, 60, 100)]);
+        // A loop wrap on frame 5: two runs.
+        let wrap = [run(0, 9_000, true), run(5, 1_000, true)];
+        wrap.iter().enumerate().for_each(|(n, event)| made.write_run(n, event));
+        made.set_runs(wrap.len());
         made.write_values(&[Value { at: 7, index: 2, value: 0.25 }]);
         made.write_channel(false, 1, &[0.5; 8]);
         made.post(1);
         assert_eq!(opened.posted(), 1);
         assert_eq!(opened.header(), header);
         assert_eq!(opened.notes().collect::<Vec<_>>(), [MidiEvent::note_on(3, 1, 60, 100)]);
+        assert_eq!(opened.runs().collect::<Vec<_>>(), wrap);
         assert_eq!(opened.values().collect::<Vec<_>>(), [Value { at: 7, index: 2, value: 0.25 }]);
         let mut read = [0.0; 8];
         opened.read_channel(false, 1, &mut read);

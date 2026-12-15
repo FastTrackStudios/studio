@@ -24,7 +24,7 @@ use audio::Audio;
 use midi::Midi;
 use processor::{Direction, Inputs, Outputs, Port, Processor};
 use time::Block;
-use transport::{Follow, Timeline};
+use transport::{Follow, Timeline, TimelineEvent};
 
 use crate::region::{Header, Region, VALUES, Value};
 
@@ -119,20 +119,12 @@ impl SandboxedProcessor {
 
     /// The block written to the region and handed to the child.
     fn post(&mut self, block: &Block, inputs: &Inputs<'_>, frames: u32) {
-        let mut first = None;
-        if let Some(timeline) = self.wiring.timeline.and_then(|port| inputs.get::<Timeline>(port)) {
-            self.follow.block(timeline, frames, |run| {
-                first.get_or_insert(run);
-            });
-        }
         self.region.write_header(&Header {
             frames,
             rate: block.rate.hz(),
             start: block.start,
-            position: first.map_or(0, |run| run.position.0),
-            tempo: first.map_or(120.0, |run| run.bpm),
-            playing: first.is_some_and(|run| run.playing),
         });
+        self.write_runs(inputs, frames);
         let sound = self.wiring.sound.and_then(|port| inputs.get::<Audio>(port));
         for channel in 0..usize::from(self.region.shape().channels) {
             match sound.filter(|sound| channel < sound.channels()) {
@@ -146,6 +138,42 @@ impl SandboxedProcessor {
         self.values.clear();
         self.number = self.number.wrapping_add(1);
         self.region.post(self.number);
+    }
+
+    /// Every run of the block's timeline, as this side follows it. It saw
+    /// every block, so a child that missed some still hears where the song
+    /// is, and each run (a locate or a loop wrap starts one) reaches the
+    /// child's plug-in as it would in the engine.
+    fn write_runs(&mut self, inputs: &Inputs<'_>, frames: u32) {
+        let Some(timeline) = self.wiring.timeline.and_then(|port| inputs.get::<Timeline>(port)) else {
+            return self.region.set_runs(0);
+        };
+        let region = &self.region;
+        let mut count = 0;
+        self.follow.block(timeline, frames, |run| {
+            region.write_run(
+                count,
+                &TimelineEvent {
+                    offset: run.offset,
+                    position: run.position,
+                    playing: run.playing,
+                    bpm: run.bpm,
+                    metronome: run.metronome,
+                    rate: run.rate,
+                    fraction: run.fraction,
+                },
+            );
+            count += 1;
+        });
+        region.set_runs(count);
+    }
+
+    /// Follow a block that isn't handed over, so the next one that is
+    /// carries the song's place, not the place the child last heard.
+    fn skip_timeline(&mut self, inputs: &Inputs<'_>, frames: u32) {
+        if let Some(timeline) = self.wiring.timeline.and_then(|port| inputs.get::<Timeline>(port)) {
+            self.follow.block(timeline, frames, |_| {});
+        }
     }
 
     /// Spin until the child finishes the block handed over, or the deadline.
@@ -218,10 +246,12 @@ impl Processor for SandboxedProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames.min(self.region.shape().max_frames);
         if self.watch.is_dead() {
+            self.skip_timeline(inputs, frames);
             return self.dry(inputs, outputs, frames as usize);
         }
         if self.waiting {
             if self.region.done() != self.number {
+                self.skip_timeline(inputs, frames);
                 return self.late(inputs, outputs, frames as usize);
             }
             self.waiting = false;
