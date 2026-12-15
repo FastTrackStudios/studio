@@ -134,7 +134,8 @@ fn a_hosted_clap_effect_renders_to_what_it_computes_by_hand() {
     click_track(&engine, 1);
     add(&engine, 1, gain_slot(10, -6.0));
     assert_eq!(statuses(&engine), [EffectStatus::Ready {
-        name: "hosted plug-in",
+        // A third-party plug-in in a mix runs in a sandbox of its own.
+        name: "sandboxed plug-in",
         latency: sound::DELAY
     }]);
     let heard = from_the_start(&engine, 48_000);
@@ -169,7 +170,8 @@ fn a_hosted_clap_instrument_plays_a_midi_item_on_its_frames() {
         ])
         .unwrap();
     assert_eq!(statuses(&engine), [EffectStatus::Ready {
-        name: "hosted plug-in",
+        // A third-party plug-in in a mix runs in a sandbox of its own.
+        name: "sandboxed plug-in",
         latency: 0
     }]);
     let heard = from_the_start(&engine, 72_000);
