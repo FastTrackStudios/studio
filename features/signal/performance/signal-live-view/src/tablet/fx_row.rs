@@ -58,11 +58,23 @@ pub fn upright(main_width: f64, window_h: f64) -> bool {
     main_width > 0.0 && window_h >= FX_UPRIGHT_WINDOW_MIN && window_h > main_width
 }
 
+/// Whether the open block takes the whole screen between the top bar and
+/// the foot bar: a phone held upright (upright, the main area under
+/// [`FX_FOLD_BELOW`]). The strip, the macros and the grid step aside until
+/// the header strip's Done.
+#[must_use]
+pub fn phone_full(main_width: f64, window_h: f64) -> bool {
+    upright(main_width, window_h) && main_width < FX_FOLD_BELOW
+}
+
 /// The FX row's height, pt, in a main area `main_width` wide in a window
-/// `window_h` tall: [`FX_H`], or upright a share of the window.
+/// `window_h` tall: [`FX_H`]; upright a share of the window; on a phone
+/// upright all of it but the top bar and the foot bar.
 #[must_use]
 pub fn fx_h(main_width: f64, window_h: f64) -> f64 {
-    if upright(main_width, window_h) {
+    if phone_full(main_width, window_h) {
+        (window_h - f64::from(TOP_H) - f64::from(FOOT_H)).max(FX_UPRIGHT_MIN)
+    } else if upright(main_width, window_h) {
         (window_h * FX_UPRIGHT_SHARE).round().clamp(FX_UPRIGHT_MIN, FX_UPRIGHT_MAX)
     } else {
         FX_H
@@ -119,6 +131,9 @@ pub fn FxRow(
     /// the row, and the face, a tall box.
     #[props(default)]
     window_h: f64,
+    /// The way back from a phone's whole-screen block (its header's Done).
+    #[props(default)]
+    on_done: Option<EventHandler<()>>,
 ) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
@@ -170,6 +185,13 @@ pub fn FxRow(
                     span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                     span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
                     super::song_scope::ScopePicker { compact: true }
+                    if let Some(done) = on_done.filter(|_| phone_full(main_width, window_h)) {
+                        button { "data-fx-done": "", title: "Back to the rig",
+                            style: "flex-shrink: 0; height: 34px; padding: 0 12px; border: none; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-size: 14px; font-weight: 700; font-family: {FONT}; cursor: pointer;",
+                            onclick: move |_| done.call(()),
+                            "Done"
+                        }
+                    }
                     button {
                         "aria-pressed": "{on}",
                         "data-fx-on": "{on}",
@@ -443,21 +465,26 @@ mod box_tests {
 
     #[test]
     fn an_upright_window_gives_the_face_a_tall_box_by_shape_not_device() {
-        // An iPhone upright, the sidebar hidden: 0.6 × 844 = 506 tall.
-        assert_eq!(fx_h(390.0, 844.0), 506.0);
-        assert_eq!(face_box_in(390.0, 844.0), (374.0, 443.0));
+        // A phone upright: everything but the top bar (48) and the foot bar (56).
+        assert!(phone_full(390.0, 844.0) && phone_full(402.0, 874.0));
+        assert_eq!(fx_h(390.0, 844.0), 740.0);
+        assert_eq!(face_box_in(390.0, 844.0), (374.0, 677.0));
+        assert_eq!(face_box_in(402.0, 874.0), (386.0, 707.0), "an iPhone 16 Pro");
         // An iPad upright, the sidebar hidden: the most it takes, 620.
         assert_eq!(face_box_in(834.0, 1194.0), (818.0, 557.0));
         // The same iPad with the sidebar out: folded, as tall.
         assert_eq!(face_box_in(534.0, 1194.0), (518.0, 557.0));
-        // A narrow web view: 480 × 900 is upright too (540 tall).
-        assert_eq!(face_box_in(480.0, 900.0), (464.0, 477.0));
+        // A narrow web view under 500 wide is a phone's: the whole screen.
+        assert_eq!(face_box_in(480.0, 900.0), (464.0, 900.0 - 48.0 - 56.0 - 63.0));
+        // An upright box 500 wide or more keeps the share (a tall editor).
+        assert!(!phone_full(520.0, 900.0));
+        assert_eq!(face_box_in(520.0, 900.0), (504.0, 477.0));
         // Held flat, or a window too short to share: the row as it was.
         assert_eq!(face_box_in(1194.0, 834.0), face_box(1194.0));
         assert_eq!(face_box_in(844.0, 390.0), face_box(844.0));
         assert_eq!(face_box_in(480.0, 600.0), face_box(480.0), "too short to share");
         // Every upright box is taller than wide, or near it: the portrait face.
-        for (w, h) in [(390.0, 844.0), (480.0, 900.0), (534.0, 1194.0)] {
+        for (w, h) in [(390.0, 844.0), (402.0, 874.0), (480.0, 900.0), (534.0, 1194.0)] {
             let (bw, bh) = face_box_in(w, h);
             assert!(bh >= 0.9 * bw, "{w}×{h}: {bw}×{bh}");
         }

@@ -40,6 +40,7 @@ SIZES = [
     ("iPad upright", "834x1194"),
     ("iPhone", "844x390"),
     ("iPhone upright", "390x844"),
+    ("iPhone 16 Pro upright", "402x874"),
 ]
 SCALE = "2"
 
