@@ -468,7 +468,7 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
                 id: mark,
                 start: at,
                 end: at + f64::from(c % 4) + 0.5,
-                kind: [EditKind::NoQuantize, EditKind::Note, EditKind::Fill { division: None }][usize::from(c % 3)].clone(),
+                kind: [EditKind::NoQuantize, EditKind::Note, EditKind::Fill { division: None }][usize::from(c % 3)],
                 origin: Origin::default(),
                 note: text,
             },
@@ -996,7 +996,7 @@ fn light_list(n: u8) -> show::CueListId {
 fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
     use fixture::{Attribute, ChannelMap, FixtureType, Mode};
     let mut kind = FixtureType::new(["Par", "Wash", "Spot"][usize::from(a % 3)], "1ch", ChannelMap::new(1, vec![(0, Attribute::Dimmer)]));
-    if b % 2 == 0 {
+    if b.is_multiple_of(2) {
         let channels = ChannelMap::new(7, vec![(0, Attribute::Dimmer), (6, Attribute::Strobe)]);
         kind.modes.insert("7ch".into(), Mode { channels, rest: vec![(6, 0)] });
     }
@@ -1034,7 +1034,7 @@ fn light_cue(id: u8, x: f64, name: &str) -> show::Cue {
         attr: fixture::Attribute::Dimmer,
         value: (x / 10.0) as f32,
     }];
-    if id % 3 == 0 {
+    if id.is_multiple_of(3) {
         cue.parts = vec![show::effect_part("wave")];
     }
     if id % 4 == 1 {
@@ -2234,6 +2234,9 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
     ProjectState::from(parts)
 }
 
+/// One event as the property test draws it.
+type EventSeed = (f64, u8, f64, [bool; 3], u8, String, Option<f64>, Option<u8>, bool);
+
 /// Edit groups from seeds: each over tracks no earlier group has, its
 /// tracks' lanes where they have two, some settings, a note map, a plan
 /// step, events (some riding an earlier one) and zones.
@@ -2245,7 +2248,7 @@ struct EditSeed {
     strength: f64,
     note: Option<u8>,
     planned: bool,
-    events: Vec<(f64, u8, f64, [bool; 3], u8, String, Option<f64>, Option<u8>, bool)>,
+    events: Vec<EventSeed>,
     zones: Vec<(f64, f64, u8, u8, Option<u32>)>,
 }
 

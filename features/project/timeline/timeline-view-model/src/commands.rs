@@ -34,6 +34,7 @@ pub struct Now<'a> {
 
 /// One thing a command asks for, in order.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Asked {
     /// Of the project, the timeline or the transport.
     Edit(Edit),

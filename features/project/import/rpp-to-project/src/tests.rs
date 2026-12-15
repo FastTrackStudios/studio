@@ -284,7 +284,8 @@ fn fixed_lanes_and_their_comps_are_carried_with_ids_for_indices() {
     assert_eq!(names, ["Custom Lane Name", "C1", "1", "2", "3"]);
     let lane = |n: usize| lanes.lanes()[n].id;
     assert_eq!(lanes.active(), Some(Choice::Lane(lane(0))), "LANESOLO 1: the first lane plays");
-    let comps: Vec<(&str, Vec<(f64, f64, comping::LaneId, f64)>)> = lanes
+    type Comp<'a> = (&'a str, Vec<(f64, f64, comping::LaneId, f64)>);
+    let comps: Vec<Comp<'_>> = lanes
         .comps()
         .iter()
         .map(|comp| {
@@ -574,6 +575,7 @@ fn an_automatic_crossfade_plays_for_its_own_length() {
 /// `PANLAW` is a gain at the centre, a fraction (ReaScript's `D_PANLAW`:
 /// 0.5 is -6 dB): the mixer's project law, not its whole part.
 #[test]
+#[expect(clippy::approx_constant, reason = "the pan law as REAPER writes it, to 14 digits: not the constant")]
 fn the_projects_pan_law_is_carried_as_the_fraction_it_is() {
     let (state, notes) = opened("<REAPER_PROJECT 0.1 \"7.0\" 0\n  PANLAW 0.70710678118655\n>\n");
     assert!(notes.is_empty(), "{notes:#?}");

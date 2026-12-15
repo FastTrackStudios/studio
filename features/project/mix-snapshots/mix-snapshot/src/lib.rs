@@ -265,6 +265,7 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
 /// One ordinary action a recall runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Change {
     Mixer(MixerAction),
     Routing(RoutingAction),

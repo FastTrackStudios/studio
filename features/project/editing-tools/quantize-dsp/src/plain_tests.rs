@@ -36,8 +36,7 @@ fn fills_and_moments_on_two_click_tracks() {
     assert_eq!(all[0].classes, ["Click A", "Click B"]);
     let scanned = grid_scan(&[GroupEvent { time: 0.99, relative_db: -9.0 }, GroupEvent { time: 1.01, relative_db: 0.0 }], line, 0.03);
     assert_eq!(scanned.len(), 1);
-    let mut settings = Settings::default();
-    settings.lead = Some(ClassLabel::new("Click B"));
+    let settings = Settings { lead: Some(ClassLabel::new("Click B")), ..Settings::default() };
     assert!(weights(&all, &settings).iter().all(|w| *w > 900.0), "the lead's moments weigh most");
 
     // Twelve bars of one click a beat, then one beat of four: busier, a fill.

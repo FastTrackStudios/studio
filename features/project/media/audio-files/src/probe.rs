@@ -164,11 +164,7 @@ fn parse_fmt(
     } else {
         u64::from(channels) * u64::from(bits_per_sample / 8)
     };
-    let num_frames = if frame_bytes > 0 {
-        data_size / frame_bytes
-    } else {
-        0
-    };
+    let num_frames = data_size.checked_div(frame_bytes).unwrap_or(0);
     Ok(AudioInfo {
         channels,
         sample_rate: u32::from_le_bytes([fmt[4], fmt[5], fmt[6], fmt[7]]),

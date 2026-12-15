@@ -191,7 +191,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
             commit(execute, drafts, &guid, Held::of(drag));
         }
     };
-    let mut release_up = release.clone();
+    let mut release_up = release;
     let mut release_leave = release;
 
     rsx! {

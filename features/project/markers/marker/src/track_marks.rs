@@ -43,7 +43,7 @@ impl Division {
 
     /// As a note value: 16 → `1/16`, 3 → `1/2T`, 12 → `1/8T` (old `grid_name`).
     pub fn name(self) -> String {
-        if self.0 % 3 == 0 {
+        if self.0.is_multiple_of(3) {
             format!("1/{}T", self.0 / 3 * 2)
         } else {
             format!("1/{}", self.0)
@@ -567,7 +567,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(action, AddTrackRegion { track: KIT, region: region(9, 1.0, 2.0, grid(12)) });
-        let back = serde_json::to_value(&kit()).unwrap();
+        let back = serde_json::to_value(kit()).unwrap();
         assert_eq!(serde_json::from_value::<TrackMarks>(back).unwrap(), kit());
         assert!(TrackMarkError::NoSuchTrackMark { track: KIT, id: MarkId(4) }.to_string().contains('4'));
         assert!(track_mark_action_schema().as_object().is_some());

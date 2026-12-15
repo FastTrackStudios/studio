@@ -664,7 +664,7 @@ fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes)
     // An automatic crossfade's length (field 3) is what plays when there
     // is one; the manual length (field 2) otherwise.
     let time = if fade.auto_time > 0.0 { fade.auto_time } else { fade.time };
-    if !(time > 0.0) {
+    if time.is_nan() || time <= 0.0 {
         return Fade::NONE;
     }
     let number = match fade.curve_type {

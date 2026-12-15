@@ -219,7 +219,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
         }
     };
     let across = move |x: f64| (*bar.peek()).map(|(left, width)| ((x - left) / width).clamp(0.0, 1.0));
-    let shown = use_memo(move || drag().and_then(|drag| drag.moved.then_some(drag.at)).unwrap_or_else(|| fill()));
+    let shown = use_memo(move || drag().and_then(|drag| drag.moved.then_some(drag.at)).unwrap_or_else(&*fill));
     let song_now = song;
     let song = song.read();
     let percent = |fraction: f64| fraction * 100.0;

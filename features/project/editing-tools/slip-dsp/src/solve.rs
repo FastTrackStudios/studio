@@ -565,7 +565,7 @@ pub fn synthetic(n: usize) -> (Vec<Stroke>, Edit) {
         } else {
             push("hat", "Hat", played, -12.0, None)
         };
-        if slot % 2 == 0 && slot != 4 && slot != 12 {
+        if slot.is_multiple_of(2) && slot != 4 && slot != 12 {
             push("ride", "Ride", played + 0.004, -12.0, None);
         }
         edit.targets.insert(lead, grid);

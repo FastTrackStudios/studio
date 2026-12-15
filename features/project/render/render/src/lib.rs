@@ -363,7 +363,8 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
     let start = song_start(song.marks);
     let end = song_end(song.items_end, song.marks);
     // (from, to, the region it's of)
-    let spans: Vec<(f64, f64, Option<(&str, u32)>)> = match request.range {
+    type Span<'a> = (f64, f64, Option<(&'a str, u32)>);
+    let spans: Vec<Span<'_>> = match request.range {
         Range::WholeSong => [(start, end, None)].to_vec(),
         Range::Span { from, to } => [(from, to, None)].to_vec(),
         Range::TimeSelection => {
@@ -427,7 +428,7 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
     let mut out: Vec<PlannedFile> = Vec::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     for (from, to, region) in &spans {
-        let marker = song.marks.markers().iter().filter(|marker| marker.at <= *from).last().map_or("", |marker| marker.name.as_str());
+        let marker = song.marks.markers().iter().rfind(|marker| marker.at <= *from).map_or("", |marker| marker.name.as_str());
         for (hear, stem) in &hears {
             let track = stem.and_then(|id| Some((song.tracks.get(id)?.name.as_str(), song.tracks.index_of(id)?)));
             let words = Words {

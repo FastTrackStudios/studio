@@ -1385,7 +1385,7 @@ mod tests {
         // residency budget (chunks), plus the head — a fixed cap however long
         // the sample, not a share of it (at a budget of 24 a 1.5 MB sample is
         // half resident, a 100 MB one about 1%).
-        let cap = (MAX_RESIDENT_CHUNKS as usize * CHUNK_FRAMES as usize + HEAD_FRAMES as usize)
+        let cap = (MAX_RESIDENT_CHUNKS * CHUNK_FRAMES as usize + HEAD_FRAMES as usize)
             * ch as usize
             * std::mem::size_of::<f32>();
         assert!(
