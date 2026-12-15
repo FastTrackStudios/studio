@@ -473,6 +473,12 @@ bundle-macos:
 bundle-linux:
     bash scripts/bundle/linux.sh
 
+# Signal on this Linux desktop: a release build with its frame faces and factory library in
+# ~/.local/share/signal-linux/<rev>/, `~/.local/bin/signal`, and a launcher entry with its icon.
+# It never stops a running Signal (scripts/bundle/install-signal-linux.sh). PROFILE=release-fast
+install-signal:
+    bash scripts/bundle/install-signal-linux.sh
+
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
 # bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
