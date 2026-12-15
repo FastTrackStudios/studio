@@ -29,9 +29,14 @@ time.workspace = true
 transport.workspace = true
 rtrb.workspace = true
 
+# An open editor's file descriptors, polled (Linux's run loop).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 # The VST3 gain-and-delay built in this workspace.
 test-plugins.workspace = true
 plugin-host-conformance.workspace = true
+plugin-host-fake.workspace = true
 processor-conformance.workspace = true
 architect = { workspace = true, features = ["rt"] }

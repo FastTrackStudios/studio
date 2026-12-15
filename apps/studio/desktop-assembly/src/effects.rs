@@ -197,7 +197,8 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
     }));
     let vst3 = vst3_host::Vst3Host::new(vst3_host::Setup {
         folders: vst3_folders,
-        editors: false,
+        editors: true,
+        windows: Some(Arc::new(plugin_window::OnDemand::default())),
         find: Some(Arc::new(move || scan.scan(Format::Vst3))),
     });
     #[allow(unused_mut)]
