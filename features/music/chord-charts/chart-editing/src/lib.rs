@@ -24,13 +24,24 @@ pub use page::page_of;
 pub use text::{edit_text, reads};
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
-use item::{Item, ItemAction};
+use item::{Item, ItemAction, ItemId};
 use project::{ProjectAction, ProjectState};
 use song_chart::SongChartAction;
 
 /// The song's chart item: its MIDI is the chart.
 pub fn chart_item(project: &ProjectState) -> Option<&Item> {
     project.items.all().iter().find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
+}
+
+/// The whole chart drawn on its folder (#1139): the one chart-part item
+/// on the track the chart item's track is in.
+fn folder_view(project: &ProjectState) -> Option<&Item> {
+    let folder = project.tracks.get(chart_item(project)?.track)?.parent?;
+    let mut views = project.items.on(folder).filter(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::ChartPart));
+    match (views.next(), views.next()) {
+        (Some(one), None) => Some(one),
+        _ => None,
+    }
 }
 
 /// The chart's text as edits see it: the chart item's MIDI read back, else
@@ -174,22 +185,21 @@ pub fn edit_song(project: &ProjectState, action: &ChartAction) -> Result<Vec<Pro
 /// only what `relays` says.
 fn in_place(project: &ProjectState, actions: Vec<ProjectAction>, relays: Relays) -> Vec<ProjectAction> {
     let old = chart_item(project);
+    let old_view = folder_view(project);
+    let is_old = |id: ItemId| old.is_some_and(|item| item.id == id) || old_view.is_some_and(|item| item.id == id);
     let mut out = Vec::new();
     for action in actions {
         match action {
             ProjectAction::SongChart(_) | ProjectAction::Tempo(_) => {}
             ProjectAction::Marker(_) if !relays.sections => {}
             ProjectAction::SongKey(_) if !relays.key => {}
-            ProjectAction::Item(ItemAction::RemoveItem { id }) if old.is_some_and(|item| item.id == id) => {}
-            ProjectAction::Item(ItemAction::AddItem { item }) if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) => match old {
-                Some(old) => {
-                    out.push(ProjectAction::Item(ItemAction::SetItemData { id: old.id, data: item.data }));
-                    if (old.position - item.position).abs() > 1e-9 || (old.length - item.length).abs() > 1e-9 {
-                        out.push(ProjectAction::Item(ItemAction::TrimItem { id: old.id, start: item.position, end: item.position + item.length }));
-                    }
-                }
-                None => out.push(ProjectAction::Item(ItemAction::AddItem { item })),
-            },
+            ProjectAction::Item(ItemAction::RemoveItem { id }) if is_old(id) => {}
+            ProjectAction::Item(ItemAction::AddItem { item }) if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) => {
+                write_again(old, item, &mut out);
+            }
+            ProjectAction::Item(ItemAction::AddItem { item }) if old_view.is_some_and(|view| view.track == item.track) && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::ChartPart) => {
+                write_again(old_view, item, &mut out);
+            }
             other => out.push(other),
         }
     }
@@ -197,4 +207,18 @@ fn in_place(project: &ProjectState, actions: Vec<ProjectAction>, relays: Relays)
         out.push(ProjectAction::SongChart(SongChartAction::ClearChart));
     }
     out
+}
+
+/// `item` written over `old` (its data, then its span if that moved), or
+/// added when there is no `old`.
+fn write_again(old: Option<&Item>, item: Item, out: &mut Vec<ProjectAction>) {
+    let Some(old) = old else {
+        out.push(ProjectAction::Item(ItemAction::AddItem { item }));
+        return;
+    };
+    let moved = (old.position - item.position).abs() > 1e-9 || (old.length - item.length).abs() > 1e-9;
+    out.push(ProjectAction::Item(ItemAction::SetItemData { id: old.id, data: item.data }));
+    if moved {
+        out.push(ProjectAction::Item(ItemAction::TrimItem { id: old.id, start: item.position, end: item.position + item.length }));
+    }
 }
