@@ -1476,6 +1476,8 @@ pub struct ArticulationOverlay {
     pub amp_ahdsr: Option<AmpAhdsrSpec>,
     /// See [`ArticulationSpec::amp_env_law`].
     pub amp_env_law: Option<String>,
+    /// See [`ArticulationSpec::interpolation`].
+    pub interpolation: Option<String>,
     /// See [`ArticulationSpec::amp_env_points`].
     pub amp_env_points: Option<Vec<FlexPointRouteSpec>>,
     pub amp_env_hold: Option<bool>,
@@ -1576,6 +1578,9 @@ impl SectionOverlay {
             }
             if let Some(v) = &o.amp_env_law {
                 a.amp_env_law.clone_from(v);
+            }
+            if let Some(v) = &o.interpolation {
+                a.interpolation.clone_from(v);
             }
             if let Some(v) = &o.amp_env_points {
                 a.amp_env_points.clone_from(v);
@@ -2765,6 +2770,12 @@ pub struct ArticulationSpec {
     /// segment's `curve` the point's curve knob (0.5 linear).
     #[facet(default)]
     pub amp_env_law: String,
+    /// The articulation's groups' interpolation quality, overriding
+    /// `performance.interpolation` (Kontakt's is per group):
+    /// `kontakt_normal`, `kontakt_high`, `kontakt_ultra`; empty = the
+    /// patch's.
+    #[facet(default)]
+    pub interpolation: String,
     /// Routes onto `amp_env`'s points (Kontakt's `fm7_levelN` /
     /// `fm7_timeN`), read at the note's start; `amp_env_law kontakt` only.
     #[facet(default)]
