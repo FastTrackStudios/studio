@@ -411,7 +411,7 @@ fn a_block_across_the_loops_end_plays_on_round_it() {
 /// step), counts it, and fades back in when the render ahead catches up;
 /// allocating nothing.
 #[test]
-fn an_underrun_fades_out_and_back_in_and_is_counted() {
+fn an_underrun_fades_out_and_back_in_and_is_counted_without_allocating() {
     let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
     let (mut p, mut rings) = Player::sized(control.clone(), counters.clone(), 128, 4, 0, 64);
     p.restart(0.0, 128, 0);
@@ -454,4 +454,69 @@ fn a_place_jumps_to_a_frame_whatever_its_marks() {
     assert_eq!(place.produced, 2_000);
     assert_eq!(place.course.at, 90_000.0);
     assert_eq!(place.course.into_block, 2_000 % 128);
+}
+
+/// Says the render ahead's stand-in is to stop, even when the test panics.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The real-time side while the render ahead runs on a thread of its own:
+/// chunks handed over and given back, an edit cut in every few chunks
+/// (rendered again from a frame ahead of the playhead, so what was handed
+/// over goes stale and is replaced), and the player asked whether a block
+/// is covered, for tens of thousands of blocks. Whether the block was
+/// short of frames (a fade to silence and back) or not, the real-time
+/// thread's blocks allocate and free nothing.
+#[test]
+fn blocks_allocate_nothing_while_the_render_ahead_hands_over_edits_and_takes_back() {
+    let (mut p, mut rings, control, _) = player(32);
+    p.restart(0.0, 128, 0);
+    let generation = p.generation();
+    let done = AtomicBool::new(false);
+    let edits = AtomicU64::new(0);
+    let blocks = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let (mut next, mut edition, mut made) = (0u64, 0u64, 0u64);
+            while !done.load(Ordering::Relaxed) {
+                // What the player gave back is freed here, off the real-time side.
+                while rings.spent.pop().is_ok() {}
+                let played = control.played.load(Ordering::Relaxed);
+                if next >= played + 4096 || rings.filled.is_full() {
+                    std::thread::yield_now();
+                    continue;
+                }
+                if made % 40 == 39 {
+                    // An edit: from just ahead of the playhead on, rendered again.
+                    edition += 1;
+                    next = (played + 1024).min(next);
+                    control.cut(edition, next);
+                    edits.fetch_add(1, Ordering::Relaxed);
+                }
+                let _ = rings.filled.push(chunk(generation, edition, next, 512, edition as f32 + 1.0));
+                next += 512;
+                made += 1;
+            }
+        });
+        let over = Over(&done);
+        let blocks = architect::rt::assert_no_alloc(|| {
+            let mut blocks = 0u64;
+            // At least 20,000 blocks, and until twenty edits have been cut in.
+            while blocks < 20_000 || (edits.load(Ordering::Relaxed) < 20 && blocks < 400_000) {
+                p.window((blocks * 128) as f64, 128, None);
+                if blocks.is_multiple_of(97) {
+                    let _ = p.covers(128);
+                }
+                blocks += 1;
+            }
+            blocks
+        });
+        drop(over);
+        blocks
+    });
+    assert!(edits.load(Ordering::Relaxed) >= 20, "{} edits in {blocks} blocks", edits.load(Ordering::Relaxed));
 }
