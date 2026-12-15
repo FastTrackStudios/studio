@@ -254,6 +254,7 @@ clap-host.workspace = true
 # Every format and the sandbox behind one host, placed per plug-in.
 plugin-router.workspace = true
 plugin-sandbox.workspace = true
+plugin-window.workspace = true
 vst3-host.workspace = true
 # Audio Units (macOS; empty elsewhere).
 au-host.workspace = true

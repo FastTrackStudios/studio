@@ -164,7 +164,12 @@ impl BuiltIns for StudioEffects {
         let host = clap_host::ClapHost::new(clap_host::Setup {
             folders,
             helper: Some(scan_helper()),
-            editors: false,
+            // Editors in windows of the engine's own (none on macOS yet: its
+            // windows need the process's main thread).
+            editors: clap_host::main_thread::Editors {
+                floating: !cfg!(target_os = "macos"),
+                windows: Some(Arc::new(plugin_window::OnDemand::default())),
+            },
             actions: None,
         });
         plugin_instance::hosted::install_loader(host.loader());

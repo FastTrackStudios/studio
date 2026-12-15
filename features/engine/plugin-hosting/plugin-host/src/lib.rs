@@ -591,12 +591,13 @@ pub trait PluginHost {
     fn set_blocked(&self, id: PluginId, blocked: bool);
 }
 
+mod editor_window;
 mod listing;
 mod placement;
 mod song;
 mod timeline;
 mod trouble;
-pub use self::{listing::*, placement::*, song::*, timeline::*, trouble::*};
+pub use self::{editor_window::*, listing::*, placement::*, song::*, timeline::*, trouble::*};
 
 #[cfg(test)]
 mod tests;

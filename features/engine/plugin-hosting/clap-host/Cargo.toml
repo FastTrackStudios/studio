@@ -65,4 +65,5 @@ plugin-host-conformance.workspace = true
 # The processor contract's promises, for a hosted plug-in's sound.
 processor-conformance.workspace = true
 test-plugins.workspace = true
+plugin-host-fake.workspace = true
 architect = { workspace = true, features = ["rt"] }

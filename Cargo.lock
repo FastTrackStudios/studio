@@ -4689,6 +4689,7 @@ dependencies = [
  "plugin-audio",
  "plugin-host",
  "plugin-host-conformance",
+ "plugin-host-fake",
  "plugin-instance",
  "processor",
  "processor-conformance",
@@ -16583,6 +16584,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-window"
+version = "26.12.3"
+dependencies = [
+ "plugin-host",
+ "winit 0.30.13",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21600,6 +21609,7 @@ dependencies = [
  "plugin-router",
  "plugin-sandbox",
  "plugin-scan",
+ "plugin-window",
  "processor",
  "project",
  "project-document",
@@ -21812,6 +21822,7 @@ dependencies = [
  "plugin-router",
  "plugin-sandbox",
  "plugin-scan",
+ "plugin-window",
  "preset-library",
  "processor",
  "project",
@@ -21966,6 +21977,7 @@ dependencies = [
  "plugin-host-conformance",
  "plugin-sandbox",
  "plugin-scan",
+ "plugin-window",
  "processor",
  "test-plugins",
  "time 26.12.3",
