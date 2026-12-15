@@ -19,6 +19,9 @@
 //!   claims its playback; each block its left channel is the number of
 //!   notes it read, its right the timeline's revision now (-1 on both
 //!   with no such extension).
+//! - **Sidechain** ([`SIDECHAIN`]): a stereo effect with a stereo
+//!   sidechain input besides its main one; its output is its main input
+//!   plus 10 times its sidechain.
 //!
 //! Each declares its parameters and keeps them as its state; the two that
 //! work have an editor that opens no window. Each is an example of this
@@ -45,6 +48,8 @@ pub const LATENCY: &str = "com.fasttrackstudio.test.latency";
 /// The CLAP id of the effect that reads its track's timeline
 /// (`host-timeline/1`) and claims its playback.
 pub const TIMELINE: &str = "com.fasttrackstudio.test.timeline";
+/// The CLAP id of the effect with a sidechain input.
+pub const SIDECHAIN: &str = "com.fasttrackstudio.test.sidechain";
 
 /// Where the built plug-ins are.
 #[derive(Debug, Clone)]
@@ -57,11 +62,14 @@ pub struct Bundles {
     pub crashing: PathBuf,
     /// A folder holding only the timeline plug-in.
     pub reading: PathBuf,
+    /// A folder holding only the sidechain plug-in.
+    pub keyed: PathBuf,
     pub gain_delay: PathBuf,
     pub synth: PathBuf,
     pub crash: PathBuf,
     pub latency: PathBuf,
     pub timeline: PathBuf,
+    pub sidechain: PathBuf,
 }
 
 /// The four plug-ins, built and laid out as `.clap`s. Built once per
@@ -100,6 +108,7 @@ fn build_bundles() -> Result<Bundles, String> {
     let crash = library("fts_test_crash")?;
     let latency = library("fts_test_latency")?;
     let timeline = library("fts_test_timeline")?;
+    let sidechain = library("fts_test_sidechain")?;
     // Beside cargo's own output: `target/<profile>/test-plugins`.
     let root = gain_delay
         .parent()
@@ -110,6 +119,7 @@ fn build_bundles() -> Result<Bundles, String> {
     let crashing = root.join("crashing");
     let changing = root.join("changing");
     let reading = root.join("reading");
+    let keyed = root.join("keyed");
     // nextest runs each test in a process of its own: the bundles are laid
     // out by one process at a time (a lock beside them), or two tear each
     // other's folders down ("Directory not empty", "No such file").
@@ -122,7 +132,9 @@ fn build_bundles() -> Result<Bundles, String> {
         crash: lay_out(&crash, &crashing, "FTS Test Crash", CRASH)?,
         latency: lay_out(&latency, &changing, "FTS Test Latency", LATENCY)?,
         timeline: lay_out(&timeline, &reading, "FTS Test Timeline", TIMELINE)?,
+        sidechain: lay_out(&sidechain, &keyed, "FTS Test Sidechain", SIDECHAIN)?,
         reading,
+        keyed,
         good,
         crashing,
         changing,

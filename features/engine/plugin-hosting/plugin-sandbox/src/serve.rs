@@ -19,7 +19,7 @@ use time::{Block, SampleRate};
 use transport::Timeline;
 
 use crate::{
-    region::{NOTES, Region},
+    region::{Lane, NOTES, Region},
     sandboxed::Wiring,
 };
 
@@ -75,9 +75,11 @@ impl Served {
         let header = region.header();
         let frames = header.frames as usize;
         self.rig.clear_inputs(header.frames);
-        if let Some(sound) = self.wiring.sound.and_then(|port| self.rig.input::<Audio>(port)) {
-            for channel in 0..sound.channels() {
-                region.read_channel(false, channel, &mut sound.channel_mut(channel)[..frames]);
+        for (port, lane) in [(self.wiring.sound, Lane::In), (self.wiring.key, Lane::Key)] {
+            if let Some(sound) = port.and_then(|port| self.rig.input::<Audio>(port)) {
+                for channel in 0..sound.channels() {
+                    region.read_channel(lane, channel, &mut sound.channel_mut(channel)[..frames]);
+                }
             }
         }
         if let Some(notes) = self.wiring.notes.and_then(|port| self.rig.input::<Midi>(port)) {
@@ -99,7 +101,7 @@ impl Served {
             for channel in 0..usize::from(region.shape().channels) {
                 let from = out.channel(channel.min(out.channels().saturating_sub(1)));
                 self.scratch[..frames].copy_from_slice(&from[..frames]);
-                region.write_channel(true, channel, &self.scratch[..frames]);
+                region.write_channel(Lane::Out, channel, &self.scratch[..frames]);
             }
         }
         self.number = posted;

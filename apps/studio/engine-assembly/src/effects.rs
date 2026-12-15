@@ -84,10 +84,18 @@ pub fn midi_out(block: &Block, built_ins: &BuiltInsRef) -> bool {
     id.format == Format::BuiltIn && built_ins.midi_out(&id.id)
 }
 
-/// Whether `block`'s effect has a `key` input, without making it.
-pub fn key_in(block: &Block, built_ins: &BuiltInsRef) -> bool {
+/// Whether `block`'s effect has a `key` input, without making it: a
+/// built-in that takes one, or a hosted plug-in with a sidechain
+/// (`plugin_host::Ports::key_input`), made by its processor.
+pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) -> bool {
     let id = block.kind.processor();
-    id.format == Format::BuiltIn && built_ins.key_in(&id.id)
+    if id.format == Format::BuiltIn {
+        return built_ins.key_in(&id.id);
+    }
+    by_its_processor(block, built_ins)
+        && hosting
+            .and_then(|hosting| hosting.host.describe(id).ok())
+            .is_some_and(|described| described.ports.key_input().is_some())
 }
 
 /// A built-in's parameters, its contract's list: a parameter's place is its
@@ -197,7 +205,8 @@ fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u
 /// [`make`] runs it in a chain of it alone.
 pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
     let plain = block.algorithm.is_none()
-        && block.key.is_none()
+        // A hosted plug-in's key is its sidechain, not a layer to listen to.
+        && (block.key.is_none() || block.kind.processor().format != Format::BuiltIn)
         && block.asset.is_none()
         && block.requires.is_none()
         && block.fallback.is_none()

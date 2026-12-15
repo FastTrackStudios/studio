@@ -440,6 +440,7 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
 pub(crate) fn chain(
     chain: Chain,
     nodes: &[FxChainNode],
+    channels: u32,
     rate: f64,
     numbers: &mut Numbers,
     place: &Place,
@@ -449,7 +450,9 @@ pub(crate) fn chain(
     let mut envelopes = Vec::new();
     // Blocks played as Signal's, and their values by name.
     let mut named: Vec<(BlockId, Vec<(&'static str, f64)>)> = Vec::new();
-    for (plugin, in_bypassed) in flattened(nodes, place, notes) {
+    // Plug-ins whose sidechain hears the track's channels 3 and up.
+    let mut keyed: Vec<BlockId> = Vec::new();
+    for (plugin, in_bypassed, carried) in flattened(nodes, channels, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
@@ -472,6 +475,9 @@ pub(crate) fn chain(
             continue;
         }
         let id = numbers.slot();
+        if hears_a_key(plugin, carried) {
+            keyed.push(id);
+        }
         slots.push(Slot {
             enabled: !plugin.bypassed && !in_bypassed,
             offline: plugin.offline,
@@ -506,6 +512,11 @@ pub(crate) fn chain(
         owner: chain,
         chain: effect_chains::slots::chain_of(&effect_chains::owner_name(chain), &slots).expect("every effect id was parsed above"),
     };
+    for block in owned.chain.lanes.iter_mut().flat_map(|layer| &mut layer.blocks) {
+        if keyed.iter().any(|id| block.id == id.0.to_string()) {
+            block.key = Some(SIDECHAIN.into());
+        }
+    }
     for (id, values) in named {
         let block = owned.chain.lanes.iter_mut().flat_map(|layer| &mut layer.blocks).find(|block| block.id == id.0.to_string());
         if let Some(block) = block {
@@ -513,6 +524,18 @@ pub(crate) fn chain(
         }
     }
     (owned, envelopes)
+}
+
+/// What a block whose sidechain hears its track's channels 3 and up says
+/// it listens to (`signal::Block::key`): a send into those channels keys it.
+const SIDECHAIN: &str = "sidechain";
+
+/// Whether REAPER feeds `plugin`'s sidechain from its track's channels 3
+/// and up: a pin past its first two mapped (its header's pin maps) to one
+/// of those channels, of the `carried` that reach it.
+fn hears_a_key(plugin: &FxPlugin, carried: u32) -> bool {
+    let key_channels = (2..carried.min(64)).fold(0u64, |mask, channel| mask | 1 << channel);
+    plugin.input_pins().is_some_and(|pins| pins.iter().skip(2).any(|pin| pin & key_channels != 0))
 }
 
 /// A REAPER JS effect as the Signal block that does its job.
@@ -530,8 +553,9 @@ struct SignalBlock {
 ///   turns the far side down in a straight line, `gain` pans at constant
 ///   power (noted).
 /// - `delay/time_adjustment` (delay ms, wet dB, dry dB, more samples):
-///   Signal's `align`, a whole-sample shift either way, `ms × rate / 1000
-///   + samples` truncated as REAPER does. REAPER's mix levels are `2^(dB/6)`;
+///   Signal's `align`, a whole-sample shift either way,
+///   `ms × rate / 1000 + samples` truncated as REAPER does. REAPER's mix
+///   levels are `2^(dB/6)`;
 ///   a wet other than 0 dB or a dry above −120 dB isn't played (noted).
 fn reaper_js(plugin: &FxPlugin, rate: f64, place: &Place, notes: &mut Notes) -> Option<SignalBlock> {
     if plugin.plugin_type != PluginType::Js {
@@ -575,11 +599,15 @@ fn reaper_js(plugin: &FxPlugin, rate: f64, place: &Place, notes: &mut Notes) -> 
 /// chain does), each with whether a container around it is bypassed. A
 /// container whose channels aren't a plain stereo pair is played on its
 /// first two, said so.
-fn flattened<'a>(nodes: &'a [FxChainNode], place: &Place, notes: &mut Notes) -> Vec<(&'a FxPlugin, bool)> {
+///
+/// With each, how many of the track's channels reach it (`carried`, the
+/// track's own count at the top): a container passes in only as many as
+/// its input pins (`CONTAINER_CFG`'s second number), on the same channels.
+fn flattened<'a>(nodes: &'a [FxChainNode], carried: u32, place: &Place, notes: &mut Notes) -> Vec<(&'a FxPlugin, bool, u32)> {
     let mut out = Vec::new();
     for node in nodes {
         match node {
-            FxChainNode::Plugin(plugin) => out.push((plugin, false)),
+            FxChainNode::Plugin(plugin) => out.push((plugin, false, carried)),
             FxChainNode::Container(container) => {
                 if let Some([_, channels, ..]) = container.container_cfg
                     && channels > 2
@@ -590,7 +618,12 @@ fn flattened<'a>(nodes: &'a [FxChainNode], place: &Place, notes: &mut Notes) -> 
                     notes.add(place, What::ParallelFx { name: container.name.clone() });
                 }
                 let off = container.bypassed || container.offline;
-                out.extend(flattened(&container.children, place, notes).into_iter().map(|(plugin, inner)| (plugin, inner || off)));
+                let inside = container.container_cfg.map_or(carried, |[_, pins, ..]| carried.min(u32::try_from(pins).unwrap_or(0)));
+                out.extend(
+                    flattened(&container.children, inside, place, notes)
+                        .into_iter()
+                        .map(|(plugin, inner, carried)| (plugin, inner || off, carried)),
+                );
             }
         }
     }

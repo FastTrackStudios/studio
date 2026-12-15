@@ -595,20 +595,33 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
 
 /// Where a send's sound goes: its destination track's entry (its first
 /// effect that takes sound, else its fader), or, into the destination's
-/// channels 3 and up, the first of its effects with a `key` input (the old
-/// engine's `to_sidechain`: a send into a sidechain, nowhere when nothing
-/// there takes one); a hardware send, the outlet.
-fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option<(Role, &'static str)> {
+/// channels 3 and up, its keyed effects ([`keyed`]; the old engine's
+/// `to_sidechain`: a send into a sidechain, nowhere when nothing there
+/// takes one); a hardware send, the outlet.
+fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(Role, &'static str)> {
     match send.to {
         routing::Destination::Track { track, channels } => {
             let effects = in_graph(project, makes, Chain::Track(track));
             if channels.start >= 2 {
-                effects.iter().find(|placed| (makes.key_in)(&placed.block)).map(|placed| (Role::Effect(placed.id), "key"))
+                keyed(&effects, makes).into_iter().map(|placed| (Role::Effect(placed.id), "key")).collect()
             } else {
-                Some((entry(&effects, Role::Fader(track)), "in"))
+                vec![(entry(&effects, Role::Fader(track)), "in")]
             }
         }
-        routing::Destination::Hardware { .. } => Some((Role::Outlet, "in")),
+        routing::Destination::Hardware { .. } => vec![(Role::Outlet, "in")],
+    }
+}
+
+/// The effects of a chain a send into its channels 3 and up keys: each
+/// with a `key` input whose block says it listens ([`Block::key`] set, as
+/// an import marks the plug-ins its DAW fed those channels); none marked,
+/// the first with a `key` input.
+fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>) -> Vec<&'p Placed<'s>> {
+    let keys: Vec<&Placed<'s>> = effects.iter().filter(|placed| (makes.key_in)(&placed.block)).collect();
+    if keys.iter().any(|placed| placed.block.key.is_some()) {
+        keys.into_iter().filter(|placed| placed.block.key.is_some()).collect()
+    } else {
+        keys.into_iter().take(1).collect()
     }
 }
 
@@ -628,16 +641,19 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .iter()
         .filter(|send| send.audio.is_some_and(|channels| channels.start == 0))
         .filter(|send| project.tracks.get(send.from).is_some())
-        .filter_map(|send| destination(project, makes, send).map(|to| (send, to)))
+        .flat_map(|send| destination(project, makes, send).into_iter().map(move |to| (send, to)))
         .collect();
     for (send, (to, input)) in &sounding {
         description
             .connect_ordered(Role::Send(send.id), "out", *to, input)
             .connect_ordered(Role::Transport, "timeline", Role::Send(send.id), "timeline");
     }
-    let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = sounding
-        .iter()
-        .map(|(send, _)| {
+    let mut tapping: Vec<&Send> = sounding.iter().map(|(send, _)| *send).collect();
+    // A send keying several effects is tapped once.
+    tapping.dedup_by_key(|send| send.id);
+    let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = tapping
+        .into_iter()
+        .map(|send| {
             let track = send.from;
             let fader = Role::Fader(track);
             let effects = in_graph(project, makes, Chain::Track(track));

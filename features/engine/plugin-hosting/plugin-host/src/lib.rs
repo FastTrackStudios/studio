@@ -191,6 +191,23 @@ pub struct Ports {
     pub midi_out: bool,
 }
 
+impl Ports {
+    /// Which audio input the graph's sound goes into: the one the plug-in
+    /// calls main, or its only one.
+    #[must_use]
+    pub fn main_input(&self) -> Option<usize> {
+        self.audio_in.iter().position(|port| port.main).or((self.audio_in.len() == 1).then_some(0))
+    }
+
+    /// Which audio input is its sidechain: the first besides its main one,
+    /// if it has a main one.
+    #[must_use]
+    pub fn key_input(&self) -> Option<usize> {
+        let main = self.main_input()?;
+        (0..self.audio_in.len()).find(|index| *index != main)
+    }
+}
+
 /// A plug-in, as a scan finds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Descriptor {
