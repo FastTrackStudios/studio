@@ -133,7 +133,7 @@ pub fn main() -> ExitCode {
         .flatten();
     let host = HostRef(desktop);
     match shot_to {
-        Some(out) => shot(host, &out, options.size, options.scale, &options.clicks),
+        Some(out) => shot(host, &out, options.size, options.scale, options.as_playing, &options.clicks),
         None => {
             window(host, options.size);
             ExitCode::SUCCESS
@@ -257,6 +257,8 @@ struct Options {
     clicks: Vec<String>,
     /// A shot's device pixels a layout pixel (`--scale`, 1 unless said).
     scale: f32,
+    /// A shot draws the rig as playing (`--as-playing`).
+    as_playing: bool,
     /// The library's folders from `launch.json`, under the environment's.
     songs: Option<PathBuf>,
     setlists: Option<PathBuf>,
@@ -281,6 +283,7 @@ impl Options {
             size: SIZE,
             clicks: Vec::new(),
             scale: 1.0,
+            as_playing: false,
             songs: None,
             setlists: None,
         };
@@ -303,6 +306,8 @@ impl Options {
                 // A shot's device pixels a layout pixel (2: Retina).
                 "--scale" => options.scale = value()?.parse().map_err(|_| "--scale takes a number, as 2".to_owned())?,
                 "--load" => options.load = true,
+                // A shot drawn as if the rig played (the pages gallery).
+                "--as-playing" => options.as_playing = true,
                 "--size" => {
                     let size = value()?;
                     options.size = size
@@ -492,10 +497,11 @@ fn Window(host: HostRef, width: f64) -> Element {
 
 /// Signal drawn with no screen at `size`, each of `clicks` pressed in turn,
 /// written to `out`.
-fn shot(host: HostRef, out: &Path, size: (u32, u32), scale: f32, clicks: &[String]) -> ExitCode {
+fn shot(host: HostRef, out: &Path, size: (u32, u32), scale: f32, as_playing: bool, clicks: &[String]) -> ExitCode {
     let started = Instant::now();
     let now = || started.elapsed().as_secs_f64() * 1e3;
     let vdom = VirtualDom::new_with_props(SignalApp, signal_pages::SignalAppProps::new(host, f64::from(size.0)));
+    let vdom = if as_playing { vdom.with_root_context(signal_pages::ShownPlaying) } else { vdom };
     let mut window = headless_window::Headless::scaled(vdom, size, scale, now());
     window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     for click in clicks {

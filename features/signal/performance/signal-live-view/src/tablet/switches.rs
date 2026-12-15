@@ -133,6 +133,8 @@ const FLUSH_PAD_WIDE: &str = "0 10px";
 /// A flush Tap Tempo tile's: its words below its number's corner, so a
 /// narrow tile never draws them over it.
 const TAP_PAD: &str = "14px 6px 0";
+/// A one-line Tap Tempo tile's: its words clear of the corner number.
+const TAP_PAD_TIGHT: &str = "0 8px 0 24px";
 const COLUMN: &str = "column";
 const TAP_FLASH: &str = "#52525b";
 const TAP_BG: &str = "#3f3f46";
@@ -539,7 +541,7 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, #[props(default)] 
             Some(stack) => rsx! { StackTile { no, stack, place, compact, tight, gig, down } },
             None => rsx! { Empty { no, gig } },
         },
-        Switch::TapTempo => rsx! { TapTempo { no, bpm: profile.tempo_bpm.round() as u32, place, compact, gig } },
+        Switch::TapTempo => rsx! { TapTempo { no, bpm: profile.tempo_bpm.round() as u32, place, compact, tight, gig } },
         Switch::Toggle { name, patch_block } => {
             let on = profile.playing_patch().chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|block| block.id == patch_block && !block.bypass);
             let bg = if name.eq_ignore_ascii_case("boost") { BOOST_BG } else { FX_BG };
@@ -716,7 +718,7 @@ fn Empty(no: u32, #[props(default)] gig: bool) -> Element {
 }
 
 #[component]
-fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[props(default)] gig: bool) -> Element {
+fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[props(default)] tight: bool, #[props(default)] gig: bool) -> Element {
     let rig = use_context::<Rig>();
     let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
     let mut flash = use_signal(|| false);
@@ -740,7 +742,7 @@ fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[
     rsx! {
         button {
             "aria-label": "Tap tempo, {tempo} BPM",
-            style: "position: relative; border: none; border-radius: {pick(gig, 8, 0)}px; padding: {pick(gig, GIG_PAD, TAP_PAD)}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: {pick(flash(), TAP_FLASH, TAP_BG)}; color: #e4e4e7; font-family: {FONT}; cursor: pointer;",
+            style: "position: relative; border: none; border-radius: {pick(gig, 8, 0)}px; padding: {pick(gig, GIG_PAD, pick(tight, TAP_PAD_TIGHT, TAP_PAD))}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: {pick(flash(), TAP_FLASH, TAP_BG)}; color: #e4e4e7; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| on_click.call(e),
             onpointerdown: move |e| {
                 flash.set(true);
@@ -754,7 +756,10 @@ fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[
             onpointerleave: move |e| on_leave.call(e),
             if beat() { LitRing { radius: pick(gig, 8, 0) } }
             SwitchNo { no, ink: INK.to_string() }
-            if gig {
+            if tight {
+                // One line: a row too short for two.
+                span { style: "{LINE_WORDS} font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;", "Tap · {tempo}" }
+            } else if gig {
                 span { style: "position: absolute; top: 5px; left: {label_left(no)}px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; opacity: 0.85;", "TAP" }
                 span { style: "font-size: 18px; font-weight: 750; font-variant-numeric: tabular-nums;", "{tempo} bpm" }
             } else {

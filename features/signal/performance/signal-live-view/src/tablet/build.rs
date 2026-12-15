@@ -396,9 +396,10 @@ fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
                         let lit = block.as_ref().is_some_and(|b| !b.bypass);
                         let selected = block.as_ref().is_some_and(|b| rig.selected.read().as_deref() == Some(b.id.as_str()));
                         let (pick_rig, id) = (rig.clone(), block.as_ref().map(|b| b.id.clone()));
+                        let block_id = id.clone().unwrap_or_default();
                         let edge = if block.is_some() { "solid" } else { "dashed" };
                         rsx! {
-                            button { key: "{slot.name}", "data-build-slot": "{slot.name}",
+                            button { key: "{slot.name}", "data-build-slot": "{slot.name}", "data-build-block": "{block_id}",
                                 disabled: block.is_none(),
                                 title: if block.is_some() { "Open in the FX row" } else { "This patch has nothing here" },
                                 style: "padding: 5px 8px; border: 1px {edge} {pick(selected, INK, RULE_STRONG)}; border-radius: 6px; background: {pick(lit, FILL_ON, CLEAR)}; color: {pick(lit, INK, INK_3)}; font-size: 12px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
