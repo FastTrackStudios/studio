@@ -28,7 +28,11 @@ use plugin_host::{
     PluginHost, PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
 };
 
-use crate::{Setup, audio, codes_of, id_text};
+use crate::{
+    Setup,
+    audio::{self, AuProcessor},
+    codes_of, id_text,
+};
 
 /// A component instance, ours to dispose of.
 pub(crate) struct OwnedUnit(pub AudioUnit);
@@ -36,6 +40,10 @@ pub(crate) struct OwnedUnit(pub AudioUnit);
 // SAFETY: an AudioUnit's property and parameter calls may come from any
 // thread; its render comes from one thread at a time (the processor's).
 unsafe impl Send for OwnedUnit {}
+// SAFETY: as above: shared, it's called from several threads, as
+// AudioToolbox allows (properties and parameters anywhere, one render
+// thread).
+unsafe impl Sync for OwnedUnit {}
 
 impl Drop for OwnedUnit {
     fn drop(&mut self) {
@@ -216,7 +224,7 @@ fn save(unit: AudioUnit) -> Option<Vec<u8>> {
 }
 
 fn load(unit: AudioUnit, bytes: &[u8]) -> Result<(), String> {
-    let data = CFData::from_buffer(bytes);
+    let data = CFData::from_bytes(bytes);
     // SAFETY: our bytes read as an immutable property list.
     let info = unsafe { CFPropertyListCreateWithData(None, Some(&data), 0, std::ptr::null_mut(), std::ptr::null_mut()) }.ok_or("not a property list")?;
     let pointer: *const CFPropertyList = &*info;
@@ -243,8 +251,10 @@ impl AuHost {
 
     fn scan_all(&self) -> ScanReport {
         let mut report = ScanReport::default();
-        let mut known = lock(&self.0.known);
-        known.found.retain(|id, _| known.health.get(id).is_some_and(Health::is_blocked));
+        let mut guard = lock(&self.0.known);
+        let known = &mut *guard;
+        let health = &known.health;
+        known.found.retain(|id, _| health.get(id).is_some_and(Health::is_blocked));
         for kind in [kAudioUnitType_Effect, kAudioUnitType_MusicDevice, kAudioUnitType_MusicEffect] {
             for (component, description) in components(kind) {
                 let descriptor = describe(component, &description);
@@ -439,13 +449,12 @@ impl PluginHost for AuHost {
         self.with_instance(instance, |hosted| {
             let (id, described) = known_parameter(hosted, &parameter)?;
             let plain = described.plain(value) as f32;
-            match hosted.values.as_mut() {
-                // Its sound's next block sets it, on the render thread.
-                Some(values) if values.push((id, plain)).is_ok() => {}
+            // Its sound's next block sets it, on the render thread; with no
+            // sound (or a full queue), it's set here.
+            let queued = hosted.values.as_mut().is_some_and(|values| values.push((id, plain)).is_ok());
+            if !queued {
                 // SAFETY: a live unit; a value in its parameter's range.
-                _ => unsafe {
-                    AudioUnitSetParameter(hosted.unit.0, id, kAudioUnitScope_Global, 0, plain, 0);
-                },
+                unsafe { AudioUnitSetParameter(hosted.unit.0, id, kAudioUnitScope_Global, 0, plain, 0) };
             }
             Ok(())
         })
