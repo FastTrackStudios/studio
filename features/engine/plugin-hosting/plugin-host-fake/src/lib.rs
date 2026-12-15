@@ -64,6 +64,7 @@ fn made() -> Vec<Made> {
                     ..Ports::default()
                 },
                 path: Some("/usr/lib/clap/example-gain.clap".into()),
+                host_extensions: Vec::new(),
             },
             parameters: vec![
                 Parameter::new(0, "Gain", Unit::Decibels, -60.0, 12.0, 0.0),
@@ -85,6 +86,7 @@ fn made() -> Vec<Made> {
                     ..Ports::default()
                 },
                 path: None,
+                host_extensions: Vec::new(),
             },
             parameters: vec![
                 Parameter::new("pitch", "Pitch", Unit::Hertz, 20.0, 20_000.0, 440.0).with_taper(Taper::Logarithmic),
@@ -244,12 +246,14 @@ fn encode(parameters: &[Parameter], values: &BTreeMap<ParameterId, Normalized>) 
 
 fn decode(parameters: &[Parameter], state: &State) -> Result<BTreeMap<ParameterId, Normalized>, PluginError> {
     let bad = |why: &str| PluginError::BadState { why: why.into() };
-    if state.0.len() % 12 != 0 {
+    if !state.0.len().is_multiple_of(12) {
         return Err(bad("not whole values"));
     }
     state
         .0
-        .chunks_exact(12)
+        .as_chunks::<12>()
+        .0
+        .iter()
         .map(|chunk| {
             let (place, bits) = chunk.split_at(4);
             let place = u32::from_le_bytes(place.try_into().expect("four bytes")) as usize;

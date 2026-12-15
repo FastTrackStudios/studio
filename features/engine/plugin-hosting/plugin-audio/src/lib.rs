@@ -14,6 +14,20 @@
 //! - **One block at a time, with the song's position.** [`song_position`]
 //!   turns the block's first run of the timeline into the
 //!   [`plugin_host::SongPosition`] each format tells its plug-in.
+//! - **A new process call at every discontinuity.** The engine splits its
+//!   blocks at a locate and at a loop wrap, so a block's first frame is
+//!   exactly its song position and no block straddles a jump: what
+//!   `clap-extensions`' `host-timeline/1` promises (its doc, "The
+//!   transport"). Every host keeps it: the timeline reaches the plug-in
+//!   whole (a sandbox carries each of the block's timeline events to its
+//!   child, not only the first), and a host whose format takes one
+//!   position per call (VST3's `ProcessContext`, an Audio Unit's render)
+//!   splits its call at each run of the timeline. A block a sandboxed
+//!   plug-in missed (late, passed dry) is a jump it sees as a locate.
+//! - **FTS host extensions are CLAP's alone.** VST3 and Audio Units have
+//!   nothing like `host-timeline/1`, `host-actions/1` or `host-events/1`;
+//!   a plug-in that asks for one the sandbox doesn't forward runs in the
+//!   engine (`plugin_host::place`).
 //! - **Parameters** set through [`plugin_host::PluginHost::set_value`] go
 //!   on a lock-free queue to the processor and reach the plug-in at the
 //!   start of the next block; automation comes through

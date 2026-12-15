@@ -221,6 +221,7 @@ impl InProcess {
                 midi_out: false,
             },
             path: None,
+            host_extensions: Vec::new(),
         }
     }
 
