@@ -231,6 +231,133 @@ class DiskBetweenSteps(unittest.TestCase):
         self.assertFalse(pv.can_merge([step("fmt"), skipped], True)[0])
 
 
+class WhichSteps(unittest.TestCase):
+    def test_pr_merge_runs_the_compile_and_the_cheap_gates_and_no_tests(self):
+        self.assertEqual(pv.steps_to_run(False, None, False), ["fmt", "check", "clippy", "layout"])
+        self.assertNotIn("tests", pv.FAST_STEPS)
+        self.assertNotIn("rt-check", pv.FAST_STEPS)
+
+    def test_full_is_every_step(self):
+        self.assertEqual(pv.steps_to_run(False, None, True), pv.STEPS)
+        self.assertEqual(pv.STEPS[: len(pv.FAST_STEPS)], pv.FAST_STEPS)
+
+    def test_only_and_docs_win_over_both(self):
+        self.assertEqual(pv.steps_to_run(False, ["fmt"], True), ["fmt"])
+        self.assertEqual(pv.steps_to_run(True, ["fmt"], True), ["docs"])
+
+    def test_the_fast_steps_are_enough_to_merge(self):
+        passed = [step(name) for name in pv.FAST_STEPS]
+        self.assertTrue(pv.can_merge(passed, True)[0])
+
+    def test_the_default_run_is_the_fast_one(self):
+        import inspect
+        self.assertFalse(inspect.signature(pv.run_checks).parameters["full"].default)
+
+
+class AgainstTheBase(unittest.TestCase):
+    NEW = [
+        {"name": "devices::relay::reaches", "rerun": "-p studio-engine --test devices"},
+        {"name": "devices::relay::returns", "rerun": "-p studio-engine --test devices"},
+        {"name": "studio_mcp::tests::bad", "rerun": "-p studio-mcp --lib"},
+    ]
+
+    def test_one_run_per_binary_with_the_test_paths_that_binary_names(self):
+        groups, unverifiable = pv.baseline_groups(self.NEW)
+        self.assertEqual(unverifiable, [])
+        self.assertEqual(
+            groups,
+            [
+                ("-p studio-engine --test devices", {"relay::reaches": "devices::relay::reaches", "relay::returns": "devices::relay::returns"}),
+                ("-p studio-mcp --lib", {"tests::bad": "studio_mcp::tests::bad"}),
+            ],
+        )
+
+    def test_a_failure_cargo_gave_no_way_to_run_again_stays_red(self):
+        _, unverifiable = pv.baseline_groups([{"name": "x::t", "rerun": ""}])
+        self.assertEqual(unverifiable, ["x::t"])
+
+    def test_libtests_lines_are_read_by_path(self):
+        lines = ["running 3 tests", "test relay::reaches ... FAILED", "test relay::returns ... ok", "test other ... ignored, slow", "test result: FAILED. 1 passed"]
+        self.assertEqual(pv.test_outcomes(lines), {"relay::reaches": "FAILED", "relay::returns": "ok", "other": "ignored"})
+
+    def test_only_what_fails_on_the_base_too_is_not_the_prs(self):
+        names = [f["name"] for f in self.NEW]
+        on_base = {"devices::relay::reaches": "FAILED", "devices::relay::returns": "ok"}
+        also, new = pv.judge_baseline(names, on_base)
+        self.assertEqual(also, ["devices::relay::reaches"])
+        self.assertEqual(new, ["devices::relay::returns", "studio_mcp::tests::bad"])  # passes there; isn't run there
+
+    def test_nothing_that_ran_on_the_base_is_everything_the_prs(self):
+        also, new = pv.judge_baseline(["a::b"], {})
+        self.assertEqual((also, new), ([], ["a::b"]))
+
+    def checks(self, tmp, data, outcomes):
+        """A Checks whose base re-run is faked: returns it and the step. `outcomes` is what the base printed."""
+        logs = Path(tmp)
+        (logs / "failures.json").write_text(json.dumps(data))
+        checks = pv.Checks(Path(tmp), run([]), logs, [], keep=True)
+        checks.base_checkout = lambda: Path(tmp)
+        calls = []
+
+        def fake_stream(argv, cwd, log, on_line=None):
+            calls.append(argv)
+            for line in outcomes:
+                on_line(line)
+            return 1
+
+        pv.stream = fake_stream
+        return checks, calls, logs / "failures.json"
+
+    def against(self, data, outcomes, state="failure"):
+        import tempfile
+        saved = pv.stream
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                checks, calls, failures = self.checks(tmp, data, outcomes)
+                red = pv.Step("tests", state, "582 passed, 4 failed", output="boom")
+                checks.against_base(red, failures, (582, 4, 0))
+                return red, calls, checks
+        finally:
+            pv.stream = saved
+
+    def data(self, **kw):
+        return {"unknown": self.NEW, "crashed": [], "timed_out": [], "compile_errors": 0, **kw}
+
+    def test_failures_that_also_fail_on_the_base_make_the_step_green_and_are_listed(self):
+        outcomes = ["test relay::reaches ... FAILED", "test relay::returns ... FAILED", "test tests::bad ... FAILED"]
+        red, calls, checks = self.against(self.data(), outcomes)
+        self.assertEqual(red.state, "success")
+        self.assertIn("also failing on main", red.description)
+        self.assertEqual(red.output, "")
+        self.assertIn("`devices::relay::reaches`", checks.run.note)
+        self.assertEqual(len(calls), 2)  # one run per binary
+        self.assertIn("--rerun", calls[0])
+        self.assertTrue(pv.can_merge([red], True)[0])
+
+    def test_one_that_passes_on_the_base_keeps_the_step_red_and_is_named(self):
+        outcomes = ["test relay::reaches ... FAILED", "test relay::returns ... ok", "test tests::bad ... FAILED"]
+        red, _, checks = self.against(self.data(), outcomes)
+        self.assertEqual(red.state, "failure")
+        self.assertIn("1 new, 2 also fail", red.description)
+        self.assertIn("devices::relay::returns", red.output)
+        self.assertIn("boom", red.output)  # the excerpt is still there
+        self.assertFalse(pv.can_merge([red], True)[0])
+
+    def test_a_crash_a_hang_or_a_build_error_is_never_sent_to_the_base(self):
+        for extra in ({"crashed": ["lighting"]}, {"timed_out": ["editing"]}, {"compile_errors": 1}):
+            red, calls, _ = self.against(self.data(**extra), ["test relay::reaches ... FAILED"])
+            self.assertEqual(red.state, "failure", extra)
+            self.assertEqual(calls, [], extra)
+
+    def test_no_failure_file_means_nothing_changes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            checks = pv.Checks(Path(tmp), run([]), Path(tmp), [], keep=True)
+            red = pv.Step("tests", "failure", "x", output="boom")
+            checks.against_base(red, Path(tmp) / "none.json", (1, 1, 0))
+            self.assertEqual((red.state, red.output), ("failure", "boom"))
+
+
 class Excerpt(unittest.TestCase):
     def test_the_cause_is_shown_not_the_progress_before_it(self):
         lines = [f"   Checking crate{i}" for i in range(1000)] + ["error: failed to write x", "Caused by:", "  No space left on device"] + ["   Checking more"] * 5

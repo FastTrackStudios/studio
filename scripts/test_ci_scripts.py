@@ -128,6 +128,84 @@ class CiTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("pass now", "\n".join(report))
 
+    def test_the_failures_are_written_with_cargos_own_way_to_run_them_again(self):
+        verdict = tests.Verdict()
+        verdict.feed(LOG.splitlines())
+        data = tests.failures_for_rerun(verdict, {"studio_mcp::tests::known_bad"})
+        self.assertEqual([f["name"] for f in data["unknown"]], ["studio_mcp::tests::new_bad"])
+        self.assertEqual(data["crashed"], ["lighting"])
+        self.assertEqual(data["compile_errors"], 0)
+        failing_with_hint = (
+            "     Running tests/relay.rs (target/debug/deps/devices-1)\n"
+            "test relay::reaches ... FAILED\n"
+            "error: test failed, to rerun pass `-p studio-engine --test devices`\n"
+        )
+        verdict = tests.Verdict()
+        verdict.feed(failing_with_hint.splitlines())
+        self.assertEqual(tests.failures_for_rerun(verdict, set())["unknown"], [{"name": "devices::relay::reaches", "rerun": "-p studio-engine --test devices"}])
+
+
+HANG = (
+    "     Running tests/hang.rs (target/debug/deps/editing-1)\n"
+    "test fine ... ok\n"
+    "test waits::forever has been running for over 60 seconds\n"
+    "test also::slow has been running for over 60 seconds\n"
+    "test also::slow ... ok\n"
+    "ci-tests: TIMED OUT editing after 600s (killed; the limit is 600s a binary)\n"
+    "error: test failed, to rerun pass `-p editing --test hang`\n"
+)
+
+
+class Timeout(unittest.TestCase):
+    def test_a_killed_binary_is_red_and_the_test_that_never_finished_is_named(self):
+        verdict = tests.Verdict()
+        verdict.feed(HANG.splitlines())
+        code, report = tests.judge(verdict, set(), 1)
+        text = "\n".join(report)
+        self.assertEqual(code, 1)
+        self.assertIn("editing: killed after 600s", text)
+        self.assertIn("still running when killed: waits::forever", text)
+        self.assertNotIn("also::slow", text)  # it finished
+        self.assertNotIn("failed without naming a test", text)  # said once, as a hang
+
+    def test_a_hang_is_never_something_to_run_again_on_the_base(self):
+        verdict = tests.Verdict()
+        verdict.feed(HANG.splitlines())
+        data = tests.failures_for_rerun(verdict, set())
+        self.assertEqual(data["timed_out"], ["editing"])
+        self.assertEqual(data["crashed"], [])
+
+    def watched(self, script: str, timeout: float):
+        return tests.run_watched(["sh", "-c", script], HERE, timeout, poll=0.1)
+
+    def test_a_binary_that_runs_past_the_limit_is_killed_and_the_run_goes_on(self):
+        script = (
+            "echo '     Running tests/hang.rs (target/debug/deps/editing-1)'; "
+            "sleep 30 & wait; "
+            "echo '     Running unittests src/lib.rs (target/debug/deps/next-2)'; "
+            "echo 'test result: ok. 1 passed; 0 failed; 0 ignored'"
+        )
+        started = tests.time.monotonic()
+        _, lines = self.watched(script, 1)
+        self.assertLess(tests.time.monotonic() - started, 20)
+        self.assertTrue(any(l.startswith("ci-tests: TIMED OUT editing after") for l in lines), lines)
+        self.assertIn("test result: ok. 1 passed; 0 failed; 0 ignored", lines)
+        verdict = tests.Verdict()
+        verdict.feed(lines)
+        self.assertEqual([b for b, _ in verdict.timed_out], ["editing"])
+
+    def test_a_binary_that_finishes_in_time_is_left_alone(self):
+        script = "echo '     Running tests/ok.rs (target/debug/deps/quick-1)'; sleep 1; echo 'test result: ok. 1 passed; 0 failed; 0 ignored'"
+        code, lines = self.watched(script, 30)
+        self.assertEqual(code, 0)
+        self.assertFalse(any("TIMED OUT" in l for l in lines))
+
+    def test_the_clock_stops_between_binaries(self):
+        # Compiling or linking between two binaries is not a hang of the first.
+        script = "echo '     Running tests/ok.rs (target/debug/deps/quick-1)'; echo 'test result: ok. 1 passed; 0 failed; 0 ignored'; sleep 2"
+        _, lines = self.watched(script, 1)
+        self.assertFalse(any("TIMED OUT" in l for l in lines))
+
 
 if __name__ == "__main__":
     unittest.main()

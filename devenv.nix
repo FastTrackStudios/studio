@@ -51,6 +51,12 @@ in
   packages = with pkgs; [ pkg-config cargo-nextest ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev pipewire pipewire.dev ];
 
   env = {
+    # No incremental builds: each worktree's target/ holds about 19 GB of
+    # incremental state, and kache can't cache it. This is the same as CI's.
+    # Where it pays (the owner's main checkout, building interactively), a
+    # `devenv.local.nix` with `env.CARGO_INCREMENTAL = lib.mkForce "1";`, or
+    # `CARGO_INCREMENTAL=1 cargo …` for one command, turns it on.
+    CARGO_INCREMENTAL = lib.mkDefault "0";
     # The window's loader (blitz-net) builds reqwest with native-tls:
     # openssl-sys finds OpenSSL here.
     OPENSSL_LIB_DIR = "${lib.getLib pkgs.openssl}/lib";

@@ -5,11 +5,19 @@
     scripts/ci-tests.py --fast --also a,b   the fast set and packages a and b (`just pr-verify`: the affected ones)
     scripts/ci-tests.py --workspace    every test of every package: what main runs
     scripts/ci-tests.py --from LOG     judge a saved `cargo test` log (the tests use this)
+    --failures-json FILE               also write what failed, for `just pr-verify`'s re-run on the base
+    --binary-timeout SECONDS           how long one test binary may run (default 600, or $CI_TEST_BINARY_TIMEOUT)
+    scripts/ci-tests.py --rerun 'ARGS' [--in DIR] -- NAME...   run those tests alone (`pr-verify` runs them on the
+                                       PR's base, with ARGS cargo's own `-p crate --test file`); prints cargo's lines
 
 Every test still runs. A test that fails is looked up in scripts/known-failures.txt:
 named there, it is reported and doesn't fail the run; anywhere else (or a test
 binary that crashes, or a compile error), the run is red. A known failure that
 passes now is reported too, so the list shrinks: delete its line.
+
+A test binary that runs longer than the time limit (a hang: a test waiting for something that
+never comes) is killed, named, and red; the run goes on with the next binary. The tests of it
+that had been running over 60 seconds are listed, so the hang can be found.
 
 A test is named `<binary>::<test>`: the binary is the test binary's file name
 without its hash (a package's unit tests are the crate's name, `studio_mcp`;
@@ -18,10 +26,15 @@ an integration test is its file's, `lighting`), the test is libtest's path.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shlex
+import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,12 +56,28 @@ FAST_SET = [
 RUNNING = re.compile(r"^\s+Running (?:unittests )?\S+ \((?:[^)]*/)?([^/)]+)\)\s*$")
 DOC_TESTS = re.compile(r"^\s+Doc-tests (\S+)")
 FAILED = re.compile(r"^test (.+) \.\.\. FAILED\s*$")
-BINARY_FAILED = re.compile(r"^error: test failed, to rerun pass")
+BINARY_FAILED = re.compile(r"^error: test failed, to rerun pass `([^`]*)`")
 COMPILE_ERROR = re.compile(r"^error: could not compile")
+FINISHED = re.compile(r"^test result: ")
+LONG_RUNNING = re.compile(r"^test (.+) has been running for over \d+ seconds")
+TEST_DONE = re.compile(r"^test (.+?) \.\.\. (?:ok|FAILED|ignored)")
+TIMED_OUT = re.compile(r"^ci-tests: TIMED OUT (\S+) after (\d+)s")
+
+# One test binary's time limit. The slowest binaries of the workspace take about 90 seconds.
+BINARY_TIMEOUT = 600
 
 
 def binary_stem(deps_file: str) -> str:
     return deps_file.rsplit("-", 1)[0]
+
+
+def started_binary(line: str) -> str | None:
+    """The name `<binary>` of the test binary a `Running …` or `Doc-tests …` line starts, else none."""
+    if m := RUNNING.match(line):
+        return binary_stem(m.group(1))
+    if m := DOC_TESTS.match(line):
+        return f"doc-{m.group(1)}"
+    return None
 
 
 def read_known(path: Path) -> set[str]:
@@ -64,25 +93,34 @@ class Verdict:
         self.crashed: list[str] = []  # a binary that failed and named no test
         self.compile_errors = 0
         self.ran: set[str] = set()  # binaries that ran
+        self.timed_out: list[tuple[str, int]] = []  # (binary, seconds): killed for running too long
+        self.unfinished: dict[str, list[str]] = {}  # binary -> its tests that ran over 60 s and never finished
+        self.rerun: dict[str, str] = {}  # binary -> cargo's own arguments to run it again (`-p crate --test file`)
 
     def feed(self, lines) -> None:
         binary = ""
         failed_in_binary = 0
         for line in lines:
-            if m := RUNNING.match(line):
-                binary, failed_in_binary = binary_stem(m.group(1)), 0
-                self.ran.add(binary)
-            elif m := DOC_TESTS.match(line):
-                binary, failed_in_binary = f"doc-{m.group(1)}", 0
+            if name := started_binary(line):
+                binary, failed_in_binary = name, 0
                 self.ran.add(binary)
             elif m := FAILED.match(line):
                 self.failed.append(f"{binary}::{m.group(1)}")
                 failed_in_binary += 1
-            elif BINARY_FAILED.match(line):
+            elif m := BINARY_FAILED.match(line):
                 if failed_in_binary == 0 and binary:
                     self.crashed.append(binary)
+                if binary:
+                    self.rerun[binary] = m.group(1)
             elif COMPILE_ERROR.match(line):
                 self.compile_errors += 1
+            elif m := TIMED_OUT.match(line):
+                self.timed_out.append((m.group(1), int(m.group(2))))
+            elif m := LONG_RUNNING.match(line):
+                self.unfinished.setdefault(binary, []).append(m.group(1))
+            if m := TEST_DONE.match(line):
+                if m.group(1) in self.unfinished.get(binary, []):
+                    self.unfinished[binary].remove(m.group(1))
 
 
 def judge(verdict: Verdict, known: set[str], exit_code: int) -> tuple[int, list[str]]:
@@ -100,32 +138,114 @@ def judge(verdict: Verdict, known: set[str], exit_code: int) -> tuple[int, list[
     if unknown:
         red = True
         report += ["NEW FAILURES:"] + [f"  {n}" for n in unknown]
-    if verdict.crashed:
+    hung = {name for name, _ in verdict.timed_out}
+    if verdict.timed_out:
+        red = True
+        report += ["TEST BINARIES KILLED FOR RUNNING TOO LONG (a hang, not a slow test):"]
+        for name, seconds in verdict.timed_out:
+            report.append(f"  {name}: killed after {seconds}s")
+            report += [f"    still running when killed: {t}" for t in sorted(verdict.unfinished.get(name, []))]
+    crashed = [n for n in verdict.crashed if n not in hung]
+    if crashed:
         red = True
         report += ["test binaries that failed without naming a test (a crash or abort):"]
-        report += [f"  {n}" for n in verdict.crashed]
+        report += [f"  {n}" for n in crashed]
     if verdict.compile_errors:
         red = True
         report += [f"{verdict.compile_errors} target(s) did not compile"]
-    if exit_code != 0 and not (verdict.failed or verdict.crashed or verdict.compile_errors):
+    if exit_code != 0 and not (verdict.failed or verdict.crashed or verdict.compile_errors or verdict.timed_out):
         red = True
         report += [f"cargo test exited {exit_code} and named no failing test"]
     return (1 if red else 0), report
 
 
-def run_cargo(packages: list[str]) -> tuple[int, list[str]]:
-    command = ["cargo", "test", "--locked", "--no-fail-fast"]
-    command += [arg for package in packages for arg in ("-p", package)] or ["--workspace"]
+def failures_for_rerun(verdict: Verdict, known: set[str]) -> dict:
+    """What `just pr-verify` needs to run the new failures again on the PR's base."""
+    return {
+        "unknown": [{"name": n, "rerun": verdict.rerun.get(n.split("::", 1)[0], "")} for n in verdict.failed if n not in known],
+        "crashed": [n for n in verdict.crashed if n not in {b for b, _ in verdict.timed_out}],
+        "timed_out": [b for b, _ in verdict.timed_out],
+        "compile_errors": verdict.compile_errors,
+    }
+
+
+def descendants(pid: int) -> list[int]:
+    """Every process below `pid` (`ps` is on Linux and macOS alike)."""
+    listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
+    children: dict[int, list[int]] = {}
+    for row in listing.splitlines():
+        parts = row.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            children.setdefault(int(parts[1]), []).append(int(parts[0]))
+    found, queue = [], [pid]
+    while queue:
+        for child in children.get(queue.pop(), []):
+            found.append(child)
+            queue.append(child)
+    return found
+
+
+def kill_below(pid: int) -> None:
+    """Kill what `pid` started (the test binary), not `pid` itself (cargo, which goes on to the next binary)."""
+    for child in reversed(descendants(pid)):
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def run_watched(command: list[str], cwd: Path, timeout: float, poll: float = 1.0) -> tuple[int, list[str]]:
+    """Run `command` (cargo test), printing its output; kill whatever a test binary has run past `timeout`.
+
+    The clock of a binary starts at cargo's `Running …` line and stops at its `test result:` line. The
+    kill leaves cargo alive: with `--no-fail-fast` it reports the binary failed and runs the next. A
+    line `ci-tests: TIMED OUT <binary> after <n>s` is added to the output for `Verdict`."""
     print("+", " ".join(command), flush=True)
     lines: list[str] = []
+    running: list[tuple[str, float] | None] = [None]  # one slot: the binary and when it started
+    killed: list[tuple[str, int]] = []
+    done = threading.Event()
     with subprocess.Popen(
-        command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
     ) as process:
         assert process.stdout is not None
+
+        def watch() -> None:
+            while not done.wait(poll):
+                current = running[0]
+                if current and time.monotonic() - current[1] > timeout:
+                    running[0] = None
+                    killed.append((current[0], int(time.monotonic() - current[1])))
+                    kill_below(process.pid)
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
         for line in process.stdout:
             sys.stdout.write(line)
-            lines.append(line.rstrip("\n"))
-        return process.wait(), lines
+            text = line.rstrip("\n")
+            lines.append(text)
+            if name := started_binary(text):
+                running[0] = (name, time.monotonic())
+            elif FINISHED.match(text):
+                running[0] = None
+        done.set()
+        watcher.join()
+        code = process.wait()
+    for name, seconds in killed:
+        note = f"ci-tests: TIMED OUT {name} after {seconds}s (killed; the limit is {timeout:g}s a binary)"
+        print(note, flush=True)
+        lines.append(note)
+    return code, lines
+
+
+def run_cargo(packages: list[str], timeout: float, extra: list[str] | None = None, cwd: Path = ROOT) -> tuple[int, list[str]]:
+    command = ["cargo", "test", "--locked", "--no-fail-fast"]
+    command += extra if extra is not None else [arg for package in packages for arg in ("-p", package)] or ["--workspace"]
+    return run_watched(command, cwd, timeout)
+
+
+def option(args: list[str], name: str, default: str = "") -> str:
+    return args[args.index(name) + 1] if name in args else default
 
 
 def packages_to_test(args: list[str]) -> list[str]:
@@ -136,19 +256,28 @@ def packages_to_test(args: list[str]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     args = argv[1:]
+    timeout = float(option(args, "--binary-timeout", os.environ.get("CI_TEST_BINARY_TIMEOUT", str(BINARY_TIMEOUT))))
     if "--from" in args:
         exit_code, lines = 0, Path(args[args.index("--from") + 1]).read_text().splitlines()
         exit_code = 1 if any(FAILED.match(line) for line in lines) else 0
+    elif "--rerun" in args:
+        # Not judged: the caller reads the `test … ... ok|FAILED` lines.
+        names = args[args.index("--") + 1 :] if "--" in args else []
+        extra = [*shlex.split(args[args.index("--rerun") + 1]), "--", "--exact", *names]
+        return run_cargo([], timeout, extra, Path(option(args, "--in", str(ROOT))))[0]
     elif "--fast" in args:
-        exit_code, lines = run_cargo(packages_to_test(args))
+        exit_code, lines = run_cargo(packages_to_test(args), timeout)
     elif "--workspace" in args:
-        exit_code, lines = run_cargo([])
+        exit_code, lines = run_cargo([], timeout)
     else:
         print(__doc__, file=sys.stderr)
         return 2
     verdict = Verdict()
     verdict.feed(lines)
-    code, report = judge(verdict, read_known(KNOWN), exit_code)
+    known = read_known(KNOWN)
+    code, report = judge(verdict, known, exit_code)
+    if "--failures-json" in args:
+        Path(option(args, "--failures-json")).write_text(json.dumps(failures_for_rerun(verdict, known)))
     text = "\n".join(report)
     print("\n" + text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
