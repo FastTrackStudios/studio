@@ -25,6 +25,8 @@ signal-performance-store.workspace = true
 signal-rig-link.workspace = true
 # Following the show (Studio, Session, Ignition following Live): every app's one follower.
 follower.workspace = true
+# The presses the progress bar asks of the show followed (play, stop, seek).
+show-follow.workspace = true
 carrier.workspace = true
 lan-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }
