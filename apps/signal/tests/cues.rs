@@ -36,9 +36,7 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
     let (host, rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let chooser = host.clone();
     let mut run = Run::open(host, DESKTOP);
-    // No rig remembered: Signal opens on the rig chooser; on without one.
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
+    run.opened();
 
     run.step = "opened";
     run.until("song one's first cue", Duration::from_secs(20), |run| {
@@ -47,13 +45,13 @@ fn it_opens_on_the_first_songs_first_cue_and_a_chosen_song_is_its_first() {
     assert!(rigs.borrow().is_empty(), "no rig without Load or --load");
 
     run.step = "a section on";
-    run.tap("[data-signal-step=on]");
+    run.tap("[data-signal-strip-section=on]");
     run.until("song one's second cue", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
     run.step = "past the song's last: the next song";
-    run.tap("[data-signal-step=on]");
+    run.tap("[data-signal-strip-section=on]");
     run.until("song two's first cue", Duration::from_secs(10), |run| shows(run, &two.1, "Verse · crunch (1/1)"));
     run.step = "back undoes on";
-    run.tap("[data-signal-step=back]");
+    run.tap("[data-signal-strip-section=back]");
     run.until("song one's last cue", Duration::from_secs(10), |run| shows(run, &one.1, "Chorus · Drive (2/2)"));
 
     run.step = "song two chosen";
@@ -89,13 +87,9 @@ fn the_setlist_sidebar_lists_the_sections_marks_the_one_on_and_a_tap_plays_one()
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     // Tall: song two's row in view under the open song's sections and stacks.
     let mut run = Run::open(host, (1280, 1180));
-    // No rig remembered: Signal opens on the rig chooser; on without one.
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
+    run.opened();
 
     run.step = "the sidebar's Setlist tab";
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
     run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
     run.tap("[data-side-tab=Setlist]");
     run.until("song one's sections", Duration::from_secs(10), |run| run.has("[data-signal-section=Chorus]"));
@@ -138,9 +132,7 @@ fn an_edit_of_the_cues_is_saved_with_a_backup_and_replays_the_section_on() {
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let editor = host.clone();
     let mut run = Run::open(host, DESKTOP);
-    // No rig remembered: Signal opens on the rig chooser; on without one.
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
+    run.opened();
     run.until("song one's first cue", Duration::from_secs(20), |run| shows(run, &one.1, "Intro · Clean Verb (1/2)"));
 
     run.step = "the section on given another patch";
@@ -180,11 +172,7 @@ fn the_sidebar_has_the_stacks_the_section_menus_and_the_sets() {
     std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
-    // No rig remembered: Signal opens on the rig chooser; on without one.
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
+    run.opened();
     run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
     run.tap("[data-side-tab=Setlist]");
 
@@ -243,10 +231,7 @@ fn the_song_strip_steps_the_set_and_its_bar_plays_a_section() {
     std::fs::write(home.join(signal_assembly::CUE_SHEET), sheet.to_string()).expect("the sheet written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
+    run.opened();
     run.until("the strip", Duration::from_secs(10), |run| run.has("[data-signal-strip=song]"));
     assert!(run.text("[data-signal-strip-title]").contains(&format!("1. {}", one.1)), "song one: {}", run.text("[data-signal-strip-title]"));
     assert!(run.has("[data-signal-strip] [data-progress-song]"), "Session's progress bar in it");
@@ -280,17 +265,18 @@ fn the_status_icons_say_what_runs_and_what_is_wrong() {
     let library = library(root.path());
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
+    run.opened();
     run.until("the icons", Duration::from_secs(10), |run| run.has("[data-signal-icon=audio]"));
-    for icon in ["engine", "warning", "midi", "audio"] {
+    for icon in ["engine", "midi", "audio"] {
         assert!(run.has(&format!("[data-signal-icon={icon}]")), "the {icon} icon");
     }
+    // The warning only while something is wrong (the Audio light says a
+    // clean engine).
+    assert!(!run.has("[data-signal-icon=warning]"), "nothing wrong: no warning");
     assert!(run.has("[data-signal-icon=audio][data-signal-icon-state=down]"), "no rig runs: audio down");
     assert!(run.has("[data-signal-icon=engine][data-signal-icon-state=own]"), "standalone: Signal's own");
-    assert!(run.has("[data-signal-program=disabled]"), "following nothing: Program can't be on");
+    // Program is put away unless the player shows it (the View menu).
+    assert!(!run.has("[data-signal-program]"), "Program put away");
 
     run.step = "the audio light pressed";
     run.tap("[data-signal-icon=audio]");
@@ -310,12 +296,10 @@ fn the_foot_bar_has_old_signals_views_and_the_chart_holds_the_middle() {
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     // A desktop's width: the chart's controls whole beside the views.
     let mut run = Run::open(host, (1440, 900));
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
+    run.opened();
     run.until("the foot bar", Duration::from_secs(10), |run| run.has("[data-foot=perform]"));
-    for foot in ["perform", "build", "edit", "chart", "routing", "browser", "arrangement", "macros", "switches", "fx"] {
+    // Edit comes back when it has a view of its own.
+    for foot in ["perform", "build", "chart", "routing", "browser", "arrangement", "macros", "switches", "fx"] {
         assert!(run.has(&format!("[data-foot={foot}]")), "the {foot} button");
     }
     run.until("the chart in the middle", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
@@ -350,14 +334,15 @@ fn a_song_switch_goes_to_the_next_song() {
     std::fs::write(&path, serde_json::to_vec(&profile).expect("a profile")).expect("the profile written");
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
+    run.opened();
     run.until("the Song switch", Duration::from_secs(10), |run| run.has("[data-switch-title=Song]"));
     assert!(run.values("data-switch-title").iter().any(|(title, text)| title == "Song" && text.contains(&one.1)), "it names the song on: {:?}", run.values("data-switch-title"));
     assert!(run.has("[data-switch-title=Song][data-switch-lit=true]"), "lit: a set is open");
     assert!(shows(&run, &one.1, ""), "song one on");
+    // The set's place known (the progress bar names the song): the switch's
+    // next is counted from it.
+    run.until("the set at song one", Duration::from_secs(10), |run| run.text("[data-signal-strip-title]").contains(&format!("1. {}", one.1)));
     run.tap("[data-switch-title=Song]");
-    run.until("song two on", Duration::from_secs(10), |run| shows(run, &two.1, ""));
+    // The set moved on: the progress bar (the set's place) names song two.
+    run.until("song two on", Duration::from_secs(10), |run| run.text("[data-signal-strip-title]").contains(&format!("2. {}", two.1)));
 }

@@ -17,6 +17,8 @@ use signal_assembly::ShowRelay;
 use signal_pages::Mode;
 
 const DESKTOP: (u32, u32) = (1280, 820);
+/// A phone held upright, points: where the mode bar is.
+const PHONE: (u32, u32) = (402, 874);
 
 /// Session's side: the show link's relay (kept: dropped, it closes) and
 /// its host.
@@ -61,14 +63,13 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
         session: Some(session.address.clone()),
     };
     let (host, rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
-    let mut run = Run::open(host, DESKTOP);
-    // No rig remembered: Signal opens on the rig chooser; on without one.
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
+    // A phone's width: the mode bar says the link, the song and the rig
+    // (past it, the rig's screen has no mode bar: docs/apps.md).
+    let mut run = Run::open(host, PHONE);
     let (one, two) = (library.entries[0].clone(), library.entries[1].clone());
 
     run.step = "joined";
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.until("the mode bar", Duration::from_secs(20), |run| run.has("[data-signal-mode]"));
     assert!(run.has("[data-signal-mode=device]"), "the mode bar says Remote device");
     let mut playing = cue(one.0, 0.0, 0.0);
     let mut publish = |run: &mut Run, cue: &Cue| {
@@ -80,7 +81,7 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
         "the link up, on song one",
         Duration::from_secs(20),
         |run| publish(run, &playing),
-        |run| run.has("[data-signal-link=up]") && run.has_value("data-signal-following", &one.1),
+        |run| linked(run) && shows(run, &one.1, ""),
     );
     assert!(rigs.borrow().is_empty(), "following loads nothing: only Load does");
 
@@ -100,7 +101,7 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
         "song two and its rig",
         Duration::from_secs(10),
         |run| publish(run, &playing),
-        |run| run.has_value("data-signal-following", &two.1) && run.text("[data-signal-rig]").contains(SONG_RIG),
+        |run| shows(run, &two.1, "") && run.text("[data-signal-rig]").contains(SONG_RIG),
     );
     assert_eq!(*rigs.borrow(), ["Worship Guitar", SONG_RIG], "song two's own rig, once");
 
@@ -110,7 +111,7 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
         "song one",
         Duration::from_secs(10),
         |run| publish(run, &playing),
-        |run| run.has_value("data-signal-following", &one.1),
+        |run| shows(run, &one.1, ""),
     );
     for _ in 0..20 {
         publish(&mut run, &playing);
@@ -150,7 +151,13 @@ fn three_sections(host: &signal_pages::HostRef, entry: setlist::EntryId) -> [(St
 }
 
 fn shows(run: &common::Run, title: &str, cue: &str) -> bool {
-    run.values("data-signal-following").iter().any(|(on, text)| on == title && text.contains(cue))
+    run.values("data-signal-following").iter().any(|(on, text)| on == title && text.contains(cue)) || on_root(run, title, cue)
+}
+
+/// The show's link up: the phone's mode bar says so, the rig screen's
+/// engine icon follows.
+fn linked(run: &common::Run) -> bool {
+    run.has("[data-signal-link=up]") || run.has("[data-signal-icon=engine][data-signal-icon-state=following]")
 }
 
 /// Following, the show's section plays its patch from the cue sheet: the
@@ -171,9 +178,7 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
     let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
     let programmer = host.clone();
     let mut run = Run::open(host, DESKTOP);
-    // No rig remembered: Signal opens on the rig chooser; on without one.
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
+    run.opened();
     // The songs' own sections (a show's place is resolved through them).
     let [(intro, _), (chorus, chorus_at), (bridge, bridge_at)] = three_sections(&programmer, one.0);
     // Song two has no session: its cue is by the sheet's name alone.
@@ -207,9 +212,9 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
         "song one's chorus patch",
         Duration::from_secs(20),
         |run| publish(run, &playing),
-        |run| run.has("[data-signal-link=up]") && shows(run, &one.1, &format!("{chorus} · Drive (2/2)")),
+        |run| linked(run) && shows(run, &one.1, &format!("{chorus} · Drive (2/2)")),
     );
-    assert!(run.text("[data-signal-link]").contains("Following Studio @ "), "the bar names what's followed: {}", run.text("[data-signal-link]"));
+    assert!(run.has("[data-signal-icon=engine][data-signal-icon-state=following]"), "the engine's icon: following the show");
 
     run.step = "a section not on the sheet";
     playing = at(one.0, bridge_at + 0.5, run.now(), &bridge);
@@ -290,6 +295,9 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     let one = library.entries[0].clone();
     let home = root.path().join("signal-home");
     std::fs::create_dir_all(&home).expect("Signal's home");
+    // The Program button is put away unless the player shows it (the View
+    // menu, kept in view.json).
+    std::fs::write(home.join(signal_assembly::VIEW_PREFS), r#"{"program_shown": true}"#).expect("view.json");
     let mut session = session();
     let mode = Mode::Device {
         session: Some(session.address.clone()),
@@ -297,15 +305,12 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
     let editor = host.clone();
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
+    run.opened();
     let [(intro, _), (chorus, chorus_at), (bridge, bridge_at)] = three_sections(&editor, one.0);
     editor.0.set_sections(one.0, vec![
         signal_pages::SongSection { name: intro.clone(), patch: "Clean Verb".into() },
         signal_pages::SongSection { name: chorus.clone(), patch: "Drive".into() },
     ]).expect("the sheet written");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
     run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-program]"));
     run.tap("[data-side-tab=Setlist]");
     let mut publish = |run: &mut Run, cue: &Cue| {
@@ -390,9 +395,7 @@ fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
     };
     let (host, _rigs) = desktop(root.path(), &library, mode, Some(session.pass.clone()));
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
+    run.opened();
     let mut publish = |run: &mut Run, cue: &Cue| {
         let now = run.now();
         session.host.poll(now);
@@ -405,18 +408,19 @@ fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
         "the link up, on song one",
         Duration::from_secs(20),
         |run| publish(run, &playing),
-        |run| run.has("[data-signal-link=up]") && run.has_value("data-signal-following", &one.1),
+        |run| linked(run) && shows(run, &one.1, ""),
     );
 
     run.step = "the rig screen's Arrangement";
-    run.tap("[data-home-press=open-the-set]");
     run.until_with("the arrangement", Duration::from_secs(10), |run| publish(run, &playing), |run| run.has("[data-foot=arrangement]"));
     run.tap("[data-foot=arrangement]");
     run.until_with(
         "the arrangement's clock",
         Duration::from_secs(10),
         |run| publish(run, &playing),
-        |run| run.has("[data-song-arrangement]") && clock_seconds(run).is_some(),
+        // The show's place reached (the follower's first position can come
+        // a tick after the view does).
+        |run| run.has("[data-song-arrangement]") && clock_seconds(run).is_some_and(|at| (at - (mid + (run.now() - started) / 1e3)).abs() < 0.5),
     );
     let first = clock_seconds(&run).expect("a clock");
     let expected = mid + (run.now() - started) / 1e3;

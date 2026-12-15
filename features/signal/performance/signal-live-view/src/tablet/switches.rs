@@ -241,7 +241,7 @@ pub struct Place {
 }
 
 /// The pointer handlers every tile wears: down / up / leave on the main
-/// row, a click on the hold row. A hold-row tile held [`MENU_HOLD`] opens
+/// row, a click on the hold row. A hold-row tile held by a finger [`MENU_HOLD`] opens
 /// the dock's layout menu ([`LayoutMenu`], where the dock lends one) and
 /// its click is then not the switch: a hold-row tap is the switch, so a
 /// long press there is free. The main row's hold is its switch's hold, so
@@ -252,7 +252,8 @@ fn pressing(rig: &Rig, place: Place) -> (EventHandler<PointerEvent>, EventHandle
     let menu = try_consume_context::<LayoutMenu>().filter(|_| place.hold);
     (
         EventHandler::new(move |e: PointerEvent| {
-            if let Some(menu) = menu {
+            // A finger's hold (a mouse has its right click).
+            if let Some(menu) = menu.filter(|_| e.pointer_type() != "mouse") {
                 let at = e.client_coordinates();
                 menu.arm(at.x, at.y);
             }
@@ -261,15 +262,15 @@ fn pressing(rig: &Rig, place: Place) -> (EventHandler<PointerEvent>, EventHandle
             }
         }),
         EventHandler::new(move |_| {
-            if let Some(mut menu) = menu {
-                menu.disarm();
+            if let Some(menu) = menu {
+                menu.release();
             }
             if !place.hold {
                 up.switch_up(n);
             }
         }),
         EventHandler::new(move |_| {
-            if let Some(mut menu) = menu {
+            if let Some(menu) = menu {
                 menu.disarm();
             }
             if !place.hold {
@@ -294,35 +295,38 @@ pub const MENU_HOLD: std::time::Duration = std::time::Duration::from_millis(600)
 const COLLAPSED: &str = "collapsed";
 const NORMAL: &str = "normal";
 
-/// The dock's layout menu: its items, and the press that opens it.
+/// The dock's layout menu: its items, and the press that opens it. A
+/// press held [`MENU_HOLD`] opens it as it's let go (measured from the
+/// press, no timer running meanwhile).
 #[derive(Clone, Copy)]
 struct LayoutMenu {
-    /// Counts presses: a hold opens the menu only if no other press began
-    /// or ended since it did.
-    press: Signal<u64>,
+    /// The press under way: when and where it went down.
+    down: Signal<Option<(web_time::Instant, f64, f64)>>,
     /// The last press opened the menu: its click is not the switch's.
     opened: Signal<bool>,
     /// The layout in use, which the menu checks.
     collapsed: Signal<bool>,
     on_pick: EventHandler<menu::Picked>,
+    host: Option<signal_widgets::PopupHost>,
 }
 
 impl LayoutMenu {
     fn arm(mut self, x: f64, y: f64) {
-        let mine = *self.press.peek() + 1;
-        self.press.set(mine);
+        self.down.set(Some((web_time::Instant::now(), x, y)));
         self.opened.set(false);
-        spawn(async move {
-            futures_timer::Delay::new(MENU_HOLD).await;
-            if *self.press.peek() == mine {
-                self.opened.set(true);
-                self.open(x, y);
-            }
-        });
     }
 
-    fn disarm(&mut self) {
-        self.press += 1;
+    /// The press let go: held long enough, the menu, and its click spent.
+    fn release(mut self) {
+        let Some((at, x, y)) = self.down.take() else { return };
+        if held_long(at.elapsed()) {
+            self.opened.set(true);
+            self.open(x, y);
+        }
+    }
+
+    fn disarm(mut self) {
+        self.down.set(None);
     }
 
     /// Whether the press just ended opened the menu (and so is spent).
@@ -333,8 +337,13 @@ impl LayoutMenu {
     }
 
     fn open(self, x: f64, y: f64) {
-        menu::open_menu(signal_widgets::PopupHost::try_use(), x, y, layout_items(*self.collapsed.peek()), self.on_pick);
+        menu::open_menu(self.host, x, y, layout_items(*self.collapsed.peek()), self.on_pick);
     }
+}
+
+/// Whether a press held this long is a hold (the layout menu), not a tap.
+fn held_long(held: std::time::Duration) -> bool {
+    held >= MENU_HOLD
 }
 
 /// The layout menu's items, the one in use checked.
@@ -364,9 +373,11 @@ pub fn SwitchesDock(collapsed: bool, on_collapsed: EventHandler<bool>) -> Elemen
     if *now.peek() != collapsed {
         now.set(collapsed);
     }
+    let host = signal_widgets::PopupHost::try_use();
     let layout = use_context_provider(|| LayoutMenu {
-        press: Signal::new(0),
+        down: Signal::new(None),
         opened: Signal::new(false),
+        host,
         collapsed: now,
         on_pick: EventHandler::new(move |picked: menu::Picked| {
             if let Some(collapsed) = picked_layout(&picked.id) {
@@ -840,6 +851,13 @@ mod layout_tests {
         };
         assert_eq!(checked(true), [COLLAPSED]);
         assert_eq!(checked(false), [NORMAL]);
+    }
+
+    #[test]
+    fn a_press_held_the_hold_is_the_menu_and_a_shorter_one_a_tap() {
+        assert!(held_long(MENU_HOLD));
+        assert!(held_long(MENU_HOLD * 2));
+        assert!(!held_long(MENU_HOLD / 2), "a tap");
     }
 
     #[test]
