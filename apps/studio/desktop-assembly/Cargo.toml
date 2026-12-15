@@ -51,6 +51,11 @@ processor.workspace = true
 serde_json.workspace = true
 # CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
 clap-host.workspace = true
+# Every format and the sandbox behind one host, placed per plug-in.
+plugin-router.workspace = true
+plugin-sandbox.workspace = true
+plugin-host.workspace = true
+plugin-audio.workspace = true
 plugin-instance.workspace = true
 reverb-engine.workspace = true
 eq-engine.workspace = true

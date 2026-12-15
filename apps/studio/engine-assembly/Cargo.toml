@@ -251,6 +251,11 @@ old-session.workspace = true
 effect-making.workspace = true
 # The built-ins' own crates, as the tests drive and compare them.
 clap-host.workspace = true
+# Every format and the sandbox behind one host, placed per plug-in.
+plugin-router.workspace = true
+plugin-sandbox.workspace = true
+plugin-host.workspace = true
+plugin-audio.workspace = true
 plugin-instance.workspace = true
 reverb-engine.workspace = true
 eq-engine.workspace = true

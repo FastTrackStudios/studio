@@ -1,0 +1,23 @@
+[package]
+name = "plugin-router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Every format's plug-in host and the sandbox behind one host: each instance made where its placement says, with ids of its own"
+
+[package.metadata.style]
+kind = "impl"
+
+[lib]
+doctest = false
+
+[dependencies]
+plugin-host.workspace = true
+plugin-audio.workspace = true
+parameters.workspace = true
+processor.workspace = true
+
+[dev-dependencies]
+plugin-host-fake.workspace = true
+plugin-host-conformance.workspace = true
