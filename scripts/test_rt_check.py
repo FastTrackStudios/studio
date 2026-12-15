@@ -62,6 +62,31 @@ fn it_sounds() {
 """
 
 
+ON_A_MAC = """
+#![cfg(target_os = "macos")]
+
+architect::rt::count_allocations!();
+
+#[test]
+fn an_audio_unit_never_allocates() {
+    architect::rt::assert_no_alloc(|| process());
+}
+"""
+
+ONE_TEST_ON_A_MAC = """
+#[test]
+fn a_block_allocates_nothing() {
+    architect::rt::assert_no_alloc(|| process());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_unit_allocates_nothing() {
+    architect::rt::assert_no_alloc(|| process());
+}
+"""
+
+
 def tree(files: dict[str, str]):
     folder = tempfile.TemporaryDirectory()
     root = Path(folder.name)
@@ -203,6 +228,25 @@ class Running(unittest.TestCase):
         code, report = rt.judge(self.guards(), lines, 101)
         self.assertEqual(code, 1)
         self.assertIn("  a_block_allocates_nothing", report)
+
+    def test_a_file_gated_to_another_platform_is_found_and_named_but_not_required_to_run(self):
+        folder, root = tree({"a/Cargo.toml": manifest("a"), "a/tests/apple.rs": ON_A_MAC})
+        self.addCleanup(folder.cleanup)
+        [guard] = rt.find_guards(root, [Path("a/tests/apple.rs")])
+        self.assertEqual((guard.named(), guard.required()), (["an_audio_unit_never_allocates"], []))
+        self.assertEqual(rt.problems([guard]), [])
+        code, report = rt.judge([guard], [], 0)
+        self.assertEqual(code, 0, report)
+
+    def test_a_test_with_its_own_cfg_is_not_required_where_it_cannot_run_but_its_neighbours_are(self):
+        folder, root = tree({"a/Cargo.toml": manifest("a"), "a/tests/no_alloc.rs": ONE_TEST_ON_A_MAC})
+        self.addCleanup(folder.cleanup)
+        [guard] = rt.find_guards(root, [Path("a/tests/no_alloc.rs")])
+        self.assertEqual(guard.required(), ["a_block_allocates_nothing"])
+        code, _ = rt.judge([guard], ["test no_alloc::a_block_allocates_nothing ... ok"], 0)
+        self.assertEqual(code, 0)
+        code, _ = rt.judge([guard], [], 0)
+        self.assertEqual(code, 1, "the one that can run everywhere must")
 
     def test_a_test_that_did_not_run_is_red_even_when_cargo_says_ok(self):
         code, report = rt.judge(self.guards(), ["test no_alloc::a_block_allocates_nothing ... ok"], 0)

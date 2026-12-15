@@ -61,10 +61,17 @@ class Guard:
     tests: list[str] = field(default_factory=list)  # every #[test] in the file
     ignored: list[str] = field(default_factory=list)  # the #[test]s marked #[ignore]
     direct: list[str] = field(default_factory=list)  # #[test]s that call the guard themselves
+    # #[test]s under a `cfg` (the whole file's, or their own): they run where it holds
+    # (an Audio Unit test on a Mac), so a platform without it is not red for lacking them.
+    conditional: list[str] = field(default_factory=list)
 
     def named(self) -> list[str]:
         """The tests `cargo test -- alloc` picks in this file."""
         return [name for name in self.tests if NAME in name]
+
+    def required(self) -> list[str]:
+        """Those of them that must have run on every platform."""
+        return [name for name in self.named() if name not in self.conditional]
 
 
 def tracked_sources(root: Path) -> list[Path]:
@@ -106,11 +113,13 @@ def target_of(root: Path, crate: Path, path: Path, manifest: dict) -> tuple[bool
     return False, None
 
 
-def read_tests(text: str) -> tuple[list[str], list[str], list[str]]:
-    """(the #[test] fns, those #[ignore]d, those that call the guard directly)."""
+def read_tests(text: str) -> tuple[list[str], list[str], list[str], list[str]]:
+    """(the #[test] fns, those #[ignore]d, those that call the guard directly, those under a cfg)."""
     tests: list[str] = []
     ignored: list[str] = []
     direct: list[str] = []
+    conditional: list[str] = []
+    whole_file = any(line.startswith("#![cfg(") for line in text.splitlines())
     attributes: list[str] = []
     current = ""
     for line in text.splitlines():
@@ -124,11 +133,13 @@ def read_tests(text: str) -> tuple[list[str], list[str], list[str]]:
                 tests.append(current)
                 if any(IGNORED.match(a) for a in attributes):
                     ignored.append(current)
+                if whole_file or any(a.startswith("#[cfg(") for a in attributes):
+                    conditional.append(current)
         if stripped and not stripped.startswith("//"):
             attributes = []
         if current in tests and not stripped.startswith("//") and DIRECT.search(line) and current not in direct:
             direct.append(current)
-    return tests, ignored, direct
+    return tests, ignored, direct, conditional
 
 
 def find_guards(root: Path = ROOT, sources: list[Path] | None = None) -> list[Guard]:
@@ -143,11 +154,11 @@ def find_guards(root: Path = ROOT, sources: list[Path] | None = None) -> list[Gu
         manifest = tomllib.loads(manifest_path.read_text())
         crate = manifest_path.parent.relative_to(root)
         is_target, target = target_of(root, crate, path, manifest)
-        tests, ignored, direct = read_tests(text)
+        tests, ignored, direct, conditional = read_tests(text)
         if not is_target or not tests:
             # A helper another file includes, or a library's code with no unit test.
             continue
-        guards.append(Guard(path, manifest["package"]["name"], target, tests, ignored, direct))
+        guards.append(Guard(path, manifest["package"]["name"], target, tests, ignored, direct, conditional))
     return guards
 
 
@@ -186,7 +197,7 @@ RESULT = re.compile(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)
 
 def judge(guards: list[Guard], lines: list[str], exit_code: int) -> tuple[int, list[str]]:
     """(the exit code, the report) for a run's output."""
-    expected = {name for g in guards for name in g.named()}
+    expected = {name for g in guards for name in g.required()}
     ran: dict[str, str] = {}
     reasons: dict[str, str] = {}
     for line in lines:
