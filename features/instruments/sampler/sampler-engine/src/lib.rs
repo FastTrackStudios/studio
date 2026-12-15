@@ -130,7 +130,7 @@ impl Loaded {
         self.bank.render(scratch);
         for side in 0..out.channels().min(2) {
             let Some(channel) = out.channel_mut(side).get_mut(from..to) else { continue };
-            for (sample, frame) in channel.iter_mut().zip(scratch.chunks_exact(2)) {
+            for (sample, frame) in channel.iter_mut().zip(scratch.as_chunks::<2>().0) {
                 *sample += frame[side];
             }
         }
@@ -182,6 +182,7 @@ impl Sampler {
     /// A sampler for blocks of up to `max_frames`, playing nothing until it
     /// is handed a bank.
     #[must_use]
+    #[allow(clippy::new_ret_no_self, reason = "a processor's pair, as the assemblies make every engine's")]
     pub fn new(max_frames: u32) -> (SamplerController, SamplerProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let (voice_collector, voices_back) = rt::give_back(FINISHED);

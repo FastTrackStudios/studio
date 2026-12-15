@@ -505,7 +505,7 @@ impl SampleEngine {
         // Directional zones (CSS legato records up- vs down-transitions
         // separately): only the current play direction fires. Non-directional
         // zones (shorts, sustains) carry an empty `direction` and are unaffected.
-        if !zone.direction.is_empty() && !zone.direction.eq_ignore_ascii_case(&self.play_direction) {
+        if !zone.direction.is_empty() && !zone.direction.eq_ignore_ascii_case(self.play_direction) {
             return false;
         }
         // CC1 dynamic layer: CSS sustains/legato record p/mf/ff at full velocity

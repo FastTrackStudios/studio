@@ -11,7 +11,7 @@
 //! rig configured here is handed to `sampler-engine`'s processor with
 //! [`SamplerRig::take_bank`].
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use sample_stream::cache::{EvictStats, PreloadStats};
@@ -803,11 +803,8 @@ impl SamplerRig {
 
     /// The single MIDI entry point shared by live + offline.
     fn dispatch(&self, msg: MidiEvent) {
-        match self.bank().lock() {
-            Ok(mut bank) => {
-                apply_midi(&mut bank, &msg);
-            }
-            _ => {}
+        if let Ok(mut bank) = self.bank().lock() {
+            apply_midi(&mut bank, &msg);
         }
     }
 
