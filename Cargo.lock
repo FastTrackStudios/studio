@@ -20597,6 +20597,7 @@ dependencies = [
 name = "sound-card"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "audio",
  "audio-device",
  "audio-device-conformance",
@@ -22459,6 +22460,7 @@ dependencies = [
 name = "system-clock"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "time 26.12.3",
  "time-conformance",
 ]
