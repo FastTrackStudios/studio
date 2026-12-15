@@ -20017,6 +20017,7 @@ dependencies = [
  "song",
  "studio",
  "studio-config",
+ "studio-web",
  "telemetry",
  "tempfile",
  "tracing",
@@ -20484,15 +20485,6 @@ dependencies = [
  "time 26.12.3",
  "transient-engine",
  "unison-engine",
-]
-
-[[package]]
-name = "signal-web-app"
-version = "26.12.3"
-dependencies = [
- "dioxus",
- "launcher-model",
- "studio-web",
 ]
 
 [[package]]

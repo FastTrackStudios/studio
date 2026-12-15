@@ -640,11 +640,20 @@ web-app-ignition:
     cd apps/ignition-web && dx bundle --platform web -p ignition-web --release
     just stage-into target/dx/ignition-web/release/web/public/stage stage
 
-# Signal: its browser rig beside it (signal/, at /signal/ of its subdomain).
+# Signal: apps/signal itself, built for the web, its browser rig beside it
+# (signal/, at /signal/ of its subdomain). Live, with hot reload:
+# `just signal-serve` (http://<host>:8081).
 web-app-signal:
-    rm -rf target/dx/signal-web-app/release/web/public
-    cd apps/signal-web-app && dx bundle --platform web -p signal-web-app --release
-    just signal-into target/dx/signal-web-app/release/web/public/signal
+    rm -rf target/dx/signal/release/web/public
+    cd apps/signal && dx bundle --platform web -p signal-app --bin signal --release
+    just signal-into target/dx/signal/release/web/public/signal
+
+# Signal's web build served live with hot reload, on every interface at
+# :8081: its rig and faces into apps/signal/public/signal (dx serves the
+# crate's public/), then `dx serve` from apps/signal.
+signal-serve port="8081":
+    [ -f apps/signal/public/signal/signal_web.wasm ] || just signal-into apps/signal/public/signal
+    cd apps/signal && dx serve --platform web -p signal-app --bin signal --addr 0.0.0.0 --port {{port}} --open false --hot-patch false
 
 # FastTrackStudio, the hub (app.fasttrackstudio.app): its pages and Chart and
 # Lyrics, the web audio engine beside it (engine/) for each song's reference.

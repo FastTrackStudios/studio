@@ -8,7 +8,7 @@ Every folder here is a binary or an assembly. Each has its own `README.md` sayin
 |---|---|---|
 | [`session`](session/README.md) | Session, the coordinator (package `session-app`) | [`session-web`](session-web/README.md) |
 | [`ignition`](ignition/README.md) | Ignition, the lights | [`ignition-web`](ignition-web/README.md) |
-| [`signal`](signal/README.md) | Signal, the rig (package `signal-app`) | [`signal-web-app`](signal-web-app/README.md) |
+| [`signal`](signal/README.md) | Signal, the rig (package `signal-app`) | [`signal`](signal/README.md) (`dx serve --platform web`) |
 | `keyflow` | Keyflow, the charts: setlists of charts, transpose, parts, following a playing Session (package `keyflow-app`) | itself (`keyflow.fasttrackstudio.app`) |
 | [`fasttrackstudio`](fasttrackstudio/README.md) | FastTrackStudio, the hub: setlists, lineups, sending a set to the musicians, gig prep (web first) | itself (`app.fasttrackstudio.app`) |
 | [`studio`](studio/README.md) | the combined app, and the library the three above launch (live, transitional) | [`studio-web`](studio-web/README.md), the shell every web build runs in |
@@ -27,5 +27,5 @@ Every folder here is a binary or an assembly. Each has its own `README.md` sayin
 ## Names that mislead
 
 - `studio-engine` is an assembly. The engine process is `engine`.
-- `signal-web` is the rig's browser module. Signal's web app is `signal-web-app`.
+- `signal-web` is the rig's browser module. Signal's web app is `apps/signal` itself, built for the web (one crate, one `Dioxus.toml`).
 - `session` and `signal` build the packages `session-app` and `signal-app` (`cargo build -p session-app`), because the contract crates own the names `session` and `signal`.

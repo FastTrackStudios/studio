@@ -29,7 +29,7 @@ const space = process.env.DEMO_SPACE ?? "demo";
 const APPS = [
   { name: "session", package: "session-web" },
   { name: "ignition", package: "ignition-web" },
-  { name: "signal", package: "signal-web-app" },
+  { name: "signal", package: "signal" },
 ];
 
 async function chromePath() {
