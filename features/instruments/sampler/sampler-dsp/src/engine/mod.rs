@@ -223,6 +223,7 @@ mod helpers;
 pub(crate) use helpers::kontakt_offset_frames;
 pub mod inserts;
 pub mod kontakt_ahdsr;
+pub mod kontakt_flex;
 mod kontakt_legato;
 mod kontakt_limiter;
 mod kontakt_marcato;
@@ -2749,6 +2750,15 @@ fn amp_env_for(
                 .map(|d| d.depth)
                 .or(a.amp_env_depth)
         });
+    if let Some(a) = authored.filter(|a| a.amp_env_law.eq_ignore_ascii_case("kontakt")) {
+        let sustain = kontakt_flex_sustain(segs, hold, release);
+        let table = kontakt_flex_table(segs, sustain, &a.amp_env_points, sources, sample_rate)?;
+        let e = FlexEnv::kontakt_flex(kontakt_flex::Flex::new(table));
+        return Some(match depth {
+            Some(d) => e.with_depth_and_stop(d),
+            None => e,
+        });
+    }
     let tuples: voice::Segments<(f32, f32, f32)> = segs.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
     FlexEnv::from_segments(&tuples, 0.0, sample_rate, hold).map(|e| {
         let e = e.with_release_segment(release);
@@ -2757,6 +2767,46 @@ fn amp_env_for(
             None => e,
         }
     })
+}
+
+/// The stage a Kontakt flex envelope holds at while the key is down: the
+/// one before its release segment, else (held) the last that does not
+/// decay to silence; `None` plays it through.
+fn kontakt_flex_sustain(segs: &[crate::spec::EnvSegmentSpec], hold: bool, release: Option<usize>) -> Option<usize> {
+    match release {
+        Some(r) => r.checked_sub(1),
+        None if hold => segs.iter().rposition(|s| s.level > 0.01),
+        None => None,
+    }
+}
+
+/// A Kontakt flex envelope's stage table from its segments, its point
+/// routes (`fm7_levelN`, `fm7_timeN`) read at the note's start.
+fn kontakt_flex_table(
+    segs: &[crate::spec::EnvSegmentSpec],
+    sustain: Option<usize>,
+    routes: &[crate::spec::FlexPointRouteSpec],
+    sources: &TimeRouteSources<'_>,
+    sample_rate: u32,
+) -> Option<kontakt_flex::Table> {
+    let points: voice::Segments<(f32, f32, f32)> = segs.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
+    let mut table = kontakt_flex::Table::new(&points, sustain, None, sample_rate)?;
+    for r in routes {
+        let param = if r.param.eq_ignore_ascii_case("time") {
+            kontakt_flex::PointParam::Time
+        } else {
+            kontakt_flex::PointParam::Level
+        };
+        let raw = if r.source.eq_ignore_ascii_case("velocity") {
+            f32::from(sources.velocity.min(127)) / 127.0
+        } else {
+            f32::from((sources.cc)(r.cc).min(127)) / 127.0
+        };
+        let x = if r.points.is_empty() { raw } else { crate::spec::kontakt_table_value(&r.points, raw) };
+        let n = usize::from(r.point.saturating_sub(1));
+        table.move_point(n, param, kontakt_flex::point_factor(x, r.intensity));
+    }
+    Some(table)
 }
 
 /// Fractional milliseconds → frames (rounded) — for sub-ms spec values.

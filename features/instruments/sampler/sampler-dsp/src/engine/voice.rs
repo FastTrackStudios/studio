@@ -663,6 +663,9 @@ pub struct FlexEnv {
     kontakt: Option<super::kontakt_ahdsr::Ahdsr>,
     /// The Kontakt AHDSR's release routes, read again at the key-up.
     release_routes: Option<super::kontakt_ahdsr::ReleaseRoutes>,
+    /// Runs as Kontakt's flexible envelope's stage law instead of the
+    /// fitted segments ([`Self::kontakt_flex`]).
+    kontakt_flex: Option<super::kontakt_flex::Flex>,
 }
 
 impl FlexEnv {
@@ -715,6 +718,7 @@ impl FlexEnv {
             released: false,
             kontakt: None,
             release_routes: None,
+            kontakt_flex: None,
         })
     }
 
@@ -734,6 +738,9 @@ impl FlexEnv {
     pub fn ended(&self) -> bool {
         if let Some(k) = &self.kontakt {
             return k.is_off();
+        }
+        if let Some(f) = &self.kontakt_flex {
+            return f.is_off();
         }
         self.stops_voice && self.released && self.settled()
     }
@@ -757,6 +764,38 @@ impl FlexEnv {
             released: false,
             kontakt: Some(super::kontakt_ahdsr::Ahdsr::new(settings)),
             release_routes: None,
+            kontakt_flex: None,
+        }
+    }
+
+    /// Kontakt's flexible envelope at its control rate
+    /// ([`super::kontakt_flex`]) in place of the fitted segments; the depth
+    /// and the key-up behave as for the AHDSR.
+    #[must_use]
+    pub fn kontakt_flex(flex: super::kontakt_flex::Flex) -> Self {
+        Self {
+            kontakt_flex: Some(flex),
+            ..Self::kontakt_ahdsr_less()
+        }
+    }
+
+    /// An envelope with no segments and no Kontakt law, that stops its voice.
+    fn kontakt_ahdsr_less() -> Self {
+        Self {
+            segs: Segments::new(),
+            curve: Segments::new(),
+            pos: 0.0,
+            hold_end: None,
+            seg: 0,
+            t: 0.0,
+            eat: 1.0,
+            release_seg: None,
+            depth: 1.0,
+            stops_voice: true,
+            released: false,
+            kontakt: None,
+            release_routes: None,
+            kontakt_flex: None,
         }
     }
 
@@ -796,6 +835,13 @@ impl FlexEnv {
         if let Some(k) = self.kontakt.as_mut() {
             if !self.released {
                 k.release();
+            }
+            self.released = true;
+            return;
+        }
+        if let Some(f) = self.kontakt_flex.as_mut() {
+            if !self.released {
+                f.release();
             }
             self.released = true;
             return;
@@ -917,6 +963,13 @@ impl FlexEnv {
                 self.release();
             }
             let lvl = self.kontakt.as_mut().map_or(0.0, super::kontakt_ahdsr::Ahdsr::tick);
+            return 1.0 - self.depth * (1.0 - lvl);
+        }
+        if self.kontakt_flex.is_some() {
+            if released {
+                self.release();
+            }
+            let lvl = self.kontakt_flex.as_mut().map_or(0.0, super::kontakt_flex::Flex::tick);
             return 1.0 - self.depth * (1.0 - lvl);
         }
         let lvl = self.level_here();

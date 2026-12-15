@@ -1418,3 +1418,64 @@ fn an_ahdsr_without_routes_keeps_its_times() {
     let s = env.kontakt_settings().unwrap();
     assert_eq!((s.attack, s.release), (30, 600));
 }
+
+/// `amp_env_law kontakt` runs the articulation's envelope by Kontakt's flex
+/// stage law (`kontakt_flex`), its key-up taking the stage after the
+/// sustain; without it the fitted segments play as before.
+#[test]
+fn a_kontakt_flex_law_runs_the_stage_table() {
+    let styx = |law: &str| {
+        format!(
+            "name \"f\"\n\
+             articulations ( {{id Sus, label Sus, kind @Sustain, amp_env_hold true, {law}\n\
+               amp_env ( {{time_ms 10, level 1, curve 0.5}} {{time_ms 300, level 0.5, curve 0.75}} {{time_ms 20, level 0, curve 0.5}} )}} )\n"
+        )
+    };
+    let cc = |_: u8| 0;
+    let sources = TimeRouteSources { velocity: 100, cc: &cc };
+    let spec = crate::LibrarySpec::from_styx(&styx("amp_env_law kontakt,")).expect("parse");
+    let mut env = amp_env_for(&spec, "Sus", "", &VoiceKind::SustainLayer, true, 48_000, &sources).unwrap();
+    let mut want = kontakt_flex::Flex::new(
+        kontakt_flex::Table::new(&[(10.0, 1.0, 0.5), (300.0, 0.5, 0.75), (20.0, 0.0, 0.5)], Some(1), None, 48_000).unwrap(),
+    );
+    for _ in 0..48_000 {
+        assert!((env.next(false) - want.tick()).abs() < 1e-6);
+    }
+    want.release();
+    let mut frames = 0;
+    while !env.ended() {
+        assert!((env.next(true) - want.tick()).abs() < 1e-6);
+        frames += 1;
+        assert!(frames < 48_000);
+    }
+    // the release: about 20 ms less the swing the level has left, in steps
+    assert!((400..=800).contains(&frames), "{frames}");
+    // the fitted law is still the default
+    let fitted = crate::LibrarySpec::from_styx(&styx("")).expect("parse");
+    let mut old = amp_env_for(&fitted, "Sus", "", &VoiceKind::SustainLayer, true, 48_000, &sources).unwrap();
+    let mut fresh = amp_env_for(&spec, "Sus", "", &VoiceKind::SustainLayer, true, 48_000, &sources).unwrap();
+    assert!((0..480).any(|_| (old.next(false) - fresh.next(false)).abs() > 1e-6));
+}
+
+/// A point route by CC36 whose table is 0 at the controller's value
+/// silences the levels it moves: CSSS Violin I's "rel p" release groups
+/// (KONTRA d3747195d).
+#[test]
+fn a_point_route_can_silence_a_flex_envelope() {
+    let spec = crate::LibrarySpec::from_styx(
+        "name \"p\"\n\
+         articulations ( {id Rel, label Rel, kind @Release, amp_env_law kontakt,\n\
+           amp_env ( {time_ms 5, level 1, curve 0.5} {time_ms 800, level 0.6, curve 0.5} {time_ms 400, level 0, curve 0.5} ),\n\
+           amp_env_points ( {point 1, param level, cc 36, intensity 1, points (1 0 1 0 0)}\n\
+                            {point 2, param level, cc 36, intensity 1, points (1 0 1 0 0)} )} )\n",
+    )
+    .expect("parse");
+    let level_at_cc = |v: u8| {
+        let cc = move |n: u8| if n == 36 { v } else { 0 };
+        let sources = TimeRouteSources { velocity: 100, cc: &cc };
+        let mut env = amp_env_for(&spec, "Rel", "", &VoiceKind::Release, false, 48_000, &sources).unwrap();
+        (0..4800).map(|_| env.next(false)).fold(0.0f32, f32::max)
+    };
+    assert!(level_at_cc(127) < 1e-6, "{}", level_at_cc(127));
+    assert!(level_at_cc(0) > 0.9);
+}
