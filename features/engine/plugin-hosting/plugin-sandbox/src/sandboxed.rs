@@ -14,9 +14,11 @@
 //!   restarted with another latency plays it from the block the graph
 //!   grants it.
 //!
-//! `process` allocates nothing, takes no lock and makes no system call: it
-//! spins on the region's counters and reads the monotonic clock (a vDSO
-//! read on Linux, `mach_absolute_time` on macOS) every few spins.
+//! `process` allocates nothing and takes no lock: it spins on the region's
+//! counters and reads the monotonic clock (a vDSO read on Linux,
+//! `mach_absolute_time` on macOS) every few spins. Its one system call is
+//! the wake a post makes when the child sleeps waiting for a block (a
+//! futex or `__ulock` wake, which never blocks).
 
 use std::{
     sync::{

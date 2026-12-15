@@ -28,6 +28,10 @@ serde_json.workspace = true
 # The engine's actions, as a plug-in in a child calls them (host-actions/1).
 clap-extensions.workspace = true
 
+# The child sleeps on a word of the region, woken by the engine's post (a futex).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 architect = { workspace = true, features = ["rt"] }
 # The processor contract's promises, for a sandboxed plug-in's sound.

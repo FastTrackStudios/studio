@@ -8,6 +8,10 @@
 //! the sound out, then stores the same number in `done` (release). A block
 //! is the child's from `posted` until `done`; the engine touches nothing
 //! but `posted` meanwhile, so a late child never reads a half-written one.
+//!
+//! A child idle a while sleeps on `posted` ([`Region::sleep_until_posted`])
+//! with `sleeping` set; posting wakes it then, and only then
+//! ([`crate::wake`]): a busy child never costs the engine a system call.
 
 use std::{
     fs::{File, OpenOptions},
@@ -49,11 +53,13 @@ mod word {
     /// (`u32::MAX`: not said yet).
     pub const GRANTED: usize = 9;
     pub const RUN_COUNT: usize = 10;
+    /// Whether the child sleeps on `POSTED` (1) or watches it (0).
+    pub const SLEEPING: usize = 11;
     /// Each run of the timeline ([`RUN`](super::RUN) words): its offset,
     /// position (two words), playing, tempo (two), metronome, rate (two),
     /// fraction (two), meter (numerator and denominator, a half each),
     /// whether it's looping, the loop's start and end (two each).
-    pub const RUNS: usize = 11;
+    pub const RUNS: usize = 12;
     pub const NOTE_COUNT: usize = RUNS + super::RUN * super::RUNS;
     /// Each note: its frame, then its three bytes.
     pub const NOTES: usize = NOTE_COUNT + 1;
@@ -198,9 +204,27 @@ impl Region {
     }
 
     /// Hand block `number` to the child: everything written before this is
-    /// seen by the child once it sees `number`.
+    /// seen by the child once it sees `number`. A child asleep on `posted`
+    /// is woken (one system call, which never blocks); one awake isn't.
     pub fn post(&self, number: u32) {
-        self.words()[word::POSTED].store(number, Ordering::Release);
+        let words = self.words();
+        // Sequentially consistent with the child's `sleeping` then `posted`:
+        // either it sees this block before it sleeps, or this sees it asleep.
+        words[word::POSTED].store(number, Ordering::SeqCst);
+        if words[word::SLEEPING].load(Ordering::SeqCst) != 0 {
+            crate::wake::wake(&words[word::POSTED]);
+        }
+    }
+
+    /// The child: sleep until a block after `seen` is posted, or `timeout`
+    /// passes (to look at whether it should stop).
+    pub fn sleep_until_posted(&self, seen: u32, timeout: std::time::Duration) {
+        let words = self.words();
+        words[word::SLEEPING].store(1, Ordering::SeqCst);
+        if words[word::POSTED].load(Ordering::SeqCst) == seen {
+            crate::wake::sleep_while(&words[word::POSTED], seen, timeout);
+        }
+        words[word::SLEEPING].store(0, Ordering::SeqCst);
     }
 
     /// The last block the child finished.
@@ -410,6 +434,23 @@ mod tests {
             meter: transport::Meter { numerator: 7, denominator: 8 },
             looping: Some(transport::LoopRange { start: time::Samples(1_000), end: time::Samples(9_000) }),
         }
+    }
+
+    #[test]
+    fn a_child_asleep_on_posted_is_woken_by_the_post() {
+        let made = Region::create(&path("wake"), Shape { channels: 1, max_frames: 4 }).unwrap();
+        let opened = Region::open(made.path()).unwrap();
+        let child = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while opened.posted() == 0 {
+                opened.sleep_until_posted(0, std::time::Duration::from_secs(10));
+            }
+            (started.elapsed(), opened.posted())
+        });
+        made.post(1);
+        let (slept, posted) = child.join().unwrap();
+        assert_eq!(posted, 1);
+        assert!(slept < std::time::Duration::from_secs(5), "woken, not timed out: {slept:?}");
     }
 
     #[test]

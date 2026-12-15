@@ -16557,6 +16557,7 @@ dependencies = [
  "architect",
  "audio",
  "clap-extensions",
+ "libc",
  "memmap2",
  "midi",
  "parameters",

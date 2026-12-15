@@ -22,6 +22,7 @@ pub mod launch;
 pub mod region;
 mod sandboxed;
 pub mod serve;
+pub mod wake;
 pub mod wire;
 
 pub use crate::{
