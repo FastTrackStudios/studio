@@ -2,6 +2,9 @@
 //! process's stdin and stdout (`plugin_sandbox::wire`), until stdin closes.
 //! The engine starts one per sandboxed instance; a plug-in that crashes
 //! takes only this process.
+//!
+//! `sandboxed-plugin scan <format> <bundle>`: read one bundle and print
+//! what it holds as the scan's one line (`plugin_scan`).
 
 use std::process::ExitCode;
 
@@ -15,11 +18,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if std::env::args().nth(1).as_deref() != Some("serve") {
-        eprintln!("usage: sandboxed-plugin serve (the engine runs it)");
-        return ExitCode::FAILURE;
-    }
-    match studio_sandbox_assembly::serve() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let ran = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["serve"] => studio_sandbox_assembly::serve(),
+        ["scan", format, bundle] => studio_sandbox_assembly::scan(format, std::path::Path::new(bundle)),
+        _ => {
+            eprintln!("usage: sandboxed-plugin serve | sandboxed-plugin scan <format> <bundle> (the engine runs it)");
+            return ExitCode::FAILURE;
+        }
+    };
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("sandboxed-plugin: {why}");

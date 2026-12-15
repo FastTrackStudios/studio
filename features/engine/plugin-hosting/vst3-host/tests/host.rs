@@ -11,6 +11,7 @@ fn host_with(editors: bool) -> Vst3Host {
     Vst3Host::new(Setup {
         folders: vec![test_plugins::vst3().folder.clone()],
         editors,
+        find: None,
     })
 }
 

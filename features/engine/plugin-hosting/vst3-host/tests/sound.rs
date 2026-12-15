@@ -32,6 +32,7 @@ fn host() -> Vst3Host {
     Vst3Host::new(Setup {
         folders: vec![test_plugins::vst3().folder.clone()],
         editors: false,
+        find: None,
     })
 }
 

@@ -16,6 +16,9 @@ doctest = false
 plugin-host.workspace = true
 plugin-sandbox.workspace = true
 clap-host.workspace = true
+vst3-host.workspace = true
+# The scan's helper line.
+plugin-scan.workspace = true
 
 [dev-dependencies]
 # The CLAP plug-ins built in this workspace, and the programs a test runs.

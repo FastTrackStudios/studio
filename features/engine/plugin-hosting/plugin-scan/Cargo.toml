@@ -1,0 +1,18 @@
+[package]
+name = "plugin-scan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Finding plug-ins of every format out of process: each bundle read by a helper, bounded in time and output, what was read kept until the bundle changes"
+
+[package.metadata.style]
+kind = "impl"
+
+[lib]
+doctest = false
+
+[dependencies]
+plugin-host.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -58,11 +58,19 @@ use vst3::{
 pub use crate::audio::Vst3Processor;
 use crate::{instance::Made, main_thread::MainThread, module::Module};
 
+/// How plug-ins are found out of process (`plugin-scan`): a scan of every
+/// VST3 bundle, read by a helper.
+pub type Finder = Arc<dyn Fn() -> ScanReport + Send + Sync>;
+
 /// How the host is set up (by the assembly).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Setup {
     /// Every folder to look for `.vst3`s in, in order.
     pub folders: Vec<PathBuf>,
+    /// Finding plug-ins out of process. `None` reads bundles in this
+    /// process, where a plug-in that crashes while it's read takes the
+    /// host with it (what a sandbox's child, reading its one bundle, does).
+    pub find: Option<Finder>,
     /// Whether plug-ins' editors are made: the controller's view, kept for
     /// a window to show it in (the app's, not built yet). Off, a request
     /// for one is `NoEditor`.
@@ -124,6 +132,27 @@ impl Vst3Host {
         self.call(move |state| scan_into(state, &bundles, false))
     }
 
+    /// Scan these bundles as all there is: what a host for one plug-in (a
+    /// sandbox's child, the scan's helper) knows.
+    pub fn scan_only(&self, bundles: &[PathBuf]) -> ScanReport {
+        let bundles = bundles.to_vec();
+        self.call(move |state| scan_into(state, &bundles, true))
+    }
+
+    /// Every VST3 plug-in, found the way the setup says.
+    fn scan_all(&self) -> ScanReport {
+        match &self.0.setup.find {
+            Some(find) => {
+                let found = find();
+                self.call(move |state| adopt(state, found))
+            }
+            None => {
+                let bundles = module::bundles_in(&self.0.setup.folders);
+                self.call(move |state| scan_into(state, &bundles, true))
+            }
+        }
+    }
+
     fn with_instance<R: Send + 'static>(
         &self,
         instance: InstanceId,
@@ -163,6 +192,29 @@ fn module_of(state: &mut HostState, bundle: &Path) -> Result<Rc<Module>, String>
     Ok(module)
 }
 
+/// What a scan out of process found, as what's known (blocked ones kept
+/// out, and kept for when they're let back in).
+fn adopt(state: &mut HostState, mut found: ScanReport) -> ScanReport {
+    state.found.retain(|id, _| state.health.get(id).is_some_and(Health::is_blocked));
+    state.scanned = true;
+    let (kept, blocked): (Vec<Descriptor>, Vec<Descriptor>) =
+        found.found.drain(..).partition(|descriptor| !state.health.get(&descriptor.id).is_some_and(Health::is_blocked));
+    found.blocked.extend(blocked.into_iter().map(|descriptor| descriptor.id));
+    for descriptor in kept {
+        match objects::class_id_of(&descriptor.id.id) {
+            Some(class) => {
+                state.found.insert(descriptor.id.clone(), (descriptor.clone(), class));
+                found.found.push(descriptor);
+            }
+            None => found.failed.push(ScanFailure {
+                path: descriptor.path.clone().unwrap_or_default(),
+                why: format!("{} isn't a VST3 class id", descriptor.id),
+            }),
+        }
+    }
+    found
+}
+
 fn describe_module(state: &mut HostState, module: &Rc<Module>, report: &mut ScanReport) {
     for class in module.classes().into_iter().filter(module::Class::is_plugin) {
         let id = PluginId::new(Format::Vst3, objects::class_id_text(&class.id));
@@ -198,8 +250,7 @@ impl PluginHost for Vst3Host {
         if !formats.contains(&Format::Vst3) {
             return ScanReport::default();
         }
-        let bundles = module::bundles_in(&self.0.setup.folders);
-        self.call(move |state| scan_into(state, &bundles, true))
+        self.scan_all()
     }
 
     fn plugins(&self) -> Vec<Descriptor> {
@@ -210,13 +261,10 @@ impl PluginHost for Vst3Host {
         if id.format != Format::Vst3 {
             return Err(PluginError::NoSuchPlugin { id: id.to_string() });
         }
-        let bundles = module::bundles_in(&self.0.setup.folders);
-        self.call(move |state| {
-            if !state.scanned {
-                scan_into(state, &bundles, true);
-            }
-            state.found.get(&id).map(|(descriptor, _)| descriptor.clone()).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })
-        })
+        if !self.call(|state| state.scanned) {
+            self.scan_all();
+        }
+        self.call(move |state| state.found.get(&id).map(|(descriptor, _)| descriptor.clone()).ok_or(PluginError::NoSuchPlugin { id: id.to_string() }))
     }
 
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
