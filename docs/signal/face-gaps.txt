@@ -68,12 +68,12 @@ reverb.dshape_8: no face control
 reverb.dfreq_8: no face control
 reverb.drate_8: no face control
 reverb.dq_8: no face control
-reverb.decay_mode: no face control
-reverb.decay_time: no face control
 reverb.decay_div: no face control
 delay/Pitch: no face of its own
 delay/Diffuse: no face of its own
+delay.profile: no face control
 delay.time_r: no face control
+delay.div_l: no face control
 delay.div_r: no face control
 delay.link: no face control
 delay.tone: no face control
@@ -548,6 +548,7 @@ saturation.efreq_6: no face control
 saturation.egain_6: no face control
 saturation.eq_6: no face control
 modulation.output: no face control
+modulation.knobb: no face control
 modulation.rate_sync: no face control
 modulation.rate_div: no face control
 pitch.cents: no face control

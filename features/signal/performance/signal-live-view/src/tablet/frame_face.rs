@@ -60,17 +60,17 @@ fn same_values(a: &[(String, f64)], b: &[(String, f64)]) -> bool {
 /// (`dly/time`), in the face's units; `on_edit` hears each change the hand
 /// makes to one, the same way.
 #[component]
-pub fn FrameFace(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, on_edit: EventHandler<(String, f64)>) -> Element {
+pub fn FrameFace(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, #[props(default)] texts: Vec<(String, String)>, on_edit: EventHandler<(String, f64)>) -> Element {
     // Keyed by the face: another face is a new surface, not the old one kept.
     rsx! {
         for key in [name.clone()] {
-            Mounted { key: "{key}", name: name.clone(), tiers: tiers.clone(), values: values.clone(), on_edit }
+            Mounted { key: "{key}", name: name.clone(), tiers: tiers.clone(), values: values.clone(), texts: texts.clone(), on_edit }
         }
     }
 }
 
 #[component]
-fn Mounted(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, on_edit: EventHandler<(String, f64)>) -> Element {
+fn Mounted(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, texts: Vec<(String, String)>, on_edit: EventHandler<(String, f64)>) -> Element {
     let live: Shared = use_hook(|| Rc::new(RefCell::new(open(&name))));
     let drawn: Rc<RefCell<String>> = use_hook(|| Rc::new(RefCell::new(name.clone())));
     let given: Rc<RefCell<Vec<(String, f64)>>> = use_hook(|| Rc::new(RefCell::new(Vec::new())));
@@ -89,6 +89,14 @@ fn Mounted(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, on_edit: 
         }
         given.borrow_mut().clone_from(&values);
         applied.set(values);
+    }
+    // Its readouts (the Time knob's time or note value), whenever they change.
+    let mut printed: Signal<Vec<(String, String)>> = use_signal(Vec::new);
+    if *printed.peek() != texts {
+        if let Ok(face) = live.borrow_mut().as_mut() {
+            face.apply_texts(texts.clone());
+        }
+        printed.set(texts);
     }
     let attr = use_hook(|| {
         dioxus_native_dom::CustomWidgetAttr::new(Widgeted {
