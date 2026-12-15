@@ -32,6 +32,12 @@
 //!   it's kept out. [`Health::after_crash`]: blocked after
 //!   [`CRASHES_TO_BLOCK`] crashes.
 //! - [`PluginHost`]: the service.
+//! - [`SongPosition`]: where the song is on a block's first frame (tempo,
+//!   beats, bar and time signature, loop, playing), as every format tells
+//!   a plug-in.
+//! - [`Placement`] and [`Placing`]: whether a plug-in runs in the engine or
+//!   in a sandbox of its own, chosen per plug-in; third-party formats
+//!   default to the sandbox.
 //! - [`EffectListing`], [`ParameterListing`] and [`PluginQuery`]: a track's
 //!   effects and an effect's parameters as listed (`FX_LIST`, `FX_PARAMS`),
 //!   and [`Reloading`]: a rebuilt bundle swapped in under its instances
@@ -545,7 +551,9 @@ pub trait PluginHost {
 }
 
 mod listing;
-pub use self::listing::*;
+mod placement;
+mod song;
+pub use self::{listing::*, placement::*, song::*};
 
 #[cfg(test)]
 mod tests;

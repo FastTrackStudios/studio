@@ -174,3 +174,71 @@ fn a_change_reads_as_json() {
     let json = serde_json::to_string(&change).unwrap();
     assert_eq!(serde_json::from_str::<ParameterChange>(&json).unwrap(), change);
 }
+
+fn at(beats: f64, tempo: f64) -> SongPosition {
+    SongPosition {
+        frame: (beats * 60.0 / tempo * 48_000.0) as i64,
+        rate: 48_000.0,
+        tempo,
+        playing: true,
+        meter: None,
+        looping: None,
+    }
+}
+
+#[test]
+fn a_song_position_counts_seconds_and_quarter_notes_from_the_start() {
+    let position = at(6.0, 120.0);
+    assert_eq!(position.seconds(), 3.0);
+    assert_eq!(position.beats(), 6.0);
+    assert_eq!(SongPosition::default().seconds(), 0.0, "no rate: the start");
+}
+
+#[test]
+fn a_bar_needs_a_meter_and_counts_from_its_origin() {
+    assert_eq!(at(6.0, 120.0).bar(), None, "no meter, no bar");
+    let four = Meter {
+        signature: TimeSignature::COMMON,
+        origin: 0.0,
+    };
+    let in_four = SongPosition { meter: Some(four), ..at(6.0, 120.0) };
+    assert_eq!(in_four.bar(), Some(Bar { number: 1, start: 4.0 }));
+    // 6/8 is three quarters a bar; a one-beat pickup puts bar 0 at 1.
+    let six_eight = Meter {
+        signature: TimeSignature { numerator: 6, denominator: 8 },
+        origin: 1.0,
+    };
+    let in_six = SongPosition { meter: Some(six_eight), ..at(7.5, 90.0) };
+    assert_eq!(in_six.bar(), Some(Bar { number: 2, start: 7.0 }));
+    // Before the pickup's downbeat: bar -1.
+    let pickup = SongPosition { meter: Some(six_eight), ..at(0.5, 90.0) };
+    assert_eq!(pickup.bar(), Some(Bar { number: -1, start: -2.0 }));
+}
+
+#[test]
+fn a_signature_with_a_zero_has_no_bars() {
+    let broken = Meter {
+        signature: TimeSignature { numerator: 0, denominator: 4 },
+        origin: 0.0,
+    };
+    assert_eq!(SongPosition { meter: Some(broken), ..at(2.0, 120.0) }.bar(), None);
+}
+
+#[test]
+fn third_party_formats_run_sandboxed_and_built_ins_in_the_engine() {
+    for format in Format::ALL {
+        let expected = if format.is_built_in() { Placement::InProcess } else { Placement::Sandboxed };
+        assert_eq!(Placement::default_for(format), expected, "{format:?}");
+    }
+}
+
+#[test]
+fn a_placement_and_a_position_read_as_json() {
+    assert_eq!(serde_json::to_string(&Placement::Sandboxed).unwrap(), r#""sandboxed""#);
+    let position = SongPosition {
+        looping: Some(LoopRange { start: 4.0, end: 8.0 }),
+        ..at(2.0, 120.0)
+    };
+    let json = serde_json::to_string(&position).unwrap();
+    assert_eq!(serde_json::from_str::<SongPosition>(&json).unwrap(), position);
+}

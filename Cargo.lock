@@ -16190,6 +16190,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-audio"
+version = "26.12.3"
+dependencies = [
+ "audio",
+ "midi",
+ "plugin-host",
+ "processor",
+ "time 26.12.3",
+ "transport",
+]
+
+[[package]]
 name = "plugin-core"
 version = "26.12.3"
 dependencies = [

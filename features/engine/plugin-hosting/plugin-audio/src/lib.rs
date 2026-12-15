@@ -1,0 +1,163 @@
+//! A hosted plug-in's sound, whatever its format and wherever it runs: the
+//! half of plug-in hosting the graph sees.
+//!
+//! - [`PluginSound`]: gives an instance's sound as a
+//!   `processor::Processor`. Every format's host does (CLAP, VST3, Audio
+//!   Units), and so does the sandbox, whose processor hands each block to a
+//!   child process. The engine never asks which.
+//! - **One shape in the graph.** [`ports_for`] says a plug-in's graph
+//!   ports from its own ([`plugin_host::Ports`]): sound in ([`SOUND_IN`]),
+//!   notes in ([`NOTES`]), the transport's timeline ([`TIMELINE`]) and
+//!   sound out ([`SOUND_OUT`]), in that order. A sandboxed instance has the
+//!   same ports as the one in the engine, so moving it is invisible to the
+//!   graph.
+//! - **One block at a time, with the song's position.** [`song_position`]
+//!   turns the block's first run of the timeline into the
+//!   [`plugin_host::SongPosition`] each format tells its plug-in.
+//! - **Parameters** set through [`plugin_host::PluginHost::set_value`] go
+//!   on a lock-free queue to the processor and reach the plug-in at the
+//!   start of the next block; automation comes through
+//!   `Processor::automate`, on its frame. Latency, tail and state are the
+//!   service's.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::boxed::Box;
+
+use audio::Audio;
+use midi::Midi;
+use plugin_host::{InstanceId, PluginError, Ports, SongPosition};
+use processor::{Port, Processor};
+use transport::{Run, Timeline};
+
+/// The graph's sound into the plug-in's main input.
+pub const SOUND_IN: &str = "in";
+/// Notes and MIDI into the plug-in.
+pub const NOTES: &str = "midi";
+/// The transport's timeline: where the song is, each block.
+pub const TIMELINE: &str = "timeline";
+/// The plug-in's main output.
+pub const SOUND_OUT: &str = "out";
+
+const EFFECT: &[Port] = &[
+    Port::input::<Audio>(SOUND_IN),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+];
+const EFFECT_WITH_NOTES: &[Port] = &[
+    Port::input::<Audio>(SOUND_IN),
+    Port::input::<Midi>(NOTES),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+];
+const INSTRUMENT: &[Port] = &[
+    Port::input::<Midi>(NOTES),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+];
+
+/// A plug-in's ports in the graph, from its own: sound in if it has a main
+/// input (or only one), notes in if it takes notes; always the timeline and
+/// sound out.
+#[must_use]
+pub fn ports_for(ports: &Ports) -> &'static [Port] {
+    let sound = ports.audio_in.iter().any(|port| port.main) || ports.audio_in.len() == 1;
+    match (sound, ports.midi_in) {
+        (true, false) => EFFECT,
+        (true, true) => EFFECT_WITH_NOTES,
+        (false, _) => INSTRUMENT,
+    }
+}
+
+/// Where the song is for a block whose first run of the timeline is `run`,
+/// at `rate` samples a second. The timeline carries no meter and no loop:
+/// those stay unknown.
+#[must_use]
+pub fn song_position(run: &Run, rate: f64) -> SongPosition {
+    SongPosition {
+        frame: run.position.0,
+        rate,
+        tempo: run.bpm,
+        playing: run.playing,
+        meter: None,
+        looping: None,
+    }
+}
+
+/// Gives hosted instances' sound to the graph. The assembly holds one per
+/// host and puts what it gives in the graph.
+pub trait PluginSound: Send + Sync {
+    /// The sound of `instance`, an active instance this host made, at
+    /// `rate`: refused unless it's active and no other processor holds it.
+    /// Its ports are [`ports_for`] its plug-in's.
+    ///
+    /// # Errors
+    ///
+    /// [`PluginError::NoSuchInstance`], [`PluginError::NotActive`], or
+    /// [`PluginError::Crashed`] when its plug-in has died.
+    fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::{string::ToString, vec};
+    use plugin_host::AudioPort;
+    use time::Samples;
+
+    fn port(main: bool) -> AudioPort {
+        AudioPort {
+            name: "main".to_string(),
+            channels: 2,
+            main,
+        }
+    }
+
+    #[test]
+    fn an_effect_takes_sound_an_instrument_takes_notes_and_both_take_the_timeline() {
+        let effect = Ports {
+            audio_in: vec![port(true), port(false)],
+            audio_out: vec![port(true)],
+            ..Ports::default()
+        };
+        assert_eq!(ports_for(&effect), EFFECT);
+        let with_notes = Ports { midi_in: true, ..effect };
+        assert_eq!(ports_for(&with_notes), EFFECT_WITH_NOTES);
+        let instrument = Ports {
+            audio_out: vec![port(true)],
+            midi_in: true,
+            ..Ports::default()
+        };
+        assert_eq!(ports_for(&instrument), INSTRUMENT);
+        let lone_input = Ports {
+            audio_in: vec![port(false)],
+            ..Ports::default()
+        };
+        assert_eq!(ports_for(&lone_input), EFFECT, "one input is the main one");
+        for ports in [EFFECT, EFFECT_WITH_NOTES, INSTRUMENT] {
+            assert!(ports.iter().any(|port| port.name == TIMELINE));
+            assert_eq!(ports.last().map(|port| port.name), Some(SOUND_OUT));
+        }
+    }
+
+    #[test]
+    fn a_run_of_the_timeline_is_the_song_position() {
+        let run = Run {
+            offset: 0,
+            frames: 64,
+            position: Samples(96_000),
+            playing: true,
+            bpm: 90.0,
+            metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
+        };
+        let position = song_position(&run, 48_000.0);
+        assert_eq!(position.seconds(), 2.0);
+        assert_eq!(position.beats(), 3.0);
+        assert!(position.playing);
+        assert_eq!((position.meter, position.looping), (None, None));
+    }
+}
