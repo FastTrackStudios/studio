@@ -12,6 +12,7 @@
 
 pub mod audio;
 mod browser;
+mod build;
 #[allow(dead_code)]
 pub mod colors;
 pub(crate) mod face_binding;
@@ -379,6 +380,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
     });
     // The macro bar along the top of the main area.
     let mut macros = use_signal(|| true);
+    // Build (the profile made on the screen) or Perform.
+    let mut building = use_signal(|| false);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
@@ -434,7 +437,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 if sidebar() {
                     Sidebar {
                         div { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;",
-                            if let (true, Some(setlist)) = (setlist_shown, setlist.clone()) {
+                            if building() {
+                                build::BuildSide {}
+                            } else if let (true, Some(setlist)) = (setlist_shown, setlist.clone()) {
                                 {setlist}
                             } else {
                                 sidebar::ProfileView {}
@@ -444,13 +449,14 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 }
                 Main {
                     // The macros along the top: what you turn while playing.
-                    if macros() {
+                    if macros() && !building() {
                         div { style: "flex-shrink: 0; position: relative; z-index: 4; border-bottom: 1px solid #000;",
                             macros::TouchMacroBar {}
                         }
                     }
                     div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
                         match middle() {
+                            _ if building() => rsx! { div { "data-signal-middle": "build", style: "flex: 1; min-height: 0; display: flex;", build::BuildMain {} } },
                             MainView::Browser => rsx! { div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| middle.set(MainView::Routing) } } },
                             MainView::Chart if chart_view.is_some() => rsx! { div { "data-signal-middle": "chart", style: "flex: 1; min-height: 0; display: flex;", {chart_view.clone()} } },
                             MainView::Arrangement => rsx! {
@@ -489,6 +495,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
             TabletFoot {
                 way_out,
                 narrow,
+                building: building(),
+                on_building: move |on: bool| building.set(on),
                 middle: middle(),
                 has_chart,
                 on_middle: move |to: MainView| {
@@ -563,6 +571,9 @@ fn TabletFoot(
     way_out: Option<(&'static str, EventHandler<()>)>,
     /// The window is narrow (upright): the buttons are their marks.
     narrow: bool,
+    /// Build is open (else Perform), and the press that changes it.
+    building: bool,
+    on_building: EventHandler<bool>,
     middle: MainView,
     has_chart: bool,
     on_middle: EventHandler<MainView>,
@@ -594,9 +605,21 @@ fn TabletFoot(
                 }
                 Rule {}
             }
-            // Perform, Build and Edit come back as tabs when Build and Edit
-            // have views: one view alone needs no tab (both said only
-            // "isn't in this Signal yet").
+            // Perform and Build, the views as tabs (Edit comes back when it
+            // has a view of its own).
+            FootButton { label: "Perform", on: !building, pin: false, mark: "perform", onclick: move |_| on_building.call(false),
+                path { d: "M5 3.5v11l9-5.5Z", fill: ink(!building) }
+            }
+            FootButton { label: "Build", on: building, pin: false, mark: "build", onclick: move |_| on_building.call(true),
+                rect { x: "2.5", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(building), stroke_width: "1.4" }
+                rect { x: "10", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(building), stroke_width: "1.4" }
+                rect { x: "2.5", y: "10", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(building), stroke_width: "1.4" }
+                path { d: "M12.75 10v5.5M10 12.75h5.5", stroke: ink(building), stroke_width: "1.4", stroke_linecap: "round" }
+            }
+            Rule {}
+            // Perform's own: what the middle holds, the macros, the chart's
+            // controls or the FX row's preset bar (Build has its own).
+            if !building {
             // What the middle holds, and the macros along the top.
             Group {
                 if has_chart {
@@ -639,6 +662,11 @@ fn TabletFoot(
                 div { style: "flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;",
                     {tools}
                 }
+            } else {
+                span { style: "flex: 1;" }
+            }
+            } else if fx {
+                preset_bar::FxPresetBar {}
             } else {
                 span { style: "flex: 1;" }
             }
