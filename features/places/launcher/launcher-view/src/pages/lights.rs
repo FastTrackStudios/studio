@@ -327,7 +327,7 @@ pub fn LightControls(
                     span {}
                 }
                 crate::pages::live::StatusBar { on_light: light, badge: !feed_shown }
-                IgnitionControls { shows, at, on_ask, on_light: light, start, desk: desk.clone().unwrap_or_default(), ig: if tab == Tab::Ignition { ig } else { None } }
+                IgnitionControls { shows, at, on_ask, on_light: light, start, desk: desk.clone().unwrap_or_default(), ig: if tab == Tab::Ignition { ig } else { None }, busk_on_console: tab == Tab::Cues }
             }
         };
     }
@@ -351,12 +351,10 @@ pub fn LightControls(
                     div { key: "{name}", class: "ln-sec", "data-lights-section": "{name}",
                         h3 { class: "ln-h", "{name}" }
                         if *name == "Output" {
-                            for (output, works) in OUTPUTS {
-                                div { key: "{output}", class: if works { "ln-ctl-row on" } else { "ln-ctl-row" }, "data-lights-output": "{output}",
+                            // What works only: an output not built yet is no row.
+                            for (output, _) in OUTPUTS.into_iter().filter(|(_, works)| *works) {
+                                div { key: "{output}", class: "ln-ctl-row on", "data-lights-output": "{output}",
                                     span { "{output}" }
-                                    if !works {
-                                        span { class: "ln-ctl-soon", "Coming" }
-                                    }
                                 }
                             }
                         } else {
@@ -386,6 +384,10 @@ pub fn IgnitionControls(
     /// The page's way of running the lights, when the page above keeps it.
     #[props(default)]
     ig: Option<Signal<Ignition>>,
+    /// Busking is the Console's, on Ignition's tab (the Cues tab's: no show,
+    /// or one taken over): this page says so and opens it, not a second busk.
+    #[props(default)]
+    busk_on_console: bool,
 ) -> Element {
     let own = use_ignition(shows.clone(), start);
     let mut ig = ig.unwrap_or(own);
@@ -458,6 +460,7 @@ pub fn IgnitionControls(
                 Mode::Auto | Mode::Manual => rsx! {},
             }
             match mode {
+                Mode::Manual | Mode::Auto if busk_on_console => rsx! { BuskOnConsole { on_light } },
                 Mode::Manual | Mode::Auto => rsx! { crate::pages::live::MainBusk { desk, on_light } },
                 Mode::Cues => rsx! {
                     Holds { on_light }
@@ -467,6 +470,27 @@ pub fn IgnitionControls(
                     Holds { on_light }
                     SyncedPage { ig: now.clone(), at, press }
                 },
+            }
+        }
+    }
+}
+
+/// Where a cue list would be with none to step (no show, or one taken
+/// over): busking is the Console's, on Ignition's tab, a press away.
+#[component]
+fn BuskOnConsole(on_light: Callback<LightAsk>) -> Element {
+    rsx! {
+        div { class: "ln-noset compact", "data-lights-busk-on-console": "",
+            div { class: "ln-noset-words",
+                b { "No cue list" }
+                span { "Load a show above to step its cues, or busk on the Console." }
+            }
+            button {
+                class: "ln-noset-load",
+                "data-lights-press": "open-console",
+                onclick: move |_| on_light.call(LightAsk::Open(Tab::Ignition)),
+                Icon { name: I::Bulb, size: 18 }
+                span { "Busk on the Console" }
             }
         }
     }
