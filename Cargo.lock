@@ -18706,6 +18706,7 @@ dependencies = [
  "facet-styx",
  "hound",
  "keyflow-annotate",
+ "midly",
  "plugin-instance",
  "sample-stream",
  "sampler-dsp",
