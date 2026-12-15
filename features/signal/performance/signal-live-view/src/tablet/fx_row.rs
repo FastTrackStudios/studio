@@ -121,7 +121,7 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
     }).copied();
     let machine = face_binding::machine(&kind, block.algorithm.as_deref(), chosen);
     let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default();
-    let pick = faces::Pick {
+    let pick = block_faces::choice::Pick {
         algorithm: machine.as_deref(),
         name: &block.name,
         capture,

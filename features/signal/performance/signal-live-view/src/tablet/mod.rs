@@ -15,7 +15,7 @@ mod browser;
 mod build;
 #[allow(dead_code)]
 pub mod colors;
-pub(crate) mod face_binding;
+pub(crate) use block_faces::binding as face_binding;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]

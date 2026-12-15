@@ -3834,6 +3834,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-faces"
+version = "26.12.3"
+dependencies = [
+ "delay",
+ "frame",
+ "reverb",
+ "serde_json",
+]
+
+[[package]]
 name = "block-padding"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8795,6 +8805,7 @@ dependencies = [
  "kurbo 0.13.1",
  "loro",
  "miniz_oxide 0.8.9",
+ "nice-plug-core 0.3.0",
  "peniko 0.6.1",
  "pollster",
  "roxmltree 0.20.0",
@@ -8808,6 +8819,7 @@ dependencies = [
  "unicode-segmentation",
  "uuid",
  "vello",
+ "vello_cpu",
  "winit 0.30.13",
  "zip 2.6.1",
 ]
@@ -14142,8 +14154,8 @@ dependencies = [
  "fragile",
  "libc",
  "nice-log",
- "nice-plug-core",
- "nice-plug-derive",
+ "nice-plug-core 0.4.2",
+ "nice-plug-derive 0.1.2 (git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03)",
  "objc2 0.6.5",
  "parking_lot",
  "raw-window-handle 0.6.2",
@@ -14159,6 +14171,25 @@ dependencies = [
 
 [[package]]
 name = "nice-plug-core"
+version = "0.3.0"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?tag=fts-upstream-2026-11#9fb4741c4453ac6c7e80ba0a3b71655aa7777b49"
+dependencies = [
+ "atomic_float",
+ "atomic_refcell",
+ "bitflags 2.13.2",
+ "crossbeam-utils",
+ "dpi",
+ "midi-consts",
+ "nice-plug-derive 0.1.2 (git+https://github.com/FastTrackStudios/nice-plug.git?tag=fts-upstream-2026-11)",
+ "parking_lot",
+ "raw-window-handle 0.6.2",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "nice-plug-core"
 version = "0.4.2"
 source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
 dependencies = [
@@ -14168,13 +14199,23 @@ dependencies = [
  "crossbeam-utils",
  "dpi",
  "midi-consts",
- "nice-plug-derive",
+ "nice-plug-derive 0.1.2 (git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03)",
  "parking_lot",
  "raw-window-handle 0.6.2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "nice-plug-derive"
+version = "0.1.2"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?tag=fts-upstream-2026-11#9fb4741c4453ac6c7e80ba0a3b71655aa7777b49"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -14206,7 +14247,7 @@ dependencies = [
  "futures-util",
  "keyboard-types",
  "libc",
- "nice-plug-core",
+ "nice-plug-core 0.4.2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "parking_lot",
@@ -19901,6 +19942,7 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "block-faces",
  "bytemuck",
  "comp",
  "delay",
@@ -20169,6 +20211,7 @@ dependencies = [
  "anyrender",
  "blitz-dom",
  "blitz-traits",
+ "block-faces",
  "bytemuck",
  "delay",
  "dioxus",
@@ -20180,7 +20223,6 @@ dependencies = [
  "kurbo 0.13.1",
  "parameters",
  "parley 0.12.0",
- "reverb",
  "serde_json",
  "signal",
  "signal-performance",

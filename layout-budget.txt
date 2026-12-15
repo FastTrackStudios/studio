@@ -42,6 +42,7 @@
   20 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
+  13 block-faces
   52 carrier
    5 carrier-conformance
   11 carrier-fake
@@ -79,7 +80,7 @@
    2 daw-convert-logic
    2 daw-convert-protools
    6 daw-convert-rpp
-  56 delay
+  57 delay
   42 delay-dsp
   10 delay-engine
   19 delay-view
@@ -279,7 +280,7 @@
    9 old-session
    1 old-signal-import
  115 palette
- 208 parameters
+ 209 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -337,7 +338,7 @@
    3 render-conformance
    7 render-engine
    0 render-fake
-  56 reverb
+  57 reverb
   42 reverb-dsp
   10 reverb-engine
   19 reverb-view

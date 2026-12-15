@@ -25,7 +25,7 @@ use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, Modifiers, UiEvent};
 use dioxus::prelude::*;
 use frame::live::LiveSurface;
 
-use super::faces::{Tier, best_tier};
+use block_faces::choice::{Tier, best_tier};
 
 /// Pixels per wheel notch when the wheel reports pixels.
 const PX_PER_NOTCH: f64 = 40.0;

@@ -663,7 +663,6 @@ pub fn leaves(namespace: &str, params: &[(String, f64)]) -> Vec<(String, f64)> {
 /// The namespace a block kind's faces use, for the grid's previews, which
 /// are given leaves before the manifest has said which face: a kind has one.
 #[must_use]
-#[expect(dead_code, reason = "the namespace of a kind, kept with the bindings it names")]
 pub fn namespace_of(kind: &str) -> Option<&'static str> {
     match kind {
         "delay" => Some("dly"),

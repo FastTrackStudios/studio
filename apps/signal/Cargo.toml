@@ -122,6 +122,8 @@ vello.workspace = true
 parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }
 bytemuck.workspace = true
 png = "0.17"
+# A block's face as a plug-in's editor (tests/plugin_editor.rs).
+block-faces = { workspace = true, features = ["plugin-editor"] }
 
 [[test]]
 name = "mcp"

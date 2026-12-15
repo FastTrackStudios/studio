@@ -14,9 +14,8 @@ kind = "ui"
 signal-performance.workspace = true
 signal.workspace = true
 parameters.workspace = true
-# The delay machines' and reverb algorithms' names, which pick the face a block wears.
-delay.workspace = true
-reverb.workspace = true
+# Which face a block wears and what its controls are on the block.
+block-faces.workspace = true
 # The tuner's pitch reading.
 tuner-dsp.workspace = true
 tracing.workspace = true
@@ -56,5 +55,7 @@ futures-timer = { workspace = true, features = ["wasm-bindgen"] }
 fontique.workspace = true
 
 [dev-dependencies]
+# The More side's test, on the delay's parameters.
+delay.workspace = true
 # The rig's services in memory: the screen's edits checked against them.
 signal-performance-fake.workspace = true
