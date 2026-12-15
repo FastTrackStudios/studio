@@ -40,6 +40,8 @@ fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction
 #[test]
 fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_too() {
     test_plugins::binary("clap-host", "clap-scan");
+    // CLAP plug-ins run sandboxed: the child program beside the tests.
+    test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let folder = tempfile::tempdir().unwrap();
     let engine = studio_parts::start(Config {
         output: Output::Offline,

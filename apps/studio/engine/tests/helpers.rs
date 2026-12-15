@@ -35,6 +35,8 @@ fn cargo_puts_the_scan_helper_beside_the_engine() {
     // What the recipes build, built the same way (this profile, this target folder).
     let engine = PathBuf::from(env!("CARGO_BIN_EXE_engine"));
     let helper = test_plugins::binary("clap-host", "clap-scan");
+    // CLAP plug-ins run sandboxed: the child program beside the tests.
+    test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     assert_eq!(helper.parent(), engine.parent(), "clap-scan beside the engine: {} and {}", helper.display(), engine.display());
     assert!(helper.exists());
 }

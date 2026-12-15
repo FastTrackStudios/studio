@@ -92,6 +92,8 @@ fn write_wav(path: &Path, samples: &[f32]) {
 /// audio; the Latency plug-in on the tracks named in `late`, at `latency`.
 fn song(name: &str, tracks: &[(&str, Vec<f32>)], late: &[&str], latency: u32) -> Song {
     test_plugins::binary("clap-host", "clap-scan");
+    // CLAP plug-ins run sandboxed: the child program beside the tests.
+    test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let folder = std::env::temp_dir().join(format!("studio-engine-locate-pdc-{name}-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("Media")).unwrap();
     let mut entries = Vec::new();
