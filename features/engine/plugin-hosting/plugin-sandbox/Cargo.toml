@@ -1,0 +1,28 @@
+[package]
+name = "plugin-sandbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Running a plug-in of any format in a process of its own: its blocks in shared memory, a deadline the engine never waits past, and its sound passed dry when it's late or gone"
+
+[package.metadata.style]
+kind = "impl"
+
+[lib]
+doctest = false
+
+[dependencies]
+plugin-host.workspace = true
+plugin-audio.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
+transport.workspace = true
+memmap2.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
+# The processor contract's promises, for a sandboxed plug-in's sound.
+processor-conformance.workspace = true

@@ -1,0 +1,376 @@
+//! The memory a sandboxed plug-in's blocks cross in: one file both
+//! processes map, read and written only as `AtomicU32` words, so neither
+//! side needs a lock and neither can see a torn handshake.
+//!
+//! The handshake is two counters. The engine writes a block (its audio,
+//! notes, automation and song position), then stores the block's number in
+//! `posted` (release). The child sees it (acquire), runs the block, writes
+//! the sound out, then stores the same number in `done` (release). A block
+//! is the child's from `posted` until `done`; the engine touches nothing
+//! but `posted` meanwhile, so a late child never reads a half-written one.
+
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+use memmap2::MmapMut;
+use midi::MidiEvent;
+
+/// The most notes one block carries; more are dropped.
+pub const NOTES: usize = 256;
+/// The most automation values one block carries; more are dropped.
+pub const VALUES: usize = 256;
+
+/// "FTSB": a file that is a block region.
+const MAGIC: u32 = 0x4654_5342;
+
+/// Each field's first word.
+mod word {
+    pub const MAGIC: usize = 0;
+    pub const POSTED: usize = 1;
+    pub const DONE: usize = 2;
+    pub const CHANNELS: usize = 3;
+    pub const MAX_FRAMES: usize = 4;
+    pub const FRAMES: usize = 5;
+    pub const RATE: usize = 6;
+    /// The engine's clock at the block's first frame (two words).
+    pub const START: usize = 7;
+    /// The song's position, in samples (two words).
+    pub const POSITION: usize = 9;
+    /// Quarter notes a minute, an `f64` (two words).
+    pub const TEMPO: usize = 11;
+    pub const PLAYING: usize = 13;
+    pub const NOTE_COUNT: usize = 14;
+    /// Each note: its frame, then its three bytes.
+    pub const NOTES: usize = 15;
+    pub const VALUE_COUNT: usize = NOTES + 2 * super::NOTES;
+    /// Each value: its clock position (two words), its index, its value
+    /// (an `f64`, two words).
+    pub const VALUES: usize = VALUE_COUNT + 1;
+    pub const AUDIO: usize = VALUES + 5 * super::VALUES;
+}
+
+/// How big a region is: the graph's channels on each port, and its
+/// longest block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shape {
+    pub channels: u16,
+    pub max_frames: u32,
+}
+
+impl Shape {
+    fn words(self) -> usize {
+        word::AUDIO + 2 * usize::from(self.channels) * self.max_frames as usize
+    }
+}
+
+/// What a block carries besides its sound.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Header {
+    pub frames: u32,
+    pub rate: u32,
+    pub start: u64,
+    pub position: i64,
+    pub tempo: f64,
+    pub playing: bool,
+}
+
+/// One automation value: on clock position `at`, parameter `index` to
+/// `value` (normalized).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Value {
+    pub at: u64,
+    pub index: u32,
+    pub value: f64,
+}
+
+/// A mapped region. The engine [`create`](Region::create)s it (and removes
+/// its file when dropped); the child [`open`](Region::open)s it.
+pub struct Region {
+    map: MmapMut,
+    shape: Shape,
+    path: PathBuf,
+    owner: bool,
+}
+
+impl Region {
+    /// A new region at `path`, sized for `shape`, every word zero.
+    ///
+    /// # Errors
+    ///
+    /// The file couldn't be made or mapped.
+    pub fn create(path: &Path, shape: Shape) -> io::Result<Region> {
+        let file = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
+        file.set_len((shape.words() * 4) as u64)?;
+        let region = Region {
+            map: map(&file)?,
+            shape,
+            path: path.to_path_buf(),
+            owner: true,
+        };
+        region.store(word::CHANNELS, u32::from(shape.channels));
+        region.store(word::MAX_FRAMES, shape.max_frames);
+        region.words()[word::MAGIC].store(MAGIC, Ordering::Release);
+        Ok(region)
+    }
+
+    /// The region the engine made at `path`.
+    ///
+    /// # Errors
+    ///
+    /// The file couldn't be opened or mapped, or isn't a region.
+    pub fn open(path: &Path) -> io::Result<Region> {
+        let file = OpenOptions::new().read(true).write(true).open(path)?;
+        let len = file.metadata()?.len() as usize;
+        if len < word::AUDIO * 4 {
+            return Err(io::Error::other("too small to be a block region"));
+        }
+        let mut region = Region {
+            map: map(&file)?,
+            shape: Shape { channels: 0, max_frames: 0 },
+            path: path.to_path_buf(),
+            owner: false,
+        };
+        if region.words()[word::MAGIC].load(Ordering::Acquire) != MAGIC {
+            return Err(io::Error::other("not a block region"));
+        }
+        region.shape = Shape {
+            channels: region.load(word::CHANNELS) as u16,
+            max_frames: region.load(word::MAX_FRAMES),
+        };
+        if region.shape.words() * 4 > len {
+            return Err(io::Error::other("a block region shorter than its shape"));
+        }
+        Ok(region)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn shape(&self) -> Shape {
+        self.shape
+    }
+
+    fn words(&self) -> &[AtomicU32] {
+        let words = self.map.len() / 4;
+        // SAFETY: the mapping is page-aligned, so 4-aligned, and `words`
+        // whole words long. `AtomicU32` has `u32`'s size and alignment and
+        // every bit pattern is a valid one. Shared mutation through `&` is
+        // what atomics are for, and every access here (and in the other
+        // process, which maps the same file) is atomic. The slice borrows
+        // `self`, so it can't outlive the mapping.
+        unsafe { std::slice::from_raw_parts(self.map.as_ptr().cast::<AtomicU32>(), words) }
+    }
+
+    fn load(&self, at: usize) -> u32 {
+        self.words()[at].load(Ordering::Relaxed)
+    }
+
+    fn store(&self, at: usize, value: u32) {
+        self.words()[at].store(value, Ordering::Relaxed);
+    }
+
+    fn load_u64(&self, at: usize) -> u64 {
+        u64::from(self.load(at)) | (u64::from(self.load(at + 1)) << 32)
+    }
+
+    fn store_u64(&self, at: usize, value: u64) {
+        self.store(at, value as u32);
+        self.store(at + 1, (value >> 32) as u32);
+    }
+
+    /// The last block the engine posted.
+    pub fn posted(&self) -> u32 {
+        self.words()[word::POSTED].load(Ordering::Acquire)
+    }
+
+    /// Hand block `number` to the child: everything written before this is
+    /// seen by the child once it sees `number`.
+    pub fn post(&self, number: u32) {
+        self.words()[word::POSTED].store(number, Ordering::Release);
+    }
+
+    /// The last block the child finished.
+    pub fn done(&self) -> u32 {
+        self.words()[word::DONE].load(Ordering::Acquire)
+    }
+
+    /// Hand block `number`'s sound back.
+    pub fn finish(&self, number: u32) {
+        self.words()[word::DONE].store(number, Ordering::Release);
+    }
+
+    pub fn write_header(&self, header: &Header) {
+        self.store(word::FRAMES, header.frames.min(self.shape.max_frames));
+        self.store(word::RATE, header.rate);
+        self.store_u64(word::START, header.start);
+        self.store_u64(word::POSITION, header.position as u64);
+        self.store_u64(word::TEMPO, header.tempo.to_bits());
+        self.store(word::PLAYING, u32::from(header.playing));
+    }
+
+    pub fn header(&self) -> Header {
+        Header {
+            frames: self.load(word::FRAMES).min(self.shape.max_frames),
+            rate: self.load(word::RATE),
+            start: self.load_u64(word::START),
+            position: self.load_u64(word::POSITION) as i64,
+            tempo: f64::from_bits(self.load_u64(word::TEMPO)),
+            playing: self.load(word::PLAYING) != 0,
+        }
+    }
+
+    /// The block's notes, at most [`NOTES`]; how many were written.
+    pub fn write_notes<'a>(&self, notes: impl IntoIterator<Item = &'a MidiEvent>) -> usize {
+        let mut count = 0;
+        for note in notes.into_iter().take(NOTES) {
+            let [status, key, velocity] = note.bytes;
+            let at = word::NOTES + 2 * count;
+            self.store(at, note.offset);
+            self.store(at + 1, u32::from_le_bytes([status, key, velocity, 0]));
+            count += 1;
+        }
+        self.store(word::NOTE_COUNT, count as u32);
+        count
+    }
+
+    pub fn notes(&self) -> impl Iterator<Item = MidiEvent> + '_ {
+        let count = (self.load(word::NOTE_COUNT) as usize).min(NOTES);
+        (0..count).map(|n| {
+            let at = word::NOTES + 2 * n;
+            let [status, key, velocity, _] = self.load(at + 1).to_le_bytes();
+            MidiEvent {
+                offset: self.load(at),
+                bytes: [status, key, velocity],
+            }
+        })
+    }
+
+    /// The block's automation, at most [`VALUES`]; how many were written.
+    pub fn write_values(&self, values: &[Value]) -> usize {
+        let values = &values[..values.len().min(VALUES)];
+        for (n, value) in values.iter().enumerate() {
+            let at = word::VALUES + 5 * n;
+            self.store_u64(at, value.at);
+            self.store(at + 2, value.index);
+            self.store_u64(at + 3, value.value.to_bits());
+        }
+        self.store(word::VALUE_COUNT, values.len() as u32);
+        values.len()
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        let count = (self.load(word::VALUE_COUNT) as usize).min(VALUES);
+        (0..count).map(|n| {
+            let at = word::VALUES + 5 * n;
+            Value {
+                at: self.load_u64(at),
+                index: self.load(at + 2),
+                value: f64::from_bits(self.load_u64(at + 3)),
+            }
+        })
+    }
+
+    fn channel(&self, output: bool, channel: usize) -> &[AtomicU32] {
+        let frames = self.shape.max_frames as usize;
+        let channels = usize::from(self.shape.channels);
+        let first = word::AUDIO + (usize::from(output) * channels + channel.min(channels.saturating_sub(1))) * frames;
+        &self.words()[first..first + frames]
+    }
+
+    /// Write `samples` into input (`output` false) or output channel
+    /// `channel`.
+    pub fn write_channel(&self, output: bool, channel: usize, samples: &[f32]) {
+        for (word, sample) in self.channel(output, channel).iter().zip(samples) {
+            word.store(sample.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Silence the first `frames` of input or output channel `channel`.
+    pub fn silence_channel(&self, output: bool, channel: usize, frames: usize) {
+        for word in self.channel(output, channel).iter().take(frames) {
+            word.store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// Read input or output channel `channel` into `samples`.
+    pub fn read_channel(&self, output: bool, channel: usize, samples: &mut [f32]) {
+        for (sample, word) in samples.iter_mut().zip(self.channel(output, channel)) {
+            *sample = f32::from_bits(word.load(Ordering::Relaxed));
+        }
+    }
+}
+
+fn map(file: &File) -> io::Result<MmapMut> {
+    // SAFETY: the file is ours (made for this region) and the child's; both
+    // touch the mapping only through `AtomicU32`s (`Region::words`), so the
+    // other process writing it is never a data race, and nothing truncates
+    // it while it's mapped.
+    unsafe { MmapMut::map_mut(file) }
+}
+
+impl Drop for Region {
+    fn drop(&mut self) {
+        if self.owner {
+            // Ignored: the file is in the temporary folder, and a child that
+            // still maps it keeps its pages until it exits.
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("plugin-sandbox-test-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn what_one_side_writes_the_other_reads() {
+        let made = Region::create(&path("roundtrip"), Shape { channels: 2, max_frames: 8 }).unwrap();
+        let opened = Region::open(made.path()).unwrap();
+        assert_eq!(opened.shape(), made.shape());
+        let header = Header {
+            frames: 8,
+            rate: 48_000,
+            start: 1 << 40,
+            position: -5,
+            tempo: 97.5,
+            playing: true,
+        };
+        made.write_header(&header);
+        made.write_notes(&[MidiEvent::note_on(3, 1, 60, 100)]);
+        made.write_values(&[Value { at: 7, index: 2, value: 0.25 }]);
+        made.write_channel(false, 1, &[0.5; 8]);
+        made.post(1);
+        assert_eq!(opened.posted(), 1);
+        assert_eq!(opened.header(), header);
+        assert_eq!(opened.notes().collect::<Vec<_>>(), [MidiEvent::note_on(3, 1, 60, 100)]);
+        assert_eq!(opened.values().collect::<Vec<_>>(), [Value { at: 7, index: 2, value: 0.25 }]);
+        let mut read = [0.0; 8];
+        opened.read_channel(false, 1, &mut read);
+        assert_eq!(read, [0.5; 8]);
+        opened.write_channel(true, 0, &[-1.0; 8]);
+        opened.finish(1);
+        assert_eq!(made.done(), 1);
+        made.read_channel(true, 0, &mut read);
+        assert_eq!(read, [-1.0; 8]);
+    }
+
+    #[test]
+    fn the_engine_s_region_goes_with_it_and_a_stranger_file_is_refused() {
+        let path = path("owned");
+        let made = Region::create(&path, Shape { channels: 1, max_frames: 4 }).unwrap();
+        drop(made);
+        assert!(!path.exists());
+        std::fs::write(&path, vec![0u8; 8192]).unwrap();
+        assert!(Region::open(&path).is_err(), "no magic, no region");
+        std::fs::remove_file(&path).unwrap();
+    }
+}
