@@ -340,6 +340,8 @@ pub struct Engine {
     /// Buffer Guard, when the engine has it.
     guard: Option<Guard>,
     mix: Arc<Mutex<Mix>>,
+    /// How it renders: what its plug-in host is made for.
+    rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
     writing: parts::writing::Writing,
     /// Every strip's levels, as readers read them.
@@ -818,6 +820,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let project: ProjectRef = Arc::new(Traced(session.clone()));
     let link = Arc::new(Mutex::new(LinkHost::default()));
     Ok(Engine {
+        rendering: if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live },
         clock,
         transport: heard.clone(),
         // What a person plays: in remote mode, the outside player's.

@@ -33,6 +33,8 @@ pub struct Served {
     wiring: Wiring,
     /// The last block run.
     number: u32,
+    /// What the graph compensates the plug-in for, as last told it.
+    granted: Option<u32>,
     scratch: Vec<f32>,
 }
 
@@ -51,6 +53,7 @@ impl Served {
             wiring: Wiring::of(processor.ports()),
             processor,
             number: region.done(),
+            granted: None,
             scratch: vec![0.0; shape.max_frames as usize],
         }
     }
@@ -61,6 +64,11 @@ impl Served {
         let posted = region.posted();
         if posted == self.number {
             return false;
+        }
+        let granted = region.granted();
+        if let Some(frames) = granted.filter(|_| granted != self.granted) {
+            self.processor.compensate(frames);
+            self.granted = granted;
         }
         let header = region.header();
         let frames = header.frames as usize;

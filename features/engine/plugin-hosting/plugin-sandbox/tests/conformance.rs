@@ -12,7 +12,7 @@ use std::{
 use audio::Audio;
 use plugin_host::{AudioPort, Ports};
 use plugin_sandbox::{
-    SandboxedProcessor, Watch,
+    Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
@@ -69,7 +69,7 @@ fn sandboxed() -> SandboxedProcessor {
         let mut served = Served::new(Box::new(Through), &opened);
         serve(&opened, &mut served, &AtomicBool::new(false));
     });
-    SandboxedProcessor::new(region, ports(), 0, Duration::from_secs(1), Arc::new(Watch::default()))
+    SandboxedProcessor::new(region, ports(), Latencies { now: 0, most: 0 }, Duration::from_secs(1), Arc::new(Watch::default()))
 }
 
 processor_conformance::suite!(sandboxed);

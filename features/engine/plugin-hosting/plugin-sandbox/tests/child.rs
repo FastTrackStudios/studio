@@ -14,7 +14,7 @@ use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{Descriptor, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, State};
 use plugin_host_fake::FakeHost;
 use plugin_sandbox::{
-    SandboxedProcessor, Watch,
+    Latencies, SandboxedProcessor, Watch,
     child::{self, Opened},
     region::{Region, Shape},
     wire::{self, Answer, Request},
@@ -104,7 +104,7 @@ fn the_engine_drives_the_child_s_instance_and_hears_its_sound() {
     let region = Region::create(&path, Shape { channels: 2, max_frames: FRAMES }).unwrap();
     let latency: u32 = engine.ask(&Request::Sound { region: path.clone(), rate: 48_000.0 }).unwrap();
     let ports = plugin_audio::ports_for(&gain_descriptor().ports);
-    let mut sound = SandboxedProcessor::new(region, ports, latency, Duration::from_secs(2), Arc::new(Watch::default()));
+    let mut sound = SandboxedProcessor::new(region, ports, Latencies { now: latency, most: latency }, Duration::from_secs(2), Arc::new(Watch::default()));
     let mut rig = Rig::new(
         &sound,
         &Format {

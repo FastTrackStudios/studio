@@ -7,6 +7,12 @@
 //!   away). Every late block is counted ([`Watch::late`]).
 //! - **Dead** (the host saw the child exit, [`Watch::die`]): every block
 //!   passes dry at once, with no waiting.
+//! - **Dry is late by the latency the graph compensates**: a block passed
+//!   dry lines up with every path compensated around the slot.
+//! - **Latency.** What the graph compensates ([`Processor::compensate`])
+//!   goes to the child's processor before its next block: a plug-in that
+//!   restarted with another latency plays it from the block the graph
+//!   grants it.
 //!
 //! `process` allocates nothing, takes no lock and makes no system call: it
 //! spins on the region's counters and reads the monotonic clock (a vDSO
@@ -81,6 +87,15 @@ impl Wiring {
     }
 }
 
+/// A sandboxed plug-in's latency: what it plays now, and the most it may
+/// grow to while it plays (a restart with another): how long a dry line
+/// it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Latencies {
+    pub now: u32,
+    pub most: u32,
+}
+
 /// A sandboxed instance's sound ([`crate::SandboxHost`] makes it).
 pub struct SandboxedProcessor {
     region: Region,
@@ -96,20 +111,65 @@ pub struct SandboxedProcessor {
     /// Automation for the next block handed over.
     values: Vec<Value>,
     watch: Arc<Watch>,
+    /// What the graph compensates it for (its latency, until it says).
+    granted: u32,
+    /// The sound in, kept long enough to pass it dry `granted` late.
+    dry: DryLine,
+}
+
+/// The sound in, for each channel, in a ring as long as the longest
+/// latency and a block.
+struct DryLine {
+    lines: Vec<Vec<f32>>,
+    /// Where the next frame goes.
+    at: usize,
+}
+
+impl DryLine {
+    fn new(channels: u16, frames: usize) -> DryLine {
+        DryLine {
+            lines: (0..channels.max(1)).map(|_| vec![0.0; frames.max(1)]).collect(),
+            at: 0,
+        }
+    }
+
+    /// Keep `frames` of `sound` (silence for none): where they start.
+    fn keep(&mut self, sound: Option<&audio::AudioBuffer>, frames: usize) -> usize {
+        let start = self.at;
+        for (channel, line) in self.lines.iter_mut().enumerate() {
+            let len = line.len();
+            for frame in 0..frames {
+                line[(start + frame) % len] = sound.filter(|sound| sound.channels() > 0).map_or(0.0, |sound| sound.channel(channel.min(sound.channels() - 1))[frame]);
+            }
+        }
+        self.at = (start + frames) % self.lines[0].len();
+        start
+    }
+
+    /// Frame `frame` of the block kept at `start`, `delay` frames late.
+    fn late(&self, channel: usize, start: usize, frame: usize, delay: usize) -> f32 {
+        let line = &self.lines[channel.min(self.lines.len() - 1)];
+        let len = line.len();
+        line[(start + frame + len - delay.min(len - 1)) % len]
+    }
 }
 
 impl SandboxedProcessor {
     /// The sound of the child serving `region`, with the graph `ports` its
-    /// plug-in has (`plugin_audio::ports_for`), its `latency`, and how long
-    /// the audio thread waits for a block.
-    pub fn new(region: Region, ports: &'static [Port], latency: u32, deadline: Duration, watch: Arc<Watch>) -> SandboxedProcessor {
+    /// plug-in has (`plugin_audio::ports_for`), its `latency` (and the most
+    /// it may grow to, for the dry line), and how long the audio thread
+    /// waits for a block.
+    pub fn new(region: Region, ports: &'static [Port], latency: Latencies, deadline: Duration, watch: Arc<Watch>) -> SandboxedProcessor {
+        let shape = region.shape();
         SandboxedProcessor {
+            granted: latency.now,
+            dry: DryLine::new(shape.channels, latency.most.max(latency.now) as usize + shape.max_frames as usize),
             number: region.posted(),
             region,
             wiring: Wiring::of(ports),
             ports,
             follow: Follow::default(),
-            latency,
+            latency: latency.now,
             deadline,
             waiting: false,
             values: Vec::with_capacity(VALUES),
@@ -201,22 +261,23 @@ impl SandboxedProcessor {
         }
     }
 
-    /// The sound in, untouched, as the output; silence with none.
-    fn dry(&self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
-        let sound = self.wiring.sound.and_then(|port| inputs.get::<Audio>(port));
-        let (Some(sound), Some(out)) = (sound.filter(|sound| sound.channels() > 0), outputs.get_mut::<Audio>(0)) else {
+    /// The sound in, as the output, as late as the graph compensates the
+    /// slot for; silence with none (an instrument).
+    fn dry(&self, kept: usize, outputs: &mut Outputs<'_>, frames: usize) {
+        if self.wiring.sound.is_none() {
             return;
-        };
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         for (channel, buffer) in out.channels_mut().enumerate() {
-            let from = sound.channel(channel.min(sound.channels() - 1));
-            let frames = frames.min(buffer.len()).min(from.len());
-            buffer[..frames].copy_from_slice(&from[..frames]);
+            for (frame, sample) in buffer.iter_mut().enumerate().take(frames) {
+                *sample = self.dry.late(channel, kept, frame, self.granted as usize);
+            }
         }
     }
 
-    fn late(&self, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>, frames: usize) {
+    fn late(&self, kept: usize, outputs: &mut Outputs<'_>, frames: usize) {
         self.watch.late.fetch_add(1, Ordering::Relaxed);
-        self.dry(inputs, outputs, frames);
+        self.dry(kept, outputs, frames);
     }
 }
 
@@ -233,6 +294,13 @@ impl Processor for SandboxedProcessor {
         self.latency
     }
 
+    /// The child's processor is told before its next block; dry passes are
+    /// this late from now on.
+    fn compensate(&mut self, frames: u32) {
+        self.granted = frames;
+        self.region.grant(frames);
+    }
+
     /// Sent with the next block handed over; a value whose time has passed
     /// by then lands on that block's first frame.
     fn automate(&mut self, at: u64, index: u32, value: f64) {
@@ -245,14 +313,16 @@ impl Processor for SandboxedProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames.min(self.region.shape().max_frames);
+        let sound = self.wiring.sound.and_then(|port| inputs.get::<Audio>(port));
+        let kept = self.dry.keep(sound, frames as usize);
         if self.watch.is_dead() {
             self.skip_timeline(inputs, frames);
-            return self.dry(inputs, outputs, frames as usize);
+            return self.dry(kept, outputs, frames as usize);
         }
         if self.waiting {
             if self.region.done() != self.number {
                 self.skip_timeline(inputs, frames);
-                return self.late(inputs, outputs, frames as usize);
+                return self.late(kept, outputs, frames as usize);
             }
             self.waiting = false;
         }
@@ -261,7 +331,7 @@ impl Processor for SandboxedProcessor {
             self.take(outputs, frames as usize);
         } else {
             self.waiting = true;
-            self.late(inputs, outputs, frames as usize);
+            self.late(kept, outputs, frames as usize);
         }
     }
 }
