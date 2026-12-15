@@ -277,6 +277,7 @@ fn a_fades_shape_is_drawn_as_reaper_plays_it() {
         (FadeShape::FastEndSteep, [0.1, 0.25, 0.5, 0.75, 0.9]),
         (FadeShape::SlowStartEnd, [0.028, 0.15625, 0.5, 0.84375, 0.972]),
         (FadeShape::SlowStartEndSteep, [0.0008, 0.03125, 0.5, 0.96875, 0.9992]),
+        (FadeShape::EqualPower, [0.15697, 0.38469, 0.70976, 0.92493, 0.98788]),
     ];
     for (shape, levels) in measured {
         for (x, reaper) in [0.1, 0.25, 0.5, 0.75, 0.9].into_iter().zip(levels) {
@@ -713,11 +714,15 @@ fn a_new_fade_length_keeps_its_shape() {
 
 #[test]
 fn reapers_fade_shape_numbers_read_and_write_back() {
-    for n in 0..7 {
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 1.1] {
         assert_eq!(FadeShape::from_reaper(n).to_reaper(), n);
     }
-    assert_eq!(FadeShape::from_reaper(1), FadeShape::FastStart);
-    assert_eq!(FadeShape::from_reaper(99), FadeShape::Linear);
+    assert_eq!(FadeShape::from_reaper(1.0), FadeShape::FastStart);
+    assert_eq!(FadeShape::from_reaper(99.0), FadeShape::Linear);
+    // REAPER's renders: 5.1 plays as 6, the other tenths as their whole number.
+    assert_eq!(FadeShape::from_reaper(5.1), FadeShape::SlowStartEndSteep);
+    assert_eq!(FadeShape::from_reaper(3.1), FadeShape::FastStartSteep);
+    assert_eq!(FadeShape::from_reaper(0.1), FadeShape::Linear);
 }
 
 #[test]

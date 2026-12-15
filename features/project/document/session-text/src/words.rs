@@ -292,9 +292,10 @@ impl Word for FadeShape {
         FadeShape::FastEndSteep,
         FadeShape::SlowStartEnd,
         FadeShape::SlowStartEndSteep,
+        FadeShape::EqualPower,
     ];
     const WHAT: &'static str =
-        "a fade shape (linear, fast-start, fast-end, fast-start-steep, fast-end-steep, slow-start-end or slow-start-end-steep)";
+        "a fade shape (linear, fast-start, fast-end, fast-start-steep, fast-end-steep, slow-start-end, slow-start-end-steep or equal-power)";
     fn word(self) -> &'static str {
         match self {
             FadeShape::Linear => "linear",
@@ -304,6 +305,7 @@ impl Word for FadeShape {
             FadeShape::FastEndSteep => "fast-end-steep",
             FadeShape::SlowStartEnd => "slow-start-end",
             FadeShape::SlowStartEndSteep => "slow-start-end-steep",
+            FadeShape::EqualPower => "equal-power",
         }
     }
 }

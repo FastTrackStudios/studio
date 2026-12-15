@@ -195,7 +195,8 @@ impl JsonSchema for KindData {
 
 /// How a fade's level moves: REAPER's seven item fade shapes, in its
 /// order (`C_FADEINSHAPE`; old Studio's `daw_proto::FadeShape`,
-/// `item/item.rs:104`, and its importer, `session/import.rs:870`).
+/// `item/item.rs:104`, and its importer, `session/import.rs:870`), and the
+/// one its automatic crossfades write as `1.1`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FadeShape {
@@ -208,6 +209,9 @@ pub enum FadeShape {
     FastEndSteep,
     SlowStartEnd,
     SlowStartEndSteep,
+    /// Close to equal power (0.7098 halfway, sin's 0.7071): REAPER's
+    /// automatic crossfades, written `1.1` in its files.
+    EqualPower,
 }
 
 impl FadeShape {
@@ -221,18 +225,30 @@ impl FadeShape {
         FadeShape::SlowStartEndSteep,
     ];
 
-    /// From REAPER's number, 0 to 6; anything else is linear.
-    pub fn from_reaper(number: i32) -> FadeShape {
-        usize::try_from(number)
-            .ok()
-            .and_then(|n| FadeShape::ALL.get(n))
-            .copied()
-            .unwrap_or_default()
+    /// From REAPER's number: 0 to 6, or one of them and a tenth, as its
+    /// automatic crossfades write. Measured from its renders, `1.1` is
+    /// [`FadeShape::EqualPower`], `5.1` plays as 6 and every other tenth
+    /// as its whole number; anything else is linear.
+    pub fn from_reaper(number: f64) -> FadeShape {
+        let whole = number.trunc();
+        let tenth = number - whole > 0.05;
+        match (whole as i32, tenth) {
+            (1, true) => FadeShape::EqualPower,
+            (5, true) => FadeShape::SlowStartEndSteep,
+            (whole, _) => usize::try_from(whole)
+                .ok()
+                .and_then(|n| FadeShape::ALL.get(n))
+                .copied()
+                .unwrap_or_default(),
+        }
     }
 
     /// REAPER's number for it.
-    pub fn to_reaper(self) -> i32 {
-        FadeShape::ALL.iter().position(|shape| *shape == self).expect("every shape is listed") as i32
+    pub fn to_reaper(self) -> f64 {
+        match self {
+            FadeShape::EqualPower => 1.1,
+            shape => FadeShape::ALL.iter().position(|listed| *listed == shape).expect("every other shape is listed") as f64,
+        }
     }
 
     /// A fade in's level `x` of the way through it (0 to 1), as REAPER
@@ -241,7 +257,8 @@ impl FadeShape {
     /// constant signal: fast start is `x(2 - x)`, slow start and end is
     /// smoothstep, the steep one two quartics meeting at the middle, and
     /// fast end and the two steep fast shapes are straight lines until
-    /// their curve bends them.
+    /// their curve bends them. Equal power is a quartic starting at sin's
+    /// slope (π/2) and ending flat, fitted to REAPER's render to 3e-8.
     pub fn level(self, x: f64) -> f64 {
         let x = x.clamp(0.0, 1.0);
         match self {
@@ -251,6 +268,10 @@ impl FadeShape {
             FadeShape::SlowStartEndSteep => {
                 let quartic = |at: f64| 0.5 * (2.0 * at) * (2.0 * at) * (2.0 * at) * (2.0 * at);
                 if x < 0.5 { quartic(x) } else { 1.0 - quartic(1.0 - x) }
+            }
+            FadeShape::EqualPower => {
+                use core::f64::consts::PI;
+                x * (PI / 2.0 + x * ((4.0 - 1.25 * PI) + x * ((PI - 4.0) + x * (1.0 - PI / 4.0))))
             }
         }
     }
