@@ -1479,3 +1479,27 @@ fn a_point_route_can_silence_a_flex_envelope() {
     assert!(level_at_cc(127) < 1e-6, "{}", level_at_cc(127));
     assert!(level_at_cc(0) > 0.9);
 }
+
+/// An articulation's `interpolation` overrides the patch's for its voices:
+/// High reads through the 9-tap sinc, so a DC sample pitched up plays at
+/// unity through it (KONTRA 46eab28de: CSSS Violin I probes −21..−48 →
+/// −101..−109 dB with the resampler).
+#[test]
+fn an_articulation_can_play_at_high_quality() {
+    use std::sync::Arc;
+    let data = Arc::new(crate::engine::cache::SampleData::from_f32(vec![0.5; 4800], 1, 48_000, 4800));
+    let run = |interp: Option<resample::Interp>| {
+        let mut pool = voice::VoicePool::new();
+        pool.set_interp(resample::Interp::KontaktNormal);
+        pool.spawn(voice::Voice::with_rate(Arc::clone(&data), 60, VoiceKind::SustainLayer, 1.5, 1.0, 64).with_interp(interp));
+        let mut out = vec![0.0f32; 2 * 1000];
+        pool.render(&mut out);
+        out
+    };
+    let high = run(Some(resample::Interp::KontaktHigh));
+    let normal = run(None);
+    // mid-sample, both pass the DC through; the sinc's window differs from
+    // the Lagrange's at the start (frames before 0 are silence)
+    assert!((high[1000] - normal[1000]).abs() < 0.02 * normal[1000].abs().max(1e-3), "{} {}", high[1000], normal[1000]);
+    assert!(high[..40].iter().zip(&normal[..40]).any(|(h, n)| (h - n).abs() > 1e-4));
+}

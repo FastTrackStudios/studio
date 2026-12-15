@@ -1415,6 +1415,13 @@ impl SampleEngine {
         engine
             .voices
             .set_interp(resample::Interp::parse(&engine.patch.spec.performance.interpolation));
+        // High / Ultra read through tables built once, here, off the audio thread
+        let sinc = std::iter::once(engine.patch.spec.performance.interpolation.as_str())
+            .chain(engine.patch.spec.articulations.iter().map(|a| a.interpolation.as_str()))
+            .any(|s| resample::Interp::parse(s).is_sinc());
+        if sinc {
+            resample::warm_sinc_tables();
+        }
         // controllers that start at a saved value (`performance.start_ccs`)
         for f in engine.patch.spec.performance.start_ccs.clone() {
             if let Some(slot) = engine.cc_values.get_mut(usize::from(f.cc)) {

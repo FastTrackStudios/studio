@@ -30,7 +30,7 @@ fit Studio's engine:
 | `engine/kontakt_limiter.rs` | the classic Limiter | `e747c01dd`, `c432e5afd` |
 | `engine/kontakt_saturation.rs` | Saturation, Enhanced and Classic modes | `0d1abd138`, `2928f5687` |
 | `engine/ksp_rand.rs` | KSP `random()` | `d3f7e1bb4` |
-| `engine/resample.rs` | the Normal resampler | `46eab28de`, `09ccf3c7b` |
+| `engine/resample.rs` | the Normal resampler; High and Ultra's windowed sincs | `46eab28de`, `09ccf3c7b` |
 | `engine/tm2.rs` | Time Machine II | `af3e76604`, `f91081890` |
 | `engine/kontakt_flex.rs` | the flexible envelope's stage law at its control rate; point routes | `ce0988ea7`, `7c3c77980`, `d3747195d` |
 | `engine/helpers.rs` (`kontakt_offset_frames`) | a script's start offset in f32 | `d19bc0220` |

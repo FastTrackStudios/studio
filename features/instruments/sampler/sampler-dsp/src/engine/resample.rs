@@ -1,6 +1,10 @@
-//! Kontakt 8.7.1's sample-playback resampler at Normal quality, ported from
-//! KONTRA (`crates/engine/voice/src/resample.rs`): which path plays a block
-//! (a plain copy, or the 4-point Lagrange), and the f32 cursor it keeps.
+//! Kontakt 8.7.1's sample-playback resampler, ported from KONTRA
+//! (FastTrackStudios/kontra, `crates/engine/voice/src/resample.rs` @
+//! 09ccf3c7b, 46eab28de; Apache-2.0, © DerpcatMusic and contributors):
+//! which path plays a block (a plain copy, the Normal quality's 4-point
+//! Lagrange, or the High and Ultra qualities' windowed sincs), and the f32
+//! cursor it keeps. Changed: the sinc reads one output frame at a time from
+//! a caller's window.
 //!
 //! Addresses are in the macOS arm64 `Kontakt 8` binary (8.7.1).
 //!
@@ -30,19 +34,37 @@ pub enum Interp {
     /// Kontakt's Normal quality (`FillBlock_ResL`): the block-formed f32
     /// step, the cache-relative f32 cursor and the 4-point Lagrange.
     KontaktNormal,
+    /// Kontakt's High quality: the 9-tap Kaiser-windowed sinc
+    /// (`FillBlock_ResWS`, `BWindowedSincTable<9, 128>`).
+    KontaktHigh,
+    /// Kontakt's Ultra quality: the 25-tap windowed sinc.
+    KontaktUltra,
 }
 
 impl Interp {
-    /// A spec's `interpolation`: `"kontakt_normal"` (or `"kontakt"`); anything
-    /// else (`""`, `"linear"`) is [`Interp::Linear`].
-    // ponytail: Kontakt's High / Ultra (the 9- and 25-tap windowed sincs)
-    // are in KONTRA's resample.rs; no group of a library we play uses them.
+    /// A spec's `interpolation`: `"kontakt_normal"` (or `"kontakt"`),
+    /// `"kontakt_high"`, `"kontakt_ultra"`; anything else (`""`, `"linear"`)
+    /// is [`Interp::Linear`].
     #[must_use]
     pub fn parse(s: &str) -> Self {
         match s.trim() {
             "kontakt_normal" | "kontakt" => Self::KontaktNormal,
+            "kontakt_high" => Self::KontaktHigh,
+            "kontakt_ultra" => Self::KontaktUltra,
             _ => Self::Linear,
         }
+    }
+
+    /// Played through Kontakt's resampler.
+    #[must_use]
+    pub fn is_kontakt(self) -> bool {
+        self != Self::Linear
+    }
+
+    /// A windowed sinc (High or Ultra).
+    #[must_use]
+    pub fn is_sinc(self) -> bool {
+        matches!(self, Self::KontaktHigh | Self::KontaktUltra)
     }
 }
 
@@ -126,17 +148,42 @@ impl Layout {
 /// ignored).
 pub(crate) fn block(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap]) -> bool {
     if (step + -1.0).abs() <= BYPASS {
-        for tap in out {
-            *tap = Tap {
-                at: cur.pos,
-                frac: cur.frac,
-            };
-            cur.pos += 1;
-        }
+        copy_block(cur, out);
         return true;
     }
     resl(layout, cur, step, out, 0, None);
     false
+}
+
+/// [`block`] at High or Ultra quality: `BFractionalPos` steps the cursor by
+/// `step` a frame (`pos += trunc(step + frac)`), each read a sinc.
+pub(crate) fn sinc_block(cur: &mut Cursor, step: f32, out: &mut [Tap]) -> bool {
+    if (step + -1.0).abs() <= BYPASS {
+        copy_block(cur, out);
+        return true;
+    }
+    for tap in out {
+        *tap = Tap {
+            at: cur.pos,
+            frac: cur.frac,
+        };
+        let t = step + cur.frac;
+        let i = t as i32;
+        cur.pos += i64::from(i);
+        cur.frac = t - i as f32;
+    }
+    false
+}
+
+/// A block copied whole: each read its frame, the fraction left alone.
+fn copy_block(cur: &mut Cursor, out: &mut [Tap]) {
+    for tap in out {
+        *tap = Tap {
+            at: cur.pos,
+            frac: cur.frac,
+        };
+        cur.pos += 1;
+    }
 }
 
 /// Where the 4-at-a-time kernel may run from logical `pos`: the logical
@@ -297,6 +344,163 @@ pub fn lagrange(frac: f32, y0: f32, y1: f32, y2: f32, y3: f32) -> f32 {
 /// `0x3e2aaaab`.
 const SIXTH: f32 = 0.166_666_67;
 
+/// Phases per tap of the sinc tables.
+pub const PHASES: usize = 128;
+
+/// Most frames a sinc read reaches on either side of its frame; a read that
+/// would reach further (Ultra above about 5× pitch) plays the Lagrange.
+pub const SINC_REACH: usize = 48;
+
+/// One `BWindowedSincTable<taps, 128>`: the kernel's right half sampled at
+/// 128 phases per tap, `t[k]` and its slope `d[k] = t[k + 1] − t[k]`.
+pub struct SincTable {
+    pub t: Box<[f32]>,
+    pub d: Box<[f32]>,
+}
+
+impl SincTable {
+    /// `BWindowedSincTable(fc, beta)` (0x25775c for 25 taps): the sinc in f64
+    /// rounded to f32, times a Kaiser window rounded to f32.
+    #[must_use]
+    pub fn new(taps: usize, fc: f32, beta: f32) -> Self {
+        let m = (taps - 1) / 2 * PHASES;
+        let fc_d = f64::from(fc);
+        let mut t = vec![0.0f32; m + 1];
+        t[0] = fc;
+        for (k, v) in t.iter_mut().enumerate().skip(1) {
+            let u = (k as f64 * (1.0 / PHASES as f64)) * std::f64::consts::PI;
+            *v = ((u * fc_d).sin() / u) as f32;
+        }
+        let beta_d = f64::from(beta);
+        let norm = 1.0 / bessel_i0(beta_d * 0.5);
+        let step = 1.0 / m as f64;
+        for (k, v) in t.iter_mut().enumerate().skip(1) {
+            let x = k as f64 * step;
+            let a = (-x).mul_add(x, 1.0).max(0.0).sqrt() * beta_d * 0.5;
+            *v *= (norm * bessel_i0(a)) as f32;
+        }
+        let mut d = vec![0.0f32; m + 1];
+        for k in 0..m {
+            d[k] = t[k + 1] - t[k];
+        }
+        Self {
+            t: t.into_boxed_slice(),
+            d: d.into_boxed_slice(),
+        }
+    }
+
+    /// Phases in the half kernel (`M`).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.t.len() - 1
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The modified Bessel function of order 0 as Kontakt sums it, of `2z`:
+/// `1 + Σ term`, `term *= (z/n)²` while the term is at least 1e-21.
+fn bessel_i0(z: f64) -> f64 {
+    let eps = f64::from_bits(0x3b92_e3b4_0a0e_9b4f);
+    let (mut sum, mut term) = (1.0f64, 1.0f64);
+    let mut n = 1;
+    loop {
+        let q = z / f64::from(n);
+        term *= q * q;
+        sum += term;
+        n += 1;
+        if term < eps {
+            return sum;
+        }
+    }
+}
+
+/// Kontakt's four sinc tables (`__GLOBAL__sub_I_Core_ALL.cpp`, 0x2a3bd0).
+pub struct SincTables {
+    pub ultra_up: SincTable,
+    pub ultra_down: SincTable,
+    pub high_up: SincTable,
+    pub high_down: SincTable,
+}
+
+/// The tables, built once: [`warm_sinc_tables`] at load, never first on the
+/// audio thread.
+pub fn sinc_tables() -> &'static SincTables {
+    // layout:allow(static) Kontakt's four sinc tables: constants computed once from fixed numbers, never written after, the same for every patch
+    static TABLES: std::sync::OnceLock<SincTables> = std::sync::OnceLock::new();
+    TABLES.get_or_init(|| SincTables {
+        ultra_up: SincTable::new(25, 0.9, 5.6),
+        ultra_down: SincTable::new(25, 1.03, 9.0),
+        high_up: SincTable::new(9, 0.82, 6.6),
+        high_down: SincTable::new(9, 1.03, 9.0),
+    })
+}
+
+/// Build the sinc tables now (a patch that plays High or Ultra calls this
+/// when it loads, so the audio thread only reads them).
+pub fn warm_sinc_tables() {
+    let _ = sinc_tables(); // built for their side effect: the OnceLock is filled
+}
+
+/// The table, its phase stride and its gain at `step`.
+fn sinc_kernel(interp: Interp, step: f32) -> (&'static SincTable, f32, f32) {
+    let tables = sinc_tables();
+    let (up, down) = match interp {
+        Interp::KontaktHigh => (&tables.high_up, &tables.high_down),
+        _ => (&tables.ultra_up, &tables.ultra_down),
+    };
+    if step > 1.0 {
+        (down, PHASES as f32 / step, 1.0 / step)
+    } else {
+        (up, PHASES as f32, 1.0)
+    }
+}
+
+/// Frames a sinc read at `step` reaches on either side of its frame.
+#[must_use]
+pub fn sinc_reach(interp: Interp, step: f32) -> usize {
+    let (table, s, _) = sinc_kernel(interp, step);
+    (table.len() as f32 / s).ceil() as usize + 2
+}
+
+/// The sinc read at `frac` past frame `center` of `window`; frames outside
+/// it are silence. Fused multiply-adds tap by tap, left side then right
+/// (Kontakt sums in four lanes, `FillBlock_ResWS` 0x4d2254–0x4d2414, so the
+/// last bits may differ).
+#[must_use]
+pub fn sinc(interp: Interp, step: f32, frac: f32, window: &[[f32; 2]], center: usize) -> [f32; 2] {
+    let (table, s, g) = sinc_kernel(interp, step);
+    let m = table.len() as i32;
+    let mut acc = [0.0f32; 2];
+    let mut tap = |x: f32, at: Option<usize>| {
+        let i = x as i32;
+        let k = i as usize;
+        let c = (x - i as f32).mul_add(table.d[k], table.t[k]);
+        if let Some(y) = at.and_then(|a| window.get(a)) {
+            acc[0] = c.mul_add(y[0], acc[0]);
+            acc[1] = c.mul_add(y[1], acc[1]);
+        }
+    };
+    let mut x = s * frac;
+    let mut k = 0usize;
+    while (x as i32) < m {
+        tap(x, center.checked_sub(k));
+        x += s;
+        k += 1;
+    }
+    let mut x = s * (1.0 - frac);
+    let mut k = 0usize;
+    while (x as i32) < m {
+        tap(x, Some(center + 1 + k));
+        x += s;
+        k += 1;
+    }
+    [acc[0] * g, acc[1] * g]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,5 +605,76 @@ mod tests {
             assert!((x - prev - 0.75).abs() < 1e-3 || prev == 1489.0, "{x} after {prev}");
             prev = x;
         }
+    }
+
+    #[test]
+    fn the_sinc_tables_start_at_the_cutoff_and_end_at_the_kaiser_floor() {
+        let tables = sinc_tables();
+        for (table, taps, fc, beta) in [
+            (&tables.ultra_up, 25, 0.9f32, 5.6f32),
+            (&tables.ultra_down, 25, 1.03, 9.0),
+            (&tables.high_up, 9, 0.82, 6.6),
+            (&tables.high_down, 9, 1.03, 9.0),
+        ] {
+            let m = (taps - 1) / 2 * PHASES;
+            assert_eq!(table.len(), m);
+            assert_eq!(table.t[0], fc);
+            let u = (m as f64 / 128.0) * std::f64::consts::PI;
+            let sinc = ((u * f64::from(fc)).sin() / u) as f32;
+            let w = (1.0 / bessel_i0(f64::from(beta) * 0.5)) as f32;
+            assert_eq!(table.t[m], sinc * w);
+            assert_eq!(table.d[m], 0.0);
+        }
+        // I0(5.6) and I0(9): the series is of beta/2
+        assert!((bessel_i0(5.6 * 0.5) - 46.737_55).abs() < 1e-3);
+        assert!((bessel_i0(9.0 * 0.5) - 1_093.588_4).abs() < 1e-3);
+    }
+
+    /// KONTRA's pins (an independent evaluation of the decoded formula), as
+    /// f32 bit patterns.
+    #[test]
+    fn the_sinc_table_values_are_pinned() {
+        let t = sinc_tables();
+        let pins: [(&SincTable, usize, u32); 8] = [
+            (&t.ultra_up, 1, 0x3f66_618a),
+            (&t.ultra_up, 128, 0x3dc5_ed0c),
+            (&t.ultra_up, 700, 0x3c05_3648),
+            (&t.ultra_down, 64, 0x3f21_9946),
+            (&t.ultra_down, 1535, 0x37ba_ce1b),
+            (&t.high_up, 100, 0x3ea7_c49b),
+            (&t.high_up, 511, 0xba0d_b3d8),
+            (&t.high_down, 256, 0x3c1d_9f06),
+        ];
+        for (table, k, bits) in pins {
+            assert_eq!(table.t[k].to_bits(), bits, "t[{k}] = {}", table.t[k]);
+        }
+    }
+
+    #[test]
+    fn the_sinc_passes_a_constant_at_unity_up_and_down() {
+        let window = vec![[1.0f32, -0.5]; 512];
+        for interp in [Interp::KontaktHigh, Interp::KontaktUltra] {
+            for step in [0.75f32, 1.0035, 1.5, 3.0] {
+                assert!(sinc_reach(interp, step) <= SINC_REACH || step > 3.0);
+                for frac in [0.0f32, 0.25, 0.731] {
+                    let [l, r] = sinc(interp, step, frac, &window, 256);
+                    assert!((l - 1.0).abs() < 0.02, "{interp:?} {step} {frac}: {l}");
+                    assert!((r + 0.5).abs() < 0.01, "{interp:?} {step} {frac}: {r}");
+                }
+            }
+        }
+    }
+
+    /// High and Ultra step the cursor by `trunc(step + frac)` a frame.
+    #[test]
+    fn a_sinc_block_steps_its_cursor_frame_by_frame() {
+        let mut cur = Cursor { pos: 10, frac: 0.5 };
+        let mut out = [Tap::default(); 4];
+        assert!(!sinc_block(&mut cur, 1.25, &mut out));
+        let at: Vec<(i64, f32)> = out.iter().map(|t| (t.at, t.frac)).collect();
+        assert_eq!(at, [(10, 0.5), (11, 0.75), (13, 0.0), (14, 0.25)]);
+        assert_eq!((cur.pos, cur.frac), (15, 0.5));
+        assert_eq!(Interp::parse("kontakt_ultra"), Interp::KontaktUltra);
+        assert!(Interp::parse("kontakt_high").is_sinc());
     }
 }

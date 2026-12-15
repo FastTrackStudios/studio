@@ -489,6 +489,8 @@ pub struct Voice {
     /// ([`super::resample`]) instead of the linear one: set by the pool for a
     /// library whose `performance.interpolation` asks for it.
     kt: Option<KontaktVoice>,
+    /// Its own interpolation quality (its articulation's), over the pool's.
+    interp: Option<super::resample::Interp>,
     /// Plays grain by grain through Kontakt's Time Machine II
     /// ([`super::tm2`]): set for a zone of a Time Machine II group whose
     /// marks are found. Boxed (its block buffers are ~12 KB): one allocation
@@ -554,12 +556,15 @@ struct KontaktVoice {
     copy: bool,
     /// The step the last frame moved at, which forms the next block's.
     step: f64,
+    /// Its quality: Normal's Lagrange, or High's or Ultra's sinc.
+    interp: super::resample::Interp,
 }
 
 impl KontaktVoice {
-    fn new(origin: u64) -> Self {
+    fn new(origin: u64, interp: super::resample::Interp) -> Self {
         Self {
             origin,
+            interp,
             started: false,
             layout: super::resample::Layout {
                 start: 0,
@@ -1086,6 +1091,7 @@ impl Voice {
             script_faded: false,
             key_up: false,
             kt: None,
+            interp: None,
             tm2: None,
         }
     }
@@ -1177,6 +1183,7 @@ impl Voice {
             script_faded: false,
             key_up: false,
             kt: None,
+            interp: None,
             tm2: None,
         }
     }
@@ -2018,17 +2025,24 @@ impl Voice {
             let at = kt.origin + now;
             let frames = KONTAKT_BLOCK - (at % KONTAKT_BLOCK as u64) as usize;
             let layout = kt.layout;
-            kt.copy = resample::block(&layout, &mut kt.cursor, kt.step as f32, &mut kt.taps[..frames]);
+            kt.copy = if kt.interp.is_sinc() {
+                resample::sinc_block(&mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
+            } else {
+                resample::block(&layout, &mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
+            };
             kt.len = frames;
             kt.used = 0;
         }
-        let (tap, copy, layout) = (kt.taps[kt.used], kt.copy, kt.layout);
+        let (tap, copy, layout, interp, step) = (kt.taps[kt.used], kt.copy, kt.layout, kt.interp, kt.step as f32);
         let last = self.end_frame.saturating_sub(1);
         if copy {
             return match layout.frame(tap.at) {
                 Some(f) => self.data.frame_pair_cursored(f, last, &mut self.stream_cursor).0,
                 None => (0.0, 0.0),
             };
+        }
+        if interp.is_sinc() && resample::sinc_reach(interp, step) <= resample::SINC_REACH {
+            return self.read_sinc(&layout, tap, interp, step, last);
         }
         let f = [-1i64, 0, 1, 2].map(|k| layout.frame(tap.at + k));
         let y = match f {
@@ -2044,6 +2058,30 @@ impl Voice {
             resample::lagrange(tap.frac, y[0].0, y[1].0, y[2].0, y[3].0),
             resample::lagrange(tap.frac, y[0].1, y[1].1, y[2].1, y[3].1),
         )
+    }
+
+    /// One frame read by High's or Ultra's windowed sinc: the frames within
+    /// its reach of `tap` gathered on the stack (silence outside the
+    /// sample), then [`super::resample::sinc`].
+    fn read_sinc(&mut self, layout: &super::resample::Layout, tap: super::resample::Tap, interp: super::resample::Interp, step: f32, last: usize) -> (f32, f32) {
+        const R: usize = super::resample::SINC_REACH;
+        let mut window = [[0.0f32; 2]; 2 * R + 2];
+        for (k, w) in window.iter_mut().enumerate() {
+            if let Some(f) = layout.frame(tap.at + k as i64 - R as i64) {
+                let (l, r) = self.data.frame_pair_cursored(f, last, &mut self.stream_cursor).0;
+                *w = [l, r];
+            }
+        }
+        let [l, r] = super::resample::sinc(interp, step, tap.frac, &window, R);
+        (l, r)
+    }
+
+    /// Its articulation's interpolation quality, over the pool's
+    /// (`ArticulationSpec::interpolation`); `None` leaves the pool's.
+    #[must_use]
+    pub fn with_interp(mut self, interp: Option<super::resample::Interp>) -> Self {
+        self.interp = interp;
+        self
     }
 
     /// One frame of a Time Machine II voice: plans a block of grain frames
@@ -2979,8 +3017,11 @@ impl VoicePool {
         if let Some(t) = voice.tm2.as_deref_mut() {
             // A Time Machine II voice reads through its own machine.
             t.origin = self.now;
-        } else if self.interp == super::resample::Interp::KontaktNormal {
-            voice.kt = Some(KontaktVoice::new(self.now));
+        } else {
+            let interp = voice.interp.unwrap_or(self.interp);
+            if interp.is_kontakt() {
+                voice.kt = Some(KontaktVoice::new(self.now, interp));
+            }
         }
         // Remove done voices first
         self.reap();
@@ -4575,7 +4616,7 @@ mod stretch_tests {
         for step in [1.0, 1.25, 0.8, 0.943_874_3] {
             for origin in [0u64, 77] {
                 let mut v = Voice::with_rate(ramp(4096), 60, VoiceKind::Short, step, 1.0, 64);
-                v.kt = Some(KontaktVoice::new(origin));
+                v.kt = Some(KontaktVoice::new(origin, super::super::resample::Interp::KontaktNormal));
                 let out: Vec<f32> = (0..2000).map(|_| v.next_frame().0).collect();
                 for (n, x) in out.iter().enumerate().skip(4).take(1500) {
                     let want = n as f64 * step / 65_536.0;
@@ -4597,7 +4638,7 @@ mod stretch_tests {
     #[test]
     fn a_kontakt_voice_loops() {
         let mut v = Voice::with_rate(ramp(4096), 60, VoiceKind::Short, 1.5, 1.0, 64).with_forward_loop(1000, 3000);
-        v.kt = Some(KontaktVoice::new(0));
+        v.kt = Some(KontaktVoice::new(0, super::super::resample::Interp::KontaktNormal));
         for i in 0..20_000 {
             // The Lagrange about the fold reads both sides of the jump, so
             // it may overshoot the loop's end a little (as Kontakt does).
