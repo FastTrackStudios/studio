@@ -49,12 +49,24 @@ fn main_area(width: f64) -> (f64, bool) {
     if width - SIDEBAR >= MAIN_WITH_SIDEBAR { (width - SIDEBAR, true) } else { (width, false) }
 }
 
-/// The box the FX row gives a face in a window `width` wide
-/// (`fx_row::face_box` of its main area).
-fn face_box(width: f64) -> (f64, f64) {
+/// The box the FX row gives a face in a window `width × height`
+/// (`fx_row::face_box` of its main area; upright, the tall row #1384 makes:
+/// the window taller than the main area is wide and at least 700 tall, the
+/// row `clamp(0.6 × height, 420, 620)` less its 46-point header, its rule
+/// and the face's padding).
+fn face_box_in(width: f64, height: f64) -> (f64, f64) {
     let (main, _) = main_area(width);
     let (w, h) = face_choice::face_box(main);
+    if height > main && height >= 700.0 {
+        let row = (0.6 * height).round().clamp(420.0, 620.0);
+        return ((main - 16.0).max(1.0), row - 1.0 - 46.0 - 16.0);
+    }
     (w.max(1.0), h)
+}
+
+/// The box in a window `width` wide, flat.
+fn face_box(width: f64) -> (f64, f64) {
+    face_box_in(width, 0.0)
 }
 
 /// Pixels per point on the sheet: half size keeps a kind's picture a few MB.
@@ -70,8 +82,8 @@ const LABEL: f64 = 52.0;
 const COLUMN: f64 = 560.0;
 
 /// A window's column on the sheet: its face's box, or the header's room.
-fn column(width: f64) -> f64 {
-    face_box(width).0.max(COLUMN)
+fn column(width: f64, height: f64) -> f64 {
+    face_box_in(width, height).0.max(COLUMN)
 }
 
 const PAGE: Color = Color::from_rgb8(0x16, 0x17, 0x1a);
@@ -171,12 +183,13 @@ impl Writer {
 }
 
 fn row_height() -> f64 {
-    LABEL + face_box(0.0).1 + GAP
+    let tallest = WINDOWS.iter().map(|(_, w, h)| face_box_in(*w, *h).1).fold(0.0, f64::max);
+    LABEL + tallest + GAP
 }
 
 /// The sheet's size for `rows` rows, pt.
 fn sheet_size(rows: usize) -> (f64, f64) {
-    let width = 2.0 * MARGIN + WINDOWS.iter().map(|(_, w, _)| column(*w)).sum::<f64>() + GAP * (WINDOWS.len() - 1) as f64;
+    let width = 2.0 * MARGIN + WINDOWS.iter().map(|(_, w, h)| column(*w, *h)).sum::<f64>() + GAP * (WINDOWS.len() - 1) as f64;
     let height = 2.0 * MARGIN + TITLE + HEADER + row_height() * rows.max(1) as f64;
     (width, height)
 }
@@ -220,10 +233,10 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
             let top = MARGIN + TITLE;
             let mut x = MARGIN;
             for (label, w, h) in WINDOWS {
-                let (bw, bh) = face_box(*w);
+                let (bw, bh) = face_box_in(*w, *h);
                 let sidebar = if main_area(*w).1 { "" } else { "  ·  sidebar hidden" };
                 writer.write(scene, at, &format!("{label}  {w}×{h}{sidebar}  ·  face {bw}×{bh}"), (x, top), 22.0, 650.0, INK_2);
-                x += column(*w) + GAP;
+                x += column(*w, *h) + GAP;
             }
             if sheet.rows.is_empty() {
                 let words = format!("No face: the FX row edits it with its {} parameter cards.", sheet.parameters.len());
@@ -234,8 +247,8 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
                 let names: Vec<&str> = row.variants.iter().map(|v| v.name.as_str()).collect();
                 writer.write(scene, at, &format!("{}   —   {}", names.join(" · "), row.face), (MARGIN, y), 26.0, 700.0, INK);
                 let mut x = MARGIN;
-                for (_, w, _) in WINDOWS {
-                    let (bw, bh) = face_box(*w);
+                for (_, w, h) in WINDOWS {
+                    let (bw, bh) = face_box_in(*w, *h);
                     let cell = RoundedRect::from_rect(Rect::new(x, y + LABEL, x + bw, y + LABEL + bh), 6.0);
                     scene.fill(Fill::NonZero, at, &anyrender::Paint::from(WELL), None, &cell);
                     let drawn = choice::best_tier(&row.tiers, (bw, bh)).map_or(row.face.as_str(), |tier| tier.face.as_str());
@@ -244,7 +257,7 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
                     live.paint_vectors_at(scene, bw, bh, (at * Affine::translate((x, y + LABEL))).as_coeffs());
                     scene.stroke(&Stroke::new(1.0), at, &anyrender::Paint::from(RULE), None, &cell);
                     writer.write(scene, at, drawn, (x, y + LABEL + bh + 4.0), 16.0, 500.0, INK_2);
-                    x += column(*w) + GAP;
+                    x += column(*w, *h) + GAP;
                 }
             }
         },

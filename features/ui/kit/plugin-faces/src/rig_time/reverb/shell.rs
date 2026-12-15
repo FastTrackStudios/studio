@@ -133,12 +133,12 @@ pub fn decay_handle(
 #[must_use]
 pub fn face_at(u: &Unit, dark: bool, tier: kit::Tier) -> Face {
     let l = (u.look)(dark);
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(u.name, tier, |b, root| {
         let panel = (u.ground)(b, root, (w, kit::H), dark);
         let pw = if small_room {
-            kit::PHONE_PICTURE_R - 10.0
+            kit::picture_r(tier) - 10.0
         } else {
             560.0
         };
@@ -163,7 +163,7 @@ pub fn face_at(u: &Unit, dark: bool, tier: kit::Tier) -> Face {
                 (l.accent, l.dim),
                 |b, t| (u.title)(b, t, 30.0, 22.0, dark),
             );
-            let (tx, ty, td) = kit::PHONE_TIME;
+            let (tx, ty, td) = kit::time_spot(tier);
             kit::time_knob(
                 b,
                 panel,
@@ -175,7 +175,7 @@ pub fn face_at(u: &Unit, dark: bool, tier: kit::Tier) -> Face {
                     kit::knob3d_bare(b, p, addr, td, (tx, ty), &l.wheel);
                 },
             );
-            let (xs, ky, kd) = kit::PHONE_KNOBS;
+            let (xs, ky, kd) = kit::knob_row(tier);
             for (i, (id, legend)) in [u.lane[0], ("level", "Level")].iter().enumerate() {
                 kit::knob3d(
                     b,
@@ -245,7 +245,7 @@ pub fn face_at(u: &Unit, dark: bool, tier: kit::Tier) -> Face {
 #[must_use]
 pub fn back_at(u: &Unit, dark: bool, tier: kit::Tier) -> Face {
     let l = (u.look)(dark);
-    let small_room = matches!(tier, kit::Tier::Phone | kit::Tier::Strip);
+    let small_room = tier.small();
     let w = tier.lane_w();
     let scene = kit::tier_lane(u.name, tier, |b, root| {
         let panel = (u.ground)(b, root, (w, kit::H), dark);
@@ -331,6 +331,46 @@ pub fn tall(u: &Unit, dark: bool) -> Face {
         );
     });
     let mut f = kit::reverb_face(kit::tall_file(u.base, dark), scene);
+    f.params.extend(kit::tall_params(VERB));
+    f
+}
+
+/// Its portrait face: the same picture and knobs laid out for a room
+/// taller than wide (`kit::portrait_chrome`).
+pub fn portrait(u: &Unit, dark: bool) -> Face {
+    let l = (u.look)(dark);
+    let scene = kit::portrait_lane(u.name, |b, root| {
+        let panel = (u.ground)(b, root, kit::PORTRAIT, dark);
+        (u.picture)(
+            b,
+            panel,
+            kit::PORTRAIT_PICTURE,
+            Room::Phone,
+            dark,
+        );
+        let t = kit::Tall {
+            ns: VERB,
+            main: &u.tall,
+            inks: (l.ink, l.dim, &ui::alpha(kit::PURPLE_LAMP, 0.55), l.accent),
+            scrim: l.scrim,
+            bypass: ("purple", u.legend),
+            title_w: u.title_w + 4.0,
+        };
+        kit::portrait_chrome_rows(
+            b,
+            panel,
+            &t,
+            ROWS,
+            |b, p, addr, legend, d, at| {
+                kit::knob3d(b, p, addr, legend, d, at, &l.knob, l.ink, l.dim);
+            },
+            |b, p, addr, (cx, cy, d)| {
+                kit::knob3d_bare(b, p, addr, d, (cx, cy), &l.wheel);
+            },
+            |b, tn| (u.title)(b, tn, 30.0, 22.0, dark),
+        );
+    });
+    let mut f = kit::reverb_face(kit::portrait_file(u.base, dark), scene);
     f.params.extend(kit::tall_params(VERB));
     f
 }

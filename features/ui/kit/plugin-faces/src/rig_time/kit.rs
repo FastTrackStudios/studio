@@ -1947,6 +1947,75 @@ pub fn tall_chrome_rows(
     }
 }
 
+/// The portrait face's size: a room taller than wide (a phone held upright,
+/// an iPad's upright FX row, a narrow window, a plug-in's tall editor): the
+/// nameplate across the top, the picture under it, the Time knob, the
+/// front's knobs and the bypass in rows of three at a finger's size.
+pub const PORTRAIT_W: f64 = 390.0;
+pub const PORTRAIT_H: f64 = 460.0;
+pub const PORTRAIT: (f64, f64) = (PORTRAIT_W, PORTRAIT_H);
+/// Its picture, under the nameplate.
+pub const PORTRAIT_PICTURE: (f64, f64, f64, f64) = (10.0, 52.0, PORTRAIT_W - 20.0, 196.0);
+
+/// A portrait face's canvas: `build` draws into the root, already
+/// [`PORTRAIT_W`] × [`PORTRAIT_H`].
+pub fn portrait_lane(name: &str, build: impl FnOnce(&mut Builder<'_>, NodeId)) -> frame::document::proto::Scene {
+    canvas(name, |b, root| {
+        ui::fit_root(b, root, PORTRAIT_W, PORTRAIT_H);
+        build(b, root);
+        ui::flush(b, root, PORTRAIT_W, PORTRAIT_H);
+    })
+}
+
+/// A portrait face's file: `<base>-portrait`, and its dark finish's.
+#[must_use]
+pub fn portrait_file(base: &str, dark: bool) -> &'static str {
+    Box::leak(if dark { format!("{base}-portrait-dark") } else { format!("{base}-portrait") }.into_boxed_str())
+}
+
+/// A portrait face's chrome on its ground `p` (the picture already drawn
+/// in [`PORTRAIT_PICTURE`]): the nameplate across the top, and under the
+/// picture, in rows of three, the Time knob, up to four of the front's
+/// knobs and the bypass. What else the face has is on its back and its
+/// host's More side. The same closures as [`tall_chrome`].
+pub fn portrait_chrome(
+    b: &mut Builder<'_>,
+    p: NodeId,
+    t: &Tall<'_>,
+    mut knob: impl FnMut(&mut Builder<'_>, NodeId, &str, &str, f64, (f64, f64)),
+    time: impl FnOnce(&mut Builder<'_>, NodeId, &str, (f64, f64, f64)),
+    title: impl FnOnce(&mut Builder<'_>, NodeId),
+) {
+    let (ink, dim, lit, accent) = t.inks;
+    let preset_w = (PORTRAIT_W - t.title_w - 64.0).clamp(80.0, 180.0);
+    nameplate_right(b, p, t.ns, PORTRAIT_W, (12.0, 30.0), t.title_w, preset_w, 12.0, (accent, dim), title);
+    let top = PORTRAIT_PICTURE.1 + PORTRAIT_PICTURE.3 + 8.0;
+    let (cell_w, row_h) = (PORTRAIT_W / 3.0, (PORTRAIT_H - top) / 2.0);
+    let cell = |i: usize| (cell_w * ((i % 3) as f64 + 0.5), top + row_h * (i / 3) as f64 + 38.0);
+    let (tx, ty) = cell(0);
+    let td = 50.0;
+    time_knob(b, p, t.ns, (tx, ty - 8.0, td), 11.0, (ink, dim, lit), |b, pp, addr| time(b, pp, addr, (tx, ty - 8.0, td)));
+    for (i, (id, legend)) in t.main.iter().take(4).enumerate() {
+        knob(b, p, &a(t.ns, id), legend, 48.0, cell(i + 1));
+    }
+    let (bx, by) = cell(5);
+    bypass(b, p, t.ns, bx, by, 44.0, t.bypass.0, t.bypass.1);
+}
+
+/// [`portrait_chrome`] for a face laid out with rows (`tall_chrome_rows`'):
+/// the portrait has its own.
+pub fn portrait_chrome_rows(
+    b: &mut Builder<'_>,
+    p: NodeId,
+    t: &Tall<'_>,
+    _rows: TallRows,
+    knob: impl FnMut(&mut Builder<'_>, NodeId, &str, &str, f64, (f64, f64)),
+    time: impl FnOnce(&mut Builder<'_>, NodeId, &str, (f64, f64, f64)),
+    title: impl FnOnce(&mut Builder<'_>, NodeId),
+) {
+    portrait_chrome(b, p, t, knob, time, title);
+}
+
 /// The params a tall face binds besides its block's: its nameplate's and
 /// its Time knob's.
 #[must_use]
@@ -2037,6 +2106,95 @@ pub fn stub_tall(ns: &str, name: &str, base: &str, dark: bool) -> Face {
         );
     });
     let file = tall_file(base, dark);
+    let mut f = if ns == DLY {
+        delay_face(file, scene)
+    } else {
+        reverb_face(file, scene)
+    };
+    f.params.extend(tall_params(ns));
+    f
+}
+
+/// A placeholder's portrait face, until its machine is drawn (as
+/// [`stub_tall`]).
+#[must_use]
+pub fn stub_portrait(ns: &str, name: &str, base: &str, dark: bool) -> Face {
+    let (ink, dim, top, bottom) = if dark {
+        ("#e8e6e1", "#8a8d94", "#1d1f24", "#121317")
+    } else {
+        ("#1d1f24", "#686c74", "#eceef1", "#d7dae0")
+    };
+    let color = if ns == DLY { BLUE } else { PURPLE };
+    let main: &[(&str, &str)] = if ns == DLY {
+        &[("feedback", "Feedback"), ("level", "Level")]
+    } else {
+        &[("size", "Size"), ("level", "Level")]
+    };
+    let scene = portrait_lane(name, |b, root| {
+        let mut panel = draw::frame("Panel", 0.0, 0.0, PORTRAIT_W, PORTRAIT_H);
+        panel.fills = vec![draw::linear(180.0, &[(0.0, top), (1.0, bottom)])];
+        panel.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
+        let panel = b.add(root, panel);
+        let (px, py, pw, ph) = PORTRAIT_PICTURE;
+        let mut well = draw::frame("Picture", px, py, pw, ph);
+        well.fills = vec![draw::linear(180.0, &[(0.0, "#0c0d10"), (1.0, "#16181d")])];
+        well.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);
+        well.clips_content = true;
+        let well = b.add(panel, well);
+        if ns == DLY {
+            echo_train(
+                b,
+                well,
+                (16.0, 44.0, pw - 32.0, ph - 56.0),
+                10,
+                2500.0,
+                color,
+            );
+        } else {
+            decay(b, well, (16.0, 44.0, pw - 32.0, ph - 56.0), color);
+        }
+        glass(b, well);
+        let opts = [
+            "color=#2a2c31",
+            "pointer=#ffffff",
+            "index=line",
+            "index_w=0.1",
+            "skirt=plain",
+            "skirt_color=#111215",
+        ];
+        let t = Tall {
+            ns,
+            main,
+            inks: (ink, dim, &ui::alpha(color, 0.55), color),
+            scrim: if dark { "#1d1f24e6" } else { "#eceef1e6" },
+            bypass: (if ns == DLY { "blue" } else { "purple" }, "On"),
+            title_w: name.chars().count() as f64 * 11.0 + 24.0,
+        };
+        portrait_chrome(
+            b,
+            panel,
+            &t,
+            |b, p, addr, legend, d, at| {
+                knob3d(b, p, addr, legend, d, at, &opts, ink, dim);
+            },
+            |b, p, addr, (cx, cy, d)| {
+                knob3d_bare(b, p, addr, d, (cx, cy), &opts);
+            },
+            |b, tn| {
+                ui::plain(
+                    b,
+                    tn,
+                    name,
+                    (name.chars().count() as f64 * 11.0 + 12.0) / 2.0,
+                    15.0,
+                    18.0,
+                    ink,
+                    800.0,
+                );
+            },
+        );
+    });
+    let file = portrait_file(base, dark);
     let mut f = if ns == DLY {
         delay_face(file, scene)
     } else {

@@ -64,6 +64,8 @@ pub fn faces() -> Vec<Face> {
     for dark in [false, true] {
         v.extend(reverb::tall_faces(dark));
         v.extend(delay::tall_faces(dark));
+        v.extend(reverb::portrait_faces(dark));
+        v.extend(delay::portrait_faces(dark));
     }
     v.extend(machines());
     v
@@ -193,5 +195,17 @@ pub fn manifest() -> serde_json::Value {
         let backs = |dark: bool, t: kit::Tier| Some(four80::back_at(dark, t));
         reverbs.push(entry(json!({ "match": ["480"], "face": four80::face(false).file, "dark": four80::face(true).file, "ns": kit::VERB, "size": size }), &four80::face_at(false, d), (&four80::tall(false), &four80::tall(true)), Some((0, four80::face_at(false, p))), Some((0, four80::face_at(true, p))), Some((four80::face_at(false, kit::Tier::Ipad), four80::face_at(true, kit::Tier::Ipad))), backs));
     }
+    // Each one's portrait face, for a room taller than wide (`kit::portrait_chrome`).
+    let portrait = |entries: &mut Vec<serde_json::Value>, light: Vec<Face>, dark: Vec<Face>| {
+        for (e, (l, d)) in entries.iter_mut().zip(light.iter().zip(&dark)) {
+            if e.get("tiers").is_none() {
+                e["tiers"] = json!({});
+            }
+            e["tiers"]["portrait"] = json!({ "face": l.file, "dark": d.file, "size": [kit::PORTRAIT_W, kit::PORTRAIT_H] });
+        }
+    };
+    let mut delays = delays;
+    portrait(&mut delays, delay::portrait_faces(false), delay::portrait_faces(true));
+    portrait(&mut reverbs, reverb::portrait_faces(false), reverb::portrait_faces(true));
     json!({ "delay": delays, "reverb": reverbs })
 }

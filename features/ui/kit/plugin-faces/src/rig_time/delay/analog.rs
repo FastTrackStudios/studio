@@ -596,6 +596,116 @@ pub fn tall(dark: bool) -> Face {
     f
 }
 
+/// Its portrait face: the same picture and knobs laid out for a room
+/// taller than wide (`kit::portrait_chrome`).
+pub fn portrait(dark: bool) -> Face {
+    let (ink, dim, fill, edge, window, grid, knob) = if dark {
+        (
+            INK,
+            DIM,
+            [(0.0, "#16223d"), (1.0, "#0c1426")],
+            "#2a3d66",
+            [(0.0, "#0a1122"), (1.0, "#070c19")],
+            kit::BLUE_LIGHT,
+            [
+                "color=#1b2a4a",
+                "pointer=#bcd6ff",
+                "index=line",
+                "index_w=0.1",
+                "skirt=plain",
+                "skirt_color=#0b1224",
+            ],
+        )
+    } else {
+        (
+            "#12264a",
+            "#62779f",
+            [(0.0, "#f3f7fd"), (1.0, "#dde7f5")],
+            "#b9cbe6",
+            [(0.0, "#ffffff"), (1.0, "#eaf1fb")],
+            kit::BLUE_DEEP,
+            [
+                "color=#f8fafd",
+                "pointer=#1e3a8a",
+                "index=line",
+                "index_w=0.1",
+                "skirt=plain",
+                "skirt_color=#b9cbe6",
+            ],
+        )
+    };
+    let scene = kit::portrait_lane("Analog", |b, root| {
+        let mut panel = draw::frame("Panel", 0.0, 0.0, kit::PORTRAIT_W, kit::PORTRAIT_H);
+        panel.fills = vec![draw::linear(180.0, &fill)];
+        panel.corner_radii = frame::document::proto::CornerRadii::uniform(10.0);
+        let panel = b.add(
+            root,
+            draw::with_effects(
+                draw::stroked(panel, edge, 1.0),
+                vec![draw::inner_shadow("#ffffff1c", 0.0, 1.0, 0.0)],
+            ),
+        );
+        let (vx, vy, vw, vh) = kit::PORTRAIT_PICTURE;
+        let mut view = draw::frame("Repeats", vx, vy, vw, vh);
+        view.fills = vec![draw::linear(180.0, &window)];
+        view.clips_content = true;
+        view.corner_radii = frame::document::proto::CornerRadii::uniform(7.0);
+        view.effects = vec![draw::inner_shadow("#000000b0", 0.0, 2.0, 6.0)];
+        let view = b.add(panel, view);
+        repeats(b, view, vw, vh, ink, dim, grid);
+        let sans = draw::Lettering::family(draw::family::INTER).weight(300.0);
+        let t = kit::Tall {
+            ns: DLY,
+            main: &[
+                ("feedback", "Repeats"),
+                ("high_cut", "Tone"),
+                ("mod_depth", "Mod"),
+                ("level", "Level"),
+            ],
+            inks: (
+                ink,
+                dim,
+                &ui::alpha(kit::BLUE, 0.5),
+                if dark {
+                    kit::BLUE_LIGHT
+                } else {
+                    kit::BLUE_DEEP
+                },
+            ),
+            scrim: if dark { "#16223de6" } else { "#f3f7fde6" },
+            bypass: ("blue", "On"),
+            title_w: 92.0,
+        };
+        kit::portrait_chrome(
+            b,
+            panel,
+            &t,
+            |b, p, addr, legend, d, at| {
+                kit::knob3d(b, p, addr, legend, d, at, &knob, ink, dim);
+            },
+            |b, p, addr, (cx, cy, d)| {
+                kit::knob3d_bare(b, p, addr, d, (cx, cy), &knob);
+            },
+            |b, tn| {
+                crate::suite_studio_blues::parts::set(
+                    b,
+                    tn,
+                    "Analog",
+                    92.0 / 2.0 - 8.0,
+                    15.0,
+                    22.0,
+                    ink,
+                    &sans,
+                    0.02,
+                );
+            },
+        );
+    });
+    let mut f = kit::delay_face(kit::portrait_file("62-dly-analog", dark), scene);
+    f.params.extend(kit::tall_params(DLY));
+    f
+}
+
 /// The routing grid's block: the line, the note's spike and its repeats
 /// swelling and smearing along it.
 #[must_use]

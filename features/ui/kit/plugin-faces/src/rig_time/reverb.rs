@@ -109,6 +109,34 @@ pub fn tall_faces(dark: bool) -> Vec<Face> {
         .collect()
 }
 
+/// Every one's portrait face, in the same order.
+#[must_use]
+pub fn portrait_faces(dark: bool) -> Vec<Face> {
+    faces(false)
+        .into_iter()
+        .zip(super::kit::VERB_ALGOS)
+        .map(|(f, name)| match name {
+            "Room" => room::portrait(dark),
+            "Hall" => hall::portrait(dark),
+            "Plate" => plate::portrait(dark),
+            "Spring" => spring::portrait(dark),
+            "Cloud" => cloud::portrait(dark),
+            "Bloom" => bloom::portrait(dark),
+            "Shimmer" => shimmer::portrait(dark),
+            "Chorale" => chorale::portrait(dark),
+            "Magneto" => magneto::portrait(dark),
+            "NonLinear" => nonlinear::portrait(dark),
+            "Random" => random::portrait(dark),
+            "Swell" => swell::portrait(dark),
+            "Reflections" => reflections::portrait(dark),
+            "Velvet" => velvet::portrait(dark),
+            "FreeVerb" => freeverb::portrait(dark),
+            "Convolution" => convolution::portrait(dark),
+            _ => super::kit::stub_portrait(super::kit::VERB, name, f.file, dark),
+        })
+        .collect()
+}
+
 pub fn faces(dark: bool) -> Vec<Face> {
     vec![
         room::face(dark),
