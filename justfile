@@ -365,6 +365,21 @@ each-alone *args:
 showcase script="three-clients" *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- run {{script}} {{args}}
 
+# Ignition's main pages (apps/ignition/gallery/pages.txt) at desktop, iPad and iPhone sizes, 2 pixels a point, on the
+# made-up library in a home of its own, into docs/ignition/pages/ (README.md the index): `just ignition-pages-gallery`
+ignition-pages-gallery:
+    cargo build --profile release-fast -p ignition -p stage-viz --bin ignition --bin stage-viz --example made_up_library
+    rm -rf target/ignition-gallery && mkdir -p target/ignition-gallery/home
+    target/release-fast/examples/made_up_library target/ignition-gallery/library
+    rm -rf docs/ignition/pages
+    HOME="$PWD/target/ignition-gallery/home" STUDIO_SONGS="$PWD/target/ignition-gallery/library/Songs" \
+    STUDIO_SETLISTS="$PWD/target/ignition-gallery/library/Setlists" STUDIO_LIGHTS_LINK=0 OTEL_SDK_DISABLED=true RUST_LOG=error \
+    target/release-fast/ignition gallery apps/ignition/gallery/pages.txt --density 2 --readme "Ignition's pages" \
+        --sizes "Desktop:1440x900,Desktop:1920x1080,iPad:1194x834,iPad:1366x1024,iPhone:844x390,iPhone:390x844" \
+        --out docs/ignition/pages
+    mv docs/ignition/pages/studio.log target/ignition-gallery/
+    du -sh docs/ignition/pages
+
 # One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
 showcase-shot name *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "{{name}}" {{args}}

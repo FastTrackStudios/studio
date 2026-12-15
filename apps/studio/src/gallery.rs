@@ -14,7 +14,8 @@
 //! `STUDIO_LAUNCHER_FOLLOW` set to `--follow`'s file).
 //!
 //! A list (`apps/studio/gallery/*.txt`) is one page a line, `name | where`,
-//! `## heading` starting a group, `#` a comment:
+//! or `name | where | press` (an element pressed before the shot: a sheet
+//! put up), `## heading` starting a group, `#` a comment:
 //!
 //! ```text
 //! ## Ignition
@@ -42,6 +43,8 @@ pub struct Page {
     pub group: String,
     pub name: String,
     pub at: String,
+    /// Pressed before the shot (`studio look --press`'s selector): none.
+    pub press: Option<String>,
 }
 
 /// The pages `text` lists.
@@ -53,8 +56,9 @@ pub fn pages(text: &str) -> Vec<Page> {
         if let Some(heading) = line.strip_prefix("##") {
             group = heading.trim().to_owned();
         } else if line.is_empty() || line.starts_with('#') {
-        } else if let Some((name, at)) = line.split_once('|') {
-            out.push(Page { group: group.clone(), name: name.trim().to_owned(), at: at.trim().to_owned() });
+        } else if let Some((name, rest)) = line.split_once('|') {
+            let (at, press) = rest.split_once('|').map_or((rest, None), |(at, press)| (at, Some(press.trim().to_owned()).filter(|press| !press.is_empty())));
+            out.push(Page { group: group.clone(), name: name.trim().to_owned(), at: at.trim().to_owned(), press });
         }
     }
     out
@@ -80,13 +84,17 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 /// What `studio gallery --help` says.
 pub const HELP: &str = "studio gallery: every page of a list shot in the running Studio, laid out on a contact sheet
 
-  studio gallery [<list.txt>] [--out <folder>] [--size WxH] [--windowed | --running] [--compare <folder>]
-                 [--wait <ms>] [--follow <file>] [--columns N] [--only <word>]
+  studio gallery [<list.txt>] [--out <folder>] [--size WxH | --sizes Name:WxH,…] [--density N] [--readme <title>]
+                 [--windowed | --running] [--compare <folder>] [--wait <ms>] [--follow <file>] [--columns N] [--only <word>]
 
   <list.txt>   the pages, `name | where` a line, `## heading` a group (default apps/studio/gallery/phone.txt)
   --out        where the shots, sheet.png and index.html go (default target/gallery/<list>,
                <list>-windowed with --windowed)
   --size       the window's size, logical px (default 402x874, a phone's)
+  --sizes      several, each named (`Desktop:1440x900,iPhone:390x844`), headless: each size's shots
+               in a folder of its own (`<out>/<WxH>/`), no sheet
+  --density    pixels a point in the shots (2: a retina display's), headless; default 1
+  --readme     a README.md beside the shots, titled so, every page at every size (a repo's gallery)
   (default)    a Studio of its own, headless and offline, drawn at --size, stopped at the end
   --windowed   a Studio of its own in a real window of --size (its presented frame): to check
                the headless shots are what the window shows
@@ -131,7 +139,12 @@ fn run(args: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
     let wait = flag(args, "--wait").and_then(|ms| ms.parse().ok()).unwrap_or(2500);
     let columns = flag(args, "--columns").and_then(|n| n.parse().ok()).unwrap_or(6usize).max(1);
-    let size = flag(args, "--size").as_deref().map_or(Ok(PHONE), size_of)?;
+    let sizes = match flag(args, "--sizes") {
+        Some(listed) => sizes_of(&listed)?,
+        None => vec![Sized { name: String::new(), size: flag(args, "--size").as_deref().map_or(Ok(PHONE), size_of)? }],
+    };
+    let size = sizes[0].size;
+    let density = flag(args, "--density").and_then(|density| density.parse::<f64>().ok()).unwrap_or(1.0);
     let mode = if args.iter().any(|arg| arg == "--running") {
         Mode::Running
     } else if args.iter().any(|arg| arg == "--windowed") {
@@ -139,6 +152,9 @@ fn run(args: &[String]) -> Result<(), String> {
     } else {
         Mode::Headless
     };
+    if sizes.len() > 1 && mode != Mode::Headless {
+        return Err("--sizes draws each size from its state: headless only".into());
+    }
     // A Studio of its own follows a file of its own: never the one a
     // running Studio may follow.
     let (follow, own) = match mode {
@@ -157,18 +173,58 @@ fn run(args: &[String]) -> Result<(), String> {
         None => connect(&which(args))?,
     };
     let windows = Windows::new(client);
-    // Headless, the window's drawn at the size asked; windowed, it's its own.
-    let asked = match mode {
-        Mode::Headless => json!({ "picture": true, "width": size.0, "height": size.1 }),
-        Mode::Windowed | Mode::Running => json!({ "picture": true }),
-    };
+    let mut shot = Vec::new();
+    let mut every = Vec::new();
+    for sized in &sizes {
+        // Headless, the window's drawn at the size asked; windowed, it's its own.
+        let asked = match mode {
+            Mode::Headless => json!({ "picture": true, "width": sized.size.0, "height": sized.size.1, "density": density }),
+            Mode::Windowed | Mode::Running => json!({ "picture": true }),
+        };
+        let folder = if sizes.len() > 1 { out.join(format!("{}x{}", sized.size.0, sized.size.1)) } else { out.clone() };
+        std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+        let taken = shoot(&windows, &follow, &pages, &asked, &folder, wait)?;
+        every.push((sized.clone(), taken.clone()));
+        shot = taken;
+    }
+    drop(windows);
+    if let Some(own) = own {
+        own.stop();
+        let _ = std::fs::remove_file(&follow);
+    }
+    if let Some(title) = flag(args, "--readme") {
+        let readme = out.join("README.md");
+        std::fs::write(&readme, readme_of(&title, &out, &every)).map_err(|why| format!("{}: {why}", readme.display()))?;
+        println!("readme: {}", readme.display());
+    }
+    if sizes.len() == 1 {
+        let sheet = out.join("sheet.png");
+        contact_sheet(&shot, columns, &sheet)?;
+        std::fs::write(out.join("index.html"), index(&stem, &shot)).map_err(|why| why.to_string())?;
+        println!("sheet: {}\npage: {}", sheet.display(), out.join("index.html").display());
+    }
+    if let Some(other) = flag(args, "--compare") {
+        return compare(&out, Path::new(&other), &shot);
+    }
+    Ok(())
+}
+
+/// Every page of `pages` shot at what `asked` asks (its size, its density),
+/// each gone to through `follow` and given `wait` ms to settle, its press
+/// (if any) made, into `folder` as `NN-name.png`: the pages shot, in order.
+/// A page that can't be shot is said, and left out.
+fn shoot(windows: &Windows, follow: &Path, pages: &[Page], asked: &Value, folder: &Path, wait: u64) -> Result<Vec<(Page, PathBuf)>, String> {
     let mut shot = Vec::new();
     for (n, page) in pages.iter().enumerate() {
-        std::fs::write(&follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
+        std::fs::write(follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
         std::thread::sleep(Duration::from_millis(wait));
-        let file = out.join(format!("{:02}-{}.png", n + 1, slug(&page.name)));
+        let file = folder.join(format!("{:02}-{}.png", n + 1, slug(&page.name)));
+        let mut asked = asked.clone();
+        if let Some(press) = &page.press {
+            asked["press"] = json!([press]);
+        }
         let looking = std::time::Instant::now();
-        match look(&windows, &asked, &file) {
+        match look(windows, &asked, &file) {
             Ok(()) => {
                 println!("{:>2}/{} {} → {} (looked at in {:.1} s)", n + 1, pages.len(), page.name, file.display(), looking.elapsed().as_secs_f64());
                 shot.push((page.clone(), file));
@@ -176,19 +232,55 @@ fn run(args: &[String]) -> Result<(), String> {
             Err(why) => eprintln!("{:>2}/{} {}: {why}", n + 1, pages.len(), page.name),
         }
     }
-    drop(windows);
-    if let Some(own) = own {
-        own.stop();
-        let _ = std::fs::remove_file(&follow);
+    Ok(shot)
+}
+
+/// A size the gallery shoots at, with its name (`Desktop`).
+#[derive(Debug, Clone, PartialEq)]
+struct Sized {
+    name: String,
+    size: (u32, u32),
+}
+
+/// `--sizes`'s list: `Name:WxH`, comma-separated (a name is optional).
+fn sizes_of(text: &str) -> Result<Vec<Sized>, String> {
+    let sizes: Vec<Sized> = text
+        .split(',')
+        .map(str::trim)
+        .filter(|one| !one.is_empty())
+        .map(|one| {
+            let (name, size) = one.rsplit_once(':').unwrap_or(("", one));
+            Ok(Sized { name: name.trim().to_owned(), size: size_of(size)? })
+        })
+        .collect::<Result<_, String>>()?;
+    if sizes.is_empty() {
+        return Err(format!("--sizes {text}: Name:WxH, as Desktop:1440x900"));
     }
-    let sheet = out.join("sheet.png");
-    contact_sheet(&shot, columns, &sheet)?;
-    std::fs::write(out.join("index.html"), index(&stem, &shot)).map_err(|why| why.to_string())?;
-    println!("sheet: {}\npage: {}", sheet.display(), out.join("index.html").display());
-    if let Some(other) = flag(args, "--compare") {
-        return compare(&out, Path::new(&other), &shot);
+    Ok(sizes)
+}
+
+/// A repo's gallery page in Markdown, titled `title`: each group, each
+/// page in it, and its shot at every size, linked relative to `out`.
+fn readme_of(title: &str, out: &Path, every: &[(Sized, Vec<(Page, PathBuf)>)]) -> String {
+    let mut text = format!("# {title}\n\nMade by `just ignition-pages-gallery`; do not edit by hand.\n\n");
+    let sizes = every.iter().map(|(sized, _)| format!("{} {}×{}", sized.name, sized.size.0, sized.size.1).trim().to_owned()).collect::<Vec<_>>().join(" · ");
+    text.push_str(&format!("Sizes: {sizes}.\n"));
+    let Some((_, first)) = every.first() else { return text };
+    let mut group = None::<&str>;
+    for (page, _) in first {
+        if group != Some(page.group.as_str()) {
+            text.push_str(&format!("\n## {}\n", page.group));
+            group = Some(&page.group);
+        }
+        text.push_str(&format!("\n### {}\n\n", page.name));
+        for (sized, shots) in every {
+            let Some((_, file)) = shots.iter().find(|(shot, _)| shot == page) else { continue };
+            let link = file.strip_prefix(out).unwrap_or(file).display().to_string();
+            let label = format!("{} {}×{}", sized.name, sized.size.0, sized.size.1).trim().to_owned();
+            text.push_str(&format!("**{label}**\n\n![{}, {label}]({link})\n\n", page.name));
+        }
     }
-    Ok(())
+    text
 }
 
 /// A phone's size, logical px: the gallery's own.
@@ -450,6 +542,26 @@ mod tests {
         assert_eq!(pages.len(), 2);
         assert_eq!((pages[0].group.as_str(), pages[0].name.as_str(), pages[0].at.as_str()), ("Ignition", "Synced", "setlist=a,tab=ignition,ignition=synced"));
         assert_eq!(super::slug("Ignition · Synced"), "ignition-synced");
+    }
+
+    #[test]
+    fn a_page_may_name_a_press_and_sizes_their_names() {
+        let pages = super::pages("## Live\nSets | realtime | [data-home-press=sets]\n");
+        assert_eq!(pages[0].press.as_deref(), Some("[data-home-press=sets]"));
+        let sizes = super::sizes_of("Desktop:1440x900, iPhone:390x844").expect("sizes");
+        assert_eq!(sizes.iter().map(|sized| (sized.name.as_str(), sized.size)).collect::<Vec<_>>(), [("Desktop", (1440, 900)), ("iPhone", (390, 844))]);
+        assert!(super::sizes_of("Desktop:wide").is_err());
+    }
+
+    #[test]
+    fn the_readme_has_every_page_at_every_size() {
+        use std::path::{Path, PathBuf};
+        let page = super::pages("## Live\nThe live page | setlist=a,tab=ignition\n").remove(0);
+        let at = |w: u32, h: u32| (super::Sized { name: "Desktop".into(), size: (w, h) }, vec![(page.clone(), PathBuf::from(format!("out/{w}x{h}/01-the-live-page.png")))]);
+        let text = super::readme_of("Ignition's pages", Path::new("out"), &[at(1440, 900), at(1920, 1080)]);
+        assert!(text.starts_with("# Ignition's pages"));
+        assert!(text.contains("## Live") && text.contains("### The live page"));
+        assert!(text.contains("](1440x900/01-the-live-page.png)") && text.contains("](1920x1080/01-the-live-page.png)"));
     }
 
     #[test]

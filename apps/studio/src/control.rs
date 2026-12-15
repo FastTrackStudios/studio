@@ -58,7 +58,7 @@ enum Ask {
     Describe,
     /// The window drawn again from its state at `size` points: its
     /// elements, and its pixels when `picture`.
-    Draw { size: (u32, u32), picture: bool, anchor: Option<String>, press: Vec<String> },
+    Draw { size: (u32, u32), density: f32, picture: bool, anchor: Option<String>, press: Vec<String> },
 }
 
 enum Answer {
@@ -126,7 +126,7 @@ impl Slot {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.run_request(request.action)),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
-                Ask::Draw { size, picture, anchor, press } => Answer::Drawn(draw(platform, screen, size, picture, anchor.as_deref(), &press)),
+                Ask::Draw { size, density, picture, anchor, press } => Answer::Drawn(draw(platform, screen, Drawing { size, density }, picture, anchor.as_deref(), &press)),
             };
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);
@@ -181,8 +181,9 @@ impl Host {
         self.inbox.put(window, ask).recv_timeout(WINDOW_ANSWERS_WITHIN).ok()
     }
 
-    fn draw(&self, window: usize, size: (u32, u32), picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
-        match self.ask(window, Ask::Draw { size, picture, anchor, press }) {
+    fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
+        let Drawing { size, density } = drawing;
+        match self.ask(window, Ask::Draw { size, density, picture, anchor, press }) {
             Some(Answer::Drawn(drawn)) => drawn,
             _ => Err(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
         }
@@ -248,7 +249,8 @@ impl agent_socket::Host for Host {
         // picture itself where there's no live one.
         let needs_tree = look.elements || look.anchor.is_some() || !look.press.is_empty();
         let drawn = if needs_tree || live.is_none() {
-            Some(self.draw(window, size, live.is_none() && look.picture, look.anchor.clone(), look.press.clone())?)
+            let density = look.density.map_or(1.0, |density| density.clamp(1.0, 4.0) as f32);
+            Some(self.draw(window, Drawing { size, density }, live.is_none() && look.picture, look.anchor.clone(), look.press.clone())?)
         } else {
             None
         };
@@ -370,14 +372,22 @@ fn decode(bytes: &[u8]) -> Result<Picture, String> {
     Ok(Picture { width: info.width, height: info.height, rgba })
 }
 
+/// What a window is drawn again at: its size (points) and how many pixels
+/// a point its pictures have.
+#[derive(Debug, Clone, Copy)]
+struct Drawing {
+    size: (u32, u32),
+    density: f32,
+}
+
 /// The window drawn again from its state, at `size` points: its elements
 /// and anchors on screen, the box `anchor` names, and, asked for, pixels.
 /// On the window's thread (its state isn't `Send`): the window misses
 /// frames for as long as this takes (`took`).
-fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, anchor: Option<&str>, press: &[String]) -> Result<Drawn, String> {
+fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, anchor: Option<&str>, press: &[String]) -> Result<Drawn, String> {
     use dioxus::prelude::*;
     let began = Instant::now();
-    let (width, height) = (size.0.clamp(320, 7680), size.1.clamp(240, 4320));
+    let (width, height) = (drawing.size.0.clamp(320, 7680), drawing.size.1.clamp(240, 4320));
     let shown = Platform {
         // Drawn, not run: no control, a slot of its own; the window's hub, so
         // what it draws from the engine (peaks, meters, the lights) is there.
@@ -400,7 +410,7 @@ fn draw(platform: &Platform, screen: &Screen, size: (u32, u32), picture: bool, a
     // Still: a drawn frame doesn't advance animations, so the Launcher's
     // pages show as they rest, as the window does once it's settled.
     let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height)).with_root_context(launcher_view::Still);
-    let mut drawn = headless_window::Headless::new(vdom, (width, height), 0.0);
+    let mut drawn = headless_window::Headless::scaled(vdom, (width, height), drawing.density, 0.0);
     drawn.frame_cost(0.0);
     drawn.settle(0.0);
     let handles = slot.borrow().clone().ok_or("the window didn't build")?;
