@@ -871,6 +871,28 @@ pub struct AmpAhdsrSpec {
     pub routes: Vec<EnvTimeRouteSpec>,
 }
 
+/// A route onto one point of a flexible envelope: the source `x` (a
+/// controller or the velocity, through `points` when given) makes the
+/// factor `m = 1 − (1 − x)·intensity` (mirrored for a negative intensity),
+/// which replaces a level by `level·m` or scales a time by `m³`.
+#[derive(Debug, Clone, PartialEq, Facet)]
+pub struct FlexPointRouteSpec {
+    /// The point, 1-based (`fm7_level1` is point 1).
+    pub point: u8,
+    /// `level` or `time`.
+    pub param: String,
+    /// `velocity`, or empty for controller `cc`.
+    #[facet(default)]
+    pub source: String,
+    #[facet(default)]
+    pub cc: u8,
+    pub intensity: f32,
+    /// Kontakt's breakpoint table on the source (`y0 c0 (x y c)…`); empty =
+    /// none.
+    #[facet(default)]
+    pub points: Vec<f32>,
+}
+
 /// A modulator on one AHDSR stage's time: the source scales the stage's
 /// knob by `1 − (1 − x)·intensity` (`engine::kontakt_ahdsr::routed_steps`).
 #[derive(Debug, Clone, PartialEq, Facet)]
@@ -1452,6 +1474,10 @@ pub struct ArticulationOverlay {
     /// See [`ArticulationSpec::amp_env2`].
     pub amp_env2: Option<Vec<EnvSegmentSpec>>,
     pub amp_ahdsr: Option<AmpAhdsrSpec>,
+    /// See [`ArticulationSpec::amp_env_law`].
+    pub amp_env_law: Option<String>,
+    /// See [`ArticulationSpec::amp_env_points`].
+    pub amp_env_points: Option<Vec<FlexPointRouteSpec>>,
     pub amp_env_hold: Option<bool>,
     pub amp_env_release: Option<u32>,
     /// See [`ArticulationSpec::release_ms_by_held`].
@@ -1547,6 +1573,12 @@ impl SectionOverlay {
             }
             if let Some(v) = &o.amp_ahdsr {
                 a.amp_ahdsr = Some(v.clone());
+            }
+            if let Some(v) = &o.amp_env_law {
+                a.amp_env_law.clone_from(v);
+            }
+            if let Some(v) = &o.amp_env_points {
+                a.amp_env_points.clone_from(v);
             }
             if let Some(v) = o.amp_env_hold {
                 a.amp_env_hold = Some(v);
@@ -2727,6 +2759,16 @@ pub struct ArticulationSpec {
     /// `amp_env_depth(s)` as before.
     #[facet(default)]
     pub amp_ahdsr: Option<AmpAhdsrSpec>,
+    /// The law `amp_env` runs by: empty, the fitted segment shape
+    /// (`FlexEnv::from_segments`); `kontakt`, Kontakt's flexible envelope
+    /// stage law at its control rate (`engine::kontakt_flex`), each
+    /// segment's `curve` the point's curve knob (0.5 linear).
+    #[facet(default)]
+    pub amp_env_law: String,
+    /// Routes onto `amp_env`'s points (Kontakt's `fm7_levelN` /
+    /// `fm7_timeN`), read at the note's start; `amp_env_law kontakt` only.
+    #[facet(default)]
+    pub amp_env_points: Vec<FlexPointRouteSpec>,
     /// Kontakt per-group CC volume tables, decoded from the instrument
     /// (`groups.json` `CC_VOLUME` mods). A dynamic layer's gain is the
     /// PRODUCT of its curves at the current CC values — this replaces the

@@ -32,6 +32,7 @@ fit Studio's engine:
 | `engine/ksp_rand.rs` | KSP `random()` | `d3f7e1bb4` |
 | `engine/resample.rs` | the Normal resampler | `46eab28de`, `09ccf3c7b` |
 | `engine/tm2.rs` | Time Machine II | `af3e76604`, `f91081890` |
+| `engine/kontakt_flex.rs` | the flexible envelope's stage law at its control rate; point routes | `ce0988ea7`, `7c3c77980`, `d3747195d` |
 | `engine/helpers.rs` (`kontakt_offset_frames`) | a script's start offset in f32 | `d19bc0220` |
 | `engine/inserts.rs` | the classic EQ band; the volume law's negative intensity; the centred Key Position table | `6b09e303e`, `0c7df65da`, `6fdd16667` |
 | `engine/mod.rs` (`stretch_ratio`) | TM2's speed law | `f91081890` |
@@ -39,4 +40,5 @@ fit Studio's engine:
 
 Some constants in these files were read out of Kontakt's binary by KONTRA's
 authors (the saturation tables; the AHDSR knob constants `ATTACK_KNOB`,
-`RELEASE_KNOB`). The ports keep them as KONTRA has them.
+`RELEASE_KNOB`; the flex curve knob's breakpoints in `kontakt_flex::curve_ratio`).
+The ports keep them as KONTRA has them.

@@ -302,10 +302,14 @@ def short_amp_env(all_groups, family, pers):
 
 
 def emit_amp_env(segs):
-    """Print `amp_env (...)` (inside an articulation)."""
+    """Print `amp_env (...)` (inside an articulation). With KONTAKT_FLEX=1
+    the envelope runs by Kontakt's flex stage law (`amp_env_law kontakt`,
+    engine::kontakt_flex, KONTRA ce0988ea7) instead of the fitted shape."""
     if segs:
         body = " ".join(f"{{time_ms {fmt(round(t, 1))}, level {fmt(round(lv, 4))}, curve {fmt(round(c, 4))}}}" for t, lv, c in segs)
         print(f"        amp_env ( {body} )")
+        if os.environ.get("KONTAKT_FLEX") == "1":
+            print("        amp_env_law kontakt")
 
 
 def emit_group_fx(fx):
