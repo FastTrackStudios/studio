@@ -35,6 +35,7 @@ fit Studio's engine:
 | `engine/helpers.rs` (`kontakt_offset_frames`) | a script's start offset in f32 | `d19bc0220` |
 | `engine/inserts.rs` | the classic EQ band; the volume law's negative intensity; the centred Key Position table | `6b09e303e`, `0c7df65da`, `6fdd16667` |
 | `engine/mod.rs` (`stretch_ratio`) | TM2's speed law | `f91081890` |
+| `engine/voice.rs` (`Voice::kontakt_fade_out`) | a script fade's law, a later fade taking over | `973579ac2` |
 
 Some constants in these files were read out of Kontakt's binary by KONTRA's
 authors (the saturation tables; the AHDSR knob constants `ATTACK_KNOB`,
