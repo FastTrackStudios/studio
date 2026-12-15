@@ -507,6 +507,8 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), scale: f32, as_playing: boo
     let now = || started.elapsed().as_secs_f64() * 1e3;
     let vdom = VirtualDom::new_with_props(SignalApp, signal_pages::SignalAppProps::new(host, f64::from(size.0)));
     let vdom = if as_playing { vdom.with_root_context(signal_pages::ShownPlaying) } else { vdom };
+    // A headless window reports no size: the screen is told it.
+    let vdom = vdom.with_root_context(signal_live_view::InitialWindow(f64::from(size.0), f64::from(size.1)));
     let mut window = headless_window::Headless::scaled(vdom, size, scale, now());
     window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     for click in clicks {

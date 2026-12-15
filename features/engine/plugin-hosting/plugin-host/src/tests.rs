@@ -269,14 +269,16 @@ fn a_choice_beats_the_default_but_never_sandboxes_a_built_in() {
 }
 
 #[test]
-fn a_plugin_that_reads_its_track_s_timeline_runs_in_the_engine_and_says_why() {
-    let sampler = described(Format::Clap, &["com.fasttrackstudio.host-timeline/1"]);
+fn a_plugin_that_asks_for_an_extension_the_sandbox_doesnt_forward_runs_in_the_engine_and_says_why() {
+    let forwarded = described(Format::Clap, &["com.fasttrackstudio.host-timeline/1"]);
+    assert_eq!(place(&forwarded, None, Purpose::Mix).placement, Placement::Sandboxed, "the timeline crosses");
+    let sampler = described(Format::Clap, &["com.fasttrackstudio.host-automation/1"]);
     let placed = place(&sampler, Some(Placement::Sandboxed), Purpose::Mix);
     assert_eq!(placed.placement, Placement::InProcess, "whatever was chosen");
     assert_eq!(
         placed.because,
         PlacedBecause::NeedsHostExtension {
-            extension: "com.fasttrackstudio.host-timeline/1".into()
+            extension: "com.fasttrackstudio.host-automation/1".into()
         }
     );
 }

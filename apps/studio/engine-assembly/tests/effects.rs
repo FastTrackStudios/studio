@@ -31,6 +31,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             host: Arc::clone(host) as plugin_host::PluginHostRef,
             sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
             reloading: None,
+            feed: None,
         }
     });
     studio_parts::start_hosting(

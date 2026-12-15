@@ -143,6 +143,7 @@ impl InProcess {
             host: Arc::clone(self) as plugin_host::PluginHostRef,
             sound: Box::new(move |instance, _rate| sound.sound(instance)),
             reloading: None,
+            feed: None,
         }
     }
 

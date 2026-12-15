@@ -26,6 +26,7 @@ This page is three things at once:
 | [examples.md](examples.md) | Worked examples: DTLA's opening, a template rock song, Out Of The Black's hits, one show on two venues |
 | [recital-actions.md](recital-actions.md) | JT's Senior Recital read song by song: how it does hits, fills, builds, stops and endings, which patterns became the generic actions and library looks, the coverage of the show by the factory library (95.3%), the mapping method, and two songs rebuilt from the library and rendered beside the designer show |
 | [REFERENCE.md](REFERENCE.md) | The library, generated |
+| [pages/](pages/README.md) | Ignition's main pages at desktop, iPad and iPhone sizes, 2× (`just ignition-pages-gallery`, on the made-up library), generated |
 
 ## How much a show needs beyond the library
 

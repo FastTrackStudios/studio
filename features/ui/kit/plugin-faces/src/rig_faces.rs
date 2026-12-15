@@ -910,6 +910,8 @@ pub fn manifest() -> String {
         // The units of the blocks no hardware face was drawn for, by kind,
         // each algorithm by its index in its contract's list.
         "units": crate::unit_faces::manifest(),
+        // The compressor's profiles' and the EQ's models' hardware, by index.
+        "models": crate::model_faces::manifest(),
         // Each block of the routing grid, by what it is (see `rig_cells`).
         "blocks": crate::rig_cells::manifest(),
     });

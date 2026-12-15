@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  51 action-call
+  52 action-call
   11 action-surface
   17 actions
    5 agent-socket
@@ -58,7 +58,7 @@
   36 chart-reader
   58 chord-chart
    0 chord-chart-view
-  12 clap-extensions
+  13 clap-extensions
   10 clap-host
    7 click-instrument
   60 color-palette
@@ -175,7 +175,7 @@
   24 jobs
    2 jobs-conformance
    2 jobs-fake
-  46 key-bindings
+  47 key-bindings
    9 key-profiles
    4 key-sequence
    5 keyboard-focus
@@ -279,7 +279,7 @@
    9 old-session
    1 old-signal-import
  115 palette
- 207 parameters
+ 208 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -301,7 +301,7 @@
   33 plugin-core
   25 plugin-editor
   21 plugin-faces
- 137 plugin-host
+ 138 plugin-host
    7 plugin-host-conformance
    3 plugin-host-fake
   20 plugin-instance

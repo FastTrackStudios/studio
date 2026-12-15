@@ -16,6 +16,7 @@ pub mod delay;
 pub mod eq;
 pub mod face;
 pub mod lane;
+pub mod model_faces;
 pub mod modulation;
 pub mod reverb;
 pub mod rig_amp;
@@ -77,6 +78,9 @@ pub fn all() -> Vec<Face> {
         let scene = std::mem::replace(&mut f.scene, frame::document::proto::Scene::new("Surface"));
         f.scene = face::stable_ids(scene, &format!("{}/{}", f.plugin, f.file));
     }
+    // The compressor's and the EQ's hardware, in the rig's set too.
+    let copies = model_faces::copies(&v);
+    v.extend(copies);
     v
 }
 

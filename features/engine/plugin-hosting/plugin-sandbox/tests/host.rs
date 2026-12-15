@@ -108,15 +108,16 @@ impl Launch for ThreadLaunch {
         let hanging = Arc::clone(&hang);
         let thread = std::thread::spawn(move || {
             let host = Arc::new(FakeHost::new());
-            let open = move |_: &Descriptor| {
+            let open = move |_: &Descriptor, _: Arc<dyn clap_extensions::host::HostActions>| {
                 Ok::<_, PluginError>(Opened {
                     host: host.clone(),
                     sound: host.clone(),
+                    feed: None,
                 })
             };
-            let mut to = Hanging { to: child_writes, hang: hanging };
+            let to = Hanging { to: child_writes, hang: hanging };
             // A broken pipe ends the child, as it would end a process.
-            let _ = child::run(&open, &mut BufReader::new(child_reads), &mut to);
+            let _ = child::run(&open, Box::new(BufReader::new(child_reads)), Box::new(to));
         });
         self.0.inputs.lock().unwrap().push(Arc::clone(&input));
         Ok(Launched {
@@ -146,6 +147,7 @@ fn sandbox() -> (SandboxHost, Arc<Children>) {
         },
         answer_within: Duration::from_millis(500),
         regions: std::env::temp_dir(),
+        actions: None,
     });
     (host, children)
 }
