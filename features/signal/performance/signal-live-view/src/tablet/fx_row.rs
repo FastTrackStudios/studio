@@ -113,8 +113,12 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
 
     let kind = super::routing::kind(block);
     // The parameter holding the block's algorithm (the drum trigger's
-    // detector; every other kind's profile).
-    let chosen = block.params.get(if kind == "drum-trigger" { "algorithm" } else { "profile" }).copied();
+    // detector, the EQ's model; every other kind's profile).
+    let chosen = block.params.get(match kind.as_str() {
+        "drum-trigger" => "algorithm",
+        "eq" => "model",
+        _ => "profile",
+    }).copied();
     let machine = face_binding::machine(&kind, block.algorithm.as_deref(), chosen);
     let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default();
     let pick = faces::Pick {
