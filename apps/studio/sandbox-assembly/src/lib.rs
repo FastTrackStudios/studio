@@ -21,8 +21,7 @@ use vst3_host::Vst3Host;
 ///
 /// A pipe broke.
 pub fn serve() -> io::Result<()> {
-    let mut from = BufReader::new(io::stdin().lock());
-    child::run(&open, &mut from, &mut io::stdout().lock())
+    child::run(&open, Box::new(BufReader::new(io::stdin())), Box::new(io::stdout()))
 }
 
 /// Read one bundle of `format` (its prefix: `clap`, `vst3`) and print what
@@ -52,7 +51,7 @@ pub fn scan(format: &str, bundle: &Path) -> io::Result<()> {
 fn read(format: Format, bundle: &Path) -> ScanReport {
     let bundles = [bundle.to_path_buf()];
     match format {
-        Format::Clap => clap_alone().scan_only(&bundles),
+        Format::Clap => clap_alone(None).scan_only(&bundles),
         Format::Vst3 => vst3_alone().scan_only(&bundles),
         Format::Vst | Format::Au | Format::Lv2 | Format::Js | Format::BuiltIn => ScanReport {
             failed: vec![ScanFailure {
@@ -65,14 +64,14 @@ fn read(format: Format, bundle: &Path) -> ScanReport {
 }
 
 /// A CLAP host that knows only what it's told to read.
-fn clap_alone() -> ClapHost {
+fn clap_alone(actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> ClapHost {
     ClapHost::new(clap_host::Setup {
         folders: Vec::new(),
         helper: None,
         // On macOS a plug-in's window must be made on the process's main
         // thread, which runs no AppKit loop here yet.
         editors: !cfg!(target_os = "macos"),
-        actions: None,
+        actions,
     })
 }
 
@@ -87,7 +86,8 @@ fn vst3_alone() -> Vst3Host {
 
 /// The host for `plugin`'s format, with only its bundle read (here, in the
 /// child: a plug-in that crashes as it's read takes only the child).
-fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
+/// Its CLAP host offers it the engine's actions, reached over the pipes.
+fn open(plugin: &Descriptor, actions: Arc<dyn clap_extensions::host::HostActions>) -> Result<Opened, PluginError> {
     let unhosted = |why: &str| PluginError::LoadFailed {
         id: plugin.id.to_string(),
         why: why.into(),
@@ -95,11 +95,12 @@ fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
     let bundles = || -> Result<[PathBuf; 1], PluginError> { Ok([plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?]) };
     match plugin.id.format {
         Format::Clap => {
-            let host = clap_alone();
+            let host = clap_alone(Some(actions));
             host.scan_only(&bundles()?);
             Ok(Opened {
                 host: Arc::new(host.clone()),
-                sound: Arc::new(host),
+                sound: Arc::new(host.clone()),
+                feed: Some(Arc::new(host)),
             })
         }
         Format::Vst3 => {
@@ -109,6 +110,7 @@ fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
             Ok(Opened {
                 host: Arc::new(host.clone()),
                 sound: Arc::new(host),
+                feed: None,
             })
         }
         // An Audio Unit is the system's: found by its codes, no file read.
@@ -119,6 +121,7 @@ fn open(plugin: &Descriptor) -> Result<Opened, PluginError> {
             Ok(Opened {
                 host: Arc::new(host.clone()),
                 sound: Arc::new(host),
+                feed: None,
             })
         }
         #[cfg(not(target_os = "macos"))]

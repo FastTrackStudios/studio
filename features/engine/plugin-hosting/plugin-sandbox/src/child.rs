@@ -6,20 +6,22 @@ use std::{
     io::{self, BufRead, Write},
     path::Path,
     sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
     },
     thread::JoinHandle,
 };
 
 use plugin_audio::PluginSound;
-use plugin_host::{Descriptor, InstanceAction, InstanceId, PluginError, PluginHost as _, PluginHostRef};
+use clap_extensions::{ExtError, host::HostActions};
+use plugin_host::{Descriptor, InstanceAction, InstanceId, PluginError, PluginHost as _, PluginHostRef, TimelineFeed as _, TimelineFeedRef};
 use serde::Serialize;
 
 use crate::{
     region::Region,
     serve::{Served, serve},
-    wire::{self, Answer, Request},
+    wire::{self, Answer, Call, CallError, Called, Line, Reply, Request},
 };
 
 /// A format's host in this process, opened for one plug-in: what the
@@ -27,6 +29,8 @@ use crate::{
 pub struct Opened {
     pub host: PluginHostRef,
     pub sound: Arc<dyn PluginSound>,
+    /// Its track's timeline, for a format that has a way to give it (CLAP).
+    pub feed: Option<TimelineFeedRef>,
 }
 
 /// The thread serving blocks, and how to stop it.
@@ -60,17 +64,31 @@ struct Loaded {
     serving: Option<Serving>,
 }
 
+/// What the child's assembly is given to open a plug-in: its descriptor,
+/// and the engine's actions as the child reaches them (`host-actions/1`).
+pub type Open<'a> = dyn Fn(&Descriptor, Arc<dyn HostActions>) -> Result<Opened, PluginError> + 'a;
+
 /// Answer the engine on `from`/`to` until the pipe closes, loading the
-/// plug-in through `open`. Releases the instance before returning.
+/// plug-in through `open`. A plug-in's calls of the engine's actions go
+/// out on `to` too and are answered on `from` (read on a thread of its
+/// own, so a call can wait while a request is served). Releases the
+/// instance before returning.
 ///
 /// # Errors
 ///
 /// A pipe broke (a closed pipe is the normal end, `Ok`).
-pub fn run(open: &dyn Fn(&Descriptor) -> Result<Opened, PluginError>, from: &mut dyn BufRead, to: &mut dyn Write) -> io::Result<()> {
+pub fn run(open: &Open<'_>, from: Box<dyn BufRead + Send>, to: Box<dyn Write + Send>) -> io::Result<()> {
+    let to = Arc::new(Mutex::new(to));
+    let (requests, replies) = split(from)?;
+    let parent: Arc<dyn HostActions> = Arc::new(ParentActions {
+        to: Arc::clone(&to),
+        replies: Mutex::new(replies),
+        next: AtomicU64::new(1),
+    });
     let mut loaded: Option<Loaded> = None;
-    while let Some(request) = wire::receive::<Request>(from)? {
+    for request in requests {
         let answer = match (&mut loaded, request) {
-            (None, Request::Load { plugin }) => load(open, &plugin).map(|made| {
+            (None, Request::Load { plugin }) => load(open, &plugin, Arc::clone(&parent)).map(|made| {
                 loaded = Some(made);
                 serde_json::Value::Null
             }),
@@ -78,7 +96,7 @@ pub fn run(open: &dyn Fn(&Descriptor) -> Result<Opened, PluginError>, from: &mut
             (None, _) => Err(PluginError::NoSuchInstance { id: InstanceId(0) }),
             (Some(loaded), request) => answer(loaded, request),
         };
-        wire::send(to, &answer)?;
+        wire::send(&mut **lock(&to), &answer)?;
     }
     if let Some(loaded) = loaded {
         release(loaded);
@@ -86,8 +104,87 @@ pub fn run(open: &dyn Fn(&Descriptor) -> Result<Opened, PluginError>, from: &mut
     Ok(())
 }
 
-fn load(open: &dyn Fn(&Descriptor) -> Result<Opened, PluginError>, plugin: &Descriptor) -> Result<Loaded, PluginError> {
-    let opened = open(plugin)?;
+fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `from` read on a thread of its own: the engine's requests, and its
+/// replies to the plug-in's calls, each on a channel. Both end with the pipe.
+fn split(mut from: Box<dyn BufRead + Send>) -> io::Result<(mpsc::Receiver<Request>, mpsc::Receiver<Reply>)> {
+    let (request, requests) = mpsc::channel();
+    let (reply, replies) = mpsc::channel();
+    std::thread::Builder::new().name("sandbox pipe".into()).spawn(move || {
+        while let Ok(Some(line)) = wire::receive_either::<Request, Reply>(&mut *from) {
+            let sent = match line {
+                Line::Main(asked) => request.send(asked).is_ok(),
+                Line::Call(answered) => reply.send(answered).is_ok(),
+            };
+            if !sent {
+                return;
+            }
+        }
+    })?;
+    Ok((requests, replies))
+}
+
+/// The engine's actions, reached over the pipes.
+struct ParentActions {
+    to: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// Calls are one at a time (they come from the plug-in's main thread).
+    replies: Mutex<mpsc::Receiver<Reply>>,
+    next: AtomicU64,
+}
+
+impl ParentActions {
+    fn call(&self, call: Call) -> Result<serde_json::Value, ExtError> {
+        let replies = lock(&self.replies);
+        let number = self.next.fetch_add(1, Ordering::Relaxed);
+        wire::send_call(&mut **lock(&self.to), &Called { number, call }).map_err(|why| ExtError::Failed(why.to_string()))?;
+        loop {
+            let reply = replies.recv().map_err(|_| ExtError::Failed("the engine has gone".into()))?;
+            if reply.number == number {
+                return reply.answer.map_err(|failed| match failed {
+                    CallError::Unsupported => ExtError::Unsupported,
+                    CallError::NotFound { what } => ExtError::NotFound(what),
+                    CallError::Failed { why } => ExtError::Failed(why),
+                });
+            }
+        }
+    }
+
+    fn text(&self, call: Call) -> Result<String, ExtError> {
+        let value = self.call(call)?;
+        value.as_str().map(str::to_owned).ok_or_else(|| ExtError::Failed("not text".into()))
+    }
+}
+
+impl HostActions for ParentActions {
+    fn list(&self) -> Result<String, ExtError> {
+        self.text(Call::List)
+    }
+
+    fn describe(&self, id: &str) -> Result<String, ExtError> {
+        self.text(Call::Describe { id: id.into() })
+    }
+
+    fn run(&self, id: &str, args_json: &str) -> Result<String, ExtError> {
+        self.text(Call::Run {
+            id: id.into(),
+            args_json: args_json.into(),
+        })
+    }
+
+    fn load_file(&self, reference: &str, blake3: Option<&str>) -> Result<Vec<u8>, ExtError> {
+        let value = self.call(Call::LoadFile {
+            reference: reference.into(),
+            blake3: blake3.map(str::to_owned),
+        })?;
+        serde_json::from_value(value).map_err(|why| ExtError::Failed(why.to_string()))
+    }
+}
+
+fn load(open: &Open<'_>, plugin: &Descriptor, actions: Arc<dyn HostActions>) -> Result<Loaded, PluginError> {
+    let opened = open(plugin, actions)?;
     let instance = opened.host.instantiate(plugin.id.clone())?;
     Ok(Loaded {
         opened,
@@ -132,6 +229,14 @@ fn answer(loaded: &mut Loaded, request: Request) -> Answer {
             }
             json(())
         }
+        Request::SetTimeline { timeline } => match &loaded.opened.feed {
+            Some(feed) => json(feed.set_timeline(instance, timeline)?),
+            None => json(()),
+        },
+        Request::PlaybackClaimed => match &loaded.opened.feed {
+            Some(feed) => json(feed.playback_claimed(instance)?),
+            None => json(false),
+        },
     }
 }
 

@@ -35,11 +35,16 @@ pub enum Purpose {
 }
 
 /// The FTS host extensions (`com.fasttrackstudio.*`) a sandbox forwards to
-/// its child. None yet: `host-timeline/1`, `host-actions/1` and
-/// `host-events/1` are answered only in the engine's process, so a plug-in
-/// that asks for one runs there ([`place`]). They're CLAP's alone: VST3 and
-/// Audio Units have nothing like them.
-pub const SANDBOX_FORWARDS: &[&str] = &[];
+/// its child: the timeline and its claim (from the engine to the child),
+/// the engine's actions (from the child to the engine), and their events
+/// (the `timeline` topic, answered in the child). A plug-in that asks for
+/// one not listed runs in the engine ([`place`]). They're CLAP's alone:
+/// VST3 and Audio Units have nothing like them.
+pub const SANDBOX_FORWARDS: &[&str] = &[
+    "com.fasttrackstudio.host-timeline/1",
+    "com.fasttrackstudio.host-actions/1",
+    "com.fasttrackstudio.host-events/1",
+];
 
 /// Why a plug-in runs where it does, for the screen that shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

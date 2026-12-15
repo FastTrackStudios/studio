@@ -678,6 +678,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let keep_pitch = audio_item_player::KeepPitch::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
+        claimed: Default::default(),
+        claimed_by: Default::default(),
         live: Live {
             control: midi_in_control,
             ports: None,

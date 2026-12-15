@@ -25,6 +25,7 @@ use std::{
 };
 
 use parameters::{Normalized, Parameter, ParameterId};
+use clap_extensions::{ExtError, host::HostActions};
 use plugin_audio::PluginSound;
 use plugin_host::{
     Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, ParameterChange, PluginError,
@@ -37,7 +38,7 @@ use crate::{
     SandboxedProcessor, Watch,
     launch::{Launch, Process},
     region::{Region, Shape},
-    wire::{self, Answer, Request},
+    wire::{self, Answer, Call, CallError, Called, Line, Reply, Request},
 };
 
 /// How often the watcher looks at a child.
@@ -59,6 +60,9 @@ pub struct Setup {
     /// Where block regions are made (a memory-backed folder where there is
     /// one).
     pub regions: PathBuf,
+    /// The engine's actions, for plug-ins in children that call them
+    /// (`host-actions/1`); `None` answers every call unsupported.
+    pub actions: Option<Arc<dyn HostActions>>,
 }
 
 /// How long a block waits for its child.
@@ -87,7 +91,7 @@ struct Inner {
 /// One child, as the host holds it.
 struct Child {
     plugin: Descriptor,
-    to: Mutex<Box<dyn Write + Send>>,
+    to: Arc<Mutex<Box<dyn Write + Send>>>,
     answers: Mutex<Receiver<Answer>>,
     process: Arc<Mutex<Box<dyn Process>>>,
     watch: Arc<Watch>,
@@ -183,18 +187,32 @@ impl SandboxHost {
         let launched = self.0.setup.launch.launch(&plugin).map_err(failed)?;
         let (answered, answers) = mpsc::channel();
         let mut from = launched.from;
+        let to = Arc::new(Mutex::new(launched.to));
+        let (replying, actions) = (Arc::clone(&to), self.0.setup.actions.clone());
         spawn("sandbox answers", move || {
             // Ends with the pipe: the receiver then hears it's gone.
-            while let Ok(Some(answer)) = wire::receive::<Answer>(&mut *from) {
-                if answered.send(answer).is_err() {
-                    return;
+            while let Ok(Some(line)) = wire::receive_either::<Answer, Called>(&mut *from) {
+                match line {
+                    Line::Main(answer) => {
+                        if answered.send(answer).is_err() {
+                            return;
+                        }
+                    }
+                    Line::Call(called) => {
+                        let reply = Reply {
+                            number: called.number,
+                            answer: answer_call(actions.as_deref(), called.call),
+                        };
+                        // A child that has gone hears nothing: its end shows.
+                        let _ = wire::send_call(&mut **lock(&replying), &reply);
+                    }
                 }
             }
         })
         .map_err(failed)?;
         let child = Arc::new(Child {
             plugin,
-            to: Mutex::new(launched.to),
+            to,
             answers: Mutex::new(answers),
             process: Arc::new(Mutex::new(launched.process)),
             watch,
@@ -254,6 +272,25 @@ impl SandboxHost {
             .filter(|health| *health != Health::Fine)
             .unwrap_or_else(|| self.0.setup.catalog.health(id.clone()))
     }
+}
+
+/// A plug-in's call of the engine's actions, answered by them.
+fn answer_call(actions: Option<&dyn HostActions>, call: Call) -> Result<serde_json::Value, CallError> {
+    let Some(actions) = actions else { return Err(CallError::Unsupported) };
+    let text = |answer: Result<String, ExtError>| answer.map(serde_json::Value::String);
+    let answered = match call {
+        Call::List => text(actions.list()),
+        Call::Describe { id } => text(actions.describe(&id)),
+        Call::Run { id, args_json } => text(actions.run(&id, &args_json)),
+        Call::LoadFile { reference, blake3 } => actions
+            .load_file(&reference, blake3.as_deref())
+            .map(|bytes| serde_json::to_value(bytes).expect("bytes serialize")),
+    };
+    answered.map_err(|why| match why {
+        ExtError::Unsupported => CallError::Unsupported,
+        ExtError::NotFound(what) => CallError::NotFound { what },
+        ExtError::Failed(why) => CallError::Failed { why },
+    })
 }
 
 /// Close the child's pipe: it releases its instance and ends (killed after
@@ -505,4 +542,16 @@ fn carry(child: &Arc<Child>, saved: State, lifecycle: &Lifecycle, serving: Optio
         *lock(&child.serving) = Some((region, rate));
     }
     Ok(())
+}
+
+/// Each child's instance's track timeline, and its plug-in's claim of its
+/// playback, asked of the child (its format's host answers, or nothing).
+impl plugin_host::TimelineFeed for SandboxHost {
+    fn set_timeline(&self, instance: InstanceId, timeline: Option<plugin_host::TrackTimeline>) -> Result<(), PluginError> {
+        self.ask(instance, &Request::SetTimeline { timeline })
+    }
+
+    fn playback_claimed(&self, instance: InstanceId) -> Result<bool, PluginError> {
+        self.ask(instance, &Request::PlaybackClaimed)
+    }
 }

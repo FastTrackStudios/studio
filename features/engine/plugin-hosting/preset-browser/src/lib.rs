@@ -237,10 +237,10 @@ impl PresetBrowser {
     }
 
     fn matches(&self, preset: &Preset) -> bool {
-        if let Some(want) = &self.category {
-            if preset.category.as_deref() != Some(want.as_str()) {
-                return false;
-            }
+        if let Some(want) = &self.category
+            && preset.category.as_deref() != Some(want.as_str())
+        {
+            return false;
         }
         let query = self.query.trim().to_lowercase();
         if query.is_empty() {
