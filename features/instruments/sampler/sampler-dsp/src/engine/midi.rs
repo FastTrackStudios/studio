@@ -2781,9 +2781,9 @@ impl SampleEngine {
             "zoned spawn"
         );
 
-        let Some(data) = self.cache.get_loaded(&path) else {
+        let Some(data) = self.cache.get_loaded(path) else {
             self.cache_misses.set(self.cache_misses.get().saturating_add(1));
-            self.record_cache_miss(&path);
+            self.record_cache_miss(path);
             // This is a note the player pressed that produced NO SOUND, and
             // until now the zoned path dropped it in silence: no trace event,
             // and no bump of the process-wide counter — so `notes_dropped()`
@@ -2801,7 +2801,7 @@ impl SampleEngine {
                 reason: MissReason::NotLoaded,
             });
             // Warm it off-thread so the next hit of this note sounds.
-            self.cache.warm_async(&path);
+            self.cache.warm_async(path);
             return false;
         };
         let num_frames = data.num_frames;
@@ -3045,7 +3045,7 @@ impl SampleEngine {
         };
         let flex_env = amp_env_for(
             &self.patch.spec,
-            &flex_artic,
+            flex_artic,
             &self.patch.spec.zones[idx].dynamic,
             &kind,
             is_sustain_layer,
@@ -3055,7 +3055,7 @@ impl SampleEngine {
         let flex_env2 = self
             .patch
             .spec
-            .articulation(&flex_artic)
+            .articulation(flex_artic)
             .filter(|a| !a.amp_env2.is_empty())
             .and_then(|a| {
                 let t: voice::Segments<(f32, f32, f32)> = a.amp_env2.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
@@ -3349,7 +3349,7 @@ impl SampleEngine {
                 let k = self
                     .patch
                     .spec
-                    .articulation(&flex_artic)
+                    .articulation(flex_artic)
                     .and_then(|a| a.release_curve_k)
                     .unwrap_or(self.patch.spec.performance.release_curve_k);
                 voice = voice.with_release_curve(k);

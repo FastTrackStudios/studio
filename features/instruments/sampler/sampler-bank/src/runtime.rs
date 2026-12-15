@@ -223,9 +223,7 @@ impl EngineInstance {
             }
         }
         for layer in &mut self.layers {
-            for s in &mut layer.out_buffer {
-                *s = 0.0;
-            }
+            layer.out_buffer.fill(0.0);
         }
 
         if self.muted {
@@ -249,8 +247,8 @@ impl EngineInstance {
             let pr = layer.pan_r;
             for (out_pair, in_pair) in layer
                 .out_buffer
-                .chunks_exact_mut(2)
-                .zip(src.chunks_exact(2))
+                .as_chunks_mut::<2>().0.iter_mut()
+                .zip(src.as_chunks::<2>().0)
             {
                 out_pair[0] += in_pair[0] * pl;
                 out_pair[1] += in_pair[1] * pr;
@@ -303,7 +301,7 @@ impl EngineInstance {
         let (pl, pr) = (layer.pan_l, layer.pan_r);
         for (bus, out) in outputs.iter_mut().enumerate() {
             let src = &self.routed_scratches[bus * nmics + layer.mic_index];
-            for (out_pair, in_pair) in out.chunks_exact_mut(2).zip(src.chunks_exact(2)) {
+            for (out_pair, in_pair) in out.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0) {
                 out_pair[0] += in_pair[0] * pl;
                 out_pair[1] += in_pair[1] * pr;
             }
@@ -1002,13 +1000,12 @@ fn accumulate_edge_into_module(
                 let (a, b) = modules.split_at_mut(module_idx);
                 (&b[0], &mut a[target_mod_idx])
             };
-            if let Some(src) = lo.output_buffer(port_idx) {
-                if let Some(dst) = hi.input_buffer_mut(target_port_idx) {
+            if let Some(src) = lo.output_buffer(port_idx)
+                && let Some(dst) = hi.input_buffer_mut(target_port_idx) {
                     for (d, s) in dst.iter_mut().zip(src.iter()) {
                         *d += *s * g;
                     }
                 }
-            }
         }
         _ => {}
     }
@@ -1116,11 +1113,9 @@ fn topo_sort_modules(edges: &[ResolvedEdge], n: usize) -> Result<Vec<usize>, sam
                 module_idx: dst, ..
             },
         ) = (edge.from, edge.to)
-        {
-            if src != dst && !deps[dst].contains(&src) {
+            && src != dst && !deps[dst].contains(&src) {
                 deps[dst].push(src);
             }
-        }
     }
     // Kahn's algorithm.
     let mut indeg: Vec<usize> = (0..n).map(|i| deps[i].len()).collect();

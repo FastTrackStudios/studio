@@ -38,12 +38,12 @@ const FORMAT: Format = Format {
 fn storm(n: u32, events: &mut Vec<MidiEvent>) {
     events.clear();
     let root = |n: u32| 36 + (n * 7 % 48) as u8;
-    if n % 3 == 0 {
+    if n.is_multiple_of(3) {
         for (k, step) in [0, 4, 7].into_iter().enumerate() {
             events.push(MidiEvent::note_on(10 + 40 * k as u32, 0, root(n) + step, 40 + (n * 13 % 87) as u8));
         }
     }
-    if n >= 12 && (n - 12) % 3 == 0 {
+    if n >= 12 && (n - 12).is_multiple_of(3) {
         for (k, step) in [0, 4, 7].into_iter().enumerate() {
             events.push(MidiEvent::note_off(5 + 50 * k as u32, 0, root(n - 12) + step));
         }

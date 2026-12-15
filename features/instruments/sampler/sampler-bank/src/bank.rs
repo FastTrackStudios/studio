@@ -552,13 +552,11 @@ impl SamplerBank {
             preset.all_notes_off();
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].all_notes_off();
                 }
-            }
-        }
     }
 
     pub fn panic(&mut self, id: &str) {
@@ -570,13 +568,11 @@ impl SamplerBank {
             preset.panic();
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].panic();
                 }
-            }
-        }
     }
 
     /// Instrument or preset `id` as loaded: every voice gone, its round
@@ -591,13 +587,11 @@ impl SamplerBank {
             preset.restart();
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].restart();
                 }
-            }
-        }
     }
 
     pub fn set_midi_channel(&mut self, id: impl Into<InstrumentId>, channel: u8) {
@@ -611,13 +605,11 @@ impl SamplerBank {
             return;
         }
         // Try as preset:engine.
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].muted = muted;
                 }
-            }
-        }
     }
 
     /// Reach an instrument's [`SamplerBlock`](crate::block::SamplerBlock) for a
@@ -628,13 +620,11 @@ impl SamplerBank {
             f(&mut slot.engine.block);
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     f(&mut preset.engines[idx].block);
                 }
-            }
-        }
     }
 
     /// Pin an instrument to a single articulation (e.g. `"Leg"`); `None` clears.
@@ -654,13 +644,11 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get(id) {
             return Some(slot.engine.block.articulation().to_string());
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
-            if let Some(preset) = self.presets.get(prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id)
+            && let Some(preset) = self.presets.get(prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
                     return Some(preset.engines[idx].block.articulation().to_string());
                 }
-            }
-        }
         None
     }
 
@@ -701,13 +689,11 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get(id) {
             return Some(f(&slot.engine.block));
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
-            if let Some(preset) = self.presets.get(prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id)
+            && let Some(preset) = self.presets.get(prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
                     return Some(f(&preset.engines[idx].block));
                 }
-            }
-        }
         None
     }
 
@@ -854,9 +840,9 @@ impl SamplerBank {
             }
             return true;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].render_routed_buses(
                         outputs,
                         route_longs,
@@ -865,8 +851,6 @@ impl SamplerBank {
                     );
                     return true;
                 }
-            }
-        }
         false
     }
 
@@ -990,13 +974,11 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get(id) {
             return slot.engine.block.warm_note(note);
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
-            if let Some(preset) = self.presets.get(prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id)
+            && let Some(preset) = self.presets.get(prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
                     return preset.engines[idx].block.warm_note(note);
                 }
-            }
-        }
         PreloadStats::default()
     }
 
@@ -1238,14 +1220,12 @@ impl SamplerBank {
                 slot.engine.block.total_sample_count(),
             );
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
-            if let Some(preset) = self.presets.get(prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id)
+            && let Some(preset) = self.presets.get(prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
                     let b = &preset.engines[idx].block;
                     return (b.loaded_sample_count(), b.total_sample_count());
                 }
-            }
-        }
         if let Some(preset) = self.presets.get(id) {
             return preset
                 .engines
@@ -1265,13 +1245,11 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get(id) {
             return slot.engine.active_voices();
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
-            if let Some(preset) = self.presets.get(prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id)
+            && let Some(preset) = self.presets.get(prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
                     return preset.engines[idx].active_voices();
                 }
-            }
-        }
         if let Some(preset) = self.presets.get(id) {
             return preset.active_voices();
         }
@@ -1283,13 +1261,11 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get(id) {
             return slot.engine.stolen_voices();
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id) {
-            if let Some(preset) = self.presets.get(prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id)
+            && let Some(preset) = self.presets.get(prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(engine_id) {
                     return preset.engines[idx].stolen_voices();
                 }
-            }
-        }
         if let Some(preset) = self.presets.get(id) {
             return preset.stolen_voices();
         }
@@ -1456,13 +1432,11 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get_mut(id) {
             return Ok(slot.engine.block.preload_samples());
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     return Ok(preset.engines[idx].block.preload_samples());
                 }
-            }
-        }
         Err(eyre::eyre!("instrument not loaded: {id}"))
     }
 
@@ -1472,8 +1446,8 @@ impl SamplerBank {
         if let Some(slot) = self.instruments.get_mut(target) {
             return slot.engine.block.warm_note_samples(note, velocity);
         }
-        if let Some(preset) = self.presets.get_mut(id) {
-            if let Some(targets) = preset.note_routing.get(&note).cloned() {
+        if let Some(preset) = self.presets.get_mut(id)
+            && let Some(targets) = preset.note_routing.get(&note).cloned() {
                 let mut out = PreloadStats::default();
                 for (ti, _artic) in targets {
                     let s = preset.engines[ti].block.warm_note_samples(note, velocity);
@@ -1483,14 +1457,11 @@ impl SamplerBank {
                 }
                 return out;
             }
-        }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     return preset.engines[idx].block.warm_note_samples(note, velocity);
                 }
-            }
-        }
         PreloadStats::default()
     }
 
@@ -1536,8 +1507,8 @@ impl SamplerBank {
             return;
         }
         // id may itself be a preset prefix.
-        if let Some(preset) = self.presets.get_mut(id) {
-            if let Some(targets) = preset.note_routing.get(&note).cloned() {
+        if let Some(preset) = self.presets.get_mut(id)
+            && let Some(targets) = preset.note_routing.get(&note).cloned() {
                 for (ti, artic) in targets {
                     preset.engines[ti]
                         .block
@@ -1545,15 +1516,12 @@ impl SamplerBank {
                 }
                 return;
             }
-        }
         // id may be a `<prefix>:<engine>` ref.
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].block.note_on(note, velocity);
                 }
-            }
-        }
     }
 
     pub fn note_off(&mut self, id: &str, note: u8) {
@@ -1563,21 +1531,18 @@ impl SamplerBank {
             slot.engine.block.note_off(note);
             return;
         }
-        if let Some(preset) = self.presets.get_mut(id) {
-            if let Some(targets) = preset.note_routing.get(&note).cloned() {
+        if let Some(preset) = self.presets.get_mut(id)
+            && let Some(targets) = preset.note_routing.get(&note).cloned() {
                 for (ti, _artic) in targets {
                     preset.engines[ti].block.note_off(note);
                 }
                 return;
             }
-        }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].block.note_off(note);
                 }
-            }
-        }
     }
 
     pub fn note_off_with_velocity(&mut self, id: &str, note: u8, velocity: u8) {
@@ -1587,8 +1552,8 @@ impl SamplerBank {
             slot.engine.block.note_off_with_velocity(note, velocity);
             return;
         }
-        if let Some(preset) = self.presets.get_mut(id) {
-            if let Some(targets) = preset.note_routing.get(&note).cloned() {
+        if let Some(preset) = self.presets.get_mut(id)
+            && let Some(targets) = preset.note_routing.get(&note).cloned() {
                 for (ti, _artic) in targets {
                     preset.engines[ti]
                         .block
@@ -1596,16 +1561,13 @@ impl SamplerBank {
                 }
                 return;
             }
-        }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx]
                         .block
                         .note_off_with_velocity(note, velocity);
                 }
-            }
-        }
     }
 
     pub fn cc(&mut self, id: &str, controller: u8, value: u8) {
@@ -1613,13 +1575,11 @@ impl SamplerBank {
             slot.engine.block.cc(controller, value);
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].block.cc(controller, value);
                 }
-            }
-        }
     }
 
     pub fn channel_aftertouch(&mut self, id: &str, value: u8) {
@@ -1627,13 +1587,11 @@ impl SamplerBank {
             slot.engine.block.channel_aftertouch(value);
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].block.channel_aftertouch(value);
                 }
-            }
-        }
     }
 
     pub fn poly_aftertouch(&mut self, id: &str, note: u8, value: u8) {
@@ -1641,13 +1599,11 @@ impl SamplerBank {
             slot.engine.block.poly_aftertouch(note, value);
             return;
         }
-        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned() {
-            if let Some(preset) = self.presets.get_mut(&prefix) {
-                if let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
+        if let Some((prefix, engine_id)) = self.instrument_to_preset.get(id).cloned()
+            && let Some(preset) = self.presets.get_mut(&prefix)
+                && let Some(&idx) = preset.engine_id_to_idx.get(&engine_id) {
                     preset.engines[idx].block.poly_aftertouch(note, value);
                 }
-            }
-        }
     }
 
     pub fn midi_message(&mut self, channel: u8, status: u8, data1: u8, data2: u8) {
@@ -1807,7 +1763,7 @@ impl SamplerBank {
             slot.engine.render(block_frames);
             if let Some(port) = slot.engine.ports.first() {
                 let src = &slot.engine.layers[port.layer_index].out_buffer;
-                for (m, s) in output.chunks_exact_mut(2).zip(src.chunks_exact(2)) {
+                for (m, s) in output.as_chunks_mut::<2>().0.iter_mut().zip(src.as_chunks::<2>().0) {
                     m[0] += s[0] * left;
                     m[1] += s[1] * right;
                 }
