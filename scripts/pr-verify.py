@@ -21,7 +21,9 @@ What it does, for PR <n> (the same checks as `just ci-pr`, `.github/workflows/ci
                   finding in a file the PR touches (main has older ones: reported, not red)
         layout    scripts/layout-gate.py
         tests     scripts/ci-tests.py: the fast set plus the affected packages (known failures are
-                  reported, not red)
+                  reported, not red). A failure not on that list is run again on the PR's merge base:
+                  if it fails there too it is not this PR's, so it is reported, not red; one that passes
+                  there (or isn't there) is red. A test binary running over 10 minutes is killed and red.
         rt-check  scripts/rt-check.py
         scripts   the gates' own tests
      A docs-only PR runs none of them and posts `local/docs`.
@@ -196,6 +198,36 @@ def count_tests(lines: Iterable[str]) -> tuple[int, int, int]:
             for i in range(3):
                 total[i] += int(m.group(i + 1))
     return total[0], total[1], total[2]
+
+
+TEST_OUTCOME = re.compile(r"^test (.+?) \.\.\. (ok|FAILED|ignored)")
+
+
+def test_outcomes(lines: Iterable[str]) -> dict[str, str]:
+    """libtest's `test <path> ... ok|FAILED|ignored` lines of a log: path -> outcome."""
+    return {m.group(1): m.group(2) for line in lines if (m := TEST_OUTCOME.match(line))}
+
+
+def baseline_groups(unknown: list[dict]) -> tuple[list[tuple[str, dict[str, str]]], list[str]]:
+    """What to run again on the base for the failures ci-tests called new (`{"name": "binary::path", "rerun": "-p crate --test file"}`).
+
+    (the runs: cargo's arguments with {test path: full name} of each, the failures that cannot be run
+    again for want of cargo's hint, which stay red)."""
+    groups: dict[str, dict[str, str]] = {}
+    unverifiable = []
+    for failure in unknown:
+        if not failure.get("rerun"):
+            unverifiable.append(failure["name"])
+            continue
+        groups.setdefault(failure["rerun"], {})[failure["name"].split("::", 1)[1]] = failure["name"]
+    return list(groups.items()), unverifiable
+
+
+def judge_baseline(names: list[str], on_base: dict[str, str]) -> tuple[list[str], list[str]]:
+    """(failing on the base too, the others) of the failures `names`; `on_base` is full name -> outcome there.
+
+    One that passes on the base, or isn't there (the PR's own test), is the PR's: red."""
+    return [n for n in names if on_base.get(n) == "FAILED"], [n for n in names if on_base.get(n) != "FAILED"]
 
 
 def clip(text: str, limit: int = DESCRIPTION_LIMIT) -> str:
@@ -448,8 +480,8 @@ def stream(argv: list[str], cwd: Path, log: Path, on_line: Callable[[str], None]
 class Checks:
     """The steps, run in one checkout."""
 
-    def __init__(self, work: Path, run: Run, logs: Path, changed: list[str], strict_clippy: bool = False) -> None:
-        self.work, self.run, self.logs, self.changed, self.strict_clippy = work, run, logs, changed, strict_clippy
+    def __init__(self, work: Path, run: Run, logs: Path, changed: list[str], strict_clippy: bool = False, keep: bool = False) -> None:
+        self.work, self.run, self.logs, self.changed, self.strict_clippy, self.keep = work, run, logs, changed, strict_clippy, keep
         self.prefix = shell_prefix()
         self.rail: dict | None = None
         self.metadata: dict | None = None
@@ -589,7 +621,9 @@ class Checks:
     def tests(self, step: Step) -> None:
         kind, names, why = self.scope("cargo.test")
         extra = [] if kind != "packages" else names
-        argv = ["python3", "-I", "scripts/ci-tests.py", "--fast"] + (["--also", ",".join(extra)] if extra else [])
+        failures = self.logs / "tests-failures.json"
+        failures.unlink(missing_ok=True)
+        argv = ["python3", "-I", "scripts/ci-tests.py", "--fast", "--failures-json", str(failures)] + (["--also", ",".join(extra)] if extra else [])
 
         def describe(code: int, lines: list[str]) -> str:
             passed, failed, ignored = count_tests(lines)
@@ -597,8 +631,64 @@ class Checks:
             ending = f"; {verdict}" if failed else (f"; exited {code}" if code else "")
             return f"{passed} passed, {failed} failed, {ignored} ignored; fast set + {len(extra)} package(s)" + ending
 
-        self.command(step, argv, "tests", describe)
+        lines = self.command(step, argv, "tests", describe)
         self.run.note += f"\n**Tests** ran the fast set plus {len(extra)} affected package(s) ({why}): " + (", ".join(f"`{n}`" for n in extra) or "none")
+        if step.state == "failure":
+            self.against_base(step, failures, count_tests(lines))
+
+    def base_checkout(self) -> Path:
+        """The merge base, in a worktree of its own next to the PR's (its `target/` is the cost, so it goes after a run)."""
+        tree = self.work.parent / ".pr-verify" / f"base-{self.run.base[:10]}"
+        if tree.exists():
+            git("checkout", "--quiet", "--detach", self.run.base, cwd=tree)
+        else:
+            tree.parent.mkdir(parents=True, exist_ok=True)
+            git("worktree", "add", "--quiet", "--detach", str(tree), self.run.base, cwd=self.work)
+        return tree
+
+    def against_base(self, step: Step, failures: Path, counts: tuple[int, int, int]) -> None:
+        """Failures that are new to ci-tests but fail on the PR's merge base too are not the PR's: report them, don't block.
+
+        Only named tests are run again. A binary that crashed, hung or did not compile, or a test cargo gave no
+        way to run again, stays red. A test that passes on the base, or doesn't exist there, is the PR's: red."""
+        try:
+            data = json.loads(failures.read_text())
+        except (OSError, ValueError):
+            return
+        if not data["unknown"] or data["crashed"] or data["timed_out"] or data["compile_errors"]:
+            return
+        groups, unverifiable = baseline_groups(data["unknown"])
+        names = [f["name"] for f in data["unknown"]]
+        short = short_of_disk(shutil.disk_usage(build_disk(self.work)).free / 1e9, ignore=bool(os.environ.get("PR_VERIFY_IGNORE_DISK")))
+        if unverifiable or short:
+            step.output = f"Not run again on the base ({short or 'no way to run ' + ', '.join(unverifiable)}).\n\n" + step.output
+            return
+        base = self.run.base[:10]
+        print(f"== {len(names)} failing test(s) are new to the list: running them on the merge base {base}", flush=True)
+        tree = self.base_checkout()
+        on_base: dict[str, str] = {}
+        try:
+            for i, (args, tests) in enumerate(groups):
+                lines: list[str] = []
+                argv = [*self.prefix, "python3", "-I", str(self.work / "scripts" / "ci-tests.py"), "--rerun", args, "--in", str(tree), "--", *tests]
+                stream(argv, self.work, self.logs / f"tests-on-base-{i}.log", lambda l: (lines.append(l), print(l))[0])
+                for path, outcome in test_outcomes(lines).items():
+                    if path in tests:
+                        on_base[tests[path]] = outcome
+        finally:
+            if not self.keep:
+                subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=self.work, capture_output=True)
+        also, new = judge_baseline(names, on_base)
+        passed, failed, _ = counts
+        if new:
+            step.description = clip(f"{passed} passed, {failed} failed: {len(new)} new, {len(also)} also fail on main @{base}")
+            step.output = f"These fail here and pass on the merge base {base} (or are not there), so they are this PR's:\n" + "\n".join(f"  {n}" for n in new) + "\n\n" + step.output
+        else:
+            step.state = "success"
+            step.description = clip(f"{passed} passed; {failed} failed, all also failing on main @{base}: not this PR's, not red")
+            step.output = ""
+        if also:
+            self.run.note += f"\n**Tests failing on the merge base `{base}` too** (run again there; reported, not red): " + ", ".join(f"`{n}`" for n in also)
 
     def rt_check(self, step: Step) -> None:
         self.command(step, ["python3", "-I", "scripts/rt-check.py"], "rt-check")
@@ -724,7 +814,7 @@ def run_checks(n: int, merge: bool, only: list[str] | None, post: bool, keep: bo
     if poster.gh:
         poster.status(SUMMARY, "pending", f"running on {run.host}")
 
-    checks = Checks(work, run, logs, changed, strict_clippy)
+    checks = Checks(work, run, logs, changed, strict_clippy, keep)
     try:
         for step in run.steps:
             poster.status(step.context, "pending", f"running on {run.host}")

@@ -37,7 +37,8 @@ ci: fmt check test test-gated
 
 # What a pull request's `PR checks` runs (.github/workflows/ci.yml): every target compiles,
 # the layout is no worse than layout-baseline.txt, the fast set's tests pass (known failures
-# in scripts/known-failures.txt are reported, not red), and no real-time path allocates (rt-check).
+# in scripts/known-failures.txt are reported, not red; a test binary over 10 minutes is killed and red),
+# and no real-time path allocates (rt-check).
 # `just ci` is the whole, stricter one
 ci-pr:
     cargo check --workspace --all-targets --locked
