@@ -12,6 +12,7 @@ fn backend(host: &Arc<FakeHost>) -> Backend {
         host: host.clone(),
         sound: host.clone(),
         reloading: Some(host.clone()),
+        feed: None,
     }
 }
 

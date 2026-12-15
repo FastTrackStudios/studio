@@ -203,6 +203,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
                 host: Arc::new(clap.clone()),
                 sound: Arc::new(clap.clone()),
                 reloading: Some(Arc::new(clap.clone())),
+                feed: Some(Arc::new(clap.clone())),
             },
         ),
         (
@@ -211,6 +212,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
                 host: Arc::new(vst3.clone()),
                 sound: Arc::new(vst3.clone()),
                 reloading: Some(Arc::new(vst3)),
+                feed: None,
             },
         ),
     ];
@@ -223,6 +225,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
                 host: Arc::new(au.clone()),
                 sound: Arc::new(au.clone()),
                 reloading: Some(Arc::new(au)),
+                feed: None,
             },
         ));
     }
@@ -243,6 +246,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
         },
         answer_within: std::time::Duration::from_secs(10),
         regions: regions_folder(),
+        actions: None,
     });
     let router = PluginRouter::new(plugin_router::Setup {
         formats: in_the_engine,
@@ -250,7 +254,8 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
             backend: Backend {
                 host: Arc::new(sandbox.clone()),
                 sound: Arc::new(sandbox.clone()),
-                reloading: Some(Arc::new(sandbox)),
+                reloading: Some(Arc::new(sandbox.clone())),
+                feed: Some(Arc::new(sandbox)),
             },
             formats: vec![Format::Clap, Format::Vst3, Format::Au],
         }),
@@ -260,7 +265,8 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
     Hosting {
         host: Arc::new(architect::Traced(router.clone())),
         sound: Box::new(move |instance, rate| plugin_audio::PluginSound::sound(&sound, instance, rate)),
-        reloading: Some(Arc::new(architect::Traced(router))),
+        reloading: Some(Arc::new(architect::Traced(router.clone()))),
+        feed: Some(Arc::new(architect::Traced(router))),
     }
 }
 
@@ -284,6 +290,7 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
         host: Arc::new(architect::Traced(host.clone())),
         sound: Box::new(move |instance, _rate| sound.processor(instance)),
         reloading: Some(Arc::new(architect::Traced(host.clone()))),
+        feed: Some(Arc::new(host.clone())),
     }
 }
 

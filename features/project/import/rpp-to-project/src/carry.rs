@@ -585,6 +585,7 @@ pub(crate) fn envelopes(
             visible: envelope.visible,
             armed: envelope.armed,
             default_shape,
+            scaling: scaling(envelope.fader_scaled),
             height: u32::try_from(envelope.lane_height).ok().filter(|height| *height > 0),
             ..Envelope::new(id, target)
         });
@@ -640,10 +641,17 @@ pub(crate) fn item_envelopes(item: item::ItemId, blocks: &[String], takes: usize
                 .collect(),
             bypassed: field("ACT ") == Some(0),
             default_shape,
+            scaling: scaling(name == "VOLENV" && field("VOLTYPE ") == Some(1)),
             ..Envelope::new(numbers.envelope(), target.address())
         });
     }
     envelopes
+}
+
+/// How a volume envelope's points are joined: along the fader where
+/// REAPER's `VOLTYPE 1` says so (its default for volume), else in amplitude.
+fn scaling(fader_scaled: bool) -> curve::Scaling {
+    if fader_scaled { curve::Scaling::Fader } else { curve::Scaling::Amplitude }
 }
 
 pub(crate) fn carry_items(from: &[rpp::types::envelope::AutomationItem], envelope: EnvelopeId, items: &mut Vec<automation::AutomationItem>) {

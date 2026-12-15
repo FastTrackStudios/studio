@@ -1,0 +1,20 @@
+# Ignition's main pages, for `just ignition-pages-gallery` (docs/ignition/pages/):
+# `name | where | press`, the words of STUDIO_LAUNCHER_AT (apps/studio/src/gallery.rs).
+# On the made-up library (apps/ignition/examples/made_up_library.rs): its one set,
+# "Sunday Morning", and no one's real show or venue. The live page leads.
+
+## The live page
+# First run, then a set loaded: each shot is drawn anew, and Ignition shows
+# the set its engine has once one is loaded, so the no-set pages come first.
+The live page · first run, no set | realtime
+Load a setlist | realtime | [data-home-press=sets]
+The live page · a set loaded | setlist=sunday-morning,tab=ignition
+
+## Ignition's other pages
+Looks | setlist=sunday-morning,tab=looks
+FX | setlist=sunday-morning,set=ignition,tab=fx
+Rig | setlist=sunday-morning,tab=rig
+Rig · addresses | setlist=sunday-morning,tab=rig,rig=addresses
+Colour presets | setlist=sunday-morning,tab=colour presets
+Cues | setlist=sunday-morning,tab=cues
+Macros | setlist=sunday-morning,set=ignition,tab=macros

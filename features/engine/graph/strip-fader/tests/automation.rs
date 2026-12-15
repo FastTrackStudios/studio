@@ -81,7 +81,30 @@ fn lane(points: &[(f64, f64, Shape)]) -> Option<Lane> {
                 ..Point::new(at, value)
             })
             .collect(),
+        ..Lane::default()
     })
+}
+
+/// A fader-scaled volume envelope (REAPER's `VOLTYPE 1`) from 0 dB to
+/// −12 dB over a second is heard as REAPER renders it: −5.6 dB halfway,
+/// where a straight line in amplitude is at −4.1 dB.
+#[test]
+fn a_fader_scaled_ramp_is_heard_as_reaper_renders_it() {
+    let scaling = curve::Scaling::Fader;
+    let lanes = Lanes {
+        volume: Some(Lane {
+            points: vec![Point::new(0.0, scaling.to_curve(1.0)), Point::new(1.0, scaling.to_curve(0.25))],
+            scaling,
+        }),
+        volume_replaces: true,
+        ..Lanes::default()
+    };
+    let settings = Settings { gain: 1.0, pan: 0.0, inverted: false, silent: false };
+    // REAPER 7's render of that ramp on a constant signal, at a quarter, half and three quarters.
+    for (at, reaper) in [(0.25, 0.728_5), (0.5, 0.522_02), (0.75, 0.366_2)] {
+        let (left, right) = lanes.gains(&settings, at);
+        assert!((f64::from(left) - reaper).abs() < 2e-4 && left == right, "at {at}: {left} against REAPER's {reaper}");
+    }
 }
 
 #[test]

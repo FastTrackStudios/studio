@@ -48,6 +48,7 @@ fn sandbox() -> SandboxHost {
         // A child's first start can wait on a cold disk.
         answer_within: Duration::from_secs(20),
         regions: std::env::temp_dir(),
+        actions: None,
     })
 }
 

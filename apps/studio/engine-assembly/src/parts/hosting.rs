@@ -287,6 +287,7 @@ impl Engine {
                 },
                 effect: node.made.kind.processor().to_string(),
                 status: node.status.clone(),
+                plays_from_timeline: mix.claimed_by.contains(id),
             })
             .collect()
     }
@@ -329,6 +330,10 @@ pub struct EffectReport {
     pub effect: String,
     #[serde(flatten)]
     pub status: EffectStatus,
+    /// Its plug-in plays its track's notes from the track's timeline (it
+    /// claimed their playback, `host-timeline/1`): they aren't sent to it.
+    #[serde(default)]
+    pub plays_from_timeline: bool,
 }
 
 /// Control surfaces, and what each has said (stamped) not yet handled.

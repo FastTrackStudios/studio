@@ -584,6 +584,7 @@ mod tests {
             lane_height: 0,
             armed: false,
             default_shape: 0,
+            fader_scaled: false,
             points: vec![EnvelopePoint {
                 position: 60.0,
                 value: 1.0,

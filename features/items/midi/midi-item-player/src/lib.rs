@@ -36,6 +36,9 @@
 //! ruler (an item played at rate 2 plays its content twice as fast, as
 //! `Placed` says); pooled content.
 
+mod timeline;
+
+pub use crate::timeline::timeline;
 use item::{Item, ItemPlayer, KindPlayer, Song};
 use midi::{Midi, MidiEvent};
 use midi_item::{Body, Message, MidiItem, TICKS_PER_QUARTER};

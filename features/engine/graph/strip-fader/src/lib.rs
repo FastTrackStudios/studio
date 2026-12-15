@@ -79,15 +79,18 @@ impl Settings {
     }
 }
 
-/// One envelope as the fader plays it: its points, in time order.
+/// One envelope as the fader plays it: its points, in time order, valued
+/// as its `scaling` joins them (a fader-scaled volume's in fader positions,
+/// [`curve::Scaling::to_curve`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lane {
     pub points: Vec<Point>,
+    pub scaling: curve::Scaling,
 }
 
 impl Lane {
     fn value(&self, seconds: f64) -> Option<f64> {
-        curve::value_at(&self.points, seconds)
+        curve::value_at(&self.points, seconds).map(|value| self.scaling.gain(value))
     }
 }
 
@@ -172,7 +175,9 @@ impl Lanes {
     /// Each envelope's value at `seconds` through `cursors` (volume,
     /// trim, pan, pre-FX pan, mute; `None` with no envelope).
     fn values_at(&self, seconds: f64, cursors: &mut Cursors) -> [Option<f64>; 5] {
-        let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| lane.as_ref().and_then(|lane| cursor.value(&lane.points, seconds));
+        let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| {
+            lane.as_ref().and_then(|lane| cursor.value(&lane.points, seconds).map(|value| lane.scaling.gain(value)))
+        };
         [
             at(&self.volume, &mut cursors.volume),
             at(&self.trim, &mut cursors.trim),

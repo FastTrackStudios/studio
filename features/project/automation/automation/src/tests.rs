@@ -594,6 +594,7 @@ mod completed {
         let get = |action| apply(action).unwrap().get(e(1)).unwrap().clone();
         assert_eq!(get(SetEnvelopePlacement { id: e(1), placement: Placement::OverMedia }).placement, Placement::OverMedia);
         assert_eq!(get(SetDefaultShape { id: e(1), shape: Shape::Square }).default_shape, Shape::Square);
+        assert_eq!(get(SetEnvelopeScaling { id: e(1), scaling: curve::Scaling::Fader }).scaling, curve::Scaling::Fader);
         assert_eq!(get(SetEnvelopeColour { id: e(1), colour: Some(0xff8800) }).colour, Some(0xff8800));
         assert_eq!(get(SetEnvelopeOrder { id: e(1), order: 3 }).order, 3);
         assert_eq!(apply(SetEnvelopeOrder { id: e(9), order: 0 }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
@@ -601,6 +602,7 @@ mod completed {
             SetEnvelopeBypassed { id: e(9), bypassed: true },
             SetEnvelopePlacement { id: e(9), placement: Placement::Lane },
             SetDefaultShape { id: e(9), shape: Shape::Linear },
+            SetEnvelopeScaling { id: e(9), scaling: curve::Scaling::Fader },
             SetEnvelopeColour { id: e(9), colour: None },
         ] {
             assert_eq!(apply(action.clone()), Err(AutomationError::NoSuchEnvelope { id: e(9) }), "{action:?}");

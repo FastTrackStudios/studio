@@ -612,6 +612,10 @@ pub struct Envelope {
     pub lane_height: i32,
     pub armed: bool,
     pub default_shape: i32,
+    /// `VOLTYPE 1`: a volume envelope whose points are joined along the
+    /// fader (REAPER's fader scaling), not in amplitude.
+    #[serde(default)]
+    pub fader_scaled: bool,
     pub points: Vec<EnvelopePoint>,
     pub automation_items: Vec<AutomationItem>,
     pub extension_data: Vec<ExtensionData>,
@@ -654,6 +658,7 @@ impl Envelope {
             lane_height: 0,
             armed: false,
             default_shape: 0,
+            fader_scaled: false,
             points: Vec::new(),
             automation_items: Vec::new(),
             extension_data: Vec::new(),
@@ -680,6 +685,7 @@ impl Envelope {
                 "LANEHEIGHT" => env.lane_height = next_i(0) as i32,
                 "ARM" => env.armed = next_i(0) != 0,
                 "DEFSHAPE" => env.default_shape = next_i(0) as i32,
+                "VOLTYPE" => env.fader_scaled = next_i(0) == 1,
                 "PT" => {
                     if let Ok(pt) = EnvelopePoint::from_rpp_line(line) {
                         env.points.push(pt);

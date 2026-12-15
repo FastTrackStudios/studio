@@ -885,7 +885,7 @@ fn answer_without_pictures(mut answer: Value) -> Value {
 }
 
 /// `studio look [--out picture.png] [--window <n|id|title>] [--anchor <selector>]
-/// [--crop x,y,w,h] [--scale 0.5] [--elements] [--press <selector[@ms]>]… [--size WxH]`:
+/// [--crop x,y,w,h] [--scale 0.5] [--density 2] [--elements] [--press <selector[@ms]>]… [--size WxH]`:
 /// what a window shows: the
 /// answer as JSON on stdout (the elements with `--elements`), its picture
 /// to `--out`.
@@ -911,6 +911,10 @@ pub fn look(args: &[String]) -> i32 {
     }
     if let Some(scale) = flag(args, "--scale").and_then(|s| s.parse::<f64>().ok()) {
         asked.insert("scale".into(), json!(scale));
+    }
+    // `--density 2`: drawn from its state at 2 pixels a point (a retina display's).
+    if let Some(density) = flag(args, "--density").and_then(|d| d.parse::<f64>().ok()) {
+        asked.insert("density".into(), json!(density));
     }
     // `--size WxH`: drawn from its state at that size, not the presented frame.
     if let Some((width, height)) = flag(args, "--size").and_then(|size| size.split_once('x').and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))) {

@@ -217,6 +217,12 @@ impl Engine {
         self.follow_effect_library();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.follow_hosted_latencies();
+        // A plug-in that claimed (or gave back) its timeline's playback: its
+        // track's notes stop (or start) going to it as events.
+        let state = self.project.state();
+        if mix.read_claims(&state) {
+            mix.follow(&state);
+        }
         mix.graph.collect();
         for effect in mix.effects.values() {
             (effect.collect)();

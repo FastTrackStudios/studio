@@ -15,7 +15,7 @@ mod browser;
 mod build;
 #[allow(dead_code)]
 pub mod colors;
-pub(crate) mod face_binding;
+pub(crate) use block_faces::binding as face_binding;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
@@ -195,6 +195,11 @@ pub(crate) fn with_keys(label: &str, command: keys::Command) -> String {
 #[derive(Clone, Copy)]
 pub(crate) struct LoadRig(pub EventHandler<String>);
 
+/// The window's size in points before it's measured, when the host knows
+/// it (a shot: a headless window reports none): a root context.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InitialWindow(pub f64, pub f64);
+
 /// What program mode needs of the app.
 #[derive(Clone, PartialEq)]
 pub struct ProgramHost {
@@ -364,20 +369,26 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     signal_widgets::PopupHost::provide();
     // The window's size, which menus keep inside (old Signal's host gave
     // it): the screen's own, measured when it's laid out and on a resize.
-    let mut size = use_signal(|| (0.0_f64, 0.0_f64));
+    let mut size = use_signal(|| try_consume_context::<InitialWindow>().map_or((0.0_f64, 0.0_f64), |known| (known.0, known.1)));
     use_context_provider(|| shell::WindowSize(size));
     rsx! {
         div { style: "position: relative; flex: 1; width: 100%; height: 100%; display: flex;",
             onmounted: move |e| {
                 let el = e.data();
                 spawn(async move {
-                    if let Ok(rect) = el.get_client_rect().await {
+                    // A window that measures nothing (a headless one) keeps
+                    // the size it was told.
+                    if let Ok(rect) = el.get_client_rect().await
+                        && rect.max_x() > 0.0
+                    {
                         size.set((rect.max_x(), rect.max_y()));
                     }
                 });
             },
             onresize: move |e| {
-                if let Ok(rect) = e.get_border_box_size() {
+                if let Ok(rect) = e.get_border_box_size()
+                    && rect.width > 0.0
+                {
                     size.set((rect.width, rect.height));
                 }
             },

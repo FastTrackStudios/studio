@@ -27,6 +27,9 @@ pub struct Hosting {
     #[allow(clippy::type_complexity)]
     pub sound: Box<dyn Fn(InstanceId, f32) -> Result<Box<dyn Processor>, PluginError> + Send + Sync>,
     pub reloading: Option<plugin_host::ReloadingRef>,
+    /// Giving each instance its track's timeline, and reading its claim of
+    /// their playback, when the host can (`host-timeline/1`).
+    pub feed: Option<plugin_host::TimelineFeedRef>,
 }
 
 /// How the engine renders: to a device, against its clock, or offline (an

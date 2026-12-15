@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  51 action-call
+  52 action-call
   11 action-surface
   17 actions
    5 agent-socket
@@ -42,6 +42,7 @@
   20 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
+  13 block-faces
   52 carrier
    5 carrier-conformance
   11 carrier-fake
@@ -58,7 +59,7 @@
   36 chart-reader
   58 chord-chart
    0 chord-chart-view
-  12 clap-extensions
+  13 clap-extensions
   10 clap-host
    7 click-instrument
   60 color-palette
@@ -79,7 +80,7 @@
    2 daw-convert-logic
    2 daw-convert-protools
    6 daw-convert-rpp
-  56 delay
+  57 delay
   42 delay-dsp
   10 delay-engine
   19 delay-view
@@ -175,7 +176,7 @@
   24 jobs
    2 jobs-conformance
    2 jobs-fake
-  46 key-bindings
+  47 key-bindings
    9 key-profiles
    4 key-sequence
    5 keyboard-focus
@@ -279,7 +280,7 @@
    9 old-session
    1 old-signal-import
  115 palette
- 207 parameters
+ 209 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -301,7 +302,7 @@
   33 plugin-core
   25 plugin-editor
   21 plugin-faces
- 137 plugin-host
+ 138 plugin-host
    7 plugin-host-conformance
    3 plugin-host-fake
   20 plugin-instance
@@ -337,7 +338,7 @@
    3 render-conformance
    7 render-engine
    0 render-fake
-  56 reverb
+  57 reverb
   42 reverb-dsp
   10 reverb-engine
   19 reverb-view

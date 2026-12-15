@@ -1341,6 +1341,9 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("default-shape") {
             envelope.default_shape = self.word(v)?;
         }
+        if let Some(v) = fields.take("scaling") {
+            envelope.scaling = self.word(v)?;
+        }
         if let Some(v) = fields.take("placement") {
             envelope.placement = self.word(v)?;
         }

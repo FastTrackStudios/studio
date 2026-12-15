@@ -155,6 +155,10 @@ pub struct Look {
     /// Scaled down by this much (0 to 1; 1 is the window's own pixels).
     #[serde(default)]
     pub scale: Option<f64>,
+    /// Drawn from its state at this many pixels a point (1 to 4; 2: a
+    /// retina display's), laid out as at 1. None: 1.
+    #[serde(default)]
+    pub density: Option<f64>,
     /// The size to draw at where a window has none of its own to give (a
     /// headless one): points.
     #[serde(default)]
@@ -183,6 +187,7 @@ impl Default for Look {
             anchor: None,
             crop: None,
             scale: None,
+            density: None,
             width: None,
             height: None,
             press: Vec::new(),

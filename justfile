@@ -1,5 +1,12 @@
 # Studio (the rewrite): every command you need. Run `just` to list them.
 # The devenv shell (direnv, or `devenv shell`) gives the toolchain, mold and kache.
+#
+# MERGING A PULL REQUEST: `just pr-merge <n>`. Not `gh pr merge` by hand.
+#   It runs `just ci-pr`'s checks on this machine (fmt, check, clippy, layout, tests, rt-check),
+#   posts each as a commit status on the PR's head (`local/fmt` … `local/ci-pr`) and one comment with
+#   the table, and only if every step passed squash-merges (admin, pinned to that commit) and cancels
+#   the PR's GitHub CI runs. So a merged PR shows what was verified, where, and how long it took.
+#   `just pr-verify <n>` is the same without the merge. docs/agents/local-ci.md has the rest.
 
 default:
     @just --list --unsorted
@@ -38,6 +45,17 @@ ci-pr:
     python3 -I scripts/ci-tests.py --fast
     python3 -I scripts/rt-check.py
     python3 -I -m unittest discover scripts -p 'test_*.py'
+
+# A commit status per step (`local/fmt` … `local/rt-check`, then `local/ci-pr`) on the head commit, and one comment with the table.
+# `--only fmt,check` runs just those and posts nothing; `--no-post` posts nothing. Merges nothing.
+# Run pull request <n>'s checks here and post the result to it
+pr-verify n *args:
+    python3 -I scripts/pr-verify.py {{n}} {{args}}
+
+# Squash-merges only if every step passed (admin, pinned to the checked commit), then cancels its GitHub CI runs.
+# `pr-verify`, then merge: how every agent merges (docs/agents/local-ci.md)
+pr-merge n *args:
+    python3 -I scripts/pr-verify.py --merge {{n}} {{args}}
 
 # After fixing layout problems: lower layout-baseline.txt (it refuses to record a worse one)
 layout-baseline:
@@ -364,6 +382,21 @@ each-alone *args:
 # A script on real windows in one session (the release-fast build: a 15 s three-window clip in about 7 s), filmed into target/showcase/ (`just showcase everything --steps --png-at 3.5`)
 showcase script="three-clients" *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- run {{script}} {{args}}
+
+# Ignition's main pages (apps/ignition/gallery/pages.txt) at desktop, iPad and iPhone sizes, 2 pixels a point, on the
+# made-up library in a home of its own, into docs/ignition/pages/ (README.md the index): `just ignition-pages-gallery`
+ignition-pages-gallery:
+    cargo build --profile release-fast -p ignition -p stage-viz --bin ignition --bin stage-viz --example made_up_library
+    rm -rf target/ignition-gallery && mkdir -p target/ignition-gallery/home
+    target/release-fast/examples/made_up_library target/ignition-gallery/library
+    rm -rf docs/ignition/pages
+    HOME="$PWD/target/ignition-gallery/home" STUDIO_SONGS="$PWD/target/ignition-gallery/library/Songs" \
+    STUDIO_SETLISTS="$PWD/target/ignition-gallery/library/Setlists" STUDIO_LIGHTS_LINK=0 OTEL_SDK_DISABLED=true RUST_LOG=error \
+    target/release-fast/ignition gallery apps/ignition/gallery/pages.txt --density 2 --readme "Ignition's pages" \
+        --sizes "Desktop:1440x900,Desktop:1920x1080,iPad:1194x834,iPad:1366x1024,iPhone:844x390,iPhone:390x844" \
+        --out docs/ignition/pages
+    mv docs/ignition/pages/studio.log target/ignition-gallery/
+    du -sh docs/ignition/pages
 
 # One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
 showcase-shot name *args="":
