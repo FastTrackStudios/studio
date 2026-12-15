@@ -51,6 +51,7 @@ These are `dx bundle` underneath (each app's `Dioxus.toml`); the scripts add sig
 - Work on a short-lived branch from `origin/main` (`<type>/<slug>`, for example `docs/app-map`), open a pull request into `main` and title it as a conventional commit, as `git log` shows (`feat(signal): …`, `fix(ci): …`, `docs: …`). A lone PR is squash-merged.
 - `main` takes changes only by pull request. Its ruleset requires the `PR checks` status (next section); the full suite runs on `main` after each merge.
 - **Merge with `just pr-merge <n>`**, never `gh pr merge` by hand: it runs the PR's fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the affected packages, the layout gate; no tests), posts each as a commit status (`local/*`) and one comment on the PR, and only if all passed squash-merges (admin) and cancels the PR's GitHub CI runs. `just pr-verify <n>` checks without merging; `just pr-verify-full <n>` also runs the tests and rt-check, for before a release. [`docs/agents/local-ci.md`](docs/agents/local-ci.md).
+- Issues carry an `app:` label (session, signal, ignition, keyflow, fasttrackstudio, engine) and a priority: [`docs/agents/issues.md`](docs/agents/issues.md).
 - Releases are tags of `main`, one CalVer version (`YY.M.MICRO`) for every app (`docs/apps.md`, "Versions"); the fleet's `release-workflow` skill has the steps.
 
 ## Commands
