@@ -1,16 +1,12 @@
 //! `process` never allocates or frees, counted on the thread that runs it,
-//! while another thread changes what it plays as fast as it can: notes start
-//! and end, the playhead loops round every second, and the schedule under
-//! sounding notes keeps changing. Also the cost per message, measured.
+//! while what it plays changes under it: notes start and end, the playhead
+//! loops round every second, and the schedule under sounding notes keeps
+//! changing. The edits and the blocks take turns on the test's own thread,
+//! in an order chosen by a seed (`SEED=<n>` re-runs one, `ITERATIONS=<n>`
+//! tries more), so every run is the same run: no editor thread racing the
+//! blocks. Also the cost per message, measured.
 
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-    time::Instant,
-};
+use std::time::Instant;
 
 use item::{Item, ItemId, Song};
 use midi::Midi;
@@ -45,32 +41,23 @@ fn song_schedule(items: &[Item]) -> midi_item_player::Schedule {
     schedule(&items, &Song::new(&tempo, &timebases), RATE)
 }
 
-#[test]
-fn processing_allocates_nothing_while_the_document_changes() {
-    let (controller, mut processor) = MidiItemPlayer::pair();
-    let format = Format {
-        max_frames: 256,
-        channels: 0,
-        events: 64,
-    };
-    let mut rig = Rig::new(&processor, &format);
-    let done = Arc::new(AtomicBool::new(false));
-    let editor = {
-        let done = done.clone();
-        thread::spawn(move || {
-            let mut n = 0_u64;
-            while !done.load(Ordering::Relaxed) {
-                let items: Vec<Item> = (0..1 + n % 4).map(|i| sixteenths(i, (n % 100) as u8 + i as u8 * 7, 8)).collect();
+deterministic::test! {
+    iterations = 16;
+    fn processing_allocates_nothing_while_the_document_changes(seed) {
+        let (controller, mut processor) = MidiItemPlayer::pair();
+        let format = Format { max_frames: 256, channels: 0, events: 64 };
+        let mut rig = Rig::new(&processor, &format);
+        let mut rng = seed.rng();
+        let (mut block, mut heard, mut edits) = (Block::new(0, 256, RATE), 0_usize, 0_u64);
+        for n in 0..4_000_i64 {
+            // Before this block the editor publishes nothing, one schedule or
+            // several (a value the processor never took is replaced): the
+            // seed says which. Building them allocates, outside the count.
+            for _ in 0..[0, 0, 1, 3][rng.index(4)] {
+                let items: Vec<Item> = (0..1 + edits % 4).map(|i| sixteenths(i, (edits % 100) as u8 + i as u8 * 7, 8)).collect();
                 controller.play(song_schedule(&items));
-                n += 1;
+                edits += 1;
             }
-            n
-        })
-    };
-    let heard = architect::rt::assert_no_alloc(|| {
-        let mut block = Block::new(0, 256, RATE);
-        let mut heard = 0_usize;
-        for n in 0..20_000_i64 {
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 input.push(TimelineEvent {
@@ -85,15 +72,12 @@ fn processing_allocates_nothing_while_the_document_changes() {
                     meter: Default::default(),
                 });
             }
-            rig.run(&mut processor, &block);
+            architect::rt::assert_no_alloc(|| rig.run(&mut processor, &block));
             heard += rig.output::<Midi>(0).map_or(0, |out| out.len());
             block = block.next();
         }
-        heard
-    });
-    done.store(true, Ordering::Relaxed);
-    let edits = editor.join().expect("the editor finished");
-    assert!(edits > 0 && heard > 0, "it played {heard} messages while {edits} edits were published");
+        assert!(edits > 0 && heard > 0, "it played {heard} messages while {edits} edits were published");
+    }
 }
 
 /// What one message costs on the real-time thread: a block of 256 frames

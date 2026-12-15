@@ -138,6 +138,12 @@ class Finding(unittest.TestCase):
         [guard] = self.guards({"a/Cargo.toml": manifest("a"), "a/src/tests.rs": GUARDED})
         self.assertEqual((guard.package, guard.target), ("a", None))
 
+    def test_a_seeded_test_is_a_test(self):
+        seeded = "architect::rt::count_allocations!();\n\ndeterministic::test! {\n    iterations = 16;\n    fn edits_allocate_nothing(seed) {\n        architect::rt::assert_no_alloc(|| ());\n    }\n}\n\nfn helper() {}\n"
+        [guard] = self.guards({"a/Cargo.toml": manifest("a"), "a/tests/no_alloc.rs": seeded})
+        self.assertEqual(guard.tests, ["edits_allocate_nothing"])
+        self.assertEqual(guard.direct, ["edits_allocate_nothing"])
+
     def test_code_that_counts_but_has_no_test_is_not_a_guard(self):
         self.assertEqual(self.guards({"a/Cargo.toml": manifest("a"), "a/src/golden.rs": "pub fn count() { allocator_calls(|| 1); }"}), [])
 

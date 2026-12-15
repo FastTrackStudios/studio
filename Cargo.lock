@@ -13425,6 +13425,7 @@ name = "midi-item-player"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "deterministic",
  "item",
  "midi",
  "midi-item",
@@ -18801,6 +18802,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "deterministic",
  "hound",
  "midi",
  "parameters",

@@ -1,25 +1,18 @@
 //! The audio thread neither allocates nor frees through a storm of notes
 //! (many voices, played sharp and flat, with the sampler's own attack and a
-//! short release, stolen and ended), while another thread sets every
-//! parameter; and what it plays is, to the bit, what it played before the
-//! voice engine stopped allocating.
+//! short release, stolen and ended), while the control side sets every
+//! parameter between blocks, as often as a seed says (`SEED=<n>`,
+//! `ITERATIONS=<n>`), on the test's own thread; and what it plays is, to the
+//! bit, what it played before the voice engine stopped allocating.
 
 mod support;
-
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-};
 
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Rig};
 use sampler::id;
-use sampler_engine::{Sampler, SamplerController, SamplerProcessor};
+use sampler_engine::{Sampler, SamplerController};
 use support::{Fixture, SR};
 use time::{Block, SampleRate};
 
@@ -135,63 +128,47 @@ fn the_fixed_render_is_what_it_was_to_the_bit() {
     assert_eq!(hash, RECORDED, "the sound changed: {hash:#x}");
 }
 
-/// A sampler playing the fixture, a rig for it, and a thread that sets
-/// every parameter, sharp and flat and the envelope set included, and frees
-/// what the audio thread gives back, until it's told to stop.
-fn storming() -> (
-    SamplerController,
-    SamplerProcessor,
-    Rig,
-    Arc<AtomicBool>,
-    thread::JoinHandle<(u32, usize)>,
-) {
-    let fixture = Fixture::new();
-    let (controller, processor) = Sampler::new(FRAMES);
-    controller.play(fixture.bank()).expect("room for the bank");
-    let rig = Rig::new(&processor, &FORMAT);
-    let done = Arc::new(AtomicBool::new(false));
-    let turner = {
-        let (done, controller) = (done.clone(), controller.clone());
-        thread::spawn(move || {
-            let (mut n, mut freed) = (0_u32, 0);
-            while !done.load(Ordering::Relaxed) {
-                let index = n % sampler::PARAMETER_COUNT as u32;
-                // Every parameter across its range: the tunings sharp and
-                // flat, the envelope set half the time, attack and release
-                // short and long.
-                let value = f64::from(n.wrapping_mul(37) % 101) / 100.0;
-                let value = if index == sampler::number::ENVELOPE {
-                    f64::from(n / 7 % 2)
-                } else {
-                    value
-                };
-                controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
-                freed += controller.collect();
-                n += 1;
-                thread::yield_now();
-            }
-            (n, freed + controller.collect())
-        })
+/// Set parameter number `n` of the storm: every parameter across its
+/// range, the tunings sharp and flat, the envelope set half the time,
+/// attack and release short and long.
+fn turn(controller: &SamplerController, n: u32) {
+    let index = n % sampler::PARAMETER_COUNT as u32;
+    let value = if index == sampler::number::ENVELOPE {
+        f64::from(n / 7 % 2)
+    } else {
+        f64::from(n.wrapping_mul(37) % 101) / 100.0
     };
-    (controller, processor, rig, done, turner)
+    controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
 }
 
-#[test]
-fn a_storm_of_notes_neither_allocates_nor_frees_on_the_audio_thread() {
-    let (controller, mut processor, mut rig, done, turner) = storming();
-    // Sharp, with the sampler's attack and a short release, from the first
-    // block, before the turner has moved anything.
-    for (name, value) in [(id::TUNE, 0.7), (id::ENVELOPE, 1.0), (id::ATTACK, 0.05), (id::RELEASE, 0.005)] {
-        controller
-            .set(&ParameterId::name(name), Normalized::new(value))
-            .expect("a sampler parameter");
-    }
-    let mut events = Vec::with_capacity(16);
-    let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
-    let blocks = 3_000;
-    let peak = architect::rt::assert_no_alloc(|| {
-        let mut peak = 0.0_f32;
-        for n in 0..blocks {
+deterministic::test! {
+    iterations = 8;
+    fn a_storm_of_notes_neither_allocates_nor_frees_on_the_audio_thread(seed) {
+        let fixture = Fixture::new();
+        let (controller, mut processor) = Sampler::new(FRAMES);
+        controller.play(fixture.bank()).expect("room for the bank");
+        let mut rig = Rig::new(&processor, &FORMAT);
+        // Sharp, with the sampler's attack and a short release, from the first
+        // block, before any turn has moved anything.
+        for (name, value) in [(id::TUNE, 0.7), (id::ENVELOPE, 1.0), (id::ATTACK, 0.05), (id::RELEASE, 0.005)] {
+            controller
+                .set(&ParameterId::name(name), Normalized::new(value))
+                .expect("a sampler parameter");
+        }
+        let mut rng = seed.rng();
+        let mut events = Vec::with_capacity(16);
+        let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+        let (mut peak, mut changes, mut freed) = (0.0_f32, 0_u32, 0_usize);
+        for n in 0..3_000 {
+            // The control side's turn: up to three parameters, and what the
+            // audio thread gave back collected, or not, as the seed says.
+            for _ in 0..rng.index(4) {
+                turn(&controller, changes);
+                changes += 1;
+            }
+            if rng.chance(0.5) {
+                freed += controller.collect();
+            }
             storm(n, &mut events);
             rig.clear_inputs(FRAMES);
             if let Some(input) = rig.input::<Midi>(0) {
@@ -199,21 +176,19 @@ fn a_storm_of_notes_neither_allocates_nor_frees_on_the_audio_thread() {
                     input.push(*event);
                 }
             }
-            rig.run(&mut processor, &block);
+            architect::rt::assert_no_alloc(|| rig.run(&mut processor, &block));
             if let Some(out) = rig.output::<Audio>(0) {
                 peak = out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs()));
             }
             block = block.next();
         }
-        peak
-    });
-    done.store(true, Ordering::Relaxed);
-    let (changes, freed) = turner.join().expect("the turner finished");
-    assert!(changes > 0, "parameters were set while it played");
-    assert!(peak > 0.0, "it played");
-    // Every chord's three voices ended and came back to be freed here (the
-    // last few chords' may still sound).
-    assert!(freed > 2_900, "the voices that ended were freed on the control side: {freed}");
+        freed += controller.collect();
+        assert!(changes > 0, "parameters were set while it played");
+        assert!(peak > 0.0, "it played");
+        // Every chord's three voices ended and came back to be freed here (the
+        // last few chords' may still sound).
+        assert!(freed > 2_900, "the voices that ended were freed on the control side: {freed}");
+    }
 }
 
 /// The check itself: a free counts, not only an allocation.
