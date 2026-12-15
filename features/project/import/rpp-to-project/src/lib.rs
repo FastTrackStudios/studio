@@ -153,6 +153,8 @@ pub enum What {
     ReversedToTheSourcesEnd,
     /// Its length, offset, rate or fades are outside what an item can be.
     Unplayable { length: f64 },
+    /// A REAPER JS effect played as a Signal block, but for `how`.
+    ReaperJs { name: String, how: String },
 }
 
 /// The project in `file`, as the actions that build it, and everything it
@@ -175,9 +177,13 @@ pub fn open(file: &ReaperProject) -> Opened {
             .unwrap_or_default(),
         ..Parts::default()
     };
+    // The rate the project ran at (a JS effect's time in milliseconds is
+    // samples at it); 48 kHz when the file doesn't say.
+    let rate = file.properties.sample_rate.map_or(48_000.0, |(rate, ..)| f64::from(rate)).max(1.0);
     let (master_chain, master_envelopes) = carry::chain(
         Chain::Master,
         file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
+        rate,
         &mut numbers,
         &Place::Master,
         &mut notes,
@@ -215,7 +221,7 @@ pub fn open(file: &ReaperProject) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, rate, &mut numbers, &place, &mut notes);
             // FX 0: the track's effects switched off as one (its chain's bypass).
             owned.chain.bypass = !from.fx_enabled;
             parts.effects.push(owned);

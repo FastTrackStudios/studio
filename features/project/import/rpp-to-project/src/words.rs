@@ -57,6 +57,7 @@ impl fmt::Display for What {
                 write!(f, "starts {seconds} s before its source: trimmed to it, and its fade in shortened as much")
             }
             What::Unplayable { length } => write!(f, "length {length} s, or its offset, rate or fades: no item can be that; left out"),
+            What::ReaperJs { name, how } => write!(f, "REAPER's JS \"{name}\" played as a Signal block; {how}"),
         }
     }
 }
