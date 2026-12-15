@@ -2,7 +2,8 @@
 //! made from the venue the stage read, the first time the holding page
 //! presses something, and from then on what lights the stage.
 //!
-//! The holding page posts `{busk: <BuskPress>}` (Ignition's busk) or
+//! The holding page posts `{busk: <BuskPress>}` (Ignition's busk),
+//! `{drives: [<Drive>]}` (what its own Console's busk asked of the desk) or
 //! `{press: <PlaybackAction>}` (the desk), as JSON values. The host
 //! element says how it went: `data-ignition` (`ready · <columns>
 //! columns`, or `failed: …`).
@@ -44,8 +45,8 @@ pub(crate) fn heard(data: &JsValue) -> bool {
         play_show(field("show").as_ref());
         return true;
     }
-    let (busk, press) = (field("busk"), field("press"));
-    if busk.is_none() && press.is_none() {
+    let (busk, press, drives) = (field("busk"), field("press"), field("drives"));
+    if busk.is_none() && press.is_none() && drives.is_none() {
         return false;
     }
     let json = |value: &JsValue| js_sys::JSON::stringify(value).ok().and_then(|text| text.as_string()).unwrap_or_default();
@@ -54,6 +55,13 @@ pub(crate) fn heard(data: &JsValue) -> bool {
             match serde_json::from_str::<launcher_model::busk::BuskPress>(&json(busk)) {
                 Ok(press) => ignition.busk_press(press),
                 Err(why) => tracing::warn!(%why, "stage-web: a busk press that doesn't read"),
+            }
+        }
+        // What the holding page's Console asked of the desk (it holds the busk).
+        if let Some(drives) = &drives {
+            match serde_json::from_str::<Vec<launcher_model::busk::Drive>>(&json(drives)) {
+                Ok(drives) => ignition.drive_from_page(drives),
+                Err(why) => tracing::warn!(%why, "stage-web: drives that don't read"),
             }
         }
         if let Some(press) = &press {
