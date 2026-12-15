@@ -100,8 +100,20 @@ pub struct Arranged {
 fn IgnitionArrangement(arranged: Arranged) -> Element {
     let Arranged { project, position, playing, on_seek, on_play } = arranged;
     let arrangement = use_memo(move || Rc::new(ignition_arrangement::arrangement_of(&project.read(), &|_| None)));
+    // The page reads the song after this mounts: the arrangement is shown
+    // once it's there, one for each song (it fits its zoom to the song it
+    // opened on, as the desktop's opens on a song already loaded).
+    let (end, regions) = {
+        let shown = arrangement.read();
+        (shown.song.end, shown.song.regions.len())
+    };
+    if end <= 0.0 {
+        return rsx! { div { "data-arrangement-waiting": "" } };
+    }
+    let key = format!("{end}-{regions}");
     rsx! {
         song_arrangement::SongArrangement {
+            key: "{key}",
             arrangement,
             position,
             playing,
