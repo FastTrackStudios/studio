@@ -48,6 +48,7 @@ fn host(folder: PathBuf, editors: bool) -> ClapHost {
         folders: vec![folder],
         helper: Some(PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
         editors,
+        actions: None,
     })
 }
 

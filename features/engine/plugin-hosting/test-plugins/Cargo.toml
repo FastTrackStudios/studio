@@ -35,6 +35,11 @@ path = "plugins/latency.rs"
 crate-type = ["cdylib"]
 
 
+[[example]]
+name = "fts_test_timeline"
+path = "plugins/timeline.rs"
+crate-type = ["cdylib"]
+
 # The same gain-and-delay as a VST3, with the `vst3` bindings.
 [[example]]
 name = "fts_test_vst3_gain_delay"
@@ -48,6 +53,8 @@ serde_json.workspace = true
 [dev-dependencies]
 # The VST3 test plug-in's bindings.
 vst3.workspace = true
+# The timeline plug-in's side of FastTrackStudio's CLAP extensions.
+clap-extensions.workspace = true
 # The plug-ins' half of CLAP, at the revision old Studio used (MIT OR Apache-2.0).
 clack-plugin = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744" }
 clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744", features = [

@@ -50,6 +50,7 @@
 //! `NoEditor`. The test plug-ins' editors open no window.
 
 mod audio;
+pub mod fts;
 mod handlers;
 mod instance;
 mod link;
@@ -82,7 +83,7 @@ use crate::{
 
 /// How the host is set up: worked out by the assembly from the app's
 /// configuration (`studio-config`), handed in as values.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Setup {
     /// Every folder to look for `.clap`s in, in order: the configured ones
     /// and the platform's (`studio_config::Config::plugin_folders`).
@@ -92,6 +93,9 @@ pub struct Setup {
     pub helper: Option<PathBuf>,
     /// Whether plug-ins' own editor windows may open ([`crate`]'s notes).
     pub editors: bool,
+    /// The engine's actions, offered to plug-ins (`host-actions/1`). `None`
+    /// offers the extension with none (only the `timeline` topic).
+    pub actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
 }
 
 /// The CLAP host. A clone is the same host; dropping the last clone (and
@@ -124,7 +128,7 @@ impl std::ops::Deref for ClapHost {
 impl ClapHost {
     pub fn new(setup: Setup) -> ClapHost {
         ClapHost(Arc::new(Inner {
-            main: MainThread::start(setup.editors),
+            main: MainThread::start(setup.editors, setup.actions.clone()),
             setup,
             links: Mutex::default(),
             found: Mutex::default(),
@@ -565,5 +569,20 @@ fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
 impl plugin_audio::PluginSound for ClapHost {
     fn sound(&self, instance: InstanceId, _rate: f32) -> Result<Box<dyn Processor>, PluginError> {
         self.processor(instance)
+    }
+}
+
+/// Each instance's track's timeline, offered to its plug-in as
+/// `host-timeline/1`, and the plug-in's claim of its playback.
+impl plugin_host::TimelineFeed for ClapHost {
+    fn set_timeline(&self, instance: InstanceId, timeline: Option<plugin_host::TrackTimeline>) -> Result<(), PluginError> {
+        self.main.call(move |state| {
+            state.hosted(instance)?.fts.set_timeline(timeline.as_ref());
+            Ok(())
+        })
+    }
+
+    fn playback_claimed(&self, instance: InstanceId) -> Result<bool, PluginError> {
+        self.main.call(move |state| Ok(state.hosted(instance)?.fts.playback_claimed()))
     }
 }

@@ -27,6 +27,7 @@ fn host() -> ClapHost {
         folders: vec![test_plugins::bundles().changing.clone()],
         helper: Some(PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
         editors: false,
+        actions: None,
     })
 }
 

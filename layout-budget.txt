@@ -58,7 +58,7 @@
   35 chart-reader
   57 chord-chart
    0 chord-chart-view
-   0 clap-extensions
+  12 clap-extensions
   10 clap-host
    7 click-instrument
   59 color-palette

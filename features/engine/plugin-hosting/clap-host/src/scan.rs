@@ -274,6 +274,7 @@ pub mod helper {
             move |_| Shared {
                 notices: shared_notices,
                 main,
+                fts: std::sync::Arc::new(crate::fts::Fts::new(None)),
             },
             move |_| Main::new(notices),
             &entry,

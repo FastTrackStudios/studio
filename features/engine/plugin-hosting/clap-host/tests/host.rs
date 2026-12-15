@@ -40,6 +40,7 @@ fn host_of(folders: Vec<PathBuf>) -> ClapHost {
         folders,
         helper: Some(helper()),
         editors: true,
+        actions: None,
     })
 }
 

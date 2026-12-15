@@ -70,6 +70,8 @@ impl Notices {
 pub(crate) struct Shared {
     pub notices: Arc<Notices>,
     pub main: ThreadId,
+    /// FastTrackStudio's extensions, for this instance (`crate::fts`).
+    pub fts: Arc<crate::fts::Fts>,
 }
 
 impl<'a> SharedHandler<'a> for Shared {
@@ -236,6 +238,8 @@ impl HostHandlers for Host {
     fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Shared) {
         builder
             .register::<HostLog>()
+            .register::<crate::fts::HostTimelineExtension>()
+            .register::<crate::fts::HostActionsExtension>()
             .register::<HostThreadCheck>()
             .register::<HostParams>()
             .register::<HostLatency>()
