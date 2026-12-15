@@ -151,3 +151,39 @@ fn the_names_a_link_or_launch_says() {
     assert_eq!(Place::named("sessions"), Some(Place::Sessions));
     assert_eq!(Place::named("mars"), None);
 }
+
+/// Ignition is its view alone (owner, 2026-12-15): whatever a launch, a
+/// link or a press asks, it shows a set (or Realtime) on its lighting tabs.
+#[test]
+fn ignition_is_its_lighting_view_and_nothing_in_front_of_it() {
+    let sunday = Opened::Setlist(SetlistId("sunday".into()));
+    let ignition = |at: Where| at.within(App::Ignition);
+    // Nothing remembered: Realtime, an empty show, on the live page.
+    for nothing in [Where::default(), Where::at(Place::Setlists), Where::at(Place::LightShows)] {
+        let at = ignition(nothing);
+        assert_eq!((at.top(), at.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)));
+    }
+    // A set opened (the last one, `--setlist`, a link): its live page, never its Overview.
+    let set = ignition(Where::at(Place::Setlists).push(sunday.clone()));
+    assert_eq!((set.top(), set.tab(), set.stack.len()), (Some(&sunday), Some(Tab::Ignition), 1));
+    assert_eq!(ignition(Where { tab: Some(Tab::Overview), ..set.clone() }).tab(), Some(Tab::Ignition));
+    assert_eq!(ignition(Where { tab: Some(Tab::Chart), ..set.clone() }).tab(), Some(Tab::Ignition), "Session's tabs aren't Ignition's");
+    // Its own tabs as asked, More's lighting pages too.
+    for tab in [Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues, Tab::LightColours] {
+        assert_eq!(set.show_tab(tab).within(App::Ignition).tab(), Some(tab), "{tab:?}");
+    }
+    // Back goes to the live page and stops there; no place is shown over it.
+    let looks = set.show_tab(Tab::Looks).within(App::Ignition);
+    let back = looks.pop().within(App::Ignition);
+    assert_eq!((back.top(), back.tab()), (set.top(), set.tab()));
+    assert_eq!(set.pop().within(App::Ignition), set, "back on the live page: still there");
+    assert_eq!(set.show_place(Place::Home), set);
+    // Another set chosen from inside the view replaces the one open.
+    let monday = Opened::Setlist(SetlistId("monday".into()));
+    assert_eq!(ignition(set.push(monday.clone())).stack, [monday]);
+    // Every other app keeps its Home and Overview (their own threads change theirs).
+    for app in [App::Studio, App::Session, App::Signal] {
+        assert!(!app.is_its_view_alone());
+        assert_eq!(Where::default().within(app).top(), None, "{app:?} opens on Home");
+    }
+}

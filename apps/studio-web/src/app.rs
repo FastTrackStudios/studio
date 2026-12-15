@@ -185,7 +185,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     let players = crate::players::Players::new(DeviceMode { mode, ..DeviceMode::default() }, make);
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none();
-    // A split app lands on a set's Overview (docs/apps.md): the one asked
+    // A split app lands on a set (docs/apps.md; Ignition on its live page): the one asked
     // for, else the next one Home lists.
     let setlist = match (setlist, product.app.view(), opening.place) {
         (None, Some(_), None) if !opening.realtime => first_setlist(&library, browser::today_days()),

@@ -66,7 +66,8 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
-use chrome::{Foot, MoreSheet, Sidebar};
+use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
+pub use chrome::{ChoosingSet, NoSetPanel};
 pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, LightShowsView, SignalView};
@@ -181,6 +182,11 @@ pub fn LauncherPage(
     /// Laid over the whole page (Ignition starting: [`IgnitionStarting`]).
     #[props(default)]
     over: Option<Element>,
+    /// The window's title bar shows the set open and switches it (the
+    /// desktop's setlist bar, drawn past a phone's width): the foot's set
+    /// button only when none is open there.
+    #[props(default)]
+    set_in_title: bool,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -188,6 +194,11 @@ pub fn LauncherPage(
     });
     let phone = width() <= PHONE_WIDTH;
     let here = at();
+    // An app that is its view alone (Ignition): no places beside it; its
+    // set is loaded from the foot's button, through the sets sheet.
+    let alone = here.app.is_its_view_alone();
+    let mut choosing = use_signal(|| false);
+    use_context_provider(|| ChoosingSet(choosing));
     // Whose things show: the organization's picked, else mine.
     let listed = Launcher { scope: here.org.clone(), ..home.read().clone() };
     let form = if phone { "phone" } else { "desktop" };
@@ -195,7 +206,9 @@ pub fn LauncherPage(
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
     // A laptop's Ignition tab: the song's progress bar across the top,
     // under the window's bar, not over the transport.
-    let progress_on_top = !phone && matches!(here.top(), Some(Opened::Setlist(_))) && here.tab().is_some_and(Tab::is_lights);
+    // Realtime too, in an app that is its view alone: its lighting page the same.
+    let laid_out = matches!(here.top(), Some(Opened::Setlist(_))) || (alone && matches!(here.top(), Some(Opened::Realtime)));
+    let progress_on_top = !phone && laid_out && here.tab().is_some_and(Tab::is_lights);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
@@ -262,13 +275,14 @@ pub fn LauncherPage(
             "data-home-now": if with_now { "on" } else { "" },
             "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
             // A laptop's Ignition tab is the whole window: no places beside it.
-            if !phone && !progress_on_top {
+            if !phone && !progress_on_top && !alone {
                 nav { class: "ln-side", "data-home-sidebar": "",
                     Sidebar { home: listed.clone(), at: here.clone(), on_press }
                 }
             }
             div { class: if progress_on_top { "ln-main laptop" } else { "ln-main" },
-                if progress_on_top && let Some(progress) = progress.clone() {
+                // A song's progress: none to show in Realtime.
+                if progress_on_top && matches!(here.top(), Some(Opened::Setlist(_))) && let Some(progress) = progress.clone() {
                     div { class: "ln-top-progress", "data-home-progress": "top", {progress} }
                 }
                 div { class: "content", "data-form": form,
@@ -283,6 +297,7 @@ pub fn LauncherPage(
                     now,
                     on_now,
                     progress: progress.clone().filter(|_| here.drives_the_engine() && !progress_on_top),
+                    set_open: (alone && !(set_in_title && !phone && matches!(here.top(), Some(Opened::Setlist(_))))).then(|| SetOpen { name: set_name(&here, order.read().as_ref()), on_choose: EventHandler::new(move |()| choosing.set(true)) }),
                     on_press,
                 }
             }
@@ -295,7 +310,34 @@ pub fn LauncherPage(
             if here.sheet {
                 MoreSheet { app: here.app, on_press }
             }
+            if alone && choosing() {
+                SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_close: move |()| choosing.set(false) }
+            }
             {over}
         }
     }
+}
+
+/// The name of the set open at `here`, as its running order says; none
+/// for Realtime (or a set still being read: its id then).
+fn set_name(here: &Where, order: Option<&RunningOrder>) -> Option<String> {
+    let Some(Opened::Setlist(id)) = here.top() else { return None };
+    Some(order.filter(|order| &order.id == id).map_or_else(|| id.0.clone(), |order| order.name.clone()))
+}
+
+/// The setlists the sets sheet offers to load: every one but studio work
+/// (an album's), each by its place in `listed` ([`Press::Setlist`]), the
+/// one open at `here` marked.
+fn set_choices(listed: &Launcher, here: &Where) -> Vec<SetChoice> {
+    let open = match here.top() {
+        Some(Opened::Setlist(id)) => Some(id),
+        _ => None,
+    };
+    listed
+        .setlists
+        .iter()
+        .enumerate()
+        .filter(|(_, card)| !card.studio)
+        .map(|(n, card)| SetChoice { n, name: card.name.clone(), detail: card.detail.clone(), open: open == Some(&card.id) })
+        .collect()
 }

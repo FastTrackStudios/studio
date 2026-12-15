@@ -1,10 +1,10 @@
-//! Ignition's Home on a phone-sized window, in process, as Ignition
-//! (docs/apps.md, the split apps' navigation): a setlist opens on its
-//! Overview with no set dots and nothing to swipe to; Open goes into
-//! Ignition's own view (Ignition · Looks · FX · Rig, one set of tabs); Back
-//! comes out to the Overview again. Ignition is lighting only: its Overview
-//! is the set's songs with their lighting, and none of Session's pages
-//! (Chart, Lyrics, Teams, Notes, Listen) are there. On the made-up library.
+//! Ignition on a phone-sized window, in process, as Ignition: a lighting
+//! application, nothing in front of it (owner, 2026-12-15). A setlist
+//! opens straight on Ignition's live page (no Home, no Overview, no Open,
+//! no Back); Ignition · Looks · FX · Rig are its one set of tabs; the set is
+//! loaded from inside the view, by its name in the foot (the sets sheet:
+//! each setlist and Realtime). None of Session's pages (Chart, Lyrics,
+//! Teams, Notes, Listen) are there. On the made-up library.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -61,6 +61,37 @@ impl Run {
         self.frame();
     }
 
+    /// The shown element whose `name` attribute is `value`: its text and
+    /// attributes.
+    fn element(&self, name: &str, value: &str) -> Option<(String, Vec<(String, String)>)> {
+        let tree = self.harness.people[0].window.tree();
+        tree.elements
+            .iter()
+            .find(|element| element.shown.2 > 0.0 && element.attrs.iter().any(|(n, v)| n == name && v == value))
+            .map(|element| (element.text.clone(), element.attrs.clone()))
+    }
+
+    /// The shown element whose `name` attribute is `value`, pressed in its
+    /// middle (a value a selector can't quote: a name with spaces).
+    fn tap_where(&mut self, name: &str, value: &str) {
+        let tree = self.harness.people[0].window.tree();
+        let (x, y, w, h) = tree
+            .elements
+            .iter()
+            .find(|element| element.shown.2 > 0.0 && element.attrs.iter().any(|(n, v)| n == name && v == value))
+            .map(|element| element.shown)
+            .unwrap_or_else(|| panic!("{}: nothing with {name}={value}", self.step));
+        self.harness.point_at("Phone", (x + w / 2.0, y + h / 2.0)).expect("the phone's window");
+        self.harness.press("Phone").expect("pressed");
+        self.harness.release("Phone").expect("let go");
+        self.frame();
+    }
+
+    /// Whether the foot's set button names `name`.
+    fn set_button_says(&self, name: &str) -> bool {
+        self.element("data-home-set-open", name).is_some()
+    }
+
     /// The tab the pill says is showing.
     fn showing(&self, tab: &str) -> bool {
         self.has(&format!("[data-home-tab={tab}][data-home-on=page]"))
@@ -113,35 +144,43 @@ fn launcher_model_today() -> i64 {
 }
 
 #[test]
-fn a_setlist_opens_on_its_overview_and_open_goes_into_ignitions_view_with_no_swipe() {
+fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it() {
     let root = tempfile::tempdir().expect("a folder");
     let mut run = open(root.path());
 
-    run.step = "the set's Overview";
-    run.until("the Overview", Duration::from_secs(30), |run| run.showing("Overview"));
-    assert!(!run.has("[data-home-sets]"), "no set dots: nothing to swipe to");
-    assert!(!run.has("[data-home-tab=Session]") && !run.has("[data-home-tab=Signal]"), "no other app's tabs");
-    assert!(run.has("[data-home-press=open-view]"), "Open Ignition, beside the pill");
-    for tab in ["Chart", "Lyrics", "Teams", "Notes"] {
-        assert!(!run.has(&format!("[data-home-tab={tab}]")), "no {tab}: that is Session's");
-    }
-    run.until("each song's lighting", Duration::from_secs(10), |run| run.has("[data-home-song] [data-song-lights]"));
-    assert!(!run.has("[data-home-press=play-the-set]"), "no Listen: Ignition is lighting only");
-
-    run.step = "Open Ignition";
-    run.tap("[data-home-press=open-view]");
-    run.until("Ignition's live page", Duration::from_secs(10), |run| run.showing("Ignition"));
+    run.step = "the set, opened";
+    run.until("Ignition's live page", Duration::from_secs(30), |run| run.showing("Ignition"));
     for tab in ["Looks", "FX", "Rig"] {
         assert!(run.has(&format!("[data-home-tab={tab}]")), "Ignition's view has {tab}");
     }
-    assert!(!run.has("[data-home-tab=Overview]") && !run.has("[data-home-sets]"), "one set of tabs, no dots");
+    for gone in ["[data-home-tab=Overview]", "[data-home-sets]", "[data-home-press=open-view]", "[data-home-press=back]", "[data-home-sidebar]"] {
+        assert!(!run.has(gone), "nothing in front of the lights: no {gone}");
+    }
+    for tab in ["Chart", "Lyrics", "Teams", "Notes", "Session", "Signal"] {
+        assert!(!run.has(&format!("[data-home-tab={tab}]")), "no {tab}: not Ignition's");
+    }
     assert!(run.has("[data-home-progress]"), "the song's progress bar under Ignition's tabs");
+    run.until("the set's name in the foot", Duration::from_secs(10), |run| run.set_button_says(library_bundle::MADE_UP_SET));
 
     run.step = "Looks, then back";
     run.tap("[data-home-tab=Looks]");
     run.until("Looks", Duration::from_secs(10), |run| run.showing("Looks"));
-    run.tap("[data-home-press=back]");
-    run.until("the Overview again", Duration::from_secs(10), |run| run.showing("Overview"));
+    run.tap("[data-home-tab=Ignition]");
+    run.until("the live page again", Duration::from_secs(10), |run| run.showing("Ignition"));
+
+    run.step = "the sets sheet";
+    run.tap("[data-home-press=sets]");
+    run.until("the sets to load", Duration::from_secs(10), |run| run.has("[data-home-sets-sheet]"));
+    let open = run.element("data-home-set", library_bundle::MADE_UP_SET).expect("the set open, listed");
+    assert!(open.1.iter().any(|(name, value)| name == "data-home-set-on" && value == "on"), "the set open, marked: {:?}", open.1);
+    assert!(run.has("[data-home-set=realtime]"), "Realtime offered: no set, busking");
+    // The set open picked again: the sheet down, the same live page. (Realtime
+    // itself starts the 3D stage, whose GPU queue can't be dropped at a test's
+    // end; its rule is launcher-model's `tests_apps` and the launcher's.)
+    run.tap_where("data-home-set", library_bundle::MADE_UP_SET);
+    run.until("the sheet down, the same set", Duration::from_secs(10), |run| {
+        !run.has("[data-home-sets-sheet]") && run.showing("Ignition") && run.set_button_says(library_bundle::MADE_UP_SET)
+    });
 
     run.step = "More";
     run.tap("[data-home-tab=More]");
