@@ -52,7 +52,7 @@ fn lanes(project: &ProjectState, volume: Option<Target>, pan: Option<Target>, mu
         pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
         volume: volume.map(|(lane, _)| lane),
         pan: pan.map(|(lane, _)| lane),
-        volume_pre_fx: None,
+        trim: None,
         pan_pre_fx: None,
         mute: get(mute).map(|(lane, _)| lane),
     }
