@@ -42,10 +42,13 @@ mod word {
     pub const RATE: usize = 6;
     /// The engine's clock at the block's first frame (two words).
     pub const START: usize = 7;
-    pub const RUN_COUNT: usize = 9;
+    /// The latency the engine's graph compensates the plug-in for
+    /// (`u32::MAX`: not said yet).
+    pub const GRANTED: usize = 9;
+    pub const RUN_COUNT: usize = 10;
     /// Each run of the timeline: its offset, position (two words), playing,
     /// tempo (two), metronome, rate (two), fraction (two).
-    pub const RUNS: usize = 10;
+    pub const RUNS: usize = 11;
     pub const NOTE_COUNT: usize = RUNS + 11 * super::RUNS;
     /// Each note: its frame, then its three bytes.
     pub const NOTES: usize = NOTE_COUNT + 1;
@@ -113,6 +116,7 @@ impl Region {
         };
         region.store(word::CHANNELS, u32::from(shape.channels));
         region.store(word::MAX_FRAMES, shape.max_frames);
+        region.store(word::GRANTED, u32::MAX);
         region.words()[word::MAGIC].store(MAGIC, Ordering::Release);
         Ok(region)
     }
@@ -197,6 +201,16 @@ impl Region {
     /// The last block the child finished.
     pub fn done(&self) -> u32 {
         self.words()[word::DONE].load(Ordering::Acquire)
+    }
+
+    /// The graph compensates the plug-in `frames` from the next block on.
+    pub fn grant(&self, frames: u32) {
+        self.words()[word::GRANTED].store(frames.min(u32::MAX - 1), Ordering::Release);
+    }
+
+    /// What the graph compensates the plug-in for, once it has said.
+    pub fn granted(&self) -> Option<u32> {
+        Some(self.words()[word::GRANTED].load(Ordering::Acquire)).filter(|frames| *frames != u32::MAX)
     }
 
     /// Hand block `number`'s sound back.

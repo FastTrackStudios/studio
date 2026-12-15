@@ -157,14 +157,14 @@ impl BuiltIns for StudioEffects {
         super::signal::patches(patches, making, make_block)
     }
 
-    fn host(&self, folders: Vec<PathBuf>) -> Option<Hosting> {
+    fn host(&self, folders: Vec<PathBuf>, rendering: effect_making::Rendering) -> Option<Hosting> {
         let host = clap_host::ClapHost::new(clap_host::Setup {
             folders,
             helper: Some(scan_helper()),
             editors: false,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        Some(routed(&host, vst3_folders()))
+        Some(routed(&host, vst3_folders(), rendering))
     }
 }
 
@@ -176,7 +176,7 @@ impl BuiltIns for StudioEffects {
 /// the engine; so do Audio Units, on macOS (found through AudioToolbox's
 /// list, which reads no plug-in's code). CLAP isn't sandboxed yet: a CLAP that restarts with another
 /// latency needs the graph to follow, which doesn't cross the sandbox yet.
-pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting {
+pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering: effect_making::Rendering) -> Hosting {
     use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
     let program = helper("sandboxed-plugin");
@@ -231,7 +231,12 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting
     let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
         launch: Arc::new(plugin_sandbox::launch::Program { program }),
         catalog: Arc::new(catalog),
-        deadline: std::time::Duration::from_millis(3),
+        wait: match rendering {
+            effect_making::Rendering::Live => plugin_sandbox::Wait::Live {
+                deadline: std::time::Duration::from_millis(3),
+            },
+            effect_making::Rendering::Offline => plugin_sandbox::Wait::Offline,
+        },
         answer_within: std::time::Duration::from_secs(10),
         regions: regions_folder(),
     });

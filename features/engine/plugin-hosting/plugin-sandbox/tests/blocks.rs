@@ -18,7 +18,7 @@ use std::{
 use audio::Audio;
 use plugin_host::{AudioPort, Ports};
 use plugin_sandbox::{
-    SandboxedProcessor, Watch,
+    Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
@@ -113,7 +113,7 @@ fn pair(name: &str, deadline: Duration, child: bool) -> Pair {
     });
     let watch = Arc::new(Watch::default());
     Pair {
-        processor: SandboxedProcessor::new(region, effect_ports(), 0, deadline, Arc::clone(&watch)),
+        processor: SandboxedProcessor::new(region, effect_ports(), Latencies { now: 0, most: 0 }, deadline, Arc::clone(&watch)),
         watch,
         hold,
         ran,

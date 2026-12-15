@@ -12,7 +12,7 @@ use std::{
 
 use plugin_host::{AudioPort, Ports};
 use plugin_sandbox::{
-    SandboxedProcessor, Watch,
+    Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
@@ -91,7 +91,7 @@ fn every_run_crosses_and_a_missed_block_is_a_jump_to_where_the_song_is() {
             serve(&opened, &mut served, &stop);
         })
     };
-    let mut sandboxed = SandboxedProcessor::new(region, ports(), 0, Duration::from_millis(500), Arc::new(Watch::default()));
+    let mut sandboxed = SandboxedProcessor::new(region, ports(), Latencies { now: 0, most: 0 }, Duration::from_millis(500), Arc::new(Watch::default()));
     let mut rig = Rig::new(
         &sandboxed,
         &Format {

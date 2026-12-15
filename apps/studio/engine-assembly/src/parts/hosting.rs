@@ -88,7 +88,7 @@ impl Engine {
             return;
         }
         // An app whose built-ins host no plug-ins (Ignition) has no host.
-        let Some(hosting) = mix.built_ins.host(folders) else { return };
+        let Some(hosting) = mix.built_ins.host(folders, self.rendering) else { return };
         mix.hosting = Some(Arc::new(hosting));
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {

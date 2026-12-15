@@ -51,15 +51,25 @@ pub struct Setup {
     pub launch: Arc<dyn Launch>,
     /// Finds and describes plug-ins (its scan runs out of process).
     pub catalog: PluginHostRef,
-    /// The longest the audio thread waits for a block (less if half a
-    /// block is shorter).
-    pub deadline: Duration,
+    /// How long the audio thread waits for a block.
+    pub wait: Wait,
     /// How long a call waits for the child's answer before it's taken as
     /// hung.
     pub answer_within: Duration,
     /// Where block regions are made (a memory-backed folder where there is
     /// one).
     pub regions: PathBuf,
+}
+
+/// How long a block waits for its child.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wait {
+    /// Played live: at most `deadline` (less if half a block is shorter),
+    /// then the block passes dry.
+    Live { deadline: Duration },
+    /// Rendered offline (an export, a test): until the child is done, or it
+    /// hasn't answered in [`Setup::answer_within`] and is taken as hung.
+    Offline,
 }
 
 /// Plug-ins in children. A clone is the same host.
@@ -399,7 +409,16 @@ impl PluginSound for SandboxHost {
         let latency: u32 = child.ask(&Request::Sound { region: path.clone(), rate }, self.0.setup.answer_within)?;
         *lock(&child.serving) = Some((path, rate));
         let block = Duration::from_secs_f64(f64::from(max_frames) / f64::from(rate.max(1.0)));
-        let deadline = self.0.setup.deadline.min(block / 2);
+        let deadline = match self.0.setup.wait {
+            Wait::Live { deadline } => deadline.min(block / 2),
+            Wait::Offline => self.0.setup.answer_within,
+        };
+        // A restart may bring another latency while it plays: room for a
+        // second of it (or more, if it starts longer), as the engine's slot.
+        let latency = crate::Latencies {
+            now: latency,
+            most: latency.max(rate as u32),
+        };
         Ok(Box::new(SandboxedProcessor::new(
             region,
             plugin_audio::ports_for(ports),

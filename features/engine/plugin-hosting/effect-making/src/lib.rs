@@ -29,6 +29,15 @@ pub struct Hosting {
     pub reloading: Option<plugin_host::ReloadingRef>,
 }
 
+/// How the engine renders: to a device, against its clock, or offline (an
+/// export, a test), as fast as it can. A plug-in in a sandbox is waited for
+/// only so long live; offline every block waits for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rendering {
+    Live,
+    Offline,
+}
+
 /// Why a slot's effect couldn't be made.
 #[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
 #[serde(tag = "unmade", rename_all = "snake_case")]
@@ -131,8 +140,8 @@ pub trait BuiltIns: Send + Sync {
     fn make(&self, name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade>;
 
     /// A plug-in host over `folders` (the app's `plugin_folders`), if this
-    /// app hosts plug-ins.
-    fn host(&self, folders: Vec<PathBuf>) -> Option<Hosting>;
+    /// app hosts plug-ins, for an engine that renders `rendering`.
+    fn host(&self, folders: Vec<PathBuf>, rendering: Rendering) -> Option<Hosting>;
 
     /// A signal chain made as a slot's effect (`fts:signal`, and a signal
     /// block or a built-in its processor can't take, in a chain of it alone).
@@ -204,7 +213,7 @@ impl BuiltIns for NoBuiltIns {
     fn make(&self, name: &str, _: &signal::Block, _: Making) -> Result<Made, Unmade> {
         Err(Unmade::NotInThisApp { id: format!("fts:{name}") })
     }
-    fn host(&self, _: Vec<PathBuf>) -> Option<Hosting> {
+    fn host(&self, _: Vec<PathBuf>, _: Rendering) -> Option<Hosting> {
         None
     }
     fn chain(&self, _: &signal::Chain, _: Making) -> Result<Made, String> {

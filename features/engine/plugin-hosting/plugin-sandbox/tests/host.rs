@@ -141,7 +141,9 @@ fn sandbox() -> (SandboxHost, Arc<Children>) {
     let host = SandboxHost::new(Setup {
         launch: Arc::new(ThreadLaunch(Arc::clone(&children))),
         catalog: Arc::new(FakeHost::new()),
-        deadline: Duration::from_millis(500),
+        wait: plugin_sandbox::Wait::Live {
+            deadline: Duration::from_millis(500),
+        },
         answer_within: Duration::from_millis(500),
         regions: std::env::temp_dir(),
     });

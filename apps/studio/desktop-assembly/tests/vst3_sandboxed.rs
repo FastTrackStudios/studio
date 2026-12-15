@@ -22,7 +22,7 @@ fn hosting() -> effect_making::Hosting {
     // The helper beside the tests, where Studio looks for it.
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let clap = clap_host::ClapHost::new(clap_host::Setup::default());
-    studio_assembly::effects::routed(&clap, vec![test_plugins::vst3().folder.clone()])
+    studio_assembly::effects::routed(&clap, vec![test_plugins::vst3().folder.clone()], effect_making::Rendering::Live)
 }
 
 /// This process's children running `sandboxed-plugin serve`.

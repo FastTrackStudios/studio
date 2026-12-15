@@ -41,7 +41,9 @@ fn sandbox() -> SandboxHost {
     SandboxHost::new(Setup {
         launch: Arc::new(Program { program: program() }),
         catalog: Arc::new(catalog),
-        deadline: Duration::from_millis(50),
+        wait: plugin_sandbox::Wait::Live {
+            deadline: Duration::from_millis(50),
+        },
         // A child's first start can wait on a cold disk.
         answer_within: Duration::from_secs(20),
         regions: std::env::temp_dir(),
