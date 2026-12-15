@@ -32,3 +32,5 @@ architect = { workspace = true, features = ["rt"] }
 processor-conformance.workspace = true
 # A host to serve from a child, in tests.
 plugin-host-fake.workspace = true
+# The plug-in host's promises, kept by the sandbox.
+plugin-host-conformance.workspace = true

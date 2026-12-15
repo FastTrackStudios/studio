@@ -299,7 +299,7 @@
   24 plugin-editor
   20 plugin-faces
  130 plugin-host
-   2 plugin-host-conformance
+   3 plugin-host-conformance
    2 plugin-host-fake
   18 plugin-instance
   12 plugin-processors

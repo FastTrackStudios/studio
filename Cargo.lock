@@ -16339,6 +16339,7 @@ dependencies = [
  "parameters",
  "plugin-audio",
  "plugin-host",
+ "plugin-host-conformance",
  "plugin-host-fake",
  "processor",
  "processor-conformance",

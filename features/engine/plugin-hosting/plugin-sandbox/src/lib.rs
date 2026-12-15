@@ -17,9 +17,14 @@
 #![forbid(unsafe_op_in_unsafe_fn)]
 
 pub mod child;
+mod host;
+pub mod launch;
 pub mod region;
 mod sandboxed;
 pub mod serve;
 pub mod wire;
 
-pub use crate::sandboxed::{SandboxedProcessor, Watch};
+pub use crate::{
+    host::{SandboxHost, Setup},
+    sandboxed::{SandboxedProcessor, Watch},
+};
