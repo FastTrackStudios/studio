@@ -101,6 +101,84 @@ pub enum CueEdit {
     },
 }
 
+/// One change to a song's overrides of its profile's sounds, or a read of
+/// them. `scene` is a patch of the profile playing (its name or id), for
+/// that scene alone; none: song-wide (every scene, while the song is on).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum OverrideChange {
+    /// What the song overrides, song-wide and scene by scene.
+    List,
+    /// Block `block`'s parameter `param` to `value`.
+    Set {
+        #[serde(default)]
+        scene: Option<String>,
+        block: String,
+        param: String,
+        value: f64,
+    },
+    /// Block `block` on or off (`on` none: as the profile has it again).
+    Bypass {
+        #[serde(default)]
+        scene: Option<String>,
+        block: String,
+        #[serde(default)]
+        on: Option<bool>,
+    },
+    /// Back to the profile's: one parameter (`block` and `param`), one
+    /// block (`block`), or everything of the scene (or the song-wide).
+    Revert {
+        #[serde(default)]
+        scene: Option<String>,
+        #[serde(default)]
+        block: Option<String>,
+        #[serde(default)]
+        param: Option<String>,
+    },
+    /// The profile the song plays (none: whichever is loaded).
+    Profile {
+        #[serde(default)]
+        profile: Option<String>,
+    },
+}
+
+impl OverrideChange {
+    /// The scene it names, if any.
+    #[must_use]
+    pub fn scene(&self) -> Option<&str> {
+        match self {
+            OverrideChange::Set { scene, .. } | OverrideChange::Bypass { scene, .. } | OverrideChange::Revert { scene, .. } => scene.as_deref(),
+            OverrideChange::List | OverrideChange::Profile { .. } => None,
+        }
+    }
+
+    /// Its names given and its value a number.
+    fn checked(&self) -> Result<(), LiveError> {
+        match self {
+            OverrideChange::Set { block, param, value, .. } => {
+                named("a block", block)?;
+                named("a parameter", param)?;
+                if !value.is_finite() {
+                    return Err(LiveError::BadProfile { why: format!("{value} isn't a value") });
+                }
+            }
+            OverrideChange::Bypass { block, .. } => {
+                named("a block", block)?;
+            }
+            OverrideChange::Revert { block, param, .. } => {
+                if param.is_some() && block.is_none() {
+                    return Err(LiveError::BadProfile { why: "a parameter is reverted on a block: give `block` too".into() });
+                }
+            }
+            OverrideChange::Profile { profile: Some(profile) } => {
+                named("a profile", profile)?;
+            }
+            OverrideChange::List | OverrideChange::Profile { profile: None } => {}
+        }
+        Ok(())
+    }
+}
+
 /// What an agent does with Signal's window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -152,6 +230,14 @@ pub enum LiveAction {
     /// added, taken out or moved), saved to the cue sheet (`cues.json` in
     /// Signal's home, the file before it kept). Other songs' are left.
     EditCues { song: Pick, edit: CueEdit },
+    /// A song's overrides of its profile's sounds (none: the song the set
+    /// is on), kept with it in the cue sheet: read, set or reverted, song-
+    /// wide or for one scene; heard now when the song is on.
+    SongOverride {
+        #[serde(default)]
+        song: Option<Pick>,
+        change: OverrideChange,
+    },
     /// Rewrite one song's cues whole (a song with none yet, or all of it
     /// at once): every section in order and the patch it plays, saved as
     /// an edit is. Other songs' are left.
@@ -414,6 +500,9 @@ pub enum Checked {
     Macros,
     /// Macro `0` of [`Window::macros`] to `1`.
     Macro(usize, f64),
+    /// Song `song`'s overrides changed (or read) by `change`, its scene
+    /// patch `scene` of [`Window::patches`] (none: song-wide).
+    Overrides { song: usize, scene: Option<usize>, change: OverrideChange },
 }
 
 /// Why an action of the window's isn't done.
@@ -584,6 +673,12 @@ impl LiveAction {
                     edit: Some(edit.clone()),
                     cues: check_cues(&edited, window.patches)?,
                 })
+            }
+            LiveAction::SongOverride { song, change } => {
+                let song = song_or_here(window, song.as_ref())?;
+                change.checked()?;
+                let scene = change.scene().map(|scene| find_patch(window.patches, scene)).transpose()?;
+                Ok(Checked::Overrides { song, scene, change: change.clone() })
             }
             LiveAction::AutoPatches { on, now } => Ok(Checked::Auto { on: *on, now: *now }),
             LiveAction::SetSongCues { song, cues } => {

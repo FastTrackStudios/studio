@@ -353,6 +353,7 @@ impl Desktop {
                 SignalHost::load_rig(self, &name);
             }
             Checked::Cues(song) => return Ok(self.cues_answer(song)),
+            Checked::Overrides { song, scene, change } => return self.song_override(song, scene.map(|at| patches[at].name.id.clone()), &change),
             Checked::Changes(song) => return Ok(self.changes_answer(song)),
             Checked::Tempo => return Ok(self.tempo_answer()),
             Checked::Song(song) => self.go(Place { song, cue: 0 }),
