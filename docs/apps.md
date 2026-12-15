@@ -438,8 +438,22 @@ Mixer · FX · Editor. **Back** (beside the pill, the view's pages having no
 bar of their own) returns to the Overview; the set page's own Open goes
 into the view too. The model is
 `launcher_model::navigation` (`App::view`, `Where::open_view`,
-`Round::Open`); `apps/ignition/tests/home.rs` checks it headless. The
-combined Studio keeps its swipe.
+`Round::Open`). The combined Studio keeps its swipe.
+
+**Ignition with no launcher, as built ("No launchers" above; this
+replaces the Overview and Back above for Ignition).** On desktop, phone
+and web Ignition opens straight on its live page (the Console, the stage,
+the transport and the arrangement) and stays on its view: no Home, no
+place, no set's Overview, and Back never leaves the live page. A set (the last one, `--setlist`, a link, the web's demo)
+opens on Ignition's tab; with none, Realtime opens there, "No setlist
+loaded · Load a setlist" where the arrangement would be. Sets are only
+loaded here, never planned (that is FastTrackStudio's): on the desktop
+from the window's title bar switcher (`setlist-bar`; the page follows the
+set it shows), else from the foot's set button and its "Load a setlist"
+sheet (each setlist, and Realtime). The rule is `App::is_its_view_alone`,
+applied in `Where::within`, so every opening ends on it;
+`apps/ignition/tests/home.rs` checks it headless. Session and Signal keep
+their Overview until their own change.
 
 **Ignition is lighting only (owner, 2026-12-10).** On every platform,
 Ignition has no Chart, Lyrics, Teams or Notes, no Listen and no More

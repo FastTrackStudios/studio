@@ -532,6 +532,15 @@ impl App {
         self.places().contains(&place)
     }
 
+    /// Whether it is its view alone (owner, 2026-12-15: Ignition is "just a
+    /// lighting application"): it opens on its view and stays there, a set
+    /// (or Realtime, an empty show) always open on one of the view's tabs.
+    /// No Home, no place, no Overview is ever shown in front of it; a set
+    /// is chosen from inside the view.
+    pub fn is_its_view_alone(self) -> bool {
+        self == App::Ignition
+    }
+
     /// Whether it makes projects (Home's New project).
     pub fn makes_projects(self) -> bool {
         match self {
@@ -578,7 +587,27 @@ impl Where {
             at.tab = None;
         }
         at.last.retain(|tab| app.has_tab(*tab));
-        at
+        if app.is_its_view_alone() { at.on_its_view() } else { at }
+    }
+
+    /// `self` on the app's view: the set open kept (Realtime, an empty
+    /// show, when none is), alone, on the tab showing when it is one of the
+    /// view's, else the view's main tab. Where a place, Home or a set's
+    /// Overview would show, the view shows instead.
+    #[must_use]
+    fn on_its_view(self) -> Where {
+        let Some(view) = self.app.view() else { return self };
+        let open = self.stack.iter().rev().find(|opened| matches!(opened, Opened::Setlist(_) | Opened::Realtime)).cloned().unwrap_or(Opened::Realtime);
+        let place = if matches!(open, Opened::Setlist(_)) { Place::Setlists } else { Place::Home };
+        let tab = self.tab.filter(|tab| tab.set() == Some(view) || (tab.is_lights() && open.tabs().contains(tab))).unwrap_or(view.main());
+        let first = open.tabs().first().copied();
+        Where {
+            place,
+            stack: vec![open],
+            tab: (Some(tab) != first).then_some(tab),
+            drawer: false,
+            ..self
+        }
     }
 
     /// What's on top, if anything's opened.
@@ -596,8 +625,9 @@ impl Where {
     /// opened is closed.
     #[must_use]
     pub fn show_place(&self, place: Place) -> Where {
-        // A place another app has changes nothing.
-        if !self.app.has_place(place) {
+        // A place another app has changes nothing; nor any in an app that
+        // is its view alone (its set is changed from the view).
+        if !self.app.has_place(place) || self.app.is_its_view_alone() {
             return self.clone();
         }
         Where {

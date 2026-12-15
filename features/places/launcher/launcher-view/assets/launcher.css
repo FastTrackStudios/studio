@@ -830,3 +830,30 @@
 .ln-main.laptop .cn .cn-footspace { height: 12px; }
 .ln-main.laptop .cn .cn-ctl { min-height: 0; }
 .ln-main.laptop .bk { padding-bottom: 16px; }
+
+/* An app that is its view alone (Ignition, chrome.rs `SetButton`): the set
+   open, by name, where Back was; pressed, the sets to load (`SetsSheet`). */
+.ln-setbtn { flex: 0 1 auto; min-width: 0; max-width: 46vw; display: flex; align-items: center; gap: 8px; height: 54px; padding: 0 16px 0 14px; border-radius: 27px; background: var(--pill); border: 1px solid var(--rule); box-shadow: var(--shadow); color: var(--ink); font-size: 14px; font-weight: 650; cursor: pointer; }
+.ln-setbtn:active { background: rgba(255,255,255,.16); }
+.ln-setbtn > svg { flex: none; color: #ffb02e; }
+.ln-setbtn > svg:last-child { color: var(--ink-3); }
+.ln-setbtn-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-setbtn.none .ln-setbtn-name { color: var(--ink-2); font-weight: 550; }
+.ln-main.laptop > .ln-foot .ln-setbtn { height: 34px; max-width: 300px; padding: 0 14px 0 6px; border: 0; border-right: 1px solid #262629; border-radius: 0; background: none; box-shadow: none; color: #ece6da; font-size: 12px; }
+.ln-main.laptop > .ln-foot .ln-setbtn:hover { background: #1c1c1e; }
+.ln-sets .mi.on { color: #ffb02e; }
+.ln-sets .mi.on .ic { color: #ffb02e; }
+.ln-sets .ln-sets-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-sets .mi .nt { flex: none; max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ln-sets-none { margin: 4px 10px 12px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
+/* A phone's foot has no room for the name: the set button round, as Back was. */
+[data-home-width="phone"] .ln-setbtn { width: 54px; padding: 0; justify-content: center; }
+[data-home-width="phone"] .ln-setbtn > .ln-setbtn-name, [data-home-width="phone"] .ln-setbtn > svg:last-child { display: none; }
+[data-home-width="phone"] .ln-setbtn > svg { width: 22px; height: 22px; }
+/* Where a set's arrangement would be with none loaded (Realtime, `NoSetPanel`). */
+.ln-noset { flex: 1 1 0px; min-height: 212px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 28px; border: 1px dashed #3a3a3e; border-radius: 6px; background: #111113; }
+.ln-noset-words { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ln-noset-words b { color: #ece6da; font-size: 16px; font-weight: 650; }
+.ln-noset-words span { color: #9b958a; font-size: 13px; line-height: 1.4; }
+.ln-noset-load { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-radius: 4px; border: 1px solid #ffb02e; background: #ffb02e; color: #16110a; font-size: 14px; font-weight: 700; cursor: pointer; }
+.ln-noset-load:hover { background: #ffc45c; }

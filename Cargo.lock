@@ -7166,7 +7166,7 @@ dependencies = [
 [[package]]
 name = "drive-client"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "drive-native",
  "drive-proto",
@@ -7191,9 +7191,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "drive-files"
+version = "0.1.0"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
+dependencies = [
+ "blake3",
+ "bytes",
+ "getrandom 0.3.4",
+ "js-sys",
+ "loro",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "drive-native"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "drive-proto",
  "drive-spine",
@@ -7208,7 +7223,7 @@ dependencies = [
 [[package]]
 name = "drive-proto"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "postcard",
  "serde",
@@ -7217,7 +7232,7 @@ dependencies = [
 [[package]]
 name = "drive-spine"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/drive?rev=034d853b4b4b575f2624f90954c10c985704b29b#034d853b4b4b575f2624f90954c10c985704b29b"
+source = "git+https://github.com/FastTrackStudios/drive?rev=6fc6b85031b23e974ed33454b92788b39c2058e3#6fc6b85031b23e974ed33454b92788b39c2058e3"
 dependencies = [
  "loro",
 ]
@@ -25888,7 +25903,9 @@ dependencies = [
  "blake3",
  "drive-access",
  "drive-client",
+ "drive-files",
  "futures-util",
+ "getrandom 0.3.4",
  "js-sys",
  "loro",
  "pollster",
