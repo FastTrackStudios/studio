@@ -138,6 +138,7 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
     let face = rsx! {
         FrameFace {
             name: face.face,
+            tiers: face.tiers,
             values,
             on_edit: move |(address, value): (String, f64)| {
                 let Some((_, leaf)) = address.split_once('/') else { return };
