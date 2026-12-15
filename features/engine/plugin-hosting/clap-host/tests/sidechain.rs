@@ -23,7 +23,7 @@ fn the_key_goes_into_the_sidechain_and_the_sound_into_the_main_input() {
     let host = ClapHost::new(Setup {
         folders: vec![test_plugins::bundles().keyed.clone()],
         helper: Some(PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
-        editors: false,
+        editors: clap_host::main_thread::Editors::default(),
         actions: None,
     });
     let plugin = PluginId::new(Format::Clap, test_plugins::SIDECHAIN);
