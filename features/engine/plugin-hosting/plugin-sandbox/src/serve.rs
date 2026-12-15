@@ -13,9 +13,9 @@ use std::{
 
 use audio::Audio;
 use midi::Midi;
-use processor::{Events, Format, Processor, Rig};
+use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate};
-use transport::{Timeline, TimelineEvent};
+use transport::Timeline;
 
 use crate::{
     region::{NOTES, Region},
@@ -76,7 +76,9 @@ impl Served {
             });
         }
         if let Some(timeline) = self.wiring.timeline.and_then(|port| self.rig.input::<Timeline>(port)) {
-            push_position(timeline, &header);
+            region.runs().for_each(|run| {
+                timeline.push(run);
+            });
         }
         for value in region.values() {
             self.processor.automate(value.at, value.index, value.value);
@@ -94,19 +96,6 @@ impl Served {
         region.finish(posted);
         true
     }
-}
-
-/// Where the song is, as the one timeline event of the block.
-fn push_position(timeline: &mut Events<TimelineEvent>, header: &crate::region::Header) {
-    timeline.push(TimelineEvent {
-        offset: 0,
-        position: time::Samples(header.position),
-        playing: header.playing,
-        bpm: header.tempo,
-        metronome: false,
-        rate: 1.0,
-        fraction: 0.0,
-    });
 }
 
 /// Serve blocks until `stop` is set.
