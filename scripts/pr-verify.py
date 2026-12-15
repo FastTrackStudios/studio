@@ -262,6 +262,14 @@ class Run:
         return all(s.state != "pending" for s in self.steps)
 
 
+def failure_excerpt(lines: list[str], first: int = 150, last: int = 25) -> str:
+    """What to show of a red step's output: from cargo's first `error` line on, then the end. Progress lines hide the cause."""
+    start = next((i for i, line in enumerate(lines) if line.startswith("error")), None)
+    if start is None or start + first + last >= len(lines):
+        return "\n".join(lines[max(0, start - 1) :] if start is not None else lines)
+    return "\n".join([*lines[max(0, start - 1) : start + first], f"… ({len(lines) - start - first - last} lines left out)", *lines[-last:]])
+
+
 def fence(text: str) -> str:
     ticks = "```"
     while ticks in text:
@@ -512,7 +520,7 @@ class Checks:
         step.state = "success" if code == 0 else "failure"
         step.description = describe(code, lines) if describe else ("passed" if code == 0 else f"exited {code}")
         if code != 0:
-            step.output = "\n".join(lines)
+            step.output = failure_excerpt(lines)
         return lines
 
     def fmt(self, step: Step) -> None:

@@ -188,6 +188,26 @@ class Counting(unittest.TestCase):
         self.assertEqual(ci_tests.packages_to_test(["--fast"]), ci_tests.FAST_SET)
 
 
+class Excerpt(unittest.TestCase):
+    def test_the_cause_is_shown_not_the_progress_before_it(self):
+        lines = [f"   Checking crate{i}" for i in range(1000)] + ["error: failed to write x", "Caused by:", "  No space left on device"] + ["   Checking more"] * 5
+        text = pv.failure_excerpt(lines)
+        self.assertIn("No space left on device", text)
+        self.assertNotIn("crate10", text)
+        self.assertTrue(text.startswith("   Checking crate999\nerror: failed to write x"))
+
+    def test_a_long_cascade_keeps_its_start_and_its_end(self):
+        lines = ["error[E0425]: first"] + [f"noise {i}" for i in range(1000)] + ["error: could not compile `x`"]
+        text = pv.failure_excerpt(lines)
+        self.assertIn("error[E0425]: first", text)
+        self.assertIn("could not compile", text)
+        self.assertIn("lines left out", text)
+        self.assertLess(len(text.splitlines()), 200)
+
+    def test_output_with_no_error_line_is_kept_whole(self):
+        self.assertEqual(pv.failure_excerpt(["a", "b"]), "a\nb")
+
+
 class Comment(unittest.TestCase):
     def test_a_green_run_is_a_table_with_the_marker(self):
         text = pv.render_comment(run([step("fmt"), step("check", seconds=70)]))
