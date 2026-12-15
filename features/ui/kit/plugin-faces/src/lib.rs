@@ -34,6 +34,7 @@ pub mod suite_funk_rhythm;
 pub mod suite_modern_rhythm;
 pub mod suite_poly_clean;
 pub mod suite_studio_blues;
+pub mod unit_faces;
 
 pub use face::{Face, canvas, catalogs};
 
@@ -64,6 +65,7 @@ pub fn all() -> Vec<Face> {
     v.extend(suite_djent_forge::faces());
     v.extend(suite_modern_rhythm::faces());
     v.extend(suite_blackout_gain::faces());
+    v.extend(unit_faces::faces());
     for f in &mut v {
         if f.plugin == "comp" && f.file != "00-sc-eq" {
             comp_sc::add_key(f);

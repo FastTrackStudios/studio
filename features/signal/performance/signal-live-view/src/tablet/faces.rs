@@ -82,8 +82,9 @@ pub struct Pick<'a> {
 }
 
 /// The face that edits a block of `kind` (`delay`, `reverb`, `gate`,
-/// `comp`, `eq`, `cab`, `nam`, `modulation`, `pitch`, `unison`), if the
-/// manifest has one.
+/// `comp`, `eq`, `cab`, `nam`, `amp-sim`, `modulation`, `pitch`, `unison`,
+/// `saturation`, `limiter`, `transient`, `drum-trigger`), if the manifest
+/// has one.
 #[must_use]
 pub fn editor_face(kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
     editor_face_in(manifest()?, kind, pick)
@@ -113,6 +114,11 @@ pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorF
             by_words(input, pick.name).filter(pitched).or_else(|| by_words(input, "pitch"))?
         }
         "unison" => by_words(doc.get("input")?, "doubler")?,
+        // An amp model wears the amps' faces as a capture does.
+        "amp-sim" => by_words(doc.get("amps")?, pick.capture)?,
+        // The units drawn for the blocks with no hardware face, each
+        // algorithm by its index (the first for a kind with one).
+        "saturation" | "limiter" | "transient" | "drum-trigger" => by_algorithm(doc.get("units")?.get(kind)?, pick.algorithm, "0")?,
         _ => return None,
     };
     face_of(entry)

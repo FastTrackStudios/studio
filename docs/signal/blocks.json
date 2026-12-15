@@ -3449,19 +3449,27 @@
       "algorithm_parameter": null,
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "ceiling",
+            "character",
+            "in_gain",
+            "release"
+          ],
+          "face": {
+            "desktop": "126-lim",
+            "fx_row": "126-lim",
+            "ipad": null,
+            "namespace": "lim",
+            "phone": "126-lim-phone",
+            "row": null
+          },
           "index": 0,
           "name": "(one)",
-          "status": "no face"
+          "status": "the kind's face"
         }
       ],
       "kind": "limiter",
       "never_bound": [
-        "in_gain",
-        "ceiling",
-        "release",
-        "character",
         "true_peak"
       ],
       "parameters": [
@@ -3477,127 +3485,345 @@
       "algorithm_parameter": "profile",
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "110-sat-triode",
+            "fx_row": "110-sat-triode",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "110-sat-triode-phone",
+            "row": null
+          },
           "index": 0,
           "name": "Triode",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "111-sat-pentode",
+            "fx_row": "111-sat-pentode",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "111-sat-pentode-phone",
+            "row": null
+          },
           "index": 1,
           "name": "Pentode",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "112-sat-tape",
+            "fx_row": "112-sat-tape",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "112-sat-tape-phone",
+            "row": null
+          },
           "index": 2,
           "name": "Tape",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "113-sat-hot-tape",
+            "fx_row": "113-sat-hot-tape",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "113-sat-hot-tape-phone",
+            "row": null
+          },
           "index": 3,
           "name": "Hot Tape",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "114-sat-transformer",
+            "fx_row": "114-sat-transformer",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "114-sat-transformer-phone",
+            "row": null
+          },
           "index": 4,
           "name": "Transformer",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "115-sat-transistor",
+            "fx_row": "115-sat-transistor",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "115-sat-transistor-phone",
+            "row": null
+          },
           "index": 5,
           "name": "Transistor",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "116-sat-fuzz",
+            "fx_row": "116-sat-fuzz",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "116-sat-fuzz-phone",
+            "row": null
+          },
           "index": 6,
           "name": "Fuzz",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "117-sat-clip",
+            "fx_row": "117-sat-clip",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "117-sat-clip-phone",
+            "row": null
+          },
           "index": 7,
           "name": "Clip",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "118-sat-bitcrush",
+            "fx_row": "118-sat-bitcrush",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "118-sat-bitcrush-phone",
+            "row": null
+          },
           "index": 8,
           "name": "Bitcrush",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "119-sat-deluxe",
+            "fx_row": "119-sat-deluxe",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "119-sat-deluxe-phone",
+            "row": null
+          },
           "index": 9,
           "name": "Deluxe",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "120-sat-bluebox",
+            "fx_row": "120-sat-bluebox",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "120-sat-bluebox-phone",
+            "row": null
+          },
           "index": 10,
           "name": "Bluebox",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "121-sat-bluebox-low",
+            "fx_row": "121-sat-bluebox-low",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "121-sat-bluebox-low-phone",
+            "row": null
+          },
           "index": 11,
           "name": "Bluebox Low",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "122-sat-bluebox-high",
+            "fx_row": "122-sat-bluebox-high",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "122-sat-bluebox-high-phone",
+            "row": null
+          },
           "index": 12,
           "name": "Bluebox High",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "123-sat-bluebox-alt",
+            "fx_row": "123-sat-bluebox-alt",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "123-sat-bluebox-alt-phone",
+            "row": null
+          },
           "index": 13,
           "name": "Bluebox Alt",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "124-sat-bluebox-alt-low",
+            "fx_row": "124-sat-bluebox-alt-low",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "124-sat-bluebox-alt-low-phone",
+            "row": null
+          },
           "index": 14,
           "name": "Bluebox Alt Low",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "drive",
+            "mix",
+            "output",
+            "q_point",
+            "sag",
+            "tilt"
+          ],
+          "face": {
+            "desktop": "125-sat-bluebox-alt-high",
+            "fx_row": "125-sat-bluebox-alt-high",
+            "ipad": null,
+            "namespace": "sat",
+            "phone": "125-sat-bluebox-alt-high-phone",
+            "row": null
+          },
           "index": 15,
           "name": "Bluebox Alt High",
-          "status": "no face"
+          "status": "its own"
         }
       ],
       "kind": "saturation",
       "never_bound": [
         "profile",
-        "drive",
-        "q_point",
-        "sag",
-        "tilt",
-        "mix",
-        "output",
         "chara",
         "charb",
         "eshape_1",
@@ -4356,22 +4582,29 @@
       "algorithm_parameter": null,
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "attack",
+            "attack_time",
+            "key_window",
+            "output",
+            "sustain",
+            "sustain_time"
+          ],
+          "face": {
+            "desktop": "127-trans",
+            "fx_row": "127-trans",
+            "ipad": null,
+            "namespace": "trans",
+            "phone": "127-trans-phone",
+            "row": null
+          },
           "index": 0,
           "name": "(one)",
-          "status": "no face"
+          "status": "the kind's face"
         }
       ],
       "kind": "transient",
-      "never_bound": [
-        "attack",
-        "sustain",
-        "attack_time",
-        "sustain_time",
-        "key_window",
-        "output"
-      ],
+      "never_bound": [],
       "parameters": [
         "attack",
         "sustain",
@@ -4386,69 +4619,161 @@
       "algorithm_parameter": "algorithm",
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "128-trig-peak",
+            "fx_row": "128-trig-peak",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "128-trig-peak-phone",
+            "row": null
+          },
           "index": 0,
           "name": "Peak Env",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "129-trig-flux",
+            "fx_row": "129-trig-flux",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "129-trig-flux-phone",
+            "row": null
+          },
           "index": 1,
           "name": "Spectral Flux",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "130-trig-superflux",
+            "fx_row": "130-trig-superflux",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "130-trig-superflux-phone",
+            "row": null
+          },
           "index": 2,
           "name": "SuperFlux",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "131-trig-hfc",
+            "fx_row": "131-trig-hfc",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "131-trig-hfc-phone",
+            "row": null
+          },
           "index": 3,
           "name": "HFC",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "132-trig-complex",
+            "fx_row": "132-trig-complex",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "132-trig-complex-phone",
+            "row": null
+          },
           "index": 4,
           "name": "Complex",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "133-trig-rect-complex",
+            "fx_row": "133-trig-rect-complex",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "133-trig-rect-complex-phone",
+            "row": null
+          },
           "index": 5,
           "name": "Rect Complex",
-          "status": "no face"
+          "status": "its own"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "dynamics",
+            "retrigger",
+            "sensitivity",
+            "threshold",
+            "vel_max",
+            "vel_min"
+          ],
+          "face": {
+            "desktop": "134-trig-mod-kl",
+            "fx_row": "134-trig-mod-kl",
+            "ipad": null,
+            "namespace": "trig",
+            "phone": "134-trig-mod-kl-phone",
+            "row": null
+          },
           "index": 6,
           "name": "Mod KL",
-          "status": "no face"
+          "status": "its own"
         }
       ],
       "kind": "drum-trigger",
       "never_bound": [
-        "threshold",
-        "sensitivity",
-        "retrigger",
         "note",
-        "vel_min",
-        "vel_max",
         "listen",
         "sc_hpf",
         "sc_lpf",
         "algorithm",
-        "vel_curve",
-        "dynamics"
+        "vel_curve"
       ],
       "parameters": [
         "threshold",

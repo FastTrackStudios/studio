@@ -263,6 +263,40 @@ const UNISON: &[Row] = &[
     row("mix", "wet", Scale::Same),
 ];
 
+/// The units drawn for the blocks with no hardware face (`plugin-faces`'
+/// `unit_faces`): each control is its block's parameter of the same id and
+/// range.
+const SATURATION: &[Row] = &[
+    row("drive", "drive", Scale::Same),
+    row("q_point", "q_point", Scale::Same),
+    row("sag", "sag", Scale::Same),
+    row("tilt", "tilt", Scale::Same),
+    row("mix", "mix", Scale::Same),
+    row("output", "output", Scale::Same),
+];
+const LIMITER: &[Row] = &[
+    row("in_gain", "in_gain", Scale::Same),
+    row("ceiling", "ceiling", Scale::Same),
+    row("release", "release", Scale::Same),
+    row("character", "character", Scale::Same),
+];
+const TRANSIENT: &[Row] = &[
+    row("attack", "attack", Scale::Same),
+    row("sustain", "sustain", Scale::Same),
+    row("attack_time", "attack_time", Scale::Same),
+    row("sustain_time", "sustain_time", Scale::Same),
+    row("key_window", "key_window", Scale::Same),
+    row("output", "output", Scale::Same),
+];
+const DRUM_TRIGGER: &[Row] = &[
+    row("threshold", "threshold", Scale::Same),
+    row("sensitivity", "sensitivity", Scale::Same),
+    row("retrigger", "retrigger", Scale::Same),
+    row("dynamics", "dynamics", Scale::Same),
+    row("vel_min", "vel_min", Scale::Same),
+    row("vel_max", "vel_max", Scale::Same),
+];
+
 /// The gate's faces use the contract's own names.
 const GATE: &[Row] = &[
     row("threshold", "threshold", Scale::Same),
@@ -339,6 +373,10 @@ fn rows(namespace: &str) -> &'static [Row] {
         "pitch" => PITCH_VOICES,
         "transpose" | "dive" => TRANSPOSE,
         "harm" => HARMONY,
+        "sat" => SATURATION,
+        "lim" => LIMITER,
+        "trans" => TRANSIENT,
+        "trig" => DRUM_TRIGGER,
         "doubler" => UNISON,
         "precomp" => PRE_COMP_PEDAL,
         amp if AMP_FACES.contains(&amp) => AMP,
@@ -427,6 +465,8 @@ pub fn machine(kind: &str, algorithm: Option<&str>, profile: Option<f64>) -> Opt
         "delay" => (delay::profiles::PROFILES.get(index)?.name, DELAY_MACHINES),
         "reverb" => (reverb::profiles::PROFILES.get(index)?.name, REVERB_ALGORITHMS),
         "modulation" => return MODULATION_FAMILIES.get(index).map(|family| (*family).to_string()),
+        // The units are matched by the algorithm's index itself.
+        "saturation" | "drum-trigger" => return Some(index.to_string()),
         _ => return None,
     };
     table.iter().find(|(known, _)| *known == name).map(|(_, word)| (*word).to_string())
