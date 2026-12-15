@@ -13,7 +13,7 @@ use crate::library::{Library, STUDIO};
 
 /// Where a chart is on Drive: `path` is relative to the songs' folder.
 fn doc_of(path: &song::RelativePath) -> Option<DocPath> {
-    DocPath::new(&format!("{STUDIO}/Songs/{}", path.as_str())).ok()
+    DocPath::new(&format!("{STUDIO}/Songs/{}", path.as_str()))
 }
 
 /// `source` in `key` (none: as written), as chord-chart spells it.

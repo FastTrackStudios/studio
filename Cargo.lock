@@ -19551,10 +19551,12 @@ name = "setlist-send"
 version = "26.12.3"
 dependencies = [
  "dioxus",
+ "part-charts",
  "people",
  "setlist",
  "setlist-planner",
  "song",
+ "song-key",
 ]
 
 [[package]]
@@ -21927,6 +21929,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -21955,8 +21958,10 @@ dependencies = [
  "signal-live-view",
  "signal-performance",
  "song",
+ "song-key",
  "studio-web-assembly",
  "telemetry",
+ "tempo-map",
  "timeline",
  "timeline-view-model",
  "track",
