@@ -74,6 +74,8 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.
+deterministic.workspace = true
 # tests/live.rs, tests/window_mcp.rs: the window's actions.
 signal-live.workspace = true
 # The made-up library, in a folder of the test's own.

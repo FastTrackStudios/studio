@@ -7,6 +7,8 @@
 //!   order chosen from the seed, with simulated time ([`Executor::sleep`]).
 //! - [`Link`]: a one-way fake connection whose delay and loss come from the
 //!   seed, timed on a [`ManualClock`].
+//! - [`Journey`]: a person's first run, step by step, timed on a
+//!   [`ManualClock`] and held to a [`Budget`] (`docs/onboarding/`).
 //! - [`check`] and [`test!`]: run a test once per seed; `SEED=<n>` re-runs one
 //!   case, `ITERATIONS=<n>` explores many, and a failure names its seed.
 //!
@@ -34,11 +36,13 @@
 
 mod clock;
 mod executor;
+mod journey;
 mod link;
 mod seed;
 
 pub use clock::ManualClock;
 pub use executor::{Executor, Sleep, Task};
+pub use journey::{Budget, Journey, Report, Step};
 pub use link::{Conditions, Delay, Link, Loss, Sent};
 pub use seed::{Rng, Seed, check, run_seeds, seeds};
 

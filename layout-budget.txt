@@ -86,7 +86,7 @@
   19 delay-view
   14 desk-items
    4 desk-view
-   4 deterministic
+   7 deterministic
    7 device-input
   11 device-link
    0 device-relay

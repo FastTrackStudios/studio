@@ -10836,6 +10836,7 @@ name = "ignition"
 version = "26.12.3"
 dependencies = [
  "carrier",
+ "deterministic",
  "device-link",
  "dioxus",
  "follower",
@@ -19327,6 +19328,7 @@ dependencies = [
 name = "session-app"
 version = "26.12.3"
 dependencies = [
+ "deterministic",
  "dioxus",
  "libc",
  "serde_json",
@@ -19970,6 +19972,7 @@ dependencies = [
  "bytemuck",
  "comp",
  "delay",
+ "deterministic",
  "device-link",
  "dioxus",
  "dioxus-native",
