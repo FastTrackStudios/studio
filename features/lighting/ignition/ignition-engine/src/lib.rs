@@ -235,7 +235,7 @@ impl Ignition {
                     None => desk.hold_presses(hold, fade).into_iter().for_each(|one| self.desk_press(one)),
                 },
                 Drive::Look { look, energy, focus, fade } => {
-                    if let Some(look) = self.desk.look_named(&look).map(|look| look.id) {
+                    if let Some(look) = self.look_on_desk(&look) {
                         self.quietly(&PlaybackAction::RecallLook { look, energy, focus, fade: (fade > 0.0).then_some(fade) });
                     }
                 }
@@ -264,6 +264,19 @@ impl Ignition {
                 Drive::Talking(_) | Drive::Freeze(_) | Drive::Colour { .. } | Drive::Leads(_) | Drive::View(_) | Drive::Audition(_) | Drive::SongCues(_) => {}
             }
         }
+    }
+
+    /// The desk's look named `name`: seeded from the factory library first
+    /// when the desk has none of that name and the library has (a library
+    /// look pressed by name: the web's Console, a phone's), as the app seeds
+    /// one before it's recalled. None: neither has it.
+    fn look_on_desk(&mut self, name: &str) -> Option<playback::LookId> {
+        if let Some(look) = self.desk.look_named(name) {
+            return Some(look.id);
+        }
+        let id = ignition_library::Library::shared().looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone())?;
+        self.library_look(&id)?;
+        self.desk.look_named(name).map(|look| look.id)
     }
 
     /// A press the busk made: one that doesn't apply is skipped, as the
