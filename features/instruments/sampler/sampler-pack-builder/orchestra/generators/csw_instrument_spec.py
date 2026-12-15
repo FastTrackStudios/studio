@@ -105,8 +105,10 @@ def recorded_dynamics(zones, group_names, prefix, artic):
     return {g: max(c, key=c.get) for g, c in count.items()}
 
 
-def emit_curves(aid, cs, dyns=None, fx=(), penv=None, rnd=None):
+def emit_curves(aid, cs, dyns=None, fx=(), penv=None, rnd=None, extra=()):
     print(f"    {{\n        id {aid}")
+    for line in extra:
+        print(line)
     if dyns:
         print(f"        dynamics ({' '.join(dyns)})")
     print("        group_curves (")
@@ -195,7 +197,8 @@ def main():
         cs = [(rec[dyn], cc, pts) for dyn, cc, pts in css.curves(groups, prefix, (), rel=True) if dyn in rec]
         if cs:
             emit_curves(aid, cs, list(dict.fromkeys(dyn for dyn, _, _ in cs)),
-                        layer_fx(d, all_groups, prefix, rec))
+                        layer_fx(d, all_groups, prefix, rec),
+                        extra=css.kontakt_release_env(all_groups, prefix))
     marcato(pers, zones, group_names)
     print(")")
     two_player = os.path.basename(os.path.normpath(d))[4:] in TWO_PLAYER

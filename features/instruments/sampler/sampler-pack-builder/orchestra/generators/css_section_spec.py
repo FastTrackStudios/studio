@@ -301,6 +301,39 @@ def short_amp_env(all_groups, family, pers):
     return None
 
 
+def kontakt_release_env(all_groups, prefix):
+    """With KONTAKT_FLEX=1: a release family's volume envelopes as Kontakt
+    runs them, lines for its articulation block. Each `Mix <prefix> <dyn>`
+    group (CSSS: all alike) holds an AHD-only ENV_AHDSR beside an ENV_FLEX
+    whose levels 1-2 a CC36 table moves (KONTRA 7c3c77980, d3747195d): emit
+    the AHDSR (`amp_ahdsr`), the flex (`amp_env`, `amp_env_law kontakt`)
+    beside it. The CC36 point routes stay as the layers' `group_curves`
+    (a level point route on the held stages scales the envelope as a volume
+    table does). Empty without the switch or the envelopes."""
+    if os.environ.get("KONTAKT_FLEX") != "1":
+        return []
+    head = f"Mix {prefix} "
+    g = next((g for g in all_groups if g["name"].startswith(head)), None)
+    if g is None:
+        return []
+    envs = [e for e in g.get("envelopes", []) if e.get("target") == "volume" and not e.get("bypassed")]
+    ahdsr = next((e for e in envs if e["kind"] == "ENV_AHDSR"), None)
+    flex = next((e for e in envs if e["kind"] == "ENV_FLEX" and e.get("segments")), None)
+    if ahdsr is None or flex is None:
+        return []
+    segs = " ".join(f"{{time_ms {fmt(round(t, 3))}, level {fmt(round(lv, 6))}, curve {fmt(round(c, 6))}}}"
+                    for t, lv, c in flex["segments"])
+    return [
+        f"        amp_ahdsr {{ attack_ms {fmt(ahdsr['attack_ms'])}, hold_ms {fmt(ahdsr['hold_ms'])}, "
+        f"decay_ms {fmt(ahdsr['decay_ms'])}, sustain {fmt(ahdsr['sustain'])}, "
+        f"release_ms {fmt(ahdsr['release_ms'])}, curve {fmt(ahdsr.get('curve') or 0)}, "
+        f"ahd_only {'true' if ahdsr.get('ahd_only') else 'false'} }}",
+        f"        amp_env ( {segs} )",
+        "        amp_env_law kontakt",
+        f"        amp_env_release {len(flex['segments']) - 1}",
+    ]
+
+
 def emit_amp_env(segs):
     """Print `amp_env (...)` (inside an articulation). With KONTAKT_FLEX=1
     the envelope runs by Kontakt's flex stage law (`amp_env_law kontakt`,
