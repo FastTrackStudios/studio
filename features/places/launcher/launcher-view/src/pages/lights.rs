@@ -238,37 +238,6 @@ pub fn LightsView(
     }
 }
 
-/// Where a laptop's arrangement goes when the host has none to draw (the
-/// web): the transport (the song and section before and after, play) over
-/// the song's progress bar, pressing what the foot's transport presses.
-#[component]
-pub fn ArrangementBar(playing: bool, #[props(default)] progress: Option<Element>, on_press: EventHandler<launcher_model::Press>) -> Element {
-    use launcher_model::Press;
-    let button = |name: &'static str, title: &'static str, icon: I, press: Press| {
-        rsx! {
-            button { class: "ln-arrbar-b", "data-home-press": name, title, onclick: move |_| on_press.call(press.clone()),
-                Icon { name: icon, size: 20 }
-            }
-        }
-    };
-    rsx! {
-        div { class: "ln-arrbar", "data-lights-arrangement-bar": "",
-            div { class: "ln-arrbar-tr",
-                {button("previous", "The song before", I::SkipBack, Press::Step(-1))}
-                {button("section-back", "The section before", I::SectionBack, Press::Section(-1))}
-                button { class: "ln-arrbar-b play", "data-home-press": "play-song", title: if playing { "Pause" } else { "Play" }, onclick: move |_| on_press.call(Press::PlaySong),
-                    Icon { name: if playing { I::Pause } else { I::Play }, size: 22 }
-                }
-                {button("section-forward", "The section after", I::SectionForward, Press::Section(1))}
-                {button("next", "The song after", I::Skip, Press::Step(1))}
-            }
-            if let Some(progress) = progress {
-                div { class: "ln-arrbar-progress", {progress} }
-            }
-        }
-    }
-}
-
 /// What the sheet's handle does now.
 fn toggle_title_of(feed_shown: bool) -> &'static str {
     if feed_shown { "Hide the visualizer" } else { "Show the visualizer" }

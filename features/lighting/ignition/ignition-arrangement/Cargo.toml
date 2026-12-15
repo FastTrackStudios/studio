@@ -1,0 +1,22 @@
+[package]
+name = "ignition-arrangement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition's arrangement of a song: its reference waveform, sections and markers, then its lighting lanes, as the shared song-arrangement draws them (the desktop's and the web's laptop layout)"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The song: its marks, tracks, items, show and tempo map.
+project.workspace = true
+# Its base (sections, reference tracks) and the reference clips.
+song-base.workspace = true
+audio-item.workspace = true
+media.workspace = true
+# The shared arrangement, its markers band and the lighting lanes.
+song-arrangement.workspace = true
+timeline-lanes.workspace = true
+lighting-lane.workspace = true

@@ -504,6 +504,8 @@ pub fn Studio(ready: Ready) -> Element {
     // The song's bar: the foot's, and a laptop Ignition's beside the stage.
     let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
     let playhead = use_memo(move || seconds().max(0.0) as f32);
+    // Where the song is for Ignition's arrangement on a laptop.
+    let position = use_memo(move || seconds().max(0.0));
     let page = match tab {
         #[cfg(feature = "session-pages")]
         Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
@@ -546,16 +548,15 @@ pub fn Studio(ready: Ready) -> Element {
                 RowKind::Song { folder: Some(folder), .. } => Some(folder.clone()),
                 _ => None,
             });
-            // A laptop's width: the transport and the song's progress where the
-            // desktop draws its arrangement (the Console beside the stage).
+            // A laptop's width: the song's arrangement under the stage, as the
+            // desktop's (the Console beside the stage).
             let wide = width() > launcher_view::PHONE_WIDTH;
-            let arrangement = wide.then(|| {
-                rsx! {
-                    launcher_view::ArrangementBar { playing, on_press,
-                        progress: rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned() } },
-                    }
+            let on_play = Callback::new(move |play: bool| {
+                if play != playing {
+                    on_press.call(launcher_model::Press::PlaySong);
                 }
             });
+            let arranged = wide.then(|| crate::lights::Arranged { project: project.into(), position: position.into(), playing, on_seek: seek, on_play });
             let on_open = EventHandler::new(move |tab: Tab| on_does.call(Does::Go(at.peek().show_tab(tab))));
             let props = crate::lights::LightsTabProps {
                 tab,
@@ -564,7 +565,7 @@ pub fn Studio(ready: Ready) -> Element {
                 library: library.clone(),
                 seconds: song,
                 folder,
-                arrangement,
+                arranged,
                 on_open: Some(on_open),
             };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Ignition(props) } }

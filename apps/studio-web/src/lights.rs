@@ -14,8 +14,11 @@
 //! through [`IgnitionStage`], a lazy component: with dx's wasm-split a
 //! chunk of its own, fetched when an Ignition tab first opens.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use launcher_model::navigation::Tab;
+use song_arrangement::Ask;
 
 use crate::library::Library;
 
@@ -33,10 +36,10 @@ pub fn LightsTab(
     library: Library,
     #[props(default)] seconds: Option<f64>,
     #[props(default)] folder: Option<String>,
-    /// A laptop's arrangement, the transport and the song's progress (none:
-    /// a phone's page).
+    /// The song a laptop's arrangement shows and plays (none: a phone's
+    /// page, which has no arrangement).
     #[props(default)]
-    arrangement: Option<Element>,
+    arranged: Option<Arranged>,
     /// A page of Ignition's opened (the Console's look and colour chips).
     #[props(default)]
     on_open: Option<EventHandler<Tab>>,
@@ -72,8 +75,81 @@ pub fn LightsTab(
             at: seconds.unwrap_or(0.0),
             feed: rsx! { IgnitionStage { org, seconds, show, library: library.clone() } },
             on_light,
-            arrangement,
+            arrangement: arranged.map(|arranged| rsx! { IgnitionArrangement { arranged } }),
         }
+    }
+}
+
+/// What a laptop's arrangement shows and plays: the song shown, where it's
+/// at, and the page's transport.
+#[derive(Clone, PartialEq)]
+pub struct Arranged {
+    pub project: ReadSignal<project::ProjectState>,
+    /// Where the song is, seconds.
+    pub position: ReadSignal<f64>,
+    pub playing: bool,
+    pub on_seek: Callback<f64>,
+    /// Play (true) or pause (false) the song shown.
+    pub on_play: Callback<bool>,
+}
+
+/// Ignition's arrangement of the song (as the desktop's: its sections and
+/// markers, the reference lane and the lighting lanes, `ignition-arrangement`),
+/// played by the page's song. No waveform: the web has no peaks to draw.
+#[component]
+fn IgnitionArrangement(arranged: Arranged) -> Element {
+    let Arranged { project, position, playing, on_seek, on_play } = arranged;
+    let arrangement = use_memo(move || Rc::new(ignition_arrangement::arrangement_of(&project.read(), &|_| None)));
+    rsx! {
+        song_arrangement::SongArrangement {
+            arrangement,
+            position,
+            playing,
+            // The page has no keymap: the arrangement's own keys (Space plays).
+            keys: true,
+            on_ask: move |ask: Ask| match asked(ask, *position.peek()) {
+                Asked::Seek(seconds) => on_seek.call(seconds),
+                Asked::Play(play) => on_play.call(play),
+                Asked::Nothing => {}
+            },
+        }
+    }
+}
+
+/// What an arrangement's ask does to the page's song.
+#[derive(Debug, Clone, PartialEq)]
+enum Asked {
+    Seek(f64),
+    Play(bool),
+    Nothing,
+}
+
+/// [`Asked`] for `ask` with the song `at` seconds: a nudge is a seek by as
+/// much (the page follows no outside player), and the page's player has no
+/// loop, so a loop starts its section and an unloop does nothing.
+fn asked(ask: Ask, at: f64) -> Asked {
+    match ask {
+        Ask::Seek(seconds) => Asked::Seek(seconds.max(0.0)),
+        Ask::Nudge { ms } => Asked::Seek((at + ms / 1_000.0).max(0.0)),
+        Ask::Play => Asked::Play(true),
+        Ask::Pause => Asked::Play(false),
+        Ask::Loop { start, .. } => Asked::Seek(start.max(0.0)),
+        Ask::Unloop => Asked::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arrangements_asks_are_the_pages_seek_and_play() {
+        assert_eq!(asked(Ask::Seek(-1.0), 3.0), Asked::Seek(0.0));
+        assert_eq!(asked(Ask::Nudge { ms: 500.0 }, 3.0), Asked::Seek(3.5));
+        assert_eq!(asked(Ask::Nudge { ms: -500.0 }, 0.2), Asked::Seek(0.0));
+        assert_eq!((asked(Ask::Play, 0.0), asked(Ask::Pause, 0.0)), (Asked::Play(true), Asked::Play(false)));
+        assert_eq!(asked(Ask::Loop { start: 8.0, end: 24.0 }, 30.0), Asked::Seek(8.0));
+        assert_eq!(asked(Ask::Unloop, 30.0), Asked::Nothing);
     }
 }
 
