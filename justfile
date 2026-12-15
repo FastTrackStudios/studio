@@ -479,6 +479,14 @@ bundle-linux:
 install-signal:
     bash scripts/bundle/install-signal-linux.sh
 
+# Session for this person. A Mac: the signed app (built here, or ZIP=<its
+# zip>) swapped into /Applications/Session.app, the one before kept as
+# "Session (previous <v>).app". Linux: the release build in
+# ~/.local/share/session-linux/<rev>/ and in the launcher.
+# Both: `session` on the PATH (~/.local/bin). No system config.
+install-session:
+    bash scripts/desktop/install-session.sh
+
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
 # bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
