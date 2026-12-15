@@ -1463,6 +1463,15 @@ impl SampleEngine {
         line_cc(&self.lines, &self.cc_values, line, cc)
     }
 
+    /// The key-up of `note` on the current line: its voices' envelopes read
+    /// their release routes again, as Kontakt's AHDSR does at the release
+    /// event, before the release starts.
+    fn reread_release_times(&mut self, note: u8) {
+        let line = self.cur_line;
+        let (lines, ccs) = (&self.lines, &self.cc_values);
+        self.voices.reread_release_times(line as u8, note, |cc| line_cc(lines, ccs, line, cc));
+    }
+
     /// Hand every insert chain the controllers' current values (once per
     /// render part; each chain smooths them with its routes' lag).
     fn feed_insert_ccs(&mut self) {
@@ -2613,6 +2622,53 @@ fn css_short_makeup_db(_artic_id: &str) -> f32 {
 // `VoiceKind` to a role and builds the `FlexEnv` mechanism.
 // r[impl signal.soundsource.declarative]
 
+/// What an envelope time route reads at a note's start: its velocity and
+/// the controllers as its line hears them.
+pub(crate) struct TimeRouteSources<'a> {
+    pub velocity: u8,
+    pub cc: &'a dyn Fn(u8) -> u8,
+}
+
+impl TimeRouteSources<'_> {
+    /// The source of `route`: the note's velocity, or its controller.
+    fn of(&self, route: &crate::spec::EnvTimeRouteSpec) -> kontakt_ahdsr::TimeSource {
+        if route.source.eq_ignore_ascii_case("velocity") {
+            kontakt_ahdsr::TimeSource::Velocity(f32::from(self.velocity.min(127)) / 127.0)
+        } else {
+            kontakt_ahdsr::TimeSource::Cc(route.cc)
+        }
+    }
+
+    /// The value of `source` now, 0..=1.
+    fn read(&self, source: kontakt_ahdsr::TimeSource) -> f32 {
+        match source {
+            kontakt_ahdsr::TimeSource::Velocity(x) => x,
+            kontakt_ahdsr::TimeSource::Cc(n) => f32::from((self.cc)(n).min(127)) / 127.0,
+        }
+    }
+}
+
+/// `settings` with the attack and release scaled by their time routes as
+/// they read at the note's start, in order (`kontakt_ahdsr::routed_steps`).
+fn routed_settings(
+    mut settings: kontakt_ahdsr::Settings,
+    routes: &[crate::spec::EnvTimeRouteSpec],
+    sources: &TimeRouteSources<'_>,
+    sample_rate: u32,
+) -> kontakt_ahdsr::Settings {
+    for r in routes {
+        let (steps, knob) = if r.stage.eq_ignore_ascii_case("attack") {
+            (&mut settings.attack, kontakt_ahdsr::ATTACK_KNOB)
+        } else if r.stage.eq_ignore_ascii_case("release") {
+            (&mut settings.release, kontakt_ahdsr::RELEASE_KNOB)
+        } else {
+            continue;
+        };
+        *steps = kontakt_ahdsr::routed_steps(*steps, sources.read(sources.of(r)), r.intensity, knob, sample_rate);
+    }
+    settings
+}
+
 /// Select the amp envelope for a voice: the zone articulation's authored
 /// `amp_env` first, else the spec-layer family default. `None` = flat unity.
 fn amp_env_for(
@@ -2622,6 +2678,7 @@ fn amp_env_for(
     kind: &VoiceKind,
     is_sustain_layer: bool,
     sample_rate: u32,
+    sources: &TimeRouteSources<'_>,
 ) -> Option<FlexEnv> {
     use crate::spec::AmpEnvRole;
     let role = if matches!(kind, VoiceKind::Release) {
@@ -2644,7 +2701,7 @@ fn amp_env_for(
             .or(a.amp_env_depth)
     };
     // Kontakt's AHDSR, when the spec gives it, replaces the segments.
-    if let Some((a, k)) = artic.and_then(|a| a.amp_ahdsr.map(|k| (a, k))) {
+    if let Some((a, k)) = artic.and_then(|a| a.amp_ahdsr.as_ref().map(|k| (a, k))) {
         let settings = kontakt_ahdsr::Settings::from_ms(
             [k.attack_ms, k.hold_ms, k.decay_ms, k.release_ms],
             k.sustain,
@@ -2652,7 +2709,13 @@ fn amp_env_for(
             k.ahd_only,
             sample_rate,
         );
-        let e = FlexEnv::kontakt_ahdsr(settings);
+        let release_routes = kontakt_ahdsr::ReleaseRoutes::new(
+            k.routes.iter().filter(|r| r.stage.eq_ignore_ascii_case("release")).map(|r| (sources.of(r), r.intensity)),
+            settings.release,
+            sample_rate,
+        );
+        let settings = routed_settings(settings, &k.routes, sources, sample_rate);
+        let e = FlexEnv::kontakt_ahdsr(settings).with_release_routes(release_routes);
         return Some(match depth_of(a) {
             Some(d) => e.with_depth_and_stop(d),
             None => e,

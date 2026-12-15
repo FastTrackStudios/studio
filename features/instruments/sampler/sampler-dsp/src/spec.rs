@@ -851,7 +851,7 @@ pub struct EnvSegmentSpec {
 /// (`engine::kontakt_ahdsr`): times in ms, the sustain level 0..=1, the
 /// attack curve −1..=1, and the AHD-only switch (the key-up ignored, the
 /// decay falling to silence).
-#[derive(Debug, Clone, Copy, PartialEq, Facet)]
+#[derive(Debug, Clone, PartialEq, Facet)]
 pub struct AmpAhdsrSpec {
     pub attack_ms: f32,
     #[facet(default)]
@@ -864,6 +864,25 @@ pub struct AmpAhdsrSpec {
     pub curve: f32,
     #[facet(default)]
     pub ahd_only: bool,
+    /// Modulators that scale a stage's time (Kontakt's AHDSR attack and
+    /// release targets), applied in order at the note's start; the release
+    /// routes are read again at the key-up. Empty = fixed times.
+    #[facet(default)]
+    pub routes: Vec<EnvTimeRouteSpec>,
+}
+
+/// A modulator on one AHDSR stage's time: the source scales the stage's
+/// knob by `1 − (1 − x)·intensity` (`engine::kontakt_ahdsr::routed_steps`).
+#[derive(Debug, Clone, PartialEq, Facet)]
+pub struct EnvTimeRouteSpec {
+    /// `attack` or `release`.
+    pub stage: String,
+    /// `velocity`: the note's velocity; empty: controller `cc`.
+    #[facet(default)]
+    pub source: String,
+    #[facet(default)]
+    pub cc: u8,
+    pub intensity: f32,
 }
 
 /// A CSS legato transition as Kontakt plays it (KSP §1.2, every number
@@ -1526,8 +1545,8 @@ impl SectionOverlay {
             if let Some(v) = &o.amp_env {
                 a.amp_env.clone_from(v);
             }
-            if let Some(v) = o.amp_ahdsr {
-                a.amp_ahdsr = Some(v);
+            if let Some(v) = &o.amp_ahdsr {
+                a.amp_ahdsr = Some(v.clone());
             }
             if let Some(v) = o.amp_env_hold {
                 a.amp_env_hold = Some(v);
