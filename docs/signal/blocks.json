@@ -7,8 +7,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -28,8 +31,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -49,8 +55,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -70,8 +79,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -91,8 +103,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -112,8 +127,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -133,8 +151,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -154,8 +175,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -175,8 +199,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -196,8 +223,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -217,8 +247,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -238,8 +271,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -259,8 +295,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -280,8 +319,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -301,8 +343,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -322,8 +367,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -343,8 +391,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -364,8 +415,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -385,8 +439,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -406,8 +463,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -427,8 +487,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -448,8 +511,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -469,8 +535,11 @@
           "bound": [
             "damping",
             "decay",
+            "mix",
             "modulation",
             "predelay",
+            "profile",
+            "shimint",
             "size",
             "tone"
           ],
@@ -489,16 +558,13 @@
       ],
       "kind": "reverb",
       "never_bound": [
-        "profile",
         "pre_sync",
         "pre_div",
         "width",
-        "mix",
         "diffusion",
         "bass",
         "chara",
         "charb",
-        "shimint",
         "springs",
         "harmonics",
         "singers",
@@ -654,7 +720,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l"
           ],
           "face": {
@@ -672,7 +741,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -691,7 +763,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -710,7 +785,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -729,7 +807,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -748,7 +829,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -767,7 +851,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l"
           ],
           "face": {
@@ -785,7 +872,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -804,7 +894,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -823,7 +916,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -842,7 +938,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -861,7 +960,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -880,7 +982,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l",
             "time_sync"
           ],
@@ -899,7 +1004,10 @@
         {
           "bound": [
             "div_l",
+            "duck",
             "feedback",
+            "mix",
+            "profile",
             "time_l"
           ],
           "face": {
@@ -917,7 +1025,6 @@
       ],
       "kind": "delay",
       "never_bound": [
-        "profile",
         "time_r",
         "div_r",
         "link",
@@ -925,8 +1032,6 @@
         "drive",
         "wow",
         "flutter",
-        "duck",
-        "mix",
         "chara",
         "charb"
       ],
@@ -3269,6 +3374,9 @@
         {
           "bound": [
             "attack",
+            "hold",
+            "hysteresis",
+            "range",
             "release",
             "threshold"
           ],
@@ -3287,6 +3395,9 @@
         {
           "bound": [
             "attack",
+            "hold",
+            "hysteresis",
+            "range",
             "release",
             "threshold"
           ],
@@ -3313,9 +3424,6 @@
         "output",
         "style",
         "key",
-        "hold",
-        "range",
-        "hysteresis",
         "sidechain"
       ],
       "parameters": [

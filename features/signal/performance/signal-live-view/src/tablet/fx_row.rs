@@ -126,15 +126,16 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
     // ask: the block's values stand alone).
     let mut held: std::collections::BTreeMap<String, f64> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.default)).collect();
     held.extend(block.params.iter().map(|(key, value)| (key.clone(), *value)));
-    let held: Vec<(String, f64)> = held.into_iter().collect();
     let namespace = face.namespace.clone();
+    let rest = unreached(&namespace, parameters, &held);
+    let held: Vec<(String, f64)> = held.into_iter().collect();
     let values: Vec<(String, f64)> = face_binding::leaves(&namespace, &held)
         .into_iter()
         .chain([("on".to_string(), if block.bypass { 0.0 } else { 1.0 })])
         .map(|(leaf, value)| (format!("{namespace}/{leaf}"), value))
         .collect();
     let (rig, id) = (rig.clone(), block.id.clone());
-    Some(rsx! {
+    let face = rsx! {
         FrameFace {
             name: face.face,
             values,
@@ -147,7 +148,55 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
                 }
             },
         }
-    })
+    };
+    Some(rsx! { FaceAndMore { key: "{block.id}", block: block.id.clone(), rest, face } })
+}
+
+/// The parameters no control of a face under `namespace` is, each with
+/// the value the block holds (else its default): the face's More side.
+#[cfg(not(target_arch = "wasm32"))]
+fn unreached(namespace: &str, parameters: &[Parameter], held: &std::collections::BTreeMap<String, f64>) -> Vec<(Parameter, f64)> {
+    parameters
+        .iter()
+        .filter_map(|p| {
+            let key = signal::parameter_key(&p.id);
+            let value = held.get(&key).copied().unwrap_or(p.default);
+            super::face_binding::leaves(namespace, &[(key, value)]).is_empty().then(|| (p.clone(), value))
+        })
+        .collect()
+}
+
+/// A block's face and, turned over, its More side: a card for each of the
+/// block's parameters no control of the face is, so every parameter can be
+/// edited whatever the face draws.
+#[cfg(not(target_arch = "wasm32"))]
+#[component]
+fn FaceAndMore(block: String, rest: Vec<(Parameter, f64)>, face: Element) -> Element {
+    let mut more = use_signal(|| false);
+    let count = rest.len();
+    let label = if more() { String::from("FACE") } else { format!("MORE · {count}") };
+    rsx! {
+        div { style: "position: relative; width: 100%; height: 100%;",
+            if more() {
+                div { "data-fx-more-side": "{block}", style: "width: 100%; height: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 150px; gap: 1px; overflow-x: auto; background: {RULE};",
+                    for (parameter, value) in rest {
+                        ParameterCard { key: "{parameter.name}", block: block.clone(), value, parameter }
+                    }
+                }
+            } else {
+                {face}
+            }
+            if count > 0 {
+                button {
+                    "data-fx-more": "{count}",
+                    "aria-pressed": "{more()}",
+                    style: "position: absolute; right: 8px; bottom: 8px; height: 36px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 13px; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer; opacity: 0.92;",
+                    onclick: move |_| more.toggle(),
+                    "{label}"
+                }
+            }
+        }
+    }
 }
 
 /// In a browser the faces are not drawn (they are a native widget).
@@ -207,5 +256,21 @@ mod box_tests {
         assert_eq!(face_box(834.0), (834.0 - 220.0 - 16.0, 254.0 - 1.0 - 16.0), "an iPad held flat, the sidebar out");
         assert_eq!(face_box(474.0), (474.0 - 160.0 - 16.0, 237.0), "upright: the narrow panel");
         assert_eq!(face_box(100.0).0, 0.0, "never below nothing");
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delays_more_side_is_what_its_face_has_no_control_for() {
+        let held = std::collections::BTreeMap::from([("tone".to_string(), 0.8)]);
+        let rest = unreached("dly", &delay::parameters(), &held);
+        let keys: Vec<String> = rest.iter().map(|(p, _)| signal::parameter_key(&p.id)).collect();
+        assert!(keys.contains(&"time_r".to_string()) && keys.contains(&"wow".to_string()));
+        assert!(!keys.contains(&"time_l".to_string()) && !keys.contains(&"mix".to_string()), "the face's own are on the face");
+        assert_eq!(rest.iter().find(|(p, _)| signal::parameter_key(&p.id) == "tone").map(|(_, v)| *v), Some(0.8), "the block's value");
+        assert!(unreached("nowhere", &delay::parameters(), &held).len() == delay::parameters().len(), "no face: every one");
     }
 }
