@@ -35,6 +35,9 @@ use drive_access::{
 };
 use serde::Deserialize;
 
+/// Each of a shared page's files, by path, and the part of the share link it is.
+type FileParts = Rc<RefCell<BTreeMap<DocPath, String>>>;
+
 /// How long before a token runs out it's refreshed, in milliseconds.
 const FRESH_MS: f64 = 60_000.0;
 
@@ -70,7 +73,7 @@ pub struct WebDrive {
     /// The API's root: `/studio/api`, or a whole URL in development.
     base: String,
     /// The share link this page was opened with, and each of its files' part.
-    share: Option<(ShareLink, Rc<RefCell<BTreeMap<DocPath, String>>>)>,
+    share: Option<(ShareLink, FileParts)>,
     /// Never sends the page's sign-in (the public demo: everyone is a guest, whoever is signed in here).
     anonymous: bool,
     /// Drive's `/sync`, once something needs it.
@@ -679,7 +682,7 @@ mod tests {
         )
         .unwrap()
         .into();
-        assert_eq!(listing.entries[0].dir, true);
+        assert!(listing.entries[0].dir);
         assert_eq!((listing.entries[1].size, &listing.entries[1].hash), (3, &None));
         let shared: Shared = serde_json::from_str::<Grant>(
             r#"{"space":"cbu","project":{"id":"p","name":"Recital"},"level":"comment","person":"","kinds":[],"download":true,"comments":true,"expires":null,"files":[{"part":"set","label":"Set","path":"Setlists/R.setlist","name":"R.setlist","size":9,"mtime":0}]}"#,

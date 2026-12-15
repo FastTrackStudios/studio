@@ -84,7 +84,7 @@ fn node(t: &LoroTree, id: TreeID) -> Option<Node> {
 pub fn children(doc: &LoroDoc, parent: Option<TreeID>) -> Vec<Node> {
     let t = tree(doc);
     let mut out: Vec<Node> = t.children(parent_id(parent)).unwrap_or_default().into_iter().filter_map(|id| node(&t, id)).collect();
-    out.sort_by(|a, b| (!a.dir, a.name.to_lowercase(), a.id.to_string()).cmp(&(!b.dir, b.name.to_lowercase(), b.id.to_string())));
+    out.sort_by_key(|a| (!a.dir, a.name.to_lowercase(), a.id.to_string()));
     out
 }
 
