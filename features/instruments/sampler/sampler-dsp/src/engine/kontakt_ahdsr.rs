@@ -312,10 +312,21 @@ impl Ahdsr {
 
     /// The next frame's level (0..=1), the step values ramped one step late.
     pub fn tick(&mut self) -> f32 {
+        self.tick_by(|| 1.0)
+    }
+
+    /// As [`Self::tick`], each step's value multiplied by `by()` (another
+    /// volume modulator's value at that step, e.g. a flex envelope beside
+    /// it) before the ramp: the product is ramped once.
+    ///
+    /// Ported from KONTRA (FastTrackStudios/kontra,
+    /// `crates/engine/voice/src/envelope.rs` `Kontakt::tick_by` @ 7c3c77980;
+    /// Apache-2.0, © DerpcatMusic and contributors).
+    pub fn tick_by(&mut self, by: impl FnOnce() -> f32) -> f32 {
         if self.phase == 0 {
             let raw = self.step();
             self.raw = [self.raw[1], raw];
-            let v = raw.max(0.0);
+            let v = raw.max(0.0) * by().max(0.0);
             if self.started {
                 self.prev = self.cur;
             } else {

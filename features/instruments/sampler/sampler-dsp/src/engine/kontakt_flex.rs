@@ -232,6 +232,12 @@ impl Flex {
         self.v
     }
 
+    /// One control step's level, unramped, for a flex envelope that runs
+    /// beside an AHDSR (the AHDSR ramps the product).
+    pub fn step_value(&mut self) -> f32 {
+        self.step()
+    }
+
     /// The key-up (`Terminate` 0x5764c0): the stage after the sustain from
     /// the next step.
     pub fn release(&mut self) {

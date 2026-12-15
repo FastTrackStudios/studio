@@ -1480,6 +1480,8 @@ pub struct ArticulationOverlay {
     pub interpolation: Option<String>,
     /// See [`ArticulationSpec::amp_env_points`].
     pub amp_env_points: Option<Vec<FlexPointRouteSpec>>,
+    /// See [`ArticulationSpec::amp_env_beside`].
+    pub amp_env_beside: Option<f32>,
     pub amp_env_hold: Option<bool>,
     pub amp_env_release: Option<u32>,
     /// See [`ArticulationSpec::release_ms_by_held`].
@@ -1584,6 +1586,9 @@ impl SectionOverlay {
             }
             if let Some(v) = &o.amp_env_points {
                 a.amp_env_points.clone_from(v);
+            }
+            if let Some(v) = o.amp_env_beside {
+                a.amp_env_beside = Some(v);
             }
             if let Some(v) = o.amp_env_hold {
                 a.amp_env_hold = Some(v);
@@ -2798,6 +2803,11 @@ pub struct ArticulationSpec {
     /// `fm7_timeN`), read at the note's start; `amp_env_law kontakt` only.
     #[facet(default)]
     pub amp_env_points: Vec<FlexPointRouteSpec>,
+    /// With `amp_ahdsr` and `amp_env_law kontakt` both set, `amp_env` runs
+    /// beside the AHDSR on the volume at this intensity (default 1), the
+    /// two multiplied per control step.
+    #[facet(default)]
+    pub amp_env_beside: Option<f32>,
     /// Kontakt per-group CC volume tables, decoded from the instrument
     /// (`groups.json` `CC_VOLUME` mods). A dynamic layer's gain is the
     /// PRODUCT of its curves at the current CC values — this replaces the
