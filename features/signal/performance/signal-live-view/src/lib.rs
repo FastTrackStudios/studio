@@ -30,4 +30,4 @@ pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as L
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 pub use tablet::{WindowButtons, WindowDrag, drag_window, window_buttons};
-pub use tablet::{Around, LiveRef, MainView, PrefsHost, ProgramHost, ViewPrefs, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
+pub use tablet::{Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, ViewPrefs, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
