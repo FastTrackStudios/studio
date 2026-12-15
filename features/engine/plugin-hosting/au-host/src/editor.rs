@@ -207,8 +207,8 @@ fn view_of(_main: MainThreadMarker, unit: AudioUnit) -> Result<(Retained<AnyObje
         // its own types; objc_msgSend is called as that function, so a
         // plug-in's own spelling of the AudioUnit type can't be refused.
         unsafe {
-            let send: unsafe extern "C" fn(*mut AnyObject, Sel, AudioUnit, NSSize) -> *mut NSView =
-                std::mem::transmute(ffi::objc_msgSend as unsafe extern "C" fn());
+            let send: unsafe extern "C-unwind" fn(*mut AnyObject, Sel, AudioUnit, NSSize) -> *mut NSView =
+                std::mem::transmute(ffi::objc_msgSend as unsafe extern "C-unwind" fn());
             // The view comes autoreleased: ours, retained.
             Retained::retain(send(Retained::as_ptr(&factory).cast_mut(), make, unit, ASKED))
         }
