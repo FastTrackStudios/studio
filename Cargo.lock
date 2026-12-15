@@ -6091,6 +6091,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "deterministic"
+version = "26.12.3"
+dependencies = [
+ "time 26.12.3",
+ "time-conformance",
+]
+
+[[package]]
 name = "device-input"
 version = "26.12.3"
 dependencies = [

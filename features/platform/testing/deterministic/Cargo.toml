@@ -1,0 +1,18 @@
+[package]
+name = "deterministic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Deterministic tests: a clock that moves only when told, a seeded single-threaded executor with simulated time, a lossy link, and SEED/ITERATIONS runs that name the failing seed"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+# Its clock is a `time::Clock`, so code that takes a `ClockRef` takes it.
+time.workspace = true
+
+[dev-dependencies]
+# The manual clock keeps every clock's promises.
+time-conformance.workspace = true

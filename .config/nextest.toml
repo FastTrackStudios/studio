@@ -1,3 +1,14 @@
+# cargo-nextest's settings (`just test`).
+
+[profile.default]
+# A test past a minute is reported slow; past three it's killed and fails,
+# so a hang is red in minutes rather than holding a run for hours. The
+# slowest tests take about 90 s; a timing test never needs more, because
+# no test reads the real clock (the `deterministic` crate).
+slow-timeout = { period = "60s", terminate-after = 3 }
+# Every failure, not the first: a run says all that's wrong.
+fail-fast = false
+
 # Tests that need the machine to themselves run one at a time.
 [test-groups]
 serial = { max-threads = 1 }
