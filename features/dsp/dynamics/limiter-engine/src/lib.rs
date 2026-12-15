@@ -184,7 +184,7 @@ impl Processor for LimiterProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
-            let settings = settings(&self.values.read());
+            let settings = settings(self.values.read());
             if self.limiter.settings() != settings {
                 self.limiter.set_settings(settings);
             }

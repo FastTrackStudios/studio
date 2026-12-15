@@ -27,7 +27,7 @@ impl Engine {
         match action {
             // The project's effects, its signal chains as they are.
             Action::EffectsRead(query) => {
-                let answered = query.answer(&self.project.state().effects).map_err(|why| Refusal::Effects(why))?;
+                let answered = query.answer(&self.project.state().effects).map_err(Refusal::Effects)?;
                 Ok(answer(serde_json::to_value(answered)))
             }
             // A hosted plug-in's lifecycle, through the host (refused as not

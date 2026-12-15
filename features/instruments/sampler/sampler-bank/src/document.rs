@@ -799,12 +799,11 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
             // %f4tl5 slot is emptied once the line falls silent; without this
             // the schedule marked S10's post-gap C4 a re-bow of a note 4 s
             // gone while the engine treated it fresh — the note dropped).
-            if let Some(off) = prev_off {
-                if start > off + ms_to_frames_i64(500, sample_rate) {
+            if let Some(off) = prev_off
+                && start > off + ms_to_frames_i64(500, sample_rate) {
                     prev_pitch = None;
                     prev_start = None;
                 }
-            }
             let body_rr = stable_rr_slot(
                 doc.seed,
                 n.src.start_qn,
@@ -836,11 +835,10 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
                 let mut ids: Vec<String> = base.iter().map(|a| a.id.clone()).collect();
                 // A sustain plays BOTH CC2 vibrato sides — the pre-roll must
                 // bound both articulations' zones.
-                if n.is_sustain_like() {
-                    if let Some(pair) = ids.first().and_then(|id| spec.vibrato_counterpart(id)) {
+                if n.is_sustain_like()
+                    && let Some(pair) = ids.first().and_then(|id| spec.vibrato_counterpart(id)) {
                         ids.push(pair);
                     }
-                }
                 ids
             };
             let attack_lead_frames = {
@@ -1141,7 +1139,7 @@ pub fn annotate(doc: &TrackDocument, spec: &LibrarySpec, sample_rate: u32) -> Sc
         max_prefire_lead,
         tempo: doc.tempo.clone(),
         markers: {
-            markers.sort_by(|a, b| a.frame.cmp(&b.frame));
+            markers.sort_by_key(|a| a.frame);
             markers
         },
         busy: merge_spans(spans),

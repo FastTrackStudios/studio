@@ -451,15 +451,14 @@ pub fn full_rig_models_by_pack(
             .filter_map(std::result::Result::ok)
         {
             let path = entry.path();
-            if path.is_file() && path.extension().is_some_and(|e| e == "nam") {
-                if let Some(name) = path.file_name() {
+            if path.is_file() && path.extension().is_some_and(|e| e == "nam")
+                && let Some(name) = path.file_name() {
                     let name_str = name.to_string_lossy().to_string();
                     // First match wins — don't overwrite
                     filename_index
                         .entry(name_str)
                         .or_insert_with(|| path.to_path_buf());
                 }
-            }
         }
     }
 
@@ -499,7 +498,7 @@ pub fn full_rig_models_by_pack(
         }
 
         // Sort by tone for deterministic ordering: clean → drive → lead/overdrive
-        models.sort_by(|a, b| tone_sort_key(&a.tone).cmp(&tone_sort_key(&b.tone)));
+        models.sort_by_key(|a| tone_sort_key(&a.tone));
 
         if !models.is_empty() {
             results.push((pack, models));
@@ -536,14 +535,13 @@ pub fn drive_models_by_pack(
             .filter_map(std::result::Result::ok)
         {
             let path = entry.path();
-            if path.is_file() && path.extension().is_some_and(|e| e == "nam") {
-                if let Some(name) = path.file_name() {
+            if path.is_file() && path.extension().is_some_and(|e| e == "nam")
+                && let Some(name) = path.file_name() {
                     let name_str = name.to_string_lossy().to_string();
                     filename_index
                         .entry(name_str)
                         .or_insert_with(|| path.to_path_buf());
                 }
-            }
         }
     }
 

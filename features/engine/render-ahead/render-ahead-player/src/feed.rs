@@ -11,7 +11,7 @@ pub const PEAK_GRAIN: usize = 64;
 /// The peaks of interleaved stereo `samples`, left and right.
 #[must_use]
 pub fn peak(samples: &[f32]) -> (f32, f32) {
-    samples.chunks_exact(2).fold((0.0, 0.0), |(l, r), frame| (f32::max(l, frame[0].abs()), f32::max(r, frame[1].abs())))
+    samples.as_chunks::<2>().0.iter().fold((0.0, 0.0), |(l, r), frame| (f32::max(l, frame[0].abs()), f32::max(r, frame[1].abs())))
 }
 
 /// One live track's share of a [`Feed`].

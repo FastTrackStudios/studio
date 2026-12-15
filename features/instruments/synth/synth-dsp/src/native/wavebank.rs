@@ -175,7 +175,7 @@ impl WaveBank {
 /// headerless float file.
 fn float_samples(bytes: &[u8]) -> Option<Vec<f32>> {
     let floats = |b: &[u8]| -> Vec<f32> {
-        b.chunks_exact(4)
+        b.as_chunks::<4>().0.iter()
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect()
     };

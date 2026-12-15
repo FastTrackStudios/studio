@@ -244,7 +244,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, For
         macros: chain
             .macros
             .iter()
-            .map(|each| MacroView { name: each.name.clone(), value: f64::from(each.value.get()), targets: each.targets.len() })
+            .map(|each| MacroView { name: each.name.clone(), value: each.value.get(), targets: each.targets.len() })
             .collect(),
     }
 }

@@ -1730,10 +1730,9 @@ fn mapped_from_stream_cache(
             return None;
         }
         (entry.channels(), entry.sample_rate(), entry.num_frames())
-    } else if let Some(entry) = inner.prepared.get(path) {
-        (entry.channels, entry.sample_rate, entry.num_frames)
     } else {
-        return None;
+        let entry = inner.prepared.get(path)?;
+        (entry.channels, entry.sample_rate, entry.num_frames)
     };
     super::stream_cache::lookup(path, channels, sample_rate, num_frames)
 }
@@ -1917,13 +1916,13 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
     let frames: Vec<f32> = match bits {
         16 => {
             let scale = 1.0_f32 / 32768.0;
-            pcm.chunks_exact(2)
+            pcm.as_chunks::<2>().0.iter()
                 .map(|c| (i16::from_be_bytes([c[0], c[1]]) as f32) * scale)
                 .collect()
         }
         24 => {
             let scale = 1.0_f32 / 8_388_608.0;
-            pcm.chunks_exact(3)
+            pcm.as_chunks::<3>().0.iter()
                 .map(|c| {
                     let mut v =
                         ((c[0] as i32) << 24) | ((c[1] as i32) << 16) | ((c[2] as i32) << 8);
@@ -1934,7 +1933,7 @@ fn load_aiff(path: &Path) -> Result<SampleData, SamplerError> {
         }
         32 => {
             let scale = 1.0_f32 / 2_147_483_648.0;
-            pcm.chunks_exact(4)
+            pcm.as_chunks::<4>().0.iter()
                 .map(|c| (i32::from_be_bytes([c[0], c[1], c[2], c[3]]) as f32) * scale)
                 .collect()
         }
@@ -2070,22 +2069,22 @@ fn load_wav_bulk(path: &Path) -> Option<Result<SampleData, SamplerError>> {
     }
     let frames: Vec<f32> = if l.float {
         bytes
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect()
     } else {
         let max = (1i64 << (l.bits - 1)) as f32;
         match l.bits {
             16 => bytes
-                .chunks_exact(2)
+                .as_chunks::<2>().0.iter()
                 .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / max)
                 .collect(),
             24 => bytes
-                .chunks_exact(3)
+                .as_chunks::<3>().0.iter()
                 .map(|c| (i32::from_le_bytes([0, c[0], c[1], c[2]]) >> 8) as f32 / max)
                 .collect(),
             _ => bytes
-                .chunks_exact(4)
+                .as_chunks::<4>().0.iter()
                 .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32 / max)
                 .collect(),
         }
@@ -2148,7 +2147,7 @@ fn load_prepared_sample(
     file.read_exact(&mut bytes)?;
 
     let mut frames = Vec::with_capacity(entry.samples);
-    for chunk in bytes.chunks_exact(4) {
+    for chunk in bytes.as_chunks::<4>().0 {
         frames.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
 

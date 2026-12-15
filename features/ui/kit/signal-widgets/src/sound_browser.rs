@@ -245,15 +245,12 @@ impl Ui {
                     self.load(h, first.id.clone());
                 }
             }
-            Key::Named(NamedKey::Escape) => {
-                if *self.auditioning.peek() {
+            Key::Named(NamedKey::Escape)
+                if *self.auditioning.peek() => {
                     self.tick += 1;
                     self.end(h, false);
                     self.cursor.set(None);
-                } else {
-                    return false;
                 }
-            }
             _ => return false,
         }
         true
@@ -476,7 +473,7 @@ fn Body(
                     }
                 }
             }
-            if ui.auditioning.read().clone() {
+            if *ui.auditioning.read() {
                 AuditionBar { accent: m.accent.clone(), h, ui }
             }
         }

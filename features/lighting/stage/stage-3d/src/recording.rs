@@ -35,7 +35,7 @@ impl Recording {
         if frame == 0 || hz == 0 {
             return Err("a recording needs a universe and a rate".to_owned());
         }
-        if raw.is_empty() || raw.len() % frame != 0 {
+        if raw.is_empty() || !raw.len().is_multiple_of(frame) {
             return Err(format!("{} bytes aren't whole frames of {frame}", raw.len()));
         }
         Ok(Recording { hz, universes: universes.to_vec(), raw })

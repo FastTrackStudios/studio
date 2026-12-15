@@ -227,7 +227,7 @@ fn without(mut pieces: Vec<Piece>, recorded: f64, hits: &[Hit], lead: f64, xfade
             .iter()
             .map(|h| h.at + before.shift)
             .filter(|t| *t >= before.start - 1e-6 && *t < from_attack - 1e-6)
-            .last()
+            .next_back()
             .map_or(before.start, |t| t + KEEP);
         let from = prior.max(before.start).min(from_attack - 0.001);
         let rate = (from_attack - from) / (to - from);

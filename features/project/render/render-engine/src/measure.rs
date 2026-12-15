@@ -24,7 +24,7 @@ fn floored(lufs: f64) -> f64 {
 
 /// Left and right of interleaved stereo, as the meter reads them.
 fn planar(samples: &[f32]) -> (Vec<f64>, Vec<f64>) {
-    samples.chunks_exact(2).map(|frame| (f64::from(frame[0]), f64::from(frame[1]))).unzip()
+    samples.as_chunks::<2>().0.iter().map(|frame| (f64::from(frame[0]), f64::from(frame[1]))).unzip()
 }
 
 /// The loudness of interleaved stereo at `rate`, and its short-term

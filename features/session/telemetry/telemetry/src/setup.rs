@@ -296,11 +296,10 @@ impl Telemetry {
     /// Send what's queued now rather than with the next batch: for spans
     /// that must not wait (a crash report, when the app may go down again).
     pub fn flush(&self) {
-        if let Some((traces, _)) = &self.export {
-            if let Err(why) = traces.force_flush() {
+        if let Some((traces, _)) = &self.export
+            && let Err(why) = traces.force_flush() {
                 tracing::debug!(error = %why, "telemetry: flush failed");
             }
-        }
     }
 }
 

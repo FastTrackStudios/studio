@@ -344,7 +344,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // drawn from a page fitted once for all of them.
         let labelled = item.label.as_deref().is_some_and(|label| !label.is_empty());
         let alike = |lane_key: Option<(usize, bool)>| fill.is_none().then(|| key_of((page, colour, item.selected, item.muted, offline, &item.kind, labelled, item.fade_in > 0.0, item.fade_out > 0.0, lane_key)));
-        let name: Arc<str> = Arc::from(item.label.clone().unwrap_or_default());
+        let name: Arc<str> = item.label.clone().unwrap_or_default();
         let shown = |values: Values, band: Option<(f64, f64)>, plays: bool, (run, look): (Option<u64>, Option<u64>)| Shown {
             row,
             start: item.position.as_seconds(),

@@ -228,7 +228,7 @@ impl ProjectState {
                 actions.push(CompHoldsAction { group: *group, action }.into());
             }
         }
-        actions.extend(self.key.changes().iter().map(|change| SongKeyAction::SetKeyChange { change: change.clone() }.into()));
+        actions.extend(self.key.changes().iter().map(|change| SongKeyAction::SetKeyChange { change: *change }.into()));
         if let Some(text) = &self.chart.text {
             actions.push(SongChartAction::SetChart { text: text.clone() }.into());
         }
@@ -250,7 +250,7 @@ impl ProjectState {
             }
         }
         actions.extend(self.automation_items.pools().iter().map(|pool| AutomationItemAction::AddPool { pool: pool.clone() }.into()));
-        actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::AddAutomationItem { item: item.clone() }.into()));
+        actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::AddAutomationItem { item: *item }.into()));
         actions.extend(self.live_tracks.tracks().map(|track| LiveTrackAction::SetTrackRenderLive { track, live: true }.into()));
         actions
     }

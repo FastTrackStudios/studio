@@ -427,7 +427,7 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
     let mut out: Vec<PlannedFile> = Vec::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     for (from, to, region) in &spans {
-        let marker = song.marks.markers().iter().filter(|marker| marker.at <= *from).last().map_or("", |marker| marker.name.as_str());
+        let marker = song.marks.markers().iter().filter(|marker| marker.at <= *from).next_back().map_or("", |marker| marker.name.as_str());
         for (hear, stem) in &hears {
             let track = stem.and_then(|id| Some((song.tracks.get(id)?.name.as_str(), song.tracks.index_of(id)?)));
             let words = Words {

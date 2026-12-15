@@ -303,7 +303,7 @@ impl RenderEngine {
         let frames = ((span.seconds() * f64::from(rate)).ceil()) as usize;
         let stereo = resampled(&stereo, self.mix.rate(), rate, frames)?;
         Ok(match channels {
-            1 => stereo.chunks_exact(2).map(|f| (f[0] + f[1]) / 2.0).collect(),
+            1 => stereo.as_chunks::<2>().0.iter().map(|f| (f[0] + f[1]) / 2.0).collect(),
             _ => stereo,
         })
     }

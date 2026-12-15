@@ -95,7 +95,7 @@ pub fn assert_pixels(name: &str, (width, height, pixels): (u32, u32, Vec<u8>), t
 fn differing(old: &[u8], new: &[u8], width: u32) -> (usize, (u32, u32, u32, u32)) {
     let mut count = 0;
     let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
-    for (n, (a, b)) in old.chunks_exact(4).zip(new.chunks_exact(4)).enumerate() {
+    for (n, (a, b)) in old.as_chunks::<4>().0.iter().zip(new.chunks_exact(4)).enumerate() {
         if a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 8) {
             count += 1;
             let (x, y) = (n as u32 % width, n as u32 / width);

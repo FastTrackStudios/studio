@@ -43,7 +43,7 @@ impl Division {
 
     /// As a note value: 16 → `1/16`, 3 → `1/2T`, 12 → `1/8T` (old `grid_name`).
     pub fn name(self) -> String {
-        if self.0 % 3 == 0 {
+        if self.0.is_multiple_of(3) {
             format!("1/{}T", self.0 / 3 * 2)
         } else {
             format!("1/{}", self.0)

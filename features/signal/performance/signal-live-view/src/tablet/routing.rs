@@ -139,7 +139,7 @@ pub(super) fn place(
     let mut taken = vec![false; blocks.len()];
     // By id: a slot's ids in order, one on before one off.
     for (at, (_, slot)) in slots.iter().enumerate() {
-        let mine = |b: &&Block| slot.blocks.iter().any(|id| *id == b.id);
+        let mine = |b: &&Block| slot.blocks.contains(&b.id);
         let pick = slot
             .blocks
             .iter()

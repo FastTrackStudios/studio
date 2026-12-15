@@ -187,7 +187,7 @@ impl SparseBytes {
         #[cfg(not(target_arch = "wasm32"))]
         if let Store::File(_, have_path) = &inner.store {
             let complete = covered(&inner.have, &(0..self.len));
-            if complete || inner.arrivals % HAVE_EVERY == 0 {
+            if complete || inner.arrivals.is_multiple_of(HAVE_EVERY) {
                 write_have(have_path, &inner.have)?;
             }
         }

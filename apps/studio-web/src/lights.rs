@@ -68,7 +68,7 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
         };
         Some((read(show.session).await?, read(show.file).await?))
     }));
-    let mut ready = use_signal(|| 0_u32);
+    let ready = use_signal(|| 0_u32);
     use_hook(|| {
         listen_for_stage(move || {
             let mut ready = ready;

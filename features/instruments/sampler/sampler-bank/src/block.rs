@@ -548,11 +548,9 @@ impl SamplerBlock {
                 "SamplerBlock: resized render scratch"
             );
         }
-        for s in &mut self.scratch {
-            *s = 0.0;
-        }
+        &mut self.scratch.fill(0.0);
         self.engine.render(&mut self.scratch);
-        for (out_pair, in_pair) in output.chunks_exact_mut(2).zip(self.scratch.chunks_exact(2)) {
+        for (out_pair, in_pair) in output.as_chunks_mut::<2>().0.iter_mut().zip(self.scratch.chunks_exact(2)) {
             out_pair[0] += in_pair[0] * self.pan_l;
             out_pair[1] += in_pair[1] * self.pan_r;
         }

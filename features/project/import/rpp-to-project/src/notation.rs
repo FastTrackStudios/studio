@@ -126,7 +126,7 @@ pub(crate) fn read(text: &str) -> Option<Read> {
     let (pitch, rest) = rest.split_once(' ').unwrap_or((rest, ""));
     let (channel, pitch) = (channel.parse::<u8>().ok().filter(|c| *c < 16)?, pitch.parse::<u8>().ok().filter(|p| *p < 128)?);
     let words = words(rest);
-    let mapped: Option<Vec<Notation>> = (words.len() % 2 == 0 && !words.is_empty()).then(|| words.chunks(2).map(|w| pair(w[0], w[1])).collect());
+    let mapped: Option<Vec<Notation>> = (words.len().is_multiple_of(2) && !words.is_empty()).then(|| words.chunks(2).map(|w| pair(w[0], w[1])).collect());
     let notation = mapped
         .filter(|list| list.iter().all(Notation::is_valid) && note_text(channel, pitch, list) == text)
         .unwrap_or_else(|| vec![Notation::custom(RAW_NOTE, [whole.to_string()])]);

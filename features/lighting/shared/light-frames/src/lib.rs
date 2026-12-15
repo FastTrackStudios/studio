@@ -72,7 +72,7 @@ impl Golden {
     /// The bytes aren't whole frames.
     pub fn from_raw(raw: &[u8], hz: u32, universes: &[u16]) -> Result<Golden, GoldenError> {
         let frame = CHANNELS * universes.len().max(1);
-        if raw.len() % frame != 0 {
+        if !raw.len().is_multiple_of(frame) {
             return Err(GoldenError::Torn { bytes: raw.len(), frame });
         }
         Ok(Golden {

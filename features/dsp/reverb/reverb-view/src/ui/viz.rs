@@ -350,7 +350,7 @@ pub fn paint_reverb(scene: &mut Scene, view: &ReverbView, w: f64, h: f64) {
         scene.stroke(
             &Stroke::new(1.0),
             Affine::IDENTITY,
-            faded(accent, (0.5 * (1.0 - t as f32).max(0.06))),
+            faded(accent, 0.5 * (1.0 - t as f32).max(0.06)),
             None,
             &Line::new(Point::new(x, top), Point::new(x, h)),
         );

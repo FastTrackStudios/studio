@@ -510,7 +510,7 @@ impl DocumentPlayer {
             return;
         }
         let mut left = left;
-        for frame in out.chunks_exact_mut(2) {
+        for frame in out.as_chunks_mut::<2>().0 {
             if left == 0 {
                 break;
             }

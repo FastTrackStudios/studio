@@ -4,7 +4,6 @@
 //! directly into the vello scene each frame, giving proper anti-aliasing,
 //! smooth curves, and glow effects.
 
-use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Circle, Line, Rect, Stroke};
 use peniko::{Color, Fill};

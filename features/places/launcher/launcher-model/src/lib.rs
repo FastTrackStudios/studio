@@ -1001,7 +1001,7 @@ pub fn library_sessions(
             })
         })
         .collect();
-    cards.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    cards.sort_by_key(|a| a.title.to_lowercase());
     cards
 }
 

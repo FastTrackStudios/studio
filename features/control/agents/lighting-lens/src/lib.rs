@@ -1692,16 +1692,15 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
     // energy is, said by whoever wrote the chart.
     let dynamics: Vec<(f64, String)> = chart["events"].as_array().into_iter().flatten().filter(|e| e["kind"] == "dynamic").filter_map(|e| Some((e["at"]["seconds"].as_f64()?, e["what"].as_str()?.to_owned()))).collect();
     for (section, region) in sections.iter_mut().zip(project.marks.regions()) {
-        if let Some((_, what)) = dynamics.iter().filter(|(at, _)| *at <= region.start + NEAR).last().or_else(|| dynamics.iter().find(|(at, _)| *at < region.end)) {
+        if let Some((_, what)) = dynamics.iter().filter(|(at, _)| *at <= region.start + NEAR).next_back().or_else(|| dynamics.iter().find(|(at, _)| *at < region.end)) {
             section["dynamic"] = json!(what);
         }
-        if density_says.is_some() {
-            if let Some(fields) = section.as_object_mut() {
+        if density_says.is_some()
+            && let Some(fields) = section.as_object_mut() {
                 for field in ["playing", "density", "enter", "leave"] {
                     fields.remove(field);
                 }
             }
-        }
     }
     json!({
         "tempo": { "bpm": tempo.bpm, "signature": tempo.signature, "changes": changes },
