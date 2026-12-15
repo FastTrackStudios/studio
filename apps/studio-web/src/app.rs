@@ -34,6 +34,8 @@ pub struct Ready {
     pub sandbox: Option<crate::demo::Sandbox>,
     /// The page's player sharing its transport with the demo's other visitors.
     pub shared: Option<Rc<crate::demo::Shared>>,
+    /// Opened from a share link: the person it is for (None: everyone's).
+    pub link_for: Option<Option<people::PersonKey>>,
 }
 
 impl PartialEq for Ready {
@@ -149,6 +151,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (None, None) if sandbox.is_some() => first_setlist(&library, browser::today_days()),
         (None, None) => None,
     };
+    let link_person = shared.as_ref().map(|shared| shared.person.clone());
     if let Some(shared) = &shared {
         let level = match shared.level {
             Level::View => "view only",
@@ -206,7 +209,8 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     // The demo is no device an agent reaches.
     let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone())).filter(|_| sandbox.is_none());
     let shared = sandbox.as_ref().map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
-    Ok(Ready { start, library, players, note, writes, relay, sandbox, shared })
+    let link_for = link_person.map(|person| person.map(people::PersonKey));
+    Ok(Ready { start, library, players, note, writes, relay, sandbox, shared, link_for })
 }
 
 /// The setlist a split app lands on: the first Home lists from today
@@ -220,7 +224,7 @@ fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, players, note, writes, relay, sandbox, shared } = ready;
+    let Ready { library, start, players, note, writes, relay, sandbox, shared, .. } = ready;
     #[cfg(not(target_arch = "wasm32"))]
     let _ = relay; // Only a browser links.
     #[cfg(not(feature = "session-pages"))]

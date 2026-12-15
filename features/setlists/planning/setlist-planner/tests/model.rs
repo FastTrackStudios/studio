@@ -10,22 +10,41 @@ fn placed(id: &str, title: &str, key: Option<Key>) -> Placed {
     song.id = SongId(id.into());
     song.key = key;
     song.artist = Some("The Band".into());
-    Placed { folder: RelativePath::new(title).unwrap(), song }
+    Placed {
+        folder: RelativePath::new(title).unwrap(),
+        song,
+    }
 }
 
 fn library() -> Library {
-    Library::from_songs([placed("know-me", "Know Me", Some(Key::minor(4))), placed("drive", "Drive To LA", Some(Key::major(2)))])
+    Library::from_songs([
+        placed("know-me", "Know Me", Some(Key::minor(4))),
+        placed("drive", "Drive To LA", Some(Key::major(2))),
+    ])
 }
 
 fn entry(id: u64, piece: Piece) -> Entry {
-    Entry { id: EntryId(id), piece, notes: String::new(), colour: None, transition: Transition::Stop }
+    Entry {
+        id: EntryId(id),
+        piece,
+        notes: String::new(),
+        colour: None,
+        transition: Transition::Stop,
+    }
 }
 
 fn set() -> Setlist {
     Setlist {
         id: SetlistId("sunday_2026-12-20".into()),
         name: "Sunday".into(),
-        details: Details { date: Some(Date { year: 2026, month: 12, day: 20 }), ..Details::default() },
+        details: Details {
+            date: Some(Date {
+                year: 2026,
+                month: 12,
+                day: 20,
+            }),
+            ..Details::default()
+        },
         entries: vec![
             entry(1, Piece::Section { name: "Top".into() }),
             entry(2, Piece::song(SongId("know-me".into()), "Know Me")),
@@ -60,20 +79,62 @@ fn a_keys_change_shows_the_songs_own() {
 #[test]
 fn keys_parse_as_musicians_write_them() {
     assert_eq!(model::parse_key("").unwrap(), None);
-    assert_eq!(model::parse_key("D").unwrap(), Some(Key { root: 2, minor: false, sharps: false }));
-    assert_eq!(model::parse_key("F#m").unwrap(), Some(Key { root: 6, minor: true, sharps: true }));
-    assert_eq!(model::parse_key("bbmin").unwrap(), Some(Key { root: 10, minor: true, sharps: false }));
-    assert_eq!(model::parse_key(" Eb ").unwrap(), Some(Key { root: 3, minor: false, sharps: false }));
+    assert_eq!(
+        model::parse_key("D").unwrap(),
+        Some(Key {
+            root: 2,
+            minor: false,
+            sharps: false
+        })
+    );
+    assert_eq!(
+        model::parse_key("F#m").unwrap(),
+        Some(Key {
+            root: 6,
+            minor: true,
+            sharps: true
+        })
+    );
+    assert_eq!(
+        model::parse_key("bbmin").unwrap(),
+        Some(Key {
+            root: 10,
+            minor: true,
+            sharps: false
+        })
+    );
+    assert_eq!(
+        model::parse_key(" Eb ").unwrap(),
+        Some(Key {
+            root: 3,
+            minor: false,
+            sharps: false
+        })
+    );
     assert!(model::parse_key("H").is_err());
     assert!(model::parse_key("Dx").is_err());
-    assert_eq!(model::key_name(Key { root: 6, minor: true, sharps: true }), "F#m");
+    assert_eq!(
+        model::key_name(Key {
+            root: 6,
+            minor: true,
+            sharps: true
+        }),
+        "F#m"
+    );
 }
 
 #[test]
 fn setting_a_key_sends_it_and_the_same_key_sends_nothing() {
     let setlist = set();
     let sent = model::set_key(&setlist, EntryId(2), "A").unwrap();
-    assert_eq!(sent, Some(SetlistAction::SetEntryKey { setlist: setlist.id.clone(), entry: EntryId(2), key: Some(Key::major(9)) }));
+    assert_eq!(
+        sent,
+        Some(SetlistAction::SetEntryKey {
+            setlist: setlist.id.clone(),
+            entry: EntryId(2),
+            key: Some(Key::major(9))
+        })
+    );
     assert_eq!(model::set_key(&setlist, EntryId(2), "").unwrap(), None, "no key set and none typed");
     assert!(model::set_key(&setlist, EntryId(2), "nope").is_err());
 }
@@ -83,7 +144,14 @@ fn moving_stops_at_either_end() {
     let setlist = set();
     assert_eq!(model::move_by(&setlist, EntryId(1), -1), None);
     assert_eq!(model::move_by(&setlist, EntryId(4), 1), None);
-    assert_eq!(model::move_by(&setlist, EntryId(3), -1), Some(SetlistAction::MoveEntry { setlist: setlist.id.clone(), entry: EntryId(3), to: 1 }));
+    assert_eq!(
+        model::move_by(&setlist, EntryId(3), -1),
+        Some(SetlistAction::MoveEntry {
+            setlist: setlist.id.clone(),
+            entry: EntryId(3),
+            to: 1
+        })
+    );
 }
 
 #[test]
@@ -91,7 +159,14 @@ fn adding_a_song_puts_it_at_the_end() {
     let setlist = set();
     let lib = library();
     let action = model::add_song(&setlist, lib.get(&SongId("drive".into())).unwrap());
-    assert_eq!(action, SetlistAction::AddEntry { setlist: setlist.id.clone(), piece: Piece::song(SongId("drive".into()), "Drive To LA"), at: None });
+    assert_eq!(
+        action,
+        SetlistAction::AddEntry {
+            setlist: setlist.id.clone(),
+            piece: Piece::song(SongId("drive".into()), "Drive To LA"),
+            at: None
+        }
+    );
 }
 
 #[test]
@@ -99,7 +174,11 @@ fn segue_toggles_and_notes_send_only_a_change() {
     let setlist = set();
     assert_eq!(
         model::toggle_segue(&setlist, EntryId(2)),
-        Some(SetlistAction::SetEntryTransition { setlist: setlist.id.clone(), entry: EntryId(2), transition: Transition::Segue })
+        Some(SetlistAction::SetEntryTransition {
+            setlist: setlist.id.clone(),
+            entry: EntryId(2),
+            transition: Transition::Segue
+        })
     );
     assert_eq!(model::set_notes(&setlist, EntryId(2), ""), None);
     assert!(model::set_notes(&setlist, EntryId(2), "Capo 2").is_some());
@@ -117,12 +196,17 @@ fn search_finds_by_title_or_artist_in_title_order() {
 
 #[test]
 fn a_new_set_gets_a_free_dated_slug() {
-    let date = Some(Date { year: 2026, month: 12, day: 20 });
+    let date = Some(Date {
+        year: 2026,
+        month: 12,
+        day: 20,
+    });
     assert_eq!(model::new_id("Sunday Morning!", date, |_| false).0, "sunday-morning_2026-12-20");
     assert_eq!(model::new_id("  ", None, |_| false).0, "setlist");
     let taken = |id: &SetlistId| id.0 == "gig";
     assert_eq!(model::new_id("Gig", None, taken).0, "gig-2");
-    let SetlistAction::CreateSetlist { id, name, details } = model::create(&Setlists::default(), " Gig ", date, model::parse_time("18:30")) else {
+    let SetlistAction::CreateSetlist { id, name, details } = model::create(&Setlists::default(), " Gig ", date, model::parse_time("18:30"))
+    else {
         panic!("a create")
     };
     assert_eq!((id.0.as_str(), name.as_str()), ("gig_2026-12-20", "Gig"));
@@ -131,7 +215,14 @@ fn a_new_set_gets_a_free_dated_slug() {
 
 #[test]
 fn dates_and_times_are_refused_when_they_arent_real() {
-    assert_eq!(model::parse_date("2026-12-20"), Some(Date { year: 2026, month: 12, day: 20 }));
+    assert_eq!(
+        model::parse_date("2026-12-20"),
+        Some(Date {
+            year: 2026,
+            month: 12,
+            day: 20
+        })
+    );
     assert_eq!(model::parse_date("2026-02-30"), None);
     assert_eq!(model::parse_date(""), None);
     assert!(model::parse_time("24:00").is_none());
@@ -142,11 +233,25 @@ fn home_lists_coming_sets_soonest_first_and_past_ones_latest_first() {
     let at = |id: &str, day: u8| Setlist {
         id: SetlistId(id.into()),
         name: id.into(),
-        details: Details { date: Some(Date { year: 2026, month: 12, day }), ..Details::default() },
+        details: Details {
+            date: Some(Date {
+                year: 2026,
+                month: 12,
+                day,
+            }),
+            ..Details::default()
+        },
         entries: Vec::new(),
     };
     let setlists = Setlists::from_parts([at("a", 10), at("b", 25), at("c", 18), at("d", 2)], []);
-    let (coming, past) = model::cards(&setlists, Date { year: 2026, month: 12, day: 15 });
+    let (coming, past) = model::cards(
+        &setlists,
+        Date {
+            year: 2026,
+            month: 12,
+            day: 15,
+        },
+    );
     assert_eq!(coming.iter().map(|c| c.id.0.as_str()).collect::<Vec<_>>(), ["c", "b"]);
     assert_eq!(past.iter().map(|c| c.id.0.as_str()).collect::<Vec<_>>(), ["a", "d"]);
 }
@@ -172,10 +277,14 @@ fn a_lineup_is_sent_only_when_it_changed() {
 
 #[test]
 fn a_person_is_keyed_by_their_name_and_never_takes_anothers_key() {
-    let SetlistAction::PutPerson { person } = model::add_person(&Setlists::default(), "Amy North", &["vocals"]).unwrap() else { panic!() };
+    let SetlistAction::PutPerson { person } = model::add_person(&Setlists::default(), "Amy North", &["vocals"]).unwrap() else {
+        panic!()
+    };
     assert_eq!((person.key.0.as_str(), person.name.as_str()), ("amy-north", "Amy North"));
     let setlists = Setlists::default().with_people([person], []);
-    let SetlistAction::PutPerson { person } = model::add_person(&setlists, "Amy North", &[]).unwrap() else { panic!() };
+    let SetlistAction::PutPerson { person } = model::add_person(&setlists, "Amy North", &[]).unwrap() else {
+        panic!()
+    };
     assert_eq!(person.key.0, "amy-north-2");
     assert!(model::add_person(&setlists, "  ", &[]).is_none());
 }
@@ -183,7 +292,10 @@ fn a_person_is_keyed_by_their_name_and_never_takes_anothers_key() {
 #[test]
 fn open_in_names_the_apps_own_domain_and_route() {
     let id = SetlistId("sunday_2026-12-20".into());
-    assert_eq!(model::open_in(OpenIn::Session, "fasttrackstudio.app", None, &id, None), "https://session.fasttrackstudio.app/setlists/sunday_2026-12-20");
+    assert_eq!(
+        model::open_in(OpenIn::Session, "fasttrackstudio.app", None, &id, None),
+        "https://session.fasttrackstudio.app/setlists/sunday_2026-12-20"
+    );
     assert_eq!(
         model::open_in(OpenIn::Ignition, "fasttrackstudio.app", Some("my org"), &id, Some(3)),
         "https://ignition.fasttrackstudio.app/setlists/sunday_2026-12-20?org=my%20org&song=3"

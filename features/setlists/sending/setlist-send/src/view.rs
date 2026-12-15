@@ -14,6 +14,8 @@ pub enum Ask {
     Make(Option<PersonKey>),
     /// Put this text on the clipboard.
     Copy(String),
+    /// Show the page this person's link opens (None: everyone's).
+    Preview(Option<PersonKey>),
 }
 
 #[component]
@@ -46,6 +48,7 @@ pub fn SendPage(
                         let url = model::link_for(&sent, recipient.person.as_ref()).map(str::to_owned);
                         let busy = making.as_ref() == Some(&recipient.person);
                         let who = recipient.person.clone();
+                        let preview = recipient.person.clone();
                         let key = recipient.person.as_ref().map_or_else(|| "everyone".to_owned(), |p| p.0.clone());
                         let plays = recipient.plays.join(" · ");
                         let message = url.as_deref().map(|url| model::message(&setlist, &recipient.name, url));
@@ -55,6 +58,10 @@ pub fn SendPage(
                                 div { class: "fts-link-who",
                                     span { class: "fts-link-name", "{recipient.name}" }
                                     span { class: "fts-link-parts", "{plays}" }
+                                }
+                                button { class: "fts-btn fts-quiet", "data-fts-preview": "{key}", title: "See what their link opens",
+                                    onclick: move |_| on_ask.call(Ask::Preview(preview.clone())),
+                                    "See theirs"
                                 }
                                 match url {
                                     Some(url) => rsx! {

@@ -42,16 +42,28 @@ pub fn recipients(setlist: &Setlist, setlists: &Setlists) -> Vec<Recipient> {
                 })
                 .collect();
             let name = setlists.person(person).map_or_else(|| person.0.clone(), |p| p.name.clone());
-            Recipient { person: Some(person.clone()), name, plays }
+            Recipient {
+                person: Some(person.clone()),
+                name,
+                plays,
+            }
         })
         .collect();
-    out.push(Recipient { person: None, name: "Everyone".to_owned(), plays: vec!["The whole band: every part".to_owned()] });
+    out.push(Recipient {
+        person: None,
+        name: "Everyone".to_owned(),
+        plays: vec!["The whole band: every part".to_owned()],
+    });
     out
 }
 
 /// The Drive paths a set's links open: its own file, each song's folder,
 /// each of its people's files (for their names); each once, in order.
-pub fn share_parts(setlist_file: &str, song_folders: impl IntoIterator<Item = String>, people_files: impl IntoIterator<Item = String>) -> Vec<String> {
+pub fn share_parts(
+    setlist_file: &str,
+    song_folders: impl IntoIterator<Item = String>,
+    people_files: impl IntoIterator<Item = String>,
+) -> Vec<String> {
     let mut parts = vec![setlist_file.to_owned()];
     for path in song_folders.into_iter().chain(people_files) {
         if !parts.contains(&path) {
@@ -80,9 +92,16 @@ pub fn link_for<'s>(sent: &'s [Sent], person: Option<&PersonKey>) -> Option<&'s 
 
 /// A message to paste with a link, in the set's own words.
 pub fn message(setlist: &Setlist, name: &str, url: &str) -> String {
-    let when = setlist.details.date.map(|d| format!(" on {}-{:02}-{:02}", d.year, d.month, d.day)).unwrap_or_default();
+    let when = setlist
+        .details
+        .date
+        .map(|d| format!(" on {}-{:02}-{:02}", d.year, d.month, d.day))
+        .unwrap_or_default();
     let first = name.split_whitespace().next().unwrap_or(name);
-    format!("Hi {first}, here's {}{when}: your charts in your key, and the songs to play along with. {url}", setlist.name)
+    format!(
+        "Hi {first}, here's {}{when}: your charts in your key, and the songs to play along with. {url}",
+        setlist.name
+    )
 }
 
 fn encode(text: &str) -> String {

@@ -11,8 +11,15 @@ fn set() -> Setlist {
         id: SetlistId("sunday".into()),
         name: "Sunday Morning".into(),
         details: Details {
-            date: Some(Date { year: 2026, month: 12, day: 20 }),
-            lineup: Lineup { positions: vec![Position::held("vocals", "amy"), Position::held("guitar", "lee"), acoustic], players: vec![] },
+            date: Some(Date {
+                year: 2026,
+                month: 12,
+                day: 20,
+            }),
+            lineup: Lineup {
+                positions: vec![Position::held("vocals", "amy"), Position::held("guitar", "lee"), acoustic],
+                players: vec![],
+            },
             ..Details::default()
         },
         entries: vec![],
@@ -21,7 +28,17 @@ fn set() -> Setlist {
 
 #[test]
 fn each_person_once_with_all_they_play_then_everyone() {
-    let people = Setlists::default().with_people([people::Person { key: PersonKey::new("amy"), name: "Amy North".into(), seats: vec![], contact: String::new(), colour: None, notes: String::new() }], []);
+    let people = Setlists::default().with_people(
+        [people::Person {
+            key: PersonKey::new("amy"),
+            name: "Amy North".into(),
+            seats: vec![],
+            contact: String::new(),
+            colour: None,
+            notes: String::new(),
+        }],
+        [],
+    );
     let to = model::recipients(&set(), &people);
     let names: Vec<&str> = to.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["Amy North", "lee", "Everyone"]);
@@ -36,16 +53,32 @@ fn a_links_parts_are_the_set_its_songs_and_its_people_each_once() {
         ["Studio/Songs/Know Me".to_owned(), "Studio/Songs/Know Me".to_owned()],
         ["Studio/Setlists/People/amy.person".to_owned()],
     );
-    assert_eq!(parts, ["Studio/Setlists/sunday.setlist", "Studio/Songs/Know Me", "Studio/Setlists/People/amy.person"]);
+    assert_eq!(
+        parts,
+        [
+            "Studio/Setlists/sunday.setlist",
+            "Studio/Songs/Know Me",
+            "Studio/Setlists/People/amy.person"
+        ]
+    );
 }
 
 #[test]
 fn the_newest_link_for_a_person_is_theirs() {
     let amy = PersonKey::new("amy");
     let sent = vec![
-        Sent { person: Some(amy.clone()), url: "old".into() },
-        Sent { person: None, url: "band".into() },
-        Sent { person: Some(amy.clone()), url: "new".into() },
+        Sent {
+            person: Some(amy.clone()),
+            url: "old".into(),
+        },
+        Sent {
+            person: None,
+            url: "band".into(),
+        },
+        Sent {
+            person: Some(amy.clone()),
+            url: "new".into(),
+        },
     ];
     assert_eq!(model::link_for(&sent, Some(&amy)), Some("new"));
     assert_eq!(model::link_for(&sent, None), Some("band"));

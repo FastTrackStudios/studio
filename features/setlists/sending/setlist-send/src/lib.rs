@@ -5,3 +5,5 @@
 
 pub mod model;
 pub mod view;
+pub mod mine;
+pub mod mine_view;

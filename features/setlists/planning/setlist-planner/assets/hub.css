@@ -177,6 +177,26 @@
 .fts-chart { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--rule); color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600; background: var(--desk); }
 .fts-chart:hover { border-color: var(--accent); }
 .fts-chart .fts-key { min-width: 0; color: var(--accent); }
+.fts-chart:disabled { opacity: .5; cursor: default; border-color: var(--rule); }
+.fts-mine { list-style: none; margin: 0; padding: 0; }
+.fts-mine-who { display: flex; flex-direction: column; gap: 2px; margin: 0 0 16px; }
+.fts-mine-for { font-weight: 680; font-size: 1.1rem; }
+.fts-song-title { display: flex; flex-direction: column; gap: 1px; }
+.fts-song-artist { color: var(--ink-3); font-size: 13px; font-weight: 500; }
+.fts-song-none { margin: 0; color: var(--ink-3); font-size: 14px; }
+.fts-song .fts-charts { padding-left: 36px; }
+@media (max-width: 760px) { .fts-song .fts-charts { padding-left: 0; } }
+
+/* One chart, engraved: read here or printed to PDF. */
+.fts-sheet { display: flex; flex-direction: column; gap: 12px; }
+.fts-sheet-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fts-sheet-title { flex: 1; min-width: 0; font-weight: 680; }
+.fts-sheet-page { background: #fff; border-radius: 6px; overflow: hidden; }
+@media print {
+  .fts-rail, .fts-playbar, .fts-sheet-head, .fts-head, .fts-noprint { display: none !important; }
+  .fts, .fts-main, .fts-page { background: #fff !important; padding: 0 !important; margin: 0 !important; }
+  .fts-sheet-page { border-radius: 0; }
+}
 
 @media (prefers-reduced-motion: reduce) { .fts * { transition: none !important; } }
 

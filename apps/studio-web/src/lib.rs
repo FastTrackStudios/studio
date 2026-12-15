@@ -33,6 +33,8 @@ mod fixture;
 mod hub;
 #[cfg(feature = "hub-pages")]
 mod hub_send;
+#[cfg(feature = "hub-pages")]
+mod hub_mine;
 mod library;
 #[cfg(feature = "lights-pages")]
 mod lights;

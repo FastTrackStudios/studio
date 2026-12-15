@@ -63,7 +63,15 @@ pub fn rows(setlist: &Setlist, library: &Library, setlists: &Setlists) -> Vec<Ro
                 players: Vec::new(),
             };
             match &entry.piece {
-                Piece::Song { song, title, artist, arrangement, key, tempo, .. } => {
+                Piece::Song {
+                    song,
+                    title,
+                    artist,
+                    arrangement,
+                    key,
+                    tempo,
+                    ..
+                } => {
                     number += 1;
                     let placed = library.get_or_titled(song, title);
                     let own_key = placed.and_then(|placed| placed.song.key);
@@ -72,7 +80,10 @@ pub fn rows(setlist: &Setlist, library: &Library, setlists: &Setlists) -> Vec<Ro
                         number: Some(number),
                         what: RowKind::Song,
                         title: placed.map_or_else(|| title.clone(), |placed| placed.song.title.clone()),
-                        detail: artist.clone().or_else(|| placed.and_then(|placed| placed.song.artist.clone())).unwrap_or_default(),
+                        detail: artist
+                            .clone()
+                            .or_else(|| placed.and_then(|placed| placed.song.artist.clone()))
+                            .unwrap_or_default(),
                         key: played.map(key_name).unwrap_or_default(),
                         from_key: match (key, own_key) {
                             (Some(set), Some(own)) if set.root != own.root || set.minor != own.minor => Some(key_name(own)),
@@ -85,8 +96,16 @@ pub fn rows(setlist: &Setlist, library: &Library, setlists: &Setlists) -> Vec<Ro
                         ..base
                     }
                 }
-                Piece::Section { name } => Row { what: RowKind::Section, title: name.clone(), ..base },
-                Piece::Item { title, .. } => Row { what: RowKind::Item, title: title.clone(), ..base },
+                Piece::Section { name } => Row {
+                    what: RowKind::Section,
+                    title: name.clone(),
+                    ..base
+                },
+                Piece::Item { title, .. } => Row {
+                    what: RowKind::Item,
+                    title: title.clone(),
+                    ..base
+                },
             }
         })
         .collect()
@@ -101,7 +120,9 @@ fn players_on(setlist: &Setlist, setlists: &Setlists, entry: EntryId) -> Vec<Str
         .filter(|position| position.plays_on(entry))
         .filter_map(|position| {
             let person = position.holder_on(&setlist.entries, entry)?;
-            let name = setlists.person(person).map_or_else(|| person.0.clone(), |person| person.name.clone());
+            let name = setlists
+                .person(person)
+                .map_or_else(|| person.0.clone(), |person| person.name.clone());
             Some(format!("{} · {name}", position.name()))
         })
         .collect()
@@ -151,19 +172,31 @@ pub fn set_key(setlist: &Setlist, entry: EntryId, text: &str) -> Result<Option<S
         Piece::Song { key, .. } => *key,
         Piece::Section { .. } | Piece::Item { .. } => None,
     });
-    Ok((now != key).then(|| SetlistAction::SetEntryKey { setlist: setlist.id.clone(), entry, key }))
+    Ok((now != key).then(|| SetlistAction::SetEntryKey {
+        setlist: setlist.id.clone(),
+        entry,
+        key,
+    }))
 }
 
 /// `entry` moved `by` places (−1 up, +1 down); none at either end.
 pub fn move_by(setlist: &Setlist, entry: EntryId, by: isize) -> Option<SetlistAction> {
     let at = setlist.entries.iter().position(|e| e.id == entry)?;
     let to = at.checked_add_signed(by).filter(|to| *to < setlist.entries.len())?;
-    (to != at).then(|| SetlistAction::MoveEntry { setlist: setlist.id.clone(), entry, to })
+    (to != at).then(|| SetlistAction::MoveEntry {
+        setlist: setlist.id.clone(),
+        entry,
+        to,
+    })
 }
 
 /// `placed` added at the end of the set.
 pub fn add_song(setlist: &Setlist, placed: &Placed) -> SetlistAction {
-    SetlistAction::AddEntry { setlist: setlist.id.clone(), piece: Piece::song(placed.song.id.clone(), &placed.song.title), at: None }
+    SetlistAction::AddEntry {
+        setlist: setlist.id.clone(),
+        piece: Piece::song(placed.song.id.clone(), &placed.song.title),
+        at: None,
+    }
 }
 
 /// Stop after `entry`, or roll straight into the next.
@@ -173,13 +206,21 @@ pub fn toggle_segue(setlist: &Setlist, entry: EntryId) -> Option<SetlistAction> 
         Transition::Stop => Transition::Segue,
         Transition::Segue => Transition::Stop,
     };
-    Some(SetlistAction::SetEntryTransition { setlist: setlist.id.clone(), entry, transition })
+    Some(SetlistAction::SetEntryTransition {
+        setlist: setlist.id.clone(),
+        entry,
+        transition,
+    })
 }
 
 /// The notes typed for `entry`; none when unchanged.
 pub fn set_notes(setlist: &Setlist, entry: EntryId, notes: &str) -> Option<SetlistAction> {
     let now = &setlist.entry(entry)?.notes;
-    (now != notes).then(|| SetlistAction::SetEntryNotes { setlist: setlist.id.clone(), entry, notes: notes.to_owned() })
+    (now != notes).then(|| SetlistAction::SetEntryNotes {
+        setlist: setlist.id.clone(),
+        entry,
+        notes: notes.to_owned(),
+    })
 }
 
 /// The songs whose title or artist holds `query` (any case), by title; all
@@ -191,7 +232,11 @@ pub fn search<'l>(library: &'l Library, query: &str) -> Vec<&'l Placed> {
         .filter(|placed| {
             query.is_empty()
                 || placed.song.title.to_lowercase().contains(&query)
-                || placed.song.artist.as_deref().is_some_and(|artist| artist.to_lowercase().contains(&query))
+                || placed
+                    .song
+                    .artist
+                    .as_deref()
+                    .is_some_and(|artist| artist.to_lowercase().contains(&query))
         })
         .collect();
     found.sort_by_key(|placed| placed.song.title.to_lowercase());
@@ -230,7 +275,12 @@ pub fn create(setlists: &Setlists, name: &str, date: Option<Date>, starts: Optio
     SetlistAction::CreateSetlist {
         id,
         name: name.trim().to_owned(),
-        details: Details { kind: Kind::default(), date, starts, ..Details::default() },
+        details: Details {
+            kind: Kind::default(),
+            date,
+            starts,
+            ..Details::default()
+        },
     }
 }
 
@@ -247,7 +297,10 @@ pub fn parse_date(text: &str) -> Option<Date> {
 /// `18:30` as a time of day.
 pub fn parse_time(text: &str) -> Option<TimeOfDay> {
     let (hour, minute) = text.trim().split_once(':')?;
-    let time = TimeOfDay { hour: hour.parse().ok()?, minute: minute.parse().ok()? };
+    let time = TimeOfDay {
+        hour: hour.parse().ok()?,
+        minute: minute.parse().ok()?,
+    };
     time.is_valid().then_some(time)
 }
 
@@ -298,7 +351,13 @@ pub fn cards(setlists: &Setlists, today: Date) -> (Vec<Card>, Vec<Card>) {
 /// already in it (Guitar 1, Guitar 2).
 pub fn add_position(lineup: &setlist::Lineup, seat: &str, person: &str) -> setlist::Lineup {
     let mut next = lineup.clone();
-    let same: Vec<usize> = next.positions.iter().enumerate().filter(|(_, p)| p.seat.0 == seat).map(|(at, _)| at).collect();
+    let same: Vec<usize> = next
+        .positions
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.seat.0 == seat)
+        .map(|(at, _)| at)
+        .collect();
     let mut position = setlist::Position::held(seat, person);
     if let Some(&first) = same.first() {
         if next.positions[first].number == 0 {
@@ -321,7 +380,10 @@ pub fn remove_position(lineup: &setlist::Lineup, at: usize) -> setlist::Lineup {
 
 /// The lineup change as the action that makes it; none when unchanged.
 pub fn set_lineup(setlist: &Setlist, lineup: setlist::Lineup) -> Option<SetlistAction> {
-    (setlist.details.lineup != lineup).then(|| SetlistAction::SetLineup { setlist: setlist.id.clone(), lineup })
+    (setlist.details.lineup != lineup).then(|| SetlistAction::SetLineup {
+        setlist: setlist.id.clone(),
+        lineup,
+    })
 }
 
 /// A person added to the org's roster, keyed by their name.
@@ -397,7 +459,11 @@ pub fn open_in(app: OpenIn, domain: &str, org: Option<&str>, setlist: &SetlistId
     if let Some(song) = song {
         query.push(format!("song={song}"));
     }
-    let query = if query.is_empty() { String::new() } else { format!("?{}", query.join("&")) };
+    let query = if query.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", query.join("&"))
+    };
     format!("https://{}.{domain}/setlists/{}{query}", app.host(), encode(&setlist.0))
 }
 

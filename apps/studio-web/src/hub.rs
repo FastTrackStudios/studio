@@ -9,10 +9,13 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use launcher_model::navigation::{Opened, Place, Tab, Where};
+use people::PersonKey;
 use setlist::{EntryId, SetlistAction, SetlistId, SetlistStore as _};
 use setlist_planner::icons::{Icon, IconName};
 use setlist_planner::model::{self, OpenIn};
 use setlist_planner::view::{Coordinate, Home, LineupPage, SetHeader, SetPage};
+use setlist_send::mine;
+use setlist_send::mine_view::{MinePage, Pick};
 
 use crate::app::{Ready, Studio};
 use crate::browser;
@@ -28,6 +31,15 @@ pub enum At {
     Set(SetlistId, SetPage),
     /// A song of a set (from 1) on the Launcher's Chart, its reference playing.
     Play(SetlistId, usize),
+    /// What a musician gets of a set (None: everyone's link).
+    Mine(SetlistId, Option<PersonKey>),
+    /// One of their charts, engraved in their key.
+    Sheet(SetlistId, Option<PersonKey>, Pick),
+}
+
+/// A person in an address: their key, or `everyone`.
+fn for_segment(person: Option<&PersonKey>) -> &str {
+    person.map_or("everyone", |person| person.0.as_str())
 }
 
 impl At {
@@ -41,13 +53,21 @@ impl At {
                 segment => format!("/setlists/{}/{segment}", id.0),
             },
             At::Play(id, song) => format!("/setlists/{}/chart?song={song}", id.0),
+            At::Mine(id, person) => format!("/setlists/{}/for/{}", id.0, for_segment(person.as_ref())),
+            At::Sheet(id, person, pick) => format!("/setlists/{}/for/{}/sheet?song={}&chart={}", id.0, for_segment(person.as_ref()), pick.n, pick.chart),
         }
     }
 }
 
+/// A number from the query (`song=3`).
+fn asked(query: &str, name: &str) -> Option<usize> {
+    query.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('=')?.parse().ok())
+}
+
 /// Where the hub opens, from the page's path and the setlist `open` found
-/// for it (by id, name or a share link).
-pub fn first(path: &str, query: &str, setlist: Option<SetlistId>) -> At {
+/// for it (by id, name or a share link). `link`: opened from a share link
+/// for this person (None: everyone's), whose set page is their own.
+pub fn first(path: &str, query: &str, setlist: Option<SetlistId>, link: Option<Option<PersonKey>>) -> At {
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     if segments.first().is_some_and(|s| s.eq_ignore_ascii_case("people")) {
         return At::People;
@@ -58,10 +78,25 @@ pub fn first(path: &str, query: &str, setlist: Option<SetlistId>) -> At {
         _ => "",
     };
     if page.eq_ignore_ascii_case("chart") || page.eq_ignore_ascii_case("lyrics") {
-        let song = query.split('&').find_map(|pair| pair.strip_prefix("song=")?.parse().ok()).unwrap_or(1);
-        return At::Play(id, song);
+        return At::Play(id, asked(query, "song").unwrap_or(1));
     }
-    At::Set(id, SetPage::from_segment(&page.to_ascii_lowercase()))
+    // A link opens its own person's page, whatever the address names.
+    let named = match segments.as_slice() {
+        [_, _, _, who, ..] if page.eq_ignore_ascii_case("for") && !who.eq_ignore_ascii_case("everyone") => Some(PersonKey((*who).to_owned())),
+        _ => None,
+    };
+    let person = match link {
+        Some(theirs) => Some(theirs),
+        None if page.eq_ignore_ascii_case("for") => Some(named),
+        None => None,
+    };
+    match (person, segments.get(4)) {
+        (Some(person), Some(sheet)) if sheet.eq_ignore_ascii_case("sheet") => {
+            At::Sheet(id, person, Pick { n: asked(query, "song").unwrap_or(0), chart: asked(query, "chart").unwrap_or(0) })
+        }
+        (Some(person), _) => At::Mine(id, person),
+        (None, _) => At::Set(id, SetPage::from_segment(&page.to_ascii_lowercase())),
+    }
 }
 
 /// The address bar says where the page is (no reload).
@@ -79,7 +114,10 @@ fn show_address(at: &At) {
 fn hear_references(players: &crate::players::Players) {
     let mode = players.mode();
     if mode.mode != launcher_model::device_mode::Mode::Synced {
-        players.set_mode(launcher_model::device_mode::DeviceMode { mode: launcher_model::device_mode::Mode::Synced, ..mode });
+        players.set_mode(launcher_model::device_mode::DeviceMode {
+            mode: launcher_model::device_mode::Mode::Synced,
+            ..mode
+        });
     }
 }
 
@@ -89,6 +127,9 @@ pub fn Hub(ready: Ready) -> Element {
     let library = ready.library.clone();
     let store = library.store.clone();
     let writes = ready.writes;
+    // Opened from a share link: the musician's pages only.
+    let on_link = ready.link_for.is_some();
+    let width = browser::use_width();
     let mut setlists = use_signal({
         let store = store.clone();
         move || store.setlists()
@@ -103,7 +144,7 @@ pub fn Hub(ready: Ready) -> Element {
             _ => None,
         };
         let (path, query) = browser::address();
-        first(&path, &query, setlist)
+        first(&path, &query, setlist, ready.link_for.clone())
     });
     // Opened on a song (a copied link): its reference heard.
     use_hook({
@@ -132,24 +173,25 @@ pub fn Hub(ready: Ready) -> Element {
     });
     let act = {
         let (library, store) = (library.clone(), store.clone());
-        move |action: SetlistAction| {
-            match store.execute(action) {
-                Ok(()) => {
-                    said.set(None);
-                    setlists.set(store.setlists());
-                    let runtime = runtime.clone();
-                    crate::library::save_soon(&library, move |saved| {
-                        let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
-                        let mut said = said;
-                        match saved {
-                            Ok(saved) if saved.conflicts.is_empty() => {}
-                            Ok(saved) => said.set(Some(format!("{} changed elsewhere first: it's shown as it is now.", saved.conflicts.len()))),
-                            Err(why) => said.set(Some(format!("Not saved: {why}"))),
-                        }
-                    });
-                }
-                Err(why) => said.set(Some(why.to_string())),
+        move |action: SetlistAction| match store.execute(action) {
+            Ok(()) => {
+                said.set(None);
+                setlists.set(store.setlists());
+                let runtime = runtime.clone();
+                crate::library::save_soon(&library, move |saved| {
+                    let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                    let mut said = said;
+                    match saved {
+                        Ok(saved) if saved.conflicts.is_empty() => {}
+                        Ok(saved) => said.set(Some(format!(
+                            "{} changed elsewhere first: it's shown as it is now.",
+                            saved.conflicts.len()
+                        ))),
+                        Err(why) => said.set(Some(format!("Not saved: {why}"))),
+                    }
+                });
             }
+            Err(why) => said.set(Some(why.to_string())),
         }
     };
     let go = move |next: At| {
@@ -162,15 +204,18 @@ pub fn Hub(ready: Ready) -> Element {
     let place = match &here {
         At::People => Place::Home,
         At::Home => Place::Home,
-        At::Set(..) | At::Play(..) => Place::Setlists,
+        At::Set(..) | At::Play(..) | At::Mine(..) | At::Sheet(..) => Place::Setlists,
     };
     let note = ready.note.clone();
     let page = match here.clone() {
         At::Play(id, song) => {
-            let start = Where { app: crate::product::get().app, ..Where::at(Place::Setlists) }
-                .push(Opened::Setlist(id.clone()))
-                .show_tab(Tab::Chart)
-                .step_song(isize::try_from(song.saturating_sub(1)).unwrap_or(0), usize::MAX);
+            let start = Where {
+                app: crate::product::get().app,
+                ..Where::at(Place::Setlists)
+            }
+            .push(Opened::Setlist(id.clone()))
+            .show_tab(Tab::Chart)
+            .step_song(isize::try_from(song.saturating_sub(1)).unwrap_or(0), usize::MAX);
             let played = Ready { start, ..ready.clone() };
             let name = setlists().get(&id).map(|s| s.name.clone()).unwrap_or_default();
             return rsx! {
@@ -179,7 +224,11 @@ pub fn Hub(ready: Ready) -> Element {
                     div { class: "fts-playbar",
                         button { class: "fts-btn fts-quiet", "data-fts-back": "", onclick: {
                             let mut go = go;
-                            move |_| go(At::Set(id.clone(), SetPage::Songs))
+                            let back = match ready.link_for.clone() {
+                                Some(person) => At::Mine(id.clone(), person),
+                                None => At::Set(id.clone(), SetPage::Songs),
+                            };
+                            move |_| go(back.clone())
                         }, Icon { name: IconName::Back } "{name}" }
                     }
                     div { class: "fts-player", Studio { key: "{id.0}-{song}", ready: played } }
@@ -213,17 +262,70 @@ pub fn Hub(ready: Ready) -> Element {
             }
         }
         At::People => rsx! { People { setlists: setlists(), writes, on_action: act.clone() } },
-        At::Set(id, page) => match setlists().get(&id).cloned() {
-            None => rsx! {
-                section { class: "fts-page",
-                    div { class: "fts-empty",
-                        p { class: "fts-empty-title", "That setlist isn't here" }
-                        p { "It may have been removed, or it's in another organization." }
+        At::Mine(id, person) => match setlists().get(&id).cloned() {
+            None => missing(),
+            Some(setlist) => {
+                let (name, plays) = mine::who(&setlist, &setlists(), person.as_ref());
+                let songs = mine::songs(&setlist, &songs(), person.as_ref());
+                rsx! {
+                    section { class: "fts-page",
+                        header { class: "fts-head",
+                            div {
+                                if !on_link {
+                                    button { class: "fts-btn fts-quiet fts-noprint", "data-fts-back": "", onclick: {
+                                        let (mut go, id) = (go, id.clone());
+                                        move |_| go(At::Set(id.clone(), SetPage::Send))
+                                    }, Icon { name: IconName::Back } "Send" }
+                                }
+                                h1 { "{setlist.name}" }
+                                p { class: "fts-sub", {setlist_planner::view::facts(&setlist)} }
+                            }
+                        }
+                    }
+                    MinePage {
+                        name, plays, songs,
+                        on_chart: {
+                            let (mut go, id, person) = (go, id.clone(), person.clone());
+                            move |pick| go(At::Sheet(id.clone(), person.clone(), pick))
+                        },
+                        on_play: {
+                            let (mut go, id, players) = (go, id.clone(), ready.players.clone());
+                            move |n: usize| {
+                                hear_references(&players);
+                                go(At::Play(id.clone(), n + 1));
+                            }
+                        },
                     }
                 }
-            },
+            }
+        },
+        At::Sheet(id, person, pick) => {
+            let found = setlists().get(&id).cloned().and_then(|setlist| {
+                let song = mine::songs(&setlist, &songs(), person.as_ref()).into_iter().nth(pick.n)?;
+                let chart = song.charts.get(pick.chart)?.clone();
+                Some((song.title, chart))
+            });
+            match found {
+                None => missing(),
+                Some((title, chart)) => rsx! {
+                    crate::hub_mine::Sheet {
+                        key: "{pick.n}-{pick.chart}",
+                        library: library.clone(), song: title, chart, width: width(),
+                        on_back: {
+                            let (mut go, id, person) = (go, id.clone(), person.clone());
+                            move |()| go(At::Mine(id.clone(), person.clone()))
+                        },
+                    }
+                },
+            }
+        }
+        At::Set(id, page) => match setlists().get(&id).cloned() {
+            None => missing(),
             Some(setlist) => {
-                let open_links: Vec<(OpenIn, String)> = OpenIn::ALL.into_iter().map(|app| (app, model::open_in(app, DOMAIN, Some(&org), &setlist.id, None))).collect();
+                let open_links: Vec<(OpenIn, String)> = OpenIn::ALL
+                    .into_iter()
+                    .map(|app| (app, model::open_in(app, DOMAIN, Some(&org), &setlist.id, None)))
+                    .collect();
                 let order = setlist.entries.clone();
                 rsx! {
                     section { class: "fts-page",
@@ -258,7 +360,15 @@ pub fn Hub(ready: Ready) -> Element {
                             }
                         },
                         SetPage::Lineup => rsx! { LineupPage { setlist: setlist.clone(), setlists: setlists(), writes, on_action: act.clone() } },
-                        SetPage::Send => rsx! { crate::hub_send::Send { setlist: setlist.clone(), setlists: setlists(), library: library.clone(), writes } },
+                        SetPage::Send => rsx! {
+                            crate::hub_send::Send {
+                                setlist: setlist.clone(), setlists: setlists(), library: library.clone(), writes,
+                                on_preview: {
+                                    let (mut go, id) = (go, id.clone());
+                                    move |person: Option<PersonKey>| go(At::Mine(id.clone(), person))
+                                },
+                            }
+                        },
                     }
                 }
             }
@@ -271,6 +381,7 @@ pub fn Hub(ready: Ready) -> Element {
             nav { class: "fts-rail", "aria-label": "FastTrackStudio",
                 div { class: "fts-brand", span { class: "fts-mark", "F" } "FastTrackStudio" }
                 div { class: "fts-org", title: "Organization", "{org_name}" }
+                if !on_link {
                 button { class: "fts-place", "aria-current": if place == Place::Home && here != At::People { "page" } else { "false" }, "data-fts-place": "home",
                     onclick: {
                         let mut go = go;
@@ -285,12 +396,25 @@ pub fn Hub(ready: Ready) -> Element {
                     },
                     Icon { name: IconName::People } "People"
                 }
+                }
                 div { class: "fts-rail-foot", "FastTrackStudio {env!(\"CARGO_PKG_VERSION\")}" }
             }
             main { class: "fts-main",
                 if let Some(note) = note { p { class: "fts-note", "{note}" } }
                 if let Some(why) = said() { p { class: "fts-said fts-page", role: "alert", "{why}" } }
                 {page}
+            }
+        }
+    }
+}
+
+/// A setlist asked for that isn't in the library.
+fn missing() -> Element {
+    rsx! {
+        section { class: "fts-page",
+            div { class: "fts-empty",
+                p { class: "fts-empty-title", "That setlist isn't here" }
+                p { "It may have been removed, or it's in another organization." }
             }
         }
     }
@@ -364,24 +488,40 @@ mod tests {
 
     #[test]
     fn the_hub_opens_where_its_address_says() {
-        assert_eq!(first("/home", "", None), At::Home);
-        assert_eq!(first("/", "", None), At::Home);
-        assert_eq!(first("/people", "", None), At::People);
-        assert_eq!(first("/setlists/sunday", "", id()), At::Set(id().unwrap(), SetPage::Songs));
-        assert_eq!(first("/setlists/sunday/lineup", "", id()), At::Set(id().unwrap(), SetPage::Lineup));
-        assert_eq!(first("/setlists/sunday/send", "", id()), At::Set(id().unwrap(), SetPage::Send));
-        assert_eq!(first("/setlists/sunday/chart", "song=3", id()), At::Play(id().unwrap(), 3));
+        assert_eq!(first("/home", "", None, None), At::Home);
+        assert_eq!(first("/", "", None, None), At::Home);
+        assert_eq!(first("/people", "", None, None), At::People);
+        assert_eq!(first("/setlists/sunday", "", id(), None), At::Set(id().unwrap(), SetPage::Songs));
+        assert_eq!(first("/setlists/sunday/lineup", "", id(), None), At::Set(id().unwrap(), SetPage::Lineup));
+        assert_eq!(first("/setlists/sunday/send", "", id(), None), At::Set(id().unwrap(), SetPage::Send));
+        assert_eq!(first("/setlists/sunday/chart", "song=3", id(), None), At::Play(id().unwrap(), 3));
+        let ann = || Some(PersonKey("ann".into()));
+        assert_eq!(first("/setlists/sunday/for/ann", "", id(), None), At::Mine(id().unwrap(), ann()));
+        assert_eq!(first("/setlists/sunday/for/everyone", "", id(), None), At::Mine(id().unwrap(), None));
+        assert_eq!(first("/setlists/sunday/for/ann/sheet", "song=2&chart=1", id(), None), At::Sheet(id().unwrap(), ann(), Pick { n: 2, chart: 1 }));
+        // A link opens its own person's page, whatever the address says.
+        assert_eq!(first("/s/org/token", "", id(), Some(ann())), At::Mine(id().unwrap(), ann()));
+        assert_eq!(first("/setlists/sunday/send", "", id(), Some(None)), At::Mine(id().unwrap(), None));
         // A setlist that isn't found opens Home.
-        assert_eq!(first("/setlists/gone", "", None), At::Home);
+        assert_eq!(first("/setlists/gone", "", None, None), At::Home);
     }
 
     #[test]
     fn each_page_has_an_address_that_opens_it_again() {
-        for at in [At::Home, At::People, At::Set(id().unwrap(), SetPage::Lineup), At::Set(id().unwrap(), SetPage::Songs), At::Play(id().unwrap(), 2)] {
+        for at in [
+            At::Home,
+            At::People,
+            At::Set(id().unwrap(), SetPage::Lineup),
+            At::Set(id().unwrap(), SetPage::Songs),
+            At::Play(id().unwrap(), 2),
+            At::Mine(id().unwrap(), Some(PersonKey("ann".into()))),
+            At::Mine(id().unwrap(), None),
+            At::Sheet(id().unwrap(), None, Pick { n: 3, chart: 1 }),
+        ] {
             let path = at.path();
             let (path, query) = path.split_once('?').unwrap_or((&path, ""));
-            let setlist = matches!(at, At::Set(..) | At::Play(..)).then(|| id().unwrap());
-            assert_eq!(first(path, query, setlist), at);
+            let setlist = matches!(at, At::Set(..) | At::Play(..) | At::Mine(..) | At::Sheet(..)).then(|| id().unwrap());
+            assert_eq!(first(path, query, setlist, None), at);
         }
     }
 }

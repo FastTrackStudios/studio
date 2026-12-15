@@ -13,6 +13,9 @@ kind = "ui"
 setlist.workspace = true
 people.workspace = true
 song.workspace = true
+song-key.workspace = true
+# Which charts each musician gets, in which key.
+part-charts.workspace = true
 dioxus.workspace = true
 # The hub's icons and look.
 setlist-planner.workspace = true

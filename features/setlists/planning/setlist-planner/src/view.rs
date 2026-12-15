@@ -95,7 +95,9 @@ pub fn Home(
 #[component]
 fn SetCard(card: Card, on_open: EventHandler<SetlistId>) -> Element {
     let id = card.id.clone();
-    let (day, month) = card.date.map_or((String::from("–"), String::new()), |date| (date.day.to_string(), month_name(date.month).to_owned()));
+    let (day, month) = card.date.map_or((String::from("–"), String::new()), |date| {
+        (date.day.to_string(), month_name(date.month).to_owned())
+    });
     let when = card.starts.map(|t| format!("{:02}:{:02}", t.hour, t.minute)).unwrap_or_default();
     let songs = plural(card.songs, "song", "songs");
     let people = plural(card.people, "player", "players");
@@ -159,10 +161,9 @@ impl SetPage {
     }
 }
 
-/// A set's header: its name and facts, its pages, and the other apps it
-/// opens in.
-#[component]
-pub fn SetHeader(setlist: Setlist, page: SetPage, open_links: Vec<(OpenIn, String)>, on_page: EventHandler<SetPage>, on_back: EventHandler<()>) -> Element {
+/// A set's date, start and venue, as its header says them ("14 June
+/// 2026 · 19:30 · The Hall").
+pub fn facts(setlist: &Setlist) -> String {
     let details = &setlist.details;
     let mut facts = Vec::new();
     if let Some(date) = details.date {
@@ -174,7 +175,20 @@ pub fn SetHeader(setlist: Setlist, page: SetPage, open_links: Vec<(OpenIn, Strin
     if !details.venue.is_empty() {
         facts.push(details.venue.clone());
     }
-    let facts = facts.join(" · ");
+    facts.join(" · ")
+}
+
+/// A set's header: its name and facts, its pages, and the other apps it
+/// opens in.
+#[component]
+pub fn SetHeader(
+    setlist: Setlist,
+    page: SetPage,
+    open_links: Vec<(OpenIn, String)>,
+    on_page: EventHandler<SetPage>,
+    on_back: EventHandler<()>,
+) -> Element {
+    let facts = facts(&setlist);
     rsx! {
         header { class: "fts-sethead",
             button { class: "fts-back", "aria-label": "All setlists", onclick: move |_| on_back.call(()), Icon { name: IconName::Back } }
@@ -211,7 +225,14 @@ pub fn SetHeader(setlist: Setlist, page: SetPage, open_links: Vec<(OpenIn, Strin
 /// The running order: songs, keys, tempo, notes, segues; adding, moving,
 /// removing; playing one.
 #[component]
-pub fn Coordinate(setlist: Setlist, setlists: Setlists, library: Library, writes: bool, on_action: EventHandler<SetlistAction>, on_play: EventHandler<EntryId>) -> Element {
+pub fn Coordinate(
+    setlist: Setlist,
+    setlists: Setlists,
+    library: Library,
+    writes: bool,
+    on_action: EventHandler<SetlistAction>,
+    on_play: EventHandler<EntryId>,
+) -> Element {
     let rows = model::rows(&setlist, &library, &setlists);
     let mut adding = use_signal(|| false);
     let mut query = use_signal(String::new);
@@ -296,7 +317,14 @@ pub fn Coordinate(setlist: Setlist, setlists: Setlists, library: Library, writes
 }
 
 #[component]
-fn OrderRow(row: Row, setlist: Setlist, writes: bool, on_action: EventHandler<SetlistAction>, on_play: EventHandler<EntryId>, said: Signal<Option<String>>) -> Element {
+fn OrderRow(
+    row: Row,
+    setlist: Setlist,
+    writes: bool,
+    on_action: EventHandler<SetlistAction>,
+    on_play: EventHandler<EntryId>,
+    said: Signal<Option<String>>,
+) -> Element {
     let entry = row.entry;
     let mut key_text = use_signal(|| row.key.clone());
     let mut notes_text = use_signal(|| row.notes.clone());
@@ -411,7 +439,10 @@ fn OrderRow(row: Row, setlist: Setlist, writes: bool, on_action: EventHandler<Se
 fn RowTools(entry: EntryId, setlist: Setlist, on_action: EventHandler<SetlistAction>) -> Element {
     let up = model::move_by(&setlist, entry, -1);
     let down = model::move_by(&setlist, entry, 1);
-    let remove = SetlistAction::RemoveEntry { setlist: setlist.id.clone(), entry };
+    let remove = SetlistAction::RemoveEntry {
+        setlist: setlist.id.clone(),
+        entry,
+    };
     rsx! {
         span { class: "fts-tools",
             button { class: "fts-icon-btn", "aria-label": "Move up", disabled: up.is_none(), onclick: move |_| { if let Some(action) = up.clone() { on_action.call(action) } }, Icon { name: IconName::Up } }
@@ -430,7 +461,12 @@ pub fn LineupPage(setlist: Setlist, setlists: Setlists, writes: bool, on_action:
     let mut seat = use_signal(|| String::from("vocals"));
     let mut person = use_signal(String::new);
     let mut new_name = use_signal(String::new);
-    let name_of = |key: &str| people.iter().find(|(k, _)| k == key).map_or_else(|| key.to_owned(), |(_, name)| name.clone());
+    let name_of = |key: &str| {
+        people
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or_else(|| key.to_owned(), |(_, name)| name.clone())
+    };
     rsx! {
         section { class: "fts-page", "data-fts-lineup": "",
             if lineup.positions.is_empty() {

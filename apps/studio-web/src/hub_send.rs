@@ -24,9 +24,18 @@ fn parts(library: &Library, setlist: &Setlist) -> Vec<DocPath> {
     let songs = model_songs(setlist)
         .filter_map(|song| loaded.song_files.get(&song)?.parent().and_then(library::doc_path))
         .map(|path| path.as_str().to_owned());
-    let people = setlist.details.lineup.people().into_iter().filter_map(|person| loaded.person_files.get(person).and_then(|path| library::doc_path(path))).map(|path| path.as_str().to_owned());
+    let people = setlist
+        .details
+        .lineup
+        .people()
+        .into_iter()
+        .filter_map(|person| loaded.person_files.get(person).and_then(|path| library::doc_path(path)))
+        .map(|path| path.as_str().to_owned());
     let Some(file) = file else { return Vec::new() };
-    model::share_parts(file.as_str(), songs, people).iter().filter_map(|path| DocPath::new(path)).collect()
+    model::share_parts(file.as_str(), songs, people)
+        .iter()
+        .filter_map(|path| DocPath::new(path))
+        .collect()
 }
 
 fn model_songs(setlist: &Setlist) -> impl Iterator<Item = song::SongId> + '_ {
@@ -37,7 +46,10 @@ fn model_songs(setlist: &Setlist) -> impl Iterator<Item = song::SongId> + '_ {
 async fn project_of(library: &Library, setlist: &Setlist) -> Result<Option<String>, DriveError> {
     let doc = model::setlist_doc(&setlist.id);
     let projects = library.drive.projects(&library.org).await?;
-    Ok(projects.into_iter().find(|project| project.docs.contains(&doc)).map(|project| project.id))
+    Ok(projects
+        .into_iter()
+        .find(|project| project.docs.contains(&doc))
+        .map(|project| project.id))
 }
 
 /// Its links so far, as the page lists them.
@@ -46,7 +58,10 @@ async fn sent_of(library: &Library, project: &str, origin: &str) -> Result<Vec<S
     shares.sort_by_key(|share| share.created);
     Ok(shares
         .into_iter()
-        .map(|share| Sent { person: share.person.filter(|p| !p.is_empty()).map(|p| PersonKey::new(&p)), url: model::link_url(origin, &library.org.0, &share.link.token) })
+        .map(|share| Sent {
+            person: share.person.filter(|p| !p.is_empty()).map(|p| PersonKey::new(&p)),
+            url: model::link_url(origin, &library.org.0, &share.link.token),
+        })
         .collect())
 }
 
@@ -55,7 +70,9 @@ async fn sent_of(library: &Library, project: &str, origin: &str) -> Result<Vec<S
 async fn make(library: &Library, setlist: &Setlist, person: Option<&PersonKey>, origin: &str) -> Result<Sent, DriveError> {
     let parts = parts(library, setlist);
     if parts.is_empty() {
-        return Err(DriveError::NotFound { path: format!("{}'s file", setlist.name) });
+        return Err(DriveError::NotFound {
+            path: format!("{}'s file", setlist.name),
+        });
     }
     let project = match project_of(library, setlist).await? {
         Some(project) => {
@@ -64,7 +81,10 @@ async fn make(library: &Library, setlist: &Setlist, person: Option<&PersonKey>, 
         }
         None => {
             let made = library.drive.create_project(&library.org, &setlist.name, KIND, &parts).await?;
-            library.drive.link_doc(&library.org, &made.id, &model::setlist_doc(&setlist.id), true).await?;
+            library
+                .drive
+                .link_doc(&library.org, &made.id, &model::setlist_doc(&setlist.id), true)
+                .await?;
             made.id
         }
     };
@@ -78,14 +98,19 @@ async fn make(library: &Library, setlist: &Setlist, person: Option<&PersonKey>, 
         by: "FastTrackStudio".to_owned(),
     };
     let link = library.drive.create_share(&library.org, &request).await?;
-    Ok(Sent { person: person.cloned(), url: model::link_url(origin, &library.org.0, &link.token) })
+    Ok(Sent {
+        person: person.cloned(),
+        url: model::link_url(origin, &library.org.0, &link.token),
+    })
 }
 
 /// This page's origin (`https://app.fasttrackstudio.app`).
 fn origin() -> String {
     #[cfg(target_arch = "wasm32")]
     {
-        web_sys::window().and_then(|window| window.location().origin().ok()).unwrap_or_default()
+        web_sys::window()
+            .and_then(|window| window.location().origin().ok())
+            .unwrap_or_default()
     }
     #[cfg(not(target_arch = "wasm32"))]
     String::from("https://app.fasttrackstudio.app")
@@ -103,7 +128,8 @@ fn copy(text: &str) {
 }
 
 #[component]
-pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, writes: bool) -> Element {
+/// `on_preview`: see the page a person's link opens (None: everyone's).
+pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, writes: bool, on_preview: EventHandler<Option<PersonKey>>) -> Element {
     let recipients = model::recipients(&setlist, &setlists);
     let mut sent = use_signal(Vec::<Sent>::new);
     let mut making = use_signal(|| None::<Option<PersonKey>>);
@@ -130,25 +156,29 @@ pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, wri
             }
         }
     });
-    let on_ask = move |ask: Ask| match ask {
-        Ask::Copy(text) => {
-            copy(&text);
-            copied.set(Some(text));
-        }
-        Ask::Make(person) => {
-            if making.peek().is_some() {
-                return;
+    let on_ask = {
+        let setlist = setlist.clone();
+        move |ask: Ask| match ask {
+            Ask::Preview(person) => on_preview.call(person),
+            Ask::Copy(text) => {
+                copy(&text);
+                copied.set(Some(text));
             }
-            making.set(Some(person.clone()));
-            said.set(None);
-            let (library, setlist) = (library.clone(), setlist.clone());
-            spawn(async move {
-                match make(&library, &setlist, person.as_ref(), &origin()).await {
-                    Ok(link) => sent.write().push(link),
-                    Err(why) => said.set(Some(format!("The link wasn't made: {why}"))),
+            Ask::Make(person) => {
+                if making.peek().is_some() {
+                    return;
                 }
-                making.set(None);
-            });
+                making.set(Some(person.clone()));
+                said.set(None);
+                let (library, setlist) = (library.clone(), setlist.clone());
+                spawn(async move {
+                    match make(&library, &setlist, person.as_ref(), &origin()).await {
+                        Ok(link) => sent.write().push(link),
+                        Err(why) => said.set(Some(format!("The link wasn't made: {why}"))),
+                    }
+                    making.set(None);
+                });
+            }
         }
     };
     rsx! {
