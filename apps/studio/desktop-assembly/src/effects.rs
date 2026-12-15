@@ -173,7 +173,8 @@ impl BuiltIns for StudioEffects {
 /// (`plugin-sandbox`, a `sandboxed-plugin` per instance) for the formats it
 /// takes. VST3 plug-ins are found out of process (`plugin-scan`, the same
 /// program reading each bundle) and run sandboxed unless one is placed in
-/// the engine. CLAP isn't sandboxed yet: a CLAP that restarts with another
+/// the engine; so do Audio Units, on macOS (found through AudioToolbox's
+/// list, which reads no plug-in's code). CLAP isn't sandboxed yet: a CLAP that restarts with another
 /// latency needs the graph to follow, which doesn't cross the sandbox yet.
 pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting {
     use plugin_host::Format;
@@ -190,7 +191,8 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting
         editors: false,
         find: Some(Arc::new(move || scan.scan(Format::Vst3))),
     });
-    let in_the_engine = vec![
+    #[allow(unused_mut)]
+    let mut in_the_engine = vec![
         (
             Format::Clap,
             Backend {
@@ -208,6 +210,18 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting
             },
         ),
     ];
+    #[cfg(target_os = "macos")]
+    {
+        let au = au_host::AuHost::new(au_host::Setup { editors: false });
+        in_the_engine.push((
+            Format::Au,
+            Backend {
+                host: Arc::new(au.clone()),
+                sound: Arc::new(au.clone()),
+                reloading: Some(Arc::new(au)),
+            },
+        ));
+    }
     // What the sandbox describes plug-ins by: every format's host here.
     let catalog = PluginRouter::new(plugin_router::Setup {
         formats: in_the_engine.clone(),
@@ -229,7 +243,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting
                 sound: Arc::new(sandbox.clone()),
                 reloading: Some(Arc::new(sandbox)),
             },
-            formats: vec![Format::Vst3],
+            formats: vec![Format::Vst3, Format::Au],
         }),
         purpose: plugin_host::Purpose::Mix,
     });

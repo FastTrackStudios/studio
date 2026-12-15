@@ -22,7 +22,7 @@
   28 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
-   0 au-host
+  10 au-host
   87 audio
   19 audio-controls
   26 audio-device
