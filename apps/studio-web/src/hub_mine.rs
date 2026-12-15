@@ -6,6 +6,7 @@
 use chord_chart::transpose::{ChartView, transpose_source};
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess as _};
+use setlist::SetlistId;
 use setlist_planner::icons::{Icon, IconName};
 use setlist_send::mine::MineChart;
 
@@ -22,19 +23,31 @@ fn in_key(source: &str, key: Option<song_key::Key>) -> String {
     transpose_source(source, &ChartView { target_key, ..ChartView::default() })
 }
 
-/// One chart, engraved in the key its reader reads.
+/// The chart's text as written: its `.kf` file, or the song's session's
+/// chart (song `n` of `setlist`, its session fetched first).
+async fn source_of(library: &Library, setlist: &SetlistId, n: usize, chart: &MineChart) -> Result<String, String> {
+    if chart.session {
+        let order = crate::library::running_order(&library.store, setlist).ok_or("the set isn't in the library")?;
+        crate::library::fetch_sessions(library, &order).await;
+        let read = crate::library::read_song(&library.store, &order, n).ok_or("the song isn't in the set")?;
+        return match read.none {
+            Some(why) => Err(why),
+            None => Ok(read.text),
+        };
+    }
+    let doc = chart.path.as_ref().and_then(doc_of).ok_or("this song isn't in the library")?;
+    let bytes = library.drive.read(&library.org, &doc).await.map_err(|why| why.to_string())?;
+    String::from_utf8(bytes).map_err(|_| "the chart isn't text".to_owned())
+}
+
+/// One chart (song `n` of `setlist`'s), engraved in the key its reader reads.
 #[component]
-pub fn Sheet(library: Library, song: String, chart: MineChart, width: f64, on_back: EventHandler<()>) -> Element {
+pub fn Sheet(library: Library, setlist: SetlistId, n: usize, song: String, chart: MineChart, width: f64, on_back: EventHandler<()>) -> Element {
     let read = use_resource({
-        let (library, chart) = (library.clone(), chart.clone());
+        let (library, chart, setlist) = (library.clone(), chart.clone(), setlist.clone());
         move || {
-            let (library, chart) = (library.clone(), chart.clone());
-            async move {
-                let doc = chart.path.as_ref().and_then(doc_of).ok_or("this song isn't in the library")?;
-                let bytes = library.drive.read(&library.org, &doc).await.map_err(|why| why.to_string())?;
-                let source = String::from_utf8(bytes).map_err(|_| "the chart isn't text".to_owned())?;
-                Ok::<String, String>(in_key(&source, chart.written))
-            }
+            let (library, chart, setlist) = (library.clone(), chart.clone(), setlist.clone());
+            async move { source_of(&library, &setlist, n, &chart).await.map(|source| in_key(&source, chart.written)) }
         }
     });
     let reads_in = chart.reads_in.clone().map(|key| format!("in {key}")).unwrap_or_default();

@@ -80,7 +80,7 @@ pub fn MinePage(
 
 #[component]
 fn ChartButton(chart: MineChart, pick: Pick, on_chart: EventHandler<Pick>) -> Element {
-    let ready = chart.path.is_some();
+    let ready = chart.path.is_some() || chart.session;
     rsx! {
         button { class: "fts-chart", "data-fts-chart": "{chart.label}", disabled: !ready, onclick: move |_| on_chart.call(pick),
             Icon { name: IconName::Music }

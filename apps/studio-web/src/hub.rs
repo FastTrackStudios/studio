@@ -310,7 +310,7 @@ pub fn Hub(ready: Ready) -> Element {
                 Some((title, chart)) => rsx! {
                     crate::hub_mine::Sheet {
                         key: "{pick.n}-{pick.chart}",
-                        library: library.clone(), song: title, chart, width: width(),
+                        library: library.clone(), setlist: id.clone(), n: pick.n, song: title, chart, width: width(),
                         on_back: {
                             let (mut go, id, person) = (go, id.clone(), person.clone());
                             move |()| go(At::Mine(id.clone(), person.clone()))

@@ -1,7 +1,9 @@
 //! What one musician sees of a set they were sent: each song in running
 //! order with the charts they get (the master rhythm chart, their part
 //! charts), each in the key they read it in. Pure: `part-charts` decides
-//! which charts; this names them for the page.
+//! which charts; this names them for the page. A song that names no
+//! master chart file has its session's chart as its master (the chart
+//! Studio keeps on the song, as Play shows it).
 
 use part_charts::{ChartFor, ChartKind, SongCharts};
 use people::PersonKey;
@@ -29,9 +31,11 @@ pub struct MineChart {
     pub master: bool,
     /// The key they read it in ("E" on a B♭ trumpet for a song in D).
     pub reads_in: Option<String>,
-    /// Where the `.kf` is, relative to the songs' root. None: the song
-    /// isn't in the library.
+    /// Where the `.kf` is, relative to the songs' root. None: the
+    /// session's chart (`session`), or the song isn't in the library.
     pub path: Option<RelativePath>,
+    /// The master rhythm chart is the one in the song's session.
+    pub session: bool,
     /// The key to engrave it in (the written key), for the chart page.
     pub written: Option<song_key::Key>,
 }
@@ -39,7 +43,10 @@ pub struct MineChart {
 /// Every song of `setlist` with `person`'s charts (None: everyone's link,
 /// the master rhythm charts).
 pub fn songs(setlist: &Setlist, library: &Library, person: Option<&PersonKey>) -> Vec<MineSong> {
-    let charts = part_charts::set_for(setlist, library, person);
+    let charts: Vec<SongCharts> = part_charts::set_for(setlist, library, person)
+        .into_iter()
+        .map(|song| with_session_master(setlist, library, person, song))
+        .collect();
     setlist
         .entries
         .iter()
@@ -62,16 +69,50 @@ pub fn songs(setlist: &Setlist, library: &Library, person: Option<&PersonKey>) -
         .collect()
 }
 
+/// The file name that stands for the session's chart while `part-charts`
+/// decides (a song with no chart file of its own).
+const SESSION: &str = ".session-chart";
+
+/// `song`'s charts with its session's chart as the master when it names no
+/// chart file, given wherever `part-charts` would give a master.
+fn with_session_master(setlist: &Setlist, library: &Library, person: Option<&PersonKey>, song: SongCharts) -> SongCharts {
+    let title = setlist.entries.iter().find(|entry| entry.id == song.entry).and_then(|entry| match &entry.piece {
+        Piece::Song { title, .. } => Some(title.as_str()),
+        Piece::Section { .. } | Piece::Item { .. } => None,
+    });
+    let Some(placed) = title.and_then(|title| library.get_or_titled(&song.song, title)) else {
+        return song;
+    };
+    if placed.song.chart.is_some() {
+        return song;
+    }
+    let key = setlist.entries.iter().find(|entry| entry.id == song.entry).and_then(|entry| match &entry.piece {
+        Piece::Song { key, .. } => *key,
+        Piece::Section { .. } | Piece::Item { .. } => None,
+    });
+    let seats = person.map(|person| part_charts::seats_of(setlist, song.entry, person)).unwrap_or_default();
+    let stand_in = song::Song {
+        chart: RelativePath::new(SESSION).ok(),
+        ..placed.song.clone()
+    };
+    SongCharts {
+        charts: part_charts::charts_for(&stand_in, key, &seats),
+        ..song
+    }
+}
+
 fn named(song: &SongCharts) -> Vec<MineChart> {
     song.charts.iter().map(|chart| chart_of(song.folder.as_ref(), chart)).collect()
 }
 
 fn chart_of(folder: Option<&RelativePath>, chart: &ChartFor) -> MineChart {
+    let session = chart.chart.as_str() == SESSION;
     MineChart {
         label: chart.label.clone(),
         master: matches!(chart.kind, ChartKind::MasterRhythm),
         reads_in: chart.written_key.map(key_name),
-        path: folder.map(|folder| folder.join(&chart.chart)),
+        path: folder.filter(|_| !session).map(|folder| folder.join(&chart.chart)),
+        session,
         written: chart.written_key,
     }
 }

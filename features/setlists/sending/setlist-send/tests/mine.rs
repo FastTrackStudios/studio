@@ -105,6 +105,15 @@ fn each_song_in_order_with_the_charts_its_player_gets() {
 }
 
 #[test]
+fn a_song_with_no_chart_file_has_its_sessions_chart_as_master() {
+    let library = Library::from_songs([Placed { folder: path("Know Me"), song: Song::titled("Know Me") }]);
+    let songs = mine::songs(&set(), &library, Some(&PersonKey::new("sam")));
+    let master = &songs[0].charts[0];
+    assert!(master.master && master.session);
+    assert_eq!(master.path, None);
+}
+
+#[test]
 fn everyones_link_gets_the_master_charts() {
     let songs = mine::songs(&set(), &library(), None);
     let labels: Vec<Vec<&str>> = songs.iter().map(|song| song.charts.iter().map(|chart| chart.label.as_str()).collect()).collect();
