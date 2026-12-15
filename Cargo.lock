@@ -25637,6 +25637,7 @@ dependencies = [
  "libc",
  "libloading 0.8.9",
  "midi",
+ "objc2-core-foundation",
  "parameters",
  "plugin-audio",
  "plugin-host",
