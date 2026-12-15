@@ -3,7 +3,7 @@
 //! run by hand: under `xvfb-run` (with the X libraries on the library
 //! path), `FTS_EDITOR_PLUGINS=<folder>` naming a folder of `.clap`s
 //! (`~/.clap` when unset), `cargo test -p studio-sandbox-assembly --test
-//! editor_in_a_child -- --ignored`. It screenshots the display with `xwd`
+//! integration -- --ignored editor_in_a_child`. It screenshots the display with `xwd`
 //! and counts the colours: a drawn editor has many, an empty window one.
 //!
 //! Under Xvfb with Mesa's software GL, a DPF plug-in (Dragonfly) can't make
@@ -19,7 +19,7 @@ use plugin_host::{Format, PluginHost};
 use plugin_sandbox::{SandboxHost, Setup, launch::Program};
 
 #[test]
-#[ignore = "needs a display and an installed plug-in"]
+#[ignore = "integration: needs a display and an installed plug-in"]
 fn a_sandboxed_plug_ins_editor_is_drawn_in_its_childs_window() {
     let folder = std::env::var_os("FTS_EDITOR_PLUGINS")
         .map(PathBuf::from)
