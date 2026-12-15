@@ -8376,6 +8376,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fasttrackstudio"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "studio-web",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19528,6 +19537,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-planner"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "people",
+ "setlist",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "setlist-send"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "part-charts",
+ "people",
+ "setlist",
+ "setlist-planner",
+ "song",
+ "song-key",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21897,6 +21931,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -21919,11 +21954,16 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
+ "setlist-planner",
+ "setlist-send",
  "show-position",
  "signal-live-view",
  "signal-performance",
+ "song",
+ "song-key",
  "studio-web-assembly",
  "telemetry",
+ "tempo-map",
  "timeline",
  "timeline-view-model",
  "track",

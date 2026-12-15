@@ -1,0 +1,21 @@
+[package]
+name = "setlist-send"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Sending a set to the musicians: a link for each person on its lineup (their part, their charts, the reference), and the page a musician opens from it"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+setlist.workspace = true
+people.workspace = true
+song.workspace = true
+song-key.workspace = true
+# Which charts each musician gets, in which key.
+part-charts.workspace = true
+dioxus.workspace = true
+# The hub's icons and look.
+setlist-planner.workspace = true

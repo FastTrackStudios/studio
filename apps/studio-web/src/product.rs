@@ -42,6 +42,13 @@ impl Product {
     pub fn plays_tracks(self) -> bool {
         matches!(self.app, App::Studio | App::Session)
     }
+
+    /// Whether it may hear each song's reference (Synced): the apps that play
+    /// tracks, and FastTrackStudio, whose gig prep is the reference with the
+    /// chart and lyrics (docs/apps.md). Ignition's reference is its stage's.
+    pub fn hears_references(self) -> bool {
+        self.plays_tracks() || self.app == App::FastTrackStudio
+    }
 }
 
 // layout:allow(static) which app this page is, set once by its `main` before the page mounts
@@ -77,5 +84,13 @@ mod tests {
         let as_app = |app| Product { app, ..Product::STUDIO };
         assert!(as_app(App::Studio).plays_tracks() && as_app(App::Session).plays_tracks());
         assert!(!as_app(App::Ignition).plays_tracks() && !as_app(App::Signal).plays_tracks());
+        assert!(!as_app(App::FastTrackStudio).plays_tracks());
+    }
+
+    #[test]
+    fn fasttrackstudio_hears_references_and_ignition_and_signal_dont() {
+        let as_app = |app| Product { app, ..Product::STUDIO };
+        assert!(as_app(App::FastTrackStudio).hears_references() && as_app(App::Session).hears_references());
+        assert!(!as_app(App::Ignition).hears_references() && !as_app(App::Signal).hears_references());
     }
 }

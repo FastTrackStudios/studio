@@ -587,14 +587,26 @@ web-app-signal:
     cd apps/signal-web-app && dx bundle --platform web -p signal-web-app --release
     just signal-into target/dx/signal-web-app/release/web/public/signal
 
-# All three.
-web-apps: web-app-session web-app-ignition web-app-signal
+# FastTrackStudio, the hub (app.fasttrackstudio.app): its pages and Chart and
+# Lyrics, the web audio engine beside it (engine/) for each song's reference.
+web-app-fasttrackstudio:
+    rm -rf target/dx/fasttrackstudio/release/web/public
+    cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
+    just engine-into target/dx/fasttrackstudio/release/web/public/engine
+
+# All four.
+web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudio
 
 # The three apps' bundles in headless Chrome: each opens on a set's
 # Overview, Open goes into its view, each of its tabs shows; screenshots
 # at a phone's and a desktop's width, no console errors.
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
+
+# FastTrackStudio's bundle in headless Chrome: Home, a set, Lineup, Send, a
+# musician's page, a chart engraved, Play (`just web-app-fasttrackstudio` first).
+web-check-fasttrackstudio:
+    node tests/web/hub-check.mjs target/dx/fasttrackstudio/release/web/public
 
 # The three apps opening a library as big as a real one (tens of thousands of
 # folders: sample libraries, a song's Media and Backups), from a throwaway Drive

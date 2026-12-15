@@ -67,6 +67,19 @@ fn home_for(base: &str) -> String {
     if base.is_empty() { "/home".to_owned() } else { format!("{base}/") }
 }
 
+/// The page's path and query (without its `?`), as the address bar has them now.
+pub fn address() -> (String, String) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let location = web_sys::window().map(|window| window.location());
+        let path = location.as_ref().and_then(|location| location.pathname().ok()).unwrap_or_default();
+        let query = location.as_ref().and_then(|location| location.search().ok()).unwrap_or_default();
+        (path, query.trim_start_matches('?').to_owned())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    (String::new(), String::new())
+}
+
 /// The deploy's `config.json`, if it has one (none: the made-up library).
 pub async fn config() -> Option<Config> {
     #[cfg(target_arch = "wasm32")]
@@ -153,7 +166,12 @@ pub fn use_width() -> Signal<f64> {
         #[cfg(target_arch = "wasm32")]
         {
             use wasm_bindgen::JsCast as _;
-            let resized = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || width.set(inner_width()));
+            // Its component may be gone by the next resize (the listener stays): then nothing to set.
+            let resized = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                if let Ok(mut now) = width.try_write() {
+                    *now = inner_width();
+                }
+            });
             if let Some(window) = web_sys::window() {
                 let _ = window.add_event_listener_with_callback("resize", resized.as_ref().unchecked_ref());
             }
