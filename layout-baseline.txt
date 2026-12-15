@@ -27,13 +27,14 @@
 4	saturation-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 0	session-app (app) -> studio (app): not allowed. A app may depend on: contract, library, ui, assembly
 0	session-web (app) -> studio-web (app): not allowed. A app may depend on: contract, library, ui, assembly
-5	setlist-files: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
+7	setlist-files: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 0	signal-app (app) -> studio (app): not allowed. A app may depend on: contract, library, ui, assembly
+0	signal-app (app) -> studio-web (app): not allowed. A app may depend on: contract, library, ui, assembly
 4	signal-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 0	signal-live-view implements signal-performance::LiveRig but doesn't run its promises: add `signal-performance-conformance` to its [dev-dependencies]
 0	signal-live-view implements signal-performance::LiveRig but doesn't run its promises: call `signal_performance_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 4	signal-performance-store: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
-0	signal-app (app) -> studio-web (app): not allowed. A app may depend on: contract, library, ui, assembly
+4	signal-rig-link: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 4	sound-card: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 0	studio (app) -> lan-carrier (impl): not allowed. A app may depend on: contract, library, ui, assembly
 0	studio-engine implements transport::Transport but doesn't run its promises: add `transport-conformance` to its [dev-dependencies]
@@ -48,5 +49,6 @@
 0	studio-web-engine implements media::Frames but doesn't run its promises: call `media_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
 4	transient-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 4	unison-engine: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
+4	web-carrier: an implementation, and editing it recompiles. Measured in signal-app's build: above an implementation should be one of the app's own assemblies and its binary
 0	web-drive-access implements drive-access::DriveAccess but doesn't run its promises: add `drive-access-conformance` to its [dev-dependencies]
 0	web-drive-access implements drive-access::DriveAccess but doesn't run its promises: call `drive_access_conformance::suite!(<a way to make one>)` in a test file, such as tests/conformance.rs
