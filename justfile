@@ -8,10 +8,18 @@ default:
 test:
     cargo test --workspace
 
-# Clippy for every target, warnings as errors, and the crate layout rules
+# Clippy for every target, warnings as errors, the crate layout rules, and the real-time proof (rt-check)
 check:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo xtask layout
+    python3 -I scripts/rt-check.py
+
+# Every real-time path never allocates or frees, in a debug build: each test that counts the
+# allocator while the audio thread runs and the control side changes things (a test whose name
+# holds `alloc`, found by reading the sources: scripts/rt-check.py). `just rt-check --list` names
+# them and the cargo runs. A failure names the test and the line of its guard; RUST_BACKTRACE=1
+rt-check *args:
+    python3 -I scripts/rt-check.py {{args}}
 
 # Formatting, as CI checks it
 fmt:
@@ -22,11 +30,13 @@ ci: fmt check test test-gated
 
 # What a pull request's `PR checks` runs (.github/workflows/ci.yml): every target compiles,
 # the layout is no worse than layout-baseline.txt, the fast set's tests pass (known failures
-# in scripts/known-failures.txt are reported, not red). `just ci` is the whole, stricter one
+# in scripts/known-failures.txt are reported, not red), and no real-time path allocates (rt-check).
+# `just ci` is the whole, stricter one
 ci-pr:
     cargo check --workspace --all-targets --locked
     python3 -I scripts/layout-gate.py
     python3 -I scripts/ci-tests.py --fast
+    python3 -I scripts/rt-check.py
     python3 -I -m unittest discover scripts -p 'test_*.py'
 
 # After fixing layout problems: lower layout-baseline.txt (it refuses to record a worse one)

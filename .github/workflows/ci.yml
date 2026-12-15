@@ -9,10 +9,23 @@
 #                  - cargo xtask layout, held to layout-baseline.txt: it may get
 #                    better, never worse (scripts/layout-gate.py)
 #                  - the tests of a fixed fast set of packages (scripts/ci-tests.py)
-#                `just ci-pr` runs the same three steps locally.
-#   Full suite   every push to main (and by hand). Every test of every package,
-#                clippy and layout. Known failures (scripts/known-failures.txt)
-#                are reported, not red; a failure that isn't listed is red.
+#                  - rt-check: every test that proves a real-time path never
+#                    allocates or frees, in a debug build (scripts/rt-check.py)
+#                `just ci-pr` runs the same four steps locally.
+#   Full suite   every push to main (and by hand). Every test of every package
+#                (the allocation tests included), clippy and layout. Known failures
+#                (scripts/known-failures.txt) are reported, not red; a failure that
+#                isn't listed is red.
+#
+# rt-check (`just rt-check`, also in `just check`): the audio thread's entry points (the
+# graph, Signal's chain and patches, the CLAP host, the sound card's callback, the render
+# ahead, every processor) are each run for many blocks under a counting allocator while the
+# control side changes things, and fail on any allocation or free. A test is one of them when
+# its name holds `alloc`; the script reads the sources for the files that guard the allocator,
+# so a new one is found without a list, and fails when a guard's name would hide it. A failure
+# names the test and the line of its guard, with a backtrace. There is no known-failures list
+# for it: a path that allocates today is `#[ignore = "allocates: <why>"]`, which the step's
+# summary lists, and nothing else is excused.
 #
 # Not run on a PR, and why:
 #   cargo fmt --check   the tree isn't rustfmt-clean (about 19,000 diffs), so the
@@ -101,6 +114,11 @@ jobs:
       - name: The fast set's tests
         if: ${{ !cancelled() }}
         run: $IN python3 -I scripts/ci-tests.py --fast
+      # The audio thread never allocates or frees: debug build, each allocation test
+      # of every real-time entry point (`just rt-check`; the notes at the top).
+      - name: rt-check, no real-time path allocates
+        if: ${{ !cancelled() }}
+        run: $IN python3 -I scripts/rt-check.py
       - name: The gates' own tests
         if: ${{ !cancelled() }}
         run: python3 -I -m unittest discover scripts -p 'test_*.py'
