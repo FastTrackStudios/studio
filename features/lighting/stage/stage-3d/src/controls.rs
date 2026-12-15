@@ -197,7 +197,7 @@ pub fn apply_camera_input(
             }
             CameraInput::FollowCuts(on) => {
                 active.follow_cuts = on.unwrap_or(!active.follow_cuts);
-                tracing::info!(follow_cuts = active.follow_cuts, "stage-viz: follow cuts");
+                tracing::info!(follow_cuts = active.follow_cuts, "visualizer-3d: follow cuts");
                 continue;
             }
         }
@@ -226,9 +226,9 @@ fn save_view(active: &mut ActiveCamera, now: f32, separate: bool, slot: Option<u
     }
     match venue {
         Some(dir) => match active.cameras.save(dir) {
-            Ok(()) => tracing::info!(camera.name = %name, camera.slot = ?free, "stage-viz: view saved"),
-            Err(error) => tracing::warn!(%error, "stage-viz: the view was not written to the venue"),
+            Ok(()) => tracing::info!(camera.name = %name, camera.slot = ?free, "visualizer-3d: view saved"),
+            Err(error) => tracing::warn!(%error, "visualizer-3d: the view was not written to the venue"),
         },
-        None => tracing::warn!(camera.name = %name, "stage-viz: no venue folder to save the view in"),
+        None => tracing::warn!(camera.name = %name, "visualizer-3d: no venue folder to save the view in"),
     }
 }

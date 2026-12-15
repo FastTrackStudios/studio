@@ -93,20 +93,20 @@ app_version() {
     fi
 }
 
-# Build stage-viz (the 3D stage's own program) and put it where Dioxus.toml's
-# `external_bin` names it: target/bundle/stage-viz-<target triple>. dx builds
+# Build visualizer-3d (the 3D stage's own program) and put it where Dioxus.toml's
+# `external_bin` names it: target/bundle/visualizer-3d-<target triple>. dx builds
 # only the app's own package; it copies this beside the app's program.
-#   build_stage_viz <profile> <triple> [cargo args…]
-build_stage_viz() {
+#   build_visualizer_3d <profile> <triple> [cargo args…]
+build_visualizer_3d() {
     local profile="$1" triple="$2"
     shift 2
-    cargo build --profile "$profile" -p stage-viz "$@"
+    cargo build --profile "$profile" -p visualizer-3d "$@"
     mkdir -p "$ROOT/target/bundle"
-    cp "$ROOT/target/$profile/stage-viz" "$ROOT/target/bundle/stage-viz-$triple"
+    cp "$ROOT/target/$profile/visualizer-3d" "$ROOT/target/bundle/visualizer-3d-$triple"
 }
 
 # Build the plug-in hosting's helpers and put them where Dioxus.toml's
-# `external_bin` names them, as stage-viz: target/bundle/<name>-<triple>.
+# `external_bin` names them, as visualizer-3d: target/bundle/<name>-<triple>.
 # The engine runs them from beside its own program
 # (`studio_assembly::effects::helper`): `sandboxed-plugin`, a plug-in in a
 # sandbox of its own (and the VST3 scan), and `clap-scan`, the CLAP scan.

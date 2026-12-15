@@ -1,4 +1,4 @@
-//! The 3D stage as a pane of Studio's window: `stage-viz` in a process of
+//! The 3D stage as a pane of Studio's window: `visualizer-3d` in a process of
 //! its own, an architect process view (`architect-process-view`;
 //! `features/lighting/WIRING.md`, "The 3D stage in Studio's window").
 //!
@@ -37,15 +37,15 @@ use dioxus_native_dom::CustomWidgetAttr;
 use crate::screen::Screen;
 
 /// The environment variable naming the viewer's program, over the
-/// `stage-viz` beside Studio's own.
-pub const PROGRAM_ENV: &str = "STUDIO_STAGE_VIZ";
+/// `visualizer-3d` beside Studio's own.
+pub const PROGRAM_ENV: &str = "STUDIO_VISUALIZER_3D";
 
-/// The viewer's program: `$STUDIO_STAGE_VIZ`, else `stage-viz` beside this
+/// The viewer's program: `$STUDIO_VISUALIZER_3D`, else `visualizer-3d` beside this
 /// program (where `cargo build` and the packages put it).
 #[must_use]
 pub fn program_path() -> PathBuf {
     std::env::var_os(PROGRAM_ENV).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("stage-viz"))).unwrap_or_else(|| PathBuf::from("stage-viz"))
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("visualizer-3d"))).unwrap_or_else(|| PathBuf::from("visualizer-3d"))
     })
 }
 
@@ -216,7 +216,7 @@ pub fn StagePane(instance: String) -> Element {
     }
 }
 
-/// The pane on `venue`: the stage-viz program's (a desktop), or the stage
+/// The pane on `venue`: the visualizer-3d program's (a desktop), or the stage
 /// in this process (a phone, `phone::stage`); lit by the engine either way.
 #[component]
 pub fn StageLive(
@@ -261,7 +261,7 @@ fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool
 }
 
 #[cfg(not(target_os = "ios"))]
-/// The stage-viz program's pane on `venue`: every hook called on every
+/// The visualizer-3d program's pane on `venue`: every hook called on every
 /// render, and the widget's element always in the same place (its
 /// attribute hands the widget over once: an element made again would be
 /// blank).
@@ -649,7 +649,7 @@ mod tests {
 
     /// The wide stage and the fixture tester's close-up, both open: each
     /// viewer's program is told a port of its own, and both bind theirs at
-    /// once, as `stage-viz --process-view` does (127.0.0.1, that port).
+    /// once, as `visualizer-3d --process-view` does (127.0.0.1, that port).
     #[test]
     fn the_wide_stage_and_the_close_up_each_hear_on_a_port_of_their_own_and_both_bind_it() {
         let (wide, close) = (sacn_port(KEY), sacn_port(CLOSE_KEY));

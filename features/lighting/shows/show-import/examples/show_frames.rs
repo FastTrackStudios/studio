@@ -1,6 +1,6 @@
 //! The DMX frames a session's lighting items play, every frame of the song
 //! worked out by the engine's live evaluator (`ItemLights`), written as a
-//! frames file the 3D viewer plays (`stage-viz --frames`): zlib of raw
+//! frames file the 3D viewer plays (`visualizer-3d --frames`): zlib of raw
 //! frames, 512 bytes a universe, at 40 a second from the audio's start.
 //!
 //! ```sh

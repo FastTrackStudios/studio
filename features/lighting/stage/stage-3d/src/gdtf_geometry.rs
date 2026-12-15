@@ -646,8 +646,8 @@ fn read_model_file(resources: &mut ResourceMap, file: &str) -> Option<ModelSourc
         }
     }
     match last_err {
-        Some(e) => tracing::warn!(file = ?file, error = %e, "stage-viz: GDTF model unreadable; drawing a box"),
-        None => tracing::warn!(file = ?file, "stage-viz: GDTF model has no glb or 3ds; drawing a box"),
+        Some(e) => tracing::warn!(file = ?file, error = %e, "visualizer-3d: GDTF model unreadable; drawing a box"),
+        None => tracing::warn!(file = ?file, "visualizer-3d: GDTF model has no glb or 3ds; drawing a box"),
     }
     None
 }
@@ -671,8 +671,8 @@ fn standard_primitive(pt: PrimitiveType) -> Option<&'static RawMesh> {
                         Ok(raw) if !raw.is_empty() => {
                             m.insert(PrimitiveType::$pt, raw);
                         }
-                        Ok(_) => tracing::warn!(file = $file, "stage-viz: GDTF primitive is empty"),
-                        Err(e) => tracing::warn!(file = $file, error = %e, "stage-viz: GDTF primitive unreadable"),
+                        Ok(_) => tracing::warn!(file = $file, "visualizer-3d: GDTF primitive is empty"),
+                        Err(e) => tracing::warn!(file = $file, error = %e, "visualizer-3d: GDTF primitive unreadable"),
                     }
                 )*
                 m
@@ -939,11 +939,11 @@ impl GdtfLibrary {
                         fixture_type = %fixture.fixture_type_name,
                         mode = ?fixture.dmx_mode_name,
                         path = %path.display(),
-                        "stage-viz: GDTF loaded"
+                        "visualizer-3d: GDTF loaded"
                     );
                     by_type.insert(normalize(&fixture.fixture_type_name), fixture);
                 }
-                Err(e) => tracing::warn!(path = %path.display(), error = %e, "stage-viz: GDTF skipped"),
+                Err(e) => tracing::warn!(path = %path.display(), error = %e, "visualizer-3d: GDTF skipped"),
             }
         }
         let (aliases, display_scale) = load_aliases(&dir.join("aliases.json"));
@@ -951,7 +951,7 @@ impl GdtfLibrary {
             if let Some(fixture) = by_type.get_mut(&name) {
                 fixture.root.scale_by(factor);
             } else {
-                tracing::warn!(name, "stage-viz: aliases.json _display_scale names no profile");
+                tracing::warn!(name, "visualizer-3d: aliases.json _display_scale names no profile");
             }
         }
         Ok(Self { by_type, aliases })
@@ -972,13 +972,13 @@ impl GdtfLibrary {
                     by_type.insert(normalize(&fixture.fixture_type_name), fixture);
                     crate::gdtf_assets::hold_archive(path, bytes);
                 }
-                Err(e) => tracing::warn!(path = %path.display(), error = %e, "stage-viz: GDTF skipped"),
+                Err(e) => tracing::warn!(path = %path.display(), error = %e, "visualizer-3d: GDTF skipped"),
             }
         }
         let (aliases, display_scale) = aliases
             .and_then(|text| {
                 parse_aliases(text)
-                    .inspect_err(|e| tracing::warn!(error = %e, "stage-viz: aliases ignored"))
+                    .inspect_err(|e| tracing::warn!(error = %e, "visualizer-3d: aliases ignored"))
                     .ok()
             })
             .unwrap_or_default();
@@ -1002,7 +1002,7 @@ impl GdtfLibrary {
             return Self::default();
         };
         Self::load_dir(&dir).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, dir = %dir.display(), "stage-viz: GDTF profiles did not load");
+            tracing::warn!(error = %e, dir = %dir.display(), "visualizer-3d: GDTF profiles did not load");
             Self::default()
         })
     }
@@ -1068,7 +1068,7 @@ fn load_aliases(path: &Path) -> (HashMap<String, String>, HashMap<String, f32>) 
         return (HashMap::new(), HashMap::new());
     };
     parse_aliases(&text).unwrap_or_else(|e| {
-        tracing::warn!(path = %path.display(), error = %e, "stage-viz: aliases ignored");
+        tracing::warn!(path = %path.display(), error = %e, "visualizer-3d: aliases ignored");
         (HashMap::new(), HashMap::new())
     })
 }

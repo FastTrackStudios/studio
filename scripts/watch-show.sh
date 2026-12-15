@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Watch a session's light show in the 3D viewer: the engine plays the
 # session (its lighting items evaluated live) and sends its DMX as sACN to
-# this machine; stage-viz shows what arrives. The viewer's only input is
+# this machine; visualizer-3d shows what arrives. The viewer's only input is
 # the wire, so what it shows is what the engine sent.
 #
 #   scripts/watch-show.sh [session folder] [venue folder] [from seconds]
@@ -24,7 +24,7 @@ export STUDIO_ENGINE="http://$addr"
 
 # Optimised, so the engine keeps 40 frames a second and the viewer is smooth.
 profile=${PROFILE:-release-fast}
-cargo build -q --profile "$profile" -p engine -p stage-viz
+cargo build -q --profile "$profile" -p engine -p visualizer-3d
 cargo build -q -p show-import --example import_old_song
 engine=target/$profile/engine
 
@@ -46,13 +46,13 @@ until "$engine" status >/dev/null 2>&1; do sleep 0.2; done
     'output={"universe":1,"enabled":true,"kinds":[{"kind":"sacn","priority":100,"multicast":false,"unicast":[{"ip":[127,0,0,1],"port":5568}]}],"max_hz":40,"keepalive_hz":1}'
 
 # Fixture models (GDTF) and the band and props, from old Studio's tree when
-# it's on this machine: STAGE_VIZ_OLD=<old Studio checkout>.
+# it's on this machine: VISUALIZER_3D_OLD=<old Studio checkout>.
 viz_args=()
-old=${STAGE_VIZ_OLD:-/Volumes/build-disk/development/wt/studio-parity-6985ad98f}
+old=${VISUALIZER_3D_OLD:-/Volumes/build-disk/development/wt/studio-parity-6985ad98f}
 if [ -d "$old/crates/studio-engine/lighting/data/gdtf" ]; then
     viz_args+=(--gdtf-dir "$old/crates/studio-engine/lighting/data/gdtf" --assets "$old/crates/studio-connect/views/lighting/viz/assets")
 fi
-"target/$profile/stage-viz" --venue "$venue" "${viz_args[@]}" &
+"target/$profile/visualizer-3d" --venue "$venue" "${viz_args[@]}" &
 viewer_pid=$!
 "$engine" seek "$from"
 "$engine" play

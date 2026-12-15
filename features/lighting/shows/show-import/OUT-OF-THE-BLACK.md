@@ -103,4 +103,4 @@ Safety: the show has a fixture over 3 Hz in 18 stretches (52 s); played through 
 
 ## Watching it
 
-`devenv shell -- scripts/watch-show.sh`: the engine plays the session and sends its DMX as sACN to this machine; `stage-viz` shows what arrives (its only input is the wire).
+`devenv shell -- scripts/watch-show.sh`: the engine plays the session and sends its DMX as sACN to this machine; `visualizer-3d` shows what arrives (its only input is the wire).

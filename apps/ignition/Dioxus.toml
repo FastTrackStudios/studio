@@ -4,7 +4,7 @@
 #   target/desktop/Ignition-<v>-macos-arm64.{dmg,zip}, signed, notarized, stapled
 #
 # What ships: `ignition` (the window, the engine in process: Studio's library
-# launched as Ignition, docs/apps.md) and beside it `stage-viz`, the 3D
+# launched as Ignition, docs/apps.md) and beside it `visualizer-3d`, the 3D
 # stage's own program, started from the program's folder. Signed and
 # notarized as Studio is.
 
@@ -22,8 +22,8 @@ short_description = "Ignition: each song's light show, played with the band"
 # the iOS app's icon too, compiled by the TestFlight signing step).
 icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
 # Paths are from apps/ignition (dx runs here); as Studio's (its Dioxus.toml).
-resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
-external_bin = ["../../target/bundle/stage-viz"]
+resources = ["../../features/lighting/shared/lighting-data", "bundle/visualizer-3d-assets"]
+external_bin = ["../../target/bundle/visualizer-3d"]
 
 [bundle.macos]
 minimum_system_version = "13.0"

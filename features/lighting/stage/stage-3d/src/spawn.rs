@@ -1162,7 +1162,7 @@ pub fn spawn_venue(
         let here = |path: &str| std::path::Path::new(&settings.assets_dir).join(path).is_file();
         let models: Vec<&str> = std::iter::once(crate::props::DRUM_KIT).chain(crate::props::MEN).chain(crate::props::glb_paths()).filter(|path| !here(path)).collect();
         if !models.is_empty() {
-            tracing::debug!(missing = ?models, assets = %settings.assets_dir, "stage-viz: props drawn as boxes, their models not in the assets folder");
+            tracing::debug!(missing = ?models, assets = %settings.assets_dir, "visualizer-3d: props drawn as boxes, their models not in the assets folder");
         }
         for g in &venue.props {
             // Pillars are drawn unconditionally above — architecture, not
@@ -1251,7 +1251,7 @@ pub fn spawn_venue(
         // were old Studio's screen content (video, `proc:` recipes); a
         // viewer shows the screens' stills only.
         if !is_still(path) {
-            tracing::warn!(canvas, content = path, "stage-viz: only still images play on a screen; that screen stays dark");
+            tracing::warn!(canvas, content = path, "visualizer-3d: only still images play on a screen; that screen stays dark");
             continue;
         }
         let file = std::path::Path::new(&settings.assets_dir).join(path);

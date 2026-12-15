@@ -446,7 +446,6 @@
    0 stage-page
   15 stage-picture
    5 stage-view
-   0 stage-viz
    1 stage-web
    7 streaming-store
    8 stretch-dsp
@@ -532,6 +531,7 @@
   21 view-fixtures
   14 view-shell
    5 view-test
+   0 visualizer-3d
   89 vocal-leveling
   16 vocal-leveling-dsp
   10 vst3-host

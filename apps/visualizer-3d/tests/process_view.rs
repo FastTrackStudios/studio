@@ -1,9 +1,9 @@
-//! `stage-viz --process-view`, the real viewer, as Studio's pane starts it
+//! `visualizer-3d --process-view`, the real viewer, as Studio's pane starts it
 //! (`architect_process_view::host`): it takes the hello, serves frames at
 //! the pane's size, and its process is gone once the session ends.
 //!
 //! It draws on the GPU, which this binary's other tests never do, so it's
-//! ignored by default: `cargo test -p stage-viz --test it -- --ignored process_view`.
+//! ignored by default: `cargo test -p visualizer-3d --test it -- --ignored process_view`.
 
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -15,11 +15,11 @@ use architect_process_view::wire::Adapter;
 const WITHIN: Duration = Duration::from_secs(180);
 
 #[test]
-#[ignore = "draws on the GPU: cargo test -p stage-viz --test it -- --ignored process_view"]
+#[ignore = "draws on the GPU: cargo test -p visualizer-3d --test it -- --ignored process_view"]
 fn process_view_the_real_viewer_serves_the_panes_frames_and_ends_with_its_session() {
     let port = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
     let venue = lighting_data::root().join("data/venues/room138-cbu");
-    let program = Program::new(env!("CARGO_BIN_EXE_stage-viz")).args([
+    let program = Program::new(env!("CARGO_BIN_EXE_visualizer-3d")).args([
         "--process-view".to_owned(),
         "--venue".to_owned(),
         venue.display().to_string(),

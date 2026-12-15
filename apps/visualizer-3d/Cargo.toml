@@ -1,5 +1,5 @@
 [package]
-name = "stage-viz"
+name = "visualizer-3d"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ description = "The 3D stage viewer, a program: a window on a venue lit by the DM
 kind = "app"
 
 [[bin]]
-name = "stage-viz"
+name = "visualizer-3d"
 path = "src/main.rs"
 test = false
 

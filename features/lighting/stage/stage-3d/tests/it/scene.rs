@@ -272,7 +272,7 @@ fn a_still_frames_every_fixture_of_the_rig() {
 /// frame, no restart.
 #[test]
 fn a_fixture_moved_in_the_venue_files_moves_in_the_view() {
-    let dir = std::env::temp_dir().join(format!("stage-viz-watch-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("visualizer-3d-watch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let from = lighting_data::root().join("data/venues/room138-cbu");

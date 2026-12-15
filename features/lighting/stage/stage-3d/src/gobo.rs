@@ -769,7 +769,7 @@ fn load_gobo_library(mut library: ResMut<GoboLibrary>, mut images: ResMut<Assets
                     .insert(normalize(&name), LoadedWheel::upload(spec, &mut images));
             }
             Ok(None) => {}
-            Err(e) => tracing::warn!(path = %path.display(), error = %e, "stage-viz: gobo wheel unreadable"),
+            Err(e) => tracing::warn!(path = %path.display(), error = %e, "visualizer-3d: gobo wheel unreadable"),
         }
     }
     library.fallback = Some(LoadedWheel::upload(

@@ -1,5 +1,5 @@
 //! The 3D stage drawn in this process: iOS runs no second process, so the
-//! desktop's pane (the `stage-viz` program, `stage_pane`) isn't an answer
+//! desktop's pane (the `visualizer-3d` program, `stage_pane`) isn't an answer
 //! on a phone. Drawn at what a phone may spend (`stage_3d::budget::Spend`),
 //! its pictures drawn by a Blitz widget on the window's own device; lit by
 //! the sACN the app's engine sends it on a loopback port (`Hub::route_stage`,
@@ -162,7 +162,7 @@ fn spend_asked(asked: Option<&str>) -> Option<Spend> {
 }
 
 /// The venue's own look (`venue.ig-venue`'s `look`: haze, exposure,
-/// ambient, the rig's output), as `stage-viz` reads it.
+/// ambient, the rig's output), as `visualizer-3d` reads it.
 fn look(venue: &Path, config: &mut stage_3d::VizConfig) {
     let look = std::fs::read_to_string(venue.join("venue.ig-venue"))
         .ok()

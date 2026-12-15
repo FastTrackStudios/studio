@@ -1,11 +1,11 @@
 //! The 3D stage viewer. Argument parsing, then `stage_3d::run`.
 //!
 //! ```text
-//! stage-viz --venue <dir>                                  # a window, lit by sACN/Art-Net
-//! stage-viz --venue <dir> --snapshot out.png [--view house] [--wait <s>]
-//! stage-viz ... --sacn-port 15568 --artnet-port 16454      # beside another viewer
-//! stage-viz --venue <dir> --frame frame.json --snapshot out.png   # one frame, offline
-//! stage-viz --venue <dir> --process-view --sacn-port <port>   # Studio's pane
+//! visualizer-3d --venue <dir>                                  # a window, lit by sACN/Art-Net
+//! visualizer-3d --venue <dir> --snapshot out.png [--view house] [--wait <s>]
+//! visualizer-3d ... --sacn-port 15568 --artnet-port 16454      # beside another viewer
+//! visualizer-3d --venue <dir> --frame frame.json --snapshot out.png   # one frame, offline
+//! visualizer-3d --venue <dir> --process-view --sacn-port <port>   # Studio's pane
 //! ```
 //!
 //! `--process-view` is how Studio starts it, for a pane in its own window
@@ -220,8 +220,8 @@ fn main() -> ExitCode {
     match start(std::env::args().skip(1)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            tracing::error!(error = %why, "stage-viz");
-            eprintln!("stage-viz: {why}");
+            tracing::error!(error = %why, "visualizer-3d");
+            eprintln!("visualizer-3d: {why}");
             ExitCode::FAILURE
         }
     }
@@ -253,7 +253,7 @@ fn start(argv: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
         venue = %args.venue_dir.display(),
         fixtures = venue.fixtures.len(),
         room_objects = venue.room.len(),
-        "stage-viz: venue loaded"
+        "visualizer-3d: venue loaded"
     );
     let input = input(&args, &venue)?;
     let gdtf = load_gdtf(args.gdtf_dir.as_deref())?;
@@ -342,7 +342,7 @@ fn load_gdtf(gdtf_dir: Option<&Path>) -> anyhow::Result<Option<GdtfLibrary>> {
         Some(dir) => GdtfLibrary::load_dir(dir)?,
         None => GdtfLibrary::load_default(),
     };
-    tracing::info!(profiles = library.len(), "stage-viz: GDTF profiles");
+    tracing::info!(profiles = library.len(), "visualizer-3d: GDTF profiles");
     Ok(Some(library))
 }
 

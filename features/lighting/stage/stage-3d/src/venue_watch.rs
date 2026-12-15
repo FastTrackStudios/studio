@@ -75,12 +75,12 @@ pub fn venue_watch(
     let read = match Venue::load(dir) {
         Ok(read) => read,
         Err(why) => {
-            tracing::warn!(venue = %dir.display(), %why, "stage-viz: the venue changed and doesn't read; the last one kept");
+            tracing::warn!(venue = %dir.display(), %why, "visualizer-3d: the venue changed and doesn't read; the last one kept");
             return;
         }
     };
     if read.fixtures.len() != venue.0.fixtures.len() {
-        tracing::warn!(venue = %dir.display(), was = venue.0.fixtures.len(), now = read.fixtures.len(), "stage-viz: fixtures added or taken out: open the view again to draw them");
+        tracing::warn!(venue = %dir.display(), was = venue.0.fixtures.len(), now = read.fixtures.len(), "visualizer-3d: fixtures added or taken out: open the view again to draw them");
         return;
     }
     let surfaces = surfaces.map(|s| s.0.clone()).unwrap_or_default();
@@ -108,5 +108,5 @@ pub fn venue_watch(
     venue.palettes = read.palettes;
     venue.overridden = read.overridden;
     venue.patch = std::sync::OnceLock::new();
-    tracing::info!(venue = %dir.display(), "stage-viz: the venue changed: rig followed");
+    tracing::info!(venue = %dir.display(), "visualizer-3d: the venue changed: rig followed");
 }

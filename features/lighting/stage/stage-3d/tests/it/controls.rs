@@ -164,7 +164,7 @@ fn a_shows_cut_leaves_a_held_view_unless_follow_cuts_is_on() {
 
 #[test]
 fn cmd_s_saves_the_view_as_a_venue_preset_in_cameras_json() {
-    let folder = std::env::temp_dir().join(format!("stage-viz-save-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("visualizer-3d-save-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut app = viewer(Some(folder.clone()));
     drag(&mut app, MouseButton::Left, Vec2::new(60.0, 20.0));
@@ -182,7 +182,7 @@ fn cmd_s_saves_the_view_as_a_venue_preset_in_cameras_json() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// The pane's input (`stage-viz --process-view`): what Studio sends becomes
+/// The pane's input (`visualizer-3d --process-view`): what Studio sends becomes
 /// the window's camera inputs, and moves the camera as they do.
 mod pane {
     use super::*;

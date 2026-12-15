@@ -1,4 +1,4 @@
-//! `stage-viz --process-view`: the viewer as an architect process view, a
+//! `visualizer-3d --process-view`: the viewer as an architect process view, a
 //! pane in Studio's window drawn by this process (`architect-process-view`;
 //! `features/lighting/WIRING.md`, "The 3D stage in Studio's window").
 //!
@@ -61,7 +61,7 @@ pub fn serve(config: VizConfig, gdtf: Option<GdtfLibrary>, sacn_port: u16, max_u
     let mut ring = Ring::cpu(socket, &hello, SLOTS)?;
     let size = ring.size();
     let mut pane = Pane::start(config, dmx, gdtf, size);
-    tracing::info!(sacn_port, width = size.0, height = size.1, "stage-viz: serving Studio's pane");
+    tracing::info!(sacn_port, width = size.0, height = size.1, "visualizer-3d: serving Studio's pane");
     pane.run(&mut ring)
 }
 

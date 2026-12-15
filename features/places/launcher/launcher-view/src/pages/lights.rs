@@ -3,7 +3,7 @@
 //! today: [`FEED_ASPECT`]), the panel's whole width, the same on every
 //! Ignition tab; and under it, down to the pill, a sheet of that tab's
 //! controls. The feed is the app's to draw (the phone's stage in process,
-//! the desktop's stage-viz pane), rendered into that rectangle alone. A
+//! the desktop's visualizer-3d pane), rendered into that rectangle alone. A
 //! press on the feed shows the visualizer's settings over it, as a video's
 //! controls come up; the sheet's head hides the feed (the sheet takes the
 //! whole height) and shows it again.

@@ -49,7 +49,7 @@
 //! `--null` plays in real time to the null device (no sound card).
 //! `--dmx-to <ip>[:<port>]` sends the lighting's universe 1 as sACN to that
 //! address (a 3D viewer on this machine: `--dmx-to 127.0.0.1`; one beside
-//! another, `stage-viz --sacn-port 15568`: `--dmx-to 127.0.0.1:15568`), on
+//! another, `visualizer-3d --sacn-port 15568`: `--dmx-to 127.0.0.1:15568`), on
 //! sACN's port 5568 unless a port is given; `--dmx-usb <port>`
 //! sends it out of a USB DMX converter ("Open DMX": a path such as
 //! `/dev/ttyUSB0` or `/dev/cu.usbserial-A10KXYZ1`, or `serial:<number>`).
@@ -1381,7 +1381,7 @@ mod tests {
     }
 
     /// `--dmx-to <ip>` is sACN's port; `<ip>:<port>` reaches a viewer
-    /// beside another (`stage-viz --sacn-port 15568`).
+    /// beside another (`visualizer-3d --sacn-port 15568`).
     #[test]
     fn dmx_goes_to_an_address_on_sacns_port_or_the_port_given() {
         let sacn_to = |args: &[&str]| -> Vec<dmx_out::Destination> {

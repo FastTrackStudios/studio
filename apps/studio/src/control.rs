@@ -30,7 +30,7 @@
 //! Not in a repainted or drawn picture: anything a panel draws only into a
 //! GPU texture of its own (the effect views' glow shaders, the arrangement
 //! canvas's GPU items) and a video frame. Never in a picture: the stage
-//! viewer, a program of its own (`stage-viz`: it would need a control
+//! viewer, a program of its own (`visualizer-3d`: it would need a control
 //! socket of its own that renders its scene offscreen to a PNG on request).
 
 use std::{

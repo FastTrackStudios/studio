@@ -83,7 +83,7 @@ impl std::fmt::Debug for StageReader {
     }
 }
 
-/// The venue's own look (`venue.ig-venue`'s `look`), as `stage-viz` reads it.
+/// The venue's own look (`venue.ig-venue`'s `look`), as `visualizer-3d` reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Look {
     pub haze: Option<f32>,

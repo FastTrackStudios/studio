@@ -12,7 +12,7 @@
 # hands dx as APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_PATH.
 #
 # What dx doesn't do, and this does:
-#   - build stage-viz, the sidecar dx copies beside `studio` (lib.sh);
+#   - build visualizer-3d, the sidecar dx copies beside `studio` (lib.sh);
 #   - link zlib and libiconv from macOS, not the dev shell's (macos-libs.sh's
 #     config and linker), and refuse a program that links anything from /nix/store;
 #   - write Studio's Info.plist with this build's version and number;
@@ -45,8 +45,8 @@ KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
 APP="${APP:-studio}"
 case "$APP" in
     # The plug-in hosting's helpers ride with the apps that mix: Studio and Session.
-    studio) Name=Studio; programs="studio stage-viz sandboxed-plugin clap-scan" ;;
-    ignition) Name=Ignition; programs="ignition stage-viz" ;;
+    studio) Name=Studio; programs="studio visualizer-3d sandboxed-plugin clap-scan" ;;
+    ignition) Name=Ignition; programs="ignition visualizer-3d" ;;
     # No 3D stage: the lights are Ignition's.
     session) Name=Session; programs="session sandboxed-plugin clap-scan" ;;
     # The rig alone: no 3D stage either.
@@ -71,7 +71,7 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
-[ "$APP" = session ] || [ "$APP" = signal ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
+[ "$APP" = session ] || [ "$APP" = signal ] || build_visualizer_3d "$PROFILE" "$triple" --config "$libs"
 [ "$APP" != studio ] && [ "$APP" != session ] || build_plugin_helpers "$PROFILE" "$triple" --config "$libs"
 # Signal draws its blocks with frame faces: generated here, bundled as resources.
 [ "$APP" != signal ] || build_signal_faces

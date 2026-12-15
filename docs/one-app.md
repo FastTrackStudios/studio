@@ -83,7 +83,7 @@ binary is `main` and a platform bootstrap.
 | frame pacing + safe area | library `platform-pacing` (Blitz's env, `foot_vars`) | same library, phone values | none (the browser paces) |
 | storage: `setlist::SetlistStore` | `setlist-files` (Drive's folder on disk) | `setlist-files` over Documents + library `library-bundle` (the show the app was built with, the made-up library) | Drive over HTTP (`studio-web-assembly`) |
 | engine: `HomeActions` | `studio-hub` (in process) | `studio-hub` (in process) | `studio-web-engine` (AudioWorklet) |
-| 3D stage feed (a ui component given by the assembly) | `stage-feed-viewer` (the stage-viz process, frames imported) | `stage-feed-inprocess` (stage-3d in the app, Metal textures as they are) | `stage-feed-inprocess` (readback / WebGPU), later |
+| 3D stage feed (a ui component given by the assembly) | `stage-feed-viewer` (the visualizer-3d process, frames imported) | `stage-feed-inprocess` (stage-3d in the app, Metal textures as they are) | `stage-feed-inprocess` (readback / WebGPU), later |
 | crash reports | library `crash-report` (panics to a file, sent next launch) | same | the console |
 
 Fakes: `audio-session-fake`, `home-actions-fake` (records presses; launcher-panel's tests run against it).

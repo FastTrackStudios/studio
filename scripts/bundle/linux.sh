@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Studio for Linux: `dx bundle` (apps/studio/Dioxus.toml) makes the AppImage
-# and the .deb; this builds the stage-viz sidecar and the plug-in hosting's
+# and the .deb; this builds the visualizer-3d sidecar and the plug-in hosting's
 # helpers first and names the outputs. `just bundle-linux`.
 #
 #   -> target/desktop/Studio-<version>-linux-<arch>.AppImage
@@ -27,7 +27,7 @@ dx="$(find_dx)"
 mkdir -p "$OUT_DIR"
 echo "=== Studio $VERSION for Linux ($triple), $PROFILE: $PACKAGES, $dx ==="
 
-build_stage_viz "$PROFILE" "$triple"
+build_visualizer_3d "$PROFILE" "$triple"
 build_plugin_helpers "$PROFILE" "$triple"
 case " $PACKAGES " in
     *" appimage "*)

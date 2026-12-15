@@ -41,7 +41,7 @@ address while held keeps its old one until the next press.
 
 On screen: the Fixture Test screenset (`studio --screenset "Fixture
 Test"`), and on the phone the Address editor's Test (Rig, Addresses), the
-feed then a stage-viz close on it (`stage_pane::CLOSE_KEY`, started with
+feed then a visualizer-3d close on it (`stage_pane::CLOSE_KEY`, started with
 `--eye`/`--look`).
 
 ## A session and its venue (#1149, the owner: "pair any session with any venue with minimal adjustments")
@@ -102,7 +102,7 @@ and it plays there, every name looked up again.
   `fixtures.json` record by record (every key the patch doesn't hold
   kept), `groups.json`, the focus points, its own types in
   `fixture-types.json`. The output follows at once, the 3D view from its
-  next frame (stage-viz's `venue_watch`), and each is one undo step (the
+  next frame (visualizer-3d's `venue_watch`), and each is one undo step (the
   engine keeps the venue's files as they were; undo puts them back when
   it's the last step taken). `patch_import.rig` reads the rig compactly.
   A focus point also through

@@ -44,7 +44,7 @@
 //!   (`stage_picture`'s plan), and each fixture's colour at its level.
 //! - `lighting.frame`: the DMX bytes of every universe at a time, as
 //!   `lights_read.frame` answers them, for the 3D stage to render offline
-//!   (`stage-viz --frame <file> --snapshot <png>`).
+//!   (`visualizer-3d --frame <file> --snapshot <png>`).
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -265,7 +265,7 @@ impl Lens {
             Op::new(
                 "lighting.frame",
                 Effect::Reads,
-                "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `stage-viz --venue <venue> --frame <file> --snapshot out.png`.",
+                "The DMX the show sends at a time (`at` seconds, or `bar`), evaluated offline as the engine plays it: every patched universe's 512 bytes, as lights_read.frame answers with bytes. Saved as a file, the 3D stage renders it with no network: `visualizer-3d --venue <venue> --frame <file> --snapshot out.png`.",
                 object(json!({ "at": { "type": "number" }, "seconds": { "type": "number" }, "bar": { "type": "integer", "minimum": 1 }, "beat": { "type": "number", "minimum": 1 } }), &[]),
             ),
             Op::new(
