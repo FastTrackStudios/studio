@@ -41,6 +41,8 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 launcher-view.workspace = true
 setlist.workspace = true
+# Ignition's title bar on a laptop: the desktop's set switcher and song tabs.
+setlist-bar.workspace = true
 people.workspace = true
 # FastTrackStudio's planning pages.
 setlist-planner = { workspace = true, optional = true }
