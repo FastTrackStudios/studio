@@ -103,3 +103,94 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
     let sent = changer.join().expect("the changer finished");
     assert!(peak > 0.0 && sent > 0, "it played while {sent} changes were sent");
 }
+
+// ── a Signal block's patches ────────────────────────────────────────────
+
+// The made-up blocks the patches' own tests use.
+#[path = "patches/blocks.rs"]
+#[allow(dead_code)] // each test uses part of them
+mod blocks;
+
+/// Says the control side is to stop, even when the test panics.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The patches' rig on the audio thread never allocates or frees while the
+/// control side switches patch, sets values, bypasses blocks, mutes the
+/// input, reads what the tuner hears, and builds a patch again and swaps it
+/// in (the one it replaces going back through the ring to be freed there);
+/// and a `patch` value lands at a frame inside a block, as automation does.
+#[test]
+fn the_patches_rig_allocates_nothing_while_patches_are_switched_rebuilt_and_set() {
+    const PATCHES: [&str; 3] = ["a/1", "b/1", "c/1"];
+    const FRAMES: u32 = 128;
+    let two = || blocks::chain(&[("g", "gain"), ("h", "gain")]);
+    let patches = signal::Patches {
+        patches: PATCHES.iter().map(|id| ((*id).to_owned(), two())).collect(),
+        playing: "a/1".into(),
+    };
+    let (control, mut rig) = signal_engine::patches::build(&patches, blocks::making(), blocks::make()).expect("the rig builds");
+    let mut buffers = Rig::new(
+        &rig,
+        &Format {
+            max_frames: FRAMES,
+            channels: 2,
+            events: 16,
+        },
+    );
+    let done = AtomicBool::new(false);
+    let swaps = std::sync::atomic::AtomicU64::new(0);
+    let (played, switched) = thread::scope(|scope| {
+        let changer = scope.spawn(|| {
+            let (mut n, mut switched) = (0_u64, 0_u64);
+            while !done.load(Ordering::Relaxed) {
+                let id = PATCHES[(n % 3) as usize];
+                switched += u64::from(control.play(PATCHES[((n + 1) % 3) as usize]));
+                control.set(id, "g", "gain", (n % 10) as f64 / 10.0);
+                control.bypass(id, "h", n % 2 == 0);
+                control.mute_input(n % 7 == 0);
+                // Busy (the audio thread hasn't taken the last swaps yet) is retried next time round.
+                if control.replace_patch(id, &two()).is_ok() {
+                    swaps.fetch_add(1, Ordering::Relaxed);
+                }
+                let _ = (control.take_peak(), control.heard());
+                n += 1;
+                thread::yield_now();
+            }
+            switched
+        });
+        let over = Over(&done);
+        let played = architect::rt::assert_no_alloc(|| {
+            let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+            let mut played = 0_u64;
+            // At least 20,000 blocks, and until a hundred patches have been swapped in.
+            while played < 20_000 || (swaps.load(Ordering::Relaxed) < 100 && played < 400_000) {
+                buffers.clear_inputs(FRAMES);
+                if let Some(input) = buffers.input::<Audio>(0) {
+                    for channel in input.channels_mut() {
+                        channel[..FRAMES as usize].fill(0.5);
+                    }
+                }
+                if played % 250 == 125 {
+                    // A `patch` value, landing 17 frames into this block.
+                    let place = (played / 250 % 3) as f64;
+                    processor::Processor::automate(&mut rig, block.start + 17, 0, place / signal::LAST_PATCH);
+                }
+                buffers.run(&mut rig, &block);
+                block = block.next();
+                played += 1;
+            }
+            played
+        });
+        drop(over);
+        (played, changer.join().expect("the control side finished"))
+    });
+    assert!(swaps.load(Ordering::Relaxed) >= 100, "{} patches swapped in over {played} blocks", swaps.load(Ordering::Relaxed));
+    assert!(switched > 0, "patches were switched meanwhile");
+    assert!(control.blocks() >= played, "the rig counted its blocks");
+}
