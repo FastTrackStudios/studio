@@ -55,6 +55,9 @@ impl Drop for OwnedUnit {
 /// One instance and where it is in its life.
 struct Hosted {
     plugin: PluginId,
+    /// What its own UI does to its parameters. Dropped (no longer heard)
+    /// before the unit (field order).
+    listening: Option<crate::listener::Listening>,
     /// Shared with its sound, which renders through it.
     unit: Arc<OwnedUnit>,
     lifecycle: Lifecycle,
@@ -356,10 +359,12 @@ impl PluginHost for AuHost {
         let unit = Arc::new(OwnedUnit(unit));
         let instance = InstanceId(self.0.next.fetch_add(1, Ordering::Relaxed));
         let parameters = parameters_of(unit.0);
+        let listening = crate::listener::Listening::to(unit.0, &parameters);
         lock(&self.0.known).instances.insert(
             instance,
             Hosted {
                 plugin: id,
+                listening,
                 unit,
                 lifecycle: Lifecycle::Inactive,
                 parameters,
@@ -482,8 +487,7 @@ impl PluginHost for AuHost {
     }
 
     fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
-        // Its own gestures reach a host through parameter listeners: not yet.
-        self.with_instance(instance, |_| Ok(Vec::new()))
+        self.with_instance(instance, |hosted| Ok(hosted.listening.as_ref().map(crate::listener::Listening::take).unwrap_or_default()))
     }
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
@@ -549,5 +553,46 @@ impl Reloading for AuHost {
 impl plugin_audio::PluginSound for AuHost {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
         Ok(Box::new(self.processor(instance, rate)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Apple's delay, which every Mac has.
+    fn delay() -> PluginId {
+        PluginId::new(Format::Au, "aufx.dely.appl")
+    }
+
+    #[test]
+    fn what_its_own_ui_does_reaches_the_host_as_its_changes() {
+        let host = AuHost::new(Setup::default());
+        let instance = host.instantiate(delay()).unwrap();
+        let (unit, (id, described)) = host.with_instance(instance, |hosted| Ok((hosted.unit.0 as usize, hosted.parameters[0].clone()))).unwrap();
+        let value = described.min + (described.max - described.min) / 4.0;
+        crate::listener::as_its_ui(unit as AudioUnit, id, value as f32);
+        // Heard on the listener's own run loop: until all three came.
+        let mut heard = Vec::new();
+        let until = Instant::now() + Duration::from_secs(5);
+        while heard.len() < 3 && Instant::now() < until {
+            heard.extend(host.changes(instance).unwrap());
+            std::thread::yield_now();
+        }
+        let parameter = described.id.clone();
+        assert_eq!(
+            heard,
+            [
+                ParameterChange::Begin { parameter: parameter.clone() },
+                ParameterChange::Value {
+                    parameter: parameter.clone(),
+                    value: described.normalize(f64::from(value as f32)),
+                },
+                ParameterChange::End { parameter },
+            ]
+        );
+        host.release(instance).unwrap();
     }
 }

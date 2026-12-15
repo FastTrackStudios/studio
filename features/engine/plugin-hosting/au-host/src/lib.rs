@@ -14,6 +14,9 @@
 //!   musical time, transport) answering from the song position of the call
 //!   being rendered ([`audio`]).
 //! - **Parameters** in the AU's own units and range, the global scope's.
+//!   What its own UI does to them (a gesture's begin and end, each value)
+//!   reaches the host through an event listener ([`listener`]): its
+//!   `changes`.
 //!   **State** is its class info, as a binary property list. **Latency**
 //!   and **tail** from its properties, in frames.
 //! - **Editors** (`Setup::editors`): the view an AU offers (its Cocoa view,
@@ -24,6 +27,8 @@
 
 #[cfg(target_os = "macos")]
 mod audio;
+#[cfg(target_os = "macos")]
+mod listener;
 #[cfg(target_os = "macos")]
 mod mac;
 

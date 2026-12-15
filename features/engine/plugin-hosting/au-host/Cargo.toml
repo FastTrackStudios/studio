@@ -26,9 +26,9 @@ transport.workspace = true
 rtrb.workspace = true
 # AudioToolbox, CoreAudio's types and CoreFoundation through objc2's
 # bindings (Zlib OR Apache-2.0 OR MIT).
-objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioComponent", "AUComponent", "AudioUnitProperties", "MusicDevice", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioComponent", "AUComponent", "AudioUnitProperties", "MusicDevice", "AudioUnitUtilities", "objc2-core-audio-types", "objc2-core-foundation"] }
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFData", "CFPropertyList", "CFBase", "CFError"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFData", "CFPropertyList", "CFBase", "CFError", "CFRunLoop"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 plugin-host-conformance.workspace = true
