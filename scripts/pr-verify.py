@@ -644,6 +644,16 @@ def refuse_full_disk(path: Path) -> None:
         raise SystemExit(f"pr-verify: only {free:.0f} GB free on {path}: below {MIN_FREE_GB} GB (PR_VERIFY_IGNORE_DISK=1 to go on)")
 
 
+STEP_FLOOR_GB = 20  # before each step: lower than the start's 50, a run already begun needs room to finish
+
+
+def short_of_disk(free_gb: float, floor: float = STEP_FLOOR_GB, ignore: bool = False) -> str:
+    """Why a step may not start for want of disk; empty when it may. Other agents' builds fill the drive mid-run."""
+    if ignore or free_gb >= floor:
+        return ""
+    return f"not run: only {free_gb:.0f} GB free on the build disk (below {floor} GB)"
+
+
 class Poster:
     """Statuses and the comment; does nothing when told not to."""
 
@@ -722,6 +732,8 @@ def run_checks(n: int, merge: bool, only: list[str] | None, post: bool, keep: bo
                 step.state, step.description = "success", f"docs only ({len(changed)} Markdown file(s)): no cargo work"
             elif step.name in NEEDS_CHECK and any(s.name == "check" and s.state != "success" for s in run.steps):
                 step.state, step.description = "error", "not run: cargo check failed"
+            elif why := short_of_disk(shutil.disk_usage(build_disk(work)).free / 1e9, ignore=bool(os.environ.get("PR_VERIFY_IGNORE_DISK"))):
+                step.state, step.description = "error", why
             else:
                 done = checks.timed(step.name, checks.body(step.name))
                 step.state, step.description, step.seconds, step.output = done.state, done.description, done.seconds, done.output
