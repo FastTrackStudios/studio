@@ -106,9 +106,11 @@ mod mac {
             })
         }
 
-        /// A person closes the window that's open.
+        /// A person closes the window that's open: it goes, with its views,
+        /// and is said to be closed.
         fn close_by_hand(&self) {
             let id = *self.open.lock().unwrap().keys().next().expect("a window open");
+            self.close(id);
             self.closed.lock().unwrap().push(id);
         }
     }
