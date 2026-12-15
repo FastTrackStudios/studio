@@ -491,6 +491,9 @@ pub struct Voice {
     kt: Option<KontaktVoice>,
     /// Its own interpolation quality (its articulation's), over the pool's.
     interp: Option<super::resample::Interp>,
+    /// Its group modulates pitch (`ArticulationSpec::pitch_modulated`):
+    /// Kontakt reads its first block through the pitch-mod kernel.
+    pitch_modulated: bool,
     /// Plays grain by grain through Kontakt's Time Machine II
     /// ([`super::tm2`]): set for a zone of a Time Machine II group whose
     /// marks are found. Boxed (its block buffers are ~12 KB): one allocation
@@ -558,6 +561,9 @@ struct KontaktVoice {
     step: f64,
     /// Its quality: Normal's Lagrange, or High's or Ultra's sinc.
     interp: super::resample::Interp,
+    /// Its first block reads through the pitch-mod kernel (its group
+    /// modulates pitch); cleared once that block is planned.
+    serial_first: bool,
 }
 
 impl KontaktVoice {
@@ -565,6 +571,7 @@ impl KontaktVoice {
         Self {
             origin,
             interp,
+            serial_first: false,
             started: false,
             layout: super::resample::Layout {
                 start: 0,
@@ -1120,6 +1127,7 @@ impl Voice {
             key_up: false,
             kt: None,
             interp: None,
+            pitch_modulated: false,
             tm2: None,
         }
     }
@@ -1212,6 +1220,7 @@ impl Voice {
             key_up: false,
             kt: None,
             interp: None,
+            pitch_modulated: false,
             tm2: None,
         }
     }
@@ -2055,9 +2064,12 @@ impl Voice {
             let layout = kt.layout;
             kt.copy = if kt.interp.is_sinc() {
                 resample::sinc_block(&mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
+            } else if kt.serial_first {
+                resample::block_serial(&layout, &mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
             } else {
                 resample::block(&layout, &mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
             };
+            kt.serial_first = false;
             kt.len = frames;
             kt.used = 0;
         }
@@ -2109,6 +2121,14 @@ impl Voice {
     #[must_use]
     pub fn with_interp(mut self, interp: Option<super::resample::Interp>) -> Self {
         self.interp = interp;
+        self
+    }
+
+    /// Its group modulates pitch: its first Kontakt block reads through the
+    /// pitch-mod kernel (`super::resample::block_serial`).
+    #[must_use]
+    pub fn with_pitch_modulated(mut self, on: bool) -> Self {
+        self.pitch_modulated = on;
         self
     }
 
@@ -3048,7 +3068,9 @@ impl VoicePool {
         } else {
             let interp = voice.interp.unwrap_or(self.interp);
             if interp.is_kontakt() {
-                voice.kt = Some(KontaktVoice::new(self.now, interp));
+                let mut kt = KontaktVoice::new(self.now, interp);
+                kt.serial_first = voice.pitch_modulated;
+                voice.kt = Some(kt);
             }
         }
         // Remove done voices first
