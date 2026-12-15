@@ -27,6 +27,15 @@
 # for it: a path that allocates today is `#[ignore = "allocates: <why>"]`, which the step's
 # summary lists, and nothing else is excused.
 #
+# Local checks (`just pr-merge`, docs/agents/local-ci.md): our own agents run these same steps on
+# their machine before merging and post each as a commit status on the PR's head (`local/fmt` …
+# `local/rt-check`, then `local/ci-pr`). The first step of `PR checks` reads them
+# (scripts/local-gate.py); when `local/ci-pr` and every other `local/*` status is green and was
+# posted by fts-forge[bot] or the owner, every later step is skipped, so the job still reports
+# `PR checks`, green, in seconds and uses no hosted minutes. Anything else (a fork, no statuses, a
+# red or pending one, another account's) runs the steps below as they always did. `main`'s own
+# run after the merge (Full suite) is unchanged: the batched safety net.
+#
 # Not run on a PR, and why:
 #   cargo fmt --check   the tree isn't rustfmt-clean (about 19,000 diffs), so the
 #                       check would be red for everyone. Add it to `PR checks`
@@ -52,6 +61,7 @@ concurrency:
 
 permissions:
   contents: read
+  statuses: read
 
 env:
   # As today's Studio's CI. kache normalises `-C incremental`, so keys
@@ -81,13 +91,24 @@ jobs:
         with:
           persist-credentials: false
 
-      # The pool: the devenv shell, the same one every worktree uses.
-      - if: ${{ runner.environment == 'self-hosted' }}
-        uses: ./.github/actions/devenv
+      # python3 first (the pool's job PATH has none): the gate below is a script.
       - if: ${{ runner.environment == 'self-hosted' }}
         uses: ./.github/actions/python
+
+      # Did an agent already run these checks on this commit and post them? Then LOCAL_CI_SKIP is
+      # `true` and each step below does nothing. Never fails the job; unsure means run.
+      - name: Already checked on an agent's machine?
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/local-gate.py
+
+      # The pool: the devenv shell, the same one every worktree uses.
+      - if: ${{ runner.environment == 'self-hosted' && env.LOCAL_CI_SKIP != 'true' }}
+        uses: ./.github/actions/devenv
       - name: The devenv shell, and the pinned toolchain
-        if: ${{ runner.environment == 'self-hosted' }}
+        if: ${{ runner.environment == 'self-hosted' && env.LOCAL_CI_SKIP != 'true' }}
         run: |
           devenv shell -- fleet-doctor
           echo "IN=devenv shell --" >> "$GITHUB_ENV"
@@ -95,7 +116,7 @@ jobs:
       # GitHub's runners: rustup reads rust-toolchain.toml (1.99.1), and mold
       # comes from apt, for .cargo/config.toml's `-fuse-ld=mold`.
       - name: Toolchain and mold
-        if: ${{ runner.environment == 'github-hosted' }}
+        if: ${{ runner.environment == 'github-hosted' && env.LOCAL_CI_SKIP != 'true' }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq mold
           channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
@@ -106,21 +127,22 @@ jobs:
       # Each step runs even when an earlier one failed, so one run reports
       # everything; the job is red if any was.
       - name: cargo check, every target
+        if: ${{ env.LOCAL_CI_SKIP != 'true' }}
         run: $IN cargo check --workspace --all-targets --locked
       - name: The layout, no worse than layout-baseline.txt
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
         run: |
           $IN python3 -I scripts/layout-gate.py
       - name: The fast set's tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
         run: $IN python3 -I scripts/ci-tests.py --fast
       # The audio thread never allocates or frees: debug build, each allocation test
       # of every real-time entry point (`just rt-check`; the notes at the top).
       - name: rt-check, no real-time path allocates
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
         run: $IN python3 -I scripts/rt-check.py
       - name: The gates' own tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
         run: python3 -I -m unittest discover scripts -p 'test_*.py'
 
   full-suite:
