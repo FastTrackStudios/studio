@@ -19,8 +19,19 @@ parameters.workspace = true
 vst3.workspace = true
 # A module's library, loaded (ISC).
 libloading.workspace = true
+# Its sound in the graph: the processor contract, the shared ports and
+# song position, the media and the transport's timeline.
+plugin-audio.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
+transport.workspace = true
+rtrb.workspace = true
 
 [dev-dependencies]
 # The VST3 gain-and-delay built in this workspace.
 test-plugins.workspace = true
 plugin-host-conformance.workspace = true
+processor-conformance.workspace = true
+architect = { workspace = true, features = ["rt"] }

@@ -28,6 +28,7 @@
 // elsewhere: a cast that's a no-op here is needed there.
 #![allow(clippy::unnecessary_cast)]
 
+mod audio;
 pub mod main_thread;
 pub mod module;
 pub mod objects;
@@ -54,6 +55,7 @@ use vst3::{
     Steinberg::{IPlugView, TUID, Vst::IAudioProcessorTrait},
 };
 
+pub use crate::audio::Vst3Processor;
 use crate::{instance::Made, main_thread::MainThread, module::Module};
 
 /// How the host is set up (by the assembly).
@@ -87,6 +89,8 @@ struct Hosted {
     bundle: PathBuf,
     /// Its editor's view while open. Dropped before `made` (field order).
     editor: Option<(ComPtr<IPlugView>, EditorToken)>,
+    /// Values for its sound's next block, once the graph has its sound.
+    values: Option<rtrb::Producer<(u32, f64)>>,
     made: Made,
     lifecycle: Lifecycle,
 }
@@ -237,6 +241,7 @@ impl PluginHost for Vst3Host {
                     class,
                     bundle,
                     editor: None,
+                    values: None,
                     made,
                     lifecycle: Lifecycle::Inactive,
                 },
@@ -306,7 +311,13 @@ impl PluginHost for Vst3Host {
     fn set_value(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<(), PluginError> {
         self.with_instance(instance, move |hosted| {
             let id = known(hosted, &parameter)?;
-            hosted.made.set_value(id, on_its_step(hosted, id, value));
+            let value = on_its_step(hosted, id, value);
+            hosted.made.set_value(id, value);
+            if let Some(values) = hosted.values.as_mut() {
+                // A full queue drops it: the controller has it, and the next
+                // value set or state loaded carries it to the component.
+                let _ = values.push((id, value.get()));
+            }
             Ok(())
         })
     }
@@ -491,5 +502,38 @@ fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
         Ok(())
     } else {
         std::fs::copy(from, to).map(drop)
+    }
+}
+
+/// Values set on the control side, waiting for the sound's next block.
+const VALUES: usize = 1024;
+
+impl Vst3Host {
+    /// The sound of `instance`, as its own type: refused unless it's
+    /// active. A second sound takes the values from the first.
+    pub fn processor(&self, instance: InstanceId, rate: f32) -> Result<Vst3Processor, PluginError> {
+        self.with_instance(instance, move |hosted| {
+            let (Lifecycle::Active { max_frames, .. } | Lifecycle::Processing { max_frames, .. }) = hosted.lifecycle else {
+                return Err(PluginError::NotActive);
+            };
+            let (producer, consumer) = rtrb::RingBuffer::new(VALUES);
+            hosted.values = Some(producer);
+            Ok(Vst3Processor::new(audio::Making {
+                processor: audio::AudioHalf(hosted.made.processor.clone()),
+                ports: hosted.made.ports.clone(),
+                parameters: hosted.made.parameters.iter().map(|(id, _)| *id).collect(),
+                values: consumer,
+                max_frames,
+                rate: f64::from(rate),
+                latency: hosted.made.latency().0,
+            }))
+        })
+    }
+}
+
+/// An instance's sound, as every format's host gives it.
+impl plugin_audio::PluginSound for Vst3Host {
+    fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
+        Ok(Box::new(self.processor(instance, rate)?))
     }
 }

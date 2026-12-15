@@ -25297,11 +25297,20 @@ dependencies = [
 name = "vst3-host"
 version = "26.12.3"
 dependencies = [
+ "architect",
+ "audio",
  "libloading 0.8.9",
+ "midi",
  "parameters",
+ "plugin-audio",
  "plugin-host",
  "plugin-host-conformance",
+ "processor",
+ "processor-conformance",
+ "rtrb 0.4.1",
  "test-plugins",
+ "time 26.12.3",
+ "transport",
  "vst3",
 ]
 
