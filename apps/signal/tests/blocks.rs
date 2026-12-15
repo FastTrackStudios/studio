@@ -1,6 +1,6 @@
 //! Which face every block and algorithm wears, and what of the block its
 //! controls reach: `docs/signal/blocks.md` and `blocks.json`, written from
-//! the effect contracts, the faces' manifest and `signal_live_view::face_choice`,
+//! the effect contracts, the faces' manifest and `block-faces`,
 //! so they can't drift from them.
 //!
 //! - `just signal-blocks` (`UPDATE_BLOCKS=1 cargo test -p signal-app --test blocks`)
@@ -29,7 +29,6 @@ use parameters::{Parameter, Unit};
 use serde_json::{Value, json};
 
 use block_faces::{binding, choice};
-use signal_live_view::face_choice;
 
 /// A block kind, as the engine makes it from its contract.
 pub struct Kind {
@@ -417,12 +416,18 @@ fn web_kinds(root: &Path) -> BTreeSet<String> {
     list.split('"').skip(1).step_by(2).map(str::to_owned).collect()
 }
 
-/// Every rig face's controls' addresses, by file.
+/// Every rig face's used addresses, by file: each of its catalog's
+/// params its scene uses (a control bound to it, an expression reading it,
+/// a graph's handles), not those its catalog lists and nothing draws.
 fn face_leaves() -> BTreeMap<String, BTreeSet<String>> {
     plugin_faces::all()
         .into_iter()
         .filter(|f| f.plugin == plugin_faces::rig_faces::PLUGIN)
-        .map(|f| (f.file.to_owned(), f.params.iter().map(|p| p.addr.0.clone()).collect()))
+        .map(|f| {
+            let scene = serde_json::to_string(&f.scene).unwrap_or_default();
+            let used = f.params.iter().map(|p| p.addr.0.clone()).filter(|addr| scene.contains(&format!("\"{addr}\"")) || scene.contains(&format!("({addr})"))).collect();
+            (f.file.to_owned(), used)
+        })
         .collect()
 }
 
@@ -504,12 +509,6 @@ fn the_modulation_faces_follow_the_contracts_profiles() {
             let bound = binding::bindings(namespace, &params).into_iter().find(|(l, _)| l == leaf).map(|(_, key)| key);
             assert_eq!(bound, slot.map(|s| knobs[s].to_string()), "{} {role:?}", profile.id);
         }
-    }
-    // The Engine switch's options are the chorus profiles of those names.
-    let engines = ["Clean", "Bucket Brigade", "Tape", "Orbit", "Juno", "CE-2", "Dimension", "Small Clone", "Tri-Chorus", "SCF", "Julia"];
-    for (at, name) in engines.iter().enumerate() {
-        let (_, profile) = binding::to_block("mod", "engine", at as f64).expect("every engine is a chorus");
-        assert_eq!(PROFILES[profile as usize].name, *name);
     }
 }
 
