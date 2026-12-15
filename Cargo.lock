@@ -18707,11 +18707,13 @@ dependencies = [
 name = "sampler-dsp"
 version = "26.12.3"
 dependencies = [
+ "arrayvec",
  "facet",
  "facet-styx",
  "facet-toml",
  "memmap2",
  "realfft",
+ "rtrb 0.4.1",
  "sample-stream",
  "serde",
  "smallvec 1.16.6",

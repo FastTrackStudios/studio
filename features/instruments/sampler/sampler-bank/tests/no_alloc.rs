@@ -11,33 +11,21 @@
 //! - all of these together while another thread publishes schedules;
 //! - the bank as `sampler-engine`'s processor plays it live.
 //!
-//! **What holds.** The player's own code: adopting a schedule, relocating,
-//! leaving and entering document mode, the live bank's tails, the fade
-//! (`the_players_own_plumbing_allocates_nothing_with_nothing_to_play`).
+//! **What holds.** All of it: the player's own code, and `sampler-dsp`'s
+//! voice engine on the CSS-shaped fixture (zoned legato, CC dynamics,
+//! keyswitches), which `sampler-engine`'s own guard (a one-zone sustain patch)
+//! never reaches. The engine copies ids and layer labels into fixed-capacity
+//! names (`engine::Name`) instead of strings, keeps its scratch at load (a
+//! key's release records, a line's note order, the zones a short layers),
+//! takes pitch shifters from a pool built at load and gives them back when a
+//! voice ends, builds its default tables at load, and hands loop analysis to
+//! a worker through a ring it made at load.
 //!
-//! **What doesn't, today** (the tests below are `#[ignore]`d with that
-//! reason; `cargo test -p sampler-bank --test no_alloc -- --ignored` runs them
-//! and says where each allocates, sampled): everything that reaches
-//! `sampler-dsp`'s voice engine on a real library, the CSS-shaped fixture
-//! (zoned legato, CC dynamics, keyswitches), which `sampler-engine`'s own
-//! guard (a one-zone sustain patch) never reaches:
-//!
-//! - every CC 1 and CC 2: `SampleEngine::update_sustain_gains` clones the
-//!   articulation's name and builds vectors of layer gains;
-//! - every note start: `note_on`, `note_on_line`, `trigger_zoned_sustain`,
-//!   `trigger_zoned_short`, `phrase_note_on`, `dynamic_for_artic`,
-//!   `find_pedal_pair` and `trigger_pedal_noise` (strings, collected iterators),
-//!   `Voice::with_pitch_cents` (the voice's pitch shifters);
-//! - every legato prefire and transition: `LegatoEngineSpec::overlap_delay_ms`
-//!   builds a default `OverlapDelaySpec` (and drops its curve) each time,
-//!   `legato_pair_ids`, `resolve_legato_role`, `layers_for_artic`;
-//! - first use: the pitch shifter's crossfade table (a `OnceLock`), its scratch
-//!   (a thread-local), the loop scan's map (`LoopScan`, rehashing as it grows)
-//!   and `queue_loop_analysis`, which starts a thread on its first call and
-//!   then sends each zone to it over an unbounded channel (a node a message);
-//! - a voice that ends is freed where it ends (`VoicePool::reap`) in the
-//!   player's banks, which keep none (`SamplerBank::keep_finished_voices` and
-//!   `take_finished_voices`, as `sampler-engine` does for its own bank).
+//! Every test also digests what it rendered (`NO_ALLOC_DIGEST=<file>`
+//! records it): the five whose blocks don't depend on a worker's timing
+//! rendered bit for bit what they rendered before the engine stopped
+//! allocating. The three with a worker (a seek or an edit built on it) differ
+//! from one run to the next on any build, with when the worker comes in.
 //!
 //! Every allocation or free on the audio thread fails a test, naming it, how
 //! many times the allocator was called and where from (sampled backtraces,
@@ -250,10 +238,37 @@ struct Mode {
 const TRACK: Mode = Mode { input: Input::Track, playing: true, events: false, pace: false };
 const LIVE: Mode = Mode { input: Input::Live, playing: true, events: true, pace: false };
 
+/// A running FNV-1a digest of every sample a test rendered: the proof that
+/// making the engine allocation-free left its output bit for bit as it was
+/// (`NO_ALLOC_DIGEST=<file>` records each test's, to compare two builds).
+#[derive(Clone, Copy)]
+struct Digest(u64);
+
+impl Digest {
+    const START: Digest = Digest(0xcbf2_9ce4_8422_2325);
+
+    fn add(&mut self, samples: &[f32]) {
+        for s in samples {
+            for b in s.to_bits().to_le_bytes() {
+                self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+
+    /// Append `name digest` to the file `NO_ALLOC_DIGEST` names, if set.
+    fn record(self, name: &str) {
+        let Some(path) = std::env::var_os("NO_ALLOC_DIGEST") else { return };
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("the digest file opens");
+        writeln!(f, "{name} {:016x}", self.0).expect("the digest is written");
+    }
+}
+
 /// The host: where the playhead is, and what is made before the count.
 struct Host {
     pos: i64,
     out: Vec<f32>,
+    digest: Digest,
     /// One block's live events each, round and round.
     events: Vec<Vec<(u32, LiveEvent)>>,
     next: usize,
@@ -265,6 +280,7 @@ impl Host {
         Host {
             pos,
             out: vec![0.0; BLOCK * 2],
+            digest: Digest::START,
             events: vec![
                 vec![],
                 vec![on(10, 72, 100), (200, LiveEvent::Cc { cc: 1, value: 80 })],
@@ -290,6 +306,7 @@ impl Host {
             let events: &[(u32, LiveEvent)] = if mode.events { &self.events[self.next % self.events.len()] } else { &[] };
             self.next += 1;
             tally.add(player.process(published.now(), &t, mode.input, events, &mut self.out));
+            self.digest.add(&self.out);
             self.pos += BLOCK as i64;
             if mode.pace {
                 std::thread::sleep(Duration::from_micros(100));
@@ -357,7 +374,6 @@ fn the_players_own_plumbing_allocates_nothing_with_nothing_to_play() {
 /// (`LegatoPrefire`), each on its frame inside a block: the document from
 /// the top, four times round, blocks of the song and beyond it.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn a_schedule_with_legato_prefires_allocates_nothing() {
     let fx = Fixture::new("no-alloc-prefires");
     let schedule = fx.schedule(&song());
@@ -370,12 +386,12 @@ fn a_schedule_with_legato_prefires_allocates_nothing() {
         })
     });
     assert_eq!(played.document, 3_200, "the document played every block: {played:?}");
+    host.digest.record("a_schedule_with_legato_prefires_allocates_nothing");
 }
 
 /// Live notes on the live bank beside the document, the track's own notes
 /// dropped, and a stopped transport playing them on the document's bank.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn live_input_beside_the_document_allocates_nothing() {
     let fx = Fixture::new("no-alloc-live");
     let schedule = fx.schedule(&song());
@@ -391,13 +407,13 @@ fn live_input_beside_the_document_allocates_nothing() {
     });
     assert_eq!((beside.document, dropped.document), (800, 200), "the document played under it: {beside:?} {dropped:?}");
     assert_eq!(stopped.live, 300, "a stopped transport plays the events live: {stopped:?}");
+    host.digest.record("live_input_beside_the_document_allocates_nothing");
 }
 
 /// A new schedule is adopted at a block boundary: at once when the replay is
 /// short (or there is no worker), built on the worker for a frame ahead
 /// while the old one plays on when it is long.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing() {
     let fx = Fixture::new("no-alloc-edit");
     let before = fx.schedule(&song());
@@ -417,6 +433,7 @@ fn a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing() {
         tally
     });
     assert_eq!(swaps.document, 1_200, "{swaps:?}");
+    host.digest.record("a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing (inline)");
 
     // On the worker: the old schedule plays on until the new one is built a lead ahead.
     let mut worker = player(&fx, true, Some(MIXED));
@@ -434,12 +451,12 @@ fn a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing() {
         worker.scheduler().schedule().is_some_and(|playing| Arc::ptr_eq(playing, &after)),
         "the edit came in on the worker: {swapped:?}"
     );
+    host.digest.record("a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing (worker)");
 }
 
 /// A seek whose replay is run inline, at the seek block, from where the
 /// activity span begins: everywhere from the first note to the release tail.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn an_inline_seek_allocates_nothing() {
     let fx = Fixture::new("no-alloc-inline");
     let schedule = fx.schedule(&song());
@@ -457,12 +474,12 @@ fn an_inline_seek_allocates_nothing() {
     });
     assert_eq!(played.reconstructing, 0, "nothing is deferred without a worker: {played:?}");
     assert!(player.scheduler().reconstructed_voices() > 0, "the seeks replayed voices inline");
+    host.digest.record("an_inline_seek_allocates_nothing");
 }
 
 /// A seek handed to the worker: silent while the shadow bank is rebuilt for
 /// a frame ahead, then swapped in, caught up and faded in.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn a_seek_deferred_to_the_worker_allocates_nothing() {
     let fx = Fixture::new("no-alloc-deferred");
     let schedule = fx.schedule(&song());
@@ -483,12 +500,12 @@ fn a_seek_deferred_to_the_worker_allocates_nothing() {
     });
     assert!(deferred >= 3, "{deferred} of {} seeks were deferred", SEEKS.len());
     assert_eq!(came_in, deferred, "every deferred seek came in");
+    host.digest.record("a_seek_deferred_to_the_worker_allocates_nothing");
 }
 
 /// All of it at once, round and round, while another thread publishes the
 /// song and its edit, one then the other, as an editor saving would.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_both_kinds_of_seek() {
     let fx = Fixture::new("no-alloc-all");
     let mut edited = song();
@@ -540,6 +557,7 @@ fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_b
     });
     assert!(tally.document > 0 && tally.live > 0 && tally.reconstructing > 0, "every kind of block: {tally:?}");
     assert!(flips.load(Ordering::Relaxed) >= 3, "{} schedules published meanwhile", flips.load(Ordering::Relaxed));
+    host.digest.record("the_document_player_allocates_nothing_through_prefires_live_input_edits_and_both_kinds_of_seek");
 }
 
 /// The bank as `sampler-engine`'s processor plays it, on a library with
@@ -549,7 +567,6 @@ fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_b
 /// keyswitch (CC 58), CC 1 and 2, pitch bend and all notes off, and the
 /// voices that ended handed out to be freed elsewhere.
 #[test]
-#[ignore = "allocates: sampler-dsp's voice engine on a real library (CC 1/2 gains, note starts, legato prefires, voice spawn and its loop-analysis channel) and voices freed where they end; see the top of this file"]
 fn the_live_bank_allocates_nothing_through_cc_pedal_keyswitches_bend_and_legato() {
     use sampler_dsp::engine::voice::Voice;
     const KEPT: usize = 160;
@@ -581,6 +598,7 @@ fn the_live_bank_allocates_nothing_through_cc_pedal_keyswitches_bend_and_legato(
         script
     };
     let mut out = [0.0_f32; 2 * BLOCK];
+    let mut digest = Digest::START;
     let rendered = guarded("the live bank through every kind of message", || {
         let mut loud = 0.0_f32;
         for n in 0..2_000_usize {
@@ -596,9 +614,11 @@ fn the_live_bank_allocates_nothing_through_cc_pedal_keyswitches_bend_and_legato(
             out[at * 2..].fill(0.0);
             bank.render(&mut out[at * 2..]);
             loud = out.iter().fold(loud, |loud, sample| loud.max(sample.abs()));
+            digest.add(&out);
             bank.take_finished_voices(|voice| ended.push(voice));
         }
         loud
     });
     assert!(rendered > 0.0, "it played");
+    digest.record("the_live_bank_allocates_nothing_through_cc_pedal_keyswitches_bend_and_legato");
 }
