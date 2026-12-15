@@ -20,3 +20,5 @@ rtrb.workspace = true
 [dev-dependencies]
 # The audio device's promises (tests/conformance.rs), ignored: they open the card.
 audio-device-conformance.workspace = true
+# The allocator count: the callbacks never allocate (src/lib.rs, tests).
+architect = { workspace = true, features = ["rt"] }

@@ -34,9 +34,30 @@ impl Clock for SystemClock {
 mod tests {
     use super::*;
 
+    architect::rt::count_allocations!();
+
     #[test]
     fn it_starts_from_when_it_was_made() {
         // Generous, so a loaded machine can't fail it: "now", not "hours ago".
         assert!(SystemClock::new().elapsed() < Seconds(5.0));
+    }
+
+    /// The clock paces threads that must keep time (the DMX forwarder's, once a
+    /// period; the audio callback times its blocks with `Instant` itself):
+    /// reading it never allocates, through the contract's trait object as the
+    /// callers hold it.
+    #[test]
+    fn reading_the_clock_allocates_nothing() {
+        let clock: Box<dyn Clock> = Box::new(SystemClock::new());
+        let last = architect::rt::assert_no_alloc(|| {
+            let mut last = Seconds(0.0);
+            for _ in 0..10_000 {
+                let now = clock.elapsed();
+                assert!(now >= last, "monotonic: {now:?} after {last:?}");
+                last = now;
+            }
+            last
+        });
+        assert!(last > Seconds(0.0));
     }
 }

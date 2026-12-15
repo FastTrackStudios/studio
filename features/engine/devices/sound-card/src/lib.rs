@@ -389,16 +389,7 @@ fn open_input(
     let data = move |heard: &[f32], info: &cpal::InputCallbackInfo| {
         let stamp = info.timestamp();
         measured.input.store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
-        // The ring holds frames of the engine's input channels, interleaved.
-        for frame in heard.chunks_exact(device_channels) {
-            if ring.slots() < inputs {
-                measured.dropped.fetch_add(1, Relaxed);
-                continue;
-            }
-            for channel in 0..inputs {
-                let _ = ring.push(frame.get(from + channel).copied().unwrap_or(0.0));
-            }
-        }
+        capture(&mut ring, &measured, heard, Capture { inputs, device_channels, from });
     };
     let error = move |_: cpal::Error| {
         xruns.fetch_add(1, Relaxed);
@@ -423,6 +414,33 @@ fn open_input(
         })?;
     stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
     Ok((stream, name, channels))
+}
+
+/// How the input device's frames are read into the ring.
+#[derive(Clone, Copy)]
+struct Capture {
+    /// The engine's input channels.
+    inputs: usize,
+    /// The device's channels in each frame of what it heard.
+    device_channels: usize,
+    /// The device's channel the engine's input 1 is.
+    from: usize,
+}
+
+/// What the input stream's callback does with what the device `heard`
+/// (interleaved): the engine's channels of each frame pushed into the ring,
+/// a frame that finds it full dropped and counted. Real-time safe.
+fn capture(ring: &mut rtrb::Producer<f32>, measured: &Measured, heard: &[f32], Capture { inputs, device_channels, from }: Capture) {
+    // The ring holds frames of the engine's input channels, interleaved.
+    for frame in heard.chunks_exact(device_channels) {
+        if ring.slots() < inputs {
+            measured.dropped.fetch_add(1, Relaxed);
+            continue;
+        }
+        for channel in 0..inputs {
+            let _ = ring.push(frame.get(from + channel).copied().unwrap_or(0.0));
+        }
+    }
 }
 
 /// The real-time end of the input ring: each block's frames taken from it,
@@ -553,6 +571,8 @@ mod tests {
 
     use super::*;
 
+    architect::rt::count_allocations!();
+
     const CONFIG: Config = Config {
         rate: SampleRate::constant(48_000),
         block_frames: 4,
@@ -672,5 +692,83 @@ mod tests {
         let config = Config { block_frames: 256, ..CONFIG };
         let period = config.rate.nanos(256) as f64;
         assert!(late_blocks(config, 256, 200_000, |k| (k as f64 * period * 1.000_1) as u64).is_empty());
+    }
+
+    /// Says the other threads are to stop, even when the test panics.
+    struct Over<'a>(&'a std::sync::atomic::AtomicBool);
+
+    impl Drop for Over<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Relaxed);
+        }
+    }
+
+    /// What the driver's two threads run, with the status read from a third:
+    /// the output's callback filling buffers that don't divide into blocks,
+    /// woken on time, a little late and after a stall, and taking the input's
+    /// frames from the ring; the input's callback pushing frames into it (it
+    /// fills now and then and drops what doesn't fit). Neither thread
+    /// allocates or frees.
+    #[test]
+    fn the_output_and_input_callbacks_allocate_nothing_while_the_status_is_read() {
+        let config = Config { block_frames: 64, inputs: 2, ..CONFIG };
+        let (frames, measured) = (Arc::new(AtomicU64::new(0)), Arc::new(Measured::default()));
+        let (mut ring, inlet) = Inlet::new(config, 200, measured.clone());
+        let latest = Arc::new(AtomicU64::new(0));
+        let seen = latest.clone();
+        let callback = Box::new(move |block: &Block, late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+            seen.fetch_max(late, Relaxed);
+            for n in 0..block.frames as usize {
+                out.channel_mut(0)[n] = input.channel(0)[n] + input.channel(1)[n];
+                out.channel_mut(1)[n] = block.start as f32;
+            }
+        });
+        let mut interleaver = Interleaver::new(config, callback, frames.clone()).with_inlet(inlet);
+        let card = SoundCard { frames, measured, ..SoundCard::default() };
+        let done = std::sync::atomic::AtomicBool::new(false);
+        // Three device channels a frame, the engine's inputs the last two.
+        let heard = [0.25_f32; 3 * 96];
+        let mut out = [0.0_f32; 2 * 200];
+        let (callbacks, pushed) = thread::scope(|scope| {
+            let input = scope.spawn(|| {
+                let capturing = Capture { inputs: 2, device_channels: 3, from: 1 };
+                architect::rt::assert_no_alloc(|| {
+                    let mut pushed = 0_u64;
+                    while !done.load(Relaxed) {
+                        capture(&mut ring, &card.measured, &heard, capturing);
+                        pushed += 1;
+                        thread::yield_now();
+                    }
+                    pushed
+                })
+            });
+            // What `status` reads, from the control side's thread (the card itself isn't `Sync`).
+            let reader = scope.spawn(|| {
+                let mut reads = 0_u64;
+                while !done.load(Relaxed) {
+                    reads += u64::from(card.frames.load(Relaxed) > 0) + card.measured.waiting.load(Relaxed) as u64 + card.measured.dropped.load(Relaxed) % 2;
+                    thread::yield_now();
+                }
+                reads
+            });
+            let over = Over(&done);
+            let callbacks = architect::rt::assert_no_alloc(|| {
+                let mut callbacks = 0_u64;
+                for k in 0..20_000_u64 {
+                    // On time; every 5th a little late; every 997th after a stall.
+                    let late = if k % 997 == 996 { 50_000_000 } else if k % 5 == 0 { 300_000 } else { 0 };
+                    let now = interleaver.due_nanos() + late;
+                    interleaver.fill(&mut out, usize::from(k % 3 == 0), now);
+                    callbacks += 1;
+                }
+                callbacks
+            });
+            drop(over);
+            reader.join().expect("the status reader finished");
+            (callbacks, input.join().expect("the input callback finished"))
+        });
+        assert!(pushed > 0 && callbacks == 20_000, "{pushed} input callbacks, {callbacks} output callbacks");
+        assert!(latest.load(Relaxed) >= 50_000_000, "the stall was seen");
+        assert!(card.status().frames > 0, "the status counts the frames asked for");
     }
 }

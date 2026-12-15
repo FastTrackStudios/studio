@@ -15,3 +15,5 @@ time.workspace = true
 [dev-dependencies]
 # The clock's promises (tests/conformance.rs).
 time-conformance.workspace = true
+# The allocator count: reading the clock allocates nothing.
+architect = { workspace = true, features = ["rt"] }
