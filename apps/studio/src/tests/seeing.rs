@@ -129,12 +129,17 @@ fn the_collaborate_screenset_has_a_thin_track_panel() {
 /// every presence page is handed `person.color` and draws it.
 #[test]
 fn no_presence_is_drawn_in_code() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut stack = vec![src];
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src_tests = src_root.join("tests");
+    let mut stack = vec![src_root.clone()];
     let mut drawn_here = Vec::new();
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("the sources").flatten() {
             let path = entry.path();
+            // The crate's own tests live in `src/tests*` now, and quote `hsl(` to look for it.
+            if path == src_tests || (path.file_name().is_some_and(|name| name == "tests.rs") && path.parent() == Some(&src_root)) {
+                continue;
+            }
             if path.is_dir() {
                 stack.push(path);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
