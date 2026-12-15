@@ -1918,7 +1918,7 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
-                if screen.platform.home.is_some() {
+                if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
                 }
                 NavigatorHere {}
@@ -2680,6 +2680,14 @@ fn TransportPanel() -> Element {
             }
         }
     }
+}
+
+/// Whether a window shows the place rail (Home, and the project open):
+/// where there's a Home, except in Session, which has no launcher in front
+/// (the owner's decision, `docs/apps.md`): its New and Open are in the tool
+/// bar, and a rail of the project alone says what the window shows.
+fn shows_place_rail(product: crate::launch::Product, home: bool) -> bool {
+    home && product != crate::launch::Product::Session
 }
 
 /// A button the arrangement's tool bar carries ahead of its zoom.
@@ -3564,6 +3572,14 @@ mod playhead_tests {
 #[cfg(test)]
 mod toolbar_tests {
     use super::{Press, Shown, ToolbarPress, toolbar_buttons, toolbar_id};
+
+    #[test]
+    fn session_has_no_place_rail_and_the_others_have_it_with_a_home() {
+        use crate::launch::Product;
+        assert!(!super::shows_place_rail(Product::Session, true), "no launcher in front of Session");
+        assert!(super::shows_place_rail(Product::Studio, true));
+        assert!(!super::shows_place_rail(Product::Studio, false), "no Home, no rail");
+    }
 
     fn labels(shown: Shown) -> Vec<(String, bool)> {
         toolbar_buttons(shown, false, false).into_iter().map(|button| (button.label, button.lit)).collect()
