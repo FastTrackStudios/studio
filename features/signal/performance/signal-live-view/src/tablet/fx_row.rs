@@ -82,7 +82,14 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
 
     let kind = super::routing::kind(block);
     let machine = face_binding::machine(&kind, block.algorithm.as_deref(), block.params.get("profile").copied());
-    let face = faces::editor_face(&kind, machine.as_deref())?;
+    let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default();
+    let pick = faces::Pick {
+        algorithm: machine.as_deref(),
+        name: &block.name,
+        capture,
+        bands: block.params.keys().any(|key| key.starts_with("freq_")),
+    };
+    let face = faces::editor_face(&kind, pick)?;
     // What each parameter holds now: the block's own value, else the
     // parameter's default (a rig that is not running has no parameters to
     // ask: the block's values stand alone).
@@ -105,7 +112,7 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
                 if leaf == "on" {
                     rig.set_bypass(&id, Some(value < 0.5));
                 } else if let Some((key, value)) = face_binding::to_block(&namespace, leaf, value) {
-                    rig.set_parameter(&id, key, value);
+                    rig.set_parameter(&id, &key, value);
                 }
             },
         }
