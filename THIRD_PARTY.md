@@ -28,6 +28,7 @@ fit Studio's engine:
 |---|---|---|
 | `engine/kontakt_ahdsr.rs` | the control-rate AHDSR, AHD-only, the voice ending on zero steps, step counts in f32; envelope time routes (`routed_steps`, `ReleaseRoutes`) | `ff7cc19c8`, `058a365b1`, `ea82a47a4`, `c81bc2111`, `980aebf7e`, `bd46b014d` |
 | `engine/kontakt_limiter.rs` | the classic Limiter | `e747c01dd`, `c432e5afd` |
+| `engine/kontakt_compressor.rs` | the Compressor in Enhanced mode; the Solid Bus Comp and its knob spline | `c432e5afd`, `06670bcb8`, `57032f49e` |
 | `engine/kontakt_saturation.rs` | Saturation, Enhanced and Classic modes | `0d1abd138`, `2928f5687` |
 | `engine/ksp_rand.rs` | KSP `random()` | `d3f7e1bb4` |
 | `engine/resample.rs` | the Normal resampler; High and Ultra's windowed sincs | `46eab28de`, `09ccf3c7b` |
@@ -38,7 +39,22 @@ fit Studio's engine:
 | `engine/mod.rs` (`stretch_ratio`) | TM2's speed law | `f91081890` |
 | `engine/voice.rs` (`Voice::kontakt_fade_out`) | a script fade's law, a later fade taking over | `973579ac2` |
 
-Some constants in these files were read out of Kontakt's binary by KONTRA's
-authors (the saturation tables; the AHDSR knob constants `ATTACK_KNOB`,
-`RELEASE_KNOB`; the flex curve knob's breakpoints in `kontakt_flex::curve_ratio`).
-The ports keep them as KONTRA has them.
+### Constants derived from Kontakt's binary
+
+These constants were derived from measurement/inspection of Kontakt's binary
+(Kontakt 8.7.1, macOS arm64) in the KONTRA fork, and ported as KONTRA has
+them:
+
+| Constants | Where | KONTRA commit |
+|---|---|---|
+| Saturation Enhanced's three 128-row tables (drive, make-up, wet) | `kontakt_saturation::ENHANCED` | `0d1abd138` |
+| Saturation Classic's polynomial coefficients and identity window | `kontakt_saturation::Classic` | `2928f5687` |
+| The control-rate AHDSR's attack curve (13.122363, 9.903488), 1.075/0.075 and 3/43 | `kontakt_ahdsr` | `ff7cc19c8` |
+| The AHDSR knob laws `ATTACK_KNOB` (0x410ec3c2), `RELEASE_KNOB` (0x4116efe2) | `kontakt_ahdsr` | `c81bc2111`, `bd46b014d` |
+| The flex curve knob's ratio breakpoints, the 5 ms first-stage wait, the ±1.05 release swing | `kontakt_flex` | `ce0988ea7` |
+| The classic Limiter's 32-slot line, 33-frame peak, 0.91 and `1/(1 + y²/4)` gain curve | `kontakt_limiter` | `e747c01dd`, `c432e5afd` |
+| The Compressor Enhanced's eight-segment curve (breaks and lines), 2513.2, 1778.3, 1.8, the ratio law (0.04, 0.13, 0.884) | `kontakt_compressor::Enhanced` | `c432e5afd` |
+| The Solid Bus Comp's ratio, offset, attack and release tables, ln 0.8, log2/32 detector, and the 11 spline knots of its threshold (0x7d51790) and make-up (0x7d517e8) | `kontakt_compressor::BusComp`, `BUS_*_KNOTS` | `06670bcb8`, `57032f49e` |
+| The windowed sinc tables' cutoffs and Kaiser betas (0.9/5.6, 1.03/9.0, 0.82/6.6) | `resample::sinc_tables` | `46eab28de` |
+| The classic EQ's knob chain (468.7109, 6.156954, the fast log2/exp2 constants) | `inserts::bell` | `6b09e303e`, `eb9e0f2e0` |
+| Time Machine II's speed law and score floor | `tm2`, `stretch_ratio` | `af3e76604`, `f91081890` |

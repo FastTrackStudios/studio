@@ -2491,7 +2491,8 @@ pub struct GroupFxSpec {
 /// One filter or EQ stage. `kind`: `legacy_lp1`, `legacy_lp2` (Kontakt's
 /// legacy filters, types 2 / 6), `sv_lp1`, `sv_lp2`, `sv_lp4` (the
 /// state-variable family, 50 / 52 / 55), `eq` (1–3 bands, 22–24),
-/// `saturation`, `saturation_classic`, `width` or `limiter`.
+/// `saturation`, `saturation_classic`, `width`, `limiter`,
+/// `compressor_enhanced` or `bus_comp`.
 #[derive(Debug, Clone, Facet)]
 pub struct FxStageSpec {
     pub kind: String,
@@ -2525,6 +2526,23 @@ pub struct FxStageSpec {
     pub input_db: f32,
     #[facet(default)]
     pub release_ms: f32,
+    /// `compressor_enhanced`: Kontakt's Compressor in Enhanced mode — its
+    /// saved threshold (dB, a level `2^(dB/6)`), ratio knob (0..=1, the
+    /// output slope over the threshold), attack (with `release_ms`) and the
+    /// link byte (`engine::kontakt_compressor::Enhanced`).
+    #[facet(default)]
+    pub threshold_db: f32,
+    #[facet(default)]
+    pub ratio: f32,
+    #[facet(default)]
+    pub attack_ms: f32,
+    #[facet(default)]
+    pub link: bool,
+    /// `bus_comp`: Solid Bus Comp's saved knobs, 0..=1: threshold, make-up,
+    /// attack, release, ratio, mix (`engine::kontakt_compressor::BusComp`;
+    /// `link` as above).
+    #[facet(default)]
+    pub knobs: Vec<f32>,
 }
 
 /// A controller route onto one stage's knob: the knob moves by

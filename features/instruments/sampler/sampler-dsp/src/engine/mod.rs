@@ -223,6 +223,7 @@ mod helpers;
 pub(crate) use helpers::kontakt_offset_frames;
 pub mod inserts;
 pub mod kontakt_ahdsr;
+pub mod kontakt_compressor;
 pub mod kontakt_flex;
 mod kontakt_legato;
 mod kontakt_limiter;
