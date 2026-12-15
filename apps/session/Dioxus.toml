@@ -22,6 +22,10 @@ icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
 # Paths are from apps/session (dx runs here). The lighting data: a session's
 # own lighting items are read with it (shown, not played).
 resources = ["../../features/lighting/shared/lighting-data"]
+# The plug-in hosting's helpers, beside `session` (scripts/bundle/lib.sh's
+# build_plugin_helpers puts them here as `<name>-<target triple>`): a mix's
+# plug-ins run sandboxed and are scanned out of process.
+external_bin = ["../../target/bundle/sandboxed-plugin", "../../target/bundle/clap-scan"]
 
 [bundle.macos]
 minimum_system_version = "13.0"

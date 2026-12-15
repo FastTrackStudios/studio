@@ -44,10 +44,11 @@ NOTARIZE="${NOTARIZE:-1}"
 KEYCHAIN="${KEYCHAIN:-fts-build.keychain}"
 APP="${APP:-studio}"
 case "$APP" in
-    studio) Name=Studio; programs="studio stage-viz" ;;
+    # The plug-in hosting's helpers ride with the apps that mix: Studio and Session.
+    studio) Name=Studio; programs="studio stage-viz sandboxed-plugin clap-scan" ;;
     ignition) Name=Ignition; programs="ignition stage-viz" ;;
     # No 3D stage: the lights are Ignition's.
-    session) Name=Session; programs="session" ;;
+    session) Name=Session; programs="session sandboxed-plugin clap-scan" ;;
     # The rig alone: no 3D stage either.
     signal) Name=Signal; programs="signal" ;;
     *) echo "ERROR: APP is studio, ignition, session or signal, not $APP" >&2; exit 1 ;;
@@ -71,6 +72,7 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
 [ "$APP" = session ] || [ "$APP" = signal ] || build_stage_viz "$PROFILE" "$triple" --config "$libs"
+[ "$APP" != studio ] && [ "$APP" != session ] || build_plugin_helpers "$PROFILE" "$triple" --config "$libs"
 # Signal draws its blocks with frame faces: generated here, bundled as resources.
 [ "$APP" != signal ] || build_signal_faces
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist
