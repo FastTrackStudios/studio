@@ -661,6 +661,8 @@ pub struct FlexEnv {
     /// Runs as Kontakt's control-rate AHDSR instead of the segments
     /// ([`Self::kontakt_ahdsr`]).
     kontakt: Option<super::kontakt_ahdsr::Ahdsr>,
+    /// The Kontakt AHDSR's release routes, read again at the key-up.
+    release_routes: Option<super::kontakt_ahdsr::ReleaseRoutes>,
 }
 
 impl FlexEnv {
@@ -712,6 +714,7 @@ impl FlexEnv {
             stops_voice: false,
             released: false,
             kontakt: None,
+            release_routes: None,
         })
     }
 
@@ -753,6 +756,30 @@ impl FlexEnv {
             stops_voice: true,
             released: false,
             kontakt: Some(super::kontakt_ahdsr::Ahdsr::new(settings)),
+            release_routes: None,
+        }
+    }
+
+    /// The Kontakt AHDSR's settings, when it runs one.
+    #[must_use]
+    pub fn kontakt_settings(&self) -> Option<super::kontakt_ahdsr::Settings> {
+        self.kontakt.as_ref().map(super::kontakt_ahdsr::Ahdsr::settings)
+    }
+
+    /// Keep a Kontakt AHDSR's release routes to read again at the key-up
+    /// ([`Self::reread_release`]).
+    #[must_use]
+    pub fn with_release_routes(mut self, routes: Option<super::kontakt_ahdsr::ReleaseRoutes>) -> Self {
+        self.release_routes = routes;
+        self
+    }
+
+    /// The key-up's read of the release routes, `cc` giving each
+    /// controller's value: the release, not yet started, takes the length
+    /// they set now.
+    pub fn reread_release(&mut self, cc: impl Fn(u8) -> u8) {
+        if let (Some(k), Some(routes)) = (self.kontakt.as_mut(), self.release_routes.as_ref()) {
+            k.set_release_steps(routes.steps(cc));
         }
     }
 
@@ -3055,6 +3082,20 @@ impl VoicePool {
     /// The key-up of `note` on `line` as the engine's envelopes take it:
     /// every non-release voice's flex envelope enters its release (a voice
     /// a script no longer tracks still ends with its envelope).
+    /// The key-up of `note` on `line` reads its voices' envelope release
+    /// routes again (`cc` the controllers now), before any release starts.
+    pub fn reread_release_times(&mut self, line: u8, note: u8, cc: impl Fn(u8) -> u8) {
+        for v in &mut self.voices {
+            if v.env_key == note
+                && v.line == line
+                && !matches!(v.kind, VoiceKind::Release)
+                && let Some(f) = &mut v.flex
+            {
+                f.reread_release(&cc);
+            }
+        }
+    }
+
     pub fn release_note_envelopes(&mut self, line: u8, note: u8) {
         for v in &mut self.voices {
             if v.env_key == note

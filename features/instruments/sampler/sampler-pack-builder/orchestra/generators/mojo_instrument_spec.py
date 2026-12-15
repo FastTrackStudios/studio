@@ -108,10 +108,31 @@ def ahdsr_line(groups, start):
     g = next(g for g in groups if g["index"] == start)
     env = next(e for e in g["envelopes"] if e["kind"] == "ENV_AHDSR" and e["target"] == "volume"
                and not e["bypassed"])
+    routes = time_routes(g)
     return (f"        amp_ahdsr {{ attack_ms {fmt(env['attack_ms'])}, hold_ms {fmt(env['hold_ms'])}, "
             f"decay_ms {fmt(env['decay_ms'])}, sustain {fmt(env['sustain'])}, "
             f"release_ms {fmt(env['release_ms'])}, curve {fmt(env['curve'])}, "
-            f"ahd_only {'true' if env['ahd_only'] else 'false'} }}")
+            f"ahd_only {'true' if env['ahd_only'] else 'false'}"
+            + (f", routes ( {' '.join(routes)} )" if routes else "") + " }")
+
+
+def time_routes(group):
+    """The group's modulators on its AHDSR's attack and release times, as
+    `amp_ahdsr` `routes`: a controller or the velocity scales the stage's
+    knob by `1 − (1 − x)·intensity` (engine::kontakt_ahdsr::routed_steps,
+    KONTRA c81bc2111), a negative intensity mirroring the source."""
+    out = []
+    for m in group.get("mods", []):
+        stage = {"ahdsr_attack": "attack", "ahdsr_release": "release"}.get(m.get("target"))
+        if stage is None or not m.get("intensity"):
+            continue
+        sign = -1.0 if m.get("negative") else 1.0
+        intensity = fmt(sign * m["intensity"])
+        if m.get("source_kind") == "velocity":
+            out.append(f"{{ stage {stage}, source velocity, intensity {intensity} }}")
+        elif m.get("source_kind") == "cc" and m.get("cc") is not None:
+            out.append(f"{{ stage {stage}, cc {m['cc']}, intensity {intensity} }}")
+    return out
 
 
 def layer_depths(art, start, names, groups):

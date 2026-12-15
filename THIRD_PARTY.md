@@ -26,7 +26,7 @@ fit Studio's engine:
 
 | File | What | KONTRA commit |
 |---|---|---|
-| `engine/kontakt_ahdsr.rs` | the control-rate AHDSR, AHD-only, the voice ending on zero steps | `ff7cc19c8`, `058a365b1`, `ea82a47a4` |
+| `engine/kontakt_ahdsr.rs` | the control-rate AHDSR, AHD-only, the voice ending on zero steps; envelope time routes (`routed_steps`, `ReleaseRoutes`) | `ff7cc19c8`, `058a365b1`, `ea82a47a4`, `c81bc2111`, `980aebf7e`, `bd46b014d` |
 | `engine/kontakt_limiter.rs` | the classic Limiter | `e747c01dd`, `c432e5afd` |
 | `engine/kontakt_saturation.rs` | Saturation, Enhanced mode | `0d1abd138` |
 | `engine/ksp_rand.rs` | KSP `random()` | `d3f7e1bb4` |
@@ -37,4 +37,5 @@ fit Studio's engine:
 | `engine/mod.rs` (`stretch_ratio`) | TM2's speed law | `f91081890` |
 
 Some constants in these files were read out of Kontakt's binary by KONTRA's
-authors (the saturation tables). The ports keep them as KONTRA has them.
+authors (the saturation tables; the AHDSR knob constants `ATTACK_KNOB`,
+`RELEASE_KNOB`). The ports keep them as KONTRA has them.

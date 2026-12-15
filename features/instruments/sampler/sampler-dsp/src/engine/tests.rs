@@ -1371,3 +1371,50 @@ fn indexed_zone_lookup_matches_the_full_scan() {
     }
     assert!(checked > 70_000);
 }
+
+/// An articulation's AHDSR with a CC81 release route and a velocity attack
+/// route (KONTRA c81bc2111, 980aebf7e): the note's start sets both, and the
+/// key-up reads the release route again.
+#[test]
+fn envelope_time_routes_set_the_attack_and_release() {
+    let spec = crate::LibrarySpec::from_styx(
+        "name \"r\"\n\
+         articulations ( {id Sus, label Sus, kind @Sustain,\n\
+           amp_ahdsr {attack_ms 19.307165, sustain 1, release_ms 10000,\n\
+             routes ( {stage attack, source velocity, intensity -1}\n\
+                      {stage release, cc 81, intensity 1} )}} )\n",
+    )
+    .expect("parse styx");
+    let rate = 48_000;
+    let cc81 = std::cell::Cell::new(85u8);
+    let cc = |n: u8| if n == 81 { cc81.get() } else { 0 };
+    let sources = TimeRouteSources { velocity: 4, cc: &cc };
+    let mut env = amp_env_for(&spec, "Sus", "", &VoiceKind::SustainLayer, true, rate, &sources).expect("an AHDSR");
+    let s = env.kontakt_settings().expect("Kontakt's AHDSR");
+    // velocity 4 at intensity −1: 25 steps; CC81 at 85: 596 ms
+    assert_eq!(s.attack, 25);
+    assert_eq!(s.release, kontakt_ahdsr::routed_steps(15_000, 85.0 / 127.0, 1.0, kontakt_ahdsr::RELEASE_KNOB, rate));
+    assert!((s.release as f32 / 1.5 - 596.1).abs() < 1.0, "{}", s.release);
+    // CC81 down to 20 before the key-up: the release is read again
+    cc81.set(20);
+    env.reread_release(cc);
+    let short = env.kontakt_settings().unwrap().release;
+    assert_eq!(short, kontakt_ahdsr::routed_steps(15_000, 20.0 / 127.0, 1.0, kontakt_ahdsr::RELEASE_KNOB, rate));
+    assert!(short < s.release);
+}
+
+/// A spec written before time routes (no `routes`) loads and plays its
+/// AHDSR's fixed times.
+#[test]
+fn an_ahdsr_without_routes_keeps_its_times() {
+    let spec = crate::LibrarySpec::from_styx(
+        "name \"r\"\n\
+         articulations ( {id Sus, label Sus, kind @Sustain, amp_ahdsr {attack_ms 20, sustain 1, release_ms 400}} )\n",
+    )
+    .expect("an old spec parses");
+    let cc = |_: u8| 127;
+    let sources = TimeRouteSources { velocity: 1, cc: &cc };
+    let env = amp_env_for(&spec, "Sus", "", &VoiceKind::SustainLayer, true, 48_000, &sources).unwrap();
+    let s = env.kontakt_settings().unwrap();
+    assert_eq!((s.attack, s.release), (30, 600));
+}

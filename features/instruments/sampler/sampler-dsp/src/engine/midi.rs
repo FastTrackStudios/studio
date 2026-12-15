@@ -577,6 +577,7 @@ impl SampleEngine {
         self.held_notes.remove(&note);
         self.deferred_note_off_velocities.remove(&note);
         self.trace_push(TraceKind::NoteOff { note });
+        self.reread_release_times(note);
         if self.fretted_note_off(note) {
             return;
         }
@@ -3029,6 +3030,12 @@ impl SampleEngine {
         // freeze at their hold level while held (indefinite sustain); shorts and
         // releases play their decoded decay one-shot.
         let flex_artic = zone_artic;
+        let route_line = self.cur_line;
+        let route_cc = |cc: u8| self.line_cc(route_line, cc);
+        let sources = TimeRouteSources {
+            velocity: self.last_velocity,
+            cc: &route_cc,
+        };
         let flex_env = amp_env_for(
             &self.patch.spec,
             &flex_artic,
@@ -3036,6 +3043,7 @@ impl SampleEngine {
             &kind,
             is_sustain_layer,
             self.sample_rate,
+            &sources,
         );
         let flex_env2 = self
             .patch
