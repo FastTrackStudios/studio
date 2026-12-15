@@ -603,7 +603,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         }
                     }
                     if fx_on() {
-                        Dock { fx_row::FxRow { main_width: main_width(sidebar()) } }
+                        Dock { fx_row::FxRow { main_width: main_width(sidebar()), window_h: window_height() } }
                     } else if docked() {
                         // Collapsed by default, as old Signal's iPad had them
                         // under the chart (its `TouchSwitches` Compact: both
@@ -681,6 +681,11 @@ fn main_width(sidebar: bool) -> f64 {
         return 0.0;
     }
     window - if sidebar { f64::from(shell::sidebar_w()) } else { 0.0 }
+}
+
+/// The window's height, pt (0 before the window is measured).
+fn window_height() -> f64 {
+    try_consume_context::<shell::WindowSize>().map_or(0.0, |size| size.0.read().1)
 }
 
 /// Under this window width (pt) the foot bar's buttons drop their labels.
