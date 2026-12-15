@@ -120,7 +120,7 @@ fn stack_edit(profile: &Profile, ask: &signal_live::StackEdit) -> Result<signal_
     };
     Ok(match ask {
         Wanted::RenameProfile { name } => Edit::RenameProfile { name: name.clone() },
-        Wanted::NewStack { name, colour } => Edit::NewStack { name: name.clone(), colour: colour.clone().unwrap_or_else(|| NEW_STACK_COLOUR.to_owned()) },
+        Wanted::NewStack { name, colour } => Edit::NewStack { name: name.clone(), colour: colour.clone().unwrap_or_else(|| NEW_STACK_COLOUR.to_owned()), from: PatchFrom::Empty },
         Wanted::RenameStack { stack: s, name } => Edit::RenameStack { stack: stack(s)?, name: name.clone() },
         Wanted::DeleteStack { stack: s } => Edit::DeleteStack { stack: stack(s)? },
         Wanted::MoveStack { stack: s, to } => Edit::MoveStack { stack: stack(s)?, to: *to },

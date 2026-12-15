@@ -37,6 +37,7 @@ pub mod status;
 pub mod song_stacks;
 #[allow(dead_code)]
 mod switches;
+mod take;
 #[allow(dead_code)]
 pub mod tokens;
 mod topbar;
