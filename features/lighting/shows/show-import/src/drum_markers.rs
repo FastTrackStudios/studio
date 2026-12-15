@@ -98,6 +98,7 @@ pub fn migration(project: &ProjectState) -> Migration {
     let mut tracks = Vec::new();
     let mut drums: Vec<(String, Vec<Hit>)> = by_drum.into_iter().collect();
     drums.sort_by_key(|(drum, _)| drum_hits::pitch_of(drum).unwrap_or(u8::MAX));
+    #[expect(clippy::explicit_counter_loop, reason = "next_item numbers the items made, which is not the drum's place")]
     for (drum, mut hits) in drums {
         hits.sort_by(|a, b| a.at.total_cmp(&b.at));
         let title = title(&drum);

@@ -882,6 +882,11 @@ impl Profile {
     }
 }
 
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type MacroStep = show::MacroStep;
+pub type Macro = show::Macro;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1338,7 +1343,3 @@ mod tests {
         }
     }
 }
-
-// Moved up into the `show` contract; these names keep their old paths.
-pub type MacroStep = show::MacroStep;
-pub type Macro = show::Macro;

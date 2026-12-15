@@ -90,7 +90,7 @@ fn a_held_look_lights_every_fixture_through_its_own_map() {
     }
     let lit = venue.patch().iter().filter(|(_, fixture)| fixture.map.offset_of(&fixture::Attribute::Dimmer).is_some()).count();
     assert!(lit > 10, "room 138 has a rig with dimmers: {lit}");
-    assert_eq!(bytes.iter().filter(|(_, _, level)| *level == 255).count() >= lit, true, "every dimmer up");
+    assert!(bytes.iter().filter(|(_, _, level)| *level == 255).count() >= lit, "every dimmer up");
     for (_, fixture) in venue.patch().iter() {
         if let Some(offset) = fixture.map.offset_of(&fixture::Attribute::Dimmer) {
             let at = usize::from(fixture.address.start_channel - 1 + offset);

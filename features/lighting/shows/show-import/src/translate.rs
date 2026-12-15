@@ -137,6 +137,7 @@ pub struct Counts {
 struct Part {
     /// The target's lane name (a role's name, or the roles of a union).
     role: String,
+    #[expect(dead_code, reason = "read with the cue's raw values, which the import will want")]
     target: Option<Target>,
     /// Raw values, as the old recipe wrote them: `[attribute, value]`.
     raw: Vec<Value>,

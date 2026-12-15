@@ -35,7 +35,7 @@ impl Recording {
         if frame == 0 || hz == 0 {
             return Err("a recording needs a universe and a rate".to_owned());
         }
-        if raw.is_empty() || raw.len() % frame != 0 {
+        if raw.is_empty() || !raw.len().is_multiple_of(frame) {
             return Err(format!("{} bytes aren't whole frames of {frame}", raw.len()));
         }
         Ok(Recording { hz, universes: universes.to_vec(), raw })
@@ -66,6 +66,7 @@ impl Recording {
     }
 
     /// Frame `k`'s levels, by universe.
+    #[expect(clippy::chunks_exact_to_as_chunks, reason = "each universe is handed out as a slice")]
     pub fn levels(&self, k: usize) -> impl Iterator<Item = (u16, &[u8])> {
         let frame = UNIVERSE_LEN * self.universes.len();
         let bytes = self.raw.get(k * frame..(k + 1) * frame).unwrap_or_default();

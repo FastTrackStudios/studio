@@ -188,7 +188,6 @@ pub enum ListRestart {
 }
 
 impl ListRestart {
-    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
     #[must_use]
     pub const fn is_first(&self) -> bool {
         matches!(self, Self::First)
