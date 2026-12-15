@@ -2293,7 +2293,7 @@ mod items_kept {
     fn the_items_read_once_are_kept_until_the_documents_items_change_here_or_from_another_copy() {
         let mut ours = LoroProject::new(1);
         let mut theirs = LoroProject::new(2);
-        let mut send = |from: &mut LoroProject, actions: Vec<ProjectAction>, to: &mut LoroProject| {
+        let send = |from: &mut LoroProject, actions: Vec<ProjectAction>, to: &mut LoroProject| {
             let change = from.execute_all(&actions).expect("an edit");
             to.receive(&[change]).expect("taken in");
             read_whole(from);

@@ -445,6 +445,7 @@ pub fn TouchSwitches(
 /// performer screen's tiles (rounded, 8 px apart), they fill the height
 /// they're given.
 #[component]
+#[allow(deprecated, reason = "dioxus warns of a key on the second tile of a block; both carry one")]
 pub fn PhoneSwitches() -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();

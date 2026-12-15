@@ -27,7 +27,7 @@ fn tokens(name: &str, underscore: bool) -> impl Iterator<Item = String> + '_ {
 #[must_use]
 pub fn class_of_name<'a>(preset: &'a Preset, name: &str) -> Option<&'a ClassSpec> {
     let head = tokens(name, false).next().unwrap_or_default();
-    if let Some(class) = preset.classes.iter().find(|c| c.tokens.iter().any(|t| *t == head)) {
+    if let Some(class) = preset.classes.iter().find(|c| c.tokens.contains(&head)) {
         return Some(class);
     }
     let lower = name.to_ascii_lowercase();
@@ -46,7 +46,7 @@ pub fn class_of_any_token<'a>(preset: &'a Preset, name: &str) -> Option<&'a Clas
 #[must_use]
 pub fn is_group_folder(preset: &Preset, name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
-    preset.group_folders.iter().any(|f| *f == n)
+    preset.group_folders.contains(&n)
 }
 
 /// The lane a folder name claims for everything under it, if any

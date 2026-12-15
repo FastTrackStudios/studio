@@ -15742,6 +15742,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "part-charts"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "schemars",
+ "serde",
+ "setlist",
+ "song",
+ "song-key",
+ "spelling",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20004,6 +20017,7 @@ dependencies = [
  "signal-pages",
  "signal-performance",
  "signal-performance-conformance",
+ "signal-performance-fake",
  "signal-performance-store",
  "signal-rig-link",
  "song-base",
@@ -20017,6 +20031,7 @@ dependencies = [
  "transient-engine",
  "transport-link",
  "unison-engine",
+ "web-carrier",
 ]
 
 [[package]]
@@ -21957,6 +21972,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "carrier",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
@@ -21964,6 +21980,7 @@ dependencies = [
  "setlist",
  "setlist-files",
  "signal-rig-link",
+ "web-carrier",
  "web-drive-access",
 ]
 
@@ -25894,6 +25911,22 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu 30.0.2",
+]
+
+[[package]]
+name = "web-carrier"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-conformance",
+ "carrier-fake",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "tungstenite 0.30.0",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

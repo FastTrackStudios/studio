@@ -14,8 +14,11 @@ use video_item::{RecordAction, RecordError, recording::{ClockAlignment, RecordSt
 use video_recorder::VideoRecorder;
 
 /// Each file written: (its name, each frame's first byte and repeat, finished).
+/// One file written: its name, its frames, whether it was closed.
+type Written = (String, Vec<(u8, u64)>, bool);
+
 #[derive(Clone, Default)]
-struct Memory(Arc<Mutex<Vec<(String, Vec<(u8, u64)>, bool)>>>);
+struct Memory(Arc<Mutex<Vec<Written>>>);
 
 struct File {
     files: Memory,

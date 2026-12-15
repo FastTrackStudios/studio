@@ -43,7 +43,7 @@ fn verify_all_busk_ops_during_playback(convert_show: bool) {
         block_frames: 480,
         ..Config::default()
     };
-    let reference = studio_parts::start(cfg.clone()).expect("start reference engine");
+    let reference = studio_parts::start(cfg).expect("start reference engine");
     let busked = studio_parts::start(cfg).expect("start busked engine");
 
     load_show(&reference, &imported, effects_ref.path(), convert_show);
@@ -195,7 +195,7 @@ fn chained_busk_operations_back_to_back_preserve_show_state() {
         block_frames: 480,
         ..Config::default()
     };
-    let reference = studio_parts::start(cfg.clone()).expect("start reference");
+    let reference = studio_parts::start(cfg).expect("start reference");
     let busked = studio_parts::start(cfg).expect("start busked");
     load_show(&reference, &imported, effects_ref.path(), false);
     load_show(&busked, &imported, effects_busk.path(), false);
@@ -272,7 +272,7 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
     let effects_ref = tempfile::tempdir().expect("effects tempdir");
     let effects_busk = tempfile::tempdir().expect("effects tempdir");
     let cfg = Config { output: Output::Offline, block_frames: 480, ..Config::default() };
-    let reference = studio_parts::start(cfg.clone()).expect("start reference");
+    let reference = studio_parts::start(cfg).expect("start reference");
     let busked = studio_parts::start(cfg).expect("start busked");
     load_show(&reference, &imported, effects_ref.path(), true);
     load_show(&busked, &imported, effects_busk.path(), true);

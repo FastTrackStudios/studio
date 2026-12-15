@@ -236,7 +236,7 @@ pub(super) fn show_of_song(project: &ProjectState, args: &Value) -> Result<Value
             let key = json!([track, placed.item.id.0, clip.lane.0, what, clip.intensity, clip.muted, lane_muted, target]);
             if let Some(last) = rows.last_mut().filter(|row| row["_key"] == key && (row["_to"].as_f64().unwrap_or(0.0) - placed.from).abs() < 0.05) {
                 last["_to"] = json!(placed.to);
-                last["clips"].as_array_mut().map(|c| c.push(json!(placed.clip.0)));
+                if let Some(c) = last["clips"].as_array_mut() { c.push(json!(placed.clip.0)) }
                 continue;
             }
             let mut row = json!({

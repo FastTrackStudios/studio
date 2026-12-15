@@ -256,19 +256,19 @@ fn read_part(part: roxmltree::Node<'_, '_>, unpitched: &BTreeMap<String, u8>) ->
                         };
                         transposes = transpose != Transpose::default();
                     }
-                    if let Some(k) = child(element, "key") {
-                        if let Some(fifths) = number(k, "fifths") {
-                            // The written key moved to concert pitch: a
-                            // semitone is seven fifths.
-                            let concert = (fifths as i32 + 7 * transpose.chromatic).rem_euclid(12);
-                            let concert = if concert > 6 { concert - 12 } else { concert };
-                            key = Some((concert, text_of(k, "mode").as_deref() == Some("minor")));
-                        }
+                    if let Some(k) = child(element, "key")
+                        && let Some(fifths) = number(k, "fifths")
+                    {
+                        // The written key moved to concert pitch: a
+                        // semitone is seven fifths.
+                        let concert = (fifths as i32 + 7 * transpose.chromatic).rem_euclid(12);
+                        let concert = if concert > 6 { concert - 12 } else { concert };
+                        key = Some((concert, text_of(k, "mode").as_deref() == Some("minor")));
                     }
-                    if let Some(t) = child(element, "time") {
-                        if let (Some(beats), Some(beat_type)) = (number(t, "beats"), number(t, "beat-type")) {
-                            time = (beats as u32, beat_type as u32);
-                        }
+                    if let Some(t) = child(element, "time")
+                        && let (Some(beats), Some(beat_type)) = (number(t, "beats"), number(t, "beat-type"))
+                    {
+                        time = (beats as u32, beat_type as u32);
                     }
                 }
                 "backup" => cursor -= number(element, "duration").unwrap_or(0.0),
@@ -333,14 +333,14 @@ fn read_part(part: roxmltree::Node<'_, '_>, unpitched: &BTreeMap<String, u8>) ->
                     let start_q = measure_start + start / divisions;
                     let length_q = duration / divisions;
                     // A tie's second note is the first one, longer.
-                    if ties.contains(&"stop") {
-                        if let Some(&index) = open_ties.get(&(pitch, voice.clone())) {
-                            notes[index].length = start_q + length_q - notes[index].start;
-                            if !ties.contains(&"start") {
-                                open_ties.remove(&(pitch, voice));
-                            }
-                            continue;
+                    if ties.contains(&"stop")
+                        && let Some(&index) = open_ties.get(&(pitch, voice.clone()))
+                    {
+                        notes[index].length = start_q + length_q - notes[index].start;
+                        if !ties.contains(&"start") {
+                            open_ties.remove(&(pitch, voice));
                         }
+                        continue;
                     }
                     let mut notation = Vec::new();
                     let mut velocity = level;

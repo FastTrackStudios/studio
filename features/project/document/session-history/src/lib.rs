@@ -22,6 +22,8 @@
 //! - **neither**: a new, empty session.
 //!
 //! Without a folder it's a document in memory, as `project-document` is.
+#![expect(clippy::result_large_err, reason = "SessionError says where and why a session did not read or write")]
+
 
 mod kept;
 mod store;

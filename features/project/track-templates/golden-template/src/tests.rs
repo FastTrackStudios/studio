@@ -147,7 +147,7 @@ fn every_effect_maps_or_says_why_not() {
     for (at, fx) in golden.all_fx() {
         match effects::map(fx, &filled) {
             Ok(mapped) => {
-                assert_eq!(mapped.slot.params.len() + mapped.dropped.len() >= fx.set.len(), true, "{at}: every setting set or reported");
+                assert!(mapped.slot.params.len() + mapped.dropped.len() >= fx.set.len(), "{at}: every setting set or reported");
                 dropped.extend(mapped.dropped.into_iter().map(|d| format!("{at}: {} {}={}: {}", d.effect, d.setting, d.value, d.why)));
             }
             Err(Unmapped::Unavailable { effect, why }) => unavailable.push(format!("{at}: {effect}: {why}")),

@@ -304,7 +304,7 @@ impl Ahead for Ramp {
     fn render(&mut self, at: f64, frames: usize, feed: &mut Feed) {
         let offset = self.0.load(Ordering::Relaxed) as f32;
         feed.reset(frames, 1, 0);
-        for (k, frame) in feed.master.chunks_exact_mut(2).enumerate() {
+        for (k, frame) in feed.master.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             frame.fill(at as f32 + k as f32 + offset);
         }
     }

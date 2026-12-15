@@ -28,7 +28,9 @@ fn program(len: usize) -> Vec<f64> {
 }
 
 /// delay-dsp's `chain_variants`, as is.
-fn variants() -> Vec<(&'static str, Box<dyn Fn(&mut DelayChain)>)> {
+type Variant = (&'static str, Box<dyn Fn(&mut DelayChain)>);
+
+fn variants() -> Vec<Variant> {
     vec![
         ("plain", Box::new(|_: &mut DelayChain| {})),
         (

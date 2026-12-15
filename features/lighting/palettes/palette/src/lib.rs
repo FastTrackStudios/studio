@@ -471,7 +471,7 @@ impl Palettes {
             Body::Colour(c) if ![c.red, c.green, c.blue].into_iter().all(unit) => bad("a colour's red, green and blue are 0 to 1"),
             Body::Colour(c) if c.quality.is_some_and(|q| !unit(q)) => bad("a colour's quality is 0 to 1"),
             Body::Split(split) if split.colours.is_empty() => bad("a split holds at least one colour"),
-            Body::Split(split) if split.colours.iter().any(|c| *c == palette.name) => bad("a split can't name itself"),
+            Body::Split(split) if split.colours.contains(&palette.name) => bad("a split can't name itself"),
             Body::Position(Position::FocusPoint { x, y, z } | Position::Direction { x, y, z }) if ![x, y, z].iter().all(|v| v.is_finite()) => bad("a position's coordinates are finite"),
             Body::Position(Position::Direction { x, y, z }) if *x == 0.0 && *y == 0.0 && *z == 0.0 => bad("a direction can't be nowhere"),
             Body::Position(Position::PanTilt { pan, tilt }) if !pan.is_finite() || !tilt.is_finite() => bad("pan and tilt are finite"),

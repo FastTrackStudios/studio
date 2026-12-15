@@ -271,7 +271,7 @@ fn App(windowed: bool, width: f64, #[props(default)] ignition: Option<String>) -
     rsx! {
         launcher_view::LauncherPage { home, at, order, session, song, width, on_does, now, on_now,
             page: match (&ignition, at.read().tab()) {
-                (Some(state), Some(tab)) if tab == launcher_model::navigation::Tab::Ignition => rsx! { ignition::DevIgnition { state: state.clone() } },
+                (Some(state), Some(launcher_model::navigation::Tab::Ignition)) => rsx! { ignition::DevIgnition { state: state.clone() } },
                 _ => rsx! {},
             },
         }

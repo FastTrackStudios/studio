@@ -243,7 +243,7 @@ fn loop_recording_three_passes_makes_three_takes_on_three_lanes_and_the_last_pla
     let mut position = start;
     for _ in 0..(3 * 3 + 1) {
         let left = end - position;
-        let jump = (left < i64::from(BLOCK)).then(|| (left as u32, start));
+        let jump = (left < i64::from(BLOCK)).then_some((left as u32, start));
         bench.block(position, true, jump);
         position = match jump {
             Some((at, to)) => to + i64::from(BLOCK - at),

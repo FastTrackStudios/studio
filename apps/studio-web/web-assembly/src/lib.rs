@@ -10,7 +10,59 @@ use drive_access::{
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
-pub use signal_rig_link::{Command as RigCommand, LinkedRig, RigState as LinkedRigState, builtin_parameters};
+pub use signal_rig_link::{Command as RigCommand, Dialled, LinkedRig, RigDial, RigState as LinkedRigState, builtin_parameters};
+/// Live mode's link to a machine's rig: the dial the screen polls, and the
+/// carrier and socket under it (`web-carrier`), kept by the page.
+#[cfg(target_arch = "wasm32")]
+pub struct RigLink {
+    pub dial: std::cell::RefCell<RigDial>,
+    carrier: web_carrier::WebCarrier,
+    socket: web_carrier::Socket,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl RigLink {
+    /// Into the relay of the machine whose gateway is at `url` (`wss://…`),
+    /// with its rig link's `pass`, as peer `me`.
+    ///
+    /// # Errors
+    ///
+    /// Nothing answered there, or the pass was turned away (the gateway's words).
+    pub async fn open(url: &str, pass: &str, me: u64) -> Result<RigLink, String> {
+        let (carrier, socket) = web_carrier::open(url, carrier::PeerId(me), pass).await?;
+        let dial = RigDial::new(std::sync::Arc::new(carrier.clone()), std::sync::Arc::new(builtin_parameters));
+        Ok(RigLink { dial: std::cell::RefCell::new(dial), carrier, socket })
+    }
+
+    /// The screen's calls sent and the machine's answers heard
+    /// (`RigDial::poll`), then written to the socket. Whether what the
+    /// machine plays changed.
+    pub fn poll(&self) -> bool {
+        let changed = self.dial.borrow_mut().poll();
+        self.socket.flush();
+        changed
+    }
+
+    /// Write what the dial queued (a Load, an Unload).
+    pub fn flush(&self) {
+        self.socket.flush();
+    }
+
+    /// Ask for the control link's round trip.
+    pub fn ping(&self) {
+        self.socket.ping();
+    }
+
+    /// The control link's last round trip, ms.
+    pub fn round_trip_ms(&self) -> Option<f64> {
+        self.carrier.round_trip_ms()
+    }
+
+    /// Why the connection ended, if it has.
+    pub fn ended(&self) -> Option<String> {
+        self.carrier.ended()
+    }
+}
 pub use web_drive_access::{Crowd, Heard, WebDrive, sign_in};
 
 /// The setlist store the page runs: the org's folders, in memory.

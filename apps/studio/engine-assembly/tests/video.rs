@@ -7,6 +7,7 @@
 //! there's no decoder (not macOS), the picture stays black.
 
 mod studio_parts;
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use item::{ItemAction, ItemId};
@@ -16,6 +17,7 @@ use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 use video_decoder::card;
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "the picture test runs on macOS"))]
 const HZ: u64 = 48_000;
 const BLOCK: u32 = 480;
 
@@ -40,6 +42,7 @@ fn engine(folder: &std::path::Path) -> Engine {
 }
 
 /// The frame showing at the clock frame being heard, by its colour.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "the picture test runs on macOS"))]
 fn showing(engine: &Engine) -> Option<u64> {
     let frame = engine.picture_at(engine.heard_frame())?;
     let pool = engine.video_pool();

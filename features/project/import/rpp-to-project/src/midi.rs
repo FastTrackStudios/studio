@@ -37,7 +37,8 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
     let per_quarter = i64::from(source.ticks_per_qn.max(1));
     let scale = |ticks: i64| (ticks * TICKS_PER_QUARTER + per_quarter / 2).div_euclid(per_quarter);
     let mut content = MidiItem::new();
-    let mut open: BTreeMap<(u8, u8), Vec<(i64, u8, bool)>> = BTreeMap::new();
+    type Open = BTreeMap<(u8, u8), Vec<(i64, u8, bool)>>;
+    let mut open: Open = BTreeMap::new();
     let mut at = 0i64;
     let mut last = 0i64;
     let (mut note_id, mut event_id) = (1u64, 1u64);
@@ -149,6 +150,7 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
 
 /// The item's notation as REAPER's type-15 texts, `(tick, text)` in time
 /// order: what writing it back into a REAPER file puts there.
+#[cfg_attr(not(test), expect(dead_code, reason = "what writing it back into a REAPER file puts there: the tests check it"))]
 pub(crate) fn reaper_notation(content: &MidiItem) -> Vec<(i64, String)> {
     let mut out: Vec<(i64, String)> = Vec::new();
     for event in content.events.values() {

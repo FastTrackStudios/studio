@@ -39,7 +39,7 @@ impl Weight {
     pub fn effect(self, n: usize) -> &'static str {
         match self {
             Weight::Light => "fts:eq",
-            Weight::Medium if n % 2 == 0 => "fts:eq",
+            Weight::Medium if n.is_multiple_of(2) => "fts:eq",
             Weight::Medium => "fts:comp",
             Weight::Heavy => "fts:reverb",
         }

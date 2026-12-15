@@ -229,7 +229,8 @@ pub fn face() -> Face {
             (parts::log_pos(8000.0, 1000.0, 48000.0), "8k"),
             (1.0, "48k"),
         ];
-        let knobs: [(&str, &str, &str, f64, f64, &[(f64, &str)]); 8] = [
+        type Knob<'a> = (&'a str, &'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
+        let knobs: [Knob<'_>; 8] = [
             ("drive", "Drive", "red", 96.0, 54.0, parts::PCT_MARKS),
             (
                 "ceiling",
@@ -465,7 +466,8 @@ pub fn tall_face() -> Face {
             (parts::log_pos(8000.0, 1000.0, 48000.0), "8k"),
             (1.0, "48k"),
         ];
-        let knobs: [(&str, &str, &str, f64, f64, &[(f64, &str)]); 8] = [
+        type Knob<'a> = (&'a str, &'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
+        let knobs: [Knob<'_>; 8] = [
             ("drive", "Drive", "red", 64.0, 58.0, parts::PCT_MARKS),
             (
                 "ceiling",

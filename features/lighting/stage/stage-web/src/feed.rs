@@ -138,7 +138,9 @@ fn copy(from: &DmxUniverses, to: &DmxUniverses) {
 pub fn take_frames(message: &[u8], into: &DmxUniverses) -> usize {
     const ONE: usize = 2 + stage_3d::dmx::UNIVERSE_LEN;
     message
-        .chunks_exact(ONE)
+        .as_chunks::<ONE>()
+        .0
+        .iter()
         .filter_map(|chunk| {
             let (number, levels) = chunk.split_first_chunk::<2>()?;
             into.write_universe(u16::from_le_bytes(*number), levels);

@@ -93,6 +93,7 @@ impl Joined {
     }
 
     /// The people here, by name.
+    #[allow(dead_code, reason = "the bench's tests read it; its binary does not")]
     pub fn people(&self) -> Vec<String> {
         self.session.devices().iter().filter_map(|device| self.session.person(device.author.person).map(|person| person.name.clone())).collect()
     }

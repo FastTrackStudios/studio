@@ -310,7 +310,7 @@ fn recalling_a_look_releases_the_rest_and_plays_its_cell() {
     let soloist = pressed(&Live::default(), PlaybackAction::SelectEntry { column: ZONES, entry: EntryId(1) });
     let walk_in = pressed(&soloist, PlaybackAction::SelectEntry { column: LOOKS, entry: EntryId(1) });
     let recalled = pressed(&walk_in, PlaybackAction::RecallLook { look: SET, energy: 0.00, focus: Focus::Lead.at(), fade: None });
-    assert!(recalled.columns.get(&LOOKS).is_none(), "released");
+    assert!(!recalled.columns.contains_key(&LOOKS), "released");
     assert_eq!(recalled.columns[&ZONES].live, vec![EntryId(1)], "a protected column stays");
     let wash = &recalled.columns[&WASH];
     assert_eq!((wash.live.clone(), wash.params.level, wash.owner.clone(), wash.since), (vec![EntryId(2)], 0.6, by.clone(), Some(4.0)));

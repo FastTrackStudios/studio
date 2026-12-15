@@ -630,6 +630,7 @@ impl Lens {
         }
         let mut id = project.declared.next_id();
         let mut made = Vec::new();
+        #[expect(clippy::explicit_counter_loop, reason = "id numbers the cues made, which is not the finding's place")]
         for finding in wanted {
             let (from, to) = (finding["from"].as_f64().unwrap_or(0.0), finding["to"].as_f64().unwrap_or(0.0));
             // Over the section it's in, so a finding inside it found again a
@@ -1692,16 +1693,15 @@ fn brief(project: &ProjectState, chart: Option<&Value>) -> Value {
     // energy is, said by whoever wrote the chart.
     let dynamics: Vec<(f64, String)> = chart["events"].as_array().into_iter().flatten().filter(|e| e["kind"] == "dynamic").filter_map(|e| Some((e["at"]["seconds"].as_f64()?, e["what"].as_str()?.to_owned()))).collect();
     for (section, region) in sections.iter_mut().zip(project.marks.regions()) {
-        if let Some((_, what)) = dynamics.iter().filter(|(at, _)| *at <= region.start + NEAR).last().or_else(|| dynamics.iter().find(|(at, _)| *at < region.end)) {
+        if let Some((_, what)) = dynamics.iter().rfind(|(at, _)| *at <= region.start + NEAR).or_else(|| dynamics.iter().find(|(at, _)| *at < region.end)) {
             section["dynamic"] = json!(what);
         }
-        if density_says.is_some() {
-            if let Some(fields) = section.as_object_mut() {
+        if density_says.is_some()
+            && let Some(fields) = section.as_object_mut() {
                 for field in ["playing", "density", "enter", "leave"] {
                     fields.remove(field);
                 }
             }
-        }
     }
     json!({
         "tempo": { "bpm": tempo.bpm, "signature": tempo.signature, "changes": changes },
@@ -2333,6 +2333,9 @@ fn resting_aims(project: &ProjectState) -> BTreeMap<fixture::ChanId, (String, (f
         .collect()
 }
 
+/// Where a fixture is aimed: from, to (pan, tilt).
+type Aim = ((f32, f32), (f32, f32));
+
 /// What one group did over a span.
 #[derive(Default)]
 struct Summary {
@@ -2342,7 +2345,7 @@ struct Summary {
     colours: BTreeMap<String, usize>,
     /// Each mover's own pan and tilt range, once the span has settled (a
     /// re-aim at a section's start, fading in, isn't movement in it).
-    aims: BTreeMap<fixture::ChanId, ((f32, f32), (f32, f32))>,
+    aims: BTreeMap<fixture::ChanId, Aim>,
     strobe: f32,
     lit_samples: usize,
 }

@@ -68,6 +68,7 @@ pub const MAX_FRAMES: u32 = 1024;
 /// `{"load": <ProjectState>}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Command {
     /// Play this project from now on (a song opened, or the whole project
     /// sent again after a change the page made itself).

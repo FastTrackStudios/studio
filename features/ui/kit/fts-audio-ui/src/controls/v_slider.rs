@@ -55,7 +55,7 @@ pub fn VSlider(
             }
 
             div {
-                style: format!("display:flex; align-items:stretch; gap:6px;"),
+                style: "display:flex; align-items:stretch; gap:6px;".to_string(),
 
                 div {
                     style: format!(

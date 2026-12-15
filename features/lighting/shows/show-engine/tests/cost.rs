@@ -150,7 +150,7 @@ fn what_live_evaluation_costs_by_fixture_count() {
     let mut rows = vec![("Bye Bye Bye at Norco".to_string(), 69, measure(norco(), &song, &tempo, 60.0))];
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     for n in [8_u32, 69, 128, 512] {
-        rows.push((format!("RGBW pars, a cue a beat"), n, measure(pars(n), &chase(n), &tempo, 20.0)));
+        rows.push((String::from("RGBW pars, a cue a beat"), n, measure(pars(n), &chase(n), &tempo, 20.0)));
     }
     for (rig, n, cost) in rows {
         println!(

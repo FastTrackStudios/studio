@@ -252,7 +252,8 @@ pub fn actions(project: &ProjectState, chords: &[Chord], ids: &mut Ids) -> Vec<P
     for (track, patch) in [(piano_track, Patch::Piano), (pad_track, Patch::Pad), (arp_track, Patch::Arp)] {
         actions.push(placeholder_chain(track, patch, ids.block()));
     }
-    let parts: [(TrackId, fn(Kind, &[Chord]) -> Option<Content>); 3] = [(piano_track, piano), (pad_track, pad), (arp_track, arp)];
+    type Maker = fn(Kind, &[Chord]) -> Option<Content>;
+    let parts: [(TrackId, Maker); 3] = [(piano_track, piano), (pad_track, pad), (arp_track, arp)];
     for (name, start, end) in sections(project) {
         let under = chords_in(chords, start, end);
         if under.is_empty() {

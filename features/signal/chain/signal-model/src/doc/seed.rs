@@ -270,7 +270,9 @@ fn profiles() -> Vec<Profile> {
 }
 
 /// The songs: (title, album, scenes as (scene name, patch slug)).
-const SONGS: &[(&str, Option<&str>, &[(&str, &str)])] = &[
+type SongSeed = (&'static str, Option<&'static str>, &'static [(&'static str, &'static str)]);
+
+const SONGS: &[SongSeed] = &[
     // ── the live song library ──
     (
         "Rise and Shine",

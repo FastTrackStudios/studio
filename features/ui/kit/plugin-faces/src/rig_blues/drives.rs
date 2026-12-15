@@ -1364,7 +1364,7 @@ pub fn cry_baby() -> Face {
                 0.0,
                 gw,
                 gh,
-                draw::solid(if toe { "#000000" } else { "#000000" }),
+                draw::solid("#000000"),
             );
             let shade = b.add(g, draw::with_opacity(shade, 0.0));
             let tip = if toe {

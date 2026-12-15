@@ -61,6 +61,7 @@ pub struct Tile {
 /// fixtures in the order a column lists them.
 pub struct Show {
     lights: ItemLights,
+    #[expect(dead_code, reason = "the project the show plays in, kept with the lights drawn from it")]
     project: Arc<ProjectState>,
     /// The rig the show plays on: the paired venue's patch and fixture
     /// types (a paired session holds none of its own), else the session's.
@@ -305,6 +306,9 @@ type Asked = (TileKey, Arc<ProjectState>, ItemId);
 /// it (tiles of it still asked for while an edit's are made).
 const KEPT_GRIDS: usize = 2;
 
+/// One show's grid of chunks, by place.
+type ShowGrid = HashMap<(i32, usize), Chunk>;
+
 #[derive(Default)]
 struct Shared {
     /// Tiles made, by key, each with when it was last asked for.
@@ -316,7 +320,7 @@ struct Shared {
     asked: Vec<Asked>,
     waiting: HashSet<TileKey>,
     /// The shows' grids the workers share, by show key, newest last.
-    grids: Vec<(u64, HashMap<(i32, usize), Chunk>)>,
+    grids: Vec<(u64, ShowGrid)>,
     /// Chunks a worker is working out now: the others wait for them.
     making: HashSet<(u64, i32, usize)>,
     /// Counts up as tiles are made: what a view watches to draw again.

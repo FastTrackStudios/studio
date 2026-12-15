@@ -204,3 +204,49 @@ fn tags_are_kept_lowercase_once_and_a_stage_is_set_and_cleared() {
     assert_eq!(cleared.songs.get(&id).unwrap().song.stage, None);
     assert_eq!(Stage::named(" MIXING "), Some(Stage::Mixing));
 }
+
+fn part(seat: &str, chart: &str) -> PartChart {
+    PartChart {
+        seat: seat.into(),
+        chart: path(chart),
+        written: Written::Concert,
+        instead: false,
+    }
+}
+
+#[test]
+fn an_instruments_part_is_written_above_concert_by_its_transposition() {
+    let semitones: Vec<i8> = Written::ALL.into_iter().map(Written::semitones).collect();
+    assert_eq!(semitones, [0, 2, 9, 7]);
+    assert_eq!(Written::default(), Written::Concert);
+    for written in Written::ALL {
+        assert_eq!(Written::named(&written.name().to_uppercase()), Some(written));
+    }
+    assert_eq!(Written::named("d"), None);
+}
+
+#[test]
+fn a_part_chart_is_kept_beside_the_master_chart_and_reads_as_json() {
+    let song = Song {
+        parts: vec![part("bass", "Know Me - Bass.kf"), PartChart { written: Written::Eb, instead: true, ..part("sax", "Know Me - Alto.kf") }],
+        ..know_me()
+    };
+    assert_eq!(song.check(), Ok(()));
+    let json = serde_json::to_string(&song).unwrap();
+    assert!(json.contains(r#""written":"eb""#), "{json}");
+    assert_eq!(serde_json::from_str::<Song>(&json).unwrap(), song);
+    let bare: PartChart = serde_json::from_str(r#"{"seat":"bass","chart":"b.kf"}"#).unwrap();
+    assert_eq!(bare, part("bass", "b.kf"));
+}
+
+#[test]
+fn a_part_with_no_seat_or_twice_the_same_is_refused() {
+    let song = |parts| Song { parts, ..know_me() };
+    assert_eq!(song(vec![part("alto sax", "a.kf")]).check(), Err(SongError::NotASeat { seat: "alto sax".into() }));
+    assert_eq!(song(vec![part("", "a.kf")]).check(), Err(SongError::NotASeat { seat: String::new() }));
+    assert_eq!(
+        song(vec![part("sax", "a.kf"), part("sax", "a.kf")]).check(),
+        Err(SongError::RepeatedPart { seat: "sax".into(), chart: path("a.kf") })
+    );
+    assert_eq!(song(vec![part("sax", "alto.kf"), part("sax", "tenor.kf")]).check(), Ok(()));
+}

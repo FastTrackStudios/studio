@@ -217,7 +217,7 @@ fn a_hold_that_has_ended_is_dropped_from_the_desk() {
     let live = hand_at(0.5, &[select(COLOUR, 2)]);
     assert_eq!(expire(&live, std::slice::from_ref(&timeline), &tempo(), 1.0), live, "still held at 1 s");
     let after = expire(&live, std::slice::from_ref(&timeline), &tempo(), 2.5);
-    assert!(after.columns.get(&COLOUR).is_none(), "at 2.5 s the clip took it back: {after:?}");
+    assert!(!after.columns.contains_key(&COLOUR), "at 2.5 s the clip took it back: {after:?}");
     let locked = hand_at(0.5, &[select(COLOUR, 2), PlaybackAction::LockColumn { column: COLOUR, on: true }]);
     assert_eq!(expire(&locked, std::slice::from_ref(&timeline), &tempo(), 99.0), locked, "a lock never ends by itself");
 }

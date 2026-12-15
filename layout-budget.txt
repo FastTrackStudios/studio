@@ -42,9 +42,9 @@
   20 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
-  50 carrier
-   4 carrier-conformance
-  10 carrier-fake
+  51 carrier
+   5 carrier-conformance
+  11 carrier-fake
   20 changes
    2 changes-conformance
    0 changes-fake
@@ -281,13 +281,14 @@
  206 parameters
    1 parameters-conformance
    0 parameters-fake
+   0 part-charts
  123 patch
   31 patch-change
    2 patch-change-conformance
    0 patch-change-fake
    7 patch-change-local
    8 peak-store
-  45 people
+  46 people
   19 performance-meter
   60 pitch
    1 pitch-detection-dsp
@@ -374,7 +375,7 @@
   22 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-  44 setlist
+  45 setlist
    4 setlist-bar
    3 setlist-conformance
    2 setlist-fake
@@ -407,7 +408,7 @@
    2 signal-pages
   46 signal-performance
    6 signal-performance-conformance
-   3 signal-performance-fake
+   4 signal-performance-fake
    9 signal-performance-store
   10 signal-rig-link
   15 signal-support
@@ -419,12 +420,12 @@
    8 slicing-dsp
    8 slip-dsp
    7 socket-carrier
-  45 song
+  46 song
    7 song-arrangement
   35 song-base
    2 song-base-project
   89 song-chart
- 102 song-key
+ 103 song-key
   35 song-map
    5 song-notes-lens
    7 song-place
@@ -432,7 +433,7 @@
    8 sound-card
    1 sound-space
   27 sound-tags
- 144 spelling
+ 145 spelling
    8 stage-3d
    4 stage-feed-inprocess
    4 stage-link
@@ -529,6 +530,7 @@
   16 vocal-leveling-dsp
   10 vst3-host
   31 web-canvas
+   8 web-carrier
    6 web-drive-access
    4 which-key
   18 workspace

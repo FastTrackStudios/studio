@@ -211,6 +211,7 @@ library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
+part-charts = { path = "features/setlists/sending/part-charts" }
 plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
 plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
@@ -551,6 +552,7 @@ vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 vst3-host = { path = "features/engine/plugin-hosting/vst3-host" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
+web-carrier = { path = "features/session/carriers/web-carrier" }
 web-drive-access = { path = "features/session/drive/web-drive-access" }
 which-key = { path = "features/ui/kit/which-key" }
 workspace = { path = "features/ui/workspace/workspace" }

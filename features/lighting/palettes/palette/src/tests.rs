@@ -184,8 +184,10 @@ fn building_actions_take_any_palettes_to_any_other() {
     swapped.palettes.swap(3, 4);
     round_trip(&desk, &swapped);
     // A split named before the colours it names.
-    let mut early = Palettes::default();
-    early.palettes = vec![split("Embers", &["Red", "Amber"]), colour("Red", 1.0, 0.0, 0.0), colour("Amber", 1.0, 0.5, 0.0)];
+    let early = Palettes {
+        palettes: vec![split("Embers", &["Red", "Amber"]), colour("Red", 1.0, 0.0, 0.0), colour("Amber", 1.0, 0.5, 0.0)],
+        ..Palettes::default()
+    };
     round_trip(&desk, &early);
     round_trip(&early, &desk);
     let actions: Vec<PaletteAction> = desk.actions();

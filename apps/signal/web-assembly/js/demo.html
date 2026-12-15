@@ -7,22 +7,35 @@
   button, select, input { font: inherit; margin: 4px 4px 4px 0; }
   #patches button.on { outline: 2px solid #3b82f6; }
   pre { background: #1b1b1b; padding: 8px; overflow: auto; }
+  .big { font-size: 28px; font-weight: 700; }
+  .note { color: #f59e0b; }
 </style>
 <h1>Signal rig in the browser</h1>
 <p>
   A profile (JSON, as Signal saves it) and the captures/IRs it names. Served
   beside <code>signal_web.wasm</code>, <code>signal_processor.js</code>,
   <code>signal_module.js</code> and <code>signal_rig.js</code>.
+  <code>?auto</code> starts, measures and reports without a press (the latency
+  check: <code>device</code>, <code>channel</code>, <code>output</code> by part of a
+  label, <code>runs</code>, <code>clicks</code>, <code>amplitude</code>, <code>play</code> s).
 </p>
 <p>
   Profile <input type="file" id="profile" accept=".json">
   Files (captures, IRs) <input type="file" id="files" multiple>
 </p>
 <p>
-  <button id="start">Start (microphone / interface)</button>
+  <button id="start">Start (interface)</button>
   <button id="load" disabled>Load rig</button>
   <button id="unload" disabled>Unload</button>
+  <button id="measure" disabled>Measure round trip</button>
 </p>
+<p>
+  Input <select id="input" disabled></select>
+  Channel <select id="channel" disabled></select>
+  Output <select id="output" disabled></select>
+</p>
+<p class="big" id="latency">—</p>
+<p class="note" id="note"></p>
 <div id="patches"></div>
 <pre id="stats">—</pre>
 <script type="module">
@@ -30,19 +43,73 @@ import { SignalRig } from './signal_rig.js';
 
 let rig;
 let profile;
+let showing;
 const files = new Map();
 const $ = (id) => document.getElementById(id);
+const auto = new URLSearchParams(location.search);
 
 $('profile').onchange = async (e) => { profile = JSON.parse(await e.target.files[0].text()); $('load').disabled = !rig; };
 // A file matches a path a block names by its name (the paths are the owner's machine's).
 $('files').onchange = async (e) => { for (const f of e.target.files) files.set(f.name, await f.arrayBuffer()); };
 
-$('start').onclick = async () => {
+function options(select, items, chosen) {
+  select.replaceChildren(...items.map(([value, label]) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.selected = value === chosen;
+    return option;
+  }));
+}
+
+async function devices() {
+  const { inputs, outputs } = await SignalRig.devices();
+  const now = rig.latency();
+  options($('input'), inputs.map((d) => [d.deviceId, d.label || d.deviceId.slice(0, 8)]), now.input?.deviceId);
+  options($('channel'), Array.from({ length: now.channels }, (_, i) => [String(i), `${i + 1}`]), String(now.channel));
+  options($('output'), [['', 'System default'], ...outputs.map((d) => [d.deviceId, d.label || d.deviceId.slice(0, 8)])], now.output?.deviceId ?? '');
+  $('input').disabled = $('channel').disabled = false;
+  $('output').disabled = !now.canChooseOutput;
+  if (!now.canChooseOutput) options($('output'), [['', 'This browser plays on the system output']], '');
+}
+
+async function start() {
+  const channel = auto.get('channel');
+  const device = auto.get('device');
   rig = await SignalRig.create({ base: './' });
-  await rig.useInput('mic');
+  let wanted;
+  if (device !== null) {
+    const found = (await SignalRig.devices()).inputs.find((d) => d.label.includes(device));
+    wanted = { deviceId: found?.deviceId, label: found?.label, channel: Number(channel ?? 1) - 1 };
+  } else if (channel !== null) wanted = { ...rig.choice.input, channel: Number(channel) - 1 };
+  await rig.useInput(wanted);
+  const output = auto.get('output');
+  if (output !== null) {
+    const found = (await SignalRig.devices()).outputs.find((d) => d.label.includes(output));
+    if (found) await rig.useOutput(found.deviceId);
+  }
+  await devices();
   $('load').disabled = !profile;
-  setInterval(show, 500);
-};
+  $('measure').disabled = false;
+  showing = setInterval(show, 500);
+}
+
+$('start').onclick = start;
+$('input').onchange = async () => { await rig.useInput({ deviceId: $('input').value, channel: 0 }); await devices(); };
+$('channel').onchange = async () => { await rig.useInput({ ...rig.choice.input, channel: Number($('channel').value) }); await devices(); };
+$('output').onchange = async () => { await rig.useOutput($('output').value || undefined); };
+
+async function measure() {
+  $('measure').disabled = true;
+  try {
+    const result = await rig.measure();
+    $('note').textContent = result.ms !== null ? '' : 'No click heard: patch an output back to this input (a cable, or the interface’s loopback).';
+    return result;
+  } finally {
+    $('measure').disabled = false;
+  }
+}
+$('measure').onclick = measure;
 
 $('load').onclick = async () => {
   const loaded = await rig.load(profile, async (path) => files.get(path.split('/').pop())?.slice(0));
@@ -58,7 +125,35 @@ $('unload').onclick = () => rig.unload();
 
 async function show() {
   const [stats, state] = await Promise.all([rig.stats(), rig.command('state').catch(() => null)]);
+  const now = rig.latency();
   for (const b of $('patches').children) b.classList.toggle('on', b.textContent === state?.playing);
-  $('stats').textContent = JSON.stringify({ ...stats, peak: state?.peak, latency: rig.latency(), rate: rig.ctx.sampleRate }, null, 2);
+  const said = `${(now.baseMs + now.outputMs).toFixed(1)} ms reported` + (now.measuredMs !== null ? ` · ${now.measuredMs.toFixed(1)} ms measured round trip` : '');
+  $('latency').textContent = said;
+  if (now.note) $('note').textContent = now.note;
+  $('stats').textContent = JSON.stringify({ ...stats, peak: state?.peak, latency: now, userAgent: navigator.userAgent }, null, 2);
+  return { stats, latency: now };
+}
+
+// The latency check: start, measure, report in the title (a harness reads it).
+if (auto.has('auto')) {
+  document.title = 'latency pending';
+  (async () => {
+    try {
+      await start();
+      const runs = [];
+      const amplitude = Number(auto.get('amplitude') ?? 0.5);
+      const clicks = Number(auto.get('clicks') ?? 5);
+      for (let i = 0; i < Number(auto.get('runs') ?? 3); i++) runs.push(await rig.measure({ amplitude, clicks }));
+      await new Promise((ok) => setTimeout(ok, Number(auto.get('play') ?? 3) * 1000));
+      clearInterval(showing);
+      const report = { runs, ...(await show()), devices: await SignalRig.devices() };
+      $('stats').textContent = JSON.stringify(report, null, 2);
+      if (auto.has('report')) await fetch('/report?name=' + auto.get('report'), { method: 'POST', body: JSON.stringify(report) }).catch(() => {});
+      document.title = 'latency done';
+    } catch (why) {
+      $('stats').textContent = String(why?.stack ?? why);
+      document.title = 'latency failed';
+    }
+  })();
 }
 </script>

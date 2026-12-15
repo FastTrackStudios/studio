@@ -62,6 +62,7 @@ pub struct Resolved {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "a resolved node is built once; boxing the leaf would change every reader")]
 pub enum ResolvedContent {
     Leaf {
         block_type: crate::block::BlockType,

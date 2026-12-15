@@ -30,10 +30,6 @@ pub mod profile_view;
 #[cfg(feature = "comp-viz")]
 pub mod viz;
 
-/// The hardware-faceplate kit — VU movements, pointer knobs, panel switches,
-/// panel chrome — lives in `fts-audio-ui` now that the EQ wears faceplates
-/// too. Re-exported so `crate::ui::hardware::…` still names it here.
-pub(crate) use fts_audio_ui::hardware;
 
 pub use profile_view::{
     ProfileControlGroup, ProfileControlKind, ProfileControlView, ProfileParamWrite, ProfileSkin,

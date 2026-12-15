@@ -123,7 +123,7 @@ impl Pending {
     /// waiting (its badge).
     #[must_use]
     pub fn selects(&self, column: u32, entry: u32) -> bool {
-        self.desk.iter().any(|press| *press == DeskPress::Select { column, entry })
+        self.desk.contains(&DeskPress::Select { column, entry })
     }
 
     /// How many things wait, for a badge.

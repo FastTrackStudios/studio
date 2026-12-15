@@ -138,8 +138,11 @@ mod foot {
         }
     }
 
+    /// A box: its left, top, width and height.
+    type Rect = (f32, f32, f32, f32);
+
     /// Where the pill and the dots are, laid out at a phone's size.
-    fn foot_at(at: launcher_model::navigation::Where, low: Option<u32>) -> ((f32, f32, f32, f32), Option<(f32, f32, f32, f32)>) {
+    fn foot_at(at: launcher_model::navigation::Where, low: Option<u32>) -> (Rect, Option<Rect>) {
         let vdom = VirtualDom::new_with_props(FootAt, FootAtProps { at, low });
         let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
         window.settle(0.0);

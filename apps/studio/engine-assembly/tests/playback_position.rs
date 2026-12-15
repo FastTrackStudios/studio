@@ -149,7 +149,7 @@ fn measure_a_session_live() {
         engine.run(actions::Request { by: session::Author::LOCAL, action }).expect("Buffer Guard on");
         eprintln!("Buffer Guard on");
     }
-    let _ = play_from_live_warm(&engine);
+    play_from_live_warm(&engine);
     eprintln!("graph latency {:?} frames", engine.latency());
     for at in [3.0, 6.252, 28.84, 60.0, 90.0] {
         let (offset, cursor_ahead) = live_from(&engine, &source, item.position, at);

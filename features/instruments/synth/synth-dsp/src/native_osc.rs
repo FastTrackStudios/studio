@@ -535,6 +535,15 @@ impl Soundsource for NativeOscillator {
     }
 }
 
+
+/// What [`NativeOscillator::with_block_params`] reads from a block: its raw
+/// parameters by name. Today's sampler passed its guitar rig's `RigBlock`
+/// (which stays with that rig); anything with named parameters can now.
+pub trait BlockParams {
+    /// Parameter `name` as an `f32`, if the block sets it.
+    fn param_f32(&self, name: &str) -> Option<f32>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,12 +765,4 @@ mod tests {
             "wheel-up vibrato wobbles the pitch: still={still} vibrato={vibrato}"
         );
     }
-}
-
-/// What [`NativeOscillator::with_block_params`] reads from a block: its raw
-/// parameters by name. Today's sampler passed its guitar rig's `RigBlock`
-/// (which stays with that rig); anything with named parameters can now.
-pub trait BlockParams {
-    /// Parameter `name` as an `f32`, if the block sets it.
-    fn param_f32(&self, name: &str) -> Option<f32>;
 }

@@ -83,11 +83,14 @@ pub fn all() -> Arc<dyn BuiltIns> {
     Arc::new(StudioEffects)
 }
 
+/// The built-ins' parameter lists, by name: `None` for a name that has none.
+type Listed = Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>;
+
 /// Each built-in's list, made once: they never change, and making one
 /// (its names and choices written out) was half of following a project
 /// (going to another song of a setlist took 120 ms of it).
 // layout:allow(static) a memo of the built-ins' constant parameter lists, made once each, never changed
-static LISTED: std::sync::LazyLock<Mutex<BTreeMap<String, Option<Arc<Vec<parameters::Parameter>>>>>> = std::sync::LazyLock::new(Mutex::default);
+static LISTED: std::sync::LazyLock<Listed> = std::sync::LazyLock::new(Mutex::default);
 
 fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
     Some(match name {

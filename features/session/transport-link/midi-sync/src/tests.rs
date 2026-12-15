@@ -427,7 +427,7 @@ fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
         }
     }
     let slowest = rates.iter().copied().fold(1.0, f64::min);
-    assert!(slowest < 1.0 && slowest >= 0.999, "slowed, within 0.1 %: {slowest}");
+    assert!((0.999..1.0).contains(&slowest), "slowed, within 0.1 %: {slowest}");
     assert!(rates.len() <= 41, "sent at most every 50 ms: {}", rates.len());
     assert_eq!(by_rate.seeks(), 0);
     // 5 ms behind: pulled in faster than held, never past ±3 %, the gap

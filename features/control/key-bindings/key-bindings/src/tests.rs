@@ -46,7 +46,7 @@ fn keys_read_and_write_old_studios_notation() {
     assert_eq!(keys("g g").0.len(), 2);
     assert_eq!(keys("gg"), keys("g g"));
     assert_eq!(keys("<CR>"), keys("<enter>"));
-    assert_eq!(keys("<D-z>").0[0].modifiers.meta, true);
+    assert!(keys("<D-z>").0[0].modifiers.meta);
     assert_eq!(keys("<C-->").0[0].key, "-");
     assert_eq!(keys("<S-j>"), keys("J"), "Shift and a letter is the capital the keyboard sends");
     assert_eq!(keys("<S-J>"), keys("J"));

@@ -21,7 +21,7 @@ const SIZE: (u32, u32) = (640, 360);
 /// The source frame the item shows at `seconds`, if it does.
 fn frame_at(seconds: f64) -> Option<u64> {
     let content = 0.2 + (seconds - 1.0);
-    (seconds >= 1.0 && seconds < 5.0).then(|| FrameRate::PAL.frame_at(content) as u64)
+    (1.0..5.0).contains(&seconds).then(|| FrameRate::PAL.frame_at(content) as u64)
 }
 
 /// Pictures as the bench's host makes them: decoded into a pool, the last

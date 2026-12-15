@@ -2002,7 +2002,7 @@ mod tests {
         });
         let rig = Rig::new(fixtures);
         let chans: Vec<ChanId> = (1..=5).collect();
-        let mut gu = apply_all_grid(&[], &Grid::explicit(&[chans.clone()]));
+        let mut gu = apply_all_grid(&[], &Grid::explicit(std::slice::from_ref(&chans)));
         assert!(gu.pos.iter().all(|p| p.real == [None; 3]), "unmeasured until measured");
         measure(&mut gu, &rig, GridAxes::default());
         let xs: Vec<Option<f32>> = gu.pos.iter().map(|p| p.real_along(Axis::X)).collect();

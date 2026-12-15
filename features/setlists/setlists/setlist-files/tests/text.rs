@@ -11,7 +11,7 @@ use setlist_files::text::{
     Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, person_from_text, person_to_text, series_from_text, setlist_from_text, setlist_to_text,
     song_from_text, song_to_text, team_from_text, team_to_text,
 };
-use song::{Arrangement, RelativePath, Song, SongId};
+use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
 
 fn path(text: &str) -> RelativePath {
@@ -32,6 +32,10 @@ fn know_me() -> Song {
         colour: Some(0xff8800),
         notes: "Capo 2 for the acoustic.\nBreak after the bridge.".into(),
         chart: Some(path("Know Me.kf")),
+        parts: vec![
+            PartChart { seat: "bass".into(), chart: path("Know Me - Bass.kf"), written: Written::Concert, instead: false },
+            PartChart { seat: "sax".into(), chart: path("Know Me - Alto.kf"), written: Written::Eb, instead: true },
+        ],
         ..Song::titled("Know Me")
     }
 }
@@ -54,6 +58,10 @@ tags ("worship" "ballad")
 energy 3
 colour #ff8800
 chart "Know Me.kf"
+parts (
+    {seat bass, chart "Know Me - Bass.kf"}
+    {seat sax, chart "Know Me - Alto.kf", written eb, instead true}
+)
 notes "Capo 2 for the acoustic.\nBreak after the bridge."
 "#;
 
@@ -144,6 +152,28 @@ entries (
 fn a_song_is_written_as_this_text_and_read_back() {
     assert_eq!(song_to_text(&know_me()), KNOW_ME);
     assert_eq!(song_from_text(KNOW_ME).unwrap(), know_me());
+}
+
+#[test]
+fn a_bad_part_chart_is_refused_where_it_is() {
+    let song = |parts: &str| song_from_text(&format!("version 1\nid x\ntitle x\nsession \".\"\nparts (\n    {parts}\n)\n")).unwrap_err();
+    let refused = song("{seat sax, chart \"a.kf\", written d}");
+    assert_eq!((refused.line, refused.column), (6, 38));
+    assert!(matches!(refused.problem, Problem::Expected { what: "a transposition (concert, bb, eb, f)", .. }), "{refused:?}");
+    let refused = song("{seat sax, chart \"a.kf\", instead yes}");
+    assert_eq!((refused.line, refused.column), (6, 38));
+    assert!(matches!(refused.problem, Problem::Expected { what: "true or false", .. }), "{refused:?}");
+    let refused = song("{seat sax, chart \"../a.kf\"}");
+    assert_eq!((refused.line, refused.column), (6, 22));
+    assert!(matches!(refused.problem, Problem::Refused { .. }), "{refused:?}");
+    let refused = song("{seat sax}");
+    assert_eq!(refused.line, 6);
+    assert_eq!(refused.problem, Problem::Missing { field: "chart" });
+    let refused = song("{seat sax, chart a.kf, key E}");
+    assert_eq!((refused.line, refused.column), (6, 28));
+    assert_eq!(refused.problem, Problem::UnknownField { name: "key".into() });
+    let refused = song("{seat \"alto sax\", chart a.kf}");
+    assert!(matches!(refused.problem, Problem::Refused { .. }), "{refused:?}");
 }
 
 #[test]
@@ -470,8 +500,9 @@ fn songs() -> impl Strategy<Value = Song> {
         (proptest::option::of(paths()), proptest::collection::btree_map("[A-Za-z]{1,6}", paths(), 0..3)),
         (proptest::option::of(keys()), proptest::option::of(0.5..999.0f64), proptest::option::of(seconds()), proptest::option::of(proptest::sample::select(song::Stage::ALL.to_vec()))),
         (proptest::collection::vec(words(), 0..3), 0u8..=5, proptest::option::of(0u32..=0xff_ffff), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(paths())),
+        proptest::collection::vec(part_charts(), 0..3),
     )
-        .prop_map(|((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length, stage), (tags, energy, colour, notes, chart))| Song {
+        .prop_map(|((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length, stage), (tags, energy, colour, notes, chart), parts)| Song {
             id: SongId(id),
             title,
             artist,
@@ -488,8 +519,13 @@ fn songs() -> impl Strategy<Value = Song> {
             colour,
             notes,
             chart,
+            parts,
         })
         .prop_filter("a song that's one", |song| song.check().is_ok())
+}
+
+fn part_charts() -> impl Strategy<Value = PartChart> {
+    (ids(), paths(), proptest::sample::select(Written::ALL.to_vec()), any::<bool>()).prop_map(|(seat, chart, written, instead)| PartChart { seat, chart, written, instead })
 }
 
 fn times() -> impl Strategy<Value = TimeOfDay> {

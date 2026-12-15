@@ -417,7 +417,9 @@ pub fn Foot(
             }
         }
     };
-    let (tabs, round): (Vec<(String, I, bool, Press, &'static str)>, Option<(String, I, &str, &str)>) = match at.top() {
+    type TabPill = (String, I, bool, Press, &'static str);
+    type RoundPill<'a> = (String, I, &'a str, &'a str);
+    let (tabs, round): (Vec<TabPill>, Option<RoundPill<'_>>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
             let showing = at.tab();
             let tabs = at

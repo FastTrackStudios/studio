@@ -1143,6 +1143,7 @@ pub fn nameplate_params(ns: &str) -> Vec<ParamInfo> {
 
 /// The machine selector: a rotary switch over the block's `style` (delay)
 /// or `algorithm` (reverb) — turning it swaps the face — in `ink`.
+#[expect(clippy::too_many_arguments, reason = "a drawing call takes the parts of one control by position; a struct would only rename them")]
 pub fn selector(
     b: &mut Builder<'_>,
     parent: NodeId,
@@ -1167,6 +1168,7 @@ pub fn selector(
 }
 
 /// An illuminated bypass key over `ns/on`, lit while the block plays.
+#[expect(clippy::too_many_arguments, reason = "a drawing call takes the parts of one control by position; a struct would only rename them")]
 pub fn bypass(
     b: &mut Builder<'_>,
     parent: NodeId,

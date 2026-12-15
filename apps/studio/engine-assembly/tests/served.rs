@@ -231,6 +231,7 @@ fn make(entry: &actions::Entry) -> Result<Action, String> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::enum_variant_names, reason = "NotServed is what the table says of an action")]
 enum Served {
     Document,
     Engine,
@@ -491,6 +492,7 @@ fn architect_mcp_tool(name: &str) -> String {
 /// A made-up venue folder in the venue format: four pars (`36 LED Par
 /// Can`) in the group Pars, two moving heads (`Mini Gobo Moving Head
 /// Light`) in Heads, one focus point, Centre.
+#[expect(clippy::approx_constant, reason = "a quaternion as the venue file writes it, to five digits")]
 fn made_up_venue(dir: &std::path::Path) {
     let fixture = |chan: u32, address: u32, model: &str, name: &str, x: f64, z: f64, tags: &[&str]| {
         json!({

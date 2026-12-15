@@ -278,6 +278,7 @@ pub struct Song<'a> {
 /// One ordinary action adding or organising runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Change {
     Track(TrackAction),
     Mixer(MixerAction),
@@ -834,6 +835,7 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
         .filter(|track| !moved.contains(&track.id) && !moved.iter().any(|folder| song.tracks.is_within(track.id, *folder)))
         .map(|track| (track.id, track.parent))
         .collect();
+    #[expect(clippy::too_many_arguments, reason = "the walk carries what it has placed, by position")]
     fn block(template: &TrackTemplate, parent: Option<TemplateKey>, placed: &BTreeMap<TemplateKey, TrackId>, landings: &[(TrackId, Landing)], song: Song, moved: &BTreeSet<TrackId>, folder: Option<TrackId>, order: &mut Vec<(TrackId, Option<TrackId>)>) {
         for key in template.children(parent) {
             if template.track(key).transparent {

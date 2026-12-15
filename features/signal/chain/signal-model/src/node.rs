@@ -115,6 +115,7 @@ impl Combine {
 /// What a node holds: DSP, or other nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Facet)]
 #[repr(C)]
+#[expect(clippy::large_enum_variant, reason = "#[repr(C)]: the layout is the variants as they are")]
 pub enum Content {
     /// A leaf. The only node that processes audio.
     ///

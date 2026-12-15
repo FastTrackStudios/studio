@@ -371,5 +371,5 @@ fn json_round_trips_and_reads_defaults() {
     assert_eq!(send, Send::to_track(s(1), t(2), t(4)));
     let action: RoutingAction = serde_json::from_str(r#"{"action": "set_send_level", "id": 3, "gain": 0.5}"#).unwrap();
     assert_eq!(action, SetSendLevel { id: s(3), gain: 0.5 });
-    assert_eq!(vec![Tap::PostFader, Tap::PreFx, Tap::PreFader].iter().map(|tap| Tap::from_reaper(tap.to_reaper())).collect::<Vec<_>>(), [Tap::PostFader, Tap::PreFx, Tap::PreFader]);
+    assert_eq!([Tap::PostFader, Tap::PreFx, Tap::PreFader].iter().map(|tap| Tap::from_reaper(tap.to_reaper())).collect::<Vec<_>>(), [Tap::PostFader, Tap::PreFx, Tap::PreFader]);
 }

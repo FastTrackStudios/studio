@@ -442,6 +442,7 @@ impl Shift {
 /// item and comping actions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum EditingAction {
     /// Make an edit group.
     AddEditGroup {

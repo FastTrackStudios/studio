@@ -124,7 +124,7 @@ fn clear_note_spelling() {
 fn set_add_and_clear_note_notation() {
     let fingering = Notation::new(NotationKind::Fingering, "3");
     let next = after(MidiItemAction::SetNoteNotation { id: ID, note: n(2), notation: vec![fingering.clone()] });
-    assert_eq!(next.notation[&n(2)], [fingering.clone()]);
+    assert_eq!(next.notation[&n(2)], std::slice::from_ref(&fingering));
     let next = after(MidiItemAction::SetNoteNotation { id: ID, note: n(1), notation: vec![] });
     assert!(!next.notation.contains_key(&n(1)), "an empty list clears");
     let text = Notation::new(NotationKind::Text, "let ring | soft");

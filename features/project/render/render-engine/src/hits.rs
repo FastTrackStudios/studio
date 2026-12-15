@@ -231,11 +231,14 @@ pub fn mic_figures(mics: &[Vec<f64>], reference: usize, rate: u32, pre: usize) -
         .collect()
 }
 
+/// One mic's alignment: its place in the order, its fix, the fixes tried, the one chosen.
+type Aligned = (usize, Fix, Vec<Fix>, Option<Fix>);
+
 /// The fixes for each mic but the reference (in `order`), each taken in
 /// turn against the sum with the fixes before it: `(now, candidates,
 /// chosen)`; and the sum's gains with every chosen fix.
 #[must_use]
-pub fn align(mics: &[Vec<f64>], order: &[usize], rate: u32, pre: usize, request: &AlignMics) -> (Vec<(usize, Fix, Vec<Fix>, Option<Fix>)>, Gains) {
+pub fn align(mics: &[Vec<f64>], order: &[usize], rate: u32, pre: usize, request: &AlignMics) -> (Vec<Aligned>, Gains) {
     let reach = (request.max_ms / 1000.0 * f64::from(rate)) as i32;
     let original = added(mics);
     let mut current: Vec<Vec<f64>> = mics.to_vec();

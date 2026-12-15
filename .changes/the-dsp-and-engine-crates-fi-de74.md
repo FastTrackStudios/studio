@@ -1,0 +1,28 @@
+---
+"audio-device" = "none"
+"benchmark-scenarios" = "none"
+"comp-engine" = "none"
+"delay-engine" = "none"
+"drum-trigger-engine" = "none"
+"dynamics-view" = "none"
+"effect-slot" = "none"
+"eq-engine" = "none"
+"eq-view" = "none"
+"graph-engine" = "none"
+"limiter-engine" = "none"
+"mic-modeling-engine" = "none"
+"midi-ports" = "none"
+"modulation-engine" = "none"
+"pitch-detection-dsp" = "none"
+"pitch-engine" = "none"
+"render-ahead-player" = "none"
+"reverb-dsp" = "none"
+"reverb-engine" = "none"
+"reverb-view" = "none"
+"saturation-engine" = "none"
+"strip-fader" = "none"
+"transient-engine" = "none"
+"unison-engine" = "none"
+---
+
+Clippy findings fixed without changing behaviour: type aliases for complex types, `is_multiple_of`, `let` chains, expectations with their reasons; no logic is different.

@@ -72,7 +72,7 @@ impl Golden {
     /// The bytes aren't whole frames.
     pub fn from_raw(raw: &[u8], hz: u32, universes: &[u16]) -> Result<Golden, GoldenError> {
         let frame = CHANNELS * universes.len().max(1);
-        if raw.len() % frame != 0 {
+        if !raw.len().is_multiple_of(frame) {
             return Err(GoldenError::Torn { bytes: raw.len(), frame });
         }
         Ok(Golden {
@@ -339,6 +339,7 @@ pub fn flashing(golden: &Golden, kinds: &Kinds, ceiling_hz: f64) -> Vec<Flashing
     let mut flashes: Vec<Vec<bool>> = vec![vec![false; golden.frames.len()]; dimmers.len() + 1];
     for (d, (universe, channel)) in dimmers.iter().enumerate() {
         let mut lit = false;
+        #[expect(clippy::needless_range_loop, reason = "k is the frame, read from the golden and set in each flashes row")]
         for k in 0..golden.frames.len() {
             let level = golden.universe(k, *universe).map_or(0, |u| u[usize::from(*channel)]);
             if !lit && level >= 128 {

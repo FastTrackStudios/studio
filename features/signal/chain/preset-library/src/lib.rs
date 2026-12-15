@@ -90,6 +90,7 @@ fn text_of(level: &str, id: &PresetId, name: &str, body: &[(&str, String)]) -> S
 }
 
 /// A preset of any level, as one value.
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 enum One {
     Block(BlockPreset),
     Module(ModulePreset),

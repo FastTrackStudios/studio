@@ -87,6 +87,10 @@ impl ShowEngine {
     /// A cue player playing nothing until it's handed a show, its lighting
     /// tick on a thread of its own.
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new() -> (ShowEngineController, ShowEngineProcessor) {
         let (control, tick, stamp) = tick::link(START.0, START.1);
         let controller = ShowEngineController {

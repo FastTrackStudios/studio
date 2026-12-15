@@ -753,13 +753,12 @@ impl Dockspace {
             }
         }
         self.take_out(id);
-        if let Place::Stack(stack, _) = place {
-            if self.stack(stack).is_none() {
+        if let Place::Stack(stack, _) = place
+            && self.stack(stack).is_none() {
                 // Its stack went with it; the move still lands somewhere.
                 self.put(id, Place::Center);
                 return Ok(());
             }
-        }
         self.put(id, place);
         Ok(())
     }

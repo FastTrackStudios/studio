@@ -31,6 +31,7 @@ pub fn capture(which: u32, max_frames: u32) -> NamProcessor {
 }
 
 /// Sound in: bursts of a ramp and silence, different per side.
+#[allow(dead_code, reason = "each test target of the crate uses part of this module")]
 pub fn input(n: usize, channel: usize) -> f32 {
     if (n / 2_000) % 3 == 2 {
         0.0

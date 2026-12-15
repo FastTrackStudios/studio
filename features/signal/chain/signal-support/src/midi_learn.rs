@@ -214,8 +214,8 @@ impl MidiLearn {
         };
         // Learning takes the first PRESS — a release left over from the
         // click that started it is not a choice.
-        if pressed {
-            if let Some(target) = self.learning.take() {
+        if pressed
+            && let Some(target) = self.learning.take() {
                 // One pedal does one thing, and learning a switch again
                 // replaces what it had.
                 self.bindings
@@ -227,7 +227,6 @@ impl MidiLearn {
                 self.save();
                 return Outcome::Learned { target };
             }
-        }
         match self.bindings.iter().find(|b| b.trigger == trigger) {
             Some(b) => Outcome::Fire {
                 target: b.target.clone(),

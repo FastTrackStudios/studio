@@ -292,6 +292,10 @@ impl Playbacks {
     }
 }
 
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type Class = show::Class;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,6 +597,3 @@ mod tests {
         assert_eq!(back, once, "going back to a clock gave a different frame");
     }
 }
-
-// Moved up into the `show` contract; these names keep their old paths.
-pub type Class = show::Class;

@@ -555,6 +555,7 @@ fn check_presence(presence: &Presence) -> Result<(), SessionError> {
 /// `SESSION_TOGETHER_TRANSPORT` (set_together).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum SessionAction {
     /// Arrive on a device, with a name and a role (the role the carrier's
     /// door admitted them as: the room's pass for a member, the guests'

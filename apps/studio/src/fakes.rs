@@ -69,7 +69,7 @@ impl Fakes {
                 someone.presence.edit_cursor = left + seen * (0.15 + 0.2 * i as f64).min(0.9) + cycle.min(12.0);
                 // An item near their pointer, picked every few seconds.
                 let picked = project.items.on(track).find(|item| item.position <= seconds + 2.0 && item.position + item.length >= seconds - 2.0).map(|item| item.id);
-                if ((t / 6.0) as usize + i) % 2 == 0 {
+                if ((t / 6.0) as usize + i).is_multiple_of(2) {
                     someone.presence.items = picked.into_iter().collect();
                 }
                 match i % 3 {
@@ -96,7 +96,7 @@ impl Fakes {
         if t >= self.next_clip {
             self.next_clip = t + 12.0;
             self.turns += 1;
-            let by = if self.turns % 2 == 0 { 0.5 } else { -0.5 };
+            let by = if self.turns.is_multiple_of(2) { 0.5 } else { -0.5 };
             edit = project
                 .items
                 .all()
@@ -110,7 +110,7 @@ impl Fakes {
             let track = tracks[(self.turns as usize * 5) % tracks.len()];
             let strip = mixer::StripId::Track(track);
             let gain = project.mixer.strip(track).gain;
-            let (from, to) = (0.0, if self.turns % 2 == 0 { -12.0 } else { 12.0 });
+            let (from, to) = (0.0, if self.turns.is_multiple_of(2) { -12.0 } else { 12.0 });
             edit = Some(timeline_view_model::gesture::knob_release(timeline_view_model::gesture::Knob::Volume, strip, gain, from, to, false));
         }
         Some((self.people.clone(), edit))

@@ -317,11 +317,14 @@ impl Held {
     }
 }
 
+/// What was read: the moves (position, time) and the held notes (time, how held).
+type Reads<'a> = (&'a [(f64, f64)], &'a [(f64, Held)]);
+
 /// The detail of a span from its decisions: `moves` (`(event, target)`),
 /// `held` (`(event, why)`), at `place(t) -> (bar, beat)`, with `strength`;
 /// the zones holding a zone-held event named from `zones`.
 #[must_use]
-pub fn detail((moves, held): (&[(f64, f64)], &[(f64, Held)]), strength: f64, zones: &[Zone], place: impl Fn(f64) -> (i32, f64)) -> SpanDetail {
+pub fn detail((moves, held): Reads<'_>, strength: f64, zones: &[Zone], place: impl Fn(f64) -> (i32, f64)) -> SpanDetail {
     let rows = moves
         .iter()
         .map(|&(h, t)| {

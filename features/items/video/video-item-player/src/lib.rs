@@ -144,10 +144,13 @@ impl Default for FrameCache {
     }
 }
 
+/// A clip's frames, and where they come from.
+type ClipReader = (Arc<FrameCache>, Box<dyn FrameReader>);
+
 /// What the reader thread and its players share.
 struct Shared {
     pool: Arc<FramePool>,
-    clips: Mutex<Vec<(Arc<FrameCache>, Box<dyn FrameReader>)>>,
+    clips: Mutex<Vec<ClipReader>>,
     stop: AtomicBool,
 }
 

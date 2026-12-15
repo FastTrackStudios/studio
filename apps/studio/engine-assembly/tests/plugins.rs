@@ -292,6 +292,7 @@ use curve::Point;
     };
     engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
     let heard = from_the_start(&engine, 48_000);
+    #[expect(clippy::needless_range_loop, reason = "n is the frame: it indexes what was heard and sets the expected value")]
     for n in sound::DELAY as usize..48_000 {
         let value = from + (to - from) * (n as f64 / RATE);
         let db = -60.0 + 72.0 * value;
@@ -361,6 +362,7 @@ fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
     engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope: ramp.clone() })).unwrap();
     engine.project.execute(ProjectAction::Automation(AutomationAction::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Read })).unwrap();
     let heard = from_the_start(&engine, 48_000);
+    #[expect(clippy::needless_range_loop, reason = "n is the frame: it indexes what was heard and sets the expected value")]
     for n in sound::DELAY as usize..48_000 {
         let drawn_at = (n - sound::DELAY as usize) as f64 / RATE;
         let expected = LEVEL * ramp.value_at(drawn_at).unwrap() as f32;

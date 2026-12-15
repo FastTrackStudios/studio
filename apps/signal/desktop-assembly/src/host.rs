@@ -40,6 +40,12 @@ pub const CUE_SHEET: &str = "cues.json";
 pub const RIG_PORT: u16 = 47_712;
 /// The port Session's show link listens on unless told another.
 pub const SHOW_PORT: u16 = 47_711;
+/// The rig's port for web pages (live mode): the rig link's port plus one,
+/// on 127.0.0.1 only, a TLS front facing the network (`docs/web.md`).
+/// Any free port (0) when the rig link's is any.
+pub const fn web_port(rig_port: u16) -> u16 {
+    if rig_port == 0 { 0 } else { rig_port.wrapping_add(1) }
+}
 
 /// How Signal starts on a desktop.
 pub struct Plan {
@@ -85,6 +91,7 @@ struct Loading {
 }
 
 /// What the links are.
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 enum Links {
     None,
     /// A Remote device: following Session (when dialled), serving its rig.
@@ -120,6 +127,8 @@ fn open_follow(address: &str, pass: &str) -> Result<Follow, String> {
 /// server on this machine's own carrier into it.
 struct Served {
     _relay: lan_carrier::Relay,
+    /// Web pages' way in (live mode); none when its port was taken.
+    gateway: Option<web_carrier::Gateway>,
     server: RigServer,
 }
 
@@ -327,6 +336,16 @@ impl Desktop {
     /// The pedal's edges since the last tick, done: the step switch moves
     /// through the set (tap on, hold back), the others go to the rig's
     /// pages as presses.
+    /// Where web pages reach the rig (live mode): a Remote device's
+    /// gateway, on 127.0.0.1.
+    #[must_use]
+    pub fn web_gateway(&self) -> Option<std::net::SocketAddr> {
+        match &self.state.borrow().links {
+            Links::Device { server: Some(served), .. } => served.gateway.as_ref().map(web_carrier::Gateway::addr),
+            Links::Device { server: None, .. } | Links::None | Links::Controller { .. } => None,
+        }
+    }
+
     fn foot(&self, state: &mut State) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let mut done: Vec<Gesture> = self.pedal.take_edges().into_iter().filter_map(|edge| state.gestures.feed(edge, now)).collect();
@@ -688,9 +707,33 @@ fn serve(pass_file: &Path, port: u16) -> Result<Served, String> {
     .map_err(|why| format!("the rig link: {why}"))?;
     tracing::info!(port = relay.addr().port(), pass_file = %pass_file.display(), "signal: controllers reach the rig");
     Ok(Served {
+        gateway: gateway(relay.addr().port(), web_port(port)),
         _relay: relay,
         server: RigServer::new(traced(own)),
     })
+}
+
+/// Web pages into the rig's relay on `relay_port` (live mode), through a
+/// gateway on 127.0.0.1:`port`: each page joins with the pass it brings,
+/// which the relay checks. None, said, when the port is taken: the rig
+/// still serves its other controllers.
+fn gateway(relay_port: u16, port: u16) -> Option<web_carrier::Gateway> {
+    let relay = std::net::SocketAddr::from(([127, 0, 0, 1], relay_port));
+    let join: web_carrier::Join = Arc::new(move |peer: PeerId, typed: &str| -> Result<CarrierRef, String> {
+        let pass = lan_carrier::Pass::parse(typed).map_err(|why| format!("the rig's pass: {why}"))?;
+        let carrier = lan_carrier::join(relay, peer, &pass).map_err(|why| why.to_string())?;
+        Ok(traced(carrier))
+    });
+    match web_carrier::Gateway::start(std::net::SocketAddr::from(([127, 0, 0, 1], port)), join) {
+        Ok(gateway) => {
+            tracing::info!(port, "signal: web pages reach the rig");
+            Some(gateway)
+        }
+        Err(why) => {
+            tracing::warn!(port, %why, "signal: no gateway for web pages");
+            None
+        }
+    }
 }
 
 /// What the device serves, told to its controllers.
@@ -1342,6 +1385,12 @@ impl SignalHost for Desktop {
         }
         for each in asked {
             match each {
+                // A controller with no profile of its own (a web page in live
+                // mode): the one this device's Load plays.
+                Asked::Load(serde_json::Value::Null) => {
+                    let profile = self.library_profile();
+                    self.start(&mut state, profile);
+                }
                 Asked::Load(value) => match serde_json::from_value::<Profile>(value) {
                     Ok(profile) => self.start(&mut state, profile),
                     Err(why) => {

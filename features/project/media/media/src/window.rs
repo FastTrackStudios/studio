@@ -256,7 +256,7 @@ impl Window {
         let until = if self.way.looped { until } else { until.min(self.info.frames) };
         // All of it where a locate landed: from the landing.
         let landing = self.landing_generation.load(Ordering::Acquire);
-        if landing % 2 == 0
+        if landing.is_multiple_of(2)
             && from < until
             && self.landing_from.load(Ordering::Relaxed) <= from
             && until <= self.landing_end.load(Ordering::Relaxed)

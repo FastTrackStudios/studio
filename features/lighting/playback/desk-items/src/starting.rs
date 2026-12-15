@@ -214,7 +214,7 @@ pub fn starting_desk_needing(patch: &Patch, fixtures: &FixtureLibrary, palettes:
         };
         let group_loops: Vec<PaletteRef> = loops.iter().filter(shows).cloned().collect();
         add(format!("{group} FX"), target, Family::Fx, Tier::Look, entries(&group_loops, true, Mode::Latch));
-        let mut hits = entries(&[full.clone()], false, Mode::Flash);
+        let mut hits = entries(std::slice::from_ref(&full), false, Mode::Flash);
         if can.colour {
             hits.extend(colour_hits.iter().cloned());
         }

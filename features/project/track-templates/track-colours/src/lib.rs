@@ -33,7 +33,7 @@ pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &T
             let Some((_, old)) = before.iter().find(|(id, _)| *id == track.id) else {
                 // New since: coloured by its name, unless it came with a colour.
                 let color = colour_of(template, &track.name);
-                return (new_too && now.is_none() && color.is_some()).then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
+                return (new_too && now.is_none() && color.is_some()).then_some(ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
             };
             if *old == track.name {
                 return None;
@@ -43,7 +43,7 @@ pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &T
                 return None;
             }
             let color = colour_of(template, &track.name);
-            (color.is_some() && color != now).then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }))
+            (color.is_some() && color != now).then_some(ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }))
         })
         .collect()
 }
@@ -51,7 +51,6 @@ pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &T
 #[cfg(test)]
 mod tests {
     use super::*;
-    use project::Project as _;
     use track::{Track, TrackAction};
 
     fn template() -> TrackTemplate {

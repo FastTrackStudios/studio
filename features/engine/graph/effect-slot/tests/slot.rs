@@ -205,7 +205,7 @@ fn processing_allocates_nothing_while_another_thread_bypasses_and_sets_the_wet()
         thread::spawn(move || {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
-                controller.follow(n % 3 != 0, f64::from(n % 10) / 10.0);
+                controller.follow(!n.is_multiple_of(3), f64::from(n % 10) / 10.0);
                 n += 1;
             }
             n
@@ -307,8 +307,7 @@ mod automation {
             rig.run(&mut slot, &block);
             block = block.next();
         }
-        let told = heard.lock().unwrap().clone();
-        told
+        heard.lock().unwrap().clone()
     }
 
     /// A ramp from 0 to 1 over 0.1 s (4,800 frames), flat after.

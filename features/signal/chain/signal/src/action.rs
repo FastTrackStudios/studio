@@ -25,6 +25,7 @@ use crate::SEPARATOR;
 /// `{"action": "bypass_block", "layer": "Main", "block": "rescue.gate", "bypass": true}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum ChainAction {
     // ── Blocks ──
     /// Put a block in a layer at place `at` (0 is first; the end when not

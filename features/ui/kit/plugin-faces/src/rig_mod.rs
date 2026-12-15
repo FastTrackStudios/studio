@@ -237,6 +237,7 @@ fn view(b: &mut Builder<'_>, parent: NodeId, t: &Theme, l: Lay) -> (NodeId, f64,
 /// The face's frame of controls: its On key and name, light, across the
 /// top (the top-right corner is the host's, for the unit's preset), its
 /// line of description, and the knobs spread along the bottom.
+#[expect(clippy::too_many_arguments, reason = "a drawing call takes the parts of one control by position; a struct would only rename them")]
 fn column(
     b: &mut Builder<'_>,
     p: NodeId,
@@ -1274,9 +1275,8 @@ fn lane_back(
 }
 
 /// Every modulation face.
-#[must_use]
 // ── Flanger, Phaser, Rotary ──────────────────────────────────────────────
-
+#[must_use]
 pub fn faces() -> Vec<Face> {
     let p = kit::Tier::Phone;
     let pane = kit::Tier::Ipad;

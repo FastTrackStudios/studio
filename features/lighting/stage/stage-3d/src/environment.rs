@@ -464,10 +464,6 @@ const DRAPE_THICKNESS_M: f32 = 0.2;
 /// therefore drawn only while the camera is on the side
 /// of it the room is on (the side the origin of the stage is on); from
 /// the other side it is left out, and the room is seen as from backstage.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a Bevy system's Res parameters are taken by value (docs/lighting/ops/clippy.md)"
-)]
 pub fn see_through_drapes(
     environment: Option<Res<EnvironmentRes>>,
     roots: Query<Entity, With<EnvironmentRoot>>,

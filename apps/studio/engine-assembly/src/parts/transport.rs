@@ -31,7 +31,7 @@ impl Engine {
                 if let Some(sent) = route(&self.link, &self.project, &self.transport, action) {
                     return sent.map(|()| None).map_err(Refusal::from);
                 }
-                self.move_transport(action.clone()).map_err(Refusal::from)?;
+                self.move_transport(*action).map_err(Refusal::from)?;
                 // The writer hears what the transport did.
                 let moved = match action {
                     TransportAction::Play => Some(automation_writing::Transport::Play),
@@ -178,10 +178,9 @@ impl Engine {
             }
             Ok(done)
         });
-        connected.map_err(|why| {
+        connected.inspect_err(|_| {
             self.link.lock().unwrap_or_else(PoisonError::into_inner).link = before;
             self.relink();
-            why
         })
     }
 
