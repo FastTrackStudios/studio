@@ -803,6 +803,28 @@ impl Screen {
         self.follow_transport();
     }
 
+    /// A transport button pressed: what `presses::press` says it does to
+    /// the song as it is now.
+    pub fn press(&self, pressed: Press) {
+        let Shown { playing, looping, .. } = *self.transport.peek();
+        let does = {
+            let project = self.project.peek();
+            let song = presses::Song {
+                playing,
+                looping,
+                at: f64::from(*self.playhead.peek()),
+                sections: project.marks.regions(),
+                end: project.end(),
+            };
+            presses::press(pressed, &song)
+        };
+        match does {
+            presses::Does::Transport(action) => self.run_action(action.into()),
+            presses::Does::ToggleRecording => self.toggle_recording(),
+            presses::Does::ToggleArm => self.toggle_arm_selected(),
+        }
+    }
+
     /// The transport bar's Arm: the tracks this person has selected armed,
     /// or disarmed if every one of them already is; one step.
     pub fn toggle_arm_selected(&self) {
@@ -2660,30 +2682,85 @@ fn TransportPanel() -> Element {
     }
 }
 
+/// A button the arrangement's tool bar carries ahead of its zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolbarPress {
+    /// A new track at the end (the track panel's double-click on empty space).
+    AddTrack,
+    /// A transport button: the transport's row of them is hidden (`TRANSPORT_BUTTONS`).
+    Transport(Press),
+}
+
+/// One of the arrangement's own buttons as drawn: what it does, its label,
+/// and whether it's lit.
+#[derive(Debug, Clone, PartialEq)]
+struct ToolbarButton {
+    press: ToolbarPress,
+    label: String,
+    lit: bool,
+}
+
+/// The arrangement's own buttons for what the transport shows: a new
+/// track, play or stop, and record, which counts the armed tracks.
+fn toolbar_buttons(shown: Shown) -> [ToolbarButton; 3] {
+    let record = match (shown.recording, shown.armed) {
+        (true, _) => "Stop recording".to_owned(),
+        (false, 0) => "Record".to_owned(),
+        (false, armed) => format!("Record ({armed} armed)"),
+    };
+    [
+        ToolbarButton { press: ToolbarPress::AddTrack, label: "+ Track".to_owned(), lit: false },
+        ToolbarButton { press: ToolbarPress::Transport(Press::PlayPause), label: (if shown.playing { "Stop" } else { "Play" }).to_owned(), lit: shown.playing },
+        ToolbarButton { press: ToolbarPress::Transport(Press::Record), label: record, lit: shown.recording },
+    ]
+}
+
+/// The tool bar's id for a button: `data-toolbar` on screen.
+fn toolbar_id(press: ToolbarPress) -> &'static str {
+    match press {
+        ToolbarPress::AddTrack => "add-track",
+        ToolbarPress::Transport(Press::Record) => "record",
+        ToolbarPress::Transport(_) => "play",
+    }
+}
+
+/// A lit record button's colour: recording.
+const RECORDING: &str = "#c83c3c";
+
+/// The arrangement's own buttons, each pressing `screen`.
+fn toolbar_actions(screen: &Screen, shown: Shown) -> Vec<timeline_view::toolbars::ToolbarAction> {
+    toolbar_buttons(shown)
+        .into_iter()
+        .map(|button| {
+            let pressing = screen.clone();
+            let press = button.press;
+            timeline_view::toolbars::ToolbarAction {
+                id: toolbar_id(press).to_owned(),
+                label: button.label,
+                glyph: String::new(),
+                active: button.lit,
+                color: (button.lit && press == ToolbarPress::Transport(Press::Record)).then(|| RECORDING.to_owned()),
+                on_click: EventHandler::new(move |_| match press {
+                    ToolbarPress::AddTrack => {
+                        let edit = timeline_view_model::gesture::add_track(&pressing.project.peek());
+                        pressing.run(edit);
+                    }
+                    ToolbarPress::Transport(pressed) => pressing.press(pressed),
+                }),
+            }
+        })
+        .collect()
+}
+
 /// The transport's buttons: what play, stop and loop re-render.
 #[component]
 fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
     let Shown { playing, looping, recording, armed } = (screen.transport)();
-    // What a press does is `presses::press`'s to say, read when pressed.
     let run = move |pressed: Press| {
         let screen = screen.clone();
-        move |()| {
-            let project = screen.project.peek();
-            let song = presses::Song {
-                playing,
-                looping,
-                at: f64::from(*screen.playhead.peek()),
-                sections: project.marks.regions(),
-                end: project.end(),
-            };
-            match presses::press(pressed, &song) {
-                presses::Does::Transport(action) => screen.run_action(action.into()),
-                presses::Does::ToggleRecording => screen.toggle_recording(),
-                presses::Does::ToggleArm => screen.toggle_arm_selected(),
-            }
-        }
+        move |()| screen.press(pressed)
     };
     rsx! {
         TransportControlBar {
@@ -2832,6 +2909,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     let keyed = screen.clone();
+    let top_actions = toolbar_actions(&screen, (screen.transport)());
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -2847,6 +2925,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 play_position: screen.playhead,
                 execute,
                 track_panel_width: tcp,
+                top_actions,
                 people: Some(screen.people.into()),
                 key_and_chords,
                 me: screen.me.read().clone(),
@@ -3406,5 +3485,28 @@ mod playhead_tests {
         assert!(!super::drawn_from_again(&last, lit(255)), "the lights moved");
         assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![1_u8]))), "unpaired");
         assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![2_u8]))), "the project moved");
+    }
+}
+
+#[cfg(test)]
+mod toolbar_tests {
+    use super::{Press, Shown, ToolbarPress, toolbar_buttons, toolbar_id};
+
+    fn labels(shown: Shown) -> Vec<(String, bool)> {
+        toolbar_buttons(shown).into_iter().map(|button| (button.label, button.lit)).collect()
+    }
+
+    /// Stopped with nothing armed: add a track, play, record. Two armed:
+    /// record says so. Playing: stop, lit. Recording: stop recording, lit.
+    #[test]
+    fn the_arrangement_adds_a_track_plays_and_records() {
+        let idle = Shown { playing: false, looping: false, recording: false, armed: 0 };
+        assert_eq!(labels(idle), [("+ Track".into(), false), ("Play".into(), false), ("Record".into(), false)]);
+        assert_eq!(labels(Shown { armed: 2, ..idle })[2], ("Record (2 armed)".into(), false));
+        assert_eq!(labels(Shown { playing: true, ..idle })[1], ("Stop".into(), true));
+        assert_eq!(labels(Shown { playing: true, recording: true, armed: 1, ..idle })[2], ("Stop recording".into(), true));
+        let ids: Vec<_> = toolbar_buttons(idle).into_iter().map(|button| toolbar_id(button.press)).collect();
+        assert_eq!(ids, ["add-track", "play", "record"]);
+        assert_eq!(toolbar_buttons(idle)[2].press, ToolbarPress::Transport(Press::Record));
     }
 }
