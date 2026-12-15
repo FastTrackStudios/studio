@@ -46,7 +46,9 @@ in
   # ALSA on Linux and finds it with pkg-config. Today's Studio adds the same.
   # On Linux it also links PipeWire (cpal's `pipewire` host), whose bindings
   # are generated at build time: libclang for bindgen.
-  packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev pipewire pipewire.dev ];
+  # cargo-nextest runs `just test`: each test in its own process, killed
+  # past .config/nextest.toml's timeout, so a hang is red, not a stuck run.
+  packages = with pkgs; [ pkg-config cargo-nextest ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev pipewire pipewire.dev ];
 
   env = {
     # The window's loader (blitz-net) builds reqwest with native-tls:

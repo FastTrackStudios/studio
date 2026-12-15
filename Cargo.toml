@@ -121,6 +121,7 @@ delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 desk-items = { path = "features/lighting/playback/desk-items" }
 desk-view = { path = "features/lighting/playback/desk-view" }
+deterministic = { path = "features/platform/testing/deterministic" }
 device-link = { path = "features/control/agents/device-link" }
 drive-access = { path = "features/session/drive/drive-access" }
 drive-access-conformance = { path = "features/session/drive/drive-access-conformance" }

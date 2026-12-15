@@ -11,9 +11,12 @@
 default:
     @just --list --unsorted
 
-# Every test (seconds once built)
-test:
-    cargo test --workspace
+# Every test (seconds once built), each in its own process under cargo-nextest: one that
+# runs past .config/nextest.toml's timeout is killed and red. Then the doc tests (nextest has none).
+# `SEED=<n> just test <filter>` re-runs one case of a deterministic test; `ITERATIONS=<n>` tries more.
+test *filter:
+    cargo nextest run --workspace {{filter}}
+    cargo test --workspace --doc
 
 # Clippy for every target, warnings as errors, the crate layout rules, and the real-time proof (rt-check)
 check:
