@@ -277,7 +277,7 @@
    9 old-session
    1 old-signal-import
  114 palette
- 203 parameters
+ 204 parameters
    1 parameters-conformance
    0 parameters-fake
  123 patch
@@ -298,8 +298,8 @@
   32 plugin-core
   24 plugin-editor
   20 plugin-faces
- 133 plugin-host
-   5 plugin-host-conformance
+ 134 plugin-host
+   6 plugin-host-conformance
    3 plugin-host-fake
   20 plugin-instance
   12 plugin-processors
@@ -469,7 +469,7 @@
   31 telemetry
    0 tempo-detect
  187 tempo-map
-   4 test-plugins
+   5 test-plugins
   56 theme
   20 theme-widget
  256 time
@@ -525,6 +525,7 @@
    5 view-test
   88 vocal-leveling
   16 vocal-leveling-dsp
+   0 vst3-host
   31 web-canvas
    6 web-drive-access
    4 which-key

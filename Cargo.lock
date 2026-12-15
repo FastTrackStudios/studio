@@ -25294,6 +25294,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vst3-host"
+version = "26.12.3"
+dependencies = [
+ "libloading 0.8.9",
+ "parameters",
+ "plugin-host",
+ "plugin-host-conformance",
+ "test-plugins",
+ "vst3",
+]
+
+[[package]]
 name = "wait-timeout"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -377,12 +377,23 @@ impl IEditControllerTrait for Controller {
         }
     }
 
-    unsafe fn setState(&self, _: *mut IBStream) -> tresult {
-        kResultOk
+    /// Its own state: what it holds, which may be ahead of the component's
+    /// (a value set and not yet processed).
+    unsafe fn setState(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the host's stream for this call.
+        match unsafe { read_state(state) } {
+            Some((gain, probe)) => {
+                self.gain.set(gain);
+                self.probe.set(probe);
+                kResultOk
+            }
+            None => kResultFalse,
+        }
     }
 
-    unsafe fn getState(&self, _: *mut IBStream) -> tresult {
-        kResultOk
+    unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the host's stream for this call.
+        unsafe { write_state(state, self.gain.get(), self.probe.get()) }
     }
 
     unsafe fn getParameterCount(&self) -> i32 {
@@ -461,7 +472,69 @@ impl IEditControllerTrait for Controller {
     }
 
     unsafe fn createView(&self, _: *const c_char) -> *mut IPlugView {
-        ptr::null_mut()
+        ComWrapper::new(View).to_com_ptr::<IPlugView>().map_or(ptr::null_mut(), |view| view.into_raw())
+    }
+}
+
+/// Its editor: a view that takes any window and draws nothing, as the CLAP
+/// test plug-ins' editors open no window.
+struct View;
+
+impl Class for View {
+    type Interfaces = (IPlugView,);
+}
+
+impl IPlugViewTrait for View {
+    unsafe fn isPlatformTypeSupported(&self, _: FIDString) -> tresult {
+        kResultTrue
+    }
+
+    unsafe fn attached(&self, _: *mut c_void, _: FIDString) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn removed(&self) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn onWheel(&self, _: f32) -> tresult {
+        kResultFalse
+    }
+
+    unsafe fn onKeyDown(&self, _: char16, _: int16, _: int16) -> tresult {
+        kResultFalse
+    }
+
+    unsafe fn onKeyUp(&self, _: char16, _: int16, _: int16) -> tresult {
+        kResultFalse
+    }
+
+    unsafe fn getSize(&self, size: *mut ViewRect) -> tresult {
+        // SAFETY: the host's out-parameter.
+        if let Some(size) = unsafe { size.as_mut() } {
+            (size.left, size.top, size.right, size.bottom) = (0, 0, 320, 160);
+        }
+        kResultOk
+    }
+
+    unsafe fn onSize(&self, _: *mut ViewRect) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn onFocus(&self, _: TBool) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn setFrame(&self, _: *mut IPlugFrame) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn canResize(&self) -> tresult {
+        kResultFalse
+    }
+
+    unsafe fn checkSizeConstraint(&self, _: *mut ViewRect) -> tresult {
+        kResultOk
     }
 }
 

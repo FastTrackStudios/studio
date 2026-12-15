@@ -1,0 +1,26 @@
+[package]
+name = "vst3-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Hosting VST3 plug-ins: modules and their factories, bundles on every platform, instances on a main thread the host owns, parameters, state, latency and tail"
+
+[package.metadata.style]
+kind = "impl"
+
+[lib]
+doctest = false
+
+[dependencies]
+plugin-host.workspace = true
+parameters.workspace = true
+# VST3, generated from Steinberg's MIT-licensed SDK (MIT OR Apache-2.0).
+vst3.workspace = true
+# A module's library, loaded (ISC).
+libloading.workspace = true
+
+[dev-dependencies]
+# The VST3 gain-and-delay built in this workspace.
+test-plugins.workspace = true
+plugin-host-conformance.workspace = true
