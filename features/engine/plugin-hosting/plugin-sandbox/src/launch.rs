@@ -23,6 +23,11 @@ pub trait Process: Send {
 
     /// End it now (it hung). It is reported by [`ended`](Self::ended).
     fn kill(&mut self);
+
+    /// The operating system's id for it, when it's a process.
+    fn id(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Starts a child for one plug-in.
@@ -73,6 +78,10 @@ impl Process for Running {
     fn kill(&mut self) {
         // Already gone is what was wanted.
         let _ = self.0.kill();
+    }
+
+    fn id(&self) -> Option<u32> {
+        Some(self.0.id())
     }
 }
 

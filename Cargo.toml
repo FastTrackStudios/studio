@@ -12,7 +12,7 @@ resolver = "3"
 # any other program it ships (apps/<app>/<program>), listed by name.
 members = [
   "foundation/*", "features/*/*/*", "apps/*", "apps/*/*-assembly",
-  "apps/studio/engine", "apps/studio/view-bench-join", "apps/studio-web/stage-page",
+  "apps/studio/engine", "apps/studio/sandboxed-plugin", "apps/studio/view-bench-join", "apps/studio-web/stage-page",
   "xtask",
 ]
 # Third-party crates patched for a reason their FTS-PATCH.md gives.
@@ -471,6 +471,7 @@ studio-engine = { path = "apps/studio/engine-assembly" }
 signal-web = { path = "apps/signal/web-assembly" }
 signal-rig-link = { path = "features/signal/performance/signal-rig-link" }
 studio-ios-assembly = { path = "apps/studio/ios-assembly" }
+studio-sandbox-assembly = { path = "apps/studio/sandbox-assembly" }
 studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 studio-web-engine = { path = "apps/studio-web/engine-assembly" }

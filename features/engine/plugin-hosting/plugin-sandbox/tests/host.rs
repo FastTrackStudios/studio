@@ -228,7 +228,10 @@ fn a_child_that_ends_unasked_crashed_and_its_slot_passes_dry() {
         assert_eq!(block(&mut rig, &mut *sound, n, 0.5), 0.5, "dry");
     }
     assert!(started.elapsed() < Duration::from_millis(400), "no block waited for the dead child");
-    assert!(matches!(host.health(plugin_host_fake::gain()), Health::Crashing { crashes: 1, .. }));
+    // The watcher records the crash once, as it sees the child end.
+    until("the crash in its health", || {
+        matches!(host.health(plugin_host_fake::gain()), Health::Crashing { crashes: 1, .. })
+    });
     assert!(matches!(host.parameters(instance), Err(PluginError::Crashed { .. })));
 }
 

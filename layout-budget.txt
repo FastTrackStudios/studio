@@ -22,7 +22,7 @@
   28 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
-  82 audio
+  84 audio
   19 audio-controls
   26 audio-device
    3 audio-device-conformance
@@ -58,7 +58,7 @@
   57 chord-chart
    0 chord-chart-view
    0 clap-extensions
-   8 clap-host
+  10 clap-host
    7 click-instrument
   59 color-palette
   61 comp
@@ -236,7 +236,7 @@
    9 mic-modeling-dsp
    8 mic-modeling-engine
   18 mic-modeling-view
-  38 midi
+  40 midi
   55 midi-conventions
   21 midi-device
    2 midi-device-conformance
@@ -277,7 +277,7 @@
    9 old-session
    1 old-signal-import
  114 palette
- 200 parameters
+ 202 parameters
    1 parameters-conformance
    0 parameters-fake
  123 patch
@@ -294,20 +294,20 @@
   10 pitch-engine
    8 placement-dsp
  113 playback
-   3 plugin-audio
+  13 plugin-audio
   32 plugin-core
   24 plugin-editor
   20 plugin-faces
- 130 plugin-host
-   3 plugin-host-conformance
+ 132 plugin-host
+   4 plugin-host-conformance
    2 plugin-host-fake
-  18 plugin-instance
+  20 plugin-instance
   12 plugin-processors
-   0 plugin-sandbox
+   2 plugin-sandbox
   22 preset-browser
    7 preset-library
    3 pro-tools
- 234 processor
+ 236 processor
   41 processor-conformance
   20 progress-view
   22 progress-view-model
@@ -348,6 +348,7 @@
    9 sampler-bank
   12 sampler-dsp
    8 sampler-engine
+   0 sandboxed-plugin
   54 saturation
   41 saturation-dsp
   10 saturation-engine
@@ -448,6 +449,7 @@
    6 studio-engine
    0 studio-ios-assembly
    6 studio-mcp
+   1 studio-sandbox-assembly
   44 studio-utils
    3 studio-web
    5 studio-web-assembly
@@ -462,13 +464,13 @@
    7 system-clock
    8 system-video-decoder
    8 system-video-writer
-  30 telemetry
+  31 telemetry
    0 tempo-detect
  187 tempo-map
-   3 test-plugins
+   4 test-plugins
   56 theme
   20 theme-widget
- 253 time
+ 255 time
    2 time-conformance
  175 timebase
   11 timecode
@@ -489,7 +491,7 @@
   31 transient
   14 transient-dsp
   10 transient-engine
-  77 transport
+  79 transport
   18 transport-bar
    2 transport-conformance
    7 transport-engine

@@ -215,6 +215,12 @@ impl ClapHost {
         self.scan_bundles_into(bundles, false)
     }
 
+    /// Scan these bundles as all there is: what a host for one plug-in (a
+    /// sandbox's child) knows, with no folder scanned later.
+    pub fn scan_only(&self, bundles: &[PathBuf]) -> ScanReport {
+        self.scan_bundles_into(bundles, true)
+    }
+
     /// Scan `bundles`; `whole` (every folder was) replaces what was known.
     fn scan_bundles_into(&self, bundles: &[PathBuf], whole: bool) -> ScanReport {
         let health = self.blocked();
@@ -552,5 +558,12 @@ fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
         Ok(())
     } else {
         std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// Its instances' sound, as every format's host gives it.
+impl plugin_audio::PluginSound for ClapHost {
+    fn sound(&self, instance: InstanceId, _rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.processor(instance)
     }
 }
