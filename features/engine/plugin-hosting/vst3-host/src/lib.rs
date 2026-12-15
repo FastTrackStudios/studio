@@ -55,7 +55,7 @@ use std::{
 
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{
-    Descriptor, EditorToken, EditorWindows, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError, PluginHost, PluginId,
+    Descriptor, EditorToken, EditorWindows, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, MainLoop, ParameterChange, PluginError, PluginHost, PluginId,
     ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
 };
 use vst3::Steinberg::{TUID, Vst::IAudioProcessorTrait};
@@ -87,6 +87,9 @@ pub struct Setup {
     /// The windows editors are shown in. `None` keeps an editor's view
     /// with no window (what a host with no display does).
     pub windows: Option<Arc<dyn EditorWindows>>,
+    /// The process's main loop, where the host's main thread runs when
+    /// set (macOS's, where views live); `None` gives it a thread of its own.
+    pub main_loop: Option<Arc<dyn MainLoop>>,
 }
 
 /// How often the main thread runs open editors' timers and descriptors
@@ -133,9 +136,14 @@ struct Inner {
 
 impl Vst3Host {
     pub fn new(setup: Setup) -> Vst3Host {
-        let main = match setup.windows.clone() {
-            Some(windows) => MainThread::start_idling("vst3 host", EDITOR_TICK, move |state| tend_editors(state, windows.as_ref())),
-            None => MainThread::start("vst3 host"),
+        let main = match (setup.windows.clone(), &setup.main_loop) {
+            (windows, Some(main_loop)) => MainThread::adopted(main_loop.as_ref(), move |state| {
+                if let Some(windows) = &windows {
+                    tend_editors(state, windows.as_ref());
+                }
+            }),
+            (Some(windows), None) => MainThread::start_idling("vst3 host", EDITOR_TICK, move |state| tend_editors(state, windows.as_ref())),
+            (None, None) => MainThread::start("vst3 host"),
         };
         Vst3Host(Arc::new(Inner {
             setup,

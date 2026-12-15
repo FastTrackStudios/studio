@@ -34,6 +34,7 @@ fn host() -> Vst3Host {
         editors: false,
         windows: None,
         find: None,
+        main_loop: None,
     })
 }
 
