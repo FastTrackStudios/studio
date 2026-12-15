@@ -711,3 +711,19 @@ fn a_pitch_envelope_plays_through_the_vocoder_its_value_taken_each_chunk() {
     }
     assert_eq!(left, l);
 }
+
+/// An item at 257.49368 s reading its media from 226.96351 s (a slip edit
+/// from the Coco drums): both fall between frames at 48 kHz (.64 and .48
+/// of one). REAPER reads media frame `t + round((offset − position)·48 000)`
+/// at timeline frame `t`; rounding the position and the offset apart was a
+/// frame late.
+#[test]
+fn an_items_media_lines_up_with_the_timeline_as_reaper_rounds_it() {
+    let (position, offset) = (257.493_68, 226.963_51);
+    let mut item = audio(1, position, 0.5);
+    item.offset = offset;
+    let start = (position * 48_000.0).round() as i64;
+    let against = ((offset - position) * 48_000.0).round() as i64;
+    assert_eq!(audio_item_player::first_frame(&item, RATE), start + against);
+    assert_ne!(start + against, (offset * 48_000.0).round() as i64, "rounded apart, it's a frame off");
+}
