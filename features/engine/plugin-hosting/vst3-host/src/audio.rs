@@ -328,7 +328,7 @@ impl Vst3Processor {
             ins,
             outs,
             main_in,
-            key_in: plugin_audio::key_input(&making.ports),
+            key_in: making.ports.key_input(),
             key: input(plugin_audio::KEY),
             main_out,
             changes: ComWrapper::new(Changes::new()),

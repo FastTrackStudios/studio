@@ -553,8 +553,9 @@ struct SignalBlock {
 ///   turns the far side down in a straight line, `gain` pans at constant
 ///   power (noted).
 /// - `delay/time_adjustment` (delay ms, wet dB, dry dB, more samples):
-///   Signal's `align`, a whole-sample shift either way, `ms × rate / 1000
-///   + samples` truncated as REAPER does. REAPER's mix levels are `2^(dB/6)`;
+///   Signal's `align`, a whole-sample shift either way,
+///   `ms × rate / 1000 + samples` truncated as REAPER does. REAPER's mix
+///   levels are `2^(dB/6)`;
 ///   a wet other than 0 dB or a dry above −120 dB isn't played (noted).
 fn reaper_js(plugin: &FxPlugin, rate: f64, place: &Place, notes: &mut Notes) -> Option<SignalBlock> {
     if plugin.plugin_type != PluginType::Js {

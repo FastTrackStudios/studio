@@ -145,8 +145,6 @@ click-instrument.workspace = true
 effect-slot.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
-# Which of a hosted plug-in's inputs is its sidechain (`effects::key_in`).
-plugin-audio.workspace = true
 # Recording: armed inputs to disk, takes on lanes.
 recorder.workspace = true
 recording.workspace = true

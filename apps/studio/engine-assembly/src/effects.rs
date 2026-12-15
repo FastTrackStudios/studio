@@ -86,7 +86,7 @@ pub fn midi_out(block: &Block, built_ins: &BuiltInsRef) -> bool {
 
 /// Whether `block`'s effect has a `key` input, without making it: a
 /// built-in that takes one, or a hosted plug-in with a sidechain
-/// (`plugin_audio::key_input`), made by its processor.
+/// (`plugin_host::Ports::key_input`), made by its processor.
 pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) -> bool {
     let id = block.kind.processor();
     if id.format == Format::BuiltIn {
@@ -95,7 +95,7 @@ pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>)
     by_its_processor(block, built_ins)
         && hosting
             .and_then(|hosting| hosting.host.describe(id).ok())
-            .is_some_and(|described| plugin_audio::key_input(&described.ports).is_some())
+            .is_some_and(|described| described.ports.key_input().is_some())
 }
 
 /// A built-in's parameters, its contract's list: a parameter's place is its

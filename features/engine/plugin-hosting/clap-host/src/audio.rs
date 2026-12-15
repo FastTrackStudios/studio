@@ -175,7 +175,7 @@ impl HostedProcessor {
         let frames = making.max_frames as usize;
         let ports = plugin_audio::ports_for(&making.ports);
         let ins = Buffers {
-            key: plugin_audio::key_input(&making.ports),
+            key: making.ports.key_input(),
             ..Buffers::new(&making.ports.audio_in, frames)
         };
         let outs = Buffers::new(&making.ports.audio_out, frames);
