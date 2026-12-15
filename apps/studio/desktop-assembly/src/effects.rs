@@ -202,6 +202,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         editors: true,
         windows: Some(Arc::new(plugin_window::OnDemand::default())),
         find: Some(Arc::new(move || scan.scan(Format::Vst3))),
+        main_loop: None,
     });
     #[allow(unused_mut)]
     let mut in_the_engine = vec![

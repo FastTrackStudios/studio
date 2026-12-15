@@ -2,9 +2,13 @@
 //! made: a job is a closure over the thread's own state (which may hold
 //! objects that must stay on it), and its answer comes back to the caller.
 //! Started idling, it also runs a chore between jobs, at least so often
-//! (an open editor's timers and file descriptors).
+//! (an open editor's timers and file descriptors). Adopted by a main loop
+//! (macOS: AppKit's thread, where a plug-in's view must be), it's that
+//! loop's thread instead, its jobs run whenever the loop steps it.
 
 use std::{sync::mpsc, time::Duration};
+
+use plugin_host::{MainLoop, Waker};
 
 type Job<S> = Box<dyn FnOnce(&mut S) + Send>;
 
@@ -12,6 +16,8 @@ type Job<S> = Box<dyn FnOnce(&mut S) + Send>;
 /// dropping its state there.
 pub struct MainThread<S> {
     jobs: mpsc::Sender<Job<S>>,
+    /// Wakes the main loop that adopted it, to run a job at once.
+    wake: Option<Waker>,
 }
 
 impl<S: Default + 'static> MainThread<S> {
@@ -27,7 +33,7 @@ impl<S: Default + 'static> MainThread<S> {
                 }
             })
             .expect("a thread for the host");
-        MainThread { jobs }
+        MainThread { jobs, wake: None }
     }
 
     /// A thread called `name` that also runs `idle` after each job, and
@@ -48,7 +54,29 @@ impl<S: Default + 'static> MainThread<S> {
                 }
             })
             .expect("a thread for the host");
-        MainThread { jobs }
+        MainThread { jobs, wake: None }
+    }
+
+    /// The thread a main loop steps: its state made there, the jobs run
+    /// and then `idle` at each step, until the last handle goes. Never
+    /// called from that loop's thread (a call would wait for itself).
+    pub fn adopted(main_loop: &dyn MainLoop, mut idle: impl FnMut(&mut S) + Send + 'static) -> MainThread<S> {
+        let (jobs, queue) = mpsc::channel::<Job<S>>();
+        let wake = main_loop.adopt(Box::new(move || {
+            let mut state = S::default();
+            Box::new(move || {
+                loop {
+                    match queue.try_recv() {
+                        Ok(job) => job(&mut state),
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => return false,
+                    }
+                }
+                idle(&mut state);
+                true
+            })
+        }));
+        MainThread { jobs, wake: Some(wake) }
     }
 
     /// Run `job` on the thread and wait for what it gives.
@@ -60,6 +88,9 @@ impl<S: Default + 'static> MainThread<S> {
                 let _ = answer.send(job(state));
             }))
             .expect("the host's thread lives as long as the host");
+        if let Some(wake) = &self.wake {
+            wake();
+        }
         answered.recv().expect("a job always answers (a panic in one would end the thread)")
     }
 }
