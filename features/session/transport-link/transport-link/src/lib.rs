@@ -979,7 +979,7 @@ mod tests {
         assert!(!after(&detached, LinkAction::FreeClock).detached);
         assert_eq!(Link::default().apply(&LinkAction::Detach), Err(LinkError::NothingToDetach));
         let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
-        assert_eq!(after(&midi, LinkAction::Detach).follows(), false, "a MIDI clock is let go of too");
+        assert!(!after(&midi, LinkAction::Detach).follows(), "a MIDI clock is let go of too");
         let json: LinkAction = serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}, "password": "Ableton"}"#).unwrap();
         assert_eq!(json, LinkAction::ControlRemote { remote: Some(ableton()), password: pw() });
         assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);

@@ -132,7 +132,7 @@ fn replace_user_dirs(text: &str, prefix: &str) -> String {
     while let Some(at) = rest.find(prefix) {
         out.push_str(&rest[..at]);
         let after = &rest[at + prefix.len()..];
-        let name = after.find(|c: char| matches!(c, '/' | '\\' | ' ' | '"' | '\'' | ':' | ')' | ',')).unwrap_or(after.len());
+        let name = after.find(['/', '\\', ' ', '"', '\'', ':', ')', ',']).unwrap_or(after.len());
         out.push('~');
         rest = &after[name..];
     }
@@ -156,7 +156,7 @@ fn redact_values(text: &str) -> String {
         out.push_str(&text[at..value_start]);
         let skip = text[value_start..].len() - text[value_start..].trim_start_matches(' ').len();
         let value = &text[value_start + skip..];
-        let end = value.find(|c: char| matches!(c, ' ' | '"' | '\'' | '&' | ';' | '\n' | ',')).unwrap_or(value.len());
+        let end = value.find([' ', '"', '\'', '&', ';', '\n', ',']).unwrap_or(value.len());
         out.push_str(&text[value_start..value_start + skip]);
         if end > 0 {
             out.push_str("<redacted>");

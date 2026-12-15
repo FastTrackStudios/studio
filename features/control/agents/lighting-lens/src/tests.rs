@@ -1046,6 +1046,7 @@ fn intensity_on_a_colour_press_is_refused_naming_the_levels() {
 /// A made-up venue folder (the engine's fresh-song test's): four `36 LED
 /// Par Can` in Pars, two `Mini Gobo Moving Head Light` in Heads, a focus
 /// point Centre.
+#[expect(clippy::approx_constant, reason = "a quaternion as the venue file writes it, to five digits")]
 fn made_up_venue(dir: &std::path::Path) {
     let fixture = |chan: u32, address: u32, model: &str, name: &str, x: f64, z: f64, tags: &[&str]| {
         json!({
