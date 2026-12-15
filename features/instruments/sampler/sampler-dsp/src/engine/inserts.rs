@@ -61,6 +61,9 @@ enum StageKind {
     /// Kontakt's Saturation, Classic mode: the soft polynomial at the base
     /// rate (`super::kontakt_saturation::Classic`).
     SaturationClassic,
+    /// Kontakt's Compressor (Enhanced) or Solid Bus Comp
+    /// (`super::kontakt_compressor`): both channels at its place.
+    Compressor,
     /// Kontakt's classic Limiter (kind-3 group insert,
     /// `super::kontakt_limiter`): both channels at its place in the chain.
     Limiter,
@@ -93,6 +96,8 @@ struct PlanStage {
     sat: [f32; 3],
     /// `SaturationClassic`: the curve at the saved shape.
     classic: super::kontakt_saturation::Classic,
+    /// `Compressor`: how to build it at a rate (its state is the voice's).
+    compressor: Option<CompressorSettings>,
     /// `Limiter`: input gain (dB), release (ms).
     limiter: [f32; 2],
     /// The stage's output gain (linear).
@@ -191,6 +196,7 @@ fn plan_stage(s: &FxStageSpec) -> Option<PlanStage> {
         "width" => StageKind::Width,
         "saturation" => StageKind::Saturation,
         "saturation_classic" => StageKind::SaturationClassic,
+        "compressor_enhanced" | "bus_comp" => StageKind::Compressor,
         "limiter" => StageKind::Limiter,
         _ => return None,
     };
@@ -206,6 +212,7 @@ fn plan_stage(s: &FxStageSpec) -> Option<PlanStage> {
         width: s.width,
         sat: super::kontakt_saturation::enhanced_at(s.shape),
         classic: super::kontakt_saturation::Classic::new(s.shape),
+        compressor: compressor_settings(s),
         limiter: [s.input_db, s.release_ms],
         out_gain: 10f32.powf(s.output_db / 20.0),
     })
@@ -232,6 +239,7 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
                     | StageKind::Width
                     | StageKind::Saturation
                     | StageKind::SaturationClassic
+                    | StageKind::Compressor
                     | StageKind::Limiter
             )
         })
@@ -277,6 +285,52 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
         velocity: r.source.eq_ignore_ascii_case("velocity"),
         key,
     })
+}
+
+/// A compressor stage's saved settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CompressorSettings {
+    Enhanced { threshold_db: f32, ratio: f32, attack_ms: f32, release_ms: f32, link: bool },
+    BusComp { knobs: super::kontakt_compressor::BusKnobs, link: bool },
+}
+
+impl CompressorSettings {
+    /// A fresh compressor of these settings at `rate` Hz.
+    fn build(self, rate: f32) -> super::kontakt_compressor::KontaktCompressor {
+        use super::kontakt_compressor::{BusComp, Enhanced, KontaktCompressor};
+        match self {
+            Self::Enhanced { threshold_db, ratio, attack_ms, release_ms, link } => {
+                KontaktCompressor::Enhanced(Enhanced::new(threshold_db, ratio, attack_ms, release_ms, link, rate))
+            }
+            Self::BusComp { knobs, link } => KontaktCompressor::BusComp(BusComp::new(knobs, link, rate)),
+        }
+    }
+}
+
+/// A stage's compressor settings, for the compressor kinds.
+fn compressor_settings(s: &FxStageSpec) -> Option<CompressorSettings> {
+    match s.kind.as_str() {
+        "compressor_enhanced" => Some(CompressorSettings::Enhanced {
+            threshold_db: s.threshold_db,
+            ratio: s.ratio,
+            attack_ms: s.attack_ms,
+            release_ms: s.release_ms,
+            link: s.link,
+        }),
+        "bus_comp" => {
+            let k = |i: usize, default: f32| s.knobs.get(i).copied().unwrap_or(default);
+            let knobs = super::kontakt_compressor::BusKnobs {
+                threshold: k(0, 1.0),
+                makeup: k(1, 0.2),
+                attack: k(2, 0.0),
+                release: k(3, 0.0),
+                ratio: k(4, 0.0),
+                mix: k(5, 1.0),
+            };
+            Some(CompressorSettings::BusComp { knobs, link: s.link })
+        }
+        _ => None,
+    }
 }
 
 /// Kontakt's controller volume law, a gain from a source `x` in 0..=1
@@ -343,6 +397,8 @@ pub struct InsertState {
     countdown: u16,
     /// The chain's limiter stage, if it has one: its index and state.
     limiter: Option<(usize, super::kontakt_limiter::KontaktLimiter)>,
+    /// Each compressor stage's state, at its stage's index.
+    compressors: [Option<super::kontakt_compressor::KontaktCompressor>; MAX_STAGES],
     /// A voice's amplifier balance inside the chain (`set_pan`): per
     /// channel gain, and the stage it follows (`None` = ahead of all).
     pan: Option<([f32; 2], Option<usize>)>,
@@ -367,6 +423,7 @@ impl InsertState {
             mem: [[[[0.0; 4]; MAX_SECTIONS]; MAX_STAGES]; 2],
             countdown: 0,
             limiter: None,
+            compressors: [None; MAX_STAGES],
             pan: None,
             volume: 1.0,
             amp_at: None,
@@ -376,6 +433,9 @@ impl InsertState {
             .stages
             .iter()
             .rposition(|st| matches!(st.kind, StageKind::Saturation | StageKind::SaturationClassic));
+        for (slot, st) in s.compressors.iter_mut().zip(&s.plan.stages) {
+            *slot = st.compressor.map(|c| c.build(sample_rate));
+        }
         s.limiter = s.plan.stages.iter().position(|st| st.kind == StageKind::Limiter).map(|i| {
             let [input_db, release_ms] = s.plan.stages[i].limiter;
             let settings = super::kontakt_limiter::KontaktSettings { input_db, release_ms };
@@ -528,6 +588,9 @@ impl InsertState {
                 lim.process(&mut frame);
                 out = frame[0];
             }
+            if let Some(c) = self.compressors[i].as_mut() {
+                out = c.tick(out);
+            }
             for (ch, x) in out.iter_mut().enumerate() {
                 for (sec, m) in self.sections[i].iter().zip(self.mem[ch][i].iter_mut()) {
                     *x = run(*sec, m, *x);
@@ -618,7 +681,7 @@ fn coefficients(st: &PlanStage, cutoff: f32, res: f32, db: [f32; 3], fs: f32) ->
     let r = res.clamp(0.0, 1.0);
     match st.kind {
         StageKind::Width => (out, 1.0),
-        StageKind::Saturation | StageKind::SaturationClassic | StageKind::Limiter => (out, st.out_gain),
+        StageKind::Saturation | StageKind::SaturationClassic | StageKind::Compressor | StageKind::Limiter => (out, st.out_gain),
         StageKind::OnePole(law) => {
             let g = warp(cutoff_hz(law, cutoff), fs);
             out[0] = Section::OnePole(g / (1.0 + g));
@@ -750,6 +813,11 @@ mod tests {
                 release_ms: 0.0,
                 shape: 0.0,
                 output_db: 0.0,
+                threshold_db: 0.0,
+                ratio: 0.0,
+                attack_ms: 0.0,
+                link: false,
+                knobs: vec![],
             }],
             routes,
         }
@@ -972,5 +1040,22 @@ mod tests {
             assert!((-18.0..=18.0).contains(&got));
         }
         assert_eq!(eq_gain_round_trip(0.0), 0.0);
+    }
+
+    /// A compressor stage runs in the chain at its place: a loud tone is
+    /// pulled down, a quiet one passes.
+    #[test]
+    fn a_compressor_stage_compresses_in_the_chain() {
+        let mut g = spec("compressor_enhanced", 0.0, vec![], vec![]);
+        g.stages[0].threshold_db = -24.0;
+        g.stages[0].ratio = 0.1;
+        g.stages[0].attack_ms = 1.0;
+        g.stages[0].release_ms = 100.0;
+        let plan = InsertPlan::new(&g, 48_000.0).unwrap();
+        assert!(gain_at(Arc::clone(&plan), 1000.0, 0) < -3.0);
+        let mut bus = spec("bus_comp", 0.0, vec![], vec![]);
+        bus.stages[0].knobs = vec![0.0, 0.2, 0.0, 0.0, 1.0, 1.0];
+        let plan = InsertPlan::new(&bus, 48_000.0).unwrap();
+        assert!(gain_at(plan, 1000.0, 0) < -3.0);
     }
 }
