@@ -854,3 +854,23 @@ fn a_stereo_record_input_is_carried_as_a_pair() {
     assert_eq!(state.mixer.strip(TrackId(1)).input, Some(Input::Stereo { channel: 2 }));
     assert_eq!(state.mixer.strip(TrackId(2)).input, Some(Input::Audio { channel: 3 }));
 }
+
+/// REAPER 7 writes a strip's trim volume envelope as `VOLENV3` (the Coco
+/// mix's INST BUS, VOX BUS and Vox FX ride their level with it).
+#[test]
+fn reapers_volenv3_is_the_trim_envelope_on_a_track_and_the_master() {
+    let envelope = |indent: &str| {
+        format!("{indent}<VOLENV3\n{indent}  ACT 1 -1\n{indent}  VIS 1 1 1\n{indent}  ARM 0\n{indent}  DEFSHAPE 0 -1 -1\n{indent}  VOLTYPE 1\n{indent}  PT 0 1 0\n{indent}  PT 2 0.5 0\n{indent}>\n")
+    };
+    let file = format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n{}  <TRACK\n    NAME Bus\n{}  >\n>\n",
+        envelope("  "),
+        envelope("    ")
+    );
+    let (state, _) = opened(&file);
+    for holder in [parameters::Holder::Track(1), parameters::Holder::Master] {
+        let trim = parameters::Address::new(holder.clone(), parameters::strip::TRIM_VOLUME);
+        let points = state.automation.on(&trim).map(|e| e.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>());
+        assert_eq!(points, Some(vec![(0.0, 1.0), (2.0, 0.5)]), "{holder:?}'s VOLENV3");
+    }
+}

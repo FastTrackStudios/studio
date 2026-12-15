@@ -517,7 +517,7 @@ fn sweep_fader() -> Option<String> {
         };
         Lanes {
             volume: lane(0.5, 1.0),
-            volume_pre_fx: lane(0.2, 0.8),
+            trim: lane(0.2, 0.8),
             pan: lane(0.9, 0.0),
             pan_pre_fx: lane(0.1, 0.0),
             mute: lane(0.6, 0.0),

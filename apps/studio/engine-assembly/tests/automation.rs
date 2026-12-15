@@ -200,6 +200,22 @@ fn pre_fx_volume_is_heard_before_a_saturation() {
 }
 
 
+/// A trim envelope (REAPER's `VOLENV3`) turns the track down on top of its
+/// volume envelope, in read as in trim-read: it never replaces the fader.
+#[test]
+fn a_trim_envelope_multiplies_the_volume_whatever_the_mode() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let trim = Envelope {
+        points: vec![Point::new(0.0, 0.5)],
+        ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Track(1), parameters::strip::TRIM_VOLUME))
+    };
+    for mode in [Mode::TrimRead, Mode::Read] {
+        let heard = render_in(dir.path(), 128, trim.clone(), mode, 4_800);
+        // Past the start of play's ramp (the known failures above).
+        assert!(heard[2_400..].iter().all(|s| (s - LEVEL * 0.5).abs() < 1e-6), "{mode:?}: {:?}", &heard[2_400..2_404]);
+    }
+}
+
 /// Track 1 playing a second of a 1 kHz sine of 0.5 with a volume envelope
 /// of `points` (read), in an engine of `block` frames: left, and the sine.
 fn sine_through(dir: &Path, block: u32, points: &[Point]) -> (Vec<f32>, Vec<f32>) {

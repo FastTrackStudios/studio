@@ -552,7 +552,9 @@ pub(crate) fn envelopes(
             (Some(_), "AUXVOLENV", Some(send)) => Target::SendVolume(send).address(),
             (Some(_), "AUXPANENV", Some(send)) => Target::SendPan(send).address(),
             (Some(_), "AUXMUTEENV", Some(send)) => Target::SendMute(send).address(),
-            (Some(track), "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Track(track.0), parameters::strip::TRIM_VOLUME),
+            // REAPER writes a strip's trim volume envelope as `VOLENV3`.
+            (Some(track), "VOLENV3" | "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Track(track.0), parameters::strip::TRIM_VOLUME),
+            (None, "VOLENV3" | "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Master, parameters::strip::TRIM_VOLUME),
             _ => match legacy_target(owner, name) {
                 Some(target) => target.address(),
                 None => {
