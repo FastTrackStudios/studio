@@ -917,3 +917,43 @@ fn reapers_automatic_crossfade_shape_is_equal_power() {
         (item::FadeShape::EqualPower, item::FadeShape::SlowStartEndSteep)
     );
 }
+
+/// The Coco mix's REAPER JS: the overheads' level (±2.7 dB) and two
+/// time adjustments (61 samples; 2 ms), as Signal's `gain` and `align`,
+/// their values by name; a pan and a mix that the blocks don't play are
+/// said.
+#[test]
+fn reapers_level_and_time_adjustment_js_play_as_signal_blocks() {
+    let js = |name: &str, sliders: &str, n: u32| format!("      BYPASS 0 0 0\n      <JS {name} \"\"\n        {sliders} - - - -\n      >\n      FXID {{{n}}}");
+    let chain = [
+        js("utility/volume_pan_sample_accurate_auto", "2.7 0 0", 1),
+        js("delay/time_adjustment", "0 0 -120 61", 2),
+        js("delay/time_adjustment", "2 0 -120 0", 3),
+        js("utility/volume_pan_sample_accurate_auto", "-1 50 -3", 4),
+        js("delay/time_adjustment", "1 -6 0 0", 5),
+    ]
+    .join("\n");
+    let (state, notes) = opened(&one_chain(&chain).replace("<REAPER_PROJECT 0.1 \"7.0\" 0\n", "<REAPER_PROJECT 0.1 \"7.0\" 0\n  SAMPLERATE 48000 0 0\n"));
+    let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "track 1 \"Kick\": REAPER's JS \"utility/volume_pan_sample_accurate_auto\" played as a Signal block; pan 0.5: panned at constant power",
+            "track 1 \"Kick\": REAPER's JS \"delay/time_adjustment\" played as a Signal block; wet -6 dB, dry 0 dB: played as the delay alone",
+        ]
+    );
+    let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
+    let played: Vec<(String, Vec<(String, f64)>)> =
+        blocks.iter().map(|block| (block.kind.processor().to_string(), block.params.clone().into_iter().collect())).collect();
+    let values = |pairs: &[(&str, f64)]| pairs.iter().map(|(key, value)| ((*key).to_owned(), *value)).collect::<Vec<_>>();
+    assert_eq!(
+        played,
+        [
+            ("fts:gain".to_owned(), values(&[("gain", 2.7), ("pan", 0.0)])),
+            ("fts:align".to_owned(), values(&[("delay_samples", 61.0)])),
+            ("fts:align".to_owned(), values(&[("delay_samples", 96.0)])),
+            ("fts:gain".to_owned(), values(&[("gain", -4.0), ("pan", 0.5)])),
+            ("fts:align".to_owned(), values(&[("delay_samples", 48.0)])),
+        ]
+    );
+}
