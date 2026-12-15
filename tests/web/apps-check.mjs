@@ -301,7 +301,10 @@ async function run() {
     const root = await fetch(origin + "/", { redirect: "manual" });
     const rootText = await root.text();
     check(`${tag}: / is the landing (200, html, not a redirect)`, root.status === 200 && html(root), `${root.status} ${root.headers.get("content-type")}`);
-    check(`${tag}: the landing has an Open app link to /home`, /href=["']\/home["']/.test(rootText) && /open app/i.test(rootText));
+    // Its button: "Open <app>" (or "Open app"), to this site's /home, written
+    // relative or absolute (the product landings, web/site, write it absolute).
+    const homeLink = new RegExp(`href=["'](?:${origin.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")})?/home["']`);
+    check(`${tag}: the landing has an Open app link to /home`, homeLink.test(rootText) && new RegExp(`open (app|${app.name})`, "i").test(rootText));
     const index = await fetch(origin + "/index.html", { redirect: "manual" });
     check(`${tag}: /index.html is the landing too`, index.status === 200 && (await index.text()) === rootText, String(index.status));
     // The app: its home and deep links are its page, whatever the path.
