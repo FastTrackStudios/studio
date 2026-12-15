@@ -43,6 +43,9 @@ pub struct Opening {
     /// It takes nothing from the address that names another library, another
     /// machine or a way out: no share, org, fixture, follow or device.
     pub demo: bool,
+    /// `/auth/callback`: the issuer coming back from a sign-in, for the
+    /// Launcher to read (never Signal's rig-first page).
+    pub callback: bool,
 }
 
 impl Default for Opening {
@@ -58,6 +61,7 @@ impl Default for Opening {
             fixture: false,
             follow: None,
             device: None,
+            callback: false,
             // A page opens hearing nothing: listening is a choice.
             mode: launcher_model::device_mode::Mode::Control,
             demo: false,
@@ -125,6 +129,7 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
     // last place or `setlists` word on, so both `/home` and `/studio/home` mean Home.
     // A share link's path is its org and token, never a route.
     let segments: Vec<String> = if opening.share.is_some() { Vec::new() } else { path.split('/').filter(|segment| !segment.is_empty()).map(decoded).collect() };
+    opening.callback = segments.ends_with(&["auth".to_owned(), "callback".to_owned()]);
     if let Some(at) = segments.iter().position(|segment| segment.eq_ignore_ascii_case("setlists")) {
         match &segments[at + 1..] {
             [id] => opening.setlist = Some(id.clone()),
@@ -198,6 +203,7 @@ impl Opening {
             && !self.demo
             && self.follow.is_none()
             && self.device.is_none()
+            && !self.callback
     }
 
     pub fn in_app(&self, app: launcher_model::navigation::App, setlist: Option<SetlistId>) -> Where {
@@ -233,7 +239,7 @@ mod tests {
         for (path, query) in [("/", ""), ("/home", ""), ("/rig", ""), ("/", "fixture")] {
             assert!(parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
         }
-        for (path, query) in [("/setlists", ""), ("/setlists/sunday", ""), ("/s/org/token", ""), ("/demo", ""), ("/", "tab=chart"), ("/", "follow=wss://x"), ("/sessions", "")] {
+        for (path, query) in [("/setlists", ""), ("/setlists/sunday", ""), ("/s/org/token", ""), ("/demo", ""), ("/", "tab=chart"), ("/", "follow=wss://x"), ("/sessions", ""), ("/auth/callback", "code=x&state=y"), ("/studio/auth/callback", "error=access_denied")] {
             assert!(!parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
         }
     }
