@@ -6,6 +6,7 @@
 
 #[cfg(target_os = "macos")]
 #[test]
+#[ignore = "integration: a real sandboxed plug-in child process and Apple's AUDelay (macOS only)"]
 fn an_au_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry() {
     use std::{
         process::Command,
@@ -30,7 +31,7 @@ fn an_au_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry(
     // The helper beside the tests, where Studio looks for it.
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let clap = clap_host::ClapHost::new(clap_host::Setup::default());
-    let hosting = studio_assembly::effects::routed(&clap, Vec::new(), effect_making::Rendering::Live);
+    let hosting = studio_assembly::effects::routed(&clap, Vec::new(), None, effect_making::Rendering::Live);
     let host = &hosting.host;
     let id = PluginId::new(Format::Au, "aufx.dely.appl");
     assert!(host.describe(id.clone()).unwrap().name.contains("AUDelay"));
