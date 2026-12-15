@@ -305,6 +305,8 @@ fn markdown(inventory: &Inventory) -> String {
     let _ = writeln!(out, "desktop face) fitted into the row at every window size; the iPad and phone tiers below exist as faces but");
     let _ = writeln!(out, "the FX row doesn't choose them yet. A browser draws no face: every block is edited there by its parameter");
     let _ = writeln!(out, "cards (`fx_row::face_editor` is native only). \"Web\" says whether a browser makes the block at all.\n");
+    let _ = writeln!(out, "**Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the");
+    let _ = writeln!(out, "FX row's MORE button), so \"not reached by any face\" below means \"edited on a card, not on the face\".\n");
     let _ = writeln!(out, "**Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms.");
     let _ = writeln!(out, "*the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.\n");
     for kind in &inventory.kinds {
