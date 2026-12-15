@@ -69,3 +69,13 @@ fn silence_is_taken_in_and_not_heard() {
     let counts = fed(1_000, 4, true).counts();
     assert_eq!((counts.written, counts.heard, counts.since_sound), (400, 0, 400));
 }
+
+/// Sound, silence, and a ring too small for what it is fed (so it
+/// overwrites): a block allocates nothing (`fed` counts the allocator
+/// around every run).
+#[test]
+fn a_block_allocates_nothing_whether_the_ring_has_room_or_overwrites() {
+    let _ = fed(1_000, 20, false);
+    let _ = fed(150, 20, false);
+    let _ = fed(150, 20, true);
+}

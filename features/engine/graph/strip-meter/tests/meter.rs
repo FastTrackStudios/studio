@@ -169,3 +169,11 @@ fn correlation_is_one_for_a_mono_pair_minus_one_inverted_and_zero_silent() {
 fn a_meter_without_loudness_reads_none() {
     assert_eq!(run(2, |n, _| sine(n, 0.5))[1].loudness, None);
 }
+
+/// With and without loudness, over blocks that clip: a block allocates
+/// nothing (`run_on` counts the allocator around every run).
+#[test]
+fn a_block_allocates_nothing_with_or_without_loudness() {
+    let _ = run(20, |n, _| sine(n, 0.5));
+    let _ = run_loud(20, |n, channel| sine(n, if channel == 0 { 0.5 } else { 1.5 }));
+}

@@ -89,7 +89,7 @@ impl Processor for Lookahead {
 }
 
 #[test]
-fn two_paths_stay_aligned_when_a_lookahead_changes_while_playing() {
+fn two_paths_stay_aligned_when_a_lookahead_changes_while_playing_without_allocating() {
     let (mut graph, mut player) = graph(FORMAT, 8);
     let wanted = Arc::new(AtomicU32::new(100));
     let clicks = graph.add(Clicks).unwrap();

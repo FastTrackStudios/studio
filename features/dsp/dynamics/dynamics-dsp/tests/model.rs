@@ -125,7 +125,7 @@ fn built_in_callbacks_and_reset_allocate_nothing_from_the_first_block() {
 }
 
 #[test]
-fn prepared_updates_preserve_history_and_reject_topology_changes() {
+fn prepared_updates_preserve_history_and_reject_topology_changes_without_allocating() {
     let spec = ProcessSpec::new(48000.0, 512).unwrap();
     for model in [
         Model::Generic(GenericControls::default()),
@@ -175,7 +175,7 @@ fn reserved_lookahead_edits_do_not_allocate() {
 }
 
 #[test]
-fn the_host_chain_runs_the_selected_model_and_reports_its_reduction() {
+fn the_host_chain_runs_the_selected_model_and_reports_its_reduction_without_allocating() {
     let controls = CompressorConfig::new(Model::La2aGray(La2aControls {
         peak_reduction: 0.67,
         gain: 0.286,

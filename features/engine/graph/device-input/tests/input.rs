@@ -80,3 +80,14 @@ fn a_channel_the_device_hasnt_is_silence() {
     let [left, _] = heard(hearing(9, Heard::Always), true);
     assert!(left.iter().all(|sample| *sample == 0.0));
 }
+
+/// Every way of hearing, stopped and playing: a block allocates nothing
+/// (`heard` counts the allocator around the write and the run).
+#[test]
+fn a_block_allocates_nothing_however_the_input_is_heard() {
+    for heard_as in [Heard::Always, Heard::Never, Heard::WhileStopped] {
+        for playing in [false, true] {
+            let _ = heard(hearing(1, heard_as), playing);
+        }
+    }
+}

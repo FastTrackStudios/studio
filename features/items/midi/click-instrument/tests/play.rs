@@ -83,3 +83,18 @@ fn a_new_click_cuts_the_one_sounding() {
     assert_ne!(left[100 + 959], 0.0, "and lasts its own 20 ms");
     assert_eq!(left[100 + 960], 0.0);
 }
+
+/// Notes that start, cut one another and end: a block allocates nothing
+/// (`run` counts the allocator around every block).
+#[test]
+fn a_block_allocates_nothing_while_notes_start_cut_and_end() {
+    let _ = run(
+        &[
+            (10, MidiEvent::note_on(0, 9, click::ACCENT, 127)),
+            (300, MidiEvent::note_on(0, 9, click::BEAT, 100)),
+            (310, MidiEvent::note_on(0, 9, click::BEAT, 0)),
+            (900, MidiEvent::note_on(0, 0, click::SIXTEENTH, 64)),
+        ],
+        12,
+    );
+}
