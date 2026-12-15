@@ -80,6 +80,7 @@ automation-writer = { path = "features/project/automation/automation-writer" }
 automation-writing = { path = "features/project/automation/automation-writing" }
 automation-writing-conformance = { path = "features/project/automation/automation-writing-conformance" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
+block-faces = { path = "features/ui/kit/block-faces" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }

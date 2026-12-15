@@ -21,7 +21,9 @@ use anyrender::{ImageRenderer as _, PaintScene};
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use parley::{FontContext, FontFamily, FontWeight, LayoutContext, PositionedLayoutItem, StyleProperty};
 use serde_json::Value;
-use signal_live_view::face_choice::{self, Tier};
+use block_faces::binding;
+use block_faces::choice::{self, Tier};
+use signal_live_view::face_choice;
 use vello::peniko::{Color, Fill};
 
 use super::Variant;
@@ -83,7 +85,7 @@ const WARN: Color = Color::from_rgb8(0xf0, 0xa0, 0x4b);
 struct Row<'a> {
     face: String,
     namespace: String,
-    /// Its versions, one drawn per box ([`face_choice::best_tier`]).
+    /// Its versions, one drawn per box ([`choice::best_tier`]).
     tiers: Vec<Tier>,
     /// The variants wearing it, the first the one whose defaults it shows.
     variants: Vec<&'a Variant>,
@@ -93,7 +95,7 @@ struct Row<'a> {
 fn rows<'a>(doc: &Value, kind: &str, variants: &'a [Variant]) -> Vec<Row<'a>> {
     let mut rows: Vec<Row<'a>> = Vec::new();
     for variant in variants {
-        let Some(face) = face_choice::editor_face_in(doc, kind, variant.pick()) else { continue };
+        let Some(face) = choice::editor_face_in(doc, kind, variant.pick()) else { continue };
         match rows.iter_mut().find(|row| row.face == face.face) {
             Some(row) => row.variants.push(variant),
             None => rows.push(Row { face: face.face, namespace: face.namespace, tiers: face.tiers, variants: vec![variant] }),
@@ -116,7 +118,7 @@ fn values(parameters: &[parameters::Parameter], algorithm: Option<&str>, variant
             (key, value)
         })
         .collect();
-    face_choice::leaves(namespace, &held).into_iter().chain([(String::from("on"), 1.0)]).map(|(leaf, value)| (format!("{namespace}/{leaf}"), value)).collect()
+    binding::leaves(namespace, &held).into_iter().chain([(String::from("on"), 1.0)]).map(|(leaf, value)| (format!("{namespace}/{leaf}"), value)).collect()
 }
 
 /// Text on the sheet: parley's layout of the computer's sans, else frame's Inter.
@@ -236,7 +238,7 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
                     let (bw, bh) = face_box(*w);
                     let cell = RoundedRect::from_rect(Rect::new(x, y + LABEL, x + bw, y + LABEL + bh), 6.0);
                     scene.fill(Fill::NonZero, at, &anyrender::Paint::from(WELL), None, &cell);
-                    let drawn = face_choice::best_tier(&row.tiers, (bw, bh)).map_or(row.face.as_str(), |tier| tier.face.as_str());
+                    let drawn = choice::best_tier(&row.tiers, (bw, bh)).map_or(row.face.as_str(), |tier| tier.face.as_str());
                     let mut live = open(dir, drawn);
                     live.apply_real(values(sheet.parameters, sheet.algorithm, row.variants[0], &row.namespace));
                     live.paint_vectors_at(scene, bw, bh, (at * Affine::translate((x, y + LABEL))).as_coeffs());

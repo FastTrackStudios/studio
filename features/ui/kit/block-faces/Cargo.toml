@@ -1,0 +1,22 @@
+[package]
+name = "block-faces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Which frame face a block wears and what its controls are on the block: Signal's FX row and a block's plug-in editor share it"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+# A block's face as a plug-in's editor (`editor::BlockEditor`, a nice-plug
+# `EmbeddedEditor`): what an effect's plug-in build turns on.
+plugin-editor = ["dep:frame", "frame/embed", "frame/nice-plug", "frame/io"]
+
+[dependencies]
+# The delay machines' and reverb algorithms' names, which pick the face a block wears.
+delay.workspace = true
+reverb.workspace = true
+serde_json.workspace = true
+frame = { workspace = true, optional = true }
