@@ -324,7 +324,9 @@ impl Options {
         };
         Options {
             setlist: self.setlist.or_else(|| launch.setlist.clone().filter(|_| bare)),
-            load: self.load || (bare && (launch.load || remembered.is_some())),
+            // A plain start plays a rig at once (no start page, docs/apps.md):
+            // the one remembered, else the factory Worship profile.
+            load: self.load || bare,
             profile: remembered.unwrap_or(self.profile),
             songs: launch.songs.clone(),
             setlists: launch.setlists.clone(),
@@ -535,7 +537,9 @@ mod launch_tests {
         assert_eq!(asked.setlist.as_deref(), Some("sunday"));
         assert!(!asked.load, "a start with flags loads only when asked");
         let none = options(&[]).with_launch(&Launch::default());
-        assert!(none.setlist.is_none() && !none.load && none.songs.is_none());
+        assert!(none.setlist.is_none() && none.songs.is_none());
+        assert!(none.load, "a first start, nothing remembered, plays the factory rig");
+        assert_eq!(none.profile, PROFILE);
         let remembered = Launch {
             last_rig: Some("Worship Bass".into()),
             ..Launch::default()

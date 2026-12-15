@@ -1,6 +1,8 @@
-//! Signal's window: the mode bar over the launcher's frame as Signal
-//! (`App::Signal`), the Overview its set's songs and their rigs, Signal's
-//! view the rig's pages (`signal-live-view`).
+//! Signal's window: past a phone's width, always the rig's whole screen
+//! (`signal-live-view`), the set in its sidebar and the rig chooser a
+//! panel over it: no start page (docs/apps.md). On a phone, the mode bar
+//! over the launcher's frame as Signal (`App::Signal`), opening into
+//! Signal's view when a set is open.
 
 use std::time::Duration;
 
@@ -41,13 +43,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     }
     let home = use_signal(|| host.0.launcher());
     let opens_on = use_hook(|| host.0.opens_on());
-    // With a rig loaded (or remembered) the window opens straight into it,
-    // the set in its sidebar; with none, on the rig chooser.
-    let into_rig = use_hook(|| host.0.opens_into_rig());
-    let mut choosing = use_signal(|| !into_rig);
+    // No start page (docs/apps.md): the window opens straight into the
+    // rig, the set in its sidebar. The rig chooser is a panel over it,
+    // from the foot bar's Rigs.
+    let mut choosing = use_signal(|| false);
     let mut at = use_signal(|| {
         let at = opening(opens_on.clone());
-        if into_rig && opens_on.is_some() { arrive(at.open_view()) } else { at }
+        if opens_on.is_some() { arrive(at.open_view()) } else { at }
     });
     let mut order = use_signal(|| opens_on.as_ref().and_then(|set| host.0.order(set)));
     let session = use_signal(|| None::<SessionFacts>);
@@ -139,7 +141,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // Upright (an iPad's 820), the sidebar leaves the top bar little room.
     let narrow = shown_width() < UPRIGHT;
     let rig_tab = rig_page(at.read().tab());
-    let screen = wide.then_some(rig_tab).flatten();
+    // Wide, the rig's screen is always up (its Perform page when the
+    // place is no rig page of its own).
+    let screen = wide.then(|| rig_tab.unwrap_or(RigPage::Profile));
     let page = match rig_tab {
         Some(page) if !wide => rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: None } },
         _ => rsx! {},
@@ -405,6 +409,9 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             // window (the rig's top bar no longer says them).
             "data-signal-on": "{on_words}",
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
+            if let Some(screen) = screen.clone() {
+                {screen}
+            }
             if choosing() {
                 RigChooser {
                     rigs: host.0.rigs(),
@@ -425,9 +432,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     },
                     on_back: move |()| choosing.set(false),
                 }
-            } else if let Some(screen) = screen {
-                {screen}
-            } else {
+            } else if screen.is_none() {
                 ModeBar {
                     mode: mode.name(),
                     kind: mode.kind(),
@@ -777,8 +782,9 @@ fn RigChooser(rigs: Vec<String>, rig: RigNow, on_choose: EventHandler<String>, o
         RigNow::None { .. } | RigNow::Asked | RigNow::Loading { .. } => None,
     };
     rsx! {
-        div { "data-signal-rigs": "", style: "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:{DESK}; color:{INK}; font-family:{FONT};",
-            div { style: "width:min(560px, 100% - 32px); padding:56px 0 32px; display:flex; flex-direction:column; gap:12px;",
+        // A panel over the rig (no page of its own): the scrim behind it.
+        div { "data-signal-rigs": "", style: "position:absolute; inset:0; z-index:80; display:flex; flex-direction:column; align-items:center; overflow-y:auto; background:rgba(0,0,0,0.62); color:{INK}; font-family:{FONT};",
+            div { style: "width:min(560px, 100% - 32px); margin:56px 0 32px; padding:24px; box-sizing:border-box; border:1px solid {RULE}; border-radius:14px; background:{SHEET}; display:flex; flex-direction:column; gap:12px;",
                 div { style: "display:flex; align-items:baseline; gap:12px;",
                     span { style: "flex:1; font-size:28px; font-weight:750;", "Choose a rig" }
                     button { "data-signal-rigs-back": "", style: "padding:6px 12px; border-radius:{R_MD}; border:1px solid {RULE_STRONG}; background:{FILL}; color:{INK_2}; font:600 13px {FONT};",
