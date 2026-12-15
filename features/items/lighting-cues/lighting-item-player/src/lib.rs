@@ -64,6 +64,10 @@ impl LightingItemPlayer {
     /// A player playing nothing until it's handed items, its lighting tick
     /// on a thread of its own.
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new() -> (LightingItemPlayerController, LightingItemPlayerProcessor) {
         let (control, tick, stamp) = tick::link(START.0, START.1);
         let controller = LightingItemPlayerController {
@@ -96,6 +100,7 @@ impl LightingItemPlayerController {
     ///
     /// # Errors
     /// `lights` itself, when the tick hasn't taken the builds before it.
+    #[expect(clippy::result_large_err, reason = "it hands back what it was given, when the tick has not taken the earlier")]
     pub fn publish(&mut self, lights: ItemLights) -> Result<(), ItemLights> {
         self.control.publish(lights)
     }
@@ -104,6 +109,7 @@ impl LightingItemPlayerController {
     ///
     /// # Errors
     /// `overlay` itself, when the tick hasn't drained previous overlays.
+    #[expect(clippy::result_large_err, reason = "it hands back what it was given, when the tick has not taken the earlier")]
     pub fn publish_overlay(&mut self, overlay: DeskOverlay) -> Result<(), DeskOverlay> {
         self.control.publish_hand(overlay)
     }
@@ -333,6 +339,9 @@ impl Drop for Hold {
     }
 }
 
+/// What the desk's presses are played over: the desk, where each column's presses start, the tempo.
+pub type PlaybackContext = (playback::Desk, Arc<BTreeMap<playback::ColumnId, Vec<f64>>>, TempoMap);
+
 impl LightingSource {
     /// A source whose players evaluate inside their processors, before each
     /// block reads: for an engine that renders offline.
@@ -407,7 +416,7 @@ impl LightingSource {
     /// avoids cloning the project and re-parsing every lighting item from JSON
     /// on each press. Returns `None` before any lighting track has followed.
     #[must_use]
-    pub fn playback_context(&self) -> Option<(playback::Desk, Arc<BTreeMap<playback::ColumnId, Vec<f64>>>, TempoMap)> {
+    pub fn playback_context(&self) -> Option<PlaybackContext> {
         let mut shared = self.lock();
         let tempo = shared.tempo.clone()?;
         shared.refresh_press_cache(&tempo);

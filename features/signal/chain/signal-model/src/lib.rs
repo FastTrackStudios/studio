@@ -104,19 +104,15 @@ pub mod versioning;
 
 // ─── Re-exported from macromod ──────────────────────────────────
 
-pub(crate) use macro_modulation::curation as param_curation;
 pub(crate) use macro_modulation::easing;
-pub(crate) use macro_modulation::macro_bank;
-pub(crate) use macro_modulation::runtime;
 pub(crate) use macro_modulation::{
-    BlockParameter, MacroBinding, ParamTarget, ParameterRange, ParameterValue, ResponseCurve,
-    Taper, Unit,
+    BlockParameter, ParameterValue,
 };
 
 /// Backward-compatible `modulation` module path.
 pub mod modulation {
-    pub(crate) use macro_modulation::routing::*;
-    pub(crate) use macro_modulation::sources::*;
+    
+    
 }
 
 // ─── Re-exports from ids ────────────────────────────────────────

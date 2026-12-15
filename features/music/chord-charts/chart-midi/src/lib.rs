@@ -33,6 +33,9 @@ use midi_conventions::chart as convention;
 use midi_item::{Body, Event, EventId, MidiItem, Notation, NotationKind, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 use spelling::Spelling;
 
+/// A chart's melodies: by the melody's number, then each part's name, its notes (tick, text).
+type Melodies = BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>>;
+
 pub mod shape;
 
 /// The names of the notation events a chart's MIDI carries (custom events
@@ -621,7 +624,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
     let mut lyrics: Vec<(i64, String)> = Vec::new();
     let mut tempos: Vec<(i64, String, bool)> = Vec::new();
     let mut keys: Vec<(i64, String)> = Vec::new();
-    let mut melodies: BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>> = BTreeMap::new();
+    let mut melodies: Melodies = BTreeMap::new();
     for (at, events) in &places {
         for event in events {
             match &event.body {
@@ -770,7 +773,7 @@ fn text(
     lyrics: &[(i64, String)],
     tempos: &[(i64, String, bool)],
     keys: &[(i64, String)],
-    melodies: &BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>>,
+    melodies: &Melodies,
 ) -> String {
     let field = |name: &str| at_zero.iter().find(|n| n.name == names::META && n.values.first().is_some_and(|f| f == name)).and_then(|n| n.values.get(1)).cloned();
     let mut out = String::new();

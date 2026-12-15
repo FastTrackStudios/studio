@@ -70,6 +70,7 @@ pub struct CueChip {
 /// What a button asks for: a lighting item's edit, or the show's (several
 /// as one step).
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Change {
     Item(LightingItemAction),
     Show(Vec<ShowAction>),

@@ -174,6 +174,7 @@ fn window_size() -> (f64, f64) {
     try_consume_context::<super::shell::WindowSize>().map_or((0.0, 0.0), |s| *s.0.peek())
 }
 
+#[expect(clippy::too_many_arguments, reason = "a menu is opened by its host, place, size and look, by position")]
 fn open_at(
     host: Option<PopupHost>,
     x: f64,

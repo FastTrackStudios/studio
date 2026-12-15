@@ -464,6 +464,7 @@ pub struct Library {
 /// What a person does to the library.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum LibraryAction {
     /// Put `song` in the library, or change every field of the one with
     /// its id (old `STUDIO_LIBRARY_SONG_PUT`). A new song goes in `folder`

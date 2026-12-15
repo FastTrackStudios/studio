@@ -1195,10 +1195,10 @@ mod tests {
             match role {
                 FxRole::Module { module_type, name } => {
                     // Flush previous block into previous module
-                    if let Some(block) = current_block_fx.take() {
-                        if let Some(ref mut m) = current_module {
-                            m.2.push(block);
-                        }
+                    if let Some(block) = current_block_fx.take()
+                        && let Some(ref mut m) = current_module
+                    {
+                        m.2.push(block);
                     }
                     // Flush previous module
                     if let Some(m) = current_module.take() {
@@ -1208,10 +1208,10 @@ mod tests {
                 }
                 FxRole::Block { block_type, name } => {
                     // Flush previous block
-                    if let Some(block) = current_block_fx.take() {
-                        if let Some(ref mut m) = current_module {
-                            m.2.push(block);
-                        }
+                    if let Some(block) = current_block_fx.take()
+                        && let Some(ref mut m) = current_module
+                    {
+                        m.2.push(block);
                     }
                     if *param_count <= 1 {
                         // This is a container block (multi-FX) — will collect leaf FX
@@ -1225,10 +1225,10 @@ mod tests {
                 }
                 FxRole::GenericModule { name: _ } => {
                     // Sub-module within a parent module (e.g., "Module: Room")
-                    if let Some(block) = current_block_fx.take() {
-                        if let Some(ref mut m) = current_module {
-                            m.2.push(block);
-                        }
+                    if let Some(block) = current_block_fx.take()
+                        && let Some(ref mut m) = current_module
+                    {
+                        m.2.push(block);
                     }
                     // Treat as a nested module context — blocks will follow
                 }
@@ -1242,10 +1242,10 @@ mod tests {
             }
         }
         // Flush final state
-        if let Some(block) = current_block_fx.take() {
-            if let Some(ref mut m) = current_module {
-                m.2.push(block);
-            }
+        if let Some(block) = current_block_fx.take()
+            && let Some(ref mut m) = current_module
+        {
+            m.2.push(block);
         }
         if let Some(m) = current_module.take() {
             modules.push(m);

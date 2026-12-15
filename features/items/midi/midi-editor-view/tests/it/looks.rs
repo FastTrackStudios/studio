@@ -49,7 +49,7 @@ fn drag_a_beat_left_from(view: &mut Mounted, across: f32) -> midi_item::Note {
     view.drag(from, (from.0 - beat, from.1));
     let project = view.project();
     let content = MidiItem::of(project.items.get(ids::ITEM).expect("the item")).expect("a MIDI item");
-    content.notes.get(&F5).expect("F5 is still there").clone()
+    *content.notes.get(&F5).expect("F5 is still there")
 }
 
 #[test]

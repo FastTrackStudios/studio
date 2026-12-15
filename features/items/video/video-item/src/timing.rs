@@ -36,7 +36,7 @@ use crate::KIND;
 /// Where `item`'s content is at `t`, in seconds of content, if `t` is
 /// inside it.
 pub fn content_at(item: &Item, t: f64) -> Option<f64> {
-    (t >= item.position && t < item.end()).then(|| item.offset + (t - item.position) * item.rate)
+    (t >= item.position && t < item.end()).then_some(item.offset + (t - item.position) * item.rate)
 }
 
 /// The source frame `item` (whose media runs at `rate` for `frames`

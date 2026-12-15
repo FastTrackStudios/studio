@@ -518,7 +518,7 @@ fn a_patch_without_a_slug_is_keyed_by_id() {
     let key = format!("patch:{}", patch.id);
     assert_eq!(
         doc.keys(signal_model::doc::EntityKind::Patch),
-        [key.clone()]
+        std::slice::from_ref(&key)
     );
     assert_eq!(doc.get::<Patch>(&key).unwrap(), Some(patch));
 }

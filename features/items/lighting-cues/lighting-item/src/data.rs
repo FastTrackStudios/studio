@@ -701,7 +701,7 @@ fn palettes_of(fields: &BTreeMap<&str, &KindValue>) -> Option<Palettes> {
     for (field, value) in fields {
         let Some(rest) = field.strip_prefix("fx.") else { continue };
         let (i, what) = rest.split_once('.')?;
-        let entry = effects.entry(i.parse().ok()?).or_insert_with(EffectRef::default);
+        let entry = effects.entry(i.parse().ok()?).or_default();
         match what {
             "name" => entry.effect = text(value)?.to_string(),
             "bars" => entry.bars = Some(real(value)?),

@@ -326,11 +326,10 @@ pub fn ndsp_binary_tags(data: &[u8]) -> Vec<String> {
             None => break,
         };
         let offset = val_idx + val_needle.len();
-        if let Some(tag) = ndsp_binary_string_at(data, offset) {
-            if !tag.is_empty() {
+        if let Some(tag) = ndsp_binary_string_at(data, offset)
+            && !tag.is_empty() {
                 tags.push(tag);
             }
-        }
         search_start = val_idx + val_needle.len();
     }
     tags

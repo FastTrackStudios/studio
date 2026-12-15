@@ -1116,6 +1116,7 @@ pub enum Edit {
 /// Everything anyone can do to lighting items beyond what any item allows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum LightingItemAction {
     /// Change one lighting item's timeline.
     EditLighting { id: ItemId, edit: Edit },

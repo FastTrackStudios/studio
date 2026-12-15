@@ -308,6 +308,6 @@ fn a_guitar_profile_saved_with_the_bass_knobs_gets_old_signals_sixteen_and_the_b
     assert_eq!(guitar.blocks(), before.blocks(), "the sound as it was");
     let mut bass = worship_bass(CAPTURES);
     let kept = bass.clone();
-    bass.fill_in();
+    let _ = bass.fill_in();
     assert_eq!(bass.playing_patch().chain.macros, kept.playing_patch().chain.macros);
 }
