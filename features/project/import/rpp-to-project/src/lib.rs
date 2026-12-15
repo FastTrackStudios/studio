@@ -85,14 +85,6 @@ pub enum Place {
     },
 }
 
-/// Which end of an item a fade is at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum End {
-    In,
-    Out,
-}
-
 /// What isn't carried, and (in its words, [`std::fmt::Display`]) what that
 /// means for what plays. Each names the feature that will hold it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -146,8 +138,6 @@ pub enum What {
     Takes { count: usize },
     /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
     SeveralLanesPlay { count: usize },
-    /// A fade shape other than a straight line.
-    FadeShape { end: End, shape: String },
     /// The take's own pan.
     TakePan { pan: f64 },
     /// A channel mode the audio item doesn't have (reversed stereo, or a channel past the second).
@@ -538,8 +528,8 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
         item.preserve_pitch = playrate.preserve_pitch;
     }
     item.offset = take.slip_offset;
-    item.fade_in = fade(from.fade_in.as_ref(), End::In, place, notes);
-    item.fade_out = fade(from.fade_out.as_ref(), End::Out, place, notes);
+    item.fade_in = fade(from.fade_in.as_ref());
+    item.fade_out = fade(from.fade_out.as_ref());
     item.muted = from.mute.as_ref().is_some_and(|mute| mute.muted);
     // BEAT: -1 (or none) is the track's.
     item.timebase = from.beat.and_then(|beat| {
@@ -649,13 +639,11 @@ fn take_rate(take: &Take, _place: &Place, _notes: &mut Notes) -> f64 {
     take.playrate.as_ref().map_or(1.0, |playrate| playrate.rate)
 }
 
-/// A fade: its length, its shape (`FADEIN`'s first field, REAPER's item
-/// fade shape number, as old Studio's importer read it,
-/// `session/import.rs:870`; the reader's own names for it are the
-/// envelope shapes', so the number is used) and its curve (the third
-/// field, `D_FADEINDIR`). A shape other than a straight line is noted:
-/// the players draw straight lines until shapes are built.
-fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes) -> Fade {
+/// A fade: its length and its shape (`FADEIN`'s first field, REAPER's item
+/// fade shape number; `1.1`, which REAPER writes on automatic crossfades,
+/// is read as 1). Its curve, the sixth field (`D_FADEINDIR`), isn't
+/// carried: no file here bends one (features/project/import/README.md).
+fn fade(fade: Option<&FadeSettings>) -> Fade {
     let Some(fade) = fade else { return Fade::NONE };
     // An automatic crossfade's length (field 3) is what plays when there
     // is one; the manual length (field 2) otherwise.
@@ -672,17 +660,8 @@ fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes)
         FadeCurveType::Bezier => 5,
         FadeCurveType::Unknown(number) => number,
     };
-    let shape = FadeShape::from_reaper(number);
-    if shape != FadeShape::Linear {
-        notes.add(place, What::FadeShape {
-            end,
-            shape: format!("{shape:?}"),
-        });
-    }
-    // Which field holds the curve (REAPER's fade direction) isn't known
-    // from any file here: none is carried (features/project/import/README.md).
     Fade {
-        shape,
+        shape: FadeShape::from_reaper(number),
         ..Fade::linear(time)
     }
 }

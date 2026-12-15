@@ -126,7 +126,6 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
             format!("{place}: take pan 0.5: played centred"),
             format!("{place}: gain 8: held at 4"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
-            format!("{place}: a FastStart fade in: kept, but faded in a straight line until shapes are built"),
         ]
     );
     assert_eq!((item.pitch, item.preserve_pitch, item.loop_source), (3.0, true, true));
