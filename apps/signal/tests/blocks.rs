@@ -511,3 +511,31 @@ fn the_modulation_faces_follow_the_contracts_profiles() {
         assert_eq!(PROFILES[profile as usize].name, *name);
     }
 }
+
+/// The units drawn for the blocks with no hardware face are their blocks':
+/// each named for its algorithm in its contract's list, each control the
+/// parameter of the same id with the same range.
+#[test]
+fn the_unit_faces_are_their_blocks_algorithms_and_parameters() {
+    let doc: Value = serde_json::from_str(&plugin_faces::rig_faces::manifest()).expect("the manifest");
+    let faces = plugin_faces::all();
+    for kind in kinds().iter().filter(|k| ["saturation", "limiter", "transient", "drum-trigger"].contains(&k.id)) {
+        let parameters = (kind.parameters)();
+        let names = algorithm_names(kind, &parameters);
+        let entries = doc["units"][kind.id].as_array().unwrap_or_else(|| panic!("{} has units", kind.id));
+        assert_eq!(entries.len(), names.len(), "{}: a unit for every algorithm", kind.id);
+        for entry in entries {
+            let index: usize = entry["match"][0].as_str().and_then(|i| i.parse().ok()).expect("an index");
+            if kind.algorithm.is_some() {
+                assert_eq!(entry["name"].as_str(), Some(names[index].as_str()), "{} #{index}", kind.id);
+            }
+            let file = entry["face"].as_str().expect("a face");
+            let face = faces.iter().find(|f| f.file == file).unwrap_or_else(|| panic!("{file} is drawn"));
+            for p in face.params.iter().filter(|p| !p.addr.0.ends_with("/on")) {
+                let leaf = p.addr.0.split_once('/').map_or("", |(_, leaf)| leaf);
+                let contract = parameters.iter().find(|c| signal::parameter_key(&c.id) == leaf).unwrap_or_else(|| panic!("{file}: {leaf} is a parameter"));
+                assert_eq!((p.range.min, p.range.max), (contract.min, contract.max), "{file}: {leaf}'s range");
+            }
+        }
+    }
+}

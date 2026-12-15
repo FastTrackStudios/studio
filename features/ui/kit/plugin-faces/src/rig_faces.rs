@@ -907,6 +907,9 @@ pub fn manifest() -> String {
         ],
         // Pictures of a block, beside its unit: a reverb's springs.
         "pictures": [ { "match": ["reverb"], "face": "53-spring-viz", "ns": "spring", "size": size(&spring_viz()) } ],
+        // The units of the blocks no hardware face was drawn for, by kind,
+        // each algorithm by its index in its contract's list.
+        "units": crate::unit_faces::manifest(),
         // Each block of the routing grid, by what it is (see `rig_cells`).
         "blocks": crate::rig_cells::manifest(),
     });
