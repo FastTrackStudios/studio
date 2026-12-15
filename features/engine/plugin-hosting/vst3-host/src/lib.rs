@@ -25,8 +25,10 @@
 //!   resized through its frame, and given a run loop on Linux (its timers
 //!   and file descriptors, run on the main thread between jobs). A window
 //!   a person closes lets go of its view.
-//! - **Not yet:** messages between the two halves made by the host
-//!   (`IHostApplication::createInstance`), and reloading a rebuilt bundle.
+//! - **Messages.** The host makes the messages and attribute lists a
+//!   plug-in's two halves send each other (`IHostApplication::createInstance`:
+//!   `IMessage`, `IAttributeList`; [`objects`]).
+//! - **Not yet:** reloading a rebuilt bundle.
 
 // The bindings' enum constants are `c_int` on Windows and `c_uint`
 // elsewhere: a cast that's a no-op here is needed there.
