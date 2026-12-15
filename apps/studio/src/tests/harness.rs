@@ -2,7 +2,7 @@
 //! people joined over the network, ends with every copy the engine's, and
 //! run again ends the same (state and pictures). The golden session's
 //! 25,000 items make it a minute's run: ignored, run by hand,
-//! `cargo test -p studio --features showcase --profile release-fast --test harness -- --ignored`.
+//! `cargo test -p studio --features showcase --profile release-fast --lib harness:: -- --ignored`.
 
 use std::path::Path;
 

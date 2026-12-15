@@ -70,5 +70,5 @@ Reads are also resources (`studio://read.get_project`).
 
 ## Tests
 
-- `apps/studio/tests/agents/mcp.rs` (in the `two_processes` binary): a real MCP client (`rmcp`) drives `studio mcp` attached to a headless Studio. It lists the tools, reads the project and the window, switches the screenset, selects a track, moves an item, undoes the move, and looks at the window.
-- `apps/studio/engine-assembly/tests/served.rs`: the #1017 sweep. Every action is called as a tool and its answer is checked against `ACTION-SERVED.md`.
+- `apps/studio/tests/integration/agents/mcp.rs` (in the `integration` program): a real MCP client (`rmcp`) drives `studio mcp` attached to a headless Studio. It lists the tools, reads the project and the window, switches the screenset, selects a track, moves an item, undoes the move, and looks at the window.
+- `apps/studio/engine-assembly/src/tests/served.rs`: the #1017 sweep. Every action is called as a tool and its answer is checked against `ACTION-SERVED.md`.

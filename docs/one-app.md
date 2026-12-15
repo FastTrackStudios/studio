@@ -130,7 +130,7 @@ Alongside:
   wakes the page and draws a frame (made 60 / shown 60 a second, from 1,
   measured headless on battleship), `STUDIO_STAGE_FPS=1` says the rate.
 - The phone's whole-window recital as a desktop test
-  (`cargo test -p studio --features showcase --test phone`, 0a6b29dc5).
+  (`cargo test -p studio --features showcase --lib phone::`, 0a6b29dc5).
 
 ## Left
 

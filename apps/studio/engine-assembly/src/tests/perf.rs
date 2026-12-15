@@ -5,7 +5,7 @@
 //! nothing else:
 //!
 //! ```sh
-//! cargo test --release -p studio-engine --test perf -- --ignored --nocapture
+//! cargo test --release -p studio-engine --lib perf:: -- --ignored --nocapture
 //! ```
 //!
 //! It's also where "no block over its budget" is claimed: real timings are

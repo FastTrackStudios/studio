@@ -1,5 +1,5 @@
 //! The showcase as a test: a short script on three real windows in one
-//! session (`cargo test -p studio --features showcase --test showcase`).
+//! session (`cargo test -p studio --features showcase --lib showcase::`).
 //! (Every client on the built-in look: the outside theme packs are fetched.)
 //! Every step finds its target and does what it says through the UI; the
 //! three copies of the project converge; the clip has the frames the clock
@@ -82,7 +82,7 @@ fn the_same_script_makes_the_same_frames() {
 }
 
 /// The long renders: each shipped script runs to its end on real windows
-/// (`cargo test -p studio --features showcase --test showcase -- --ignored`).
+/// (`cargo test -p studio --features showcase --lib showcase:: -- --ignored`).
 #[test]
 #[ignore = "the long renders: `just showcase` makes the files"]
 fn the_shipped_scripts_run_to_their_end() {

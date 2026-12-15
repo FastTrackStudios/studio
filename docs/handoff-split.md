@@ -45,7 +45,7 @@ After Ignition, Session gets the same treatment. Then Signal: on desktop first, 
 |---|---|---|
 | 1 | `d2e240263` | The shared song primitive, split out:<br>- `song-base` (contract + fake), with sections, the tempo map and the reference;<br>- `song-base-project` (impl);<br>- `show-follow` (contract, the show-link follow protocol). |
 | 2.1 | `0e18ce4b1` | The chart as a registered engine part:<br>- `engine-part` (library), defining `Part` and `Core`;<br>- `chart-part` (impl);<br>- the engine's part registry (`register`, `has_part`, `run_part`);<br>- `studio_assembly::engine_parts()`;<br>- `studio::start_engine` and the engine binary register those parts. |
-| 2.2 | `d2df07b72` | Template preparation, the guide and colouring tracks by name, as a service:<br>- `song-template` (contract + fake);<br>- `golden-prepare` (now an impl, `GoldenTemplate`);<br>- `studio_assembly::song_template(project, media)`;<br>- engine tests use `apps/studio/engine-assembly/tests/template/mod.rs`, which keeps the old method names. |
+| 2.2 | `d2df07b72` | Template preparation, the guide and colouring tracks by name, as a service:<br>- `song-template` (contract + fake);<br>- `golden-prepare` (now an impl, `GoldenTemplate`);<br>- `studio_assembly::song_template(project, media)`;<br>- engine tests use `apps/studio/engine-assembly/src/tests/template/mod.rs`, which keeps the old method names. |
 
 **Effect:**
 - `studio-engine` went from 941 crates to 641. The only chart-related crates left in it are `chart` (the kept data types) and `keyflow-annotate`, which comes in through `sampler-bank`.
@@ -139,13 +139,13 @@ direnv exec . cargo test -p launcher-view
 direnv exec . cargo test -p launcher-home
 direnv exec . cargo test -p song-base -p song-base-project -p show-follow -p show-link -p set-performance -p progress-view-model
 direnv exec . cargo test -p ignition --features showcase --test seek --test recital --test home --test badge
-direnv exec . cargo test -p studio --features showcase,window --test phone --test launcher
+direnv exec . cargo test -p studio --features showcase,window --lib phone:: --lib launcher::
 direnv exec . cargo check -p studio-web
 direnv exec . cargo xtask layout          # count must not rise (490 at d2df07b72)
 direnv exec . cargo check --workspace --all-targets
 ```
 
-When a feature moves, run its own engine tests too, for example `cargo test -p studio-engine --test chart --test guide --test prepare`.
+When a feature moves, run its own engine tests too, for example `cargo test -p studio-engine --lib chart:: --lib guide:: --lib prepare::`.
 
 ### The 35 engine tests that already fail
 

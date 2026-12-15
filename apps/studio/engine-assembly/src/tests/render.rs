@@ -179,7 +179,7 @@ fn a_render_while_playing_changes_nothing_that_is_heard() {
 /// How fast a render runs, against real time: a speed, which is the
 /// machine's (its load, the build profile), so it's run on purpose.
 #[test]
-#[ignore = "a speed, not a behaviour: run in release on an idle machine, `cargo test --release -p studio-engine --test render how_fast -- --ignored --nocapture`, and record it in PERF.md"]
+#[ignore = "a speed, not a behaviour: run in release on an idle machine, `cargo test --release -p studio-engine --lib render::how_fast -- --ignored --nocapture`, and record it in PERF.md"]
 fn how_fast_a_render_is() {
     let dir = tempfile::tempdir().unwrap();
     let small = session(dir.path());
@@ -402,7 +402,7 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
 /// 24 stereo 24-bit tracks of 3 minutes: a 10 s listen to one point, the
 /// whole song at one point, and the song's analysis read from its files.
 #[test]
-#[ignore = "a speed, not a behaviour: `cargo test -p studio-engine --test render how_fast_a_listen -- --ignored --nocapture`, recorded in PERF.md"]
+#[ignore = "a speed, not a behaviour: `cargo test -p studio-engine --lib render::how_fast_a_listen -- --ignored --nocapture`, recorded in PERF.md"]
 fn how_fast_a_listen_and_an_analysis_are() {
     let dir = tempfile::tempdir().unwrap();
     let engine = offline();

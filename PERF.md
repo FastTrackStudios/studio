@@ -94,7 +94,7 @@ overhead per processor per block is (graph − fixed chain) / processors.
 | | `clock_twice` (timing one processor) | 41.36 ns | | |
 
 The spike measured 108 to 114 ns at 64 frames and 220 to 246 ns at 512; the
-bound that keeps it true is `apps/studio/engine-assembly/tests/graph/overhead.rs`.
+bound that keeps it true is `apps/studio/engine-assembly/src/tests/graph/overhead.rs`.
 
 ### The engine
 
@@ -181,7 +181,7 @@ other workers' builds. Debug build (the dev profile, opt-level 1), as step 1.
 items, three minutes), fading in and out over 10 ms, reading four stereo
 float WAVs; metronome off; 256-frame blocks; offline output, rendered with
 `Engine::render_into` (no WAV encoding):
-`cargo test -p studio-engine --test perf -- --ignored --nocapture` (three runs).
+`cargo test -p studio-engine --lib perf:: -- --ignored --nocapture` (three runs).
 
 | What | Number |
 |---|---|
@@ -201,7 +201,7 @@ first thing to do if that ever matters. The rest is per-connection copying
 
 An edit to the document is heard from the **first block that starts after
 `execute` returns**: on the offline output exactly that block (proved by
-`apps/studio/engine-assembly/tests/project.rs`,
+`apps/studio/engine-assembly/src/tests/project.rs`,
 `an_edit_while_playing_lands_on_the_next_block_and_rendering_allocates_nothing`);
 on a sound card, at most one block late (the block in progress finishes
 first): 5.3 ms at 256 frames. The control side's work for one edit to a
@@ -256,7 +256,7 @@ no display) in every test; frames are ticked by the test.
 ### Moving the pointer re-renders nothing but the pointer
 
 ```text
-$ cargo test -p studio --test rerenders -- --nocapture
+$ cargo test -p studio --lib rerenders:: -- --nocapture
 over 120 pointer moves and frames:
   the mover's window [root 0, arrangement 0, mixer 0, transport 0, pointer 120, others 0]
   the other window   [root 0, arrangement 0, mixer 0, transport 0, pointer 0,  others 60]
@@ -271,7 +271,7 @@ extra render per two seconds per person.
 ### Two people and the engine over a lossy network
 
 ```text
-$ cargo test -p studio --test together everyone -- --nocapture
+$ cargo test -p studio --lib together::everyone -- --nocapture
 convergence: 120 edits by 3 people, the engine following; 95 deliveries lost of the
 157 frames sent (most to 3 others) before repair; 3 heartbeat rounds to agree;
 194 frames sent in all
@@ -280,7 +280,7 @@ convergence: 120 edits by 3 people, the engine following; 95 deliveries lost of 
 ### Playing offline, through the window's transport action
 
 ```text
-$ cargo test -p studio --test app -- --nocapture
+$ cargo test -p studio --lib app:: -- --nocapture
 multitrack-click.RPP, 2 s:  graph: 375 blocks, load 0.1%, peak 1.2%, p99 8 us, 0 over budget
 session folder, 1 s:         graph: 188 blocks, load 0.1%, peak 4.8%, p99 32 us, 0 over budget
 ```
@@ -495,7 +495,7 @@ while 533 edits were built and handed over.
 the engine CLI's and the app's): a debug build on a busy machine made them
 noise, and the rule that counts a block over (its time against its length
 at its rate) is tested with given numbers in
-`apps/studio/engine-assembly/tests/graph/meters.rs`. The claim itself is this run's,
+`apps/studio/engine-assembly/src/tests/graph/meters.rs`. The claim itself is this run's,
 with its bound: **in the release profile, rendering offline, no
 processor's block takes longer than the block lasts** (the wake-up
 lateness meter aside: offline, nothing wakes).
@@ -511,7 +511,7 @@ other builds the whole time.
 | 3 | 2.01 s, 89x | 473%, 25.2 ms | 4 (graph) | fail |
 | 4 | 1.78 s, 101x | 98%, 5.2 ms | 0 | pass |
 
-Command: `cargo test --release -p studio-engine --test perf -- --ignored --nocapture`.
+Command: `cargo test --release -p studio-engine --lib perf:: -- --ignored --nocapture`.
 
 So at load 50+ on 32 threads the bound fails about half the time, by the
 whole graph block (the thread descheduled), never by one processor's own
@@ -877,7 +877,7 @@ frames and made again only when what they came from changes.
 
 thebattleship, the test profile (optimized, debuginfo), other builds running.
 24 stereo 24-bit tracks of 3 minutes, one point listened to. Command:
-`cargo test -p studio-engine --test render how_fast_a_listen -- --ignored --nocapture`.
+`cargo test -p studio-engine --lib render::how_fast_a_listen -- --ignored --nocapture`.
 
 | What | Before | After |
 |---|---|---|

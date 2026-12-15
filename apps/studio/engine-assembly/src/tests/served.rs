@@ -362,7 +362,7 @@ fn every_action_says_whether_the_engine_serves_it() {
         std::fs::write(&path, &page).expect("the page writes");
     }
     let written = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(written == page, "ACTION-SERVED.md is stale: run `UPDATE_COVERAGE=1 cargo test -p studio-engine --test served`");
+    assert!(written == page, "ACTION-SERVED.md is stale: run `UPDATE_COVERAGE=1 cargo test -p studio-engine --lib served::`");
 }
 
 /// The #1017 sweep: every action called as an MCP tool (`studio-mcp` over

@@ -402,7 +402,7 @@ fn an_ultrawide_switching_screensets_keeps_the_mixer_beside() {
 }
 
 /// Drawn: where the mixer and the lanes really are, in a window Blitz lays
-/// out (`cargo test -p studio --features showcase --test layout`).
+/// out (`cargo test -p studio --features showcase --lib layout::`).
 #[cfg(feature = "showcase")]
 mod drawn {
     use super::*;
@@ -574,7 +574,7 @@ fn a_song_switch_keeps_the_3d_stages_viewer_and_its_view() {
 /// the real viewer (`target/debug/stage-viz`: `cargo build -p stage-viz`)
 /// through four song switches, each with the pane's widget made again:
 /// every time a newer frame, from the same process. It draws on the GPU:
-/// `cargo test -p studio --test layout -- --ignored song_switches`.
+/// `cargo test -p studio --lib layout:: -- --ignored song_switches`.
 #[test]
 #[ignore = "draws on the GPU and needs target/debug/stage-viz"]
 fn song_switches_keep_new_frames_coming_to_the_pane() {

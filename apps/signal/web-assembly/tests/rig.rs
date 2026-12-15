@@ -1,6 +1,6 @@
 //! The browser's rig, natively: what it makes, refuses and passes through,
 //! and a profile played and changed through its control calls. Its sound
-//! is held to the desktop engine's by `apps/studio/engine-assembly/tests/web_fixtures.rs`
+//! is held to the desktop engine's by `apps/studio/engine-assembly/src/tests/web_fixtures.rs`
 //! and `scripts/test.sh` (the wasm build, in node and in a browser).
 
 use std::sync::Arc;

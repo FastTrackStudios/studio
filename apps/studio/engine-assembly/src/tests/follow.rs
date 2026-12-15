@@ -613,7 +613,7 @@ fn a_place_between_two_songs_plays_on_with_the_outside_player() {
 
 /// The recital itself, on a copy of its data (never the owner's folder:
 /// opening a session writes its history): `RECITAL_COPY=<a copy of
-/// studio-data/recital> cargo test -p studio-engine --test follow --
+/// studio-data/recital> cargo test -p studio-engine --lib follow:: --
 /// --ignored --nocapture recital`. Following Sad But True, then a jump
 /// into the middle of Out Of The Black (past beat 4,096, by its note; the
 /// one song with a light show): how long the switch to its session takes, and what the lights are during and

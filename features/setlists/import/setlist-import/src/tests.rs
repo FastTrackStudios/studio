@@ -409,7 +409,7 @@ fn songs_of_a_show_are_entries_of_the_shows_song_with_their_parts() {
 /// a Wash track holding a lighting item (from 3 s for 8 s), a Reference track
 /// playing its recording from 2.877 s, its sections, and its show library;
 /// at 159 bpm, 3/4 for a bar at 27.17 s. (What it plays, laid in a show:
-/// `apps/studio/tests/setlist_show.rs`.)
+/// `apps/studio/src/tests/setlist_show.rs`.)
 fn light_show() -> project::ProjectState {
     let (ignition, wash, reference) = (track::TrackId(1), track::TrackId(2), track::TrackId(3));
     let mut parts = project::Parts {

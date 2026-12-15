@@ -253,7 +253,7 @@ fn z_let_go_after_dragging_the_zoom_tool_drops_the_sequence() {
 }
 
 /// Drawn: where the which-key popup sits in a window Blitz lays out
-/// (`cargo test -p studio --features showcase --test keys drawn`).
+/// (`cargo test -p studio --features showcase --lib keys::drawn`).
 #[cfg(feature = "showcase")]
 mod drawn {
     use std::{cell::RefCell, rc::Rc};

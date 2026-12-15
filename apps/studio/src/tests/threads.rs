@@ -1,7 +1,7 @@
 //! The golden multitrack's block time on 1, 2, 4 and 8 threads: the engine's
 //! graph on 0, 1, 3 and 7 workers beside the real-time thread
 //! (`studio_engine::Config::workers`). A measurement, run by hand:
-//! `cargo test -p studio --features showcase --test threads -- --ignored --nocapture`.
+//! `cargo test -p studio --features showcase --lib threads:: -- --ignored --nocapture`.
 
 
 use project::Project as _;
