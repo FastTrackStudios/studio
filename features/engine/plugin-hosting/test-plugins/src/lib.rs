@@ -231,3 +231,82 @@ fn info_plist(name: &str, id: &str) -> String {
 "#
     )
 }
+
+/// The VST3 gain-and-delay's class id, as the VST3 host writes it after
+/// `vst3:`: its 16 bytes in hex, in the order its four words are written.
+pub const VST3_GAIN_DELAY: &str = "46545356334741494E44454C41590001";
+
+/// Where the VST3 test plug-in is.
+#[derive(Debug, Clone)]
+pub struct Vst3Bundles {
+    /// A folder holding only it.
+    pub folder: PathBuf,
+    /// Its `.vst3` bundle.
+    pub gain_delay: PathBuf,
+}
+
+/// The VST3 gain-and-delay, built and laid out as the platform's `.vst3`
+/// bundle (VST3's module layout: `Contents/<arch>-linux/<name>.so`,
+/// `Contents/MacOS/<name>`, `Contents/x86_64-win/<name>.vst3`). Built once
+/// per process; a failed build panics with cargo's own words.
+pub fn vst3() -> &'static Vst3Bundles {
+    // layout:allow(static) a test process builds the plug-in once, whichever test asks first
+    static BUILT: OnceLock<Vst3Bundles> = OnceLock::new();
+    BUILT.get_or_init(|| build_vst3().unwrap_or_else(|why| panic!("building the VST3 test plug-in: {why}")))
+}
+
+fn build_vst3() -> Result<Vst3Bundles, String> {
+    let built = cargo_build(&["-p", env!("CARGO_PKG_NAME"), "--example", "fts_test_vst3_gain_delay"])?;
+    let library = built
+        .iter()
+        .find(|artifact| artifact.name == "fts_test_vst3_gain_delay" && artifact.kind == "cdylib")
+        .map(|artifact| artifact.path.clone())
+        .ok_or("cargo built no VST3 library")?;
+    let folder = library
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("the library has no folder")?
+        .join("test-plugins")
+        .join("vst3");
+    std::fs::create_dir_all(&folder).map_err(|why| format!("making {}: {why}", folder.display()))?;
+    let lock = std::fs::File::create(folder.join(".lock")).map_err(|why| format!("the bundle's lock: {why}"))?;
+    lock.lock().map_err(|why| format!("taking the bundle's lock: {why}"))?;
+    let gain_delay = lay_out_vst3(&library, &folder, "FTS Test VST3 Gain Delay")?;
+    Ok(Vst3Bundles { folder, gain_delay })
+}
+
+/// Where a VST3 bundle keeps its library, inside `Contents`.
+fn vst3_binary(name: &str) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        PathBuf::from("MacOS").join(name)
+    } else if cfg!(target_os = "windows") {
+        PathBuf::from("x86_64-win").join(format!("{name}.vst3"))
+    } else {
+        PathBuf::from(format!("{}-linux", std::env::consts::ARCH)).join(format!("{name}.so"))
+    }
+}
+
+/// `library` as `<folder>/<name>.vst3`, replaced only when it changed.
+fn lay_out_vst3(library: &Path, folder: &Path, name: &str) -> Result<PathBuf, String> {
+    let fail = |why: std::io::Error| format!("laying out {name}: {why}");
+    let bundle = folder.join(format!("{name}.vst3"));
+    let inside = Path::new("Contents").join(vst3_binary(name));
+    if std::fs::read(library).ok().is_some_and(|built| std::fs::read(bundle.join(&inside)).is_ok_and(|laid| laid == built)) {
+        return Ok(bundle);
+    }
+    let staging = folder.join(format!(".{name}.{}.staging", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    let binary = staging.join(&inside);
+    std::fs::create_dir_all(binary.parent().ok_or("no folder")?).map_err(fail)?;
+    std::fs::copy(library, &binary).map_err(fail)?;
+    if cfg!(target_os = "macos") {
+        std::fs::write(staging.join("Contents").join("Info.plist"), info_plist(name, "com.fasttrackstudio.test.vst3-gain-delay")).map_err(fail)?;
+    }
+    if bundle.exists() {
+        let old = folder.join(format!(".{name}.{}.old", std::process::id()));
+        std::fs::rename(&bundle, &old).map_err(fail)?;
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    std::fs::rename(&staging, &bundle).map_err(fail)?;
+    Ok(bundle)
+}
