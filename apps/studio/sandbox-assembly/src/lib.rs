@@ -85,11 +85,13 @@ fn editors() -> clap_host::main_thread::Editors {
     }
 }
 
-/// A VST3 host that knows only what it's told to read.
+/// A VST3 host that knows only what it's told to read, its editors in
+/// windows this child owns.
 fn vst3_alone() -> Vst3Host {
     Vst3Host::new(vst3_host::Setup {
         folders: Vec::new(),
-        editors: false,
+        editors: true,
+        windows: editors().windows,
         find: None,
     })
 }

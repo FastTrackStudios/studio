@@ -1,8 +1,10 @@
 //! A thread the host owns, where every main-thread call to a plug-in is
 //! made: a job is a closure over the thread's own state (which may hold
 //! objects that must stay on it), and its answer comes back to the caller.
+//! Started idling, it also runs a chore between jobs, at least so often
+//! (an open editor's timers and file descriptors).
 
-use std::sync::mpsc;
+use std::{sync::mpsc, time::Duration};
 
 type Job<S> = Box<dyn FnOnce(&mut S) + Send>;
 
@@ -22,6 +24,27 @@ impl<S: Default + 'static> MainThread<S> {
                 let mut state = S::default();
                 for job in queue {
                     job(&mut state);
+                }
+            })
+            .expect("a thread for the host");
+        MainThread { jobs }
+    }
+
+    /// A thread called `name` that also runs `idle` after each job, and
+    /// whenever `every` passes with none.
+    pub fn start_idling(name: &str, every: Duration, mut idle: impl FnMut(&mut S) + Send + 'static) -> MainThread<S> {
+        let (jobs, queue) = mpsc::channel::<Job<S>>();
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let mut state = S::default();
+                loop {
+                    match queue.recv_timeout(every) {
+                        Ok(job) => job(&mut state),
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                    idle(&mut state);
                 }
             })
             .expect("a thread for the host");
@@ -57,5 +80,18 @@ mod tests {
         thread.call(|state| state.push(2));
         assert_eq!(thread.call(|state| state.clone()), [1, 2]);
         assert_eq!(thread.call(|_| std::thread::current().id()), there);
+    }
+
+    #[test]
+    fn an_idling_thread_runs_its_chore_with_no_jobs_too() {
+        let (ran, runs) = mpsc::channel();
+        let thread: MainThread<u32> = MainThread::start_idling("test", Duration::from_millis(1), move |count| {
+            *count += 1;
+            let _ = ran.send(*count);
+        });
+        // Two chores came with no job asked for.
+        assert_eq!(runs.recv().unwrap(), 1);
+        assert_eq!(runs.recv().unwrap(), 2);
+        assert!(thread.call(|count| *count) >= 2);
     }
 }

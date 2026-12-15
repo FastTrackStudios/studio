@@ -305,7 +305,7 @@
   21 plugin-faces
  139 plugin-host
    7 plugin-host-conformance
-   4 plugin-host-fake
+   5 plugin-host-fake
   20 plugin-instance
   12 plugin-processors
    8 plugin-router

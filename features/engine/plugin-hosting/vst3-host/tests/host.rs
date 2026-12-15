@@ -1,16 +1,29 @@
 //! The VST3 host against the VST3 test plug-in built in this workspace:
 //! finding it, the plug-in host's promises (its editor as a view kept for
-//! a window, and reloading a rebuilt bundle), and its parameters, latency,
-//! tail and state.
+//! a window, and reloading a rebuilt bundle), its editor in a window of the
+//! host's, and its parameters, latency, tail and state.
+
+use std::sync::Arc;
 
 use parameters::ParameterId;
-use plugin_host::{Format, InstanceAction, Latency, Lifecycle, PluginError, PluginHost, PluginId, Tail};
+use plugin_host::{EditorWindows, Format, InstanceAction, Latency, Lifecycle, PluginError, PluginHost, PluginId, Tail};
+use plugin_host_fake::windows::{FakeWindow, FakeWindows};
 use vst3_host::{Setup, Vst3Host};
 
 fn host_with(editors: bool) -> Vst3Host {
     Vst3Host::new(Setup {
         folders: vec![test_plugins::vst3().folder.clone()],
         editors,
+        windows: None,
+        find: None,
+    })
+}
+
+fn host_with_windows(windows: &Arc<FakeWindows>) -> Vst3Host {
+    Vst3Host::new(Setup {
+        folders: vec![test_plugins::vst3().folder.clone()],
+        editors: true,
+        windows: Some(Arc::clone(windows) as Arc<dyn EditorWindows>),
         find: None,
     })
 }
@@ -66,6 +79,58 @@ fn its_parameters_text_latency_and_tail_are_the_plugins() {
     assert!(matches!(host.instance(instance).unwrap().lifecycle, Lifecycle::Processing { rate: 48_000, max_frames: 256 }));
     host.release(instance).unwrap();
     assert!(host.instance(instance).is_err());
+}
+
+#[test]
+fn an_editor_is_attached_to_a_window_of_its_size_and_closing_it_closes_the_window() {
+    let windows = Arc::new(FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain_delay()).unwrap();
+    let token = host.open_editor(instance).unwrap();
+    assert_eq!(host.open_editor(instance), Ok(token), "opening an open editor is the same editor");
+    let window = FakeWindow {
+        id: 1000,
+        title: gain_delay().to_string(),
+        size: (320, 160),
+        open: true,
+    };
+    assert_eq!(windows.windows(), std::slice::from_ref(&window));
+    host.close_editor(instance).unwrap();
+    assert_eq!(windows.windows(), [FakeWindow { open: false, ..window }]);
+    assert_eq!(host.instance(instance).unwrap().editor, None);
+}
+
+#[test]
+fn a_window_closed_by_hand_lets_go_of_its_editor() {
+    let windows = Arc::new(FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain_delay()).unwrap();
+    host.open_editor(instance).unwrap();
+    windows.close_by_hand(1000);
+    // The host's thread tends its editors after each job: one job, then the answer.
+    host.plugins();
+    assert_eq!(host.instance(instance).unwrap().editor, None);
+    assert_eq!(host.close_editor(instance), Err(PluginError::EditorClosed));
+}
+
+#[test]
+fn with_no_window_to_be_had_there_is_no_editor() {
+    let windows = Arc::new(FakeWindows::default());
+    windows.refuse();
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain_delay()).unwrap();
+    assert_eq!(host.open_editor(instance), Err(PluginError::NoEditor));
+    assert_eq!(host.instance(instance).unwrap().editor, None);
+}
+
+#[test]
+fn releasing_an_instance_closes_its_editors_window() {
+    let windows = Arc::new(FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain_delay()).unwrap();
+    host.open_editor(instance).unwrap();
+    host.release(instance).unwrap();
+    assert!(!windows.windows()[0].open);
 }
 
 #[test]

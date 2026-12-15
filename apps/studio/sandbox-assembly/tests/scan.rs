@@ -50,6 +50,7 @@ fn a_vst3_host_finds_its_plugins_through_the_scan() {
     let host = vst3_host::Vst3Host::new(vst3_host::Setup {
         folders: Vec::new(),
         editors: false,
+        windows: None,
         find: Some(Arc::new(move || catalog.scan(Format::Vst3))),
     });
     let id = PluginId::new(Format::Vst3, test_plugins::VST3_GAIN_DELAY);

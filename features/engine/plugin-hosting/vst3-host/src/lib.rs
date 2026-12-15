@@ -20,8 +20,12 @@
 //!   own normalized values; the plug-in prints and reads them. A value set
 //!   goes to the controller at once, and to the component with its next
 //!   block. Its state is the component's bytes and the controller's.
-//! - **Not yet:** the editor (`IPlugView` needs a window of the host's;
-//!   `NoEditor`), messages between the two halves made by the host
+//! - **Editors.** A view is attached to a window of the host's
+//!   ([`Setup::windows`], `plugin_host::EditorWindows`) at the size it asks,
+//!   resized through its frame, and given a run loop on Linux (its timers
+//!   and file descriptors, run on the main thread between jobs). A window
+//!   a person closes lets go of its view.
+//! - **Not yet:** messages between the two halves made by the host
 //!   (`IHostApplication::createInstance`), and reloading a rebuilt bundle.
 
 // The bindings' enum constants are `c_int` on Windows and `c_uint`
@@ -29,6 +33,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 mod audio;
+mod editor;
 pub mod main_thread;
 pub mod module;
 pub mod objects;
@@ -43,20 +48,23 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{
-    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError, PluginHost, PluginId,
+    Descriptor, EditorToken, EditorWindows, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError, PluginHost, PluginId,
     ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
 };
-use vst3::{
-    ComPtr,
-    Steinberg::{IPlugView, TUID, Vst::IAudioProcessorTrait},
-};
+use vst3::Steinberg::{TUID, Vst::IAudioProcessorTrait};
 
 pub use crate::audio::Vst3Processor;
-use crate::{instance::Made, main_thread::MainThread, module::Module};
+use crate::{
+    editor::{Editor, RunLoop},
+    instance::Made,
+    main_thread::MainThread,
+    module::Module,
+};
 
 /// How plug-ins are found out of process (`plugin-scan`): a scan of every
 /// VST3 bundle, read by a helper.
@@ -71,11 +79,17 @@ pub struct Setup {
     /// process, where a plug-in that crashes while it's read takes the
     /// host with it (what a sandbox's child, reading its one bundle, does).
     pub find: Option<Finder>,
-    /// Whether plug-ins' editors are made: the controller's view, kept for
-    /// a window to show it in (the app's, not built yet). Off, a request
-    /// for one is `NoEditor`.
+    /// Whether plug-ins' editors are made. Off, a request for one is
+    /// `NoEditor`.
     pub editors: bool,
+    /// The windows editors are shown in. `None` keeps an editor's view
+    /// with no window (what a host with no display does).
+    pub windows: Option<Arc<dyn EditorWindows>>,
 }
+
+/// How often the main thread runs open editors' timers and descriptors
+/// when it has no job.
+const EDITOR_TICK: Duration = Duration::from_millis(10);
 
 /// What the host's main thread keeps. Instances are dropped before the
 /// modules that made them (field order).
@@ -86,6 +100,8 @@ pub struct HostState {
     found: BTreeMap<PluginId, (Descriptor, TUID)>,
     health: BTreeMap<PluginId, Health>,
     scanned: bool,
+    /// What open editors registered to be called (Linux's run loop).
+    run_loop: Rc<RunLoop>,
 }
 
 /// One instance and where it is in its life.
@@ -95,8 +111,8 @@ struct Hosted {
     /// after a reload too).
     class: TUID,
     bundle: PathBuf,
-    /// Its editor's view while open. Dropped before `made` (field order).
-    editor: Option<(ComPtr<IPlugView>, EditorToken)>,
+    /// Its editor while open. Dropped before `made` (field order).
+    editor: Option<Editor>,
     /// Values for its sound's next block, once the graph has its sound.
     values: Option<rtrb::Producer<(u32, f64)>>,
     made: Made,
@@ -115,9 +131,13 @@ struct Inner {
 
 impl Vst3Host {
     pub fn new(setup: Setup) -> Vst3Host {
+        let main = match setup.windows.clone() {
+            Some(windows) => MainThread::start_idling("vst3 host", EDITOR_TICK, move |state| tend_editors(state, windows.as_ref())),
+            None => MainThread::start("vst3 host"),
+        };
         Vst3Host(Arc::new(Inner {
             setup,
-            main: MainThread::start("vst3 host"),
+            main,
             next: AtomicU64::new(1),
         }))
     }
@@ -159,6 +179,19 @@ impl Vst3Host {
         job: impl FnOnce(&mut Hosted) -> Result<R, PluginError> + Send + 'static,
     ) -> Result<R, PluginError> {
         self.call(move |state| job(state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?))
+    }
+}
+
+/// Open editors' chores: their timers and descriptors, and letting go of
+/// those whose window a person closed.
+fn tend_editors(state: &mut HostState, windows: &dyn EditorWindows) {
+    state.run_loop.run(Instant::now());
+    for window in windows.closed() {
+        for hosted in state.instances.values_mut() {
+            if hosted.editor.as_ref().and_then(Editor::window) == Some(window) {
+                hosted.editor = None;
+            }
+        }
     }
 }
 
@@ -320,7 +353,7 @@ impl PluginHost for Vst3Host {
                 lifecycle: hosted.lifecycle.clone(),
                 latency: hosted.made.latency(),
                 tail: hosted.made.tail(),
-                editor: hosted.editor.as_ref().map(|(_, token)| *token),
+                editor: hosted.editor.as_ref().map(|editor| editor.token),
             })
         })
     }
@@ -408,17 +441,19 @@ impl PluginHost for Vst3Host {
     }
 
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
-        let editors = self.0.setup.editors;
-        self.with_instance(instance, move |hosted| {
-            if let Some((_, token)) = &hosted.editor {
-                return Ok(*token);
+        let (editors, windows) = (self.0.setup.editors, self.0.setup.windows.clone());
+        self.call(move |state| {
+            let hosted = state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+            if let Some(editor) = &hosted.editor {
+                return Ok(editor.token);
             }
             if !editors {
                 return Err(PluginError::NoEditor);
             }
             let view = hosted.made.view().ok_or(PluginError::NoEditor)?;
-            let token = EditorToken(instance.0);
-            hosted.editor = Some((view, token));
+            let editor = Editor::open(view, EditorToken(instance.0), hosted.plugin.to_string(), windows.as_ref(), &state.run_loop)?;
+            let token = editor.token;
+            hosted.editor = Some(editor);
             Ok(token)
         })
     }
@@ -480,6 +515,7 @@ impl Reloading for Vst3Host {
             return Err(ReloadError::NotABundle { path });
         }
         let copy = copy_bundle(&bundle).map_err(|_| ReloadError::NotABundle { path: path.clone() })?;
+        let windows = self.0.setup.windows.clone();
         self.call(move |state| {
             let of_bundle: Vec<InstanceId> = state.instances.iter().filter(|(_, hosted)| hosted.bundle == bundle).map(|(id, _)| *id).collect();
             if of_bundle.is_empty() {
@@ -495,7 +531,7 @@ impl Reloading for Vst3Host {
                 state_bytes: 0,
             };
             for instance in of_bundle {
-                match remake(state, instance, &module) {
+                match remake(state, instance, &module, windows.as_ref()) {
                     Ok(bytes) => {
                         report.reloaded += 1;
                         report.state_bytes += bytes;
@@ -508,8 +544,9 @@ impl Reloading for Vst3Host {
     }
 }
 
-/// `instance` made again from `module`, with its state and lifecycle.
-fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>) -> Result<u64, String> {
+/// `instance` made again from `module`, with its state and lifecycle (an
+/// open editor opened again, in a new window).
+fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, windows: Option<&Arc<dyn EditorWindows>>) -> Result<u64, String> {
     let hosted = state.instances.get_mut(&instance).ok_or("gone")?;
     let saved = hosted.made.save();
     let made = Made::new(Rc::clone(module), &hosted.class)?;
@@ -531,7 +568,8 @@ fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>) -> R
         old.deactivate();
     }
     if reopen {
-        hosted.editor = hosted.made.view().map(|view| (view, EditorToken(instance.0)));
+        let title = hosted.plugin.to_string();
+        hosted.editor = hosted.made.view().and_then(|view| Editor::open(view, EditorToken(instance.0), title, windows, &state.run_loop).ok());
     }
     Ok(saved.0.len() as u64)
 }
