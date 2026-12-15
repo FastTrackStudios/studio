@@ -214,6 +214,7 @@ plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
 plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
+sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
 signal-arrangement-view = { path = "features/signal/app/signal-arrangement-view" }
