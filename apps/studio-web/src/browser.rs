@@ -166,7 +166,12 @@ pub fn use_width() -> Signal<f64> {
         #[cfg(target_arch = "wasm32")]
         {
             use wasm_bindgen::JsCast as _;
-            let resized = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || width.set(inner_width()));
+            // Its component may be gone by the next resize (the listener stays): then nothing to set.
+            let resized = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                if let Ok(mut now) = width.try_write() {
+                    *now = inner_width();
+                }
+            });
             if let Some(window) = web_sys::window() {
                 let _ = window.add_event_listener_with_callback("resize", resized.as_ref().unchecked_ref());
             }

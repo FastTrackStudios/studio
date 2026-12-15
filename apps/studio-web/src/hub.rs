@@ -156,6 +156,8 @@ pub fn Hub(ready: Ready) -> Element {
         }
     });
     let mut said = use_signal(|| None::<String>);
+    // Where Play was opened from: its way back.
+    let mut played_from = use_signal(|| None::<At>);
     let runtime = dioxus::core::Runtime::current();
     let reread = {
         let (store, runtime) = (store.clone(), runtime.clone());
@@ -195,6 +197,9 @@ pub fn Hub(ready: Ready) -> Element {
         }
     };
     let go = move |next: At| {
+        if matches!(next, At::Play(..)) {
+            played_from.set(Some(at.peek().clone()));
+        }
         show_address(&next);
         said.set(None);
         at.set(next);
@@ -219,9 +224,10 @@ pub fn Hub(ready: Ready) -> Element {
                     div { class: "fts-playbar",
                         button { class: "fts-btn fts-quiet", "data-fts-back": "", "aria-label": "Back to the set", onclick: {
                             let mut go = go;
-                            let back = match ready.link_for.clone() {
-                                Some(person) => At::Mine(id.clone(), person),
-                                None => At::Set(id.clone(), SetPage::Songs),
+                            let back = match (played_from.peek().clone(), ready.link_for.clone()) {
+                                (Some(from), _) => from,
+                                (None, Some(person)) => At::Mine(id.clone(), person),
+                                (None, None) => At::Set(id.clone(), SetPage::Songs),
                             };
                             move |_| go(back.clone())
                         }, Icon { name: IconName::Back } span { class: "fts-play-name", "{name}" } }
