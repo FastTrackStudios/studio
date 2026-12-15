@@ -142,10 +142,15 @@ fn an_edit_is_the_chart_items_midi_written_in_place_one_step() {
     let project = song();
     assert!(project.chart.text.is_some(), "laid out from a written chart");
     let item = chart_editing::chart_item(&project).expect("a chart item").id;
-    let mut fresh = || 5000;
+    let mut ids = 5000;
+    let mut fresh = || {
+        ids += 1;
+        ids
+    };
     let actions = edit(&project, "Morning Lantern", &ChartAction::SetChord { bar: 6, beat: 1, chord: "Bm7".into() }, &mut fresh).expect("done");
     assert!(actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::SetItemData { id, .. }) if *id == item)), "{actions:?}");
-    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::AddItem { .. } | item::ItemAction::RemoveItem { .. }))), "in place");
+    // The chart's item is written in place; its parts' items (#1139) are laid again.
+    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::RemoveItem { id }) if *id == item)), "in place");
     let after = project.apply_all(&actions).expect("the project takes it");
     assert_eq!(after.chart.text, None, "from now on the MIDI is the chart");
     assert_eq!(line(&page(&after, "Morning Lantern"), 6), "Bm7@1");
@@ -187,7 +192,11 @@ fn a_chord_edit_leaves_the_songs_own_tempo_map_and_a_first_chart_is_its_item() {
 /// the `.session` text and the stored document already carry it.
 #[test]
 fn an_edited_chart_survives_the_session_text_and_the_stored_document() {
-    let mut fresh = || 7000;
+    let mut ids = 7000;
+    let mut fresh = || {
+        ids += 1;
+        ids
+    };
     let before = song();
     let actions = edit(&before, "Morning Lantern", &ChartAction::SetChord { bar: 6, beat: 3, chord: "Am7".into() }, &mut fresh).expect("done");
     let after = before.apply_all(&actions).unwrap();
@@ -216,10 +225,15 @@ fn a_whole_text_is_the_chart_items_midi_written_in_place_one_step() {
     let project = song();
     let item = chart_editing::chart_item(&project).expect("a chart item").id;
     let typed = text().replace("Em7_1\n", "Bm7_1\n");
-    let mut fresh = || 5000;
+    let mut ids = 5000;
+    let mut fresh = || {
+        ids += 1;
+        ids
+    };
     let actions = edit(&project, "Morning Lantern", &ChartAction::SetChartText { text: typed }, &mut fresh).expect("it reads");
     assert!(actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::SetItemData { id, .. }) if *id == item)), "{actions:?}");
-    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::AddItem { .. } | item::ItemAction::RemoveItem { .. }))), "in place");
+    // The chart's item is written in place; its parts' items (#1139) are laid again.
+    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::RemoveItem { id }) if *id == item)), "in place");
     let after = project.apply_all(&actions).expect("the project takes it");
     assert_eq!(after.chart.text, None, "the MIDI is the chart");
     assert_eq!(line(&page(&after, "Morning Lantern"), 6), "Bm7@1", "what was typed is what the page shows");
@@ -247,7 +261,11 @@ fn a_song_with_no_chart_gets_one_from_a_whole_text() {
 
 #[test]
 fn a_whole_text_that_does_not_read_is_refused_where_it_stops_reading() {
-    let mut fresh = || 5000;
+    let mut ids = 5000;
+    let mut fresh = || {
+        ids += 1;
+        ids
+    };
     let project = song();
     let typed = "Broken\n120bpm 4/4\n\nVS 1\nG\nC\n".to_owned();
     let refused = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect_err("one bar said, two written");
@@ -260,7 +278,11 @@ fn a_whole_text_that_does_not_read_is_refused_where_it_stops_reading() {
 
 #[test]
 fn the_text_mode_gets_back_what_was_typed_until_the_chart_is_changed_another_way() {
-    let mut fresh = || 5000;
+    let mut ids = 5000;
+    let mut fresh = || {
+        ids += 1;
+        ids
+    };
     let project = song();
     let typed = "Morning Lantern - Studio\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7 ; four bars a line\n\nVS 4\nG // D/F# // | Bm7 | C // 'D // | G\n\nCH 4 #A\nA | E | F#m | D_2 r2\n".to_owned();
     let actions = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect("it reads");
