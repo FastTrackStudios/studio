@@ -62,6 +62,16 @@ fast set only: the whole suite is `main`'s). The comment says which it used.
 Recording evidence on `main`'s full run (`cargo rail plan evidence`) would let
 rail narrow by itself.
 
+## What CI does with it
+
+`PR checks` (`.github/workflows/ci.yml`) starts with `scripts/local-gate.py`: it reads the
+statuses on the PR's head commit and, when `local/ci-pr` and every other `local/*` status is
+green and each was posted by `fts-forge[bot]` or the owner, sets `LOCAL_CI_SKIP` and every later
+step does nothing. The job still reports `PR checks`, green, in seconds, so the required status
+and the ruleset are untouched and no hosted minutes go on our own PRs. Anything else runs the
+checks as before: a fork's PR, no statuses, one red or pending, a status from another account,
+the API failing. `main`'s run after the merge (the full suite) is unchanged: the safety net.
+
 ## Rules
 
 - Builds are battleship's (Linux). Airlock is Ignition's: use it for macOS checks only.
