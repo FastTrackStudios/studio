@@ -309,7 +309,8 @@ pub fn face() -> Face {
         let legend = Ink::new(8.5, INK).weight(800.0).track(0.14);
         let value = Ink::new(7.5, DIM).weight(600.0).track(0.02).plain();
         let scale = Ink::new(6.5, DIM).weight(700.0).track(0.0).plain();
-        let knobs: [(&str, &str, f64, f64, &[(f64, &str)]); 7] = [
+        type Knob<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
+        let knobs: [Knob<'_>; 7] = [
             ("drive", "Drive", 110.0, 62.0, parts::PCT_MARKS),
             ("bias", "Bias", 236.0, 62.0, super::TRIM_MARKS),
             ("sag", "Sag", 360.0, 46.0, super::TRIM_MARKS),
@@ -481,7 +482,8 @@ pub fn tall_face() -> Face {
         let legend = Ink::new(8.5, INK).weight(800.0).track(0.14);
         let value = Ink::new(7.5, DIM).weight(600.0).track(0.02).plain();
         let scale = Ink::new(6.5, DIM).weight(700.0).track(0.0).plain();
-        let knobs: [(&str, &str, f64, f64, &[(f64, &str)]); 7] = [
+        type Knob<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
+        let knobs: [Knob<'_>; 7] = [
             ("drive", "Drive", 72.0, 62.0, parts::PCT_MARKS),
             ("bias", "Bias", 174.0, 58.0, super::TRIM_MARKS),
             ("sag", "Sag", 270.0, 52.0, super::TRIM_MARKS),

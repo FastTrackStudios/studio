@@ -241,7 +241,8 @@ pub fn face() -> Face {
         let big = 56.0;
         let small = 44.0;
         let tm = parts::time_marks(T_MIN, T_MAX);
-        let knobs: [(&str, &str, f64, f64, &[(f64, &str)], bool); 8] = [
+        type Knob<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)], bool);
+        let knobs: [Knob<'_>; 8] = [
             ("time_l", "Time L", 96.0, big, &tm, false),
             ("time_r", "Time R", 204.0, big, &tm, false),
             ("feedback", "Feedback", 312.0, big, parts::FB_MARKS, true),

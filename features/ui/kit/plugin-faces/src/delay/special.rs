@@ -208,7 +208,8 @@ pub fn face() -> Face {
         let value = Ink::new(7.5, DIM).weight(600.0).track(0.02).plain();
         let scale = Ink::new(6.5, DIM).weight(600.0).track(0.0).plain();
         let tm = parts::time_marks(T_MIN, T_MAX);
-        let knobs: [(&str, &str, f64, f64, &[(f64, &str)]); 8] = [
+        type Knob<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
+        let knobs: [Knob<'_>; 8] = [
             ("time", "Time", 96.0, 54.0, &tm),
             ("feedback", "Feedback", 200.0, 54.0, parts::FB_MARKS),
             ("window", "Window", 316.0, 54.0, parts::PCT_MARKS),

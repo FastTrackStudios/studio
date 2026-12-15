@@ -143,6 +143,10 @@ impl Synth {
     /// A synth for blocks of up to `max_frames` at `sample_rate`, silent
     /// until it is handed a generator.
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(max_frames: u32, sample_rate: f32) -> (SynthController, SynthProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         Synth::pair(

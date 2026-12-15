@@ -66,7 +66,7 @@ pub fn a_cancelled_gesture_commits_nothing<R: Rig>(mut rig: R) {
 pub fn a_committed_gesture_starts_over<R: Rig>(mut rig: R) {
     let (inputs, finish) = (rig.start(), rig.finish());
     run(&mut rig, &inputs);
-    let first = run(&mut rig, &[finish.clone()]);
+    let first = run(&mut rig, std::slice::from_ref(&finish));
     run(&mut rig, &inputs);
     let second = run(&mut rig, &[finish]);
     assert!(matches!(first.as_slice(), [Out::Commit(_)]) && matches!(second.as_slice(), [Out::Commit(_)]), "{}: each gesture commits once", rig.tool().id());

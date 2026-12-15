@@ -123,6 +123,7 @@ fn rate() -> String {
 
 /// A head at `deg` round the drum (`c`, radius `r`): its block facing the
 /// drum, its gap, and its name outside it; a lamp beside a playback head.
+#[expect(clippy::too_many_arguments, reason = "a drawing call takes the parts of one control by position; a struct would only rename them")]
 fn head(
     b: &mut Builder<'_>,
     parent: NodeId,

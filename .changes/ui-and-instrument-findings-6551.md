@@ -1,0 +1,27 @@
+---
+"amp-sim-dsp" = "none"
+"amp-sim-engine" = "none"
+"audio-controls" = "none"
+"components" = "none"
+"dock" = "none"
+"dock-model" = "none"
+"fts-audio-ui" = "none"
+"golden-session" = "none"
+"headless-window" = "none"
+"nam-engine" = "none"
+"nam-library" = "none"
+"plugin-faces" = "none"
+"signal-widgets" = "none"
+"sound-space" = "none"
+"strip-art" = "none"
+"synth-dsp" = "none"
+"synth-engine" = "none"
+"theme" = "none"
+"theme-widget" = "none"
+"timeline-editing" = "none"
+"tool-conformance" = "none"
+"valverig-nam" = "none"
+"view-fixtures" = "none"
+---
+
+Clippy findings fixed without changing behaviour: type aliases for complex types, `is_multiple_of`, `let` chains, expectations with their reasons; no logic is different.

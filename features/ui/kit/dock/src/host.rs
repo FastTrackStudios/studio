@@ -1362,7 +1362,7 @@ fn on_move(mut dock: Dock, (x, y): (f32, f32)) {
             dock.edit(|d| d.set_edge_size(side, size.clamp(RAIL, limit)));
         }
         Drag::Float { id, host, dx, dy } => {
-            let _ = dock.edit(|d| {
+            dock.edit(|d| {
                 let Some(b) = d.floats.iter().find(|f| f.id == id).map(|f| f.bounds) else {
                     return;
                 };
@@ -1372,7 +1372,7 @@ fn on_move(mut dock: Dock, (x, y): (f32, f32)) {
             });
         }
         Drag::FloatSize { id, host } => {
-            let _ = dock.edit(|d| {
+            dock.edit(|d| {
                 let Some(b) = d.floats.iter().find(|f| f.id == id).map(|f| f.bounds) else {
                     return;
                 };

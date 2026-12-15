@@ -80,23 +80,6 @@ pub fn lantern() -> Fixture {
     Fixture { name: "lantern", project, timeline: Timeline::default(), people: Vec::new() }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_song_has_its_chart_as_midi_and_a_page_to_read() {
-        let fixture = lantern();
-        let page = chart_editing::page(&fixture.project, "Morning Lantern");
-        let names: Vec<&str> = page.sections.iter().map(|section| section.name.as_str()).collect();
-        assert_eq!(names.len(), 6, "{names:?}");
-        assert_eq!(page.bars().count(), 32);
-        assert!(page.bars().any(|bar| bar.key.as_deref() == Some("A")), "the chorus a step up");
-        assert!(page.bars().any(|bar| bar.meter_change), "the bar of 7/8");
-        assert!(page.bars().filter(|bar| bar.lyric.is_some()).count() >= 12, "words under the verse and chorus");
-        assert!(chart_editing::chart_item(&fixture.project).is_some(), "the chart is the chart item's MIDI");
-    }
-}
 
 /// "Harbor Lights", the master rhythm chart of keyflow-lang's fixture charts
 /// (made up for the tree): sections with notes, pushes, hits, a key and a
@@ -127,4 +110,22 @@ pub fn harbor_lights() -> Fixture {
 /// "Paper Boats" laid over an empty project.
 pub fn paper_boats() -> Fixture {
     laid("paper-boats", PAPER_BOATS, "Paper Boats")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_song_has_its_chart_as_midi_and_a_page_to_read() {
+        let fixture = lantern();
+        let page = chart_editing::page(&fixture.project, "Morning Lantern");
+        let names: Vec<&str> = page.sections.iter().map(|section| section.name.as_str()).collect();
+        assert_eq!(names.len(), 6, "{names:?}");
+        assert_eq!(page.bars().count(), 32);
+        assert!(page.bars().any(|bar| bar.key.as_deref() == Some("A")), "the chorus a step up");
+        assert!(page.bars().any(|bar| bar.meter_change), "the bar of 7/8");
+        assert!(page.bars().filter(|bar| bar.lyric.is_some()).count() >= 12, "words under the verse and chorus");
+        assert!(chart_editing::chart_item(&fixture.project).is_some(), "the chart is the chart item's MIDI");
+    }
 }

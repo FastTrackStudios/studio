@@ -162,6 +162,10 @@ impl AmpSim {
     /// An amp simulator at `rate`, for blocks of up to `max_frames`,
     /// passing its sound through until it's handed a rig.
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (AmpSimController, AmpSimProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         AmpSim::pair((Values::default(), amp_sim::parameters()), (rate, max_frames), returns, collector, vec![0.0; max_frames as usize])

@@ -18,6 +18,9 @@ use crate::face::Face;
 use crate::reverb::ui;
 use crate::rig_time::kit::{self, VERB};
 
+/// Draws a room's picture in (x, y, w, h), and returns what takes a change of width.
+pub type Picture = fn(&mut Builder<'_>, NodeId, (f64, f64, f64, f64), Room, bool) -> Vec<NodeId>;
+
 /// The room a picture is drawn for: a phone's narrow well, a lane's, or a
 /// tall face's wide, short one (whose top right the nameplate covers).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,7 +62,7 @@ pub struct Unit {
     pub ground: fn(&mut Builder<'_>, NodeId, (f64, f64), bool) -> NodeId,
     /// The picture in (x, y, w, h) on the panel: returns what takes a
     /// change of width.
-    pub picture: fn(&mut Builder<'_>, NodeId, (f64, f64, f64, f64), Room, bool) -> Vec<NodeId>,
+    pub picture: Picture,
     /// The nameplate's title in its box, `h` tall, at `size`.
     pub title: fn(&mut Builder<'_>, NodeId, f64, f64, bool),
 }

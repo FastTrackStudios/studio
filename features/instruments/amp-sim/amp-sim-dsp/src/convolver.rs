@@ -114,9 +114,7 @@ impl Convolver {
 
     /// Clear the delay line so the next block starts from silence.
     pub fn reset(&mut self) {
-        for s in &mut self.hist {
-            *s = 0.0;
-        }
+        self.hist.fill(0.0);
         self.write = 0;
     }
 
@@ -160,7 +158,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut lanes = [0.0f32; 8];
     let (ac, ar) = a.split_at(n - n % 8);
     let (bc, br) = b.split_at(n - n % 8);
-    for (x, y) in ac.chunks_exact(8).zip(bc.chunks_exact(8)) {
+    for (x, y) in ac.as_chunks::<8>().0.iter().zip(bc.as_chunks::<8>().0) {
         for i in 0..8 {
             lanes[i] = x[i].mul_add(y[i], lanes[i]);
         }
@@ -381,7 +379,7 @@ mod tests {
         let mut ir: Vec<f32> = (0..600).map(|i| (-(i as f32) / 40.0).exp()).collect();
         ir.extend(std::iter::repeat_n(0.0, 3000));
         let kept = trim_tail(&ir);
-        assert!(kept < 700 && kept >= 256, "kept {kept}");
+        assert!((256..700).contains(&kept), "kept {kept}");
     }
 
     #[test]

@@ -42,10 +42,10 @@ fn main() {
     theirs.import_all(&[doc.snapshot()]).expect("a copy");
     time("their copy, first read", &mut || drop(theirs.state()));
     let change = doc.execute_all(&[mixer::MixerAction::SetVolume { id: mixer::StripId::Track(track), gain: 0.3 }.into()]).unwrap();
-    time("a volume arriving", &mut || theirs.receive(&[change.clone()]).unwrap());
+    time("a volume arriving", &mut || theirs.receive(std::slice::from_ref(&change)).unwrap());
     time("their read after it", &mut || drop(theirs.state()));
     let change = doc.execute_all(&[item::ItemAction::MoveItem { id: item.id, track: item.track, position: item.position + 1.0 }.into()]).unwrap();
-    time("a clip move arriving", &mut || theirs.receive(&[change.clone()]).unwrap());
+    time("a clip move arriving", &mut || theirs.receive(std::slice::from_ref(&change)).unwrap());
     time("their read after it", &mut || drop(theirs.state()));
     time("ProjectState from its own actions (apply_all)", &mut || drop(project::ProjectState::default().apply_all(&actions)));
     // Repeated, to profile: `REPEAT=30` (a volume, then the project read).
