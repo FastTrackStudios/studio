@@ -77,7 +77,9 @@ the API failing. `main`'s run after the merge (the full suite) is unchanged: the
 - Builds are battleship's (Linux). Airlock is Ignition's: use it for macOS checks only.
 - No `RUSTFLAGS` or `CARGO_TARGET_DIR`, and no `RUSTC_WRAPPER` other than kache (the
   devenv shell sets that one): it refuses to run. It stops below 50 GB free on the disk
-  `target/` really lives on, a symlink followed (`PR_VERIFY_IGNORE_DISK=1` goes on).
+  `target/` really lives on, a symlink followed (`PR_VERIFY_IGNORE_DISK=1` goes on), and
+  before each step below 20 GB: that step says "not run" and nothing merges, instead of cargo
+  dying with ENOSPC mid-build when other agents' builds fill the drive.
 - `--only fmt,check` runs just those steps and posts nothing; `--no-post` runs
   everything and posts nothing. Neither can merge.
 - `PR_VERIFY_IN=` (empty) runs the commands without `devenv shell --`, for a host without it.

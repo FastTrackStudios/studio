@@ -212,6 +212,25 @@ class Environment(unittest.TestCase):
             self.assertEqual(pv.build_disk(work), big.resolve())
 
 
+class DiskBetweenSteps(unittest.TestCase):
+    def test_a_step_starts_with_room_and_not_without(self):
+        self.assertEqual(pv.short_of_disk(80), "")
+        self.assertEqual(pv.short_of_disk(20), "")
+        why = pv.short_of_disk(7.4)
+        self.assertTrue(why.startswith("not run:"))
+        self.assertIn("7 GB", why)
+
+    def test_the_mid_run_floor_is_lower_than_the_start(self):
+        self.assertLess(pv.STEP_FLOOR_GB, pv.MIN_FREE_GB)
+
+    def test_ignoring_the_disk_ignores_it_here_too(self):
+        self.assertEqual(pv.short_of_disk(1, ignore=True), "")
+
+    def test_a_step_that_could_not_start_is_not_green_so_nothing_merges(self):
+        skipped = pv.Step("tests", "error", pv.short_of_disk(3))
+        self.assertFalse(pv.can_merge([step("fmt"), skipped], True)[0])
+
+
 class Excerpt(unittest.TestCase):
     def test_the_cause_is_shown_not_the_progress_before_it(self):
         lines = [f"   Checking crate{i}" for i in range(1000)] + ["error: failed to write x", "Caused by:", "  No space left on device"] + ["   Checking more"] * 5
