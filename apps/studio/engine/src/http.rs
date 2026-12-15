@@ -49,6 +49,10 @@ pub struct Options {
     /// Open the computer's MIDI ports (`--midi`): a clock or timecode to
     /// follow (`transport_link.follow_clock`), control surfaces.
     pub midi: bool,
+    /// Host third-party plug-ins: CLAP ones found in these folders (`--plugins
+    /// <folder>:<folder>`), VST3 ones in the system's VST3 folders, as the
+    /// app does. None: every plug-in passes its sound through.
+    pub plugins: Option<Vec<std::path::PathBuf>>,
 }
 
 impl Options {
@@ -56,8 +60,10 @@ impl Options {
     /// (the lighting outlet goes to the outputs' sender: sACN, Art-Net and
     /// USB serial ports, each universe once `dmx_output.add_output` patches
     /// it; `--dmx network`, its old name, still works), `--midi` (the
-    /// computer's MIDI ports opened); `STUDIO_ENGINE_ADDR` when there's no
-    /// `--addr`. Anything else is ignored.
+    /// computer's MIDI ports opened), `--plugins <folders>` (third-party
+    /// plug-ins hosted, CLAP ones from these folders, joined as `PATH` is);
+    /// `STUDIO_ENGINE_ADDR` when there's no `--addr`. Anything else is
+    /// ignored.
     pub fn parse(args: &[String]) -> Options {
         let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|n| args.get(n + 1)).cloned();
         let mut config = Config::default();
@@ -73,7 +79,8 @@ impl Options {
         let addr = flag("--addr")
             .or_else(|| std::env::var("STUDIO_ENGINE_ADDR").ok())
             .unwrap_or_else(|| crate::DEFAULT_ADDR.into());
-        Options { addr, config, midi: args.iter().any(|arg| arg == "--midi") }
+        let plugins = flag("--plugins").map(|folders| std::env::split_paths(&folders).collect());
+        Options { addr, config, midi: args.iter().any(|arg| arg == "--midi"), plugins }
     }
 }
 
@@ -107,6 +114,9 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             && let Err(why) = engine.open_system_midi()
         {
             tracing::warn!(%why, "the computer's MIDI didn't open: nothing is followed or heard over MIDI");
+        }
+        if let Some(folders) = options.plugins {
+            engine.host_plugins(folders);
         }
         drive_devices(engine.clone());
         let app = Router::new()
@@ -463,4 +473,22 @@ async fn mcp(State(server): State<Arc<studio_mcp::Server>>, method: axum::http::
         }
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Options;
+    use std::path::PathBuf;
+
+    fn parsed(args: &[&str]) -> Options {
+        Options::parse(&args.iter().map(ToString::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn plugins_are_hosted_from_the_folders_named_and_not_without_them() {
+        let joined = std::env::join_paths(["/a/clap", "/b/clap"]).expect("no separator in them");
+        let hosting = parsed(&["--output", "offline", "--plugins", joined.to_str().expect("text")]);
+        assert_eq!(hosting.plugins, Some(vec![PathBuf::from("/a/clap"), PathBuf::from("/b/clap")]));
+        assert_eq!(parsed(&["--output", "offline"]).plugins, None);
+    }
 }
