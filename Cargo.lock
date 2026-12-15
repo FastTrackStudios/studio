@@ -1552,6 +1552,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "au-host"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "objc2-audio-toolbox",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "parameters",
+ "plugin-audio",
+ "plugin-host",
+ "plugin-host-conformance",
+ "processor",
+ "processor-conformance",
+ "rtrb 0.4.1",
+ "time 26.12.3",
+ "transport",
+]
+
+[[package]]
 name = "audio"
 version = "26.12.3"
 dependencies = [
