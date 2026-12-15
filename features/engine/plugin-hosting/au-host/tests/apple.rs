@@ -16,7 +16,7 @@ const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
 
 fn host() -> AuHost {
-    AuHost::new(Setup { editors: true })
+    AuHost::new(Setup { editors: true, shown: None })
 }
 
 /// Apple's AUDelay: aufx, dely, appl.

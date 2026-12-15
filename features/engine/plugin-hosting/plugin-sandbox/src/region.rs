@@ -70,8 +70,8 @@ mod word {
     pub const AUDIO: usize = VALUES + 5 * super::VALUES;
 }
 
-/// How big a region is: the graph's channels on each port, and its
-/// longest block.
+/// How big a region is: the graph's channels on each port (the sound in,
+/// the sound out, the key in), and its longest block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shape {
     pub channels: u16,
@@ -80,9 +80,20 @@ pub struct Shape {
 
 impl Shape {
     fn words(self) -> usize {
-        word::AUDIO + 2 * usize::from(self.channels) * self.max_frames as usize
+        word::AUDIO + LANES * usize::from(self.channels) * self.max_frames as usize
     }
 }
+
+/// The region's sound: the graph's sound in, the plug-in's out, and the
+/// graph's key in (a sidechain's), in that order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    In,
+    Out,
+    Key,
+}
+
+const LANES: usize = 3;
 
 /// What a block carries besides its sound.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -365,31 +376,30 @@ impl Region {
         })
     }
 
-    fn channel(&self, output: bool, channel: usize) -> &[AtomicU32] {
+    fn channel(&self, lane: Lane, channel: usize) -> &[AtomicU32] {
         let frames = self.shape.max_frames as usize;
         let channels = usize::from(self.shape.channels);
-        let first = word::AUDIO + (usize::from(output) * channels + channel.min(channels.saturating_sub(1))) * frames;
+        let first = word::AUDIO + (lane as usize * channels + channel.min(channels.saturating_sub(1))) * frames;
         &self.words()[first..first + frames]
     }
 
-    /// Write `samples` into input (`output` false) or output channel
-    /// `channel`.
-    pub fn write_channel(&self, output: bool, channel: usize, samples: &[f32]) {
-        for (word, sample) in self.channel(output, channel).iter().zip(samples) {
+    /// Write `samples` into channel `channel` of `lane`.
+    pub fn write_channel(&self, lane: Lane, channel: usize, samples: &[f32]) {
+        for (word, sample) in self.channel(lane, channel).iter().zip(samples) {
             word.store(sample.to_bits(), Ordering::Relaxed);
         }
     }
 
-    /// Silence the first `frames` of input or output channel `channel`.
-    pub fn silence_channel(&self, output: bool, channel: usize, frames: usize) {
-        for word in self.channel(output, channel).iter().take(frames) {
+    /// Silence the first `frames` of channel `channel` of `lane`.
+    pub fn silence_channel(&self, lane: Lane, channel: usize, frames: usize) {
+        for word in self.channel(lane, channel).iter().take(frames) {
             word.store(0, Ordering::Relaxed);
         }
     }
 
-    /// Read input or output channel `channel` into `samples`.
-    pub fn read_channel(&self, output: bool, channel: usize, samples: &mut [f32]) {
-        for (sample, word) in samples.iter_mut().zip(self.channel(output, channel)) {
+    /// Read channel `channel` of `lane` into `samples`.
+    pub fn read_channel(&self, lane: Lane, channel: usize, samples: &mut [f32]) {
+        for (sample, word) in samples.iter_mut().zip(self.channel(lane, channel)) {
             *sample = f32::from_bits(word.load(Ordering::Relaxed));
         }
     }
@@ -470,7 +480,7 @@ mod tests {
         wrap.iter().enumerate().for_each(|(n, event)| made.write_run(n, event));
         made.set_runs(wrap.len());
         made.write_values(&[Value { at: 7, index: 2, value: 0.25 }]);
-        made.write_channel(false, 1, &[0.5; 8]);
+        made.write_channel(Lane::In, 1, &[0.5; 8]);
         made.post(1);
         assert_eq!(opened.posted(), 1);
         assert_eq!(opened.header(), header);
@@ -478,13 +488,18 @@ mod tests {
         assert_eq!(opened.runs().collect::<Vec<_>>(), wrap);
         assert_eq!(opened.values().collect::<Vec<_>>(), [Value { at: 7, index: 2, value: 0.25 }]);
         let mut read = [0.0; 8];
-        opened.read_channel(false, 1, &mut read);
+        opened.read_channel(Lane::In, 1, &mut read);
         assert_eq!(read, [0.5; 8]);
-        opened.write_channel(true, 0, &[-1.0; 8]);
+        opened.write_channel(Lane::Out, 0, &[-1.0; 8]);
         opened.finish(1);
         assert_eq!(made.done(), 1);
-        made.read_channel(true, 0, &mut read);
+        made.read_channel(Lane::Out, 0, &mut read);
         assert_eq!(read, [-1.0; 8]);
+        made.write_channel(Lane::Key, 1, &[0.25; 8]);
+        opened.read_channel(Lane::Key, 1, &mut read);
+        assert_eq!(read, [0.25; 8], "the key is a lane of its own");
+        opened.read_channel(Lane::In, 1, &mut read);
+        assert_eq!(read, [0.5; 8]);
     }
 
     #[test]

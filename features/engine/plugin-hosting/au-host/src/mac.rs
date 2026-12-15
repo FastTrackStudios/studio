@@ -15,7 +15,7 @@ use objc2_audio_toolbox::{
     AudioComponent, AudioComponentCopyName, AudioComponentDescription, AudioComponentFindNext, AudioComponentGetVersion,
     AudioComponentInstanceDispose, AudioComponentInstanceNew, AudioUnit, AudioUnitGetParameter, AudioUnitGetProperty, AudioUnitGetPropertyInfo,
     AudioUnitInitialize, AudioUnitParameterInfo, AudioUnitParameterOptions, AudioUnitReset, AudioUnitSetParameter, AudioUnitSetProperty,
-    AudioUnitUninitialize, kAudioUnitProperty_ClassInfo, kAudioUnitProperty_CocoaUI, kAudioUnitProperty_Latency,
+    AudioUnitUninitialize, kAudioUnitProperty_ClassInfo, kAudioUnitProperty_Latency,
     kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
     kAudioUnitType_Effect, kAudioUnitType_MusicDevice, kAudioUnitType_MusicEffect,
 };
@@ -31,6 +31,7 @@ use plugin_host::{
 use crate::{
     Setup,
     audio::{self, AuProcessor},
+    editor,
     codes_of, id_text,
 };
 
@@ -52,15 +53,31 @@ impl Drop for OwnedUnit {
     }
 }
 
+/// An editor open: its token, and its view where one is shown.
+struct Editor {
+    token: EditorToken,
+    showing: Option<editor::Showing>,
+}
+
+impl Editor {
+    /// Still open: not closed by a person at its window.
+    fn open(&self) -> bool {
+        !self.showing.as_ref().is_some_and(editor::Showing::closed_by_hand)
+    }
+}
+
 /// One instance and where it is in its life.
 struct Hosted {
     plugin: PluginId,
+    /// What its own UI does to its parameters. Dropped (no longer heard)
+    /// before the unit (field order).
+    listening: Option<crate::listener::Listening>,
     /// Shared with its sound, which renders through it.
     unit: Arc<OwnedUnit>,
     lifecycle: Lifecycle,
     parameters: Vec<(u32, Parameter)>,
     instrument: bool,
-    editor: Option<EditorToken>,
+    editor: Option<Editor>,
     /// Values for its sound's next block, once the graph has its sound.
     values: Option<rtrb::Producer<(u32, f32)>>,
     /// The last value set of each parameter, as given: an AU holds `f32`s,
@@ -356,10 +373,12 @@ impl PluginHost for AuHost {
         let unit = Arc::new(OwnedUnit(unit));
         let instance = InstanceId(self.0.next.fetch_add(1, Ordering::Relaxed));
         let parameters = parameters_of(unit.0);
+        let listening = crate::listener::Listening::to(unit.0, &parameters);
         lock(&self.0.known).instances.insert(
             instance,
             Hosted {
                 plugin: id,
+                listening,
                 unit,
                 lifecycle: Lifecycle::Inactive,
                 parameters,
@@ -374,6 +393,8 @@ impl PluginHost for AuHost {
 
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
         let hosted = lock(&self.0.known).instances.remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        // Its view goes first (at the main loop's next step), before the unit it draws.
+        drop(hosted.editor);
         if matches!(hosted.lifecycle, Lifecycle::Active { .. } | Lifecycle::Processing { .. }) {
             // SAFETY: an initialised unit, uninitialised before it's disposed of.
             unsafe { AudioUnitUninitialize(hosted.unit.0) };
@@ -400,7 +421,7 @@ impl PluginHost for AuHost {
                 lifecycle: hosted.lifecycle.clone(),
                 latency: Latency(seconds_in_frames(property::<f64>(hosted.unit.0, kAudioUnitProperty_Latency, 0.0), rate)),
                 tail,
-                editor: hosted.editor,
+                editor: hosted.editor.as_ref().filter(|editor| editor.open()).map(|editor| editor.token),
             })
         })
     }
@@ -482,8 +503,7 @@ impl PluginHost for AuHost {
     }
 
     fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
-        // Its own gestures reach a host through parameter listeners: not yet.
-        self.with_instance(instance, |_| Ok(Vec::new()))
+        self.with_instance(instance, |hosted| Ok(hosted.listening.as_ref().map(crate::listener::Listening::take).unwrap_or_default()))
     }
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
@@ -495,26 +515,33 @@ impl PluginHost for AuHost {
     }
 
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
-        let editors = self.0.setup.editors;
-        self.with_instance(instance, |hosted| {
-            if let Some(token) = hosted.editor {
+        let token = EditorToken(instance.0);
+        let wanted = {
+            let known = lock(&self.0.known);
+            let hosted = known.instances.get(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+            if hosted.editor.as_ref().is_some_and(Editor::open) {
                 return Ok(token);
             }
-            if !editors {
+            if !self.0.setup.editors {
                 return Err(PluginError::NoEditor);
             }
-            let mut size = 0u32;
-            // SAFETY: a live unit telling whether it has a Cocoa view; with
-            // none, its parameters are its editor (the host draws them).
-            unsafe { AudioUnitGetPropertyInfo(hosted.unit.0, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &mut size, std::ptr::null_mut()) };
-            let token = EditorToken(instance.0);
-            hosted.editor = Some(token);
+            let title = known.found.get(&hosted.plugin).map_or_else(|| hosted.plugin.to_string(), |(descriptor, _)| descriptor.name.clone());
+            (Arc::clone(&hosted.unit), title)
+        };
+        // Its view, where it has one and there are windows; otherwise its
+        // parameters are its editor (the host draws them).
+        let showing = match &self.0.setup.shown {
+            Some(shown) if editor::has_view(wanted.0.0) => Some(editor::show(wanted.0, wanted.1, shown)?),
+            _ => None,
+        };
+        self.with_instance(instance, |hosted| {
+            hosted.editor = Some(Editor { token, showing });
             Ok(token)
         })
     }
 
     fn close_editor(&self, instance: InstanceId) -> Result<(), PluginError> {
-        self.with_instance(instance, |hosted| hosted.editor.take().map(drop).ok_or(PluginError::EditorClosed))
+        self.with_instance(instance, |hosted| hosted.editor.take().filter(Editor::open).map(drop).ok_or(PluginError::EditorClosed))
     }
 
     fn health(&self, id: PluginId) -> Health {
@@ -549,5 +576,46 @@ impl Reloading for AuHost {
 impl plugin_audio::PluginSound for AuHost {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
         Ok(Box::new(self.processor(instance, rate)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Apple's delay, which every Mac has.
+    fn delay() -> PluginId {
+        PluginId::new(Format::Au, "aufx.dely.appl")
+    }
+
+    #[test]
+    fn what_its_own_ui_does_reaches_the_host_as_its_changes() {
+        let host = AuHost::new(Setup::default());
+        let instance = host.instantiate(delay()).unwrap();
+        let (unit, (id, described)) = host.with_instance(instance, |hosted| Ok((hosted.unit.0 as usize, hosted.parameters[0].clone()))).unwrap();
+        let value = described.min + (described.max - described.min) / 4.0;
+        crate::listener::as_its_ui(unit as AudioUnit, id, value as f32);
+        // Heard on the listener's own run loop: until all three came.
+        let mut heard = Vec::new();
+        let until = Instant::now() + Duration::from_secs(5);
+        while heard.len() < 3 && Instant::now() < until {
+            heard.extend(host.changes(instance).unwrap());
+            std::thread::yield_now();
+        }
+        let parameter = described.id.clone();
+        assert_eq!(
+            heard,
+            [
+                ParameterChange::Begin { parameter: parameter.clone() },
+                ParameterChange::Value {
+                    parameter: parameter.clone(),
+                    value: described.normalize(f64::from(value as f32)),
+                },
+                ParameterChange::End { parameter },
+            ]
+        );
+        host.release(instance).unwrap();
     }
 }

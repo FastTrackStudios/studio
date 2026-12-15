@@ -15,7 +15,7 @@ mod logic;
 mod rig;
 mod tablet;
 
-pub use adapter::{Live, NewProfile, new_profile};
+pub use adapter::{EditScope, Live, NewProfile, SongOverridesNow, new_profile};
 
 /// The box the FX row draws a block's face in: what the faces' gallery
 /// (`apps/signal/tests/blocks/gallery.rs`) draws each face at, so it shows

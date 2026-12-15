@@ -33,6 +33,10 @@ rtrb.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+# A bundle as CoreFoundation's (macOS's BundleEntry takes it).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBundle", "CFURL"] }
+
 [dev-dependencies]
 # The VST3 gain-and-delay built in this workspace.
 test-plugins.workspace = true

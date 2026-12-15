@@ -256,6 +256,10 @@ pub struct Vst3Processor {
     in_buses: Vec<AudioBusBuffers>,
     out_buses: Vec<AudioBusBuffers>,
     main_in: Option<usize>,
+    /// The input bus the graph's key goes into: its sidechain.
+    key_in: Option<usize>,
+    /// The graph input the key comes in on.
+    key: Option<usize>,
     main_out: Option<usize>,
     changes: ComWrapper<Changes>,
     notes: ComWrapper<Notes>,
@@ -324,6 +328,8 @@ impl Vst3Processor {
             ins,
             outs,
             main_in,
+            key_in: making.ports.key_input(),
+            key: input(plugin_audio::KEY),
             main_out,
             changes: ComWrapper::new(Changes::new()),
             notes: ComWrapper::new(Notes(RefCell::new(Vec::with_capacity(NOTES)))),
@@ -470,11 +476,20 @@ impl Processor for Vst3Processor {
         while let Ok((id, value)) = self.values.pop() {
             self.wait(Waiting { at: 0, id, value });
         }
-        // The graph's sound into the main input; every other input silent.
+        // The graph's sound into the main input, its key into the
+        // sidechain; every other input silent.
         let sound = self.wiring.0.and_then(|port| inputs.get::<Audio>(port));
+        let key = self.key.and_then(|port| inputs.get::<Audio>(port));
         for (index, bus) in self.ins.iter_mut().enumerate() {
+            let from = if Some(index) == self.main_in {
+                sound
+            } else if Some(index) == self.key_in {
+                key
+            } else {
+                None
+            };
             for (channel, buffer) in bus.buffers.iter_mut().enumerate() {
-                match sound.filter(|sound| Some(index) == self.main_in && sound.channels() > 0) {
+                match from.filter(|sound| sound.channels() > 0) {
                     Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[..frames]),
                     None => buffer[..frames].fill(0.0),
                 }

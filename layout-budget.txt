@@ -86,7 +86,7 @@
   19 delay-view
   14 desk-items
    4 desk-view
-   0 deterministic
+   4 deterministic
    7 device-input
   11 device-link
    0 device-relay
@@ -402,7 +402,7 @@
    3 signal-arrangement-view
    1 signal-assembly
    2 signal-conformance
-   5 signal-cues
+  14 signal-cues
   11 signal-dsp
   10 signal-engine
    0 signal-fake
@@ -481,7 +481,7 @@
    6 test-plugins
   57 theme
   21 theme-widget
- 260 time
+ 261 time
    3 time-conformance
  176 timebase
   11 timecode

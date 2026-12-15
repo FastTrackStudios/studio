@@ -907,6 +907,46 @@ fn a_send_into_channels_3_and_4_keys_the_destinations_gate_a_hardware_send_reach
 }
 
 #[test]
+fn a_send_into_channels_3_and_4_keys_every_effect_marked_to_listen_and_only_those() {
+    let keyed = Send {
+        to: routing::Destination::Track {
+            track: TrackId(2),
+            channels: routing::Channels { start: 2, count: 2 },
+        },
+        ..send(1, 1, 2)
+    };
+    let listening = |id, effect| Block {
+        key: Some("sidechain".into()),
+        ..slot(id, effect)
+    };
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![audio_item(1, 1)],
+        effects: vec![owned(
+            Chain::Track(TrackId(2)),
+            vec![
+                slot(20, "clap:gate"),
+                listening(21, "clap:gate"),
+                slot(22, "clap:eq"),
+                listening(23, "clap:gate"),
+            ],
+        )],
+        sends: vec![keyed],
+        ..Parts::default()
+    });
+    let described = describe(&project, &makes());
+    let mut keys: Vec<Role> = described
+        .connections()
+        .iter()
+        .filter(|c| c.from == Role::Send(SendId(1)) && c.input == "key")
+        .map(|c| c.to)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, [effect(21), effect(23)], "the marked ones, not the first gate");
+    assert_eq!(into(&described, Role::Send(SendId(1))).len(), 1, "tapped once");
+}
+
+#[test]
 fn a_muted_send_stays_in_the_graph_and_a_midi_only_send_has_no_sound() {
     let muted = routed(vec![Send { muted: true, ..send(1, 1, 2) }]);
     assert_eq!(into(&muted, Role::Send(SendId(1))), [fader(1)], "silenced by its level, not unwired");

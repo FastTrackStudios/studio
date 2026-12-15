@@ -14,27 +14,56 @@
 //!   musical time, transport) answering from the song position of the call
 //!   being rendered ([`audio`]).
 //! - **Parameters** in the AU's own units and range, the global scope's.
+//!   What its own UI does to them (a gesture's begin and end, each value)
+//!   reaches the host through an event listener ([`listener`]): its
+//!   `changes`.
 //!   **State** is its class info, as a binary property list. **Latency**
 //!   and **tail** from its properties, in frames.
-//! - **Editors** (`Setup::editors`): the view an AU offers (its Cocoa view,
-//!   or none, when the host shows its parameters), kept for a window to
-//!   show it in; the app's window isn't built, so it leaves them off.
+//! - **Editors** (`Setup::editors`): the view an AU offers, its Cocoa view,
+//!   shown in a window made on the main loop (`Setup::shown`, the sandbox
+//!   child's on macOS; [`editor`]). An AU with no view, or a host with no
+//!   windows, gives its parameters for the host to draw. AUv3 views
+//!   (`requestViewController`) are not yet shown.
 //! - **Not yet:** a component's bundle path (AudioToolbox doesn't say it, so
 //!   reloading by path refuses), MIDI out, and side-chain inputs.
 
 #[cfg(target_os = "macos")]
 mod audio;
 #[cfg(target_os = "macos")]
+mod editor;
+#[cfg(target_os = "macos")]
+mod listener;
+#[cfg(target_os = "macos")]
 mod mac;
 
 #[cfg(target_os = "macos")]
 pub use crate::{audio::AuProcessor, mac::AuHost};
 
+use std::sync::Arc;
+
+use plugin_host::{EditorWindows, MainLoop};
+
 /// How the host is set up (by the assembly).
 #[derive(Debug, Clone, Default)]
 pub struct Setup {
-    /// Whether plug-ins' editors are made (their view, kept for a window).
+    /// Whether plug-ins' editors are opened.
     pub editors: bool,
+    /// Where their views are shown; with none, an editor is its parameters.
+    pub shown: Option<Shown>,
+}
+
+/// Windows on the process's main loop, where an AU's view is made and
+/// shown (AppKit's views live on the main thread only).
+#[derive(Clone)]
+pub struct Shown {
+    pub windows: Arc<dyn EditorWindows>,
+    pub main_loop: Arc<dyn MainLoop>,
+}
+
+impl std::fmt::Debug for Shown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Shown")
+    }
 }
 
 /// An AU's id text from its three four-character codes:

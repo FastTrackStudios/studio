@@ -111,14 +111,27 @@ fn editors() -> clap_host::main_thread::Editors {
     }
 }
 
+/// An AU host whose editors show their views in the main thread's
+/// windows, where they're there (they open only when asked to).
+#[cfg(target_os = "macos")]
+fn au_setup() -> au_host::Setup {
+    let shown = MAIN_WINDOWS.get().map(|main| au_host::Shown {
+        windows: Arc::new(main.clone()),
+        main_loop: Arc::new(main.clone()),
+    });
+    au_host::Setup { editors: shown.is_some(), shown }
+}
+
 /// A VST3 host that knows only what it's told to read, its editors in
 /// windows this child owns.
 fn vst3_alone() -> Vst3Host {
+    let editors = editors();
     Vst3Host::new(vst3_host::Setup {
         folders: Vec::new(),
         editors: true,
-        windows: editors().windows,
+        windows: editors.windows,
         find: None,
+        main_loop: editors.main_loop,
     })
 }
 
@@ -154,7 +167,7 @@ fn open(plugin: &Descriptor, actions: Arc<dyn clap_extensions::host::HostActions
         // An Audio Unit is the system's: found by its codes, no file read.
         #[cfg(target_os = "macos")]
         Format::Au => {
-            let host = au_host::AuHost::new(au_host::Setup { editors: false });
+            let host = au_host::AuHost::new(au_setup());
             host.describe(plugin.id.clone())?;
             Ok(Opened {
                 host: Arc::new(host.clone()),

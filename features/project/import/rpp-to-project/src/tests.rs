@@ -260,7 +260,7 @@ fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
     .join("\n");
     let (state, notes) = opened(&one_chain(&chain));
     let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
-    assert_eq!(said, ["track 1 \"Kick\": effect container \"Tone\" routes 4 channels: its effects play in the chain, in order, on the first two"]);
+    assert_eq!(said, ["track 1 \"Kick\": effect container \"Tone\" routes 4 channels: its effects play in the chain, in order, on the first two (channels 3 and up reach only sidechains)"]);
     let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
     let played: Vec<(String, bool)> = blocks.iter().map(|block| (block.kind.processor().to_string(), block.bypass)).collect();
     assert_eq!(
@@ -956,4 +956,62 @@ fn reapers_level_and_time_adjustment_js_play_as_signal_blocks() {
             ("fts:align".to_owned(), values(&[("delay_samples", 48.0)])),
         ]
     );
+}
+
+/// A VST3 block whose input pins hear `pins` (track channel masks): its
+/// header, a small state, the trailer.
+fn vst3_on_pins(name: &str, pins: &[u64], fxid: u32) -> String {
+    use base64::Engine as _;
+    let payload: Vec<u8> = [4u32, 1]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .chain(*b"stat")
+        .chain([0u8; 8])
+        .collect();
+    let mut header: Vec<u8> = [0x7c87_9f8cu32, 0xfeed_5eee, pins.len() as u32]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    header.extend(pins.iter().flat_map(|pin| pin.to_le_bytes()));
+    header.extend(2u32.to_le_bytes());
+    header.extend([1u64, 2].iter().flat_map(|pin| pin.to_le_bytes()));
+    header.extend((payload.len() as u32).to_le_bytes());
+    header.extend([1, 0, 0, 0, 0xff, 0xff, 0, 0]);
+    let lines: Vec<String> = [header, payload, vec![0; 6]]
+        .iter()
+        .map(|segment| base64::engine::general_purpose::STANDARD.encode(segment))
+        .collect();
+    format!(
+        "      BYPASS 0 0 0\n      <VST \"VST3: {name} (FabFilter)\" \"{name}.vst3\" 0 \"\" 3397891{{72C4DB717A4D459AB97E51745D84B39D}} \"\"\n        {}\n      >\n      FXID {{{fxid}}}",
+        lines.join("\n        ")
+    )
+}
+
+#[test]
+fn a_plug_in_whose_sidechain_reaper_feeds_from_channels_3_and_4_listens_for_a_key() {
+    let container = |pins_in: u32, inner: String| {
+        format!(
+            "      BYPASS 0 0 0\n      <CONTAINER Container \"Tone\" \"\"\n        CONTAINER_CFG 4 {pins_in} 2 0\n{inner}\n      >\n      FXID {{9{pins_in}}}"
+        )
+    };
+    let chain = [
+        // Pins 3 and 4 on channels 3 and 4: keyed.
+        vst3_on_pins("Pro-C 3", &[1, 2, 4, 8], 1),
+        // Its sidechain pins on no channel.
+        vst3_on_pins("Pro-Q 4", &[1, 2, 0, 0], 2),
+        // Inside a container passing in all four: keyed.
+        container(4, vst3_on_pins("Pro-MB", &[1, 2, 4, 8], 3)),
+        // Inside one passing in two: its sidechain hears nothing.
+        container(2, vst3_on_pins("Pro-DS", &[1, 2, 4, 8], 4)),
+    ]
+    .join("\n");
+    let four = one_chain(&chain).replace("    NAME Kick\n", "    NAME Kick\n    NCHAN 4\n");
+    let (state, _) = opened(&four);
+    let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
+    let keys: Vec<Option<&str>> = blocks.iter().map(|block| block.key.as_deref()).collect();
+    assert_eq!(keys, [Some("sidechain"), None, Some("sidechain"), None]);
+    // On a stereo track nothing reaches a sidechain.
+    let (stereo, _) = opened(&one_chain(&chain));
+    let blocks = &stereo.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
+    assert!(blocks.iter().all(|block| block.key.is_none()));
 }

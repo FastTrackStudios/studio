@@ -406,3 +406,79 @@ fn a_plug_in_reading_its_tracks_timeline_is_given_its_notes_and_plays_them_itsel
     let reports = engine.effects();
     assert!(reports.iter().any(|report| report.plays_from_timeline), "{reports:?}");
 }
+
+/// A hosted plug-in's sidechain, end to end: the click sent into track
+/// 2's channels 3 and 4 reaches the Sidechain plug-in's key (its output is
+/// 10 times the key; track 2 has no sound of its own), with track 1 not
+/// heard itself. Unmarked, the first plug-in with a sidechain takes it;
+/// marked, the marked ones do.
+#[test]
+fn a_send_into_channels_3_and_4_keys_a_hosted_plug_ins_sidechain() {
+    test_plugins::binary("clap-host", "clap-scan");
+    test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
+    let sidechain = format!("clap:{}", test_plugins::SIDECHAIN);
+    let render = |keyed: bool, blocks: Vec<signal::Block>| {
+        let engine = studio_parts::start(Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            ..Config::default()
+        })
+        .expect("the offline output always opens");
+        engine.host_plugins(vec![test_plugins::bundles().keyed.clone()]);
+        click_track(&engine, 1);
+        engine
+            .project
+            .execute(
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(2), "Keyed"),
+                }
+                .into(),
+            )
+            .unwrap();
+        for block in blocks {
+            add(&engine, 2, block);
+        }
+        engine
+            .project
+            .execute(ProjectAction::Routing(routing::RoutingAction::SetParentSend {
+                track: TrackId(1),
+                on: false,
+            }))
+            .unwrap();
+        if keyed {
+            let send = routing::Send {
+                tap: routing::Tap::PreFx,
+                to: routing::Destination::Track {
+                    track: TrackId(2),
+                    channels: routing::Channels { start: 2, count: 2 },
+                },
+                ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+            };
+            engine
+                .project
+                .execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send }))
+                .unwrap();
+        }
+        from_the_start(&engine, 24_000)
+    };
+    let dry = dry(24_000);
+    let loudest = dry.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(loudest > 0.0);
+    let ratio = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs())) / loudest;
+    let one = vec![effect_block(10, &sidechain, "")];
+    assert_eq!(
+        ratio(&render(false, one.clone())),
+        0.0,
+        "no send: no key, and track 2 makes no sound"
+    );
+    let keyed = ratio(&render(true, one));
+    assert!((keyed - 10.0).abs() < 0.5, "the click, ten times, through the key ({keyed})");
+    // Two in a row, the second marked: only it is keyed, the first passes
+    // its (silent) sound on.
+    let marked = signal::Block {
+        key: Some("sidechain".into()),
+        ..effect_block(11, &sidechain, "")
+    };
+    let both = ratio(&render(true, vec![effect_block(10, &sidechain, ""), marked]));
+    assert!((both - 10.0).abs() < 0.5, "keyed once, by the marked one ({both})");
+}

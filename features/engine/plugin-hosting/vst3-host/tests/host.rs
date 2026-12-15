@@ -16,6 +16,7 @@ fn host_with(editors: bool) -> Vst3Host {
         editors,
         windows: None,
         find: None,
+        main_loop: None,
     })
 }
 
@@ -25,6 +26,7 @@ fn host_with_windows(windows: &Arc<FakeWindows>) -> Vst3Host {
         editors: true,
         windows: Some(Arc::clone(windows) as Arc<dyn EditorWindows>),
         find: None,
+        main_loop: None,
     })
 }
 
@@ -131,6 +133,31 @@ fn releasing_an_instance_closes_its_editors_window() {
     host.open_editor(instance).unwrap();
     host.release(instance).unwrap();
     assert!(!windows.windows()[0].open);
+}
+
+#[test]
+fn in_a_main_loop_the_host_runs_its_plug_ins_and_editors_there() {
+    let main_loop = Arc::new(plugin_host_fake::windows::FakeMainLoop::default());
+    let windows = Arc::new(FakeWindows::default());
+    let host = Vst3Host::new(Setup {
+        folders: vec![test_plugins::vst3().folder.clone()],
+        editors: true,
+        windows: Some(Arc::clone(&windows) as Arc<dyn EditorWindows>),
+        find: None,
+        main_loop: Some(Arc::clone(&main_loop) as Arc<dyn plugin_host::MainLoop>),
+    });
+    let instance = host.instantiate(gain_delay()).unwrap();
+    host.open_editor(instance).unwrap();
+    assert_eq!(windows.windows().len(), 1, "its editor in a window, made from the main loop");
+    windows.close_by_hand(1000);
+    // The loop tends its editors at each step: one job, then the answer.
+    host.plugins();
+    assert_eq!(host.instance(instance).unwrap().editor, None, "let go of at the next step");
+    host.release(instance).unwrap();
+    let (hosts, steps) = main_loop.counts();
+    assert_eq!(hosts, 1);
+    assert!(steps > 0);
+    assert_ne!(main_loop.thread(), Some(std::thread::current().id()));
 }
 
 #[test]

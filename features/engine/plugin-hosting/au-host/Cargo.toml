@@ -26,11 +26,20 @@ transport.workspace = true
 rtrb.workspace = true
 # AudioToolbox, CoreAudio's types and CoreFoundation through objc2's
 # bindings (Zlib OR Apache-2.0 OR MIT).
-objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioComponent", "AUComponent", "AudioUnitProperties", "MusicDevice", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioComponent", "AUComponent", "AudioUnitProperties", "MusicDevice", "AudioUnitUtilities", "objc2-core-audio-types", "objc2-core-foundation"] }
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFData", "CFPropertyList", "CFBase", "CFError"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFData", "CFPropertyList", "CFBase", "CFError", "CFRunLoop", "CFURL"] }
+# An AU's Cocoa view: its bundle's factory class, the view in a window's.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSURL", "NSString", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder"] }
+
+[[test]]
+name = "view"
+harness = false
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray"] }
 plugin-host-conformance.workspace = true
 processor-conformance.workspace = true
 architect = { workspace = true, features = ["rt"] }
