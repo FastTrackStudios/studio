@@ -1,0 +1,20 @@
+[package]
+name = "plugin-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A hosted plug-in's sound, whatever its format and wherever it runs: its ports in the graph, the song position each block, and the processor a host gives"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+plugin-host.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+transport.workspace = true
+
+[dev-dependencies]
+time.workspace = true
