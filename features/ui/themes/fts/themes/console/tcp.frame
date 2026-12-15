@@ -40,8 +40,9 @@
         </Frame>
         <Frame name="@lanes" x=56 y=34 w=44 h=16 bind:visible="h >= 58 && !track.folder && !track.armed" />
         <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed && !track.folder">
-          <Rectangle name="Input FX" x=56 y=34 w=34 h=20 fill="#0a0a0c" />
-          <Text x=-128 y=39 w=400 h=14 size=10 text-align="center" fill="#71717a">FX</Text>
+          <!-- Monitoring: off, on (lit), or auto (lit dimmer, "Auto"). -->
+          <Rectangle name="Monitor" x=56 y=34 w=34 h=20 bind:fill="track.monitor == 1 ? alpha($accent, 0.45) : (track.monitor == 2 ? alpha($accent, 0.2) : #0a0a0c)" />
+          <Text name="Monitor label" x=-128 y=39 w=400 h=14 size=10 text-align="center" bind:text="track.monitor == 2 ? \"Auto\" : \"Mon\"" bind:fill="track.monitor == 0 ? #71717a : #fafafa">Mon</Text>
           <Rectangle name="Input" x=91 y=34 w=195 h=20 fill="#0a0a0c" />
           <Text name="Input name" x=-12.5 y=38.2 w=400 h=15 size=11 text-align="center" bind:text="row.input" fill="#a1a1aa">None</Text>
           <Vector name="Caret" x=272 y=42 w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" />
@@ -65,6 +66,8 @@
         <Frame name="@arm" w=10 h=10 bind:x="36 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 20) / 2" bind:w="20" bind:h="20" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" />
         <Frame name="@solo" w=10 h=10 bind:x="320" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:w="21" bind:h="min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)" />
         <Frame name="@mute" w=10 h=10 bind:x="298" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:w="21" bind:h="min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)" />
+        <Frame name="@monitor" x=56 y=34 w=34 h=20 bind:visible="h >= 58 && track.armed && !track.folder" />
+        <Frame name="@input" x=91 y=34 w=195 h=20 bind:visible="h >= 58 && track.armed && !track.folder" />
         <Frame name="@phase" w=10 h=10 bind:x="320" bind:y="h - 24" bind:w="16" bind:h="16" bind:visible="h >= 94" />
       </Frame>
     </Frame>

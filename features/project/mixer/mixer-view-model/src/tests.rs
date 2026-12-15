@@ -245,6 +245,26 @@ fn pressing_arm_phase_and_monitor() {
 }
 
 #[test]
+fn choosing_an_input_from_what_the_card_has_open() {
+    let names = vec!["Galaxy 32 1".to_owned(), String::new()];
+    assert_eq!(
+        input::input_choices(&names),
+        vec![
+            ("No input".to_owned(), None),
+            ("Galaxy 32 1".to_owned(), Some(Input::Audio { channel: 0 })),
+            ("Input 2".to_owned(), Some(Input::Audio { channel: 1 })),
+        ],
+        "none first, then each open channel by the card's name, or its number"
+    );
+    assert_eq!(input::input_choices(&[]), vec![("No input".to_owned(), None)], "no inputs open: only none");
+    let bass = strip("4");
+    let second = Some(Input::Audio { channel: 1 });
+    assert_eq!(gesture::choose_input(&bass, second), mixer(MixerAction::SetInput { id: BASS, input: second }));
+    assert_eq!(gesture::choose_input(&bass, None), mixer(MixerAction::SetInput { id: BASS, input: None }));
+    assert_eq!(gesture::choose_input(&crate::master(&project()), second), None, "the master doesn't record");
+}
+
+#[test]
 fn pressing_io_turns_the_parent_send_over() {
     assert_eq!(
         gesture::toggle_parent_send(&strip("3")),

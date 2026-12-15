@@ -1021,6 +1021,10 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
     }
 }
 
+/// The input channels the desktop engine opens at most: the recorder's
+/// most (`recorder::MAX_CHANNELS`).
+const RECORDING_INPUTS: u16 = 64;
+
 /// The engine, on the sound card or offline (on the rig's `interface`,
 /// when Signal Live asked for one). Without a sound card it runs offline,
 /// and says so.
@@ -1035,6 +1039,9 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         // session, so the default room is enough to start with.
         buffer_guard: Some(studio_engine::BufferGuard::default()),
         prepare_set: crate::PREPARE_SET,
+        // Every channel the input device has, to the recorder's most: a
+        // track records from any of them (a device with fewer opens its own).
+        inputs: RECORDING_INPUTS,
         ..Config::default()
     };
     // Ignition plays the reference on whatever the computer plays on: the

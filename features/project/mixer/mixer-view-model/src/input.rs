@@ -33,3 +33,16 @@ pub fn record_input_label(input: Option<Input>) -> String {
         }
     }
 }
+
+/// What a track's input list offers, in order: no input, then each of the
+/// sound card's open input channels, by the name the card gives it
+/// (`Galaxy 32 3`), or `Input 3` when it gives none. `names` are the open
+/// channels' names, the first being the engine's input 1.
+pub fn input_choices(names: &[String]) -> Vec<(String, Option<Input>)> {
+    let channels = names.iter().enumerate().map(|(channel, name)| {
+        let input = Input::Audio { channel: channel as u32 };
+        let shown = if name.trim().is_empty() { record_input_name(Some(input)) } else { name.clone() };
+        (shown, Some(input))
+    });
+    core::iter::once((record_input_name(None), None)).chain(channels).collect()
+}

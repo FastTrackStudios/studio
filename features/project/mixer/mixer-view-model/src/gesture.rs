@@ -33,6 +33,12 @@ pub fn toggle_solo_safe(strip: &Strip) -> Option<Edit> {
     Some(MixerAction::SetSoloSafe { id, safe: !strip.solo_safe }.into())
 }
 
+/// Record from `input`, or from nothing. The master doesn't record.
+pub fn choose_input(strip: &Strip, input: Option<mixer::Input>) -> Option<Edit> {
+    let StripId::Track(id) = strip.id else { return None };
+    Some(MixerAction::SetInput { id, input }.into())
+}
+
 /// Arm to record, or disarm. The master doesn't record.
 pub fn toggle_arm(strip: &Strip) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };

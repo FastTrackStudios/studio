@@ -1967,6 +1967,7 @@ actions! {
     }
     AudioOutput("audio_output", audio_device::OutputAction, audio_device::OutputAction) {
         ChooseOutput "choose_output" Changes,
+        ChooseInput "choose_input" Changes,
         SetReferenceMonitor "set_reference_monitor" Changes,
     }
     DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {
