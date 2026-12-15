@@ -601,3 +601,6 @@ mod blind {
         assert_eq!(target.wire(Some(lit(40)), 20.0, false), Some(lit(40)));
     }
 }
+
+#[cfg(test)]
+mod tests;

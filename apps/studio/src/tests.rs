@@ -1,0 +1,40 @@
+mod common;
+mod app;
+mod gestures;
+#[cfg(feature = "showcase")]
+mod harness;
+mod keys;
+mod launcher;
+mod layout;
+mod library;
+#[cfg(feature = "showcase")]
+mod lights;
+#[cfg(feature = "showcase")]
+mod lights_link;
+mod midi_editor;
+mod old_live_doc;
+mod old_session_sync;
+#[cfg(feature = "showcase")]
+mod phone;
+mod progress;
+mod recording_together;
+mod rerenders;
+mod seeing;
+mod setlist_show;
+#[cfg(feature = "showcase")]
+mod showcase;
+#[cfg(feature = "showcase")]
+mod signal;
+mod socket_session;
+#[cfg(feature = "showcase")]
+mod threads;
+mod together;
+mod two_studios;
+
+/// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
+#[allow(dead_code, reason = "some of the tests that use it are behind features")]
+fn target_tmpdir() -> &'static str {
+    let exe = std::env::current_exe().expect("the test program's own path");
+    let target = exe.ancestors().nth(3).expect("target/<profile>/deps/<test program>");
+    Box::leak(target.join("tmp").to_string_lossy().into_owned().into_boxed_str())
+}

@@ -220,7 +220,7 @@ Chorus**; the attempt was removed. Its audio would equal plain
 needed nothing beyond the one switch.
 
 Against the new engine, `just reference` in this repository prints a table
-for each set (`apps/studio/engine-assembly/tests/reference.rs`). At this commit,
+for each set (`apps/studio/engine-assembly/src/tests/reference.rs`). At this commit,
 **plain: 5 of 7 null**:
 
 - arrangements, chart-repeats, multitrack-click, same-name and Waltz null,

@@ -338,6 +338,9 @@ pub struct Engine {
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
+    /// Ends the effect library's watcher thread when the engine is dropped,
+    /// or another library is opened ([`Engine::open_effect_library`]).
+    effect_watch: Mutex<Option<parts::lighting::WatchStop>>,
     /// What the audio callback's thread was given, as the health says it.
     audio_priority: Arc<Mutex<String>>,
     /// Buffer Guard, when the engine has it.
@@ -825,6 +828,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let project: ProjectRef = Arc::new(Traced(session.clone()));
     let link = Arc::new(Mutex::new(LinkHost::default()));
     Ok(Engine {
+        effect_watch: Mutex::new(None),
         rendering: if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live },
         clock,
         transport: heard.clone(),
@@ -1064,3 +1068,10 @@ fn now_seconds() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
 }
+
+// `tests/studio_parts` is also an outside user of this crate (the examples include it), and names it so.
+#[cfg(test)]
+extern crate self as studio_engine;
+
+#[cfg(test)]
+mod tests;

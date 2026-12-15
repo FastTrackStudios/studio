@@ -432,3 +432,6 @@ pub fn import() -> Arc<dyn project_import::Importing> {
 pub fn engine_parts() -> Vec<Arc<dyn engine_part::Part>> {
     vec![Arc::new(chart_part::ChartPart)]
 }
+
+#[cfg(test)]
+mod tests;

@@ -5580,7 +5580,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -11746,7 +11746,7 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.2.0"
-source = "git+https://github.com/Codys-Wright/rust-best-practices?rev=7574c0b99cb5569b4c5126cc742590abaf69916c#7574c0b99cb5569b4c5126cc742590abaf69916c"
+source = "git+https://github.com/Codys-Wright/rust-best-practices?rev=2dbedf3150f6a5896c2d47b70f68b3bd6af16a37#2dbedf3150f6a5896c2d47b70f68b3bd6af16a37"
 dependencies = [
  "serde_json",
 ]

@@ -990,7 +990,7 @@ move the registry into a shared crate both assemblies use.
 
 Every built-in a rig's blocks use, made as `studio-engine`'s registry makes
 them (`apps/signal/web-assembly/src/effects.rs` ports it).
-`apps/studio/engine-assembly/tests/web_fixtures.rs` renders each through the
+`apps/studio/engine-assembly/src/tests/web_fixtures.rs` renders each through the
 desktop engine's own rig, and `apps/signal/web-assembly/scripts/test.sh` holds the
 wasm build to those renders, in node and in headless Chromium's worklet:
 17 of 20 cases bit for bit; the three with NAM within -115 dBFS (fused
