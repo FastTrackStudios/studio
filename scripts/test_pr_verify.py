@@ -188,6 +188,30 @@ class Counting(unittest.TestCase):
         self.assertEqual(ci_tests.packages_to_test(["--fast"]), ci_tests.FAST_SET)
 
 
+class Environment(unittest.TestCase):
+    def test_flags_and_a_target_dir_are_refused(self):
+        self.assertEqual(pv.bad_environment({"RUSTFLAGS": "-C x", "CARGO_TARGET_DIR": "/t"}), ["RUSTFLAGS", "CARGO_TARGET_DIR"])
+
+    def test_the_devenv_shells_kache_wrapper_is_fine_another_is_not(self):
+        self.assertEqual(pv.bad_environment({"RUSTC_WRAPPER": "/nix/store/abc-kache/bin/kache"}), [])
+        self.assertEqual(pv.bad_environment({"RUSTC_WRAPPER": "sccache"}), ["RUSTC_WRAPPER"])
+
+    def test_an_empty_or_unset_variable_is_fine(self):
+        self.assertEqual(pv.bad_environment({"RUSTFLAGS": "", "RUSTC_WRAPPER": ""}), [])
+        self.assertEqual(pv.bad_environment({}), [])
+
+    def test_the_disk_checked_is_the_one_target_really_lives_on(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work, big = Path(tmp, "work"), Path(tmp, "elsewhere", "target")
+            work.mkdir()
+            big.mkdir(parents=True)
+            self.assertEqual(pv.build_disk(work), work)  # no target yet: the checkout's own disk
+            (work / "target").symlink_to(big)
+            self.assertEqual(pv.build_disk(work), big.resolve())
+
+
 class Excerpt(unittest.TestCase):
     def test_the_cause_is_shown_not_the_progress_before_it(self):
         lines = [f"   Checking crate{i}" for i in range(1000)] + ["error: failed to write x", "Caused by:", "  No space left on device"] + ["   Checking more"] * 5

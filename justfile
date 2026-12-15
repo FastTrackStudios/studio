@@ -564,6 +564,10 @@ signal-into out:
     mkdir -p {{out}}
     cp target/wasm32-unknown-unknown/release/signal_web.wasm apps/signal/web-assembly/js/signal_rig.js apps/signal/web-assembly/js/signal_processor.js apps/signal/web-assembly/js/signal_module.js {{out}}/
     bash apps/signal/web-assembly/scripts/factory-into.sh {{out}}
+    # The faces the FX row draws in a browser (signal-live-view's `web_face`).
+    cargo run -q --release -p plugin-faces -- target/tmp/signal-web-faces
+    rm -rf {{out}}/rig-faces
+    cp -R target/tmp/signal-web-faces/rig-faces {{out}}/rig-faces
 
 # The web audio engine (apps/studio-web/engine-assembly) copied to the page's public/engine/,
 # with the fixture's media (the made-up songs' tracks play it) in public/engine/media/.

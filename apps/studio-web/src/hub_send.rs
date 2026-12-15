@@ -128,8 +128,10 @@ fn copy(text: &str) {
 }
 
 #[component]
-/// `on_preview`: see the page a person's link opens (None: everyone's).
-pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, writes: bool, on_preview: EventHandler<Option<PersonKey>>) -> Element {
+/// `shares`: links can be made here (a member signed in; not the demo's
+/// sandbox, where Drive refuses them). `on_preview`: see the page a
+/// person's link opens (None: everyone's).
+pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, writes: bool, shares: bool, on_preview: EventHandler<Option<PersonKey>>) -> Element {
     let recipients = model::recipients(&setlist, &setlists);
     let mut sent = use_signal(Vec::<Sent>::new);
     let mut making = use_signal(|| None::<Option<PersonKey>>);
@@ -141,7 +143,7 @@ pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, wri
         move || {
             let (library, setlist) = (library.clone(), setlist.clone());
             async move {
-                if !writes {
+                if !shares {
                     return;
                 }
                 let listed = match project_of(&library, &setlist).await {
@@ -186,8 +188,10 @@ pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, wri
             p { class: "fts-said fts-page", role: "alert", "{why}" }
         }
         if !writes {
-            p { class: "fts-note", "Sign in to send this set." }
+            p { class: "fts-note fts-page", "Sign in to send this set." }
+        } else if !shares {
+            p { class: "fts-note fts-page", "In the demo no links are made: a signed-in member of the organization makes them. See theirs shows what each musician gets." }
         }
-        SendPage { setlist, recipients, sent: sent(), making: making(), copied: copied(), writes, on_ask }
+        SendPage { setlist, recipients, sent: sent(), making: making(), copied: copied(), writes: shares, on_ask }
     }
 }

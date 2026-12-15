@@ -93,11 +93,7 @@ pub fn FxRow(
             } else if parameters.is_empty() {
                 div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3}; font-size: 15px;", "No controls for this block." }
             } else {
-                div { style: "flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; background: {RULE};",
-                    for parameter in parameters {
-                        ParameterCard { key: "{parameter.name}", block: block.id.clone(), value: block.params.get(&signal::parameter_key(&parameter.id)).copied().unwrap_or(parameter.default), parameter }
-                    }
-                }
+                Cards { block: block.id.clone(), parameters: parameters.iter().map(|p| (p.clone(), block.params.get(&signal::parameter_key(&p.id)).copied().unwrap_or(p.default))).collect::<Vec<_>>() }
             }
         }
     }
@@ -111,28 +107,9 @@ pub fn FxRow(
 fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
     use super::{face_binding, faces, frame_face::FrameFace};
 
-    let kind = super::routing::kind(block);
-    // The parameter holding the block's algorithm (the drum trigger's
-    // detector, the EQ's model; every other kind's profile).
-    let chosen = block.params.get(match kind.as_str() {
-        "drum-trigger" => "algorithm",
-        "eq" => "model",
-        _ => "profile",
-    }).copied();
-    let machine = face_binding::machine(&kind, block.algorithm.as_deref(), chosen);
-    let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default();
-    let pick = block_faces::choice::Pick {
-        algorithm: machine.as_deref(),
-        name: &block.name,
-        capture,
-        bands: block.params.keys().any(|key| key.starts_with("freq_")),
-    };
-    let face = faces::editor_face(&kind, pick)?;
-    // What each parameter holds now: the block's own value, else the
-    // parameter's default (a rig that is not running has no parameters to
-    // ask: the block's values stand alone).
-    let mut held: std::collections::BTreeMap<String, f64> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.default)).collect();
-    held.extend(block.params.iter().map(|(key, value)| (key.clone(), *value)));
+    let picked = Picked::of(block);
+    let face = faces::editor_face(&picked.kind, picked.pick(&block.name))?;
+    let held = held(block, parameters);
     let namespace = face.namespace.clone();
     let rest = unreached(&namespace, parameters, &held);
     let held: Vec<(String, f64)> = held.into_iter().collect();
@@ -158,6 +135,58 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
         }
     };
     Some(rsx! { FaceAndMore { key: "{block.id}", block: block.id.clone(), rest, face } })
+}
+
+/// What picks a block's face: its kind, its algorithm's word, its
+/// capture's file name, whether it has EQ bands.
+struct Picked {
+    kind: String,
+    machine: Option<String>,
+    capture: String,
+    bands: bool,
+}
+
+impl Picked {
+    fn of(block: &signal::Block) -> Self {
+        let kind = super::routing::kind(block);
+        // The parameter holding the block's algorithm (the drum trigger's
+        // detector, the EQ's model; every other kind's profile).
+        let chosen = block.params.get(match kind.as_str() {
+            "drum-trigger" => "algorithm",
+            "eq" => "model",
+            _ => "profile",
+        }).copied();
+        let machine = super::face_binding::machine(&kind, block.algorithm.as_deref(), chosen);
+        let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default().to_owned();
+        Self { kind, machine, capture, bands: block.params.keys().any(|key| key.starts_with("freq_")) }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pick<'a>(&'a self, name: &'a str) -> block_faces::choice::Pick<'a> {
+        block_faces::choice::Pick { algorithm: self.machine.as_deref(), name, capture: &self.capture, bands: self.bands }
+    }
+}
+
+/// What each parameter holds now: the block's own value, else the
+/// parameter's default (a rig that is not running has no parameters to
+/// ask: the block's values stand alone).
+fn held(block: &signal::Block, parameters: &[Parameter]) -> std::collections::BTreeMap<String, f64> {
+    let mut held: std::collections::BTreeMap<String, f64> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.default)).collect();
+    held.extend(block.params.iter().map(|(key, value)| (key.clone(), *value)));
+    held
+}
+
+/// A card for each parameter, at the value the block holds: a block's
+/// controls with no face.
+#[component]
+pub(super) fn Cards(block: String, parameters: Vec<(Parameter, f64)>) -> Element {
+    rsx! {
+        div { style: "flex: 1; min-width: 0; height: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; background: {RULE};",
+            for (parameter, value) in parameters {
+                ParameterCard { key: "{parameter.name}", block: block.clone(), value, parameter }
+            }
+        }
+    }
 }
 
 /// The parameters no control of a face under `namespace` is, each with
@@ -209,10 +238,26 @@ fn FaceAndMore(block: String, rest: Vec<(Parameter, f64)>, face: Element) -> Ele
     }
 }
 
-/// In a browser the faces are not drawn (they are a native widget).
+/// In a browser: the block's face from the faces served beside the rig's
+/// module, drawn on the CPU (`web_face`); the cards when it has none.
 #[cfg(target_arch = "wasm32")]
-fn face_editor(_: &Rig, _: &signal::Block, _: &[Parameter]) -> Option<Element> {
-    None
+fn face_editor(_: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
+    let picked = Picked::of(block);
+    let held: Vec<(String, f64)> = held(block, parameters).into_iter().collect();
+    Some(rsx! {
+        super::web_face::WebFace {
+            key: "{block.id}",
+            block: block.id.clone(),
+            kind: picked.kind.clone(),
+            algorithm: picked.machine.clone(),
+            name: block.name.clone(),
+            capture: picked.capture.clone(),
+            bands: picked.bands,
+            held,
+            bypass: block.bypass,
+            parameters: parameters.to_vec(),
+        }
+    })
 }
 
 /// One parameter: its name, its value with its unit, a bar for where it

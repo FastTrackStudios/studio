@@ -8,6 +8,9 @@
 //!   face's versions for other rooms, and the one that fills a box.
 //! - [`binding`]: which of the face's controls is which of the block's
 //!   parameters, and how a value converts each way.
+//! - `surface` (feature `face-surface`): a block's face from its markup,
+//!   drawn on the CPU and played by a pointer, its edits the block's (a
+//!   browser's FX row).
 //! - `editor` (feature `plugin-editor`): a block's face as a plug-in's
 //!   editor (nice-plug's `EmbeddedEditor`), its edits the block's values.
 //!
@@ -18,3 +21,5 @@ pub mod binding;
 pub mod choice;
 #[cfg(feature = "plugin-editor")]
 pub mod editor;
+#[cfg(feature = "face-surface")]
+pub mod surface;

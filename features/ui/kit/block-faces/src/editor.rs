@@ -10,12 +10,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use frame::embed::nice_plug::{EmbedHandle, FrameEmbeddedEditor};
-use frame::embed::{DocumentView, EmbedHost, EngineCall};
-use frame::surface::proto::{Catalog, ParamAddr, ParamValue};
+use frame::embed::{DocumentView, EmbedHost};
+use frame::surface::proto::Catalog;
 use frame::surface::runtime::Surface;
 
-use crate::binding;
 use crate::choice::{EditorFace, Pick};
+pub use crate::surface::block_edit;
+use crate::surface::values;
 
 /// The block's values, as the editor last had them (a knob's role is
 /// placed by the block's profile among them).
@@ -35,35 +36,6 @@ pub struct BlockEditor {
 /// The faces' set in `dir` (the folder holding `rig-faces`).
 fn set(dir: &Path) -> std::path::PathBuf {
     dir.join("rig-faces")
-}
-
-/// A face's edit as the block's: `(key, value)` (`on` is the block's
-/// bypass, `("on", 0|1)`), or `None` for a control that is none of the
-/// block's (a meter's source, a nameplate's preset arrow).
-#[must_use]
-pub fn block_edit(namespace: &str, catalog: &Catalog, call: &EngineCall, held: &[(String, f64)]) -> Option<(String, f64)> {
-    let EngineCall::SetParam { addr, value, .. } = call else { return None };
-    let (ns, leaf) = addr.0.split_once('/')?;
-    if ns != namespace {
-        return None;
-    }
-    let real = catalog.param(addr)?.range.to_real(*value);
-    if leaf == "on" {
-        return Some(("on".to_string(), real));
-    }
-    binding::to_block_on(namespace, leaf, real, held)
-}
-
-/// The block's values as the face's controls hold them (normalized).
-fn values(namespace: &str, catalog: &Catalog, params: &[(String, f64)]) -> Vec<ParamValue> {
-    binding::leaves(namespace, params)
-        .into_iter()
-        .filter_map(|(leaf, real)| {
-            let addr = ParamAddr::new(format!("{namespace}/{leaf}"));
-            let value = catalog.param(&addr)?.range.to_normalized(real);
-            Some(ParamValue { addr, value })
-        })
-        .collect()
 }
 
 impl BlockEditor {

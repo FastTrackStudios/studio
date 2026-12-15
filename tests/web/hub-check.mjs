@@ -20,7 +20,8 @@ import { homedir, tmpdir } from "node:os";
 const root = process.argv[2];
 const live = process.env.HUB_LIVE ?? "";
 const shots = process.argv[3] ?? join(tmpdir(), "hub-web-shots");
-if (!root && !live) {
+const imported = import.meta.url !== `file://${process.argv[1]}`;
+if (!imported && !root && !live) {
   console.error("usage: node tests/web/hub-check.mjs <public dir> [shots dir]");
   process.exit(2);
 }
@@ -64,7 +65,7 @@ function serve(dir) {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 
-async function browser() {
+export async function browser() {
   const profile = await mkdtemp(join(tmpdir(), "hub-web-chrome-"));
   const chrome = spawn(await chromePath(), [
     "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
@@ -117,8 +118,8 @@ async function browser() {
   return { page, errors, close };
 }
 
-const results = [];
-function check(name, passed, detail = "") {
+export const results = [];
+export function check(name, passed, detail = "") {
   results.push({ name, passed });
   console.log(`${passed ? "ok  " : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
 }
@@ -189,7 +190,9 @@ async function run() {
   process.exit(failed ? 1 : 0);
 }
 
-run().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (!imported) {
+  run().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

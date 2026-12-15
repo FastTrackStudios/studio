@@ -21,6 +21,8 @@ pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
 pub(crate) mod fx_row;
+#[cfg(target_arch = "wasm32")]
+mod web_face;
 mod keys;
 mod macros;
 mod marks;

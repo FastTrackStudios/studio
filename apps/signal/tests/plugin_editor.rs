@@ -58,3 +58,37 @@ fn a_blocks_face_opens_as_a_plug_in_editor_and_its_edits_are_the_blocks() {
     editor.show(&params);
     assert!(heard.lock().unwrap_or_else(PoisonError::into_inner).is_empty(), "showing values edits nothing");
 }
+
+/// The same face drawn on the CPU from its markup, as a browser draws it
+/// (`block_faces::surface`): it paints, and a hand dragging on it edits
+/// the block.
+#[test]
+fn a_blocks_face_drawn_from_its_markup_paints_and_a_hand_on_it_edits_the_block() {
+    let dir = tempfile::tempdir().expect("a folder");
+    plugin_faces::write_only(dir.path(), &["60-dly-tape".to_owned()]);
+    let set = dir.path().join("rig-faces");
+    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(set.join("faces.json")).expect("the manifest")).expect("json");
+    let face = block_faces::choice::editor_face_in(&doc, "delay", Pick { algorithm: Some("tape"), ..Pick::default() }).expect("a face");
+    let markup = std::fs::read_to_string(set.join(format!("{}.frame", face.face))).expect("its markup");
+    let catalog = std::fs::read_to_string(set.join("rig-faces.catalog.json")).expect("the catalog");
+    let mut surface = block_faces::surface::FaceSurface::parse(face, &markup, &catalog).expect("it parses");
+    let (w, h) = surface.fit((598.0, 237.0));
+    assert!(w <= 598.0 + 1e-9 && h <= 237.0 + 1e-9 && (w > 590.0 || h > 230.0), "fitted whole: {w}×{h}");
+    surface.show(&tape_delay());
+    let png = surface.png(1.0, 0.0).expect("a picture");
+    assert!(png.len() > 2_000 && png.starts_with(&[0x89, b'P', b'N', b'G']), "a PNG of the face: {} bytes", png.len());
+    let mut edits = Vec::new();
+    'grid: for y in (10..h as i32).step_by(14) {
+        for x in (10..w as i32).step_by(14) {
+            let (x, y) = (f64::from(x), f64::from(y));
+            edits.extend(surface.down((x, y), false, 0.0));
+            edits.extend(surface.moved((x + 30.0, y - 30.0), 16.0));
+            edits.extend(surface.up((x + 30.0, y - 30.0), 32.0));
+            if edits.iter().any(|(key, _)| key != "on") {
+                break 'grid;
+            }
+        }
+    }
+    let keys: Vec<String> = delay::parameters().iter().map(|p| signal::parameter_key(&p.id)).collect();
+    assert!(edits.iter().any(|(key, _)| keys.contains(key)), "a drag on the face edits a parameter of the block: {edits:?}");
+}
