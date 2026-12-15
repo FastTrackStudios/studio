@@ -226,7 +226,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
     ];
     #[cfg(target_os = "macos")]
     {
-        let au = au_host::AuHost::new(au_host::Setup { editors: false });
+        let au = au_host::AuHost::new(au_host::Setup { editors: false, shown: None });
         in_the_engine.push((
             Format::Au,
             Backend {
