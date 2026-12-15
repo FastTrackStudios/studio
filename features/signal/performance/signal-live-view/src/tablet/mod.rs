@@ -489,6 +489,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
     };
     let has_chart = chart.is_some();
     let has_strip = strip.is_some();
+    // A phone upright with a block open: the block takes the screen.
+    let phone_full = fx_on() && !building() && fx_row::phone_full(main_width(sidebar()), window_height());
     // The chart first when the app lends one, as old Signal's gig opened.
     let mut middle = use_signal(move || if has_chart { MainView::Chart } else { MainView::Routing });
     let (chart_view, chart_tools) = match chart {
@@ -556,7 +558,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 has_strip,
                 on_prefs: move |next: ViewPrefs| change_prefs(&|p: &mut ViewPrefs| *p = next),
             }
-            if let (true, Some(strip)) = (prefs().strip_shown, strip) {
+            if let (true, false, Some(strip)) = (prefs().strip_shown, phone_full, strip) {
                 {strip}
             }
             Middle {
@@ -575,12 +577,13 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 }
                 Main {
                     // The macros along the top: what you turn while playing.
-                    if macros() && !building() {
+                    if macros() && !building() && !phone_full {
                         div { style: "flex-shrink: 0; position: relative; z-index: 4; border-bottom: 1px solid #000;",
                             macros::TouchMacroBar {}
                         }
                     }
-                    div { style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;",
+                    // A phone upright with a block open: the block is the screen.
+                    div { style: "position: relative; flex: 1; min-height: 0; display: {pick(phone_full, \"none\", \"flex\")}; flex-direction: column;",
                         match middle() {
                             _ if building() => rsx! { div { "data-signal-middle": "build", style: "flex: 1; min-height: 0; display: flex;", build::BuildMain {} } },
                             MainView::Browser => rsx! { div { style: "flex: 1; min-height: 0;", browser::Browser { on_close: move |()| middle.set(MainView::Routing) } } },
@@ -603,7 +606,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         }
                     }
                     if fx_on() {
-                        Dock { fx_row::FxRow { main_width: main_width(sidebar()) } }
+                        Dock { fx_row::FxRow { main_width: main_width(sidebar()), window_h: window_height(), on_done: move |()| fx_on.set(false) } }
                     } else if docked() {
                         // Collapsed by default, as old Signal's iPad had them
                         // under the chart (its `TouchSwitches` Compact: both
@@ -681,6 +684,11 @@ fn main_width(sidebar: bool) -> f64 {
         return 0.0;
     }
     window - if sidebar { f64::from(shell::sidebar_w()) } else { 0.0 }
+}
+
+/// The window's height, pt (0 before the window is measured).
+fn window_height() -> f64 {
+    try_consume_context::<shell::WindowSize>().map_or(0.0, |size| size.0.read().1)
 }
 
 /// Under this window width (pt) the foot bar's buttons drop their labels.

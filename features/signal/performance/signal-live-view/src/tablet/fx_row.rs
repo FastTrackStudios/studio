@@ -32,6 +32,16 @@ pub const FX_FOLD_BELOW: f64 = 500.0;
 /// The folded header strip's height, pt.
 pub const FX_HEADER_H: f64 = 46.0;
 
+/// An upright window's FX row: this share of the window's height, kept
+/// between [`FX_UPRIGHT_MIN`] and [`FX_UPRIGHT_MAX`] pt, so a face has a
+/// tall box (its portrait version) and the grid keeps the rest.
+pub const FX_UPRIGHT_SHARE: f64 = 0.6;
+pub const FX_UPRIGHT_MIN: f64 = 420.0;
+pub const FX_UPRIGHT_MAX: f64 = 620.0;
+/// A window shorter than this (pt) never holds the row upright: the grid
+/// would have no room left.
+pub const FX_UPRIGHT_WINDOW_MIN: f64 = 700.0;
+
 /// Whether a main area `main_width` wide folds the side panel (0: not
 /// measured, the wide panel).
 #[must_use]
@@ -39,10 +49,46 @@ pub fn folds(main_width: f64) -> bool {
     main_width > 0.0 && main_width < FX_FOLD_BELOW
 }
 
+/// Whether a main area `main_width` wide in a window `window_h` tall holds
+/// the row upright: the window taller than the main area is wide (a phone
+/// or an iPad held upright, a narrow web view, a tall editor), by shape,
+/// not by device. An upright row is folded and tall. 0: not measured.
+#[must_use]
+pub fn upright(main_width: f64, window_h: f64) -> bool {
+    main_width > 0.0 && window_h >= FX_UPRIGHT_WINDOW_MIN && window_h > main_width
+}
+
+/// Whether the open block takes the whole screen between the top bar and
+/// the foot bar: a phone held upright (upright, the main area under
+/// [`FX_FOLD_BELOW`]). The strip, the macros and the grid step aside until
+/// the header strip's Done.
+#[must_use]
+pub fn phone_full(main_width: f64, window_h: f64) -> bool {
+    upright(main_width, window_h) && main_width < FX_FOLD_BELOW
+}
+
+/// The FX row's height, pt, in a main area `main_width` wide in a window
+/// `window_h` tall: [`FX_H`]; upright a share of the window; on a phone
+/// upright all of it but the top bar and the foot bar.
+#[must_use]
+pub fn fx_h(main_width: f64, window_h: f64) -> f64 {
+    if phone_full(main_width, window_h) {
+        (window_h - f64::from(TOP_H) - f64::from(FOOT_H)).max(FX_UPRIGHT_MIN)
+    } else if upright(main_width, window_h) {
+        (window_h * FX_UPRIGHT_SHARE).round().clamp(FX_UPRIGHT_MIN, FX_UPRIGHT_MAX)
+    } else {
+        FX_H
+    }
+}
+
 /// The side panel's width in a main area `main_width` wide (0 folded).
 #[must_use]
 pub fn side_w(main_width: f64) -> f64 {
-    if folds(main_width) {
+    side_w_folded(main_width, folds(main_width))
+}
+
+fn side_w_folded(main_width: f64, folded: bool) -> f64 {
+    if folded {
         0.0
     } else if main_width < FX_NARROW_BELOW {
         FX_SIDE_NARROW_W
@@ -52,13 +98,26 @@ pub fn side_w(main_width: f64) -> f64 {
 }
 
 /// The box a block's face is drawn in, `(width, height)` pt, in a main area
-/// `main_width` wide: the row less its side panel (or, folded, its header
-/// strip), its top line and the face's padding. The faces' gallery draws
-/// them at this size.
+/// `main_width` wide, the window's height not known: the row as a wide
+/// window has it. [`face_box_in`] is the whole rule.
 #[must_use]
 pub fn face_box(main_width: f64) -> (f64, f64) {
-    let header = if folds(main_width) { FX_HEADER_H } else { 0.0 };
-    ((main_width - side_w(main_width) - 2.0 * FX_FACE_PAD).max(0.0), FX_H - FX_RULE - header - 2.0 * FX_FACE_PAD)
+    face_box_in(main_width, 0.0)
+}
+
+/// The box a block's face is drawn in, `(width, height)` pt, in a main area
+/// `main_width` wide in a window `window_h` tall (0: not known): the row
+/// ([`fx_h`]) less its side panel (or, folded or upright, its header strip),
+/// its top line and the face's padding. A box taller than wide gets the
+/// face's portrait version. The faces' gallery draws them at this size.
+#[must_use]
+pub fn face_box_in(main_width: f64, window_h: f64) -> (f64, f64) {
+    let folded = folds(main_width) || upright(main_width, window_h);
+    let header = if folded { FX_HEADER_H } else { 0.0 };
+    (
+        (main_width - side_w_folded(main_width, folded) - 2.0 * FX_FACE_PAD).max(0.0),
+        fx_h(main_width, window_h) - FX_RULE - header - 2.0 * FX_FACE_PAD,
+    )
 }
 
 /// The selected block's controls, in the switches' place: its name and
@@ -68,6 +127,13 @@ pub fn FxRow(
     /// The main area's width, pt (0: not measured, the wide panel).
     #[props(default)]
     main_width: f64,
+    /// The window's height, pt (0: not measured): an upright window gives
+    /// the row, and the face, a tall box.
+    #[props(default)]
+    window_h: f64,
+    /// The way back from a phone's whole-screen block (its header's Done).
+    #[props(default)]
+    on_done: Option<EventHandler<()>>,
 ) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
@@ -98,8 +164,9 @@ pub fn FxRow(
     let id = block.id.clone();
     let names: Vec<(String, String)> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.name.clone())).collect();
     let marked = !super::song_scope::marks(&rig, &block.id).is_empty();
-    let side = if main_width > 0.0 { side_w(main_width) } else { FX_SIDE_W };
-    let folded = folds(main_width);
+    let folded = folds(main_width) || upright(main_width, window_h);
+    let side = if main_width > 0.0 { side_w_folded(main_width, folded) } else { FX_SIDE_W };
+    let row_h = fx_h(main_width, window_h);
     // A song on: its scope picker and marks share the side, so the ON
     // button and the gaps give them room.
     let song_on = rig.song.read().is_some();
@@ -110,7 +177,7 @@ pub fn FxRow(
         pick(on, ON_LIVE, INK_2)
     );
     rsx! {
-        div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", "data-fx-folded": "{folded}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; flex-direction: {pick(folded, \"column\", \"row\")}; align-items: stretch;",
+        div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", "data-fx-folded": "{folded}", "data-fx-upright": "{upright(main_width, window_h)}", style: "flex-shrink: 0; height: {row_h}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; flex-direction: {pick(folded, \"column\", \"row\")}; align-items: stretch;",
             if folded {
                 // Narrow: the panel is a strip over the face, which takes
                 // the whole width.
@@ -118,6 +185,13 @@ pub fn FxRow(
                     span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                     span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
                     super::song_scope::ScopePicker { compact: true }
+                    if let Some(done) = on_done.filter(|_| phone_full(main_width, window_h)) {
+                        button { "data-fx-done": "", title: "Back to the rig",
+                            style: "flex-shrink: 0; height: 34px; padding: 0 12px; border: none; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-size: 14px; font-weight: 700; font-family: {FONT}; cursor: pointer;",
+                            onclick: move |_| done.call(()),
+                            "Done"
+                        }
+                    }
                     button {
                         "aria-pressed": "{on}",
                         "data-fx-on": "{on}",
@@ -387,6 +461,33 @@ mod box_tests {
         assert_eq!(face_box(390.0), (374.0, 191.0), "an iPhone upright: the faces' 374 × ≥190");
         assert_eq!(face_box(844.0).0, 844.0 - 220.0 - 16.0, "an iPhone on its side keeps the panel");
         assert!(!folds(0.0), "not measured: the wide panel");
+    }
+
+    #[test]
+    fn an_upright_window_gives_the_face_a_tall_box_by_shape_not_device() {
+        // A phone upright: everything but the top bar (48) and the foot bar (56).
+        assert!(phone_full(390.0, 844.0) && phone_full(402.0, 874.0));
+        assert_eq!(fx_h(390.0, 844.0), 740.0);
+        assert_eq!(face_box_in(390.0, 844.0), (374.0, 677.0));
+        assert_eq!(face_box_in(402.0, 874.0), (386.0, 707.0), "an iPhone 16 Pro");
+        // An iPad upright, the sidebar hidden: the most it takes, 620.
+        assert_eq!(face_box_in(834.0, 1194.0), (818.0, 557.0));
+        // The same iPad with the sidebar out: folded, as tall.
+        assert_eq!(face_box_in(534.0, 1194.0), (518.0, 557.0));
+        // A narrow web view under 500 wide is a phone's: the whole screen.
+        assert_eq!(face_box_in(480.0, 900.0), (464.0, 900.0 - 48.0 - 56.0 - 63.0));
+        // An upright box 500 wide or more keeps the share (a tall editor).
+        assert!(!phone_full(520.0, 900.0));
+        assert_eq!(face_box_in(520.0, 900.0), (504.0, 477.0));
+        // Held flat, or a window too short to share: the row as it was.
+        assert_eq!(face_box_in(1194.0, 834.0), face_box(1194.0));
+        assert_eq!(face_box_in(844.0, 390.0), face_box(844.0));
+        assert_eq!(face_box_in(480.0, 600.0), face_box(480.0), "too short to share");
+        // Every upright box is taller than wide, or near it: the portrait face.
+        for (w, h) in [(390.0, 844.0), (402.0, 874.0), (480.0, 900.0), (534.0, 1194.0)] {
+            let (bw, bh) = face_box_in(w, h);
+            assert!(bh >= 0.9 * bw, "{w}×{h}: {bw}×{bh}");
+        }
     }
 }
 

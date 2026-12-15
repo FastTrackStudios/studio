@@ -22,7 +22,7 @@ pub use adapter::{EditScope, Live, NewProfile, SongOverridesNow, new_profile};
 /// what the app does. Which face, and its bindings: `block-faces`.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod face_choice {
-    pub use crate::tablet::fx_row::{FX_FOLD_BELOW, FX_H, FX_HEADER_H, face_box, folds, side_w};
+    pub use crate::tablet::fx_row::{FX_FOLD_BELOW, FX_H, FX_HEADER_H, face_box, face_box_in, folds, fx_h, side_w, upright};
 }
 pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as LiveLink, Practice, RigMode, Verdict, verdict};
 pub use tablet::sidebar::{RigHere, RigState};
