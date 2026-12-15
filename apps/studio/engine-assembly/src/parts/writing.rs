@@ -264,7 +264,7 @@ mod tests {
         let value = |v: f64| ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(v) };
         editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Begin { parameter: ParameterId::Number(0) }, value(0.6)], 1.0);
         editor_changes(&writer, &mut editing, 10, vec![value(0.8)], 1.5);
-        assert_eq!(writer.writing(), [gain.clone()], "held at its editor");
+        assert_eq!(writer.writing(), std::slice::from_ref(&gain), "held at its editor");
         editor_changes(&writer, &mut editing, 10, vec![ParameterChange::End { parameter: ParameterId::Number(0) }], 2.0);
         let actions: Vec<AutomationAction> = writer.take().into_iter().filter_map(|w| match w {
             Written::Action(action) => Some(action),

@@ -71,10 +71,7 @@ impl Stats {
 }
 
 fn frame_to_lights(frame: &show_cook::live::Frame) -> Lights {
-    let mut lights = Lights::default();
-    lights.numbers = frame.numbers;
-    lights.levels = *frame.levels;
-    lights
+    Lights { numbers: frame.numbers, levels: *frame.levels }
 }
 
 /// Evaluate the untouched show's reference DMX frames for a small window
@@ -208,8 +205,8 @@ fn main() {
     // -------------------------------------------------------------------------
     println!("\n--- 2. Busk Operations DURING Live Show Playback (NullDevice 48kHz / 256f + Tick thread) ---");
     println!(
-        "  {:<13} | {:>15} | {:>15} | {:>15} | {:>15} | {:>6} | {}",
-        "Operation", "Ctrl On (ms)", "Take Effect", "Ctrl Off (ms)", "Return Show", "Builds", "Exact"
+        "  {:<13} | {:>15} | {:>15} | {:>15} | {:>15} | {:>6} | Exact",
+        "Operation", "Ctrl On (ms)", "Take Effect", "Ctrl Off (ms)", "Return Show", "Builds"
     );
     println!(
         "  {:-<13}-+-{:-<15}-+-{:-<15}-+-{:-<15}-+-{:-<15}-+-{:-<6}-+-{:-<5}",

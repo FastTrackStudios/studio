@@ -351,8 +351,8 @@ impl PluginHost for InProcess {
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.with(instance, |_, running| {
-            for (at, bytes) in state.0.chunks_exact(8).enumerate() {
-                let value = f64::from_le_bytes(bytes.try_into().unwrap_or_default());
+            for (at, bytes) in state.0.as_chunks::<8>().0.iter().enumerate() {
+                let value = f64::from_le_bytes(*bytes);
                 if let Some(slot) = running.values.values.get(at) {
                     slot.store(value.to_bits(), Ordering::Relaxed);
                 }

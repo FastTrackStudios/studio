@@ -29,6 +29,7 @@ use dioxus::prelude::*;
 
 /// A tab set's page, from its own chunk.
 #[derive(Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Chunk {
     #[cfg(feature = "session-pages")]
     Session(crate::session_view::SessionViewsProps),

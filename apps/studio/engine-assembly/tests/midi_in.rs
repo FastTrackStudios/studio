@@ -122,7 +122,7 @@ fn by_hand(note: MidiEvent, blocks: u32) -> Vec<f32> {
     controller.play(Box::new(synth_dsp::NativeOscillator::new(RATE.hz()))).unwrap();
     let mut synth: Box<dyn Processor> = Box::new(processor);
     let format = Format { max_frames: BLOCK, channels: 2, events: 64 };
-    let mut rig = Rig::new(&mut *synth, &format);
+    let mut rig = Rig::new(&*synth, &format);
     let mut block = Block::new(0, BLOCK, RATE);
     let mut out = Vec::new();
     for n in 0..blocks {

@@ -131,7 +131,7 @@ fn slug(text: &str) -> String {
 
 /// Patch `name` playing `chain` on stack `stack` of `profile` (the stack
 /// made when there's none, a patch of that name replaced).
-fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>, modules: Vec<signal_performance::presets::ModuleLink>) {
+fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chain, colour: Option<&str>, _modules: Vec<signal_performance::presets::ModuleLink>) {
     let at = match profile.stacks.iter().position(|each| each.name.eq_ignore_ascii_case(stack) || each.id.0.eq_ignore_ascii_case(stack)) {
         Some(at) => at,
         None => {

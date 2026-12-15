@@ -503,7 +503,7 @@ mod tests {
     fn one_press_swaps_follow_and_detached_and_the_colour_says_which() {
         let follow = Following { role: Role::Follow, ..remote() };
         assert_eq!(face_press(&follow), Some(Choice::Detached));
-        let detached = Following { detached: true, ..follow.clone() };
+        let detached = Following { detached: true, ..follow };
         assert_eq!(face_press(&detached), Some(Choice::Follow));
         assert_eq!(face_press(&remote()), None, "remote: the menu");
         assert_eq!(face_press(&Following::default()), None, "no link: the menu");

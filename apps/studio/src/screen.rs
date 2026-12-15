@@ -961,7 +961,7 @@ impl Screen {
             let studio = self.platform.studio.borrow();
             let timeline = studio.timeline();
             match geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows)) {
-                Some(lanes) => crate::keys::zoom::frame(zoom, &studio.project(), &timeline, &lanes, &mut self.zooms.borrow_mut()),
+                Some(lanes) => crate::keys::zoom::frame(zoom, &studio.project(), timeline, &lanes, &mut self.zooms.borrow_mut()),
                 None => Err("the arrangement isn't on screen to zoom".to_owned()),
             }
         };
@@ -1028,7 +1028,7 @@ impl Screen {
             let state = studio.transport().state();
             let now = timeline_view_model::commands::Now {
                 project: &project,
-                timeline: &timeline,
+                timeline,
                 playing: shown.playing,
                 looping: shown.looping,
                 metronome: state.metronome,
@@ -3031,7 +3031,7 @@ pub(crate) fn MidiEditorPanel() -> Element {
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
-        let chrome = theme::current::use_look().chrome.clone();
+        let chrome = theme::current::use_look().chrome;
         return rsx! {
             div {
                 "data-midi-editor": "none",

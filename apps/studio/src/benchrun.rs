@@ -51,8 +51,11 @@ fn pan(n: u32) -> f64 {
     let leg = n / turn;
     let into = f64::from(n % turn + 1);
     // Out to 2400 px and back, over and over.
-    if leg % 2 == 0 { into * px } else { (f64::from(turn) - into) * px }
+    if leg.is_multiple_of(2) { into * px } else { (f64::from(turn) - into) * px }
 }
+
+/// One run's results: its name and its three lists of milliseconds.
+type Row = (&'static str, Vec<f64>, Vec<f64>, Vec<f64>);
 
 /// A run under way.
 pub struct Run {
@@ -63,7 +66,7 @@ pub struct Run {
     last: Option<Instant>,
     /// Each phase's presented frames: (name, intervals in ms, the window's
     /// encode ms, the layers' own painting ms).
-    done: Vec<(&'static str, Vec<f64>, Vec<f64>, Vec<f64>)>,
+    done: Vec<Row>,
     /// Frames to wait first (the session drawn, the waveforms in).
     wait: u32,
     pub finished: bool,
