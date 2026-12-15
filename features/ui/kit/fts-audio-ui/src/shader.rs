@@ -75,6 +75,7 @@ pub struct ShaderSurface {
 }
 
 struct Target {
+    #[expect(dead_code, reason = "keeps the texture alive beside the view of it")]
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     id: ResourceId,

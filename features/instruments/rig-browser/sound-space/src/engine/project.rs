@@ -116,7 +116,7 @@ pub fn project_2d(data: &[f32], count: usize, dim: usize) -> Vec<(f32, f32)> {
                     .sqrt()
             });
         let emb = tsne.embedding();
-        emb.chunks_exact(2).map(|c| (c[0], c[1])).collect()
+        emb.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect()
     };
     normalize_01(coords)
 }

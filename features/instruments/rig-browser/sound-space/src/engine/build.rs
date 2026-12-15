@@ -327,7 +327,8 @@ fn build_pieces(
         Ok(Box<SpaceItem>, Vec<f32>, bool),
         Err(PathBuf, String),
     }
-    let groups: Vec<(String, Vec<&(PathBuf, u64, u64)>)> = groups.into_iter().collect();
+    type Group<'a> = (String, Vec<&'a (PathBuf, u64, u64)>);
+    let groups: Vec<Group<'_>> = groups.into_iter().collect();
     let rows: Vec<Out> = groups
         .par_iter()
         .map(|(key, members)| {

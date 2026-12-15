@@ -55,22 +55,20 @@ fn center_window(samples: &[f64], max_len: usize) -> Vec<f64> {
 /// `SIGNAL_CALIBRATION_DIR` overrides it (isolates tests/CI from user config).
 #[must_use]
 pub fn calibration_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("SIGNAL_CALIBRATION_DIR") {
-        if !p.is_empty() {
+    if let Ok(p) = std::env::var("SIGNAL_CALIBRATION_DIR")
+        && !p.is_empty() {
             return PathBuf::from(p);
         }
-    }
     signal_config_dir().join("calibration")
 }
 
 /// Path of the user-supplied DI reference clip. `SIGNAL_NAM_DI` overrides it.
 #[must_use]
 pub fn di_reference_path() -> PathBuf {
-    if let Ok(p) = std::env::var("SIGNAL_NAM_DI") {
-        if !p.is_empty() {
+    if let Ok(p) = std::env::var("SIGNAL_NAM_DI")
+        && !p.is_empty() {
             return PathBuf::from(p);
         }
-    }
     calibration_dir().join("di-reference.wav")
 }
 
@@ -412,7 +410,7 @@ pub fn measured_loudness(
         // (Re)initialise the context if absent or the DI sample rate changed.
         if slot
             .as_ref()
-            .map_or(true, |c| (c.di.sample_rate - sample_rate).abs() > 1.0)
+            .is_none_or(|c| (c.di.sample_rate - sample_rate).abs() > 1.0)
         {
             *slot = Some(Context {
                 di: DiReference::load_or_synthetic(sample_rate),

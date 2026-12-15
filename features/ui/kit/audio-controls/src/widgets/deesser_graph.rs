@@ -249,7 +249,7 @@ pub fn DeEsserGraph(props: DeEsserGraphProps) -> Element {
     let gr_height = layout.graph_height * gr_normalized as f64;
 
     // Frequency grid markers (logarithmic)
-    let freq_markers = vec![100.0, 1000.0, 10000.0];
+    let freq_markers = [100.0, 1000.0, 10000.0];
 
     // Theme colors (purple/violet)
     let curve_color = "#8b5cf6";
@@ -278,7 +278,7 @@ pub fn DeEsserGraph(props: DeEsserGraphProps) -> Element {
     };
 
     let onmousemove = {
-        let on_frequency_change = props.on_frequency_change.clone();
+        let on_frequency_change = props.on_frequency_change;
         move |evt: MouseEvent| {
             if !*dragging.read() {
                 return;

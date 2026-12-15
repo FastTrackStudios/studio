@@ -223,33 +223,6 @@ pub fn tempo_changes() -> Fixture {
     Fixture { name: "tempo-changes", project, timeline, people: Vec::new() }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_audio_item_reads_a_file_the_fixture_makes() {
-        let fixture = golden();
-        for item in fixture.project.items.all() {
-            if let Some(sound) = AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND) {
-                assert!(audio(&sound.source.0).is_some(), "{} has its audio", sound.source.0);
-                assert!(item.length <= SECONDS, "{} fits its file", sound.source.0);
-            }
-        }
-    }
-
-    #[test]
-    fn the_same_file_is_the_same_samples_and_has_sound() {
-        let kick = audio("media/Kick Intro.wav").expect("a kick");
-        assert_eq!(kick, audio("media/Kick Intro.wav").unwrap());
-        assert_eq!(kick.len(), (SECONDS * f64::from(RATE)) as usize);
-        assert!(kick.iter().any(|s| s.abs() > 0.5), "it's loud somewhere");
-        assert_eq!(audio("media/Nothing.wav"), None);
-        assert_eq!(instrument_of("media/Guitar L Verse 1.wav"), Some("Guitar L"));
-        assert_eq!(instrument_of("media/Vocal Verse take 2.wav"), Some("Vocal"));
-        assert_eq!(audio("media/Kick Chorus.wav"), Some(kick), "every kick file is the kick");
-    }
-}
 
 /// The golden session with two other people in it, each doing something,
 /// and a third gone quiet, all within the first bars (what the opening
@@ -293,4 +266,32 @@ pub fn people() -> Fixture {
     carter.gesture = Some(Gesture::Tracks { tracks: vec![BASS], after: Some(KEYS), parent: None });
     carter.idle_seconds = 120.0;
     Fixture { name: "people", people: vec![sam, ana, carter], ..golden() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_audio_item_reads_a_file_the_fixture_makes() {
+        let fixture = golden();
+        for item in fixture.project.items.all() {
+            if let Some(sound) = AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND) {
+                assert!(audio(&sound.source.0).is_some(), "{} has its audio", sound.source.0);
+                assert!(item.length <= SECONDS, "{} fits its file", sound.source.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_file_is_the_same_samples_and_has_sound() {
+        let kick = audio("media/Kick Intro.wav").expect("a kick");
+        assert_eq!(kick, audio("media/Kick Intro.wav").unwrap());
+        assert_eq!(kick.len(), (SECONDS * f64::from(RATE)) as usize);
+        assert!(kick.iter().any(|s| s.abs() > 0.5), "it's loud somewhere");
+        assert_eq!(audio("media/Nothing.wav"), None);
+        assert_eq!(instrument_of("media/Guitar L Verse 1.wav"), Some("Guitar L"));
+        assert_eq!(instrument_of("media/Vocal Verse take 2.wav"), Some("Vocal"));
+        assert_eq!(audio("media/Kick Chorus.wav"), Some(kick), "every kick file is the kick");
+    }
 }

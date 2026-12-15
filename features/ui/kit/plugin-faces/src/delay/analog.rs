@@ -78,7 +78,8 @@ pub fn face() -> Face {
         // ── Top row: time, repeats | readout | mix ────────────────────
         let r1 = 156.0;
         let tm = parts::time_marks(T_MIN, T_MAX);
-        let big: [(&str, &str, f64, &[(f64, &str)]); 3] = [
+        type Knob<'a> = (&'a str, &'a str, f64, &'a [(f64, &'a str)]);
+        let big: [Knob<'_>; 3] = [
             ("time", "Time", 150.0, &tm),
             ("feedback", "Repeats", 316.0, parts::FB_MARKS),
             ("mix", "Mix", 700.0, parts::PCT_MARKS),

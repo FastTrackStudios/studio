@@ -155,10 +155,8 @@ pub fn Button(props: ButtonProps) -> Element {
                 "aria-disabled": if disabled { "true" } else { "false" },
                 tabindex: if disabled { "-1" } else { "0" },
                 onclick: move |e| {
-                    if !disabled {
-                        if let Some(cb) = &props.on_click {
-                            cb.call(e);
-                        }
+                    if !disabled && let Some(cb) = &props.on_click {
+                        cb.call(e);
                     }
                 },
                 {children}
@@ -171,10 +169,8 @@ pub fn Button(props: ButtonProps) -> Element {
                 "aria-disabled": if disabled { "true" } else { "false" },
                 tabindex: if disabled { "-1" } else { "0" },
                 onclick: move |e| {
-                    if !disabled {
-                        if let Some(cb) = &props.on_click {
-                            cb.call(e);
-                        }
+                    if !disabled && let Some(cb) = &props.on_click {
+                        cb.call(e);
                     }
                 },
                 {children}

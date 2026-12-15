@@ -232,8 +232,7 @@ mod orchestra {
         let first = |name: &str| {
             let items = items_of(name, "Ode to Joy");
             let (_, item) = items.first().expect("an item").clone();
-            let note = item.notes.values().min_by_key(|note| (note.start, std::cmp::Reverse(note.pitch))).expect("a note").clone();
-            note
+            *item.notes.values().min_by_key(|note| (note.start, std::cmp::Reverse(note.pitch))).expect("a note")
         };
         let clarinet = first("Clarinet");
         assert_eq!((clarinet.pitch, clarinet.spelling), (62, Spelling::parse("D")));
@@ -276,7 +275,7 @@ mod orchestra {
             .map(|TimeSignature { numerator, denominator }| (numerator, denominator))
             .collect();
         assert_eq!(meters, [(4, 4), (3, 4), (2, 4), (6, 8), (4, 4)]);
-        let song_key = project.key.changes().first().expect("a key").clone();
+        let song_key = *project.key.changes().first().expect("a key");
         assert_eq!((song_key.at, song_key.key.root, song_key.key.minor), (1.5, 2, true), "D minor from the song's start");
         let violins = items_of("Violin 1", "Fanfare");
         assert!(marks(&violins, NotationKind::Ornament).contains("tremolo"), "the strings' tremolo");

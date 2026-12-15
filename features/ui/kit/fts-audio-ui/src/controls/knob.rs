@@ -265,12 +265,10 @@ pub fn Knob(
             }
 
             span {
-                style: format!(
-                    "font-size:10px; color:var(--muted-foreground); \
+                style: "font-size:10px; color:var(--muted-foreground); \
                      font-weight:500; letter-spacing:0.05em; \
                      text-transform:uppercase; \
-                     min-width:52px; text-align:center;"
-                ),
+                     min-width:52px; text-align:center;".to_string(),
                 "{param_name}"
             }
         }

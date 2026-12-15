@@ -53,7 +53,7 @@ impl WaveBank {
         let mut planner = realfft::RealFftPlanner::<f32>::new();
         let fwd = planner.plan_fft_forward(cycle);
         let inv = planner.plan_fft_inverse(cycle);
-        let mut levels = vec![Vec::with_capacity(frames.len()); LEVELS];
+        let mut levels: Vec<Vec<_>> = (0..LEVELS).map(|_| Vec::with_capacity(frames.len())).collect();
         let mut spectrum = fwd.make_output_vec();
         let mut scratch = fwd.make_input_vec();
         for frame in frames {
@@ -175,7 +175,7 @@ impl WaveBank {
 /// headerless float file.
 fn float_samples(bytes: &[u8]) -> Option<Vec<f32>> {
     let floats = |b: &[u8]| -> Vec<f32> {
-        b.chunks_exact(4)
+        b.as_chunks::<4>().0.iter()
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect()
     };

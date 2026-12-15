@@ -262,6 +262,7 @@ pub fn face() -> Face {
 }
 
 /// The unit's size (a 1U front).
+#[allow(dead_code, reason = "the size a host places the unit at; nothing here reads it")]
 pub const SIZE: (f64, f64) = (W, H);
 
 /// The ratio lamps' order, for a host mapping them to its own ratios.

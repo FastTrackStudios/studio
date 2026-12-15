@@ -558,8 +558,8 @@ pub fn MenuPanel(
          box-shadow: 0 12px 32px #000c;"
     );
 
-    if let Some(i) = naming() {
-        if let Some(MenuItem {
+    if let Some(i) = naming()
+        && let Some(MenuItem {
             id,
             label,
             kind:
@@ -589,7 +589,6 @@ pub fn MenuPanel(
                 }
             };
         }
-    }
 
     rsx! {
         div { style: "{panel}",
