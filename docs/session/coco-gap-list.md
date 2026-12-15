@@ -2,8 +2,12 @@
 
 The measuring stick for mixing in Session: open the Coco Jones REAPER mix
 (`coco x ibm multi.RPP`, REAPER 7.86, a medley of five songs, 148 tracks,
-2,872 items) and play it as REAPER does, everything except the Ozone chain
-on the master.
+2,872 items) and play it as REAPER does, everything except Ozone (one
+instance, on the MIX BUS track).
+
+Session's machine is battleship (Linux). The project is copied there,
+read-only from the Mac it was made on, to
+`/run/media/Development/studio-data/coco-session-test/`.
 
 How this was measured: the file, copied (the original is never touched),
 run through the importer Session uses (`rpp_to_project::open`, through
@@ -33,6 +37,40 @@ on open, reported), *missing* (left out without a word).
 | 10 | **Fade shapes** | 5,644 fade ends (all shape 1; 44 automatic crossfades) | imported, straight | Fades are kept as straight lines; shapes aren't played. 10 ms fades: little audible; crossfades: audible. |
 | 11 | **Items too short to be** | 2 items (71 ms) on tom T2 | **dropped** | "no item can be that": check the length rule. |
 | 12 | **FX parameter envelopes** | 2 (Timeless 3 sync/offset on Throw, one point each) | **missing** | Not among the 16 imported lanes and not reported. Each is one constant point here, so harmless for Coco; it matters for any real plugin automation. |
+
+## Every plugin, on battleship
+
+The mix was made on macOS. On battleship, FabFilter's and Valhalla's
+Windows builds run through yabridge (VST3 and CLAP); a plugin state saved
+on the Mac loads in them (the same class ids and state format). The rest
+need a Signal block in their place, or a Mac to host them.
+
+| Plugin | Instances | Where, and what for | On battleship | Plan |
+|---|---|---|---|---|
+| FabFilter Pro-Q 4 (VST3 25, CLAP 8) | 33 | every track's EQ: in the Rescue/Tone phases and on buses | yabridge VST3 + CLAP | host it, its state loaded |
+| FabFilter Pro-C 3 | 16 | Tone and Polish compression: kick In/Out/Sum, snare Top/Bottom, toms, Drums bus, Bass, Acoustic, the lead (coco slates) | yabridge VST3 + CLAP | host it |
+| FabFilter Saturn 2 (VST3 4, CLAP 3) | 7 | colour: Drums, kick Sum and Sub, tom Fund, Bass, Acoustic, the lead | yabridge | host it |
+| FabFilter Timeless 3 (VST3 3, CLAP 1) | 4 | the vocal delay returns Slap, Short, Long, Throw | yabridge | host it |
+| FabFilter Pro-G (CLAP) | 2 | gating the kick Sub and tom Fund synths | yabridge | host it |
+| FabFilter Pro-MB | 2 | Relational phase on Bass and INST BUS | yabridge | host it |
+| FabFilter Pro-DS | 1 | de-essing the lead (coco slates) | yabridge | host it |
+| FabFilter Pro-R 2 (CLAP) | 1 | on the Throw return | yabridge | host it |
+| Valhalla Room, VintageVerb | 2 + 2 | Kick Ambient and Snare Room (Room); Snare Plate and Tom Gated Verb (VintageVerb) | yabridge VST3 | host it |
+| **Black Salt Silencer** | 6 | bleed removal in the Rescue phase: kick in/out, snare top/bottom, toms 2 and 3 | **none** | `fts:gate` (Drum mode) as a stand-in; its decision is a spectral gate, so it won't null |
+| **Kazrog KClip3** | 3 | clipping in the Polish phase: Drums, kick Sum, Bass | **none** | `fts:limiter` as a clipper (or Saturn 2's clip) |
+| **LiquidSonics Seventh Heaven** (VST2 1, VST3 1) | 2 | the vocal Long verb, the Acoustic verb | **none** | `fts:reverb`, or Pro-R 2 / Valhalla, matched by ear |
+| **Soundtoys Decapitator** | 1 | the vocal Drive return | **none** | `fts:saturation` |
+| **Soundtoys Little AlterBoy** | 1 | the vocal octave-down return (Oct-) | **none** | `fts:pitch`, -12 semitones |
+| Cockos JS `midi/drumtrigger` | 8 | triggers from kick, snare and toms | REAPER only | `fts:drum-trigger` |
+| Cockos ReaSamplOmatic5000 | 5 | kick, snare and tom samples, played by the triggers | REAPER only | `fts:sampler`, one sample each, RS5K's settings carried |
+| Cockos ReaSynth | 3 | tom fundamentals (Fund) | REAPER only | `fts:synth`, a sine |
+| Cockos JS `delay/time_adjustment` | 2 | lining up kick In and the separated stems | REAPER only | `fts:delay`, its time in samples, dry off |
+| Cockos JS `utility/volume_pan_sample_accurate_auto` | 2 | overhead L/R level and pan | REAPER only | a gain and pan block |
+| iZotope Ozone 12 | 1 | mastering on MIX BUS | none | out of scope: bypassed in every comparison |
+
+Hosting on macOS (airlock) is the fallback for the five plugins with no
+Linux build; the Signal blocks above come first, as Crescendum will be
+mixed with them anyway.
 
 ## What lands
 
