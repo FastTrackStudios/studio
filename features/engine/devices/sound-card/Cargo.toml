@@ -17,6 +17,12 @@ cpal.workspace = true
 # The input ring between the input stream and the output's callback.
 rtrb.workspace = true
 
+# Linux: cpal's PipeWire host, its default whenever PipeWire runs, so every
+# node it routes is a device (an interface's whole channel set, patchbay's
+# buses), not ALSA's few; ALSA stays the fallback.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pipewire"] }
+
 [dev-dependencies]
 # The audio device's promises (tests/conformance.rs), ignored: they open the card.
 audio-device-conformance.workspace = true
