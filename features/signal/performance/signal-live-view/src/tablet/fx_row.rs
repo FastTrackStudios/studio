@@ -25,18 +25,40 @@ pub const FX_FACE_PAD: f64 = 8.0;
 /// The line along the row's top, pt.
 const FX_RULE: f64 = 1.0;
 
-/// The side panel's width in a main area `main_width` wide.
+/// A main area narrower than this (pt: a phone upright, an iPad upright
+/// with the sidebar out) folds the side panel into a header strip over the
+/// face, which then has the whole width.
+pub const FX_FOLD_BELOW: f64 = 500.0;
+/// The folded header strip's height, pt.
+pub const FX_HEADER_H: f64 = 46.0;
+
+/// Whether a main area `main_width` wide folds the side panel (0: not
+/// measured, the wide panel).
+#[must_use]
+pub fn folds(main_width: f64) -> bool {
+    main_width > 0.0 && main_width < FX_FOLD_BELOW
+}
+
+/// The side panel's width in a main area `main_width` wide (0 folded).
 #[must_use]
 pub fn side_w(main_width: f64) -> f64 {
-    if main_width < FX_NARROW_BELOW { FX_SIDE_NARROW_W } else { FX_SIDE_W }
+    if folds(main_width) {
+        0.0
+    } else if main_width < FX_NARROW_BELOW {
+        FX_SIDE_NARROW_W
+    } else {
+        FX_SIDE_W
+    }
 }
 
 /// The box a block's face is drawn in, `(width, height)` pt, in a main area
-/// `main_width` wide: the row less its side panel, its top line and the
-/// face's padding. The faces' gallery draws them at this size.
+/// `main_width` wide: the row less its side panel (or, folded, its header
+/// strip), its top line and the face's padding. The faces' gallery draws
+/// them at this size.
 #[must_use]
 pub fn face_box(main_width: f64) -> (f64, f64) {
-    ((main_width - side_w(main_width) - 2.0 * FX_FACE_PAD).max(0.0), FX_H - FX_RULE - 2.0 * FX_FACE_PAD)
+    let header = if folds(main_width) { FX_HEADER_H } else { 0.0 };
+    ((main_width - side_w(main_width) - 2.0 * FX_FACE_PAD).max(0.0), FX_H - FX_RULE - header - 2.0 * FX_FACE_PAD)
 }
 
 /// The selected block's controls, in the switches' place: its name and
@@ -73,17 +95,38 @@ pub fn FxRow(
     let flip = rig.clone();
     let id = block.id.clone();
     let side = if main_width > 0.0 { side_w(main_width) } else { FX_SIDE_W };
+    let folded = folds(main_width);
+    let on_button = format!(
+        "display: flex; align-items: center; justify-content: center; border: none; border-radius: {R_MD}; background: {}; color: {}; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer;",
+        pick(on, LIVE, FILL_ON),
+        pick(on, ON_LIVE, INK_2)
+    );
     rsx! {
-        div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
-            div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
-                span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
-                span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
-                span { style: "flex: 1;" }
-                button {
-                    "aria-pressed": "{on}",
-                    style: "height: 64px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R_MD}; background: {pick(on, LIVE, FILL_ON)}; color: {pick(on, ON_LIVE, INK_2)}; font-size: 18px; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer;",
-                    onclick: move |_| flip.set_bypass(&id, None),
-                    if on { "ON" } else { "BYPASSED" }
+        div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", "data-fx-folded": "{folded}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; flex-direction: {pick(folded, \"column\", \"row\")}; align-items: stretch;",
+            if folded {
+                // Narrow: the panel is a strip over the face, which takes
+                // the whole width.
+                div { style: "height: {FX_HEADER_H}px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid {RULE}; box-sizing: border-box;",
+                    span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
+                    span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
+                    button {
+                        "aria-pressed": "{on}",
+                        style: "{on_button} flex-shrink: 0; height: 34px; min-width: 64px; padding: 0 12px; font-size: 14px;",
+                        onclick: move |_| flip.set_bypass(&id, None),
+                        if on { "ON" } else { "BYPASSED" }
+                    }
+                }
+            } else {
+                div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
+                    span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
+                    span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
+                    span { style: "flex: 1;" }
+                    button {
+                        "aria-pressed": "{on}",
+                        style: "{on_button} height: 64px; font-size: 18px;",
+                        onclick: move |_| flip.set_bypass(&id, None),
+                        if on { "ON" } else { "BYPASSED" }
+                    }
                 }
             }
             if let Some(editor) = editor {
@@ -264,8 +307,11 @@ mod box_tests {
     #[test]
     fn the_face_has_the_row_less_its_panel_line_and_padding() {
         assert_eq!(face_box(834.0), (834.0 - 220.0 - 16.0, 254.0 - 1.0 - 16.0), "an iPad held flat, the sidebar out");
-        assert_eq!(face_box(474.0), (474.0 - 160.0 - 16.0, 237.0), "upright: the narrow panel");
-        assert_eq!(face_box(100.0).0, 0.0, "never below nothing");
+        assert_eq!(face_box(600.0), (600.0 - 160.0 - 16.0, 237.0), "narrow: the narrow panel");
+        assert_eq!(face_box(474.0), (474.0 - 16.0, 191.0), "an iPad upright, the sidebar out: folded, the whole width");
+        assert_eq!(face_box(390.0), (374.0, 191.0), "an iPhone upright: the faces' 374 × ≥190");
+        assert_eq!(face_box(844.0).0, 844.0 - 220.0 - 16.0, "an iPhone on its side keeps the panel");
+        assert!(!folds(0.0), "not measured: the wide panel");
     }
 }
 
