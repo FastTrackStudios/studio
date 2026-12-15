@@ -350,6 +350,7 @@ impl From<RoutingAction> for Edit {
 /// An edit a strip asks for: of the project (the document, one undo step),
 /// or of the arrangement's timeline (presence or view, never undone).
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Edit {
     Project(ProjectAction),
     Timeline(TimelineAction),

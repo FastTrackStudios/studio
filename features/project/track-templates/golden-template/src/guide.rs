@@ -175,7 +175,7 @@ fn order(work: &mut Work, folder: TrackId) -> Result<(), PrepareError> {
 }
 
 /// 6. The guide: the folder, its tracks and instruments, the items for the
-/// song as it is now. A project with no sections gets none (noted).
+///    song as it is now. A project with no sections gets none (noted).
 pub(crate) fn add(work: &mut Work) -> Result<(), PrepareError> {
     let Some(song) = guide::song_of(work.state.marks.regions(), work.state.marks.markers()) else {
         work.notes.push("no sections: no guide".into());

@@ -512,6 +512,7 @@ impl Take {
     /// names aren't a comp's or the edit's ([`names_a_comp_or_edit`]), what's
     /// on them its items there (`on_track`). With none free, a new lane
     /// `new_lane`, named one past the take lanes ([`next_take_lane_name`]).
+    #[expect(clippy::too_many_arguments, reason = "a placement is asked for by its parts, as the callers have them")]
     pub fn place<'a>(
         &self,
         id: ItemId,

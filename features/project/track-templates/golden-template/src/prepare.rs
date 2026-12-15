@@ -551,7 +551,7 @@ fn mute_own_stems(work: &mut Work) -> Result<(), PrepareError> {
 }
 
 /// 3. Triggers muted and their post-fader sends pre-FX; but not one a gate
-/// keys from already (its gate step unmuted it).
+///    keys from already (its gate step unmuted it).
 fn mute_triggers(work: &mut Work) -> Result<(), PrepareError> {
     for track in work.tracks() {
         if !work.is_trigger(&track.name) || work.keys(track.id) {
@@ -1058,7 +1058,7 @@ fn one_note(work: &mut Work, id: TrackId, piece: &str) -> Result<(), PrepareErro
 }
 
 /// 5. The top level in the template's order: `first`, the instruments,
-/// `last`; anything else after the instruments, as it was.
+///    `last`; anything else after the instruments, as it was.
 fn order_top(work: &mut Work) -> Result<(), PrepareError> {
     let order = work.golden.mix.order.clone();
     let rank = |name: &str| -> (usize, usize) {

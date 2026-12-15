@@ -936,6 +936,7 @@ fn check_variant_name(name: &str) -> Result<(), MixVariantError> {
 /// active one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum MixVariantAction {
     /// Start a group: `scope` (each with what's inside it; none: the whole
     /// mix and the master) and `only` (none: every category) hold for

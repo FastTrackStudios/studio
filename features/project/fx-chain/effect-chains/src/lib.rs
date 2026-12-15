@@ -152,6 +152,7 @@ pub enum EffectsQuery {
 /// What a read of the chains answers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "answer", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "an answer is built once and sent; boxing a variant would change every caller")]
 pub enum EffectsAnswer {
     Chain { chain: Chain },
     Block { block: Block },

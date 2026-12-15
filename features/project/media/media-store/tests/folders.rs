@@ -49,7 +49,7 @@ fn a_file_loaded_whole_is_made_ready_by_loading_it() {
     song(root.path(), false);
     let store = FileStore::new(SampleRate::constant(48_000)).streaming(media_store::Streaming::at(SampleRate::constant(48_000)));
     let id: media::MediaId = root.path().join("Media/a.ogg").display().to_string().as_str().into();
-    assert_eq!(store.prepare(id.clone()).unwrap(), true, "not a long WAV at the rate: loaded whole");
+    assert!(store.prepare(id.clone()).unwrap(), "not a long WAV at the rate: loaded whole");
     assert!(store.audio(id).is_some());
 }
 
@@ -85,7 +85,7 @@ fn a_streamed_file_is_made_ready_by_opening_its_window() {
     let rate = SampleRate::constant(48_000);
     let store = FileStore::new(rate).streaming(media_store::Streaming::at(rate));
     let id: media::MediaId = path.display().to_string().as_str().into();
-    assert_eq!(store.prepare(id.clone()).unwrap(), false, "streamed, not loaded whole");
+    assert!(!store.prepare(id.clone()).unwrap(), "streamed, not loaded whole");
     assert!(store.audio(id.clone()).is_none());
     let opened = store.streamed().0;
     assert_eq!(opened, 1, "its window opened when it was made ready");

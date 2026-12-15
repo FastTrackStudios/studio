@@ -32,7 +32,7 @@ fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f3
     let chunk = 1024;
     let mut resampler = FftFixedIn::<f64>::new(from as usize, to as usize, chunk, 2, 2).map_err(|why| failed(why.to_string()))?;
     let delay = resampler.output_delay();
-    let (left, right): (Vec<f64>, Vec<f64>) = samples.chunks_exact(2).map(|f| (f64::from(f[0]), f64::from(f[1]))).unzip();
+    let (left, right): (Vec<f64>, Vec<f64>) = samples.as_chunks::<2>().0.iter().map(|f| (f64::from(f[0]), f64::from(f[1]))).unzip();
     let mut out: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
     let mut at = 0;
     // Fed past the end with silence, until the delay and the length are out.
@@ -93,7 +93,7 @@ pub fn rendered(mix: &dyn Mixdown, hears: &Hears, file: &PlannedFile, tail_s: f6
 fn channels(samples: Vec<f32>, format: Format) -> Vec<f32> {
     match format.channels {
         Channels::Stereo => samples,
-        Channels::Mono => samples.chunks_exact(2).map(|f| (f[0] + f[1]) / 2.0).collect(),
+        Channels::Mono => samples.as_chunks::<2>().0.iter().map(|f| (f[0] + f[1]) / 2.0).collect(),
     }
 }
 

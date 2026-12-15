@@ -197,7 +197,9 @@ mod tests {
         assert_ne!(rendered, source);
         assert!(
             rendered
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .all(|frame| -0.5 * frame[0] == frame[1])
         );
         assert_eq!(&rendered[9598..], &source[5758..5760]);

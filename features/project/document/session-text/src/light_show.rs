@@ -107,6 +107,7 @@ pub enum Unread {
 /// # Errors
 ///
 /// The show's file doesn't read, or isn't session text.
+#[expect(clippy::result_large_err, reason = "the error says where and why the file does not read")]
 pub fn whole(file: &std::path::Path, raw: &str) -> Result<(Option<String>, String), Unread> {
     let (show, text) = chosen(raw);
     let Some(name) = show else { return Ok((None, text)) };
@@ -125,6 +126,7 @@ pub fn whole(file: &std::path::Path, raw: &str) -> Result<(Option<String>, Strin
 /// # Errors
 ///
 /// The file or its show's file doesn't read, or the show isn't session text.
+#[expect(clippy::result_large_err, reason = "the error says where and why the file does not read")]
 pub fn read_whole(file: &std::path::Path) -> Result<String, Unread> {
     let raw = std::fs::read_to_string(file).map_err(|why| Unread::File { path: file.to_path_buf(), why })?;
     Ok(whole(file, &raw)?.1)

@@ -2126,7 +2126,7 @@ impl Plan {
                     self.push(TrackMarkAction::SetTrackRegionBounds { track, id, start: region.start, end: region.end });
                 }
                 if had.kind != region.kind {
-                    self.push(TrackMarkAction::SetTrackRegionKind { track, id, kind: region.kind.clone() });
+                    self.push(TrackMarkAction::SetTrackRegionKind { track, id, kind: region.kind });
                 }
                 if had.note != region.note {
                     self.push(TrackMarkAction::SetTrackRegionNote { track, id, note: region.note.clone() });
@@ -2214,7 +2214,7 @@ impl Plan {
         }
         for change in to.key.changes() {
             if !self.state.key.changes().contains(change) {
-                self.push(SongKeyAction::SetKeyChange { change: change.clone() });
+                self.push(SongKeyAction::SetKeyChange { change: *change });
             }
         }
     }

@@ -124,11 +124,10 @@ impl Inner {
                 }
                 Effect::Record(value) => open.pass.get_or_insert_with(Vec::new).push((at, value)),
                 Effect::RecordHeld => {
-                    if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last) {
-                        if at.is_finite() {
+                    if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
+                        && at.is_finite() {
                             pass.push((at, last));
                         }
-                    }
                 }
                 Effect::RecordReturn => open.returning = Some(at),
                 Effect::EndPass { on_stop } => {

@@ -72,7 +72,7 @@ fn a_copy_reading_apart_answers_at_once_and_catches_up_to_a_read_in_place() {
 fn a_large_first_arrival_is_taken_in_apart_with_what_comes_after() {
     let elsewhere = ProjectDocument::new(1);
     // Enough tracks, with long enough names, for a first arrival past what's taken in in place.
-    let tracks: Vec<Track> = (1..=3_000).map(|n| Track::new(TrackId(n), &format!("{n:0>120}"))).collect();
+    let tracks: Vec<Track> = (1..=3_000).map(|n| Track::new(TrackId(n), format!("{n:0>120}"))).collect();
     elsewhere.execute_all(&ProjectState::from_parts(tracks, []).building_actions()).expect("written");
     let everything = elsewhere.updates_since(Version::NOTHING).expect("a version").expect("something");
     assert!(everything.0.len() > 256 * 1024, "large: {} bytes", everything.0.len());
