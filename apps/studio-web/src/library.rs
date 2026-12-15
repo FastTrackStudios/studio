@@ -340,17 +340,37 @@ fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
     dioxus::prelude::spawn(work);
 }
 
-/// Each song of `order` whose session isn't read yet, fetched.
+/// Each song of `order` whose session isn't read yet, fetched; then the
+/// light show each session names (its `light-show` line), which reading the
+/// song joins in: a song with a show doesn't read until its show is here.
 pub async fn fetch_sessions(library: &Library, order: &RunningOrder) {
-    let wanted: Vec<PathBuf> = order
+    let sessions: Vec<PathBuf> = order
         .songs()
         .iter()
         .filter_map(|row| match &row.what {
             RowKind::Song { folder: Some(folder), .. } => session_file(&library.store, Path::new(folder)),
             _ => None,
         })
-        .filter(|file| library.store.files().read(file).is_err() && library.store.files().is_file(file))
         .collect();
+    fetch_files(library, sessions.iter().filter(|file| unread(&library.store, file)).cloned().collect()).await;
+    let shows = sessions.iter().filter_map(|session| named_show(&library.store, session)).filter(|file| unread(&library.store, file)).collect();
+    fetch_files(library, shows).await;
+}
+
+/// Listed but not read yet.
+fn unread(store: &Store, file: &Path) -> bool {
+    store.files().read(file).is_err() && store.files().is_file(file)
+}
+
+/// The show file a session's `light-show` line names, beside it.
+fn named_show(store: &Store, session: &Path) -> Option<PathBuf> {
+    let text = store.files().read(session).ok()?;
+    let name = session_text::light_show::chosen(&text).0?;
+    Some(session_text::light_show::file(session.parent()?, &name))
+}
+
+/// `wanted` read from Drive, all at once, into the store.
+async fn fetch_files(library: &Library, wanted: Vec<PathBuf>) {
     let reads = wanted.into_iter().filter_map(|file| {
         let path = doc_path(&file)?;
         let library = library.clone();

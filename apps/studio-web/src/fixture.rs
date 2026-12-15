@@ -157,6 +157,25 @@ mod tests {
         assert_eq!(crate::library::shared_setlist(&library.store, &shared), Some(id));
     }
 
+    #[test]
+    fn a_song_with_a_light_show_reads_once_its_set_is_fetched() {
+        let drive = drive(20_000).unwrap();
+        let org = org();
+        let folder = format!("{}/Songs/Steady Ground", crate::library::STUDIO);
+        let session = drive_access::DocPath::new(&format!("{folder}/Steady Ground.session")).unwrap();
+        let text = String::from_utf8(pollster::block_on(drive.read(&org, &session)).unwrap()).unwrap();
+        drive.put(&org, &session, session_text::light_show::choosing(&text, "Recital").into_bytes());
+        let show = drive_access::DocPath::new(&format!("{folder}/Ignition/Recital.ignition")).unwrap();
+        drive.put(&org, &show, session_text::to_text(&ProjectState::default()).into_bytes());
+        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive), org, std::rc::Rc::new(|_| {}))).unwrap();
+        let id = crate::library::setlist_named(&library.store, MADE_UP_SET).unwrap();
+        let order = crate::library::running_order(&library.store, &id).unwrap();
+        pollster::block_on(crate::library::fetch_sessions(&library, &order));
+        let order = crate::library::running_order(&library.store, &id).unwrap();
+        let read = crate::library::read_song(&library.store, &order, 0).unwrap();
+        assert_eq!(read.none, None, "its show is fetched with its session");
+    }
+
     /// The made-up library as files under `$STUDIO_WEB_FIXTURE_OUT`
     /// (`Studio/…`), to seed a Drive node for the browser check
     /// (`tests/web/drive-fixture.sh`).
