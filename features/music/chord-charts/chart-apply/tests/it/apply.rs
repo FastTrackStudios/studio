@@ -325,3 +325,14 @@ fn an_anchor_moves_the_lyrics_onto_its_section() {
     assert_eq!(starts, [6.0, 8.0, 12.0]);
     assert_eq!(chart_apply::lyric_lines(LRC, &laid).1, None, "no anchor");
 }
+
+/// Laying a chart takes several new ids (the Chart folder, its parts, their
+/// items). An id source that repeats itself is the caller's bug: it panics
+/// and says so, where it once spun forever (chart-editing's tests passed
+/// `|| 5000` and hung CI for hours).
+#[test]
+#[should_panic(expected = "twice in a row")]
+fn an_id_source_that_repeats_itself_panics_rather_than_spinning() {
+    // Never returns: the panic is what is tested.
+    let _ = apply(REPEATS, "Song", &ProjectState::default(), &mut || 5000);
+}

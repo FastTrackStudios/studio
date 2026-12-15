@@ -246,12 +246,10 @@ pub fn apply_with_lyrics(text: &str, lrc: Option<&str>, title: &str, state: &Pro
     }
     actions.extend(marks(&layout, layout.title.as_deref().unwrap_or(title), &state.marks, fresh));
     let mut used: Vec<u64> = Vec::new();
-    let mut fresh_once = || loop {
-        let id = fresh();
-        if !used.contains(&id) {
-            used.push(id);
-            return id;
-        }
+    let mut fresh_once = || {
+        let id = new_id(fresh, |id| used.contains(&id));
+        used.push(id);
+        id
     };
     let (track_actions, folder) = keyflow_folder(state, &mut fresh_once);
     actions.extend(track_actions);
@@ -626,12 +624,7 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
     actions.extend(had_regions.iter().map(|r| ProjectAction::Marker(MarkerAction::RemoveRegion { id: r.id })));
     actions.extend(had_markers.iter().map(|m| ProjectAction::Marker(MarkerAction::RemoveMarker { id: m.id })));
     let used = |id: u64| marks.regions().iter().any(|r| r.id.0 == id) || marks.markers().iter().any(|m| m.id.0 == id);
-    let mut id = || loop {
-        let id = fresh();
-        if !used(id) {
-            return MarkId(id);
-        }
-    };
+    let mut id = || MarkId(new_id(fresh, used));
     for region in regions {
         actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region { id: id(), ..region } }));
     }
@@ -663,11 +656,23 @@ fn keyflow_folder(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> (Vec<
 
 /// A fresh id no track or item of `state` has.
 fn fresh_id(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> u64 {
+    new_id(fresh, |id| state.tracks.get(TrackId(id)).is_some() || state.items.get(ItemId(id)).is_some())
+}
+
+/// The first id from `fresh` that isn't `taken`.
+///
+/// `fresh` gives a new id on every call (a counter). One that gives the
+/// same id twice in a row is a bug in the caller, and would make this
+/// loop forever once that id is taken, so it panics here instead.
+fn new_id(fresh: &mut dyn FnMut() -> u64, taken: impl Fn(u64) -> bool) -> u64 {
+    let mut last = None;
     loop {
         let id = fresh();
-        if state.tracks.get(TrackId(id)).is_none() && state.items.get(ItemId(id)).is_none() {
+        assert_ne!(last, Some(id), "`fresh` gave id {id} twice in a row: it must give a new id on every call");
+        if !taken(id) {
             return id;
         }
+        last = Some(id);
     }
 }
 
