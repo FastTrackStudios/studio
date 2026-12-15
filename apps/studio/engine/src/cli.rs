@@ -9,9 +9,11 @@ fn engine() -> String {
     std::env::var("STUDIO_ENGINE").unwrap_or_else(|_| format!("http://{}", crate::DEFAULT_ADDR))
 }
 
-fn client() -> Result<reqwest::blocking::Client, String> {
+/// How long an answer is waited for: ten minutes, or (`None`) as long as
+/// it takes.
+fn client(timeout: Option<Duration>) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(600))
+        .timeout(timeout)
         .build()
         .map_err(|why| why.to_string())
 }
@@ -19,13 +21,18 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 /// Send `body` (JSON) to `path`, or GET it with no body. The engine's
 /// answer, or why there wasn't one.
 fn request(path: &str, body: Option<&Value>) -> Result<reqwest::blocking::Response, String> {
+    request_waiting(path, body, Some(Duration::from_secs(600)))
+}
+
+/// [`request`], waiting `timeout` for the answer.
+fn request_waiting(path: &str, body: Option<&Value>, timeout: Option<Duration>) -> Result<reqwest::blocking::Response, String> {
     let url = format!("{}{path}", engine());
     let request = match body {
-        Some(body) => client()?
+        Some(body) => client(timeout)?
             .post(&url)
             .header("content-type", "application/json")
             .body(body.to_string()),
-        None => client()?.get(&url),
+        None => client(timeout)?.get(&url),
     };
     let response = request
         .send()
@@ -190,7 +197,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 Some(seconds) => json!({ "seconds": seconds.parse::<f64>().map_err(|_| format!("{seconds} isn't a number of seconds"))? }),
                 None => json!({}),
             };
-            let response = request("/render", Some(&body))?;
+            // A song with plug-ins renders slower than it plays: waited for
+            // however long it takes.
+            let response = request_waiting("/render", Some(&body), None)?;
             let header = |name: &str| -> f64 { response.headers().get(name).and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0.0) };
             let (micros, seconds) = (header("x-render-micros"), header("x-render-seconds"));
             let wav = response.bytes().map_err(|why| why.to_string())?;
