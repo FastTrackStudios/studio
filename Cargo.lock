@@ -9965,6 +9965,7 @@ dependencies = [
 name = "guide-instrument"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "audio",
  "hound",
  "midi",
@@ -24905,6 +24906,7 @@ dependencies = [
 name = "video-outlet"
 version = "26.12.3"
 dependencies = [
+ "architect",
  "processor",
  "processor-conformance",
  "time 26.12.3",
