@@ -29,7 +29,7 @@ signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
 lights-pages = []
 # FastTrackStudio's own pages (apps/fasttrackstudio): Home, a set's songs, lineup and Send, People.
-hub-pages = ["dep:setlist-planner"]
+hub-pages = ["dep:setlist-planner", "dep:setlist-send", "dep:song"]
 # The page in chunks (`just bundle-web`: `dx bundle --wasm-split`): the
 # Session views, Signal and Ignition each fetched when first opened (src/split.rs).
 split = ["dioxus/wasm-split", "chart-pages", "session-pages", "signal-pages", "lights-pages"]
@@ -44,6 +44,9 @@ setlist.workspace = true
 people.workspace = true
 # FastTrackStudio's planning pages.
 setlist-planner = { workspace = true, optional = true }
+# Sending a set: each musician's link.
+setlist-send = { workspace = true, optional = true }
+song = { workspace = true, optional = true }
 # Drive, and where the set is playing.
 drive-access.workspace = true
 show-position.workspace = true
@@ -93,7 +96,7 @@ dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3.104"
-web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History"] }
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History", "Clipboard"] }
 
 [dev-dependencies]
 pollster.workspace = true
