@@ -301,16 +301,8 @@ pub fn app() -> launcher_model::navigation::App {
 
 // layout:allow(static) which app this process is, set once by its `main` before anything reads it
 static PRODUCT: OnceLock<Product> = OnceLock::new();
-// layout:allow(static) whether this launch opens a set (named, or Ignition's last), set once by `main_as` before the window
-static OPENS_SET: OnceLock<bool> = OnceLock::new();
 // layout:allow(static) where Home opens as the app's launch asks (`STUDIO_LAUNCHER_AT`'s words), set once before the window
 static OPENS_AT: OnceLock<String> = OnceLock::new();
-
-/// Whether this process was started on a set (`--setlist`): what
-/// Ignition's starting screen waits for.
-pub fn opens_set() -> bool {
-    OPENS_SET.get().copied().unwrap_or(false)
-}
 
 /// Where Home opens as this app's launch asks, in `STUDIO_LAUNCHER_AT`'s
 /// words (a split app: the set's Overview); none for Studio.
@@ -371,7 +363,6 @@ pub fn main_as(product: Product) -> ExitCode {
     }
     let (opened, remembered) = last_set::opened(args, &given, remembered);
     args = opened;
-    let _ = OPENS_SET.set(args.iter().any(|arg| arg == "--setlist")); // Once, here, before the window reads it.
     // A phone: its pacing, safe area, crashes and folders, before any
     // thread; its launch arguments are its own (`phone::opening`).
     #[cfg(feature = "phone")]

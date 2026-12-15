@@ -304,7 +304,8 @@ mod apps {
         let sessions = parse("/sessions", "").unwrap();
         assert_eq!(sessions.in_app(App::Signal, None).place, Place::Home);
         assert_eq!(sessions.in_app(App::Session, None).place, Place::Sessions);
-        assert_eq!(parse("/shows", "").unwrap().in_app(App::Ignition, None).place, Place::LightShows);
+        let shows = parse("/shows", "").unwrap().in_app(App::Ignition, None);
+        assert_eq!((shows.top(), shows.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)), "Ignition shows no place: its live page");
         assert_eq!(parse("/shows", "").unwrap().in_app(App::Session, None).place, Place::Home);
     }
 
@@ -314,8 +315,16 @@ mod apps {
         for app in [App::Session, App::Signal, App::Ignition] {
             let setlist = parse("/setlists/sunday", "").unwrap().in_app(app, Some(id.clone()));
             assert_eq!((setlist.place, setlist.top(), setlist.app), (Place::Setlists, Some(&Opened::Setlist(id.clone())), app));
+        }
+        for app in [App::Session, App::Signal] {
             assert_eq!(parse("/home", "").unwrap().in_app(app, None), Where { app, ..Where::default() }, "{app:?}");
             assert_eq!(parse("/setlists", "").unwrap().in_app(app, None).place, Place::Setlists);
+        }
+        // Ignition is its live page alone: a set's opens on Ignition's tab, no set's on Realtime's.
+        assert_eq!(parse("/setlists/sunday", "").unwrap().in_app(App::Ignition, Some(id)).tab(), Some(Tab::Ignition));
+        for nowhere in ["/home", "/setlists"] {
+            let at = parse(nowhere, "").unwrap().in_app(App::Ignition, None);
+            assert_eq!((at.top(), at.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)), "{nowhere}");
         }
     }
 
@@ -324,7 +333,7 @@ mod apps {
         let id = SetlistId("sunday".into());
         let lyrics = parse("/setlists/sunday/lyrics", "").unwrap();
         assert_eq!(lyrics.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Lyrics));
-        assert_eq!(lyrics.in_app(App::Ignition, Some(id.clone())).tab(), Some(Tab::Overview), "Lyrics is Session's");
+        assert_eq!(lyrics.in_app(App::Ignition, Some(id.clone())).tab(), Some(Tab::Ignition), "Lyrics is Session's: Ignition's live page");
         assert_eq!(lyrics.in_app(App::Signal, Some(id.clone())).tab(), Some(Tab::Overview));
         let signal = parse("/setlists/sunday/switches", "").unwrap();
         assert_eq!(signal.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Overview), "Switches is Signal's");
