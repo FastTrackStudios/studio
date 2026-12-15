@@ -28,15 +28,15 @@ on open, reported), *missing* (left out without a word).
 | 1 | **Third-party plugin state** | ~100 instances (FabFilter, Valhalla, Silencer, KClip3, Seventh Heaven, Soundtoys) | **fixed** (#1292), to verify by ear | The importer decodes REAPER's chunk (VST3: header, component, controller; CLAP: `<STATE`) into the bytes the host loads, and the engine loads a block's state when it makes the instance (it never did). Every top-level VST3 and CLAP in Coco decodes except Ozone's. Still missing: a plugin's state saved back into the session when it's changed in Session. |
 | 2 | **VST3 plugin identity** | 60+ VST3 instances | **fixed** (#1292) | A VST3 is now named by the class id in REAPER's header (`vst3:ED57BD72…`), which is how the VST3 host finds it. |
 | 3 | **FX containers** | 72 containers (**Rescue · Tone · Relational · Polish** on every drum and vocal track), holding ~60 plugins | **fixed** (#1292), flat | A container's effects play in the chain, in order, bypassed with it. Next: open them as Signal phases (needs hosted plugins to run inside a Signal chain), and the 7 four-channel containers' own pin routing. |
-| 4 | **Drum replacement: JS drumtrigger → ReaSamplOmatic5000** | 8 `midi/drumtrigger` (kick, snare, three toms) feeding 5 RS5K samplers, plus 3 ReaSynth (sub, tom fundamentals) | **no** | Cockos plugins exist only inside REAPER and there's no JS host. Needs Signal blocks: an audio-to-MIDI trigger, the sampler (`fts:sampler` exists) loaded with RS5K's sample and settings, and a sine/synth voice for ReaSynth. |
+| 4 | **Drum replacement: JS drumtrigger → ReaSamplOmatic5000** | 8 `midi/drumtrigger` (kick, snare, three toms) feeding 5 RS5K samplers, plus 3 ReaSynth (sub, tom fundamentals) | **no**, but silent in Coco | All 8 tracks they feed are muted (`MUTESOLO 1`), so Coco sounds the same without them. Cockos plugins exist only inside REAPER and there's no JS host. Needs Signal blocks: an audio-to-MIDI trigger, the sampler (`fts:sampler` exists) loaded with RS5K's sample and settings, and a sine/synth voice for ReaSynth. |
 | 5 | **JS effects' names** | 11 top-level JS | **fixed** (#1256) | REAPER writes a JS path bare (`<JS midi/drumtrigger ""`); the reader took only a quoted one, so every JS had an empty id and was left out. They import now; they still don't play (#4, #6). |
-| 6 | **Other JS** | 2 `utility/volume_pan_sample_accurate_auto`, 2 `delay/time_adjustment` | **no** | Map to Signal's gain/pan and a delay (sample-accurate). |
-| 7 | **Sidechains into plugins** | 7 tracks at 4 channels; receives into channels 3/4 for Pro-C 3, Pro-G and Silencer (kick/bass, snare/toms, BGVs/lead) | partly | The graph sends channels 3+ to the first effect with a `key` input only; REAPER's per-plugin pin maps (63 `IN_PINS`) aren't read, and keyed plugins inside containers can't be reached (#3). |
+| 6 | **Other JS** | 2 `utility/volume_pan_sample_accurate_auto`, 2 `delay/time_adjustment` | **fixed** (#1347) | They play as Signal's gain and align. On the Mac, taking every JS offline moves the mix by −10.5 dB of residual: the biggest effect of any REAPER-only plug-in. |
+| 7 | **Sidechains into plugins** | 7 tracks at 4 channels; receives into channels 3/4 for Pro-C 3, Pro-G and Silencer (kick/bass, snare/toms, BGVs/lead) | **fixed** (#1357) | A send into channels 3 and 4 keys every effect whose VST pins hear them (read from REAPER's pin masks, narrowed by each container's input pins), hosted VST3 and CLAP plug-ins included. |
 | 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **fixed** (#1300) | The audio item player already followed an item's volume, pan and mute curves; the importer now maps a take's `VOLENV`, `PANENV` and `MUTEENV` to them. |
 | 9 | **VST2 plugin** | 1 Seventh Heaven (VST2) | **no** | No VST2 host. Swap to its VST3 (same vendor state isn't guaranteed). |
 | 10 | **Fade shapes** | 5,744 fade ends (5,700 shape 1, 40 `1.1` on automatic crossfades) | **fixed** (#1310, #1333) | Shapes play as REAPER draws them at curve 0 (measured from its renders), `1.1` too: a quartic close to equal power. The curve (field 6) isn't carried; Coco bends none. |
 | 11 | **Fades longer than their item** | 2 items (71 ms) on toms T2 and T3 | **fixed** (#1327) | Their fades are cut as REAPER plays them (fade in kept, fade out over what it leaves; measured), not left out. |
-| 12 | **FX parameter envelopes** | 2 (Timeless 3 sync/offset on Throw, one point each) | **missing** | Not among the 16 imported lanes and not reported. Each is one constant point here, so harmless for Coco; it matters for any real plugin automation. |
+| 12 | **FX parameter envelopes** | 2 (Timeless 3 sync/offset on Throw, one point each) | read (#1348) | What REAPER 7 writes after `MULTIFXLINK` is read, parameter envelopes too. Each is one constant point here, so harmless for Coco; it matters for any real plugin automation. |
 
 ## Every plugin, on battleship
 
@@ -156,11 +156,65 @@ seconds plays the song from the start. The command waits for it however
 long it takes (#1340): the mix with its plug-ins renders at about 0.15×
 real time.
 
+## Against REAPER on the Mac
+
+The reference the mix was made with: REAPER 7 on the Mac it lives on
+(Voyager), rendering copies of the project (`renders/` on its dev drive),
+30.5–958.71 s at 48 kHz float, Ozone bypassed in every render.
+
+**REAPER doesn't null against itself.** The same project rendered twice
+leaves −21.0 dB of residual (−22.0 dB without Pro-C 3), loudest in the
+tails (−11.8 dB at 910 s), at the same level (−0.03 dB). Something in the
+mix is different every render (the modulated reverbs are the suspects), so
+−21 dB is the floor for any whole-mix comparison; a stem without them can
+go lower.
+
+**What the plug-ins Session can't host do to the mix.** Each group taken
+offline alone, against the no-Ozone render (the floor is −21 dB):
+
+| Taken offline | Residual | Level, B−A |
+|---|---|---|
+| every JS (time adjustment, volume/pan; the drum triggers are muted) | −10.5 dB | −0.02 dB |
+| Silencer ×6 | −11.7 dB | +0.33 dB |
+| KClip3 ×3 | −17.1 dB | −0.36 dB |
+| Seventh Heaven ×2 | −18.0 dB | +0.50 dB |
+| AlterBoy, Decapitator, RS5K and ReaSynth, Pro-G's CLAP | −21.2 to −21.4 dB | 0.00 dB: under the floor |
+
+All of them offline together (the hostable mix) against the full no-Ozone
+mix: −8.6 dB, −0.96 dB, and 0.8 to 1.2 dB brighter above 500 Hz.
+
+**Pro-C 3 renders silence on battleship**, in REAPER and in Session
+alike: it has no licence in the Wine prefix yabridge runs (every other
+FabFilter there has one). Every track it's on (drums, bass, acoustic, the
+lead; 16 instances) was silent in Session's first stems. Until it's
+licensed there, both sides of the comparison bypass it (`np-*.RPP`).
+
+**`engine render --seconds n` is late by the graph's latency**: it is
+what the output plays, and the output is late by the latency the graph
+compensates (6352 frames in Coco). The whole-song render (`engine render`
+with no seconds) trims it. Stems below are lined up by it.
+
+### Stems, without Pro-C 3
+
+Each top-level folder alone (the others' items taken out), 600–660 s,
+REAPER on the Mac against Session on battleship:
+
+| Stem | Level (REAPER) | Level, B−A | Bands B−A, 63 Hz–16 kHz | Residual | Worst 10 s |
+|---|---|---|---|---|---|
+| Drums | −42.7 dBFS | 0.00 dB | 0.0 in every band | **−49.2 dB** | −39.0 dB |
+| Percussion | −52.4 dBFS | 0.00 dB | 0.0 in every band | **−53.8 dB** | −30.8 dB |
+| Bass | −29.6 dBFS | 0.00 dB | 0.0 in every band | **−53.5 dB** | −35.5 dB |
+
+The comparison stopped there (the owner's call: the ability to mix in
+Session matters more than nulling Coco for now); the other nine stems and
+the whole mix weren't rendered. The first drums render began 5.79 s late:
+a render whose client had been killed ran on, moving the song on after the
+next one was opened and sought. A render now stops when its request is
+dropped (`Engine::render_wav_while`).
+
 ## Next
 
-1. The full mix, with the plug-ins both hosts can play and the rest
-   bypassed and offline in both (`coco-render-hostable.RPP`), then the
-   Mac reference render on the show machine once the owner has saved and
-   closed REAPER there.
-2. #4 and #6 (Signal blocks for REAPER's own effects), #7, #3 (phases),
-   #9, #11, #12.
+1. Pro-C 3 licensed in battleship's Wine prefix (the owner), then the
+   rest of the stems and the whole mix.
+2. #4 (Signal blocks for the drum triggers; muted in Coco), #3 (phases),
+   #9, and a plug-in's state saved back when it's changed in Session.
