@@ -15718,6 +15718,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "part-charts"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "schemars",
+ "serde",
+ "setlist",
+ "song",
+ "song-key",
+ "spelling",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

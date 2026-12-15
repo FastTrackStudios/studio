@@ -211,6 +211,7 @@ library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
+part-charts = { path = "features/setlists/sending/part-charts" }
 plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
 plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
