@@ -169,6 +169,7 @@ impl BuiltIns for StudioEffects {
             editors: clap_host::main_thread::Editors {
                 floating: !cfg!(target_os = "macos"),
                 windows: Some(Arc::new(plugin_window::OnDemand::default())),
+                main_loop: None,
             },
             actions: None,
         });

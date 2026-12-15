@@ -21,8 +21,27 @@ use vst3_host::Vst3Host;
 ///
 /// A pipe broke.
 pub fn serve() -> io::Result<()> {
+    if cfg!(target_os = "macos") {
+        // A plug-in's editor lives on the process's main thread there: the
+        // thread runs the windows' loop, with the CLAP host's main thread
+        // in it, and the pipes are served from another.
+        return plugin_window::run_on_main_thread(|windows| {
+            if let Some(windows) = windows {
+                let _ = MAIN_WINDOWS.set(windows);
+            }
+            serve_pipes()
+        });
+    }
+    serve_pipes()
+}
+
+fn serve_pipes() -> io::Result<()> {
     child::run(&open, Box::new(BufReader::new(io::stdin())), Box::new(io::stdout()))
 }
+
+/// The windows on the process's main thread, where they're there (macOS).
+// layout:allow(static) set once, before any host is made, by the one serve this process runs
+static MAIN_WINDOWS: std::sync::OnceLock<plugin_window::MainWindows> = std::sync::OnceLock::new();
 
 /// Read one bundle of `format` (its prefix: `clap`, `vst3`) and print what
 /// it holds as the scan's one line. A plug-in that crashes here takes only
@@ -68,9 +87,8 @@ fn clap_alone(actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> C
     ClapHost::new(clap_host::Setup {
         folders: Vec::new(),
         helper: None,
-        // Its editor in a window this child owns. On macOS a plug-in's window
-        // must be made on the process's main thread, which runs no AppKit
-        // loop here yet: no windows there.
+        // Its editor in a window this child owns (on macOS, with the host's
+        // main thread in the main thread's loop).
         editors: editors(),
         actions,
     })
@@ -79,9 +97,17 @@ fn clap_alone(actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> C
 /// Where this process's plug-ins' editors open: windows of its own
 /// (started the first time one opens), or a plug-in's floating window.
 fn editors() -> clap_host::main_thread::Editors {
+    if let Some(main) = MAIN_WINDOWS.get() {
+        return clap_host::main_thread::Editors {
+            floating: false,
+            windows: Some(Arc::new(main.clone())),
+            main_loop: Some(Arc::new(main.clone())),
+        };
+    }
     clap_host::main_thread::Editors {
         floating: !cfg!(target_os = "macos"),
         windows: Some(Arc::new(plugin_window::OnDemand::default())),
+        main_loop: None,
     }
 }
 

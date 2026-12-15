@@ -17,7 +17,7 @@ use std::{
     sync::{
         Arc,
         atomic::Ordering,
-        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
     },
     time::{Duration, Instant},
 };
@@ -37,7 +37,7 @@ use clack_host::{
     utils::Cookie,
 };
 use parameters::Parameter;
-use plugin_host::{EditorToken, EditorWindows, Health, InstanceId, Lifecycle, ParentWindow, PluginError, PluginId, Ports};
+use plugin_host::{EditorToken, EditorWindows, Health, InstanceId, Lifecycle, MainLoop, ParentWindow, PluginError, PluginId, Ports, Waker};
 
 use crate::{
     handlers::{Audio, Host, Main, Notices, Shared},
@@ -57,19 +57,30 @@ const SWAPS: usize = 4;
 /// Why a swap wasn't sent: the last one hasn't reached the audio thread.
 const SWAP_WAITING: &str = "a swap is already waiting for the audio thread";
 
-/// The host's main thread, to hand jobs to.
+/// The host's main thread, to hand jobs to: a thread of its own, or the
+/// process's main loop ([`Editors::main_loop`]).
 pub(crate) struct MainThread {
     jobs: Sender<Job>,
+    /// Wakes the main loop when the host's main thread is in it.
+    wake: Option<Waker>,
 }
 
 impl MainThread {
     pub fn start(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> MainThread {
         let (jobs, came): (Sender<Job>, Receiver<Job>) = mpsc::channel();
+        if let Some(main_loop) = editors.main_loop.clone() {
+            // Made and stepped on the process's main thread.
+            let wake = main_loop.adopt(Box::new(move || {
+                let mut state = State::new(editors, actions);
+                Box::new(move || step(&came, &mut state))
+            }));
+            return MainThread { jobs, wake: Some(wake) };
+        }
         std::thread::Builder::new()
             .name("clap-main".into())
             .spawn(move || run(&came, &mut State::new(editors, actions)))
             .expect("a thread for the plug-in host");
-        MainThread { jobs }
+        MainThread { jobs, wake: None }
     }
 
     /// Do `work` on the main thread and give back what it gave.
@@ -79,12 +90,30 @@ impl MainThread {
             let _ = answer.send(work(state));
         });
         self.jobs.send(job).expect("the host's main thread runs while the host does");
+        if let Some(wake) = &self.wake {
+            wake();
+        }
         answered.recv().expect("every job answers")
     }
 
     pub fn sender(&self) -> Sender<Job> {
         self.jobs.clone()
     }
+}
+
+/// One step of the host's main thread in a main loop: every job waiting
+/// run, then what plug-ins asked for answered. `false` once the host and
+/// every processor are gone.
+fn step(jobs: &Receiver<Job>, state: &mut State) -> bool {
+    loop {
+        match jobs.try_recv() {
+            Ok(job) => job(state),
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => return false,
+        }
+    }
+    state.answer_requests();
+    true
 }
 
 fn run(jobs: &Receiver<Job>, state: &mut State) {
@@ -767,6 +796,9 @@ pub struct Editors {
     pub floating: bool,
     /// The windows editors are put in; `None` makes none.
     pub windows: Option<Arc<dyn EditorWindows>>,
+    /// Where the host's main thread runs when plug-ins' editors must be on
+    /// the process's main thread (macOS); `None`: a thread of its own.
+    pub main_loop: Option<Arc<dyn MainLoop>>,
 }
 
 /// A window of the host's as CLAP names it to a plug-in.

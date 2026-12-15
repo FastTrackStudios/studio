@@ -39,7 +39,7 @@ fn host_of(folders: Vec<PathBuf>) -> ClapHost {
     ClapHost::new(Setup {
         folders,
         helper: Some(helper()),
-        editors: clap_host::main_thread::Editors { floating: true, windows: None },
+        editors: clap_host::main_thread::Editors { floating: true, windows: None, main_loop: None },
         actions: None,
     })
 }
@@ -435,6 +435,7 @@ fn host_with_windows(windows: &Arc<plugin_host_fake::windows::FakeWindows>) -> C
         editors: clap_host::main_thread::Editors {
             floating: false,
             windows: Some(Arc::clone(windows) as Arc<dyn plugin_host::EditorWindows>),
+            main_loop: None,
         },
         actions: None,
     })
@@ -493,6 +494,7 @@ fn with_no_display_a_plug_in_that_floats_opens_its_own_window() {
         editors: clap_host::main_thread::Editors {
             floating: true,
             windows: Some(Arc::clone(&windows) as Arc<dyn plugin_host::EditorWindows>),
+            main_loop: None,
         },
         actions: None,
     });
@@ -501,4 +503,30 @@ fn with_no_display_a_plug_in_that_floats_opens_its_own_window() {
     assert!(windows.windows().is_empty(), "no window of the host's");
     assert_eq!(host.instance(instance).unwrap().editor, Some(token));
     host.close_editor(instance).unwrap();
+}
+
+#[test]
+fn in_a_main_loop_the_host_runs_its_plug_ins_there_and_keeps_its_promises() {
+    let main_loop = Arc::new(plugin_host_fake::windows::FakeMainLoop::default());
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    let host = ClapHost::new(Setup {
+        folders: vec![test_plugins::bundles().good.clone()],
+        helper: Some(helper()),
+        editors: clap_host::main_thread::Editors {
+            floating: false,
+            windows: Some(Arc::clone(&windows) as Arc<dyn plugin_host::EditorWindows>),
+            main_loop: Some(Arc::clone(&main_loop) as Arc<dyn plugin_host::MainLoop>),
+        },
+        actions: None,
+    });
+    let instance = host.instantiate(gain()).unwrap();
+    host.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 256 }).unwrap();
+    host.open_editor(instance).unwrap();
+    assert_eq!(windows.windows().len(), 1, "its editor in a window, made from the main loop");
+    host.close_editor(instance).unwrap();
+    host.release(instance).unwrap();
+    let (hosts, steps) = main_loop.counts();
+    assert_eq!(hosts, 1);
+    assert!(steps > 0);
+    assert_ne!(main_loop.thread(), Some(std::thread::current().id()));
 }
