@@ -23,7 +23,7 @@ use crate::page::{drawn, drawn_bars};
 /// [`ChartRefusal`]: what the action names isn't in the chart, a bar's
 /// line can't be written alone, or the text it makes doesn't read.
 pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusal> {
-    let chart = parse_chart(text).map_err(|why| ChartRefusal::does_not_read(why))?;
+    let chart = parse_chart(text).map_err(ChartRefusal::does_not_read)?;
     let edited = match action {
         ChartAction::SetChord { bar, beat, chord } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let end = next_written(line, at);
@@ -55,7 +55,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             text.clone()
         }
     };
-    parse_chart(&edited).map_err(|why| ChartRefusal::does_not_read(why))?;
+    parse_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     Ok(edited)
 }
 

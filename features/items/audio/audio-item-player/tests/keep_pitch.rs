@@ -67,7 +67,7 @@ fn render_media(media: Arc<Decoded>, rate: f64, keep: bool, seconds: f64) -> (Ve
 /// The tone's frequency in each 4,800-frame window, from its rising zero
 /// crossings (placed between samples linearly).
 fn frequencies(out: &[f32]) -> Vec<f64> {
-    out.chunks_exact(4_800)
+    out.as_chunks::<4_800>().0.iter()
         .filter_map(|window| {
             let crossings: Vec<f64> = window
                 .windows(2)

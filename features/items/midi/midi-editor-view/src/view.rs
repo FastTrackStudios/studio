@@ -640,12 +640,15 @@ impl Sized {
     }
 }
 
+/// The edges found so far, by the page's size.
+type Known = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<(u32, u32), (f64, f64)>>>;
+
 /// A note's `@start` and `@end` in the look, by the size it's drawn at:
 /// asked of the page once a size, kept for the render.
 #[derive(Clone)]
 struct Edges {
     pages: ::theme::pages::Pages,
-    known: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<(u32, u32), (f64, f64)>>>,
+    known: Known,
 }
 
 impl Edges {

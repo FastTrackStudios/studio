@@ -17,3 +17,8 @@ tracing = { workspace = true, features = ["std"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The rig threads' shared runtime (thread.rs).
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+# `store.rs` keeps the code for a `book` feature this crate doesn't declare (it
+# is never on): the lint is told the value is expected.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("book"))'] }

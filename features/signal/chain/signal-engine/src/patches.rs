@@ -399,13 +399,16 @@ impl PatchesControl {
     }
 }
 
+/// What sets all of one block's values at once.
+type Setter = Box<dyn Fn(&Values) + Send + Sync>;
+
 /// What the control side knows of one patch: its id (`stack/patch`), its
 /// blocks' ids, each block's values (whole) and where they go, its bypass
 /// switches, and what collects its blocks' leftovers.
 struct Built {
     id: String,
     blocks: Vec<String>,
-    values: Vec<(Values, Box<dyn Fn(&Values) + Send + Sync>)>,
+    values: Vec<(Values, Setter)>,
     bypass: Vec<Arc<AtomicBool>>,
     collect: Box<dyn Fn() + Send + Sync>,
 }
@@ -581,6 +584,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
 
 /// The rig on the audio thread.
 pub struct PatchesProcessor {
+    #[expect(clippy::vec_box, reason = "a patch is swapped in and handed back through the rings as a box")]
     patches: Vec<Box<Patch>>,
     playing: usize,
     /// The patch it switched from, ringing on.
@@ -792,6 +796,7 @@ impl PatchesProcessor {
         for n in 0..out.channels() {
             let to = &mut out.channel_mut(n)[at..at + frames];
             let n = n.min(1);
+            #[expect(clippy::needless_range_loop, reason = "k is the frame, read from both works and written to the output")]
             for k in 0..frames {
                 let sample = self.playing_work.channel(n)[k] + if ringing { self.leaving_work.channel(n)[k] } else { 0.0 };
                 to[k] = sample;

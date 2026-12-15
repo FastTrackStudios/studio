@@ -194,7 +194,7 @@ impl RecordState {
                 if file.0.is_empty() {
                     return Err(RecordError::NoFile);
                 }
-                if !(*started >= 0.0) {
+                if started.is_nan() || *started < 0.0 {
                     return Err(RecordError::BeforeTheStart);
                 }
                 RecordState::Recording {

@@ -1112,11 +1112,10 @@ impl Setlists {
     fn put_event(&mut self, event: Event) -> Result<(), SetlistError> {
         event.check()?;
         event.crew.check(None, |person| self.people.contains_key(person), &event.monitors)?;
-        if let Some(of) = &event.of {
-            if self.event_of(of)?.of.is_some() {
+        if let Some(of) = &event.of
+            && self.event_of(of)?.of.is_some() {
                 return Err(SetlistError::NestedOccurrence { event: of.clone() });
             }
-        }
         for setlist in event.setlists() {
             self.setlist(setlist)?;
         }

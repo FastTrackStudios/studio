@@ -189,9 +189,12 @@ fn the_chart_shown_keeps_step_with_the_sections_laid() {
     }
 }
 
+/// The chart item's bytes by beat, its text events, and the item.
+type ChartItem = (Vec<(f64, Vec<u8>)>, Vec<(f64, String)>, item::Item);
+
 /// The chart item on Chart/CHORD: `(start beats, pitches)` per chord and
 /// its text events `(beats, text)`.
-fn chart_item(state: &ProjectState) -> (Vec<(f64, Vec<u8>)>, Vec<(f64, String)>, item::Item) {
+fn chart_item(state: &ProjectState) -> ChartItem {
     let folder = state.tracks.all().iter().find(|t| t.parent.is_none() && t.name == chart_apply::midi::FOLDER).expect("the chart's folder").id;
     let chord = state.tracks.all().iter().find(|t| t.parent == Some(folder) && t.name == "CHORD").expect("its CHORD track").id;
     let item = state.items.on(chord).next().expect("the chart item").clone();
