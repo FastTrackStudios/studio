@@ -62,6 +62,8 @@ pub enum SignalEdit {
     Effects(EffectsAction),
     /// `presets.*`: saving or loading a preset at some level.
     Presets(PresetAction),
+    /// `plugin_query.*`: a hosted plug-in's editor window opened.
+    Plugin(plugin_host::PluginQuery),
 }
 
 /// Whose face a block is drawn with.

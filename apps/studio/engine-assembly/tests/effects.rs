@@ -1014,3 +1014,31 @@ fn every_built_in_effect_sounds_the_same_at_the_devices_block_and_the_guards() {
     }
     assert_eq!(differ, Vec::<String>::new(), "effects that sound different at 128 and 1,024 frames");
 }
+
+/// `plugin_query.<name>` run with `fields`, as a person's request.
+fn ask(engine: &Engine, name: &str, mut fields: serde_json::Value) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    fields["action"] = serde_json::json!(name);
+    let body: action_call::Value = serde_json::from_value(fields).expect("an object");
+    let action = actions::Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}"));
+    engine.run(actions::Request { by: session::Author::LOCAL, action })
+}
+
+#[test]
+fn a_hosted_plug_ins_editor_opens_and_closes_by_its_slot() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "clap:com.example.gain"));
+    let opened = ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap();
+    assert!(opened.is_some(), "its window's token");
+    assert_eq!(ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 10})).unwrap(), opened, "open already: the same window");
+    assert_eq!(ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})).unwrap(), Some(serde_json::Value::Null));
+    assert_eq!(
+        ask(&engine, "plugin_query.close_editor", serde_json::json!({"slot": 10})),
+        Err(actions::Refusal::PluginHost(PluginError::EditorClosed))
+    );
+    assert_eq!(
+        ask(&engine, "plugin_query.open_editor", serde_json::json!({"slot": 99})),
+        Err(actions::Refusal::PluginHost(PluginError::NoSuchPlugin { id: "slot 99".into() }))
+    );
+}
