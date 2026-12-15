@@ -390,6 +390,25 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     // Build (the profile made on the screen) or Perform.
     let mut building = use_signal(|| false);
+    // A phone's window, once measured: the sidebar and the macros start
+    // put away where they'd leave the main area too little (each a tap
+    // back), decided once.
+    let mut fitted = use_signal(|| false);
+    use_effect(move || {
+        let Some(size) = try_consume_context::<shell::WindowSize>() else { return };
+        let (width, height) = size.0();
+        if *fitted.peek() || width <= 0.0 {
+            return;
+        }
+        fitted.set(true);
+        let (side, bar) = phone_fit(width, height, f64::from(shell::sidebar_w()));
+        if !side {
+            sidebar.set(false);
+        }
+        if !bar {
+            macros.set(false);
+        }
+    });
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
@@ -548,6 +567,18 @@ fn TabletRemote(around: Option<Around>) -> Element {
 
 // ── Foot bar ───────────────────────────────────────────────────────────────
 
+/// Under this main-area width (pt) the sidebar starts put away.
+pub const SIDEBAR_LEAVES_AT_LEAST: f64 = 460.0;
+/// Under this window height (pt) the macro bar starts put away.
+pub const MACROS_BELOW_HEIGHT: f64 = 560.0;
+
+/// Whether a window `width` × `height` starts with the sidebar (`side_w`
+/// wide) and the macro bar out: `(sidebar, macros)`.
+#[must_use]
+pub fn phone_fit(width: f64, height: f64, side_w: f64) -> (bool, bool) {
+    (width - side_w >= SIDEBAR_LEAVES_AT_LEAST, height >= MACROS_BELOW_HEIGHT)
+}
+
 /// The main area's width, pt: the window's less the sidebar while it's
 /// out (0 before the window is measured).
 fn main_width(sidebar: bool) -> f64 {
@@ -702,5 +733,18 @@ fn TabletFoot(
                 move |_| rig.say("Setup isn't in this Signal yet")
             } }
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::phone_fit;
+
+    #[test]
+    fn a_phone_starts_without_the_sidebar_and_a_short_window_without_the_macros() {
+        assert_eq!(phone_fit(1194.0, 834.0, 360.0), (true, true), "an iPad held flat: both");
+        assert_eq!(phone_fit(834.0, 1194.0, 360.0), (true, true), "an iPad upright: 474 pt left, the sidebar stays");
+        assert_eq!(phone_fit(844.0, 390.0, 360.0), (true, false), "a phone on its side: the sidebar fits, the macros don't");
+        assert_eq!(phone_fit(390.0, 844.0, 360.0), (false, true), "a phone upright");
     }
 }

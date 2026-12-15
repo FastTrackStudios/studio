@@ -46,6 +46,8 @@ impl std::fmt::Debug for Picture {
 pub struct Headless {
     document: DioxusDocument,
     size: (u32, u32),
+    /// Device pixels per layout pixel: the picture is `size` × this.
+    scale: f32,
     held: Modifiers,
     /// Where the pointer is now, so a key or a release goes where it was.
     pub pointer: Option<At>,
@@ -64,10 +66,19 @@ const SAME_SPOT_PX: f32 = 2.0;
 impl Headless {
     /// `vdom` (its root and contexts already given) in a window `size` pixels, built once.
     pub fn new(vdom: VirtualDom, size: (u32, u32), now_ms: f64) -> Headless {
+        Headless::scaled(vdom, size, 1.0, now_ms)
+    }
+
+    /// As [`Headless::new`], drawn at `scale` device pixels a layout pixel
+    /// (2: a Retina screen's): laid out at `size`, the picture `size` ×
+    /// `scale`. Presses and [`Headless::find`] stay in layout pixels.
+    pub fn scaled(vdom: VirtualDom, size: (u32, u32), scale: f32, now_ms: f64) -> Headless {
+        let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        let device = device_size(size, scale);
         let mut document = DioxusDocument::new(
             vdom,
             DocumentConfig {
-                viewport: Some(Viewport::new(size.0, size.1, 1.0, ColorScheme::Dark)),
+                viewport: Some(Viewport::new(device.0, device.1, scale, ColorScheme::Dark)),
                 font_ctx: Some(blitz_dom::build_single_font_ctx(FONT)),
                 // Inner HTML parsed as the window parses it: the pages a
                 // view hosts are SVG markup.
@@ -79,6 +90,7 @@ impl Headless {
         let mut headless = Headless {
             document,
             size,
+            scale,
             held: Modifiers::empty(),
             pointer: None,
             pressed: None,
@@ -438,9 +450,9 @@ impl Headless {
     /// The page and its custom widgets painted into `painter`, as the
     /// window's shell paints a frame (its `encode`).
     pub fn paint_into(&mut self, painter: &mut impl anyrender::PaintScene) {
-        let (w, h) = self.size;
+        let (w, h) = device_size(self.size, self.scale);
         let mut inner = self.document.inner_mut();
-        blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+        blitz_paint::paint_scene(painter, &mut inner, f64::from(self.scale), w, h, 0, 0);
     }
 
     pub fn pixels(&mut self) -> Picture {
@@ -461,19 +473,26 @@ impl Headless {
 
     fn paint(&mut self) -> Picture {
         use anyrender::ImageRenderer as _;
-        let (w, h) = self.size;
+        let (w, h) = device_size(self.size, self.scale);
+        let scale = f64::from(self.scale);
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         let mut buffer = Vec::new();
         let document = &mut self.document;
         renderer.render_to_vec(
             |painter| {
                 let mut inner = document.inner_mut();
-                blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+                blitz_paint::paint_scene(painter, &mut inner, scale, w, h, 0, 0);
             },
             &mut buffer,
         );
         Picture { width: w, height: h, rgba: buffer }
     }
+}
+
+/// A window `size` layout pixels at `scale`, in device pixels.
+fn device_size(size: (u32, u32), scale: f32) -> (u32, u32) {
+    let device = |n: u32| (n as f32 * scale).round() as u32;
+    (device(size.0), device(size.1))
 }
 
 /// Every character drawn as text in `tree` that the window's font has no
