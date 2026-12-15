@@ -11,9 +11,8 @@ import {
 const arrow = '<span aria-hidden="true">↗</span>';
 const mark =
   '<img width="36" height="36" src="/_site/studio.svg" alt="">FastTrackStudio';
-const iconFile = (id: App) => id === "signal" ? "signal.svg" : id + ".png";
 const icon = (id: App) =>
-  `<img width="42" height="42" alt="" src="/_site/${iconFile(id)}">`;
+  `<img width="42" height="42" alt="" src="/_site/${id}.png">`;
 const shot = (src: string, alt: string, cls = "", lazy = false) =>
   `<img class="${cls}" alt="${alt}" src="/_site/${src}.webp" ${lazy ? 'loading="lazy"' : 'fetchpriority="high"'}>`;
 
@@ -94,7 +93,7 @@ export function page(id: Page, standalone = false) {
  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
  <meta name="description" content="${description}"><meta name="theme-color" content="#090a0c">
  <meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:type" content="website"><meta property="og:url" content="${url}"><meta property="og:image" content="${standalone ? home(id) : domain}/_site/${id}-share.jpg"><meta name="twitter:card" content="summary_large_image">
- <link rel="canonical" href="${url}"><link rel="icon" href="/_site/${app ? iconFile(id as App) : "studio.svg"}"><link rel="stylesheet" href="/_site/site.css">
+ <link rel="canonical" href="${url}"><link rel="icon" href="/_site/${app ? id + ".png" : "studio.svg"}"><link rel="stylesheet" href="/_site/site.css">
  <script src="/_site/site.js" defer></script></head>
  <body class="${id}"><a class="skip" href="#main">Skip to content</a>
  <header class="wrap"><a class="brand" href="${base}/">${mark}</a>
