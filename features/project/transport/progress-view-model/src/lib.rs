@@ -291,7 +291,8 @@ pub fn short(name: &str) -> String {
 /// illegible sliver of a name is noise (the heading and the span's hover
 /// title name it). Old Studio's estimate (`transport-ui`
 /// `SegmentedProgressBar`): 5.5 pixels a letter, 8 pixels of padding; a bar
-/// not yet measured is its 1,200 pixels ([`BAR_PIXELS`]).
+/// not yet measured is its 1,200 pixels ([`BAR_PIXELS`]) unless its window
+/// says how wide it'll be.
 pub fn label(name: &str, width: f64, bar_pixels: f64) -> Option<&str> {
     const LETTER_PIXELS: f64 = 5.5;
     const PADDING_PIXELS: f64 = 8.0;

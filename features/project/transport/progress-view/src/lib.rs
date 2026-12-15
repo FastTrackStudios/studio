@@ -152,6 +152,11 @@ pub fn ProgressBar(
     /// section bar (a thin band over the window's work).
     #[props(default)]
     compact: bool,
+    /// The song bar's width as the window lays it out, px, until it's
+    /// measured: what a section's name is judged on first (none: old
+    /// Studio's 1,200, which let a phone's narrow sections name themselves).
+    #[props(default)]
+    expected_width: Option<f64>,
 ) -> Element {
     // Read only in memos, never here: this body reads no signal, so
     // nothing re-renders it.
@@ -166,7 +171,7 @@ pub fn ProgressBar(
     if compact {
         return rsx! {
             div { style: "display: flex; flex-direction: column; width: 100%; box-sizing: border-box;",
-                SongBar { song, fill: song_fill, on_seek, height, cards: false }
+                SongBar { song, fill: song_fill, on_seek, height, cards: false, expected_width }
                 SectionNow { section }
             }
         };
@@ -176,7 +181,7 @@ pub fn ProgressBar(
             // Room over the bar for the meter cards (old Studio hung them
             // 4.25rem over it).
             style: "display: flex; flex-direction: column; width: 100%; gap: 0.5rem; padding-top: 4.5rem; box-sizing: border-box;",
-            SongBar { song, fill: song_fill, on_seek, height, cards: true }
+            SongBar { song, fill: song_fill, on_seek, height, cards: true, expected_width }
             SectionHeading { heading }
             SectionBar { song, section, strip, fill: section_fill, on_seek }
             SectionNow { section }
@@ -197,7 +202,7 @@ fn SectionNow(section: ReadSignal<Option<usize>>) -> Element {
 /// the tempo and meter cards, and the dark overlay over what's still to
 /// play (its own leaf).
 #[component]
-fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String, cards: bool) -> Element {
+fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String, cards: bool, expected_width: Option<f64>) -> Element {
     count(|renders| &renders.bar);
     let ink = use_ink();
     // A drag: the bar's box (measured when it's laid out and as a drag
@@ -302,7 +307,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                 Unplayed { fill: shown, colour: ink.unplayed.clone() }
                 // The names, over everything: judged on the bar as wide as it's laid out.
                 for (index, section) in song.sections.iter().enumerate() {
-                    if let Some(name) = label(&short(&section.name), section.width(), bar().map_or(BAR_PIXELS, |(_, wide)| wide)).map(str::to_owned) {
+                    if let Some(name) = label(&short(&section.name), section.width(), bar().map_or(expected_width.unwrap_or(BAR_PIXELS), |(_, wide)| wide)).map(str::to_owned) {
                         div {
                             key: "name-{index}",
                             style: "position: absolute; top: 0; height: 100%; pointer-events: none; z-index: 30; overflow: hidden; \

@@ -2522,6 +2522,10 @@ pub const CHART_OVER_THE_ARRANGEMENT: f32 = 0.6;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WindowSize(pub u32, pub u32);
 
+/// What the pages lay either side of the song's progress bar, px, together:
+/// its estimate of the bar's width before the bar measures itself.
+const SONG_BAR_MARGINS: f64 = 56.0;
+
 /// The least the title bar's setlist bar keeps (its switch, switcher and
 /// steps), px, before an optional face gives way.
 const SET_BAR_LEAST: f64 = 360.0;
@@ -2712,8 +2716,18 @@ pub fn SongProgress() -> Element {
         let part = set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part.map(|part| (part, song.title.clone())));
         setlist_bar::model::on_the_bar(&project.read(), part.as_ref().map(|(part, title)| (*part, title.as_str())))
     });
+    // The bar's width before it's measured: the window's, less the page's
+    // margins either side of it (a phone's strip, a laptop's top bar).
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let window = match (viewport, given) {
+        (Some(Viewport(size)), _) => Some(size().0),
+        (None, Some(WindowSize(wide, _))) => Some(f64::from(wide)),
+        (None, None) => None,
+    };
+    let expected_width = window.map(|wide| (wide - SONG_BAR_MARGINS).max(0.0));
     rsx! {
-        ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS }
+        ProgressBar { project: bar, playhead: screen.playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: !TRANSPORT_BUTTONS, expected_width }
     }
 }
 

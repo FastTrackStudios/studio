@@ -390,6 +390,29 @@ pub fn tabs_shown(width: f64) -> usize {
     }
 }
 
+/// The bar's own controls beside its tabs, px: the navigator's switch, the
+/// two steps and the three hairlines (the switcher apart).
+const BAR_CONTROLS: f64 = 48.0 + 40.0 * 2.0 + 3.0;
+/// The least a tab is drawn at, px, to say its song.
+const TAB_LEAST: f64 = 80.0;
+/// The setlist switcher's width, px, and the narrower one it takes when no
+/// tab would fit beside it (a phone held sideways).
+pub const SWITCHER: f64 = 200.0;
+pub const SWITCHER_NARROW: f64 = 140.0;
+
+/// A bar `width` px wide (the room the title bar gives it): its switcher's
+/// width and how many tabs it shows. As [`tabs_shown`] asks, but never more
+/// than fit beside its controls at [`TAB_LEAST`] (a tab squeezed under that
+/// is a dot, and the bar ran over what's beside it); the switcher narrows
+/// first when not even one would.
+#[must_use]
+pub fn fit(width: f64) -> (f64, usize) {
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a tab count, floored at zero")]
+    let beside = |switcher: f64| ((width - BAR_CONTROLS - switcher) / TAB_LEAST).floor().max(0.0) as usize;
+    let switcher = if beside(SWITCHER) == 0 { SWITCHER_NARROW } else { SWITCHER };
+    (switcher, tabs_shown(width).min(beside(switcher)))
+}
+
 /// Where a song starts and ends, as the song progress bar reads them
 /// (`render::song_start` and `render::song_end`).
 const START_MARKER: &str = "=START";

@@ -245,6 +245,7 @@ fn a_name_is_shown_whole_where_it_fits_and_not_at_all_where_it_does_not() {
     assert_eq!(label("", 1.0, BAR_PIXELS), None);
     // A phone's bar: a narrow section's name left off, not run into the next.
     assert_eq!(label("INST", 0.06, 360.0), None, "21.6 pixels less padding is 13.6: 22 don't fit");
+    assert_eq!(label("INST", 0.1, 360.0), Some("INST"), "36 pixels less padding is 28: 22 fit");
     assert_eq!(label("INST", 0.06, BAR_PIXELS), Some("INST"));
 }
 
