@@ -63,6 +63,9 @@ struct Hosted {
     editor: Option<EditorToken>,
     /// Values for its sound's next block, once the graph has its sound.
     values: Option<rtrb::Producer<(u32, f32)>>,
+    /// The last value set of each parameter, as given: an AU holds `f32`s,
+    /// so while it holds that value's `f32`, it's read back as given.
+    set: BTreeMap<u32, Normalized>,
 }
 
 #[derive(Default)]
@@ -363,6 +366,7 @@ impl PluginHost for AuHost {
                 instrument: descriptor.instrument,
                 editor: None,
                 values: None,
+                set: BTreeMap::new(),
             },
         );
         Ok(instance)
@@ -441,7 +445,8 @@ impl PluginHost for AuHost {
             let mut value = 0.0;
             // SAFETY: a live unit writing one of its values into ours.
             unsafe { AudioUnitGetParameter(hosted.unit.0, id, kAudioUnitScope_Global, 0, NonNull::from(&mut value)) };
-            Ok(described.normalize(f64::from(value)))
+            let given = hosted.set.get(&id).copied().filter(|given| described.plain(*given) as f32 == value);
+            Ok(given.unwrap_or_else(|| described.normalize(f64::from(value))))
         })
     }
 
@@ -449,6 +454,7 @@ impl PluginHost for AuHost {
         self.with_instance(instance, |hosted| {
             let (id, described) = known_parameter(hosted, &parameter)?;
             let plain = described.plain(value) as f32;
+            hosted.set.insert(id, value);
             // Its sound's next block sets it, on the render thread; with no
             // sound (or a full queue), it's set here.
             let queued = hosted.values.as_mut().is_some_and(|values| values.push((id, plain)).is_ok());
