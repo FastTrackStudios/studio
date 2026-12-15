@@ -55,7 +55,9 @@ pub fn editor_face(kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
     editor_face_in(manifest()?, kind, pick)
 }
 
-fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
+/// As [`editor_face`], in manifest `doc` (`faces.json`, parsed).
+#[must_use]
+pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
     let entry = match kind {
         "delay" => by_algorithm(doc.get("time")?.get("delay")?, pick.algorithm, "digital")?,
         "reverb" => by_algorithm(doc.get("time")?.get("reverb")?, pick.algorithm, "hall")?,

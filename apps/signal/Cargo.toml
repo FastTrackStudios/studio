@@ -97,6 +97,31 @@ tempfile = "3"
 agent-socket.workspace = true
 actions.workspace = true
 libc.workspace = true
+# The block inventory and faces gallery (tests/blocks.rs): every kind's
+# contract, for its parameters and algorithms, and the faces painted on the CPU.
+parameters.workspace = true
+delay.workspace = true
+reverb.workspace = true
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+transient.workspace = true
+drum-trigger.workspace = true
+nam.workspace = true
+amp-sim.workspace = true
+frame = { workspace = true, features = ["live"] }
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+kurbo.workspace = true
+vello.workspace = true
+parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }
+bytemuck.workspace = true
+png = "0.17"
 
 [[test]]
 name = "mcp"

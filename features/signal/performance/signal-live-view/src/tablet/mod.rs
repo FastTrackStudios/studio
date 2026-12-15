@@ -13,12 +13,12 @@
 mod browser;
 #[allow(dead_code)]
 pub mod colors;
-mod face_binding;
+pub(crate) mod face_binding;
 #[cfg(not(target_arch = "wasm32"))]
-mod faces;
+pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
-mod fx_row;
+pub(crate) mod fx_row;
 mod macros;
 mod marks;
 #[allow(dead_code)]
