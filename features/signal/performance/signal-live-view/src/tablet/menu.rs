@@ -239,6 +239,8 @@ pub fn MoreButton(label: String, items: Vec<Item>, on_pick: EventHandler<Picked>
     rsx! {
         button {
             "aria-label": "{label}",
+            // What a script finds it by (`signal shot --click "[data-more=Profile]"`).
+            "data-more": "{label}",
             title: "{label}",
             style: "width: 48px; height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; color: {INK_2}; cursor: pointer; padding: 0;",
             onpointerdown: move |e: PointerEvent| e.stop_propagation(),
@@ -399,7 +401,7 @@ fn MenuPanel(
                                         if checked { span { style: "width: 8px; height: 8px; border-radius: 999px; background: {FOCUS_FG};" } }
                                     }
                                     span { style: "flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;", "{label}" }
-                                    if !detail.is_empty() { span { style: "font-size: 14px; color: {INK_3}; font-weight: 500;", "{detail}" } }
+                                    if !detail.is_empty() { span { style: "flex-shrink: 0; max-width: 50%; overflow: hidden; white-space: nowrap; font-size: 14px; color: {INK_3}; font-weight: 500;", "{detail}" } }
                                 }
                                 if let Some(why) = disabled {
                                     div { style: "padding: 0 14px 8px 38px; font-size: 13px; color: {INK_3}; line-height: 1.35;", "{why}" }
@@ -453,7 +455,7 @@ fn MenuPanel(
 
 fn row(armed: bool) -> String {
     format!(
-        "display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {};",
+        "display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; min-height: 48px; padding: 0 14px; border: none; border-radius: {R}; text-align: left; font-size: 16px; font-weight: 560; font-family: {FONT}; cursor: pointer; background: {};",
         if armed { VOID } else { CLEAR }
     )
 }

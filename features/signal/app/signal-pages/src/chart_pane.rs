@@ -56,6 +56,16 @@ impl ChartPlace {
     }
 }
 
+/// Why a song shows no chart: Session isn't followed (charts come from its
+/// project), or the song's session has none.
+fn chart_missing_why(followed: bool) -> &'static str {
+    if followed {
+        "Its session has no Keyflow chart. Write one in Session and it shows here as the song plays."
+    } else {
+        "Charts come from Session. Follow a Session that has this song open, and its chart shows here."
+    }
+}
+
 /// The song's chart in `project` (its session's), `title` its song, at
 /// `place` across `width` px; `playhead` seconds (negative: none);
 /// `on_seek` a bar pressed.
@@ -105,7 +115,10 @@ pub fn ChartView(project: ReadSignal<Option<ProjectState>>, title: Option<String
                         }
                     },
                     _ => rsx! {
-                        div { style: "padding: 24px; color: {INK_3}; font-size: 14px;", "No Keyflow chart for this song." }
+                        div { "data-signal-chart": "missing", style: "padding: 96px 24px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;",
+                            span { style: "font-size: 17px; font-weight: 650; color: {INK_2};", "{song} has no chart here" }
+                            span { style: "max-width: 360px; font-size: 14px; line-height: 1.45; color: {INK_3};", "{chart_missing_why(project.read().is_some())}" }
+                        }
                     },
                 }
             }
@@ -113,41 +126,24 @@ pub fn ChartView(project: ReadSignal<Option<ProjectState>>, title: Option<String
     }
 }
 
-fn seg(on: bool, enabled: bool) -> String {
-    format!(
-        "height: 32px; padding: 0 12px; display: flex; align-items: center; border: none; border-radius: 5px; \
-         background: {}; color: {}; font-size: 14px; font-weight: {}; font-family: {FONT}; cursor: pointer;",
-        if on { "#2a2a31" } else { "transparent" },
-        if !enabled {
-            "#4a4a52"
-        } else if on {
-            INK
-        } else {
-            INK_3
-        },
-        if on { 750 } else { 600 },
-    )
-}
-
-/// The chart's controls, in the rig's foot bar: PDF / Keyflow, zoom, nudge
-/// up and down, and fit (the page's width, at the top).
+/// The chart's controls, in the rig's foot bar: zoom, nudge up and down,
+/// and fit (the page's width, at the top). `narrow` (a tablet upright):
+/// zoom and fit only, the chart scrolled by hand.
 #[component]
-pub fn ChartFoot(place: Signal<ChartPlace>) -> Element {
+pub fn ChartFoot(place: Signal<ChartPlace>, #[props(default)] narrow: bool) -> Element {
     let mut place = place;
     let pct = (place().zoom * 100.0).round();
     let small = "height: 34px; min-width: 34px; padding: 0 8px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; \
                  border: none; border-radius: 6px; background: rgba(255,255,255,0.06); color: #e4e4e7; font-size: 15px; font-weight: 650; cursor: pointer;";
     rsx! {
         div { "data-signal-chart-foot": "", style: "display: flex; align-items: center; gap: 6px; font-family: {FONT};",
-            div { style: "flex-shrink: 0; display: flex; padding: 3px; gap: 2px; border-radius: 7px; background: #08080a;",
-                button { style: seg(false, false), disabled: true, title: "No PDF charts in this library", "PDF" }
-                button { style: seg(true, true), "Keyflow" }
-            }
             button { style: small, "aria-label": "Zoom out", "data-signal-chart-zoom": "out", onclick: move |_| place.set(place().zoomed(-ZOOM_STEP)), "−" }
             span { "data-signal-chart-zoomed": "{pct}", style: "font-size: 12px; color: {INK_2}; min-width: 40px; text-align: center; font-variant-numeric: tabular-nums;", "{pct}%" }
             button { style: small, "aria-label": "Zoom in", "data-signal-chart-zoom": "in", onclick: move |_| place.set(place().zoomed(ZOOM_STEP)), "+" }
-            button { style: small, "aria-label": "Chart up", onclick: move |_| place.set(place().nudged(NUDGE)), "▲" }
-            button { style: small, "aria-label": "Chart down", onclick: move |_| place.set(place().nudged(-NUDGE)), "▼" }
+            if !narrow {
+                button { style: small, "aria-label": "Chart up", onclick: move |_| place.set(place().nudged(NUDGE)), "▲" }
+                button { style: small, "aria-label": "Chart down", onclick: move |_| place.set(place().nudged(-NUDGE)), "▼" }
+            }
             button { style: small, "aria-label": "Fit the width", "data-signal-chart-fit": "", onclick: move |_| place.set(ChartPlace::default()), "Fit" }
         }
     }

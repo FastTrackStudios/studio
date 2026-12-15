@@ -32,6 +32,9 @@ const TICK: Duration = Duration::from_millis(50);
 pub const MODE_BAR: f64 = 44.0;
 /// Under this width (logical px) the rig's top bar is cut down.
 const UPRIGHT: f64 = 1000.0;
+/// Under this window width (pt, a phone) the mode bar keeps its status
+/// short and drops the rig's words.
+const PHONE_BAR: f64 = 520.0;
 
 /// Given as a root context (`signal shot --as-playing`, the pages
 /// gallery): the rig is drawn as playing though nothing loaded it (a shot
@@ -40,6 +43,21 @@ const UPRIGHT: f64 = 1000.0;
 pub struct ShownPlaying;
 
 /// Signal's window, `width` logical px wide, on `host`.
+
+/// Each song of `order` that names its own profile, and the profile (read
+/// again after `_edits` edits of the cue sheet).
+fn song_profiles(host: &HostRef, order: Option<&RunningOrder>, _edits: u32) -> Vec<(setlist::EntryId, String)> {
+    let Some(order) = order else { return Vec::new() };
+    order
+        .songs()
+        .iter()
+        .filter_map(|row| host.0.song_overrides(row.entry).and_then(|(_, overrides)| overrides.profile).map(|profile| (row.entry, profile)))
+        .collect()
+}
+
+/// Under this window width (pt, a tablet upright) the chart's foot keeps
+/// zoom and fit only, clear of the foot bar's own buttons.
+const CHART_FOOT_NARROW: f64 = 1000.0;
 #[component]
 pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // The launcher's frame reads the width as a signal: kept with the prop.
@@ -284,6 +302,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             way_out: Some(("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
             setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+                rigs: host.0.rigs(),
+                song_profiles: song_profiles(&host, order.read().as_ref(), edits()),
                 actions: SetlistActions {
                     pick: EventHandler::new({
                         let host = host.clone();
@@ -299,6 +319,15 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                             match host.0.edit_cues(entry, edit) {
                                 Ok(()) => edits += 1,
                                 Err(why) => tracing::warn!(%why, "signal: the section isn't changed"),
+                            }
+                        }
+                    }),
+                    profile: EventHandler::new({
+                        let host = host.clone();
+                        move |(entry, profile): (setlist::EntryId, Option<String>)| {
+                            match host.0.edit_overrides(entry, signal_cues::OverrideEdit::SetProfile { profile }) {
+                                Ok(()) => edits += 1,
+                                Err(why) => tracing::warn!(%why, "signal: the song's profile isn't changed"),
                             }
                         }
                     }),
@@ -332,7 +361,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                         },
                     }
                 },
-                rsx! { ChartFoot { place: chart_place } },
+                rsx! { ChartFoot { place: chart_place, narrow: shown_width() < CHART_FOOT_NARROW } },
             )),
             arrangement: Some(match arranged.clone() {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
@@ -481,6 +510,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     cue,
                     on_step: stepper,
                     rig: rig(),
+                    narrow: shown_width() < PHONE_BAR,
                     on_load: {
                         let host = host.clone();
                         move |load: bool| {
@@ -636,6 +666,10 @@ fn ModeBar(
     on_step: Option<EventHandler<bool>>,
     rig: RigNow,
     on_load: EventHandler<bool>,
+    /// A phone's width: the status in short, no rig words (Load / Unload
+    /// and the page say it).
+    #[props(default)]
+    narrow: bool,
 ) -> Element {
     let (rig_words, press, label) = match &rig {
         RigNow::None { failed: Some(why) } => (format!("No rig loaded: {why}"), "load", "Load rig"),
@@ -650,9 +684,11 @@ fn ModeBar(
     rsx! {
         div {
             style: "flex:0 0 {MODE_BAR}px; display:flex; align-items:center; gap:12px; padding:0 12px 0 {12 + buttons}px; border-bottom:1px solid {RULE}; background:{SHEET}; box-sizing:border-box; white-space:nowrap; overflow:hidden;",
-            Status { mode, kind, words, link, source, following, cue, on_step }
+            Status { mode, kind, words, link, source, following, cue, on_step, narrow }
             span { style: "flex:1; align-self:stretch;", onmousedown: move |_| signal_live_view::drag_window() }
-            span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
+            if !narrow {
+                span { "data-signal-rig": rig.kind(), style: "color:{INK_3}; overflow:hidden; text-overflow:ellipsis;", "{rig_words}" }
+            }
             button {
                 "data-signal-press": press,
                 style: "flex:none; padding:6px 12px; border-radius:{R_MD}; border:1px solid {RULE_STRONG}; background:{FILL}; color:{INK_2}; font:600 13px {FONT};",
