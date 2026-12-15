@@ -262,7 +262,7 @@ pub fn actions(choice: Choice, offset_ms: f64, password: Option<&str>) -> (Vec<t
 // ── on screen ────────────────────────────────────────────────────────────
 
 /// How wide the face is in the bar.
-pub const FACE_WIDTH: f64 = 168.0;
+pub const FACE_WIDTH: f64 = 206.0;
 
 // Old Studio's chrome (`shell.rs`, `chrome.rs`).
 const BAR_BG: &str = "#17181b";

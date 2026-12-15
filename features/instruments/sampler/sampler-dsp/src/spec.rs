@@ -269,28 +269,36 @@ impl LibrarySpec {
     /// cases only if the counterpart exists in the spec.
     #[must_use]
     pub fn sordino_counterpart(&self, artic_id: &str, active: bool) -> Option<String> {
+        self.sordino_counterpart_name(artic_id, active).map(|n| n.to_string())
+    }
+
+    /// [`sordino_counterpart`](Self::sordino_counterpart) in a fixed-capacity
+    /// name: no allocation, for the audio thread.
+    #[must_use]
+    pub fn sordino_counterpart_name(&self, artic_id: &str, active: bool) -> Option<arrayvec::ArrayString<64>> {
+        let fit = |s: &str| arrayvec::ArrayString::<64>::from(s).ok();
         let a = self.articulation(artic_id);
-        if let Some(pair) = a.and_then(|a| a.sordino_pair.clone()) {
+        if let Some(pair) = a.and_then(|a| a.sordino_pair.as_deref()) {
             if pair.is_empty() {
                 return None;
             }
-            let target = self.articulation(&pair)?;
-            if target.is_sordino() == active {
-                return Some(pair);
-            }
-            return None;
+            let target = self.articulation(pair)?;
+            return if target.is_sordino() == active { fit(pair) } else { None };
         }
         if active {
             if !artic_id.starts_with("Sord") {
-                let sord_id = format!("Sord{artic_id}");
-                if self.articulation(&sord_id).is_some() {
+                let mut sord_id = arrayvec::ArrayString::<64>::new();
+                if sord_id.try_push_str("Sord").is_ok()
+                    && sord_id.try_push_str(artic_id).is_ok()
+                    && self.articulation(&sord_id).is_some()
+                {
                     return Some(sord_id);
                 }
             }
         } else if let Some(base) = artic_id.strip_prefix("Sord")
             && self.articulation(base).is_some()
         {
-            return Some(base.to_string());
+            return fit(base);
         }
         None
     }
@@ -1927,6 +1935,14 @@ pub struct OverlapDelaySpec {
     pub expressive: OverlapDelayCurveSpec,
 }
 
+/// [`OverlapDelaySpec::default`], built once (the engine builds it at load:
+/// a legato prefire on the audio thread only reads it).
+pub fn default_overlap_delay() -> &'static OverlapDelaySpec {
+    // layout:allow(static) the default overlap delay, built once from fixed numbers and never changed
+    static DEFAULT: std::sync::OnceLock<OverlapDelaySpec> = std::sync::OnceLock::new();
+    DEFAULT.get_or_init(OverlapDelaySpec::default)
+}
+
 impl Default for OverlapDelaySpec {
     /// The decoded CSS persistent values (`CSS 1st Violins.nki` `BParScript`
     /// store): LL thresholds `$deey3/$fxiox/$jystg/$zvaet`, EX thresholds
@@ -3045,20 +3061,20 @@ impl ArticulationSpec {
     /// retrigger).
     #[must_use]
     pub fn resolve_legato_role(&self) -> LegatoRole {
-        match self.legato_role.to_ascii_lowercase().as_str() {
-            "retrigger" => LegatoRole::Retrigger,
-            "portamento" => LegatoRole::Portamento,
-            "transition" => LegatoRole::Transition,
-            _ => {
-                let id = self.id.to_lowercase();
-                if id.contains("port") {
-                    LegatoRole::Portamento
-                } else if id.contains("zero") {
-                    LegatoRole::Retrigger
-                } else {
-                    LegatoRole::Transition
-                }
-            }
+        // case-insensitive, in place: this runs on every legato note
+        let role = self.legato_role.as_str();
+        if role.eq_ignore_ascii_case("retrigger") {
+            LegatoRole::Retrigger
+        } else if role.eq_ignore_ascii_case("portamento") {
+            LegatoRole::Portamento
+        } else if role.eq_ignore_ascii_case("transition") {
+            LegatoRole::Transition
+        } else if contains_ignore_ascii_case(&self.id, "port") {
+            LegatoRole::Portamento
+        } else if contains_ignore_ascii_case(&self.id, "zero") {
+            LegatoRole::Retrigger
+        } else {
+            LegatoRole::Transition
         }
     }
 }
@@ -3728,13 +3744,7 @@ impl LegatoEngineSpec {
     // r[impl signal.soundsource.legato.live]
     #[must_use]
     pub fn overlap_delay_ms(&self, ioi_ms: f32, velocity: u8, expressive: bool) -> u32 {
-        let default;
-        let od = if let Some(od) = &self.overlap_delay {
-            od
-        } else {
-            default = OverlapDelaySpec::default();
-            &default
-        };
+        let od = self.overlap_delay.as_ref().unwrap_or_else(|| default_overlap_delay());
         let mode = if expressive { &od.expressive } else { &od.low_latency };
         let curve = if self.velocity_range(velocity) == 1 {
             &mode.soft

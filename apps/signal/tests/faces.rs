@@ -50,15 +50,18 @@ fn into_the_rig(root: &Path) -> Run {
     let library = library(root);
     let (host, _) = desktop(root, &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(30), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(30), |run| run.has("[data-home-press=open-view]"));
-    run.tap("[data-home-press=open-view]");
-    run.until("Signal's page", Duration::from_secs(30), |run| run.has("[data-signal-page=signal]"));
-    run.tap("[data-side-tab=Profile]");
-    run.until("the profile", Duration::from_secs(30), |run| run.has("[data-signal-load-badge]"));
-    run.tap("[data-signal-load-badge]");
+    // Signal opens into the rig screen; a rig not yet playing is loaded
+    // from the profile.
+    run.until("the rig screen", Duration::from_secs(30), |run| run.has("[data-signal-live=screen]") || run.has("[data-side-tab=Profile]"));
+    if !run.has("[data-signal-live=screen]") {
+        run.tap("[data-side-tab=Profile]");
+        run.until("the profile", Duration::from_secs(30), |run| run.has("[data-signal-load-badge]"));
+        run.tap("[data-signal-load-badge]");
+    }
     run.until("the rig playing", Duration::from_secs(30), |run| run.has("[data-signal-live=screen]"));
+    // A rig with a chart opens on it: the routing grid is a tap away.
+    run.tap("[data-foot=routing]");
+    run.until("the routing grid", Duration::from_secs(30), |run| run.has("object[data-rev]"));
     run.tap("[data-foot=FX]");
     run.until("the FX row", Duration::from_secs(30), |run| run.has("[data-fx-block]"));
     run
@@ -136,6 +139,7 @@ fn blocks_open_as_their_faces_and_a_hand_on_a_face_changes_the_patch() {
     let (before, after) = drag_until_it_changes(&mut run);
     assert_ne!(before, after, "a control of the delay face moved a parameter of the block");
     shot(&mut run, "delay-edited.png");
+
 
     run.step = "the reverb";
     pick(&mut run, "verb");

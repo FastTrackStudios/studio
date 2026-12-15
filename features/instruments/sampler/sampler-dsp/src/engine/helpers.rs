@@ -210,7 +210,7 @@ impl SampleEngine {
 
     /// Returns `(lo_label, hi_label, hi_blend)` for a specific articulation ID
     /// at the current CC1 value, using that articulation's own dynamics count.
-    pub(crate) fn layers_for_artic(&self, artic_id: &str) -> (String, String, f32) {
+    pub(crate) fn layers_for_artic(&self, artic_id: &str) -> (Name, Name, f32) {
         let n = self.patch.spec.articulation(artic_id).map_or(0, |a| a.dynamics.len());
         let d = &self.patch.spec.dynamics;
         let layers: &[Cc1Layer] = match n {
@@ -219,7 +219,7 @@ impl SampleEngine {
             4 => &d.cc1_layers_4,
             5 => &d.cc1_layers_5,
             6 => &d.cc1_layers_6,
-            _ => return ("p".into(), "p".into(), 0.0),
+            _ => return (name("p"), name("p"), 0.0),
         };
         Self::cc1_blend(layers, self.cc1)
     }
@@ -238,15 +238,15 @@ impl SampleEngine {
 
     /// Returns `(lo_label, hi_label, hi_blend)` for the current CC1 value,
     /// using the active articulation's own layer set.
-    pub(crate) fn current_layers_owned(&self) -> (String, String, f32) {
+    pub(crate) fn current_layers_owned(&self) -> (Name, Name, f32) {
         Self::cc1_blend(self.active_cc1_layers(), self.cc1)
     }
 
     /// Core crossfade algorithm: walk adjacent layer pairs and return
     /// `(lo_label, hi_label, hi_blend)` for a given CC value.
-    pub(crate) fn cc1_blend(layers: &[Cc1Layer], cc1: u8) -> (String, String, f32) {
+    pub(crate) fn cc1_blend(layers: &[Cc1Layer], cc1: u8) -> (Name, Name, f32) {
         if layers.is_empty() {
-            return ("p".into(), "p".into(), 0.0);
+            return (name("p"), name("p"), 0.0);
         }
         // Walk through adjacent pairs. The crossfade region between layer i
         // and layer i+1 is [layers[i+1].cc_range[0], layers[i].cc_range[1]].
@@ -258,15 +258,15 @@ impl SampleEngine {
 
             if cc1 <= xfade_end {
                 if cc1 < xfade_start {
-                    return (lo.label.clone(), lo.label.clone(), 0.0);
+                    return (name(&lo.label), name(&lo.label), 0.0);
                 }
                 let span = (xfade_end - xfade_start + 1).max(1) as f32;
                 let blend = (cc1 - xfade_start) as f32 / span;
-                return (lo.label.clone(), hi.label.clone(), blend);
+                return (name(&lo.label), name(&hi.label), blend);
             }
         }
         let top = &layers[layers.len() - 1];
-        (top.label.clone(), top.label.clone(), 0.0)
+        (name(&top.label), name(&top.label), 0.0)
     }
 
     /// Active layer pair `(lo, hi, blend)` for the N-layer zoned crossfade.
@@ -431,7 +431,7 @@ impl SampleEngine {
     /// velocity range evenly across the articulation's `dynamics` array.
     /// Numeric Keyscape-style dynamics are different: the labels are the
     /// recorded source velocities, so pick the nearest recorded value.
-    pub(crate) fn short_note_dynamic(&self, velocity: u8) -> String {
+    pub(crate) fn short_note_dynamic(&self, velocity: u8) -> Name {
         self.dynamic_for_artic(&self.articulation, velocity)
     }
 
@@ -448,7 +448,7 @@ impl SampleEngine {
     ///
     /// When the flag is off or the articulation carries no thresholds, falls back
     /// to the even-split dynamic with 0 dB (non-CSS libraries are unchanged).
-    pub(crate) fn short_layer_and_velvol(&self, artic_id: &str, velocity: u8) -> (String, f32) {
+    pub(crate) fn short_layer_and_velvol(&self, artic_id: &str, velocity: u8) -> (Name, f32) {
         if !self.patch.spec.dynamics.enable_velocity_layers {
             return (self.dynamic_for_artic(artic_id, velocity), 0.0);
         }
@@ -463,22 +463,19 @@ impl SampleEngine {
         let n_dyn = artic.dynamics.len();
         if n_dyn == 0 {
             // No recorded dynamics (CSB Rips): any zone at the key and RR.
-            return (String::new(), self.short_velocity_volume_db(artic_id, velocity));
+            return (Name::new(), self.short_velocity_volume_db(artic_id, velocity));
         }
         let offset = n_dyn.saturating_sub(n_bands);
         let dyn_idx = (band + offset).min(n_dyn - 1);
         let velvol = self.short_velocity_volume_db(artic_id, velocity);
-        (artic.dynamics[dyn_idx].clone(), velvol)
+        (name(&artic.dynamics[dyn_idx]), velvol)
     }
 
-    pub(crate) fn dynamic_for_artic(&self, artic_id: &str, velocity: u8) -> String {
+    pub(crate) fn dynamic_for_artic(&self, artic_id: &str, velocity: u8) -> Name {
         let Some(artic) = self.patch.spec.articulation(artic_id) else {
-            return "p".into();
+            return name("p");
         };
-        if artic.dynamics.is_empty() {
-            return "p".into();
-        }
-        dynamic_label_for_velocity(&artic.dynamics, velocity).unwrap_or_else(|| "p".into())
+        name(dynamic_label_for_velocity(&artic.dynamics, velocity).unwrap_or("p"))
     }
 
     /// When CC1 moves and the active articulation is a short-note type, switch
@@ -491,8 +488,8 @@ impl SampleEngine {
         let d = &self.patch.spec.dynamics;
 
         // Determine which map to consult based on current articulation family.
-        let in_pizz_family = d.pizzicato_cc1_map.values().any(|id| id == &self.articulation);
-        let in_short_family = d.short_note_cc1_map.values().any(|id| id == &self.articulation);
+        let in_pizz_family = d.pizzicato_cc1_map.values().any(|id| id.as_str() == self.articulation.as_str());
+        let in_short_family = d.short_note_cc1_map.values().any(|id| id.as_str() == self.articulation.as_str());
 
         if !in_short_family && !in_pizz_family {
             return; // not in a switchable short-note family
@@ -511,7 +508,7 @@ impl SampleEngine {
                 && cc1 <= hi
             {
                 if self.patch.spec.articulation(artic_id).is_some() {
-                    self.articulation = artic_id.clone();
+                    self.articulation = name(artic_id);
                 }
                 return;
             }
@@ -569,11 +566,8 @@ impl SampleEngine {
     /// `"Vibsus"` + `active=true`  → `"SordVibsus"` (if it exists in the spec)
     /// `"SordVibsus"` + `active=false` → `"Vibsus"` (if it exists in the spec)
     /// Returns the original ID unchanged if no counterpart is found.
-    pub(crate) fn remap_sordino(&self, artic_id: &str, active: bool) -> String {
-        self.patch
-            .spec
-            .sordino_counterpart(artic_id, active)
-            .unwrap_or_else(|| artic_id.to_string())
+    pub(crate) fn remap_sordino(&self, artic_id: &str, active: bool) -> Name {
+        self.patch.spec.sordino_counterpart_name(artic_id, active).unwrap_or_else(|| name(artic_id))
     }
 }
 

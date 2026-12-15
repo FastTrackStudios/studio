@@ -16,6 +16,7 @@ use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
+pub mod edit;
 mod guitar;
 pub mod layout;
 pub mod macros;
@@ -25,6 +26,7 @@ mod rig;
 pub mod setup;
 mod starter;
 pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
+pub use edit::{EditError, Edited, PatchFrom, ProfileEdit, free_name};
 pub use guitar::worship_guitar;
 pub use starter::worship_bass;
 

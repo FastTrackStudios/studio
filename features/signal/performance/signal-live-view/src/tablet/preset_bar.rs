@@ -166,6 +166,17 @@ pub(crate) fn Chevron(left: bool) -> Element {
     }
 }
 
+
+/// `s` cut to `max` characters with "…" (Blitz has no `text-overflow`).
+fn short(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut cut: String = s.chars().take(max.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,14 +202,4 @@ mod tests {
         assert_eq!(capture_name(Path::new("/c/Full Flat - Gain 5, Bass 5.nam")), "Full Flat");
         assert_eq!(capture_name(Path::new("/c/Bethel tone hammer.nam")), "Bethel tone hammer");
     }
-}
-
-/// `s` cut to `max` characters with "…" (Blitz has no `text-overflow`).
-fn short(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut cut: String = s.chars().take(max.saturating_sub(1)).collect();
-    cut.push('…');
-    cut
 }

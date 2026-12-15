@@ -8,7 +8,7 @@
 use dioxus::prelude::*;
 
 /// Its width, px.
-pub const WIDTH: f64 = 128.0;
+pub const WIDTH: f64 = 150.0;
 
 /// How often it looks again, ms (an MCP press changes it too).
 const LOOK_MS: u64 = 250;

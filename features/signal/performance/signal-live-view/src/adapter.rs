@@ -195,6 +195,8 @@ pub struct Rig {
     /// Program mode: a patch pressed on the screen while following is
     /// written into the section the show is in (the app's `program`).
     pub program: Signal<bool>,
+    /// The profile edits to undo and redo.
+    pub history: Signal<crate::history::History>,
 }
 
 impl PartialEq for Rig {
@@ -219,6 +221,7 @@ impl Rig {
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
             program: Signal::new(false),
+            history: Signal::new(crate::history::History::default()),
         }
     }
 
@@ -592,6 +595,52 @@ impl Rig {
         self.set_parameter(block, &key, stepped(parameter, now, delta));
     }
 
+    /// `edit` made to the profile (a stack or a patch made, renamed,
+    /// moved, deleted), kept and undoable; what it made. Refused, nothing
+    /// changes and the screen says why.
+    ///
+    /// # Errors
+    ///
+    /// The edit's rule refused it.
+    pub fn edit_profile(&self, edit: signal_performance::ProfileEdit) -> Result<signal_performance::Edited, signal_performance::EditError> {
+        let before = self.profile.peek().clone();
+        let mut next = before.clone();
+        let made = next.edit(edit).inspect_err(|why| self.say(format!("Not changed: {why}")))?;
+        let mut history = self.history;
+        history.write().did(before);
+        self.put_profile(next);
+        Ok(made)
+    }
+
+    /// The last profile edit undone; false when there's none.
+    pub fn undo(&self) -> bool {
+        let now = self.profile.peek().clone();
+        let mut history = self.history;
+        let back = history.write().undo(now);
+        back.map(|back| self.put_profile(back)).is_some()
+    }
+
+    /// The last undo done again; false when there's none.
+    pub fn redo(&self) -> bool {
+        let now = self.profile.peek().clone();
+        let mut history = self.history;
+        let forward = history.write().redo(now);
+        forward.map(|forward| self.put_profile(forward)).is_some()
+    }
+
+    /// `profile` as the one now: shown, kept, and its playing patch played
+    /// if that changed (a patch new to the rig plays once the rig reloads).
+    fn put_profile(&self, profile: Profile) {
+        let was = self.profile.peek().playing_id();
+        let now = profile.playing_id();
+        let mut signal = self.profile;
+        signal.set(profile);
+        self.say_refused(self.edit());
+        if was != now && !self.live.rig.play(&now) {
+            tracing::info!(%now, "signal: the patch plays once the rig reloads");
+        }
+    }
+
     /// The profile as it is now, edited in the session.
     fn edit(&self) -> Result<(), String> {
         self.live.document.edit(&self.profile.peek()).map_err(|why| why.to_string())
@@ -894,6 +943,24 @@ mod tests {
 
     fn guitar() -> Profile {
         signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    #[test]
+    fn a_profile_edit_is_kept_undone_and_redone_and_a_refused_one_changes_nothing() {
+        let (document, _, shown) = after_on(guitar, |rig, _| {
+            let stack = rig.profile.peek().stacks[0].id.clone();
+            rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack: stack.clone(), name: "Glass".into() }).expect("renamed");
+            assert_eq!(rig.profile.peek().stacks[0].name, "Glass");
+            assert!(rig.undo(), "undone");
+            assert_ne!(rig.profile.peek().stacks[0].name, "Glass");
+            assert!(rig.redo(), "redone");
+            assert!(!rig.redo(), "nothing more to redo");
+            let refused = rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack, name: " ".into() });
+            assert_eq!(refused, Err(signal_performance::EditError::NoName));
+        });
+        assert_eq!(shown.stacks[0].name, "Glass", "the redo stands");
+        assert_eq!(document.profile(), Some(shown), "each step kept");
+        assert_eq!(document.edits().len(), 3, "the edit, its undo and its redo");
     }
 
     /// The delay's values as the rig has them, and as the profile does.

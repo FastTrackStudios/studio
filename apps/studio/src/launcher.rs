@@ -837,6 +837,8 @@ pub fn LauncherPanel() -> Element {
                         }
                     },
                     status: "Realtime · no set loaded".to_owned(),
+                    // What the stage is, in words: not its file's id.
+                    venue: Some("Rehearsal room".to_owned()),
                     wide: width() > launcher_view::PHONE_WIDTH,
                     no_set: rsx! { launcher_view::NoSetPanel {} },
                 }

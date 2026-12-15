@@ -178,7 +178,10 @@ pub fn Console(
     let energy = shown_energy(&now);
     let focus = Focus::nearest(shown_focus(&now));
     let preset = desk.presets.get(now.pending.preset.unwrap_or(now.preset)).cloned();
-    let look_name = now.pending.look.clone().unwrap_or(now.look.clone()).unwrap_or_else(|| "No look".to_owned());
+    let looked = now.pending.look.clone().unwrap_or(now.look.clone());
+    // Nothing chosen reads quieter than a choice: state at a glance.
+    let looks_none = looked.is_none();
+    let look_name = looked.unwrap_or_else(|| "No look".to_owned());
     let leads = now.pending.leads.clone().unwrap_or(now.leads.clone());
 
     // Each action's palette (the look's band at the energy) and what it fires next.
@@ -347,7 +350,7 @@ pub fn Console(
                     button { class: "cn-venue", "data-console-press": "venue",
                         onclick: move |_| { let open = !ui.peek().venue_pop; ui.write().venue_pop = open; ui.write().focus_pop = false; },
                         {venue.clone().unwrap_or_else(|| "No venue".to_owned())}
-                        span { class: "cn-chev", "▼" }
+                        span { class: "cn-chev", svg { view_box: "0 0 12 12", width: "10", height: "10", fill: "none", stroke: "currentColor", stroke_width: "1.6", path { d: "M3 4.5 6 7.5 9 4.5" } } }
                     }
                     div { class: if flash_now.0.is_empty() { "cn-flash" } else if flash_now.1 { "cn-flash show nyet" } else { "cn-flash show" }, "data-console-flash": "{flash_now.0}", "{flash_now.0}" }
                     {
@@ -385,7 +388,7 @@ pub fn Console(
                     button { class: "cn-cell s12", "data-console-press": "look", onclick: move |_| on_light.call(LightAsk::Open(Tab::Looks)),
                         if now.taken.look { span { class: "cn-own you", "YOU" } } else { span { class: "cn-own" } }
                         span { class: "cn-k", "Look" }
-                        span { class: "cn-val", "data-console-look": "{look_name}", "{look_name}" }
+                        span { class: if looks_none { "cn-val none" } else { "cn-val" }, "data-console-look": "{look_name}", "{look_name}" }
                     }
                     button { class: "cn-cell s34", "data-console-press": "colour", onclick: move |_| on_light.call(LightAsk::Open(Tab::LightColours)),
                         span { class: "cn-swatches",
@@ -393,7 +396,7 @@ pub fn Console(
                                 span { key: "{n}", style: "background:{css};", {["B", "A", "F", "H"][n]} }
                             }
                         }
-                        span { class: "cn-val", {preset.as_ref().map_or_else(|| "No preset".to_owned(), |p| p.name.clone())} }
+                        span { class: if preset.is_none() { "cn-val none" } else { "cn-val" }, {preset.as_ref().map_or_else(|| "No preset".to_owned(), |p| p.name.clone())} }
                     }
                 }
                 div { class: "cn-grid cn-focusrow",
@@ -448,7 +451,7 @@ pub fn Console(
                             if !gok.is_empty() {
                                 span { class: "cn-k", "{gok}" }
                             }
-                            b { "{gosub}" }
+                            b { class: if lit { "" } else { "none" }, "{gosub}" }
                         }
                     }
                     div { class: "cn-autocol s4",
@@ -591,8 +594,10 @@ pub fn Console(
                                                 Sliders { open }
                                             }
                                             span { class: "cn-lbl",
+                                                // Two lines on a laptop's tall cell; on a phone's the
+                                                // break is hidden and the space joins them (console.css).
                                                 for (n , line) in action.label().split('\n').enumerate() {
-                                                    if n > 0 { br {} }
+                                                    if n > 0 { " " br {} }
                                                     "{line}"
                                                 }
                                             }
