@@ -350,3 +350,36 @@ fn a_new_profile_and_a_module_presets_rename_and_delete_need_their_names() {
     assert!(serde_json::from_str::<serde_json::Value>(text).is_ok());
     assert_eq!(serde_json::from_str::<NewProfileFrom>(r#""empty""#).expect("read"), NewProfileFrom::Empty);
 }
+
+#[test]
+fn a_song_override_finds_its_song_and_scene() {
+    let set = |scene: Option<&str>| OverrideChange::Set { scene: scene.map(Into::into), block: "dly1".into(), param: "mix".into(), value: 0.3 };
+    let action = |song: Option<Pick>, change: OverrideChange| LiveAction::SongOverride { song, change };
+    // Song-wide, on the song the set is on.
+    assert_eq!(
+        check(action(None, set(None)), &unloaded(), Some(At { song: 1, cue: 0 })),
+        Ok(Checked::Overrides { song: 1, scene: None, change: set(None) })
+    );
+    // One scene, by its name, on a song by name.
+    assert_eq!(
+        check(action(Some(name("gloria")), set(Some("lead"))), &unloaded(), None),
+        Ok(Checked::Overrides { song: 2, scene: Some(1), change: set(Some("lead")) })
+    );
+    // A scene the profile hasn't.
+    assert!(matches!(check(action(None, set(Some("Ambient"))), &unloaded(), None), Err(LiveError::NoSuchPatch { .. })));
+    // A list needs nothing but a set.
+    assert!(matches!(check(action(None, OverrideChange::List), &unloaded(), None), Ok(Checked::Overrides { song: 0, scene: None, .. })));
+}
+
+#[test]
+fn a_song_override_refuses_no_name_no_number_and_a_param_without_its_block() {
+    let action = |change: OverrideChange| LiveAction::SongOverride { song: None, change };
+    let nan = OverrideChange::Set { scene: None, block: "dly1".into(), param: "mix".into(), value: f64::NAN };
+    assert!(matches!(check(action(nan), &unloaded(), None), Err(LiveError::BadProfile { .. })));
+    let nameless = OverrideChange::Bypass { scene: None, block: " ".into(), on: Some(true) };
+    assert!(matches!(check(action(nameless), &unloaded(), None), Err(LiveError::BadProfile { .. })));
+    let loose = OverrideChange::Revert { scene: None, block: None, param: Some("mix".into()) };
+    assert!(matches!(check(action(loose), &unloaded(), None), Err(LiveError::BadProfile { .. })));
+    let text = r#"{"action":"song_override","song":"Fire","change":{"change":"set","scene":"lead","block":"dly1","param":"mix","value":0.4}}"#;
+    assert!(matches!(serde_json::from_str::<LiveAction>(text), Ok(LiveAction::SongOverride { .. })));
+}
