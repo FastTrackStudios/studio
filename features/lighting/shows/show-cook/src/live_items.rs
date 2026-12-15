@@ -51,6 +51,7 @@ struct Prepared {
     on: Option<Vec<ChanId>>,
     /// When it starts, on the show clock: its one-shot effects count from
     /// there. `None` inside a nested item.
+    #[expect(dead_code, reason = "set where a clip is prepared; nothing reads it yet")]
     taken: Option<f32>,
     /// An effect that only moves relatively ([`crate::items::moves_relatively`]):
     /// its pan and tilt are offsets from the rest, added over the frame's.

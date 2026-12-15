@@ -184,9 +184,12 @@ fn look(venue: &Path, config: &mut stage_3d::VizConfig) {
     }
 }
 
+/// What the stage was started for: the venue's folder, the sACN port, and what came of it.
+type Shown = (PathBuf, u16, Rc<Result<Stage, String>>);
+
 thread_local! {
     // layout:allow(static) the one stage of the app (Bevy's start-up is seconds): started on the first venue shown, kept while the app runs
-    static STAGE: std::cell::RefCell<Option<(PathBuf, u16, Rc<Result<Stage, String>>)>> = const { std::cell::RefCell::new(None) };
+    static STAGE: std::cell::RefCell<Option<Shown>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The app's stage on `venue`, lit by the sACN on `port` (the engine's,

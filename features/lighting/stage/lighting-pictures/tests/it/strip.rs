@@ -248,6 +248,6 @@ fn a_paired_sessions_strips_are_lit_and_the_same_from_frame_to_frame() {
     assert!(made);
     let (second, _) = picture.tile(level, n).expect("still there the next frame");
     assert_eq!(first.data.id(), second.data.id(), "the same picture, frame after frame");
-    let lit = first.data.data().chunks_exact(4).filter(|px| px[..3].iter().any(|v| *v > 16)).count();
+    let lit = first.data.data().as_chunks::<4>().0.iter().filter(|px| px[..3].iter().any(|v| *v > 16)).count();
     assert!(lit * 4 > first.data.data().len() / 4 / 4, "a quarter of it lit, not dark: {lit} of {} pixels", first.data.data().len() / 4);
 }

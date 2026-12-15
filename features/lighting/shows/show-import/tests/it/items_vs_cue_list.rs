@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::sync::Arc;
 
-use light_frames::{Golden, Kinds, Tolerance, compare};
+use light_frames::{Golden, Tolerance, compare};
 use show_cook::live::{Lights, Playing};
 use song_map::{Section, SongMap};
 use time::SampleRate;
@@ -82,7 +82,6 @@ fn items_vs_cue_list() {
             let only: Option<usize> = std::env::var("CH").ok().and_then(|c| c.parse().ok());
             for c in 0..512 {
                 if only.is_some_and(|o| o != c + 1) {
-                    if only == Some(c + 1) {}
                     continue;
                 }
                 if out[c] != want[c] || only.is_some() {
