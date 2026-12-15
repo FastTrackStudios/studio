@@ -31,6 +31,16 @@ const WIDE_STYLE: &str = "
 .ln-lw-right { flex:1.45 1 0px; min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px; }
 .ln-lw-feed { position:relative; width:100%; aspect-ratio:16 / 9; flex:none; border-radius:8px; overflow:hidden; background:#000; }
 .ln-lw-arrangement { position:relative; flex:1 1 0px; min-height:140px; }
+/* A short window (a phone held sideways, 844x390): the same sides, the
+   Console scrolling in its column at its own height, the arrangement down
+   to its tool bar (the transport, the nudge) under the 16:9 stage. */
+@media (max-height: 559px) {
+  .ln-lights-wide { gap:6px; padding:6px; }
+  .ln-lw-controls.busk { flex:0 0 420px; min-width:360px; overflow-x:hidden; overflow-y:auto; }
+  .ln-lights-wide .ln-lw-controls.busk > .lw-busk { position:relative; inset:auto; height:720px; }
+  .ln-lw-right { gap:6px; }
+  .ln-lw-arrangement { min-height:44px; }
+}
 ";
 
 /// The feed's height for a panel `width` wide (a phone's 402 pt, 226 pt).
