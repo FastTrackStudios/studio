@@ -35,7 +35,7 @@ impl Engine {
             // the choice leaves the one before playing, and kept.
             Action::AudioOutput(output) => {
                 let chosen = self.device_settings().output.apply(output);
-                if matches!(output, audio_device::OutputAction::ChooseOutput { .. }) {
+                if matches!(output, audio_device::OutputAction::ChooseOutput { .. } | audio_device::OutputAction::ChooseInput { .. }) {
                     self.take_up_output(&chosen).map_err(|why| {
                         actions::Refusal::Action(actions::ActionError::BadArguments {
                             name: action.name().to_string(),
@@ -108,12 +108,20 @@ impl Engine {
                 chosen.output_device.clone()
             },
             buffer: chosen.buffer_size,
+            // The same for the input: none chosen keeps what's open.
+            input: if chosen.input_is_system_default() {
+                String::new()
+            } else if chosen.input_device.trim().is_empty() {
+                open.input.clone()
+            } else {
+                chosen.input_device.clone()
+            },
             ..open.clone()
         };
         if next == open {
             return Ok(());
         }
-        tracing::info!(device = %next.output, buffer = next.buffer, "the sound card opened again");
+        tracing::info!(device = %next.output, input = %next.input, buffer = next.buffer, "the sound card opened again");
         card.reopen(next)
     }
 
@@ -136,6 +144,25 @@ impl Engine {
             tracing::warn!(%trouble, "device settings not kept in their file");
         }
         Ok(settings)
+    }
+
+    /// The open input channels' names, in order, the first the engine's
+    /// input 1 (`Galaxy 32 1`…): what a track can record from. None before
+    /// the input opens, or with no input device.
+    pub fn input_names(&self) -> Vec<String> {
+        self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().input_names()
+    }
+
+    /// The devices a track can record from, by name (the sound card's
+    /// input devices: every PipeWire source, on Linux), each with whether
+    /// it's the one open: its channels are the open inputs.
+    pub fn input_devices(&self) -> Vec<(String, bool)> {
+        let open = self.input_names();
+        let is_open = |device: &str| open.first().is_some_and(|first| first.strip_prefix(device).is_some_and(|rest| rest.starts_with(' ')));
+        sound_card::device_names().1.into_iter().map(|device| {
+            let open = is_open(&device);
+            (device, open)
+        }).collect()
     }
 
     /// What the output is called, and what it's doing.

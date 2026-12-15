@@ -27,6 +27,11 @@ pub struct OutputChoice {
     /// follower checking it's in time): on or off, and where.
     #[serde(default)]
     pub reference_monitor: ReferenceMonitor,
+    /// Part of the input device's name, what tracks record from; empty:
+    /// the output's device when it has inputs, else the system's default
+    /// input ([`SYSTEM_DEFAULT`] says that outright).
+    #[serde(default)]
+    pub input_device: String,
 }
 
 /// The reference heard, or not, while songs are heard by their reference:
@@ -67,6 +72,13 @@ impl OutputChoice {
         want.eq_ignore_ascii_case(SYSTEM_DEFAULT) || want.eq_ignore_ascii_case("default")
     }
 
+    /// Whether this choice's input is the system's default input, said
+    /// outright ([`SYSTEM_DEFAULT`] or `default`, any case).
+    pub fn input_is_system_default(&self) -> bool {
+        let want = self.input_device.trim();
+        want.eq_ignore_ascii_case(SYSTEM_DEFAULT) || want.eq_ignore_ascii_case("default")
+    }
+
     /// Whether `name` is the device this choice names: any device when it
     /// names none or the system's default, else one whose name holds it,
     /// any case.
@@ -89,8 +101,9 @@ impl OutputChoice {
                 output_device: output_device.clone().unwrap_or_else(|| self.output_device.clone()),
                 sample_rate: sample_rate.unwrap_or(self.sample_rate),
                 buffer_size: buffer_size.unwrap_or(self.buffer_size),
-                reference_monitor: self.reference_monitor,
+                ..self.clone()
             },
+            OutputAction::ChooseInput { input_device } => OutputChoice { input_device: input_device.clone(), ..self.clone() },
             OutputAction::SetReferenceMonitor { on, outputs, master } => OutputChoice {
                 reference_monitor: ReferenceMonitor {
                     on: on.unwrap_or(self.reference_monitor.on),
@@ -120,6 +133,9 @@ pub enum OutputAction {
         #[serde(default)]
         buffer_size: Option<u32>,
     },
+    /// The input device tracks record from (part of its name, or `system
+    /// default`: the computer's own input).
+    ChooseInput { input_device: String },
     /// The reference monitor: on or off, the output pair by its first
     /// output (from 1; 3: outputs 3-4), or back on the master's own
     /// (`master`); any left out stays.
@@ -191,6 +207,21 @@ mod tests {
         assert!(OutputChoice { output_device: " Default ".to_string(), ..OutputChoice::default() }.is_system_default());
         assert!(!OutputChoice::default().is_system_default(), "none chosen keeps what's open");
         assert!(!named.is_system_default());
+    }
+
+    #[test]
+    fn choose_input_names_the_input_and_keeps_the_output() {
+        let output = OutputChoice { output_device: "Galaxy 32".to_string(), buffer_size: 128, ..OutputChoice::default() };
+        let chosen = output.apply(&OutputAction::ChooseInput { input_device: "Studio Inputs".to_string() });
+        assert_eq!(chosen, OutputChoice { input_device: "Studio Inputs".to_string(), ..output.clone() });
+        let kept = chosen.apply(&OutputAction::ChooseOutput { output_device: Some("Apollo".to_string()), sample_rate: None, buffer_size: None });
+        assert_eq!(kept.input_device, "Studio Inputs", "another output keeps the input");
+        assert!(!chosen.input_is_system_default() && !OutputChoice::default().input_is_system_default());
+        assert!(chosen.apply(&OutputAction::ChooseInput { input_device: SYSTEM_DEFAULT.to_string() }).input_is_system_default());
+        let action: OutputAction = serde_json::from_str(r#"{"action": "choose_input", "input_device": "Galaxy32"}"#).unwrap();
+        assert_eq!(action, OutputAction::ChooseInput { input_device: "Galaxy32".to_string() });
+        let old: OutputChoice = serde_json::from_str(r#"{"output_device": "MiniFuse"}"#).unwrap();
+        assert_eq!(old.input_device, "", "settings kept before it read with none chosen");
     }
 
     #[test]

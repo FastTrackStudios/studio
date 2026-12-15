@@ -2890,6 +2890,16 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     }
     // Lighting items' colour strips, when the engine's in this process
     // (their workers are threads of its own).
+    // What an armed track's input list offers, asked as it opens: the
+    // card's open inputs, and the devices to record from.
+    let (naming, listing, choosing) = (screen.clone(), screen.clone(), screen.clone());
+    use_context_provider(|| timeline_view::Inputs {
+        names: Callback::new(move |()| naming.platform.studio.borrow().input_names()),
+        devices: Callback::new(move |()| listing.platform.studio.borrow().input_devices()),
+        choose_device: Callback::new(move |input_device: String| {
+            choosing.run_action(Action::AudioOutput(audio_device::OutputAction::ChooseInput { input_device }));
+        }),
+    });
     let pictures = use_hook(|| screen.peak_store().map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures())));
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);
