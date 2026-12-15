@@ -366,6 +366,29 @@ fn centred_key_table(points: &[f32], x: f32) -> f32 {
     2.0 * kontakt_table_value(points, x) - 1.0
 }
 
+/// Kontakt's control-rate gain: a value read per 32-frame step, ramped.
+#[derive(Debug, Clone, Copy, Default)]
+struct SteppedVolume {
+    prev: f32,
+    cur: f32,
+    phase: u32,
+    started: bool,
+}
+
+impl SteppedVolume {
+    /// The next frame's gain, `value` the volume read at a step's start.
+    fn next(&mut self, value: f32) -> f32 {
+        if self.phase == 0 {
+            self.prev = if self.started { self.cur } else { value };
+            self.cur = value;
+            self.started = true;
+        }
+        let g = self.prev + (self.phase as f32 * 0.031_25) * (self.cur - self.prev);
+        self.phase = (self.phase + 1) % 32;
+        g
+    }
+}
+
 /// One filter section's coefficients.
 #[derive(Debug, Clone, Copy)]
 enum Section {
@@ -406,6 +429,10 @@ pub struct InsertState {
     /// the stage `amp_at` (`None` = ahead of all), as the pan.
     volume: f32,
     amp_at: Option<usize>,
+    /// A Kontakt-resampled voice's volume as Kontakt applies it
+    /// ([`Self::with_stepped_volume`]): the value read at each 32-frame step
+    /// of the voice's grid and the one before, ramped over the step.
+    stepped: Option<SteppedVolume>,
 }
 
 impl InsertState {
@@ -427,6 +454,7 @@ impl InsertState {
             pan: None,
             volume: 1.0,
             amp_at: None,
+            stepped: None,
         };
         s.amp_at = s
             .plan
@@ -491,6 +519,22 @@ impl InsertState {
             }
         }
         self.countdown = 0;
+        self
+    }
+
+    /// Apply the volume routes as Kontakt does for a voice it resamples
+    /// itself: read once per 32-frame control step of the voice's own grid,
+    /// ramped linearly to over the next step (`ProcessVoice`
+    /// 0x45bd3c..0x45bdcc), not smoothed per frame.
+    ///
+    /// Ported from KONTRA (FastTrackStudios/kontra,
+    /// `crates/engine/voice/src/lib.rs` `Voice::set_gain_in`/stepped gain @
+    /// aa2d67a75; Apache-2.0, © DerpcatMusic and contributors); changed: on
+    /// the volume routes' product. STRIKEFORCE Absurdo1's first hit
+    /// −54.8 → −92.1 dB.
+    #[must_use]
+    pub fn with_stepped_volume(mut self) -> Self {
+        self.stepped = Some(SteppedVolume::default());
         self
     }
 
@@ -574,9 +618,13 @@ impl InsertState {
             out[0] *= g[0];
             out[1] *= g[1];
         }
+        let volume = match self.stepped.as_mut() {
+            Some(s) => s.next(self.volume),
+            None => self.volume,
+        };
         if self.amp_at.is_none() {
-            out[0] *= self.volume;
-            out[1] *= self.volume;
+            out[0] *= volume;
+            out[1] *= volume;
         }
         // stage by stage, both channels at each (a limiter needs both; the
         // per-channel stages are indifferent to the order)
@@ -608,7 +656,7 @@ impl InsertState {
                     *x *= g[ch];
                 }
                 if self.amp_at == Some(i) {
-                    *x *= self.volume;
+                    *x *= volume;
                 }
             }
         }
@@ -1057,5 +1105,34 @@ mod tests {
         bus.stages[0].knobs = vec![0.0, 0.2, 0.0, 0.0, 1.0, 1.0];
         let plan = InsertPlan::new(&bus, 48_000.0).unwrap();
         assert!(gain_at(plan, 1000.0, 0) < -3.0);
+    }
+
+    /// A stepped volume reads the route at each 32-frame step and ramps to
+    /// it over the next: a controller jump reaches its value 32 frames
+    /// after the step that read it, linearly, never in between steps.
+    #[test]
+    fn a_stepped_volume_ramps_over_its_control_step() {
+        let route = FxRouteSpec {
+            stage: 0,
+            param: "volume".into(),
+            cc: 1,
+            intensity: 1.0,
+            lag_ms: 0.0,
+            points: vec![],
+            env: vec![],
+            source: String::new(),
+            table: vec![],
+        };
+        let plan = InsertPlan::new(&spec("eq", 0.0, vec![1000.0, 1.0, 0.0], vec![route]), 48_000.0).unwrap();
+        let mut st = InsertState::new(plan, 48_000.0, |_| 127).with_stepped_volume();
+        let first: Vec<f32> = (0..32).map(|_| st.tick(1.0, 1.0).0).collect();
+        assert!(first.iter().all(|&g| (g - 1.0).abs() < 1e-6));
+        // CC1 to 0 during the first step: read at the next step's start
+        // (frame 32), ramped to over that step, silent from frame 64
+        st.set_ccs(|_| 0);
+        let out: Vec<f32> = (32..96).map(|_| st.tick(1.0, 1.0).0).collect();
+        assert!((out[0] - 1.0).abs() < 1e-6, "{}", out[0]);
+        assert!((out[16] - 0.5).abs() < 1e-6, "{}", out[16]);
+        assert!(out[32..].iter().all(|g| g.abs() < 1e-6), "{:?}", &out[32..]);
     }
 }

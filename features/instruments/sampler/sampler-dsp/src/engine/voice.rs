@@ -3068,6 +3068,8 @@ impl VoicePool {
         } else {
             let interp = voice.interp.unwrap_or(self.interp);
             if interp.is_kontakt() {
+                // Kontakt resamples it, and applies its gain per control step
+                voice.inserts = voice.inserts.take().map(super::inserts::InsertState::with_stepped_volume);
                 let mut kt = KontaktVoice::new(self.now, interp);
                 kt.serial_first = voice.pitch_modulated;
                 voice.kt = Some(kt);
