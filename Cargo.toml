@@ -577,6 +577,8 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 schemars = { version = "1", default-features = false, features = ["derive"] }
 # The real-time side.
 rtrb = "0.4"
+# VST3, generated from the MIT SDK (MIT OR Apache-2.0): its host and the test plug-in.
+vst3 = "0.3"
 # A sandboxed plug-in's blocks, in memory both processes map (plugin-sandbox).
 memmap2 = "0.9"
 tokio = { version = "1", default-features = false }

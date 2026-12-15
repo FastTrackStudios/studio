@@ -22743,6 +22743,7 @@ dependencies = [
  "clack-extensions",
  "clack-plugin",
  "serde_json",
+ "vst3",
 ]
 
 [[package]]
