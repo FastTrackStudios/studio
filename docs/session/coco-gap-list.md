@@ -35,7 +35,7 @@ on open, reported), *missing* (left out without a word).
 | 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **fixed** (#1300) | The audio item player already followed an item's volume, pan and mute curves; the importer now maps a take's `VOLENV`, `PANENV` and `MUTEENV` to them. |
 | 9 | **VST2 plugin** | 1 Seventh Heaven (VST2) | **no** | No VST2 host. Swap to its VST3 (same vendor state isn't guaranteed). |
 | 10 | **Fade shapes** | 5,744 fade ends (5,700 shape 1, 40 `1.1` on automatic crossfades) | **fixed** (#1310) | Shapes play as REAPER draws them at curve 0 (measured from its renders). The curve (field 6) isn't carried; Coco bends none. |
-| 11 | **Items too short to be** | 2 items (71 ms) on tom T2 | **dropped** | "no item can be that": check the length rule. |
+| 11 | **Fades longer than their item** | 2 items (71 ms) on toms T2 and T3 | **fixed** (#1327) | Their fades are cut as REAPER plays them (fade in kept, fade out over what it leaves; measured), not left out. |
 | 12 | **FX parameter envelopes** | 2 (Timeless 3 sync/offset on Throw, one point each) | **missing** | Not among the 16 imported lanes and not reported. Each is one constant point here, so harmless for Coco; it matters for any real plugin automation. |
 
 ## Every plugin, on battleship
@@ -104,15 +104,27 @@ residual over the whole and per 10 s window).
 |---|---|---|---|---|
 | main at #1297 | +0.96 dB RMS | +0.3 to +2.1 dB (mids) | −14.5 dB | −8.1 dB @620 s |
 | + #1300 (take envelopes: the lead's slate ride) | +0.42 dB | | −22.9 dB | −15.5 dB @340 s |
-| + #1309 (trim envelopes), #1310 (fade shapes) | 0.00 dB | 0.00 dB in every band | **−52.9 dB** | −20.7 dB @140 s |
+| + #1309 (trim envelopes), #1310 (fade shapes) | 0.00 dB | 0.00 dB in every band | −52.9 dB | −20.7 dB @140 s |
+| + #1321 (volume envelopes along the fader, REAPER's `VOLTYPE 1`) | 0.00 dB | 0.00 dB | −56.9 dB | −41.4 dB @220 s |
+| + #1326 (media offset rounded once against the position), #1327 | 0.00 dB | 0.00 dB | **−63.7 dB** | −47.6 dB @240 s |
 
 Lag: none, to a tenth of a sample, in every window. Most of the song nulls
-to −77 dB. Rendered one top-level folder at a time (the others' items
+to −122 dB: float precision, the same samples. Rendered one top-level folder at a time (the others' items
 taken out), every group lined up with the same 320–340 s window (the
 trim ride), Unsorted nulled to −154 dB and Acoustic to −76 dB before the
 fixes.
 
-Left: the windows at 140 s, 210–360 s and 630 s.
+Left: REAPER's automatic crossfade shape `1.1` (40 fade ends, the drum
+edits at 141.7 s): a fast start close to equal power (0.7098 halfway,
+sin's 0.7071), played here as fast start (0.75): peaks of −46 dBFS in the
+residual. Its formula isn't pinned yet.
+
+What REAPER showed along the way, each measured from its own renders and
+kept in the tests that pin them: a volume envelope's `VOLTYPE 1` joins its
+points along the fader (`k(x³ + x⁶)`, read from `ScaleToEnvelopeMode`);
+the trim envelope is `VOLENV3`; a fade's shape is `FADEIN`'s first field
+and its curve the sixth; fades longer than their item are cut, the fade
+out first; an item's media offset is rounded once against its position.
 
 ## Next
 
