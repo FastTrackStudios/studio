@@ -205,12 +205,40 @@ impl Engine {
     /// Render the next `frames` frames as a 32-bit float WAV file, as fast
     /// as the machine can. Only the offline output renders.
     pub fn render_wav(&self, frames: u64) -> Result<Vec<u8>, RenderError> {
+        self.render_wav_while(frames, || true)
+    }
+
+    /// [`render_wav`](Self::render_wav), asking `wanted` before each chunk
+    /// (a whole number of blocks, about a second): when it answers no, the
+    /// render stops there, and the engine's time with it. A render whose
+    /// asker has gone (a closed connection) must not run the song on.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Stopped`] when `wanted` said no; otherwise as
+    /// [`render_wav`](Self::render_wav).
+    pub fn render_wav_while(&self, frames: u64, mut wanted: impl FnMut() -> bool) -> Result<Vec<u8>, RenderError> {
         self.commit()?;
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
             return Err(RenderError::NotOffline);
         };
-        let rendered = offline.render(frames)?;
+        let block = u64::from(self.config.block_frames.max(1));
+        let chunk = u64::from(self.config.rate.hz()).div_ceil(block) * block;
+        let start = offline.status().frames;
+        let mut samples = Vec::new();
+        let mut config = None;
+        while offline.status().frames < start + frames {
+            if !wanted() {
+                return Err(RenderError::Stopped);
+            }
+            let left = start + frames - offline.status().frames;
+            config = Some(offline.render_into(left.min(chunk), &mut samples)?);
+        }
+        let rendered = match config {
+            Some(config) => offline_device::Rendered { config, start, samples },
+            None => offline.render(0)?,
+        };
         let mut wav = std::io::Cursor::new(Vec::new());
         offline_device::write_wav(&rendered, &mut wav)?;
         Ok(wav.into_inner())
@@ -222,6 +250,8 @@ impl Engine {
 pub enum RenderError {
     #[error("rendering needs the offline output; this engine plays to the sound card")]
     NotOffline,
+    #[error("the render was stopped: nobody wanted the rest")]
+    Stopped,
     #[error(transparent)]
     Device(#[from] DeviceError),
     #[error("the graph: {0}")]

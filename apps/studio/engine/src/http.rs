@@ -25,7 +25,10 @@
 
 use song_template::SongTemplate as _;
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -312,6 +315,15 @@ async fn stats(State(engine): State<Arc<Engine>>) -> Json<Value> {
     Json(json!({ "processors": engine.meters(), "sample_rate": engine.config.rate.hz(), "block_frames": engine.config.block_frames }))
 }
 
+/// Whether a render's asker is still there: false once the request is dropped.
+struct Wanted(Arc<AtomicBool>);
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Render on a thread that may block: it runs the whole graph, as fast as it can.
 async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Response {
     let rate = f64::from(engine.config.rate.hz());
@@ -323,11 +335,18 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
         },
     };
     let began = Instant::now();
+    // Dropped with this request (its connection closed): the render stops
+    // at its next chunk rather than running the song on unheard.
+    let wanted = Wanted(Arc::new(AtomicBool::new(true)));
+    let still = wanted.0.clone();
     let rendered = tokio::task::spawn_blocking(move || match seconds {
-        Some(seconds) => engine.render_wav((seconds * rate) as u64).map(|wav| (wav, seconds)),
+        Some(seconds) => engine
+            .render_wav_while((seconds * rate) as u64, || still.load(Ordering::Relaxed))
+            .map(|wav| (wav, seconds)),
         None => engine.render_song_wav().map(|(wav, frames)| (wav, frames as f64 / rate)),
     })
     .await;
+    drop(wanted);
     let took = began.elapsed();
     match rendered {
         Ok(Ok((wav, seconds))) => {
