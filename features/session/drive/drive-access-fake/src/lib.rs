@@ -6,13 +6,22 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use drive_access::{ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+use drive_access::{
+    ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, ProjectInfo, Session, ShareInfo, ShareLink,
+    ShareRequest, Shared, SharedFile, SignedUrl, Subscription,
+};
 
 /// Told each change under `folder` of `org`.
 struct Subscriber {
     org: OrgId,
     folder: DocPath,
     changed: Rc<RefCell<OnChange>>,
+}
+
+/// A project, and its tree parts by id.
+struct Kept {
+    info: ProjectInfo,
+    parts: Vec<(String, DocPath)>,
 }
 
 #[derive(Default)]
@@ -23,6 +32,66 @@ struct State {
     comments: BTreeMap<(ShareLink, DocPath), Vec<Comment>>,
     subscribers: BTreeMap<u64, Subscriber>,
     next: u64,
+    projects: BTreeMap<(OrgId, String), Kept>,
+    /// Links made with `create_share`: opened from their project as it is now.
+    links: BTreeMap<ShareLink, ShareInfo>,
+    /// Ids, tokens and creation times, in order (no clock, no randomness).
+    minted: i64,
+}
+
+impl State {
+    fn signed_in(&self, org: &OrgId) -> Result<(), DriveError> {
+        match self.orgs.contains(org) {
+            true => Ok(()),
+            false => Err(DriveError::Denied),
+        }
+    }
+
+    fn mint(&mut self) -> i64 {
+        self.minted += 1;
+        self.minted
+    }
+
+    fn project(&mut self, org: &OrgId, project: &str) -> Result<&mut Kept, DriveError> {
+        self.signed_in(org)?;
+        self.projects.get_mut(&(org.clone(), project.to_owned())).ok_or_else(|| DriveError::NotFound { path: project.to_owned() })
+    }
+
+    /// `parts` as the project's tree parts, those already there keeping their ids.
+    fn set_parts(&mut self, org: &OrgId, project: &str, parts: &[DocPath]) -> Result<(), DriveError> {
+        let had = std::mem::take(&mut self.project(org, project)?.parts);
+        let kept: Vec<(String, DocPath)> = parts
+            .iter()
+            .map(|path| match had.iter().find(|(_, was)| was == path) {
+                Some(found) => found.clone(),
+                None => (format!("part-{}", self.mint()), path.clone()),
+            })
+            .collect();
+        let entry = self.project(org, project)?;
+        entry.info.parts = kept.iter().map(|(_, path)| path.clone()).collect();
+        entry.parts = kept;
+        Ok(())
+    }
+
+    /// What a link made here opens: its project's parts' files as they are now.
+    fn opened(&self, link: &ShareLink, info: &ShareInfo) -> Option<Shared> {
+        let kept = self.projects.get(&(link.org.clone(), info.project.clone()))?;
+        let files = kept
+            .parts
+            .iter()
+            .flat_map(|(part, folder)| {
+                let label = folder.as_str().rsplit('/').next().unwrap_or_default().to_owned();
+                self.files.iter().filter(move |((org, path), _)| org == &link.org && path != folder && path.is_in(folder)).map(move |((_, path), bytes)| SharedFile {
+                    part: part.clone(),
+                    label: label.clone(),
+                    path: path.clone(),
+                    size: bytes.len() as u64,
+                })
+            })
+            .collect();
+        let project = Project { id: kept.info.id.clone(), name: kept.info.name.clone() };
+        Some(Shared { org: link.org.clone(), project, level: info.level, person: info.person.clone(), expires: info.expires, files })
+    }
 }
 
 /// Drive in memory; clones share it.
@@ -164,7 +233,9 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
-        self.state.borrow().shares.get(link).cloned().ok_or_else(|| DriveError::NotFound { path: link.token.clone() })
+        let state = self.state.borrow();
+        let made = state.links.get(link).and_then(|info| state.opened(link, info));
+        state.shares.get(link).cloned().or(made).ok_or_else(|| DriveError::NotFound { path: link.token.clone() })
     }
 
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
@@ -197,6 +268,77 @@ impl DriveAccess for FakeDrive {
         let id = format!("c{}", said.len() + 1);
         said.push(Comment { id: id.clone(), by: format!("{name} (guest)"), body: body.to_owned(), at_ms, created: 0, resolved: false });
         Ok(id)
+    }
+
+    async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError> {
+        let state = self.state.borrow();
+        state.signed_in(org)?;
+        let mut all: Vec<ProjectInfo> = state.projects.iter().filter(|((of, _), _)| of == org).map(|(_, kept)| kept.info.clone()).collect();
+        all.sort_by_key(|project| project.name.to_lowercase());
+        Ok(all)
+    }
+
+    async fn create_project(&self, org: &OrgId, name: &str, kind: &str, parts: &[DocPath]) -> Result<ProjectInfo, DriveError> {
+        let mut state = self.state.borrow_mut();
+        state.signed_in(org)?;
+        let created = state.mint();
+        let id = format!("project-{created}");
+        let kind = if kind.is_empty() { "Project" } else { kind };
+        let info = ProjectInfo { id: id.clone(), name: name.to_owned(), kind: kind.to_owned(), created, parts: Vec::new(), docs: Vec::new() };
+        state.projects.insert((org.clone(), id.clone()), Kept { info, parts: Vec::new() });
+        state.set_parts(org, &id, parts)?;
+        Ok(state.project(org, &id)?.info.clone())
+    }
+
+    async fn set_parts(&self, org: &OrgId, project: &str, parts: &[DocPath]) -> Result<(), DriveError> {
+        self.state.borrow_mut().set_parts(org, project, parts)
+    }
+
+    async fn link_doc(&self, org: &OrgId, project: &str, doc: &str, on: bool) -> Result<(), DriveError> {
+        let mut state = self.state.borrow_mut();
+        let docs = &mut state.project(org, project)?.info.docs;
+        docs.retain(|each| each != doc);
+        if on {
+            docs.push(doc.to_owned());
+            docs.sort();
+        }
+        Ok(())
+    }
+
+    async fn create_share(&self, org: &OrgId, request: &ShareRequest) -> Result<ShareLink, DriveError> {
+        let mut state = self.state.borrow_mut();
+        state.project(org, &request.project)?;
+        let created = state.mint();
+        let link = ShareLink { org: org.clone(), token: format!("fake-share-{created:08}") };
+        let info = ShareInfo {
+            link: link.clone(),
+            project: request.project.clone(),
+            level: request.level,
+            person: request.person.clone(),
+            created,
+            expires: request.expires,
+            download: request.download,
+        };
+        state.links.insert(link.clone(), info);
+        Ok(link)
+    }
+
+    async fn shares(&self, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError> {
+        let mut state = self.state.borrow_mut();
+        state.project(org, project)?;
+        let mut all: Vec<ShareInfo> = state.links.values().filter(|info| &info.link.org == org && info.project == project).cloned().collect();
+        all.sort_by_key(|info| std::cmp::Reverse(info.created));
+        Ok(all)
+    }
+
+    async fn remove_share(&self, org: &OrgId, token: &str) -> Result<(), DriveError> {
+        let mut state = self.state.borrow_mut();
+        state.signed_in(org)?;
+        let link = ShareLink { org: org.clone(), token: token.to_owned() };
+        match state.links.remove(&link) {
+            Some(_) => Ok(()),
+            None => Err(DriveError::NotFound { path: token.to_owned() }),
+        }
     }
 }
 

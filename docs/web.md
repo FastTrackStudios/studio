@@ -390,6 +390,11 @@ kept in step. What the page uses of it:
 | `write(org, path, bytes, base)` | `PUT /blobs/{hash}` (BLAKE3), then the file's `size`/`hash` set in `{org}/drive:files` over `/sync` (`web-drive-access::tree`) |
 | `open_share(link)` | `GET /s/{space}/{token}/grant`; the link's files then read by `GET /s/{space}/{token}/file?part=&path=` |
 | `comments(link, path)`, `comment(…)` | `GET`, `POST /s/{space}/{token}/comments` |
+| `projects(org)` | the org's registry document `{org}/drive:space` over `/sync`, read with Drive's `drive_files::projects::projects`: each project's id, name, kind (schema.org: `MusicEvent`, `MusicRecording`…), created, its tree parts (`location` `drive`) and linked documents |
+| `create_project(org, name, kind, parts)`, `set_parts(org, project, parts)` | `{org}/drive:space` over `/sync`: `add_project`, then a part per tree folder (`add_part`, location `drive`, labelled by the folder's name); `set_parts` removes the tree parts not named and adds the new ones, the kept ones keep their ids |
+| `link_doc(org, project, doc, on)` | `{org}/drive:space` over `/sync`: `link_doc` |
+| `create_share(org, request)` | `{org}/drive:space` over `/sync`: `add_share_grant` with a random UUID token (`getrandom`: the browser's `crypto.getRandomValues`), its level, person, kinds, download and expiry (Drive keeps ms; the contract says seconds) |
+| `shares(org, project)`, `remove_share(org, token)` | `{org}/drive:space` over `/sync`: `shares` (newest first), `remove_share` |
 
 **Sign-in** (`web-drive-access::sign_in`, ported from Drive's own web
 app): fts-auth (`auth.fasttrackstudio.app`) with PKCE, the `drive`
@@ -427,11 +432,22 @@ A share link writes nothing yet (Drive's "not built yet" 2).
 **Comments** on a link's files (`comments`, `comment`) are in the
 contract and Drive's client; no page shows them yet.
 
+**Projects and links** are written as Drive's own documents, with no
+route of Drive's own: the page opens the org's registry over `/sync`,
+edits it with `drive-files`' functions (built for wasm with
+`default-features = false`, the same rev as `drive-client`) and commits.
+Signed in only: a page opened with a share link, or nobody signed in, is
+refused (`DriveError::Denied`); an unknown project is `NotFound`.
+
 **A share link** opens the setlist among its files (the first
 `.setlist`). **Asked of Drive** (its "not built yet" 1): a link over
 Drive-tree folders whose grant lists each file by its tree path
 (`Studio/Setlists/…`, `Studio/Songs/…`), the setlist and what it
-references; the page then reads them as it reads a signed-in org.
+references; the page then reads them as it reads a signed-in org. Today
+Drive's node skips a project's tree parts when it resolves a link
+(`crates/drive-node/src/share.rs`, `resolve`: `if part.in_tree() {
+continue; }`), so a link made for a project of tree parts opens with no
+files until Drive serves them.
 
 **`drive-client`** (Drive's `/sync` over Loro, a git dependency at
 Drive's `main`) is wasm-only in `web-drive-access`. On wasm it needs
@@ -445,7 +461,10 @@ folder lists its files and folders with their sizes; a file reads back
 as listed; a range is exactly those bytes; a missing file or org is
 refused; a change under a subscribed folder is told until the
 subscription is dropped; a share link opens its own files and an unknown
-one is refused. `drive-access-fake` passes it. Drive's node could run it
+one is refused; a project made is listed with its parts and documents, a
+link made for it opens its parts' files at its level and for its person
+and is listed until removed, and an unknown project is refused.
+`drive-access-fake` passes it. Drive's node could run it
 against itself through `web-drive-access` natively once that has a
 native `fetch`.
 
