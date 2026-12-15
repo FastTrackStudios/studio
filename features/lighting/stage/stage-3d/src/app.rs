@@ -139,11 +139,11 @@ pub struct VizConfig {
 /// people, props and screen stills.
 #[must_use]
 pub fn default_assets_dir() -> String {
-    // In an installed app: `<program's folder>/../Resources/stage-viz-assets`
-    // (macOS's Contents/Resources) or `../lib/Studio/stage-viz-assets`
+    // In an installed app: `<program's folder>/../Resources/visualizer-3d-assets`
+    // (macOS's Contents/Resources) or `../lib/Studio/visualizer-3d-assets`
     // (Linux's /usr/lib/Studio), when it is there; else the checkout's.
     let folder = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok()).and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
-    let bundled = ["../Resources/stage-viz-assets", "../lib/Studio/stage-viz-assets"]
+    let bundled = ["../Resources/visualizer-3d-assets", "../lib/Studio/visualizer-3d-assets"]
         .into_iter()
         .filter_map(|inside| folder.as_ref().map(|folder| folder.join(inside)))
         .find(|candidate| candidate.is_dir());
@@ -1163,7 +1163,7 @@ pub fn run(config: VizConfig, input: &Input, gdtf: Option<GdtfLibrary>) {
     match config.snapshot.clone() {
         Some(path) => {
             let arrived = input.frame.is_some() || wait_for_dmx(&dmx, config.wait);
-            tracing::info!(arrived, wait_secs = config.wait.as_secs_f64(), "stage-viz: still");
+            tracing::info!(arrived, wait_secs = config.wait.as_secs_f64(), "visualizer-3d: still");
             run_snapshot(config, dmx, gdtf, &path);
         }
         None => run_windowed(config, dmx, gdtf),
@@ -1244,10 +1244,10 @@ fn run_windowed(
                 })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Stage".into(),
+                        title: "3D Visualizer".into(),
                         // The Wayland app id / X11 WM_CLASS: what a window
                         // rule matches (fullscreen on the stage monitor).
-                        name: Some("dev.fts.stage-viz".into()),
+                        name: Some("dev.fts.visualizer-3d".into()),
                         resolution: (width, height).into(),
                         mode: window_mode(),
                         ..default()
@@ -1524,7 +1524,7 @@ fn run_snapshot(
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     if !path.exists() {
-        tracing::error!(path = %path.display(), "stage-viz: the snapshot never reached its file");
+        tracing::error!(path = %path.display(), "visualizer-3d: the snapshot never reached its file");
     }
 }
 

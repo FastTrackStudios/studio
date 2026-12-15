@@ -1,7 +1,7 @@
 //! Ignition's main page (the Console) without the engine: a desk made from
 //! the repo's own libraries (the Ignition looks and presets, the effect
 //! library's tags, a venue's colour palettes) and a busk put in a state.
-//! The stage's feed is Studio's own visualizer (`stage-viz`, drawn by the
+//! The stage's feed is Studio's own visualizer (`visualizer-3d`, drawn by the
 //! app), so here the stage area is left empty; shoot the page in Studio to
 //! see it with the stage. What the page asks of the desk is printed.
 //!

@@ -468,16 +468,16 @@ fn listen_sacn_standard(universes: &DmxUniverses, max_universe: u16) {
     let mut receiver = match SacnReceiver::with_ip(addr, None) {
         Ok(r) => r,
         Err(e) => {
-            tracing::warn!(error = ?e, "stage-viz: the sACN receiver did not start; no live sACN input");
+            tracing::warn!(error = ?e, "visualizer-3d: the sACN receiver did not start; no live sACN input");
             return;
         }
     };
     let wanted: Vec<u16> = (1..=max_universe.max(1)).collect();
     if let Err(e) = receiver.listen_universes(&wanted) {
-        tracing::warn!(error = ?e, "stage-viz: sACN could not join its universes");
+        tracing::warn!(error = ?e, "visualizer-3d: sACN could not join its universes");
         return;
     }
-    tracing::info!(max_universe, port = SACN_PORT, "stage-viz: sACN listening");
+    tracing::info!(max_universe, port = SACN_PORT, "visualizer-3d: sACN listening");
     loop {
         match receiver.recv(Some(Duration::from_secs(2))) {
             Ok(packets) => {
@@ -491,7 +491,7 @@ fn listen_sacn_standard(universes: &DmxUniverses, max_universe: u16) {
             {
                 // No data this tick — expected between cues/blackouts.
             }
-            Err(e) => tracing::debug!(error = ?e, "stage-viz: sACN receive"),
+            Err(e) => tracing::debug!(error = ?e, "visualizer-3d: sACN receive"),
         }
     }
 }
@@ -501,11 +501,11 @@ fn listen_sacn_on(universes: &DmxUniverses, max_universe: u16, port: u16) {
     let socket = match UdpSocket::bind(("0.0.0.0", port)) {
         Ok(s) => s,
         Err(e) => {
-            tracing::warn!(error = %e, port, "stage-viz: the sACN port did not bind; no live sACN input");
+            tracing::warn!(error = %e, port, "visualizer-3d: the sACN port did not bind; no live sACN input");
             return;
         }
     };
-    tracing::info!(max_universe, port, "stage-viz: sACN listening (unicast)");
+    tracing::info!(max_universe, port, "visualizer-3d: sACN listening (unicast)");
     listen_sacn_socket(universes, max_universe, &socket);
 }
 
@@ -524,7 +524,7 @@ fn listen_sacn_socket(universes: &DmxUniverses, max_universe: u16, socket: &UdpS
         let len = match socket.recv_from(&mut buf) {
             Ok((len, _from)) => len,
             Err(e) => {
-                tracing::debug!(error = %e, "stage-viz: sACN receive");
+                tracing::debug!(error = %e, "visualizer-3d: sACN receive");
                 continue;
             }
         };
@@ -566,17 +566,17 @@ pub fn spawn_artnet_listener(universes: DmxUniverses, by_port: HashMap<u16, u16>
         let socket = match UdpSocket::bind(("0.0.0.0", port)) {
             Ok(s) => s,
             Err(e) => {
-                tracing::warn!(error = %e, "stage-viz: the Art-Net port did not bind; no live Art-Net input");
+                tracing::warn!(error = %e, "visualizer-3d: the Art-Net port did not bind; no live Art-Net input");
                 return;
             }
         };
-        tracing::info!(port, "stage-viz: Art-Net listening");
+        tracing::info!(port, "visualizer-3d: Art-Net listening");
         let mut buf = [0u8; 1024];
         loop {
             let (len, _from) = match socket.recv_from(&mut buf) {
                 Ok(v) => v,
                 Err(e) => {
-                    tracing::debug!(error = %e, "stage-viz: Art-Net receive");
+                    tracing::debug!(error = %e, "visualizer-3d: Art-Net receive");
                     continue;
                 }
             };

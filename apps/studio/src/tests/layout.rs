@@ -575,17 +575,17 @@ fn a_song_switch_keeps_the_3d_stages_viewer_and_its_view() {
 }
 
 /// The pane's own paint path (the shared importer, a real wgpu device) on
-/// the real viewer (`target/debug/stage-viz`: `cargo build -p stage-viz`)
+/// the real viewer (`target/debug/visualizer-3d`: `cargo build -p visualizer-3d`)
 /// through four song switches, each with the pane's widget made again:
 /// every time a newer frame, from the same process. It draws on the GPU:
 /// `cargo test -p studio --lib layout:: -- --ignored song_switches`.
 #[test]
-#[ignore = "draws on the GPU and needs target/debug/stage-viz"]
+#[ignore = "draws on the GPU and needs target/debug/visualizer-3d"]
 fn song_switches_keep_new_frames_coming_to_the_pane() {
     use architect_process_view::host;
     use std::time::{Duration, Instant};
-    let viewer_program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/stage-viz");
-    assert!(viewer_program.is_file(), "build it first: cargo build -p stage-viz");
+    let viewer_program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/visualizer-3d");
+    assert!(viewer_program.is_file(), "build it first: cargo build -p visualizer-3d");
     // SAFETY: an ignored test, run alone; nothing else reads it meanwhile.
     unsafe { std::env::set_var(crate::stage_pane::PROGRAM_ENV, &viewer_program) };
     let instance = wgpu::Instance::default();

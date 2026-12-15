@@ -6,7 +6,7 @@
 #   just bundle-linux    # target/desktop/Studio-<v>-linux-<arch>.{AppImage,deb}
 #
 # What ships: one program, `studio` (the window, the engine in process, the
-# CLI and `studio mcp`), and beside it `stage-viz`, the 3D stage's own
+# CLI and `studio mcp`), and beside it `visualizer-3d`, the 3D stage's own
 # program, which the stage pane starts from the program's folder.
 
 [application]
@@ -26,20 +26,20 @@ icon = ["../../scripts/desktop/icon-1024.png"]
 # /usr/lib/Studio on Linux, where `lighting_data::root` and
 # `stage_3d::app::default_assets_dir` look.
 #   lighting-data/data   the venues (the Venue screenset's stage), GDTF models, profiles, the library
-#   stage-viz-assets     the 3D stage's people, props and fixture meshes (a link to stage-3d/assets)
-resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
+#   visualizer-3d-assets     the 3D stage's people, props and fixture meshes (a link to stage-3d/assets)
+resources = ["../../features/lighting/shared/lighting-data", "bundle/visualizer-3d-assets"]
 # The sidecars: dx copies `<path>-<target triple>` beside `studio` under
 # its name (Contents/MacOS, /usr/bin). scripts/bundle/lib.sh builds them
-# there first (build_stage_viz, build_plugin_helpers); dx builds only
+# there first (build_visualizer_3d, build_plugin_helpers); dx builds only
 # `studio`. `sandboxed-plugin` runs a plug-in in a sandbox of its own and
 # reads VST3 bundles for the scan; `clap-scan` reads CLAP bundles.
-external_bin = ["../../target/bundle/stage-viz", "../../target/bundle/sandboxed-plugin", "../../target/bundle/clap-scan"]
+external_bin = ["../../target/bundle/visualizer-3d", "../../target/bundle/sandboxed-plugin", "../../target/bundle/clap-scan"]
 
 [bundle.macos]
 minimum_system_version = "13.0"
 # The Developer ID identity in airlock's build keychain (fts-build.keychain,
 # on the search list). dx signs Contents/MacOS/studio, then the .app with
-# --deep (stage-viz with it), hardened runtime on, and the .dmg.
+# --deep (visualizer-3d with it), hardened runtime on, and the .dmg.
 signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
 entitlements = "bundle/macos.entitlements"
 hardened_runtime = true

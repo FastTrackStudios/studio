@@ -21140,20 +21140,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stage-viz"
-version = "26.12.3"
-dependencies = [
- "anyhow",
- "architect-process-view",
- "bevy",
- "lighting-data",
- "serde_json",
- "stage-3d",
- "telemetry",
- "tracing",
-]
-
-[[package]]
 name = "stage-web"
 version = "26.12.3"
 dependencies = [
@@ -25444,6 +25430,20 @@ dependencies = [
  "transport",
  "view-fixtures",
  "view-shell",
+]
+
+[[package]]
+name = "visualizer-3d"
+version = "26.12.3"
+dependencies = [
+ "anyhow",
+ "architect-process-view",
+ "bevy",
+ "lighting-data",
+ "serde_json",
+ "stage-3d",
+ "telemetry",
+ "tracing",
 ]
 
 [[package]]

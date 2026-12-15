@@ -959,7 +959,7 @@ fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut read
 /// open on it): the session's own, following the playhead, edited in
 /// place; else as its `.session` file has them (a project of its own open
 /// in the window), or why there's none. On Lights, the 3D stage on the
-/// venue the song's session is paired with (the stage-viz pane), its view kept still in BLIND (`blind`).
+/// venue the song's session is paired with (the visualizer-3d pane), its view kept still in BLIND (`blind`).
 fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool, wide: bool) -> Element {
     let width = width as f32;
     // The page each tab shows: the table the phone app routes by too.
@@ -1031,7 +1031,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                 },
             }
         }
-        // Ignition's tabs: the stage-viz pane in the 16:9 feed (it renders
+        // Ignition's tabs: the visualizer-3d pane in the 16:9 feed (it renders
         // at the pane's size), the tab's controls under it.
         Some(tab) if tab.is_lights() => match &read.venue.clone().or_else(|| unpaired_venue(read.loading)) {
             Some((venue, universes)) => {

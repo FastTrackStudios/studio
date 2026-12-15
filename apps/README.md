@@ -20,7 +20,7 @@ Every folder here is a binary or an assembly. Each has its own `README.md` sayin
 |---|---|
 | Assemblies (name implementations and wire them; no logic) | [`studio-assembly`](studio-assembly/README.md) (desktop), [`signal-assembly`](signal-assembly/README.md) (Signal on a desktop), [`studio-ios-assembly`](studio-ios-assembly/README.md) (phone, status unclear), [`studio-web-assembly`](studio-web-assembly/README.md) (web), [`studio-engine`](studio-engine/README.md) (the native engine) |
 | Web modules and pages | [`signal-web`](signal-web/README.md) (Signal's rig in an AudioWorklet), [`studio-web-engine`](studio-web-engine/README.md) (the web audio engine), [`stage-page`](stage-page/README.md) (the 3D stage page) |
-| Processes | [`engine`](engine/README.md) (the engine and its command line), [`device-relay`](device-relay/README.md) (MCP across devices), [`stage-viz`](stage-viz/README.md) (the 3D stage viewer) |
+| Processes | [`engine`](engine/README.md) (the engine and its command line), [`device-relay`](device-relay/README.md) (MCP across devices), [`visualizer-3d`](visualizer-3d/README.md) (the 3D stage viewer) |
 | Tools | [`kf`](kf/README.md) (chart command line), [`keyflow-lsp`](keyflow-lsp/README.md) (editor language server), [`studio-connect-ableton`](studio-connect-ableton/README.md) (the friend's Ableton installer) |
 | Dev tools and benchmarks | [`view-bench`](view-bench/README.md), [`view-bench-join`](view-bench-join/README.md), [`chart-bench`](chart-bench/README.md), [`launcher-dev`](launcher-dev/README.md), [`showcase`](showcase/README.md), [`arrangement-raw`](arrangement-raw/README.md) |
 

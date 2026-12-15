@@ -17,7 +17,7 @@
 //!
 //! `data/gdtf` holds old Studio's GDTF profiles, unchanged (31 files, 8.7
 //! MB, none over 1 MB): the 3D stage draws each fixture from the one
-//! `aliases.json` or its name finds (`stage_viz::paths`).
+//! `aliases.json` or its name finds (`visualizer_3d::paths`).
 //!
 //! Left out (each over 1 MB, or read by nothing here): the rest of
 //! `data/songs/jt-recital`, `data/venues/room138-cbu/daslight` (21 MB) and

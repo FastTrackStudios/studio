@@ -442,7 +442,7 @@ Per platform, what each assembly names:
 | timeline playback + lighting engine | `studio-engine` (native, real time; `Output::Null` for Ignition and Signal) | the same, in process | `studio-web-engine` (AudioWorklet clock) |
 | storage (`setlist::SetlistStore`, a song's files) | `setlist-files` | `setlist-files` over Documents + `library-bundle` | Drive over HTTP |
 | DMX out (Ignition) | `dmx-artnet` (sACN, Art-Net, USB) | `dmx-artnet` (sACN), a backup holder | none: drives a lights machine over `ignition-link` |
-| 3D stage feed (Ignition) | `stage-feed-viewer` (stage-viz process) | `stage-feed-inprocess` (Metal textures) | `stage-feed-inprocess` (WebGPU), later |
+| 3D stage feed (Ignition) | `stage-feed-viewer` (visualizer-3d process) | `stage-feed-inprocess` (Metal textures) | `stage-feed-inprocess` (WebGPU), later |
 | joining the session (carrier) | `lan-carrier`, `socket-carrier` | `lan-carrier` | a WebSocket carrier |
 | Signal hosting | in process (track insert) or remote | in process or remote | remote, or in process in the AudioWorklet |
 | audio session | `audio-session-none` | `audio-session-ios` | `audio-session-none` |

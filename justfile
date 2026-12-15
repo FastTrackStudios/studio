@@ -234,7 +234,7 @@ studio-fast path="" *args="": helpers
 # Every phone page shot headless by Studio itself (apps/studio/gallery/phone.txt; `--windowed` to check against a real
 # window, `--only <word>`, `--help`), with the window's libraries so the 3D stage draws.
 phone-gallery *args="":
-    cargo build --profile release-fast -p studio -p stage-viz
+    cargo build --profile release-fast -p studio -p visualizer-3d
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio gallery {{args}}
@@ -409,7 +409,7 @@ showcase script="three-clients" *args="":
 # Ignition's main pages (apps/ignition/gallery/pages.txt) at desktop, iPad and iPhone sizes, 2 pixels a point, on the
 # made-up library in a home of its own, into docs/ignition/pages/ (README.md the index): `just ignition-pages-gallery`
 ignition-pages-gallery:
-    cargo build --profile release-fast -p ignition -p stage-viz --bin ignition --bin stage-viz --example made_up_library
+    cargo build --profile release-fast -p ignition -p visualizer-3d --bin ignition --bin visualizer-3d --example made_up_library
     rm -rf target/ignition-gallery && mkdir -p target/ignition-gallery/home
     target/release-fast/examples/made_up_library target/ignition-gallery/library
     rm -rf docs/ignition/pages
