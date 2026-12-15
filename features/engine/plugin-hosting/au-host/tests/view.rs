@@ -45,10 +45,17 @@ mod mac {
         }
     }
 
-    /// Windows that are views (by address, made and let go of on the main thread).
+    /// A window that's a view (by address, made and let go of on the main thread).
+    struct Window {
+        view: usize,
+        title: String,
+        size: (u32, u32),
+    }
+
+    /// Windows that are views.
     #[derive(Default)]
     struct Views {
-        open: Mutex<BTreeMap<u64, (usize, String, (u32, u32))>>,
+        open: Mutex<BTreeMap<u64, Window>>,
         closed: Mutex<Vec<u64>>,
         next: Mutex<u64>,
         opened: Mutex<u32>,
@@ -61,7 +68,7 @@ mod mac {
             let mut next = self.next.lock().unwrap();
             *next += 1;
             *self.opened.lock().unwrap() += 1;
-            self.open.lock().unwrap().insert(*next, (view, title, (width, height)));
+            self.open.lock().unwrap().insert(*next, Window { view, title, size: (width, height) });
             Ok(EditorWindow {
                 id: *next,
                 parent: ParentWindow::Cocoa { view },
@@ -70,15 +77,15 @@ mod mac {
 
         fn resize(&self, id: u64, width: u32, height: u32) {
             if let Some(window) = self.open.lock().unwrap().get_mut(&id) {
-                window.2 = (width, height);
+                window.size = (width, height);
             }
         }
 
         fn close(&self, id: u64) {
             assert!(MainThreadMarker::new().is_some(), "closed on the main thread");
-            if let Some((view, ..)) = self.open.lock().unwrap().remove(&id) {
+            if let Some(window) = self.open.lock().unwrap().remove(&id) {
                 // SAFETY: the view `open` made and gave up as a raw pointer, taken back once.
-                drop(unsafe { Retained::from_raw(view as *mut NSView) });
+                drop(unsafe { Retained::from_raw(window.view as *mut NSView) });
             }
         }
 
@@ -92,10 +99,10 @@ mod mac {
         fn the_one(&self) -> Option<(String, (u32, u32), usize)> {
             let open = self.open.lock().unwrap();
             assert!(open.len() <= 1, "one window at most");
-            open.values().next().map(|(view, title, size)| {
+            open.values().next().map(|window| {
                 // SAFETY: a view `open` made, alive while it's in `open`; on the main thread.
-                let view = unsafe { &*(*view as *const NSView) };
-                (title.clone(), *size, view.subviews().count())
+                let view = unsafe { &*(window.view as *const NSView) };
+                (window.title.clone(), window.size, view.subviews().count())
             })
         }
 
