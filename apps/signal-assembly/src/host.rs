@@ -718,6 +718,8 @@ fn session_file(folder: &Path) -> Option<PathBuf> {
 
 /// The last rig chosen, kept in Signal's home: what a plain start loads.
 pub const LAST_RIG: &str = "last-rig.json";
+/// The rig screen's layout choices in Signal's home (`ViewPrefs`).
+pub const VIEW_PREFS: &str = "view.json";
 
 /// `name` remembered as the last rig chosen (Signal's own file).
 fn remember_rig(home: &Path, name: &str) {
@@ -1018,6 +1020,17 @@ impl SignalHost for Desktop {
     fn patches(&self) -> Vec<String> {
         let profile = self.state.borrow().playing.as_ref().map(|playing| playing.profile.clone()).unwrap_or_else(|| self.library_profile());
         profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(|patch| patch.name.clone())).collect()
+    }
+
+    fn view_prefs(&self) -> String {
+        std::fs::read_to_string(self.home.join(VIEW_PREFS)).unwrap_or_default()
+    }
+
+    fn set_view_prefs(&self, json: &str) {
+        let path = self.home.join(VIEW_PREFS);
+        if let Err(why) = std::fs::create_dir_all(&self.home).and_then(|()| std::fs::write(&path, json)) {
+            tracing::warn!(%why, path = %path.display(), "signal: the screen's layout wasn't kept");
+        }
     }
 
     fn auto_patches(&self) -> Option<signal_pages::AutoNow> {

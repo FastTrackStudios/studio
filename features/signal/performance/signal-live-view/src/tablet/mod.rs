@@ -24,6 +24,7 @@ mod marks;
 #[allow(dead_code)]
 pub mod menu;
 mod preset_bar;
+mod prefs;
 mod routing;
 #[allow(dead_code)]
 mod routing_canvas;
@@ -43,6 +44,7 @@ use std::{rc::Rc, time::Duration};
 
 use dioxus::prelude::*;
 
+pub use self::prefs::{PrefsHost, ViewPrefs};
 pub use self::shell::{WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
 use self::tokens::*;
@@ -156,6 +158,9 @@ pub struct Around {
     /// Program mode's host: whether Signal follows another system now,
     /// and the app's `program` (a patch into the section the show is in).
     pub program: Option<ProgramHost>,
+    /// The player's layout choices, kept by the app across starts. None:
+    /// the defaults, kept for this run only.
+    pub prefs: Option<PrefsHost>,
 }
 
 /// What program mode needs of the app.
@@ -375,9 +380,20 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _ }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
-        None => (rsx! {}, None, false, None, None, None, None, None),
+    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs),
+        None => (rsx! {}, None, false, None, None, None, None, None, None),
+    };
+    // The layout choices: the app's at the start, each change handed back.
+    let mut prefs = use_signal(|| kept.as_ref().map(|kept| kept.now).unwrap_or_default());
+    let keep = kept.map(|kept| kept.on_change);
+    let mut change_prefs = move |change: &dyn Fn(&mut ViewPrefs)| {
+        let mut next = *prefs.peek();
+        change(&mut next);
+        prefs.set(next);
+        if let Some(keep) = keep {
+            keep.call(next);
+        }
     };
     let has_chart = chart.is_some();
     // The chart first when the app lends one, as old Signal's gig opened.
@@ -455,10 +471,16 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     if fx_on() {
                         Dock { fx_row::FxRow {} }
                     } else if docked() {
-                        // Condensed, as old Signal's iPad had them under the
-                        // chart (its `TouchSwitches` Compact: both rows, 38
-                        // + 58), the owner's reference (2026-12-12).
-                        Dock { switches::TouchSwitches { compact: true } }
+                        // Collapsed by default, as old Signal's iPad had them
+                        // under the chart (its `TouchSwitches` Compact: both
+                        // rows, 38 + 58), the owner's reference (2026-12-12);
+                        // full (Normal) by the player's choice.
+                        Dock {
+                            switches::SwitchesDock {
+                                collapsed: prefs().switches_collapsed,
+                                on_collapsed: move |collapsed: bool| change_prefs(&|p: &mut ViewPrefs| p.switches_collapsed = collapsed),
+                            }
+                        }
                     }
                 }
             }
