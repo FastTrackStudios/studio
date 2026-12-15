@@ -192,6 +192,9 @@ pub fn open(file: &ReaperProject) -> Opened {
         &Place::Master,
         &mut notes,
     );
+    let mut master_chain = master_chain;
+    // MASTER_FX 0: the master's effects switched off as one.
+    master_chain.chain.bypass = file.properties.master_fx == Some(0);
     parts.effects.push(master_chain);
     parts.envelopes.extend(master_envelopes);
     // The sends first (their ids don't depend on anything after), so a
@@ -222,7 +225,9 @@ pub fn open(file: &ReaperProject) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            // FX 0: the track's effects switched off as one (its chain's bypass).
+            owned.chain.bypass = !from.fx_enabled;
             parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
