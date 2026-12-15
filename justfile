@@ -595,6 +595,11 @@ web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudi
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
 
+# FastTrackStudio's bundle in headless Chrome: Home, a set, Lineup, Send, a
+# musician's page, a chart engraved, Play (`just web-app-fasttrackstudio` first).
+web-check-fasttrackstudio:
+    node tests/web/hub-check.mjs target/dx/fasttrackstudio/release/web/public
+
 # The three apps opening a library as big as a real one (tens of thousands of
 # folders: sample libraries, a song's Media and Backups), from a throwaway Drive
 # node: each reaches the Overview in seconds, by a few dozen requests.

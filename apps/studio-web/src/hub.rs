@@ -201,11 +201,6 @@ pub fn Hub(ready: Ready) -> Element {
     };
     let org = library.org.0.clone();
     let here = at();
-    let place = match &here {
-        At::People => Place::Home,
-        At::Home => Place::Home,
-        At::Set(..) | At::Play(..) | At::Mine(..) | At::Sheet(..) => Place::Setlists,
-    };
     let note = ready.note.clone();
     let page = match here.clone() {
         At::Play(id, song) => {
@@ -222,14 +217,14 @@ pub fn Hub(ready: Ready) -> Element {
                 style { {setlist_planner::STYLE} }
                 div { class: "fts fts-playing", "data-fts-play-page": "",
                     div { class: "fts-playbar",
-                        button { class: "fts-btn fts-quiet", "data-fts-back": "", onclick: {
+                        button { class: "fts-btn fts-quiet", "data-fts-back": "", "aria-label": "Back to the set", onclick: {
                             let mut go = go;
                             let back = match ready.link_for.clone() {
                                 Some(person) => At::Mine(id.clone(), person),
                                 None => At::Set(id.clone(), SetPage::Songs),
                             };
                             move |_| go(back.clone())
-                        }, Icon { name: IconName::Back } "{name}" }
+                        }, Icon { name: IconName::Back } span { class: "fts-play-name", "{name}" } }
                     }
                     div { class: "fts-player", Studio { key: "{id.0}-{song}", ready: played } }
                 }
@@ -382,7 +377,7 @@ pub fn Hub(ready: Ready) -> Element {
                 div { class: "fts-brand", span { class: "fts-mark", "F" } "FastTrackStudio" }
                 div { class: "fts-org", title: "Organization", "{org_name}" }
                 if !on_link {
-                button { class: "fts-place", "aria-current": if place == Place::Home && here != At::People { "page" } else { "false" }, "data-fts-place": "home",
+                button { class: "fts-place", "aria-current": if here != At::People { "page" } else { "false" }, "data-fts-place": "home",
                     onclick: {
                         let mut go = go;
                         move |_| go(At::Home)

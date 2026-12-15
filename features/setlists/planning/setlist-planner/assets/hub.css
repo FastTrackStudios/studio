@@ -191,7 +191,9 @@
 .fts-sheet { display: flex; flex-direction: column; gap: 12px; }
 .fts-sheet-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fts-sheet-title { flex: 1; min-width: 0; font-weight: 680; }
-.fts-sheet-page { background: #fff; border-radius: 6px; overflow: hidden; }
+.fts-sheet-page { display: flex; flex-direction: column; height: calc(100vh - 200px); height: calc(100dvh - 200px); min-height: 420px; border-radius: 6px; overflow: hidden; }
+.fts-sheet-page > * { flex: 1 1 0; min-height: 0; }
+@media (max-width: 760px) { .fts-sheet-page { height: calc(100dvh - 210px); } }
 @media print {
   .fts-rail, .fts-playbar, .fts-sheet-head, .fts-head, .fts-noprint { display: none !important; }
   .fts, .fts-main, .fts-page { background: #fff !important; padding: 0 !important; margin: 0 !important; }
@@ -202,5 +204,10 @@
 
 /* Playing a song: the Launcher's Chart under a bar back to the set. */
 .fts.fts-playing { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-.fts-playbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--sheet); border-bottom: 1px solid var(--rule); }
+.fts-playbar { position: fixed; z-index: 1000; left: 12px; bottom: 12px; display: flex; align-items: center; padding: 4px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 6px 24px rgb(0 0 0 / .45); }
+@media (max-width: 760px) {
+  .fts-playbar { top: calc(6px + env(safe-area-inset-top)); bottom: auto; left: 8px; padding: 2px; border-radius: 999px; }
+  .fts-playbar .fts-btn { min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 999px; }
+  .fts-playbar .fts-play-name { display: none; }
+}
 .fts-player { flex: 1; min-height: 0; position: relative; }
