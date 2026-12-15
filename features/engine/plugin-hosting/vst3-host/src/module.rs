@@ -95,9 +95,9 @@ pub struct Module {
     factory: Option<ComPtr<IPluginFactory>>,
     library: libloading::Library,
     pub bundle: PathBuf,
-    /// The bundle as `BundleEntry` was given it (macOS).
+    /// The bundle as `BundleEntry` was given it (macOS), kept, never read.
     #[cfg(target_os = "macos")]
-    cf_bundle: Option<objc2_core_foundation::CFRetained<objc2_core_foundation::CFBundle>>,
+    _cf_bundle: Option<objc2_core_foundation::CFRetained<objc2_core_foundation::CFBundle>>,
 }
 
 impl Module {
@@ -132,7 +132,7 @@ impl Module {
             library,
             bundle: bundle.to_path_buf(),
             #[cfg(target_os = "macos")]
-            cf_bundle,
+            _cf_bundle: cf_bundle,
         })
     }
 
