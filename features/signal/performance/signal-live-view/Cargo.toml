@@ -49,6 +49,10 @@ bytemuck.workspace = true
 # A browser's timers.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 futures-timer = { workspace = true, features = ["wasm-bindgen"] }
+# A face in a browser: drawn on the CPU from its markup (`tablet::web_face`).
+block-faces = { workspace = true, features = ["face-surface"] }
+# frame's ids in a browser take their randomness from it.
+uuid = { workspace = true, features = ["js"] }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]

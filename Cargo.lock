@@ -20230,6 +20230,7 @@ dependencies = [
  "signal-widgets",
  "tracing",
  "tuner-dsp",
+ "uuid",
  "vello",
  "web-time",
 ]
