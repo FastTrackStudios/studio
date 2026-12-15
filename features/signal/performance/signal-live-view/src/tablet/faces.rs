@@ -82,7 +82,8 @@ pub struct Pick<'a> {
 }
 
 /// The face that edits a block of `kind` (`delay`, `reverb`, `gate`,
-/// `comp`, `eq`, `cab`, `nam`), if the manifest has one.
+/// `comp`, `eq`, `cab`, `nam`, `modulation`, `pitch`, `unison`), if the
+/// manifest has one.
 #[must_use]
 pub fn editor_face(kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
     editor_face_in(manifest()?, kind, pick)
@@ -100,6 +101,18 @@ pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorF
         "eq" if pick.bands => doc.get("eq")?,
         "cab" => doc.get("cab")?,
         "nam" => by_words(doc.get("amps")?, pick.capture)?,
+        // A modulation profile's family: the wah's own unit, else the
+        // modulation faces' (the chorus for none).
+        "modulation" if pick.algorithm == Some("wah") => by_words(doc.get("input")?, "wah")?,
+        "modulation" => by_algorithm(doc.get("modulation")?, pick.algorithm, "chorus")?,
+        // A pitch block by its name (a transposer, a dive bomb, a
+        // harmonizer), else the voices.
+        "pitch" => {
+            let input = doc.get("input")?;
+            let pitched = |entry: &&Value| entry.get("ns").and_then(Value::as_str).is_some_and(|ns| ["pitch", "transpose", "dive", "harm"].contains(&ns));
+            by_words(input, pick.name).filter(pitched).or_else(|| by_words(input, "pitch"))?
+        }
+        "unison" => by_words(doc.get("input")?, "doubler")?,
         _ => return None,
     };
     face_of(entry)

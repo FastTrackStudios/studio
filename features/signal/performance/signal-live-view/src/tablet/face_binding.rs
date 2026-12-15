@@ -43,6 +43,12 @@ enum Scale {
     /// option with the greatest index below it (the contracts list a
     /// family's members after its first: Cathedral after Concert Hall).
     Options(&'static [Option<f64>]),
+    /// As [`Scale::Options`], on a face whose choice holds the option's
+    /// index (0, 1, 2…) rather than 0…1 across them (the modulation faces').
+    Indexed(&'static [Option<f64>]),
+    /// The block's 0…1 is the face's `lo·(hi/lo)^k` (a modulation rate in
+    /// Hz: the contract's knob is exponential).
+    Exponential { lo: f64, hi: f64 },
 }
 
 impl Scale {
@@ -55,12 +61,9 @@ impl Scale {
             Self::Linear { slope, at } => (block - at) / slope,
             Self::Choice(n) => choice_to_face(block.round().max(0.0) as usize, n),
             Self::Gain => (20.0 * block.max(0.001).log10()).max(-60.0),
-            Self::Options(options) => {
-                let at = options.iter().position(|o| *o == Some(block)).or_else(|| {
-                    options.iter().enumerate().filter_map(|(at, o)| o.filter(|v| *v <= block).map(|v| (at, v))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
-                });
-                choice_to_face(at.unwrap_or(0), options.len())
-            }
+            Self::Exponential { lo, hi } => lo * (hi / lo).powf(block.clamp(0.0, 1.0)),
+            Self::Indexed(options) => option_at(options, block).unwrap_or(0) as f64,
+            Self::Options(options) => choice_to_face(option_at(options, block).unwrap_or(0), options.len()),
             Self::Table(values) => {
                 let nearest = values
                     .iter()
@@ -84,8 +87,18 @@ impl Scale {
             Self::Table(values) => values.get(choice_of_face(face, values.len())).copied().unwrap_or_default(),
             Self::Gain => 10f64.powf(face / 20.0).min(1.0),
             Self::Options(options) => return options.get(choice_of_face(face, options.len())).copied().flatten(),
+            Self::Indexed(options) => return options.get(face.round().max(0.0) as usize).copied().flatten(),
+            Self::Exponential { lo, hi } => ((face.max(lo) / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0),
         })
     }
+}
+
+/// The option that shows block value `block`: its own, else its family's
+/// (the option with the greatest value below it).
+fn option_at(options: &[Option<f64>], block: f64) -> Option<usize> {
+    options.iter().position(|o| *o == Some(block)).or_else(|| {
+        options.iter().enumerate().filter_map(|(at, o)| o.filter(|v| *v <= block).map(|v| (at, v))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
+    })
 }
 
 /// Option `at` of `n` as a face's choice holds it (0…1 across them).
@@ -152,6 +165,102 @@ const REVERB: &[Row] = &[
     row("tone", "tone", Scale::Bipolar),
     row("shim_shift1", "shimint", Scale::Same),
     row("algorithm", "profile", Scale::Options(REVERB_OPTIONS)),
+];
+
+/// A modulation rate: the contract's 0…1 knob over 0.05…20 Hz
+/// (`modulation_dsp::profiles::rate_hz_from`).
+const MOD_RATE: Scale = Scale::Exponential { lo: 0.05, hi: 20.0 };
+
+/// The modulation faces' Engine switch (`rig_mod::MOD_ENGINES`: Cubic,
+/// BBD, Tape, Orbit, Juno, CE-2, Dimension, Clone, Tri-Chorus, SCF, Julia),
+/// each the modulation contract's chorus profile index.
+const CHORUS_ENGINES: &[Option<f64>] = &[Some(10.0), Some(7.0), Some(8.0), Some(9.0), Some(0.0), Some(1.0), Some(2.0), Some(3.0), Some(4.0), Some(5.0), Some(6.0)];
+
+/// The vibrato face's Engine switch (the same list): Cubic the plain
+/// vibrato, Juno and CE-2 their vibratos (the CE-1's), the rest none.
+const VIBRATO_ENGINES: &[Option<f64>] = &[Some(13.0), None, None, None, Some(15.0), Some(14.0), None, None, None, None, None];
+
+/// The tremolo face's Mode switch (`rig_mod::TREM_MODES`: Mono, Stereo,
+/// Harmonic): the opto, stereo and harmonic tremolos.
+const TREMOLO_MODES: &[Option<f64>] = &[Some(16.0), Some(17.0), Some(18.0)];
+
+/// Each modulation profile's four character knobs (`knoba`…`knobd`), by
+/// role, in the contract's profile order (`modulation::profiles::PROFILES`,
+/// each one's `voicing.knobs`; checked by `apps/signal/tests/blocks.rs`).
+/// A face's Color, Feedback, Width or Position is the knob in that role.
+pub(crate) const MODULATION_KNOBS: [[&str; 4]; 22] = [
+    ["Voices", "Colour", "Feedback", "Width"],
+    ["Colour", "Feedback", "Width", "None"],
+    ["Colour", "Feedback", "Width", "None"],
+    ["Colour", "Feedback", "Width", "None"],
+    ["Colour", "Feedback", "Width", "None"],
+    ["Colour", "Feedback", "Width", "None"],
+    ["Colour", "Feedback", "Width", "None"],
+    ["Voices", "Colour", "Feedback", "Width"],
+    ["Voices", "Colour", "Feedback", "Width"],
+    ["Voices", "Colour", "Feedback", "Width"],
+    ["Voices", "Feedback", "Width", "None"],
+    ["Feedback", "Colour", "Width", "Voices"],
+    ["Feedback", "Colour", "Width", "Voices"],
+    ["Colour", "Width", "Voices", "None"],
+    ["Colour", "None", "None", "None"],
+    ["Colour", "Width", "Voices", "None"],
+    ["Groove", "Feel", "Accent", "Analog"],
+    ["Groove", "Feel", "Accent", "Analog"],
+    ["Groove", "Feel", "Crossover", "Analog"],
+    ["Position", "Resonance", "Sensitivity", "Shape"],
+    ["Position", "Resonance", "Stages", "Shape"],
+    ["Position", "Resonance", "Pattern", "Shape"],
+];
+
+/// Each modulation profile's family, the word its face matches (the
+/// contract's profile order: eleven choruses, two flangers, three
+/// vibratos, three tremolos, three wahs).
+pub(crate) const MODULATION_FAMILIES: [&str; 22] = [
+    "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus",
+    "flanger", "flanger", "vibrato", "vibrato", "vibrato", "tremolo", "tremolo", "tremolo", "wah", "wah", "wah",
+];
+
+/// The chorus, phaser and flanger faces (`mod/`) on the modulation block:
+/// its rate, depth and mix, the Engine its chorus, and Color, Feedback and
+/// Width its knobs in those roles (`@` a knob's role).
+const MODULATION: &[Row] = &[
+    row("rate", "rate", MOD_RATE),
+    row("depth", "depth", Scale::Same),
+    row("mix", "mix", Scale::Same),
+    row("engine", "profile", Scale::Indexed(CHORUS_ENGINES)),
+    row("color", "@Colour", Scale::Same),
+    row("feedback", "@Feedback", Scale::Same),
+    row("width", "@Width", Scale::Same),
+];
+
+/// The tremolo, vibrato and rotary faces (`motion/`) on the modulation block.
+const MOTION: &[Row] = &[
+    row("rate", "rate", MOD_RATE),
+    row("depth", "depth", Scale::Same),
+    row("mix", "mix", Scale::Same),
+    row("mode", "profile", Scale::Indexed(TREMOLO_MODES)),
+    row("engine", "profile", Scale::Indexed(VIBRATO_ENGINES)),
+];
+
+/// The wah's face (`wah/`) on the modulation block's wahs: its pedal the
+/// Position knob.
+const WAH: &[Row] = &[row("position", "@Position", Scale::Same)];
+
+/// The pitch faces on the pitch block: the voices' (`pitch/`, its first
+/// voice and mix), the transposer's and the dive bomb's (semitones, cents).
+const PITCH_VOICES: &[Row] = &[row("semitones", "semitones", Scale::Same), row("mix", "mix", Scale::Same)];
+const TRANSPOSE: &[Row] = &[row("semitones", "semitones", Scale::Same), row("cents", "cents", Scale::Same)];
+/// The harmonizer's (`harm/`): its first voice's interval.
+const HARMONY: &[Row] = &[row("semitones", "semitones", Scale::Same)];
+
+/// The doubler's face (`doubler/`) on the unison block: its detune (to 30
+/// cents), delay, width (the voices' spread) and mix (the voices').
+const UNISON: &[Row] = &[
+    row("detune", "detune", Scale::Capped(30.0)),
+    row("delay", "delay", Scale::Same),
+    row("width", "spread", Scale::Same),
+    row("mix", "wet", Scale::Same),
 ];
 
 /// The gate's faces use the contract's own names.
@@ -224,6 +333,13 @@ fn rows(namespace: &str) -> &'static [Row] {
         "gate" => GATE,
         "comp" => COMP,
         "dist" => DISTRESSOR,
+        "mod" => MODULATION,
+        "motion" => MOTION,
+        "wah" => WAH,
+        "pitch" => PITCH_VOICES,
+        "transpose" | "dive" => TRANSPOSE,
+        "harm" => HARMONY,
+        "doubler" => UNISON,
         "precomp" => PRE_COMP_PEDAL,
         amp if AMP_FACES.contains(&amp) => AMP,
         _ => &[],
@@ -310,6 +426,7 @@ pub fn machine(kind: &str, algorithm: Option<&str>, profile: Option<f64>) -> Opt
     let (name, table) = match kind {
         "delay" => (delay::profiles::PROFILES.get(index)?.name, DELAY_MACHINES),
         "reverb" => (reverb::profiles::PROFILES.get(index)?.name, REVERB_ALGORITHMS),
+        "modulation" => return MODULATION_FAMILIES.get(index).map(|family| (*family).to_string()),
         _ => return None,
     };
     table.iter().find(|(known, _)| *known == name).map(|(_, word)| (*word).to_string())
@@ -326,15 +443,48 @@ pub fn to_face(namespace: &str, key: &str, value: f64) -> Option<(String, f64)> 
     rows(namespace).iter().find(|r| r.key == key).map(|r| (r.leaf.to_string(), r.scale.to_face(value)))
 }
 
+/// A row's parameter on a block holding `params`: its key, or for a knob's
+/// role (`@Colour`) the knob in that role on the block's modulation profile
+/// (none: the profile has no knob in it).
+fn key_on(r: &Row, params: &[(String, f64)]) -> Option<String> {
+    let Some(role) = r.key.strip_prefix('@') else { return Some(r.key.to_string()) };
+    let profile = params.iter().find(|(key, _)| key == "profile")?.1;
+    let knobs = MODULATION_KNOBS.get(profile.round().max(0.0) as usize)?;
+    let slot = knobs.iter().position(|known| *known == role)?;
+    Some(format!("knob{}", ["a", "b", "c", "d"][slot]))
+}
+
 /// A face edit of `leaf` as the block's: `(key, value)`, or `None` when
-/// the leaf is not bound (an edit of it changes nothing).
+/// the leaf is not bound (an edit of it changes nothing). A knob's role is
+/// none here: [`to_block_on`] has the block.
 #[must_use]
 pub fn to_block(namespace: &str, leaf: &str, value: f64) -> Option<(String, f64)> {
+    to_block_on(namespace, leaf, value, &[])
+}
+
+/// As [`to_block`], on a block holding `params` (its profile places a
+/// knob's role).
+#[must_use]
+pub fn to_block_on(namespace: &str, leaf: &str, value: f64, params: &[(String, f64)]) -> Option<(String, f64)> {
     if namespace == "eq" {
         return eq_to_block(leaf, value);
     }
     let r = rows(namespace).iter().find(|r| r.leaf == leaf)?;
-    Some((r.key.to_string(), r.scale.to_block(value)?))
+    Some((key_on(r, params)?, r.scale.to_block(value)?))
+}
+
+/// Which face control is which of a block's parameters, on a block holding
+/// `params`: `(leaf, key)` for each parameter a control of the namespace's
+/// faces reaches.
+#[must_use]
+pub fn bindings(namespace: &str, params: &[(String, f64)]) -> Vec<(String, String)> {
+    if namespace == "eq" {
+        return params.iter().flat_map(|(key, value)| eq_to_face(key, *value).into_iter().map(move |(leaf, _)| (leaf, key.clone()))).collect();
+    }
+    rows(namespace)
+        .iter()
+        .filter_map(|r| key_on(r, params).filter(|key| params.iter().any(|(held, _)| held == key)).map(|key| (r.leaf.to_string(), key)))
+        .collect()
 }
 
 /// A block's parameters (by key) as the leaves a face is given, under the
@@ -344,9 +494,13 @@ pub fn leaves(namespace: &str, params: &[(String, f64)]) -> Vec<(String, f64)> {
     if namespace == "eq" {
         return params.iter().flat_map(|(key, value)| eq_to_face(key, *value)).collect();
     }
-    params
+    rows(namespace)
         .iter()
-        .flat_map(|(key, value)| rows(namespace).iter().filter(move |r| r.key == key).map(move |r| (r.leaf.to_string(), r.scale.to_face(*value))))
+        .filter_map(|r| {
+            let key = key_on(r, params)?;
+            let value = params.iter().find(|(held, _)| *held == key)?.1;
+            Some((r.leaf.to_string(), r.scale.to_face(value)))
+        })
         .collect()
 }
 
@@ -484,14 +638,15 @@ mod tests {
 
     #[test]
     fn every_row_round_trips() {
-        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", GATE), ("comp", COMP), ("dist", DISTRESSOR), ("precomp", PRE_COMP_PEDAL), ("deluxe", AMP)] {
-            for r in table {
+        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", GATE), ("comp", COMP), ("mod", MODULATION), ("motion", MOTION), ("pitch", PITCH_VOICES), ("transpose", TRANSPOSE), ("harm", HARMONY), ("doubler", UNISON), ("dist", DISTRESSOR), ("precomp", PRE_COMP_PEDAL), ("deluxe", AMP)] {
+            // A knob's role needs the block's profile: `knob_roles_follow_the_profile`.
+            for r in table.iter().filter(|r| !r.key.starts_with('@')) {
                 let (key, v) = to_block(namespace, r.leaf, 0.25).expect("bound");
                 assert_eq!(key, r.key);
                 let (leaf, back) = to_face(namespace, &key, v).expect("bound");
                 assert!(rows(namespace).iter().any(|x| x.leaf == leaf));
                 // A choice lands on its option, not between.
-                let exact = !matches!(r.scale, Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_) | Scale::Options(_) | Scale::Gain);
+                let exact = !matches!(r.scale, Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_) | Scale::Options(_) | Scale::Indexed(_) | Scale::Gain);
                 assert!(!exact || (back - 0.25).abs() < 1e-9, "{namespace}/{}", r.leaf);
             }
         }
@@ -548,5 +703,34 @@ mod tests {
             assert_eq!(to_block(amp, "level", -19.0), Some(("output_db".to_string(), -19.0)), "{amp}");
             assert_eq!(to_block(amp, "bass", 5.0), None, "a capture has no tone stack");
         }
+    }
+
+    #[test]
+    fn knob_roles_follow_the_profile() {
+        let knobs = |profile: f64| -> Vec<(String, f64)> { vec![("profile".into(), profile), ("knoba".into(), 0.1), ("knobb".into(), 0.2), ("knobc".into(), 0.3), ("knobd".into(), 0.4)] };
+        // The Juno's colour is knob B; the CE-2's knob A.
+        assert_eq!(to_block_on("mod", "color", 0.7, &knobs(0.0)), Some(("knobb".to_string(), 0.7)));
+        assert_eq!(to_block_on("mod", "color", 0.7, &knobs(1.0)), Some(("knoba".to_string(), 0.7)));
+        assert!(leaves("mod", &knobs(1.0)).contains(&("color".to_string(), 0.1)));
+        // The clean chorus has no colour at all.
+        assert_eq!(to_block_on("mod", "color", 0.7, &knobs(10.0)), None);
+        assert_eq!(to_block("mod", "color", 0.7), None, "no block, no role");
+        assert!(bindings("mod", &knobs(0.0)).contains(&("width".to_string(), "knobd".to_string())));
+    }
+
+    #[test]
+    fn a_modulation_rate_is_hz_on_the_face() {
+        assert_eq!(to_block("mod", "rate", 0.05), Some(("rate".to_string(), 0.0)));
+        assert_eq!(to_block("mod", "rate", 20.0), Some(("rate".to_string(), 1.0)));
+        let (_, mid) = to_face("motion", "rate", 0.5).expect("bound");
+        assert!((mid - 1.0).abs() < 1e-9, "the knob's middle is 1 Hz: {mid}");
+    }
+
+    #[test]
+    fn the_tremolo_and_vibrato_switches_pick_their_profiles() {
+        assert_eq!(to_block("motion", "mode", 1.0), Some(("profile".to_string(), 17.0)), "stereo");
+        assert_eq!(to_block("motion", "engine", 4.0), Some(("profile".to_string(), 15.0)), "the Juno's vibrato");
+        assert_eq!(to_block("motion", "engine", 1.0), None, "a BBD vibrato is none");
+        assert_eq!(machine("modulation", None, Some(19.0)).as_deref(), Some("wah"));
     }
 }
