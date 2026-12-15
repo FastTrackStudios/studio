@@ -192,7 +192,8 @@ pub fn LightsView(
                 div { class: "ln-lw-right",
                     div { class: "ln-lw-feed", "data-lights-feed": "",
                         {feed}
-                        if lit {
+                        // The Console beside it has the badge (hold to change): not twice.
+                        if lit && !busk_side {
                             div { class: "lv-badge-at", crate::pages::live::ViewBadge { on_light: light } }
                         }
                     }

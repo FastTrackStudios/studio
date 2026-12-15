@@ -90,6 +90,8 @@
 .cn .cn-cell:active { background: var(--p2); }
 .cn .cn-cell .cn-k { flex: none; }
 .cn .cn-val { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.005em; min-width: 0; }
+/* Nothing chosen (No look, No preset, nothing queued): quieter than a choice. */
+.cn .cn-val.none, .cn .cn-gor b.none { color: var(--dim); font-weight: 600; }
 .cn .cn-own { display: none; width: 7px; height: 7px; border-radius: 4px; background: #5b9dff; flex: none; }
 .cn.auto-on .cn-own { display: block; }
 .cn .cn-own.you { width: auto; height: auto; border-radius: 0; background: transparent; font-family: "JetBrains Mono", monospace; font-size: 8.5px; font-weight: 800; letter-spacing: 0.08em; padding: 1px 4px; border: 1px solid var(--amber); color: var(--amber); }
@@ -137,8 +139,8 @@
 .cn .cn-fill { position: absolute; left: 33px; width: 4px; bottom: 0; background: var(--amber); opacity: .85; }
 .cn .cn-tick { position: absolute; left: 8px; width: 14px; height: 1px; background: var(--faint); }
 .cn .cn-tick.minor { width: 8px; left: 14px; background: #3a3833; }
-.cn .cn-tick.r { left: 58px; width: 4px; background: var(--faint); }
-.cn .cn-sname { position: absolute; left: 64px; right: 4px; margin-top: -7.5px; height: 15px; font-size: 11px; font-weight: 700; color: var(--dim); white-space: nowrap; letter-spacing: .02em; }
+.cn .cn-tick.r { left: 56px; width: 4px; background: var(--faint); }
+.cn .cn-sname { position: absolute; left: 64px; right: 2px; margin-top: -7.5px; height: 15px; font-size: 10.5px; font-weight: 700; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }
 .cn .cn-sname.cur { color: var(--fg); }
 .cn .cn-sdot { position: absolute; left: -7px; top: 6px; width: 3px; height: 3px; background: var(--amber); }
 .cn .cn-fadek { position: absolute; left: 64px; margin-top: -6px; font-family: "JetBrains Mono", monospace; font-size: 9px; color: var(--faint); letter-spacing: .06em; }
@@ -218,7 +220,10 @@
 .cn .cn-sel { position: absolute; right: 0; top: 0; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-left: 1px solid var(--ac-selb); border-bottom: 1px solid var(--ac-selb); background: var(--ac-sel); }
 .cn .cn-sel svg { width: 16px; height: 16px; }
 .cn .cn-sel.on { background: var(--ac); }
-.cn .cn-lbl { font-size: 14.5px; font-weight: 800; letter-spacing: .01em; line-height: 1.1; }
+/* One line under the LED row (a phone's cell has room for one: a second was
+   cut through); the laptop's tall cells take two (busk_side.rs). */
+.cn .cn-lbl br { display: none; }
+.cn .cn-lbl { flex: none; font-size: 13px; font-weight: 800; letter-spacing: 0; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cn .cn-nx { font-size: 11px; color: var(--ac-nx); font-weight: 600; line-height: 1.25; max-height: 28px; overflow: hidden; }
 .cn .cn-act.active .cn-nx { color: var(--fg); }
 .cn .cn-act .cn-nx.hid { visibility: hidden; }
