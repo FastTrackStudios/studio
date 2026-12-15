@@ -268,7 +268,7 @@ pub const SATURATIONS: &[Unit] = &[
     unit("Bluebox", 10, "120-sat-bluebox", |x| 2.0 * x.abs() - 1.0, &[]),
     unit("Bluebox Low", 11, "121-sat-bluebox-low", |x| soft(2.0 * x.abs() - 1.0, 1.5), &[]),
     unit("Bluebox High", 12, "122-sat-bluebox-high", |x| (2.0 * x.abs() - 1.0) * 0.7 + 0.3 * x, &[]),
-    unit("Bluebox Alt", 13, "123-sat-bluebox-alt", |x| (std::f64::consts::PI * x).cos() * -1.0, &[]),
+    unit("Bluebox Alt", 13, "123-sat-bluebox-alt", |x| -(std::f64::consts::PI * x).cos(), &[]),
     unit("Bluebox Alt Low", 14, "124-sat-bluebox-alt-low", |x| soft(-(std::f64::consts::PI * x).cos(), 1.5), &[]),
     unit("Bluebox Alt High", 15, "125-sat-bluebox-alt-high", |x| -(std::f64::consts::PI * x).cos() * 0.7 + 0.3 * x, &[]),
 ];
