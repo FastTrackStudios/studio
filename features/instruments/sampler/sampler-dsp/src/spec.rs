@@ -2453,7 +2453,8 @@ pub struct GroupFxSpec {
 
 /// One filter or EQ stage. `kind`: `legacy_lp1`, `legacy_lp2` (Kontakt's
 /// legacy filters, types 2 / 6), `sv_lp1`, `sv_lp2`, `sv_lp4` (the
-/// state-variable family, 50 / 52 / 55) or `eq` (1–3 bands, 22–24).
+/// state-variable family, 50 / 52 / 55), `eq` (1–3 bands, 22–24),
+/// `saturation`, `saturation_classic`, `width` or `limiter`.
 #[derive(Debug, Clone, Facet)]
 pub struct FxStageSpec {
     pub kind: String,
@@ -2468,7 +2469,8 @@ pub struct FxStageSpec {
     pub bands: Vec<f32>,
     /// `saturation` stage: Kontakt's Saturation insert, Enhanced mode — the
     /// saved shape (−1..=1) picks the drive/makeup/wet table position
-    /// (`engine::kontakt_saturation`).
+    /// (`engine::kontakt_saturation`); `saturation_classic`: Classic mode,
+    /// the shape picks its polynomial (`kontakt_saturation::Classic`).
     #[facet(default)]
     pub shape: f32,
     /// The stage's output gain, dB (Kontakt's per-slot output level; MOJO 2's

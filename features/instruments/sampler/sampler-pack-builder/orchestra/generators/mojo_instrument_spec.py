@@ -206,13 +206,16 @@ def group_eq(art, start, names, fx_slots, notes, lp_floor, envs=None, mods=None)
                 continue
             if s["kind"] == 6:
                 # Saturation: shape (float, byte 9) and mode (int, byte 13);
-                # Enhanced (2) is decoded (KONTRA b6e0526), Drums (1) not yet
+                # Enhanced (2) and Classic (0) are decoded (KONTRA 0d1abd138,
+                # 2928f5687), Drums (1) not yet
                 ch = bytes.fromhex(s["children_hex"])
                 shape = struct.unpack("<f", ch[9:13])[0] if len(ch) >= 13 else 0.0
                 mode = ch[13] if len(ch) > 13 else 0
                 out_db = 20 * math.log10(s.get("output_gain") or 1.0)
                 if mode == 2:
                     stages.append(("saturation", {"shape": shape, "output_db": out_db}))
+                elif mode == 0 and len(ch) > 13:
+                    stages.append(("saturation_classic", {"shape": shape, "output_db": out_db}))
                 else:
                     notes.append(f"{art} {dyn}: saturation mode {mode} (slot {s['slot']}) not run")
             elif s["kind"] == 3:
@@ -475,8 +478,8 @@ def fx_lines(fx):
                               f"table ({' '.join(fmt(v) for v in table)}) }}")
             elif kind == "width":
                 st.append(f"{{ kind width, width {fmt(p['width'])} }}")
-            elif kind == "saturation":
-                st.append(f"{{ kind saturation, shape {p['shape']:.7f}, output_db {fmt(p['output_db'])} }}")
+            elif kind in ("saturation", "saturation_classic"):
+                st.append(f"{{ kind {kind}, shape {p['shape']:.7f}, output_db {fmt(p['output_db'])} }}")
             elif kind == "cc_volume":
                 rt.append(f"{{ stage 0, param volume, cc {p['cc']}, intensity {fmt(p['intensity'])}, "
                           f"lag_ms {fmt(p['lag_ms'])} }}")
