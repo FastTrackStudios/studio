@@ -224,8 +224,7 @@ mod tests {
         };
         device.open(CONFIG, Box::new(callback)).unwrap();
         device.run(frames).unwrap();
-        let heard = heard.lock().unwrap().clone();
-        heard
+        heard.lock().unwrap().clone()
     }
 
     #[test]

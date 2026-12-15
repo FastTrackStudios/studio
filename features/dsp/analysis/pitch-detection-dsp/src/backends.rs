@@ -73,6 +73,7 @@ impl PitchAnalysisDoc {
             if note.unvoiced_preserve || note.pitch_delta_semitones.abs() < 1e-4 {
                 continue;
             }
+            #[expect(clippy::needless_range_loop, reason = "f is the frame: it indexes the analysis frames and the ratios alike")]
             for f in note.start_frame..note.end_frame.min(self.frames.len()) {
                 let Some(f0) = self.frames[f].f0_hz else {
                     continue;
@@ -261,6 +262,7 @@ impl PitchSynthesizer for TdOlaSynthesizer {
                 let hi = (p + period / 3).min(source.len().saturating_sub(1));
                 let mut best = p.min(hi);
                 let mut best_val = f32::NEG_INFINITY;
+                #[expect(clippy::needless_range_loop, reason = "idx is the position kept as the best, as well as what is read")]
                 for idx in lo..=hi {
                     if source[idx] > best_val {
                         best_val = source[idx];

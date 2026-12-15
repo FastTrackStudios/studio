@@ -433,6 +433,7 @@ pub struct Player {
     filled: rtrb::Consumer<Box<Chunk>>,
     spent: rtrb::Producer<Box<Chunk>>,
     /// Every chunk of this run handed over and not yet passed.
+    #[expect(clippy::vec_box, reason = "the chunks come in and go back through the rings as boxes")]
     pending: Vec<Box<Chunk>>,
     window: Feed,
     generation: u64,

@@ -314,6 +314,10 @@ impl Modulation {
     /// The modulation at `rate`, for blocks of up to `max_frames`, its
     /// parameters at their defaults (the contract's: a Juno chorus).
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (ModulationController, ModulationProcessor) {
         Modulation::with_values(Values::default(), rate, max_frames)
     }
