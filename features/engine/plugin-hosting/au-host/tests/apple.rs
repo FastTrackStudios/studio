@@ -30,6 +30,24 @@ mod promises {
     plugin_host_conformance::suite!(host, delay());
 }
 
+mod sound_of_a_hosted_au {
+    use super::*;
+
+    processor_conformance::suite!(|| {
+        // The host outlives every test's processor.
+        let host: &'static AuHost = Box::leak(Box::new(host()));
+        let instance = host.instantiate(delay()).unwrap();
+        host.execute(InstanceAction::Activate {
+            instance,
+            rate: RATE,
+            max_frames: processor_conformance::FORMAT.max_frames,
+        })
+        .unwrap();
+        host.execute(InstanceAction::StartProcessing { instance }).unwrap();
+        host.processor(instance, RATE as f32).unwrap()
+    });
+}
+
 #[test]
 fn a_scan_finds_apples_delay() {
     let found = host().scan(vec![Format::Au]).found;
