@@ -8,6 +8,7 @@
 use dioxus::prelude::*;
 use signal_performance::{Profile, Switch};
 
+use super::menu;
 use super::tokens::*;
 use crate::adapter::Rig;
 
@@ -129,7 +130,9 @@ const GIG_PAD: &str = "14px 8px 0";
 const GIG_PAD_WIDE: &str = "14px 10px 0";
 const FLUSH_PAD: &str = "0 8px";
 const FLUSH_PAD_WIDE: &str = "0 10px";
-const NO_PAD: &str = "0";
+/// A flush Tap Tempo tile's: its words below its number's corner, so a
+/// narrow tile never draws them over it.
+const TAP_PAD: &str = "14px 6px 0";
 const COLUMN: &str = "column";
 const TAP_FLASH: &str = "#52525b";
 const TAP_BG: &str = "#3f3f46";
@@ -152,12 +155,19 @@ const COMPACT_HOLD_H: f64 = 38.0;
 const COMPACT_H: f64 = 58.0;
 
 
+/// A switch's number: in the tile's top-left corner, or (`inline`, a row
+/// too short for a corner of its own) first in the tile's line.
 #[component]
-fn SwitchNo(no: u32, ink: String) -> Element {
+fn SwitchNo(no: u32, ink: String, #[props(default)] inline: bool) -> Element {
+    let place = if inline { "flex-shrink: 0;" } else { "position: absolute; top: 5px; left: 9px;" };
     rsx! {
-        span { style: "position: absolute; top: 5px; left: 9px; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; opacity: 0.6; color: {ink};", "{no}" }
+        span { style: "{place} font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; opacity: 0.6; color: {ink};", "{no}" }
     }
 }
+
+/// A one-line tile's words in the room they have: shrinking, clipped, never
+/// over the next.
+const LINE_WORDS: &str = "min-width: 0; flex-shrink: 1; white-space: nowrap; overflow: hidden;";
 
 /// Where a performer tile's label starts, px: clear of its switch's
 /// number, which takes a digit more from 10 on.
@@ -229,16 +239,150 @@ pub struct Place {
 }
 
 /// The pointer handlers every tile wears: down / up / leave on the main
-/// row, a click on the hold row.
+/// row, a click on the hold row. A hold-row tile held [`MENU_HOLD`] opens
+/// the dock's layout menu ([`LayoutMenu`], where the dock lends one) and
+/// its click is then not the switch: a hold-row tap is the switch, so a
+/// long press there is free. The main row's hold is its switch's hold, so
+/// it never opens a menu.
 fn pressing(rig: &Rig, place: Place) -> (EventHandler<PointerEvent>, EventHandler<PointerEvent>, EventHandler<PointerEvent>, EventHandler<MouseEvent>) {
     let (down, up, leave, click) = (rig.clone(), rig.clone(), rig.clone(), rig.clone());
     let n = place.switch;
+    let menu = try_consume_context::<LayoutMenu>().filter(|_| place.hold);
     (
-        EventHandler::new(move |_| if !place.hold { down.switch_down(n) }),
-        EventHandler::new(move |_| if !place.hold { up.switch_up(n) }),
-        EventHandler::new(move |_| if !place.hold { leave.switch_left(n) }),
-        EventHandler::new(move |_| if place.hold { click.hold(n) }),
+        EventHandler::new(move |e: PointerEvent| {
+            if let Some(menu) = menu {
+                let at = e.client_coordinates();
+                menu.arm(at.x, at.y);
+            }
+            if !place.hold {
+                down.switch_down(n);
+            }
+        }),
+        EventHandler::new(move |_| {
+            if let Some(mut menu) = menu {
+                menu.disarm();
+            }
+            if !place.hold {
+                up.switch_up(n);
+            }
+        }),
+        EventHandler::new(move |_| {
+            if let Some(mut menu) = menu {
+                menu.disarm();
+            }
+            if !place.hold {
+                leave.switch_left(n);
+            }
+        }),
+        EventHandler::new(move |_| {
+            if menu.is_some_and(|mut menu| menu.took_press()) {
+                return;
+            }
+            if place.hold {
+                click.hold(n);
+            }
+        }),
     )
+}
+
+/// How long a hold-row tile is held to open the layout menu.
+pub const MENU_HOLD: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// The switches' layouts, as the menu names them.
+const COLLAPSED: &str = "collapsed";
+const NORMAL: &str = "normal";
+
+/// The dock's layout menu: its items, and the press that opens it.
+#[derive(Clone, Copy)]
+struct LayoutMenu {
+    /// Counts presses: a hold opens the menu only if no other press began
+    /// or ended since it did.
+    press: Signal<u64>,
+    /// The last press opened the menu: its click is not the switch's.
+    opened: Signal<bool>,
+    /// The layout in use, which the menu checks.
+    collapsed: Signal<bool>,
+    on_pick: EventHandler<menu::Picked>,
+}
+
+impl LayoutMenu {
+    fn arm(mut self, x: f64, y: f64) {
+        let mine = *self.press.peek() + 1;
+        self.press.set(mine);
+        self.opened.set(false);
+        spawn(async move {
+            futures_timer::Delay::new(MENU_HOLD).await;
+            if *self.press.peek() == mine {
+                self.opened.set(true);
+                self.open(x, y);
+            }
+        });
+    }
+
+    fn disarm(&mut self) {
+        self.press += 1;
+    }
+
+    /// Whether the press just ended opened the menu (and so is spent).
+    fn took_press(&mut self) -> bool {
+        let took = *self.opened.peek();
+        self.opened.set(false);
+        took
+    }
+
+    fn open(self, x: f64, y: f64) {
+        menu::open_menu(signal_widgets::PopupHost::try_use(), x, y, layout_items(*self.collapsed.peek()), self.on_pick);
+    }
+}
+
+/// The layout menu's items, the one in use checked.
+fn layout_items(collapsed: bool) -> Vec<menu::Item> {
+    vec![
+        menu::Item::head("Switches"),
+        menu::Item::run(COLLAPSED, "Collapsed").detail("Two short rows, more room above").checked(collapsed),
+        menu::Item::run(NORMAL, "Normal").detail("Full-height switches").checked(!collapsed),
+    ]
+}
+
+/// The layout a menu pick chooses (collapsed or not); none for anything else.
+fn picked_layout(id: &str) -> Option<bool> {
+    match id {
+        COLLAPSED => Some(true),
+        NORMAL => Some(false),
+        _ => None,
+    }
+}
+
+/// The switches docked under the main area, `collapsed` or full. A right
+/// click on them, or a hold-row tile held, opens the menu that chooses
+/// ([`on_collapsed`] says which).
+#[component]
+pub fn SwitchesDock(collapsed: bool, on_collapsed: EventHandler<bool>) -> Element {
+    let mut now = use_signal(|| collapsed);
+    if *now.peek() != collapsed {
+        now.set(collapsed);
+    }
+    let layout = use_context_provider(|| LayoutMenu {
+        press: Signal::new(0),
+        opened: Signal::new(false),
+        collapsed: now,
+        on_pick: EventHandler::new(move |picked: menu::Picked| {
+            if let Some(collapsed) = picked_layout(&picked.id) {
+                on_collapsed.call(collapsed);
+            }
+        }),
+    });
+    rsx! {
+        div {
+            "data-signal-switches": if collapsed { "collapsed" } else { "normal" },
+            oncontextmenu: signal_widgets::right_click(move |e: MouseEvent| {
+                e.prevent_default();
+                let at = e.client_coordinates();
+                layout.open(at.x, at.y);
+            }),
+            TouchSwitches { compact: collapsed }
+        }
+    }
 }
 
 #[component]
@@ -284,7 +428,7 @@ pub fn TouchSwitches(
         div { style: "{outer} display: flex; flex-direction: column; background: {pick(gig, TRANSPARENT, DOCK_BG)};",
             div { style: "display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: {rows}; gap: {gap}px; background: {ground}; border-top: {top}; box-sizing: border-box; height: {grid_h};",
                 for (n, switch) in profile.switches.hold.iter().enumerate() {
-                    Tile { key: "h{n}", no: n as u32 + 6, switch: switch.clone(), place: Place { switch: n, hold: true }, compact: !gig, gig, down: false }
+                    Tile { key: "h{n}", no: n as u32 + 6, switch: switch.clone(), place: Place { switch: n, hold: true }, compact: !gig, tight: compact, gig, down: false }
                 }
                 for (n, switch) in profile.switches.main.iter().enumerate() {
                     Tile { key: "m{n}", no: n as u32 + 1, switch: switch.clone(), place: Place { switch: n, hold: false }, compact, gig, down: held == Some(n) }
@@ -385,13 +529,13 @@ fn MiniTile(no: u32, switch: Switch, place: Place, down: bool) -> Element {
 
 /// One switch, drawn as the old tablet drew its kind.
 #[component]
-fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: bool) -> Element {
+fn Tile(no: u32, switch: Switch, place: Place, compact: bool, #[props(default)] tight: bool, gig: bool, down: bool) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
     match switch {
         Switch::Empty => rsx! { Empty { no, gig } },
         Switch::Stack(id) => match TileStack::of(&profile, &id) {
-            Some(stack) => rsx! { StackTile { no, stack, place, compact, gig, down } },
+            Some(stack) => rsx! { StackTile { no, stack, place, compact, tight, gig, down } },
             None => rsx! { Empty { no, gig } },
         },
         Switch::TapTempo => rsx! { TapTempo { no, bpm: profile.tempo_bpm.round() as u32, place, compact, gig } },
@@ -399,15 +543,15 @@ fn Tile(no: u32, switch: Switch, place: Place, compact: bool, gig: bool, down: b
             let on = profile.playing_patch().chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|block| block.id == patch_block && !block.bypass);
             let bg = if name.eq_ignore_ascii_case("boost") { BOOST_BG } else { FX_BG };
             let subtitle = if on { format!("{name} on") } else { format!("{name} off") };
-            rsx! { FnTile { no, title: name, subtitle, bg, lit: on, gig, place } }
+            rsx! { FnTile { no, title: name, subtitle, bg, lit: on, gig, tight, place } }
         }
-        Switch::Tuner => rsx! { TunerTile { no, muted: rig.tuner.read().shown, gig, place } },
+        Switch::Tuner => rsx! { TunerTile { no, muted: rig.tuner.read().shown, gig, tight, place } },
         // Old Signal's Song switch: the song on, lit while a set is open; a
         // press is the set's next song (the app's).
         Switch::Song => {
             let song = super::song_now();
             let subtitle = song.as_ref().and_then(|song| song.title.clone()).unwrap_or_else(|| "—".to_owned());
-            rsx! { FnTile { no, title: "Song".to_owned(), subtitle, bg: SONG_BG, lit: song.is_some(), gig, place } }
+            rsx! { FnTile { no, title: "Song".to_owned(), subtitle, bg: SONG_BG, lit: song.is_some(), gig, tight, place } }
         }
     }
 }
@@ -421,6 +565,8 @@ fn StackTile(
     stack: TileStack,
     place: Place,
     compact: bool,
+    /// One line, number first (a row too short for corners).
+    #[props(default)] tight: bool,
     #[props(default)] gig: bool,
     #[props(default)] down: bool,
 ) -> Element {
@@ -447,6 +593,35 @@ fn StackTile(
     let name_size = if gig { 18.0 } else { name_px(&part, compact) };
     let stack_at = if gig { format!("left: {}px;", label_left(no)) } else { "left: 24px;".to_owned() };
     let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
+    if tight {
+        // The stack's name only where it says more than the part.
+        let named = !stack.name.eq_ignore_ascii_case(&part);
+        return rsx! {
+            button {
+                "aria-pressed": "{lit}",
+                "aria-label": "Switch {no}, {stack.name}: {part}",
+                "data-switch-tight": "",
+                style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 0; padding: 0 8px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 7px; background: {tile_bg}; color: {ink}; font-family: {FONT}; cursor: pointer;",
+                onclick: move |e| on_click.call(e),
+                onpointerdown: move |e| on_down.call(e),
+                onpointerup: move |e| on_up.call(e),
+                onpointerleave: move |e| on_leave.call(e),
+                if lit || down { LitRing {} }
+                SwitchNo { no, ink: ink.clone(), inline: true }
+                if named {
+                    span { style: "{LINE_WORDS} flex-shrink: 2; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.8;", "{stack.name}" }
+                }
+                span { style: "{LINE_WORDS} font-size: 15px; font-weight: 750;", "{part}" }
+                if count > 1 {
+                    span { style: "flex-shrink: 0; display: flex; gap: 3px;",
+                        for k in 0..count.min(4) {
+                            span { key: "{k}", style: "width: 5px; height: 5px; border-radius: 999px; background: {ink}; opacity: {pick(k == pos.min(3), 0.95, 0.35)};" }
+                        }
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         button {
             "aria-pressed": "{lit}",
@@ -480,6 +655,8 @@ fn FnTile(
     bg: &'static str,
     lit: bool,
     #[props(default)] gig: bool,
+    /// One line, number first (a row too short for corners).
+    #[props(default)] tight: bool,
     place: Place,
 ) -> Element {
     let rig = use_context::<Rig>();
@@ -491,6 +668,7 @@ fn FnTile(
         (false, true) => IDLE_INK.to_string(),
         (false, false) => dim(text, 0.45),
     };
+    let justify = if tight { "flex-start" } else { "center" };
     if gig {
         return rsx! {
             button {
@@ -514,15 +692,15 @@ fn FnTile(
             "aria-label": "Switch {no}, {title}: {subtitle}",
             "data-switch-title": "{title}",
             "data-switch-lit": "{lit}",
-            style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 0; padding: 0 8px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; background: {tile_bg}; color: {ink}; font-family: {FONT}; cursor: pointer;",
+            style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 0; padding: 0 8px 0 {pick(tight, 8, 24)}px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; justify-content: {justify}; gap: 8px; background: {tile_bg}; color: {ink}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| on_click.call(e),
             onpointerdown: move |e| on_down.call(e),
             onpointerup: move |e| on_up.call(e),
             onpointerleave: move |e| on_leave.call(e),
             if lit { LitRing {} }
-            SwitchNo { no, ink: ink.clone() }
-            span { style: "font-size: 14px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; color: {ink};", "{title}" }
-            span { style: "font-size: 13px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {ink};", "{subtitle}" }
+            SwitchNo { no, ink: ink.clone(), inline: tight }
+            span { style: "{LINE_WORDS} flex-shrink: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: {ink};", "{title}" }
+            span { style: "{LINE_WORDS} font-size: 13px; opacity: 0.85; color: {ink};", "{subtitle}" }
         }
     }
 }
@@ -561,7 +739,7 @@ fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[
     rsx! {
         button {
             "aria-label": "Tap tempo, {tempo} BPM",
-            style: "position: relative; border: none; border-radius: {pick(gig, 8, 0)}px; padding: {pick(gig, GIG_PAD, NO_PAD)}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: {pick(flash(), TAP_FLASH, TAP_BG)}; color: #e4e4e7; font-family: {FONT}; cursor: pointer;",
+            style: "position: relative; border: none; border-radius: {pick(gig, 8, 0)}px; padding: {pick(gig, GIG_PAD, TAP_PAD)}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: {pick(flash(), TAP_FLASH, TAP_BG)}; color: #e4e4e7; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| on_click.call(e),
             onpointerdown: move |e| {
                 flash.set(true);
@@ -591,7 +769,7 @@ fn TapTempo(no: u32, bpm: u32, place: Place, #[props(default)] compact: bool, #[
 /// about the middle, green when in tune (old tablet `TunerTile`, its
 /// reading now the adapter's).
 #[component]
-fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, place: Place) -> Element {
+fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, #[props(default)] tight: bool, place: Place) -> Element {
     let rig = use_context::<Rig>();
     let (on_down, on_up, on_leave, on_click) = pressing(&rig, place);
     let r = rig.tuner.read().reading.clone();
@@ -622,8 +800,8 @@ fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, place: Place) ->
             onpointerup: move |e| on_up.call(e),
             onpointerleave: move |e| on_leave.call(e),
             if muted { LitRing { radius: pick(gig, 8, 0) } }
-            SwitchNo { no, ink: ink.to_string() }
-            if muted {
+            SwitchNo { no, ink: ink.to_string(), inline: tight }
+            if muted && !tight {
                 span { style: "position: absolute; top: 5px; right: 9px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {ink}; opacity: 0.85;", "MUTE" }
             }
             span { style: "font-size: 17px; font-weight: 800; min-width: 34px; color: {ink};", "{note}" }
@@ -636,5 +814,32 @@ fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, place: Place) ->
             }
             span { style: "font-size: 12px; font-weight: 700; min-width: 24px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.8;", "{cents}" }
         }
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_offers_both_layouts_and_checks_the_one_in_use() {
+        let checked = |collapsed| {
+            layout_items(collapsed)
+                .into_iter()
+                .filter_map(|item| match item {
+                    menu::Item::Run { id, checked: true, .. } => Some(id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(checked(true), [COLLAPSED]);
+        assert_eq!(checked(false), [NORMAL]);
+    }
+
+    #[test]
+    fn a_pick_chooses_its_layout() {
+        assert_eq!(picked_layout(COLLAPSED), Some(true));
+        assert_eq!(picked_layout(NORMAL), Some(false));
+        assert_eq!(picked_layout("anything"), None);
     }
 }

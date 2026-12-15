@@ -314,6 +314,14 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
             }),
+            // The layout choices (the switches' layout), kept across starts.
+            prefs: Some(signal_live_view::PrefsHost {
+                now: signal_live_view::ViewPrefs::from_json(&host.0.view_prefs()),
+                on_change: Callback::new({
+                    let host = host.clone();
+                    move |prefs: signal_live_view::ViewPrefs| host.0.set_view_prefs(&prefs.to_json())
+                }),
+            }),
             // Program mode: a patch pressed while following goes into the
             // section the show is in (the host's program).
             program: Some(ProgramHost {
