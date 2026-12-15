@@ -23,7 +23,7 @@ pub use adapter::Live;
 pub mod face_choice {
     pub use crate::tablet::face_binding::{leaves, machine, to_block};
     pub use crate::tablet::faces::{EditorFace, Pick, editor_face_in};
-    pub use crate::tablet::fx_row::FX_H;
+    pub use crate::tablet::fx_row::{FX_H, face_box, side_w};
 }
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};

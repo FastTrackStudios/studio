@@ -73,8 +73,11 @@ pub fn FxPresetBar() -> Element {
         return rsx! { span { style: "flex: 1;" } };
     };
     let label = rig::block_name(&b);
-    let tag = format!("font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: {INK_2}; white-space: nowrap;");
-    let chip = format!("height: {HIT}px; max-width: 300px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; cursor: default;");
+    // The block's name, short: an amp's is its unit, not its capture (the
+    // chip says that), and none runs under the dock's switches.
+    let tag_words = short(label.split(" · ").next().unwrap_or(&label), 18);
+    let tag = format!("min-width: 0; flex-shrink: 2; overflow: hidden; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: {INK_2}; white-space: nowrap;");
+    let chip = format!("height: {HIT}px; min-width: 0; flex-shrink: 1; max-width: 300px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; cursor: default;");
     let arrow = format!("width: {HIT}px; height: {HIT}px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; cursor: pointer;");
 
     // A capture block: the captures in its folder.
@@ -93,9 +96,9 @@ pub fn FxPresetBar() -> Element {
         };
         return rsx! {
             div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
-                span { style: "{tag}", "{label}" }
+                span { style: "{tag}", "{tag_words}" }
                 button { style: "{arrow}", onclick: go(-1), Chevron { left: true } }
-                div { style: "{chip}", span { style: "overflow: hidden;", "{shown}" } }
+                div { style: "{chip}", span { style: "overflow: hidden;", "{short(&shown, 30)}" } }
                 button { style: "{arrow}", onclick: go(1), Chevron { left: false } }
             }
         };
@@ -138,7 +141,7 @@ pub fn FxPresetBar() -> Element {
     let shown = if playing.is_empty() { "No preset".to_string() } else { playing.clone() };
     rsx! {
         div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
-            span { style: "{tag}", "{label}" }
+            span { style: "{tag}", "{tag_words}" }
             button { style: "{arrow}", onclick: go(-1), Chevron { left: true } }
             div { style: "{chip}",
                 span { style: "overflow: hidden; color: {pick(playing.is_empty(), INK_3, INK)};", "{shown}" }
@@ -168,6 +171,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_long_name_is_cut_with_an_ellipsis_and_a_short_one_kept() {
+        assert_eq!(short("Amp EQ", 18), "Amp EQ");
+        assert_eq!(short("CLEAN - Fender Deluxe Reverb 1965", 12), "CLEAN - Fen…");
+    }
+
+    #[test]
     fn stepping_wraps_and_starts_from_either_end() {
         assert_eq!(step(Some(0), 3, 1), Some(1));
         assert_eq!(step(Some(2), 3, 1), Some(0));
@@ -182,4 +191,14 @@ mod tests {
         assert_eq!(capture_name(Path::new("/c/Full Flat - Gain 5, Bass 5.nam")), "Full Flat");
         assert_eq!(capture_name(Path::new("/c/Bethel tone hammer.nam")), "Bethel tone hammer");
     }
+}
+
+/// `s` cut to `max` characters with "…" (Blitz has no `text-overflow`).
+fn short(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut cut: String = s.chars().take(max.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
 }

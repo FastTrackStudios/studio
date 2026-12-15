@@ -114,6 +114,19 @@ pub fn tempo_text(bpm: f64) -> String {
 
 const PREV: &str = "M3 3h2v12H3ZM15 3v12L6 9Z";
 const NEXT: &str = "M13 3h2v12h-2ZM3 3v12l9-6Z";
+/// A section back and on: two arrows each way.
+const SECTION_BACK: &str = "M9 4v10L2 9ZM16 4v10L9 9Z";
+const SECTION_ON: &str = "M9 4v10l7-5ZM2 4v10l7-5Z";
+const PLAY: &str = "M5 3v12l10-6Z";
+const STOP: &str = "M4 4h10v10H4Z";
+
+/// The strip's transport: whether the followed show plays, and whether
+/// there's a show to ask at all (none: play is shown, dark, and says why).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct StripTransport {
+    pub playing: bool,
+    pub linked: bool,
+}
 
 /// An 18-unit icon, filled.
 #[component]
@@ -138,9 +151,23 @@ pub fn SongStrip(
     length: f64,
     on_seek: Callback<f64>,
     on_step: EventHandler<isize>,
+    /// The transport: play or stop the followed show.
+    #[props(default)]
+    transport: StripTransport,
+    #[props(default)]
+    on_play: Option<EventHandler<bool>>,
+    /// A section back (`false`) or on (`true`), as the pedal steps.
+    #[props(default)]
+    on_section: Option<EventHandler<bool>>,
 ) -> Element {
-    let small = "height: 36px; width: 36px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; \
-                 border: none; border-radius: 6px; background: rgba(255,255,255,0.06); cursor: pointer;";
+    let small = "height: 44px; width: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; \
+                 border: none; border-radius: 8px; background: rgba(255,255,255,0.06); cursor: pointer;";
+    let play_ink = if transport.linked { INK } else { INK_3 };
+    let (play_mark, play_words) = match (transport.playing, transport.linked) {
+        (true, _) => (STOP, "Stop the show"),
+        (false, true) => (PLAY, "Play the show"),
+        (false, false) => (PLAY, "Play: follow a show first (the engine icon, top right)"),
+    };
     let Some(title) = title else {
         return rsx! {
             div { "data-signal-strip": "none", style: "flex-shrink: 0; height: 40px; display: flex; align-items: center; padding: 0 16px; \
@@ -156,11 +183,38 @@ pub fn SongStrip(
             button { style: small, "aria-label": "Previous song", "data-signal-strip-step": "back", onclick: move |_| on_step.call(-1),
                 Icon { d: PREV, ink: INK }
             }
-            div { style: "flex-shrink: 0; width: 170px; display: flex; flex-direction: column; gap: 1px; overflow: hidden;",
+            div { style: "flex: 0 1 170px; min-width: 90px; display: flex; flex-direction: column; gap: 1px; overflow: hidden;",
                 span { "data-signal-strip-title": "", style: "font-size: 14px; font-weight: 750; color: {INK}; white-space: nowrap; overflow: hidden;",
                     "{number}{title}"
                 }
                 span { style: "font-size: 11px; color: #fde68a; white-space: nowrap; overflow: hidden;", "{facts}" }
+            }
+            // The transport: a section back, play or stop, a section on.
+            div { "data-signal-transport": if transport.playing { "playing" } else { "stopped" }, style: "flex-shrink: 0; display: flex; gap: 4px;",
+                if let Some(on_section) = on_section {
+                    button { style: small, title: "Section back", "aria-label": "Section back", "data-signal-strip-section": "back", onclick: move |_| on_section.call(false),
+                        Icon { d: SECTION_BACK, ink: INK }
+                    }
+                }
+                button {
+                    style: "{small} background: {play_fill(transport)};",
+                    title: play_words,
+                    "aria-label": play_words,
+                    "aria-pressed": "{transport.playing}",
+                    "data-signal-strip-play": "",
+                    disabled: !transport.linked,
+                    onclick: move |_| {
+                        if let Some(on_play) = on_play {
+                            on_play.call(!transport.playing);
+                        }
+                    },
+                    Icon { key: "{play_mark}{play_ink}", d: play_mark, ink: play_ink }
+                }
+                if let Some(on_section) = on_section {
+                    button { style: small, title: "Section on", "aria-label": "Section on", "data-signal-strip-section": "on", onclick: move |_| on_section.call(true),
+                        Icon { d: SECTION_ON, ink: INK }
+                    }
+                }
             }
             span { style: "font-size: 13px; color: {INK}; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right;", "{clock(f64::from(playhead()))}" }
             div { style: "flex: 1; min-width: 0;",
@@ -172,6 +226,11 @@ pub fn SongStrip(
             }
         }
     }
+}
+
+/// The play button's ground: green while the show plays.
+fn play_fill(transport: StripTransport) -> &'static str {
+    if transport.playing { "rgba(34,197,94,0.28)" } else { "rgba(255,255,255,0.06)" }
 }
 
 #[cfg(test)]

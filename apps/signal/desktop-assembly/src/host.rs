@@ -1043,6 +1043,20 @@ impl SignalHost for Desktop {
         profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(|patch| patch.name.clone())).collect()
     }
 
+    fn transport(&self, ask: signal_pages::Transport) -> bool {
+        let mut state = self.state.borrow_mut();
+        let Links::Device { follow: Some(follow), .. } = &mut state.links else {
+            return false;
+        };
+        let went = follow.show.ask(match ask {
+            signal_pages::Transport::Play => show_follow::Ask::Play,
+            signal_pages::Transport::Stop => show_follow::Ask::Stop,
+            signal_pages::Transport::Seek(seconds) => show_follow::Ask::Seek { seconds },
+        });
+        tracing::info!(?ask, went, "signal: the transport asked of the show");
+        went
+    }
+
     fn view_prefs(&self) -> String {
         std::fs::read_to_string(self.home.join(VIEW_PREFS)).unwrap_or_default()
     }
