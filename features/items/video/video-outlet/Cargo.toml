@@ -17,3 +17,5 @@ time.workspace = true
 [dev-dependencies]
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
+# The allocator count: a block allocates nothing (tests/no_alloc.rs).
+architect = { workspace = true, features = ["rt"] }

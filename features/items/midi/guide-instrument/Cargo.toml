@@ -21,3 +21,5 @@ hound.workspace = true
 [dev-dependencies]
 processor-conformance.workspace = true
 tempfile = "3.8"
+# The allocator count: a block allocates nothing (tests/no_alloc.rs).
+architect = { workspace = true, features = ["rt"] }
