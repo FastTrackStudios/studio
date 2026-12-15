@@ -126,7 +126,6 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
             format!("{place}: take pan 0.5: played centred"),
             format!("{place}: gain 8: held at 4"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
-            format!("{place}: a FastStart fade in: kept, but faded in a straight line until shapes are built"),
         ]
     );
     assert_eq!((item.pitch, item.preserve_pitch, item.loop_source), (3.0, true, true));
@@ -204,6 +203,105 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     assert_eq!((volume.value_at(2.0), state.mode_for(&volume.target)), (Some(0.75), automation::Mode::TrimRead));
     let mute = state.automation.on(&Target::Mute(TrackId(1)).address()).expect("the mute envelope");
     assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
+}
+
+/// A track whose chain is `chain` (REAPER's lines, indented as it writes them).
+fn one_chain(chain: &str) -> String {
+    format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Kick\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n{chain}\n    >\n  >\n>\n")
+}
+
+/// REAPER's VST3 block around `component` and `controller`: its header (two
+/// pins in, two out), the plug-in's bytes, the trailer; each its own base64.
+fn reaper_vst3(component: &[u8], controller: &[u8]) -> String {
+    use base64::Engine as _;
+    let mut payload = Vec::new();
+    for (part, flag) in [(component, 1u32), (controller, 0)] {
+        payload.extend((part.len() as u32).to_le_bytes());
+        payload.extend(flag.to_le_bytes());
+        payload.extend(part);
+    }
+    let mut header: Vec<u8> = Vec::new();
+    for word in [0x7c87_9f8cu32, 0xfeed_5eee, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0] {
+        header.extend(word.to_le_bytes());
+    }
+    header.extend((payload.len() as u32).to_le_bytes());
+    header.extend([1, 0, 0, 0, 0xff, 0xff, 0, 0]);
+    let lines: Vec<String> = [header, payload, vec![0; 6]].iter().map(|segment| base64::engine::general_purpose::STANDARD.encode(segment)).collect();
+    format!(
+        "      <VST \"VST3: ValhallaRoom (Valhalla DSP, LLC)\" ValhallaRoom.vst3 0 \"\" 2089262988{{5653545275756D76616C68616C6C6172}} \"\"\n        {}\n      >\n      FXID {{1}}",
+        lines.join("\n        ")
+    )
+}
+
+#[test]
+fn a_vst3_opens_by_its_class_id_with_its_own_state_as_its_host_keeps_it() {
+    use base64::Engine as _;
+    let (state, notes) = opened(&one_chain(&format!("      BYPASS 0 0 0\n{}", reaper_vst3(b"VstW room", b"ctl"))));
+    assert_eq!(notes, []);
+    let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
+    let [room] = chain.lanes[0].blocks.as_slice() else { panic!("one block: {chain:?}") };
+    assert_eq!(room.kind.processor().to_string(), "vst3:5653545275756D76616C68616C6C6172");
+    let bytes = base64::engine::general_purpose::STANDARD.decode(room.state.as_deref().expect("a state")).expect("base64");
+    assert_eq!(plugin_host::State(bytes).vst3_parts(), Some((&b"VstW room"[..], &b"ctl"[..])));
+}
+
+#[test]
+fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
+    let js = |name: &str, n: u32| format!("      BYPASS 0 0 0\n      <JS {name} \"\"\n        0 - -\n      >\n      FXID {{{n}}}");
+    let container = |name: &str, bypass: u32, cfg: &str, inside: &str| {
+        format!("      BYPASS {bypass} 0 0\n      <CONTAINER Container {name}\n        CONTAINER_CFG {cfg}\n        SHOW 0\n        LASTSEL 0\n        DOCKED 0\n{inside}\n      >\n      FXID {{9}}")
+    };
+    let chain = [
+        js("utility/first", 1),
+        container("Rescue", 0, "2 2 2 0", &js("utility/rescue", 2)),
+        container("Tone", 1, "2 4 2 0", &format!("{}\n{}", js("utility/tone", 3), container("Inner", 0, "2 2 2 0", &js("utility/inner", 4)))),
+        js("utility/last", 5),
+    ]
+    .join("\n");
+    let (state, notes) = opened(&one_chain(&chain));
+    let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
+    assert_eq!(said, ["track 1 \"Kick\": effect container \"Tone\" routes 4 channels: its effects play in the chain, in order, on the first two"]);
+    let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
+    let played: Vec<(String, bool)> = blocks.iter().map(|block| (block.kind.processor().to_string(), block.bypass)).collect();
+    assert_eq!(
+        played,
+        [
+            ("js:utility/first".to_owned(), false),
+            ("js:utility/rescue".to_owned(), false),
+            ("js:utility/tone".to_owned(), true),
+            ("js:utility/inner".to_owned(), true),
+            ("js:utility/last".to_owned(), false),
+        ]
+    );
+}
+
+#[test]
+fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass() {
+    let chain = |fx: u32| format!("    FX {fx}\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS utility/volume \"\"\n        0 - -\n      >\n      FXID {{1}}\n    >");
+    let file = format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_FX 0\n  <MASTERFXLIST\n    SHOW 0\n    LASTSEL 0\n    DOCKED 0\n    BYPASS 0 0 0\n    <JS utility/volume \"\"\n      0 - -\n    >\n    FXID {{9}}\n  >\n  <TRACK\n    NAME Off\n{}\n  >\n  <TRACK\n    NAME On\n{}\n  >\n>\n",
+        chain(0),
+        chain(1)
+    );
+    let (state, _) = opened(&file);
+    let bypassed = |owner| state.effects.chain(owner).map(|chain| chain.bypass);
+    assert_eq!(
+        [bypassed(Chain::Track(TrackId(1))), bypassed(Chain::Track(TrackId(2))), bypassed(Chain::Master)],
+        [Some(true), Some(false), Some(true)]
+    );
+}
+
+#[test]
+fn an_items_take_envelopes_are_the_items_own() {
+    let envelopes = "      <VOLENV\n        ACT 1 -1\n        VIS 1 1 1\n        LANEHEIGHT 0 0\n        ARM 0\n        DEFSHAPE 0 -1 -1\n        VOLTYPE 1\n        PT 0 1 0\n        PT 1 0.5 0\n      >\n      <PANENV\n        ACT 0 -1\n        PT 0 -0.5 0\n      >\n      <PITCHENV\n        ACT 1 -1\n        PT 0 2 0\n      >";
+    let file = one_item("").replace("        FILE \"Media/a.wav\"\n      >\n", &format!("        FILE \"Media/a.wav\"\n      >\n{envelopes}\n"));
+    let (state, notes) = opened(&file);
+    let item = state.items.all()[0].id;
+    let volume = state.automation.on(&Target::ItemVolume(item).address()).expect("the item's volume envelope");
+    assert_eq!((volume.value_at(0.0), volume.value_at(0.5), volume.value_at(1.0)), (Some(1.0), Some(0.75), Some(0.5)));
+    let pan = state.automation.on(&Target::ItemPan(item).address()).expect("the item's pan envelope");
+    assert!(pan.bypassed, "ACT 0");
+    assert_eq!(whats(&notes), [&What::Envelopes { count: 1 }], "the pitch envelope, noted");
 }
 
 #[test]
@@ -744,4 +842,34 @@ fn pooled_items_are_carried_on_their_pool() {
     assert_eq!((item.baseline, item.amplitude), (0.0, 1.0));
     assert_eq!(state.automation_items.value_at(volume, 5.0), Some(0.5), "half way up the pool's ramp, a second in");
     assert!(!whats(&notes).iter().any(|what| matches!(what, What::AutomationItems { .. })), "no items left out: {notes:?}");
+}
+
+/// `REC`'s input `| 1024` is a stereo pair from that channel (1026: inputs
+/// 3 and 4); without it, one channel.
+#[test]
+fn a_stereo_record_input_is_carried_as_a_pair() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Keys\n    REC 1 1026 1 0 0 0 0 0\n  >\n  <TRACK\n    NAME Vox\n    REC 1 3 1 0 0 0 0 0\n  >\n>\n";
+    let (state, _) = opened(file);
+    assert_eq!(state.mixer.strip(TrackId(1)).input, Some(Input::Stereo { channel: 2 }));
+    assert_eq!(state.mixer.strip(TrackId(2)).input, Some(Input::Audio { channel: 3 }));
+}
+
+/// REAPER 7 writes a strip's trim volume envelope as `VOLENV3` (the Coco
+/// mix's INST BUS, VOX BUS and Vox FX ride their level with it).
+#[test]
+fn reapers_volenv3_is_the_trim_envelope_on_a_track_and_the_master() {
+    let envelope = |indent: &str| {
+        format!("{indent}<VOLENV3\n{indent}  ACT 1 -1\n{indent}  VIS 1 1 1\n{indent}  ARM 0\n{indent}  DEFSHAPE 0 -1 -1\n{indent}  VOLTYPE 1\n{indent}  PT 0 1 0\n{indent}  PT 2 0.5 0\n{indent}>\n")
+    };
+    let file = format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n{}  <TRACK\n    NAME Bus\n{}  >\n>\n",
+        envelope("  "),
+        envelope("    ")
+    );
+    let (state, _) = opened(&file);
+    for holder in [parameters::Holder::Track(1), parameters::Holder::Master] {
+        let trim = parameters::Address::new(holder.clone(), parameters::strip::TRIM_VOLUME);
+        let points = state.automation.on(&trim).map(|e| e.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>());
+        assert_eq!(points, Some(vec![(0.0, 1.0), (2.0, 0.5)]), "{holder:?}'s VOLENV3");
+    }
 }

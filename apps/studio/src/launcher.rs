@@ -318,6 +318,17 @@ pub fn press_new(screen: &Screen) {
     act(screen, Does::NewProject);
 }
 
+/// The session folder `path` opened, from a window's Open list.
+pub fn press_open(screen: &Screen, path: &str) {
+    act(screen, Does::Open(path.to_owned()));
+}
+
+/// The sessions a window's Open list offers: the recent ones still here,
+/// the latest first, each its title and folder. None without Home.
+pub fn recent_sessions(screen: &Screen) -> Vec<(String, String)> {
+    screen.platform.home.as_ref().map(|places| places.recents().list().iter().map(|recent| (recent.title.clone(), recent.path.clone())).collect()).unwrap_or_default()
+}
+
 /// The screenset a More item shows the set on.
 pub fn screenset_of(more: Option<More>) -> &'static str {
     match more {
@@ -577,6 +588,15 @@ pub fn LauncherPanel() -> Element {
             (None, given) => f64::from(given.unwrap_or_default().0),
         };
         body - rail
+    });
+    // The layout's width: a window too short for a laptop's (a phone held
+    // sideways) is laid out as a phone's, whatever its width.
+    let laid_width = use_memo(move || {
+        let high = match (viewport, given) {
+            (Some(crate::screen::Viewport(size)), _) => size().1,
+            (None, given) => f64::from(given.unwrap_or_default().1),
+        };
+        laid_out_width(width(), high)
     });
     // The setlist's songs, read off this thread: the one shown first
     // (`launcher_home::loader`); what's read so far, by song, for the
@@ -839,7 +859,7 @@ pub fn LauncherPanel() -> Element {
                     status: "Realtime · no set loaded".to_owned(),
                     // What the stage is, in words: not its file's id.
                     venue: Some("Rehearsal room".to_owned()),
-                    wide: width() > launcher_view::PHONE_WIDTH,
+                    wide: laid_width() > launcher_view::PHONE_WIDTH,
                     no_set: rsx! { launcher_view::NoSetPanel {} },
                 }
             },
@@ -866,7 +886,7 @@ pub fn LauncherPanel() -> Element {
             },
         }
     } else {
-        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
+        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), laid_width() > launcher_view::PHONE_WIDTH)
     };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
@@ -881,7 +901,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone") }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width: laid_width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone") }
     }
 }
 
@@ -1176,6 +1196,16 @@ pub fn PlaceRailHere() -> Element {
     }
 }
 
+/// The least height a laptop's layout has room in, px (the Console's rows
+/// and the executors under them).
+const LAPTOP_LEAST_HEIGHT: f64 = 560.0;
+
+/// The width a window `wide` × `high` is laid out at: its own, or a phone's
+/// when it's too short for a laptop's layout (a phone held sideways).
+fn laid_out_width(wide: f64, high: f64) -> f64 {
+    if high < LAPTOP_LEAST_HEIGHT { wide.min(launcher_view::PHONE_WIDTH) } else { wide }
+}
+
 /// Where an app that is its view alone goes when the set its engine shows
 /// changes from `before` to `shown`: onto `shown`; when the set it had open
 /// is closed, Realtime (an empty show). Nothing in another app, or when it
@@ -1244,6 +1274,13 @@ fn starting_at(asked: &str) -> Option<Where> {
 mod starting {
     use launcher_model::navigation::{Opened, Tab};
     use setlist::SetlistId;
+
+    #[test]
+    fn a_short_window_is_laid_out_as_a_phone() {
+        assert_eq!(super::laid_out_width(1440.0, 900.0), 1440.0);
+        assert_eq!(super::laid_out_width(844.0, 390.0), launcher_view::PHONE_WIDTH, "a phone sideways");
+        assert_eq!(super::laid_out_width(390.0, 844.0), 390.0);
+    }
 
     #[test]
     fn ignition_follows_the_set_its_title_bar_shows() {

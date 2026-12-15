@@ -17,7 +17,7 @@ use signal_performance::{PatchFrom, Profile, ProfileEdit, free_name, layout};
 
 use super::menu::{Item, MoreButton, Picked, open_naming_under};
 use super::tokens::*;
-use crate::adapter::Rig;
+use crate::adapter::{NewProfile, Rig};
 
 /// The colours new stacks take in turn (the switches' stack colours).
 const STACK_COLOURS: [&str; 6] = ["#38bdf8", "#2563eb", "#f97316", "#ef4444", "#06b6d4", "#a78bfa"];
@@ -150,6 +150,76 @@ fn playing_at(profile: &Profile) -> Option<(usize, usize)> {
     Some((s, p))
 }
 
+/// What a pick in the profile's menu does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProfilePick {
+    Rename(String),
+    /// A new profile from this, named so, loaded at once.
+    New(NewProfile, String),
+}
+
+const NEW_FACTORY: &str = "new_factory";
+const NEW_EMPTY: &str = "new_empty";
+const NEW_COPY: &str = "new_copy";
+
+/// The profile's menu: rename it, or a new profile (from the factory rig,
+/// empty, or a copy of this one), named apart from every one kept
+/// (`taken`).
+#[must_use]
+pub fn profile_items(name: &str, taken: &[String]) -> Vec<Item> {
+    let names: Vec<&str> = taken.iter().map(String::as_str).collect();
+    let others: Vec<String> = taken.iter().filter(|t| !t.eq_ignore_ascii_case(name)).cloned().collect();
+    vec![
+        Item::head(name.to_owned()),
+        Item::name(RENAME, "Rename profile…", name.to_owned(), "Rename", others),
+        Item::Sep,
+        Item::head("New profile"),
+        Item::name(NEW_FACTORY, "From the Worship rig…", free_name("New Rig", &names), "Make and load", taken.to_vec()),
+        Item::name(NEW_EMPTY, "Empty…", free_name("New Rig", &names), "Make and load", taken.to_vec()),
+        Item::name(NEW_COPY, format!("Copy of {name}…"), free_name(name, &names), "Make and load", taken.to_vec()),
+    ]
+}
+
+/// What a pick in the profile's menu does.
+#[must_use]
+pub fn profile_picked(picked: &Picked) -> Option<ProfilePick> {
+    let text = picked.text.clone();
+    Some(match picked.id.as_str() {
+        RENAME => ProfilePick::Rename(text),
+        NEW_FACTORY => ProfilePick::New(NewProfile::Factory, text),
+        NEW_EMPTY => ProfilePick::New(NewProfile::Empty, text),
+        NEW_COPY => ProfilePick::New(NewProfile::Copy, text),
+        _ => return None,
+    })
+}
+
+/// An empty patch beside the one playing, in its stack, named apart
+/// (⌘N): played at once.
+pub fn new_empty_patch(rig: &Rig) {
+    let profile = rig.profile.peek().clone();
+    let Some((s, _)) = playing_at(&profile) else { return };
+    let names: Vec<&str> = profile.stacks[s].patches.iter().map(|q| q.name.as_str()).collect();
+    act(rig, new_preset_picked(&profile, &Picked { id: EMPTY.into(), text: free_name("New Patch", &names) }));
+}
+
+/// The patch playing copied beside it, named apart (⌘D): played at once.
+pub fn duplicate_playing(rig: &Rig) {
+    let profile = rig.profile.peek().clone();
+    let Some((s, p)) = playing_at(&profile) else { return };
+    let names: Vec<&str> = profile.stacks[s].patches.iter().map(|q| q.name.as_str()).collect();
+    let name = free_name(&profile.stacks[s].patches[p].name, &names);
+    act(rig, new_preset_picked(&profile, &Picked { id: COPY.into(), text: name }));
+}
+
+/// A new stack, last, named apart, in the next colour (⌥⌘N): its empty
+/// patch played.
+pub fn new_stack(rig: &Rig) {
+    let profile = rig.profile.peek().clone();
+    let names: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
+    let colour = STACK_COLOURS[profile.stacks.len() % STACK_COLOURS.len()].to_owned();
+    act(rig, Some(ProfileEdit::NewStack { name: free_name("New Stack", &names), colour, from: PatchFrom::Empty }));
+}
+
 /// The edit `picked` makes (if any) done; a new patch played.
 fn act(rig: &Rig, edit: Option<ProfileEdit>) {
     let Some(edit) = edit else { return };
@@ -171,9 +241,22 @@ pub fn BuildSide() -> Element {
     let stack_names: Vec<String> = profile.stacks.iter().map(|s| s.name.clone()).collect();
     let names: Vec<&str> = stack_names.iter().map(String::as_str).collect();
     let next_colour = STACK_COLOURS[profile.stacks.len() % STACK_COLOURS.len()];
-    let rename_profile = {
+    let taken_profiles = rig.live.files.profiles();
+    let profile_menu = profile_items(&profile.name, &taken_profiles);
+    let on_profile = {
         let rig = rig.clone();
-        EventHandler::new(move |picked: Picked| act(&rig, (picked.id == RENAME).then(|| ProfileEdit::RenameProfile { name: picked.text })))
+        EventHandler::new(move |picked: Picked| match profile_picked(&picked) {
+            Some(ProfilePick::Rename(name)) => act(&rig, Some(ProfileEdit::RenameProfile { name })),
+            Some(ProfilePick::New(from, name)) => {
+                if let Ok(made) = rig.new_profile(from, &name) {
+                    match try_consume_context::<super::LoadRig>() {
+                        Some(load) => load.0.call(made.name),
+                        None => rig.say(format!("{} made: load it from Rigs", made.name)),
+                    }
+                }
+            }
+            None => {}
+        })
     };
     let add_stack = {
         let (rig, taken, new_name) = (rig.clone(), stack_names.clone(), free_name("New Stack", &names));
@@ -183,7 +266,7 @@ pub fn BuildSide() -> Element {
                 signal_widgets::PopupHost::try_use(),
                 adding(),
                 Item::name("stack", "New stack", new_name.clone(), "Make", taken.clone()),
-                EventHandler::new(move |picked: Picked| act(&rig, Some(ProfileEdit::NewStack { name: picked.text, colour: next_colour.to_owned() }))),
+                EventHandler::new(move |picked: Picked| act(&rig, Some(ProfileEdit::NewStack { name: picked.text, colour: next_colour.to_owned(), from: PatchFrom::Empty }))),
             );
         }
     };
@@ -194,7 +277,7 @@ pub fn BuildSide() -> Element {
                     div { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "PROFILE" }
                     div { style: "font-size: 20px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{profile.name}" }
                 }
-                MoreButton { label: "Profile".to_owned(), items: vec![Item::head(profile.name.clone()), Item::name(RENAME, "Rename profile…", profile.name.clone(), "Rename", Vec::new())], on_pick: rename_profile }
+                MoreButton { label: "Profile".to_owned(), items: profile_menu, on_pick: on_profile }
             }
             for (s, stack) in profile.stacks.iter().enumerate() {
                 StackRow { key: "{stack.id.0}", s, profile: profile.clone() }
@@ -279,7 +362,7 @@ pub fn BuildMain() -> Element {
                 ToolButton { label: "Redo", on: history.can_redo(), onclick: move |_| { redo.redo(); } }
                 span { style: "display: flex; align-items: center; height: {HIT}px; padding-left: 10px; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-size: 14px; font-weight: 700;",
                     "New preset"
-                    MoreButton { label: "New preset".to_owned(), items: new_preset_items(&profile), on_pick: new_preset }
+                    MoreButton { label: super::with_keys("New preset", super::keys::Command::NewPatch), items: new_preset_items(&profile), on_pick: new_preset }
                 }
             }
             div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; padding: 0 14px 14px;",
@@ -294,9 +377,15 @@ pub fn BuildMain() -> Element {
 /// A plain button of the Build header, dim while it can't.
 #[component]
 fn ToolButton(label: &'static str, on: bool, onclick: EventHandler<MouseEvent>) -> Element {
+    let title = match label {
+        "Undo" => super::with_keys(label, super::keys::Command::Undo),
+        "Redo" => super::with_keys(label, super::keys::Command::Redo),
+        _ => label.to_owned(),
+    };
     rsx! {
         button {
             "data-build-tool": "{label}",
+            title: "{title}",
             disabled: !on,
             style: "height: {HIT}px; padding: 0 14px; border: 1px solid {RULE_STRONG}; border-radius: {R_MD}; background: transparent; color: {pick(on, INK, INK_3)}; font-size: 14px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),
@@ -313,24 +402,22 @@ fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
     let rig = use_context::<Rig>();
     let presets = module_presets(&rig, &module.name);
     let playing_preset = rig.modules_applied.read().get(&module.name).cloned();
-    let on_load = {
-        let rig = rig.clone();
-        EventHandler::new(move |picked: Picked| {
-            if let Some((folder, name)) = picked.id.split_once('/') {
-                rig.apply_module_preset(folder, name);
-            }
+    let items = module_items(&module.name, &presets, playing_preset.as_deref());
+    let on_pick = {
+        let (rig, module) = (rig.clone(), module.clone());
+        EventHandler::new(move |picked: Picked| match module_picked(&picked) {
+            Some(ModulePick::Load { folder, name }) => rig.apply_module_preset(&folder, &name),
+            Some(ModulePick::Save(name)) => rig.save_module_preset(&module, &name),
+            Some(ModulePick::Rename { from, to }) => rig.rename_module_preset(&module.name, &from, &to),
+            Some(ModulePick::Delete(name)) => rig.delete_module_preset(&module.name, &name),
+            None => {}
         })
     };
-    let load_items: Vec<Item> = std::iter::once(Item::head(format!("Load into {}", module.name)))
-        .chain(presets.iter().map(|(folder, name)| Item::run(format!("{folder}/{name}"), if folder == &module.name { name.clone() } else { format!("{folder} · {name}") })))
-        .collect();
     rsx! {
         div { "data-build-module": "{module.name}", style: "min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 6px; border: 1px solid {RULE_STRONG}; border-radius: 10px; background: {SHEET};",
             div { style: "display: flex; align-items: center; gap: 6px;",
                 span { style: "flex: 1; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: {module.colour};", "{module.name}" }
-                if load_items.len() > 1 {
-                    MoreButton { label: format!("Load into {}", module.name), items: load_items, on_pick: on_load }
-                }
+                MoreButton { label: format!("{} presets", module.name), items, on_pick }
             }
             if let Some(name) = playing_preset {
                 span { style: "font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden;", "{name}" }
@@ -342,9 +429,10 @@ fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
                         let lit = block.as_ref().is_some_and(|b| !b.bypass);
                         let selected = block.as_ref().is_some_and(|b| rig.selected.read().as_deref() == Some(b.id.as_str()));
                         let (pick_rig, id) = (rig.clone(), block.as_ref().map(|b| b.id.clone()));
+                        let block_id = id.clone().unwrap_or_default();
                         let edge = if block.is_some() { "solid" } else { "dashed" };
                         rsx! {
-                            button { key: "{slot.name}", "data-build-slot": "{slot.name}",
+                            button { key: "{slot.name}", "data-build-slot": "{slot.name}", "data-build-block": "{block_id}",
                                 disabled: block.is_none(),
                                 title: if block.is_some() { "Open in the FX row" } else { "This patch has nothing here" },
                                 style: "padding: 5px 8px; border: 1px {edge} {pick(selected, INK, RULE_STRONG)}; border-radius: 6px; background: {pick(lit, FILL_ON, CLEAR)}; color: {pick(lit, INK, INK_3)}; font-size: 12px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
@@ -357,6 +445,62 @@ fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
             }
         }
     }
+}
+
+/// What a pick in a module's menu does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModulePick {
+    /// Preset `name` of folder `folder` laid on the patch.
+    Load { folder: String, name: String },
+    /// The module as the patch has it kept as a preset of this name.
+    Save(String),
+    Rename { from: String, to: String },
+    Delete(String),
+}
+
+const LOAD: &str = "load:";
+const SAVE: &str = "save";
+const RENAME_PRESET: &str = "rename_preset:";
+const DELETE_PRESET: &str = "delete_preset:";
+
+/// Module `module`'s menu: its presets to load (`(folder, name)`, its own
+/// folder's first), keeping it as a new one, and renaming or deleting the
+/// one it plays (`playing`, when that's one of its own folder's).
+#[must_use]
+pub fn module_items(module: &str, presets: &[(String, String)], playing: Option<&str>) -> Vec<Item> {
+    let own: Vec<String> = presets.iter().filter(|(folder, _)| folder == module).map(|(_, name)| name.clone()).collect();
+    let mut items = vec![Item::head(module.to_owned())];
+    let own_names: Vec<&str> = own.iter().map(String::as_str).collect();
+    items.push(Item::name(SAVE, "Save as module preset…", free_name(playing.unwrap_or(module), &own_names), "Save", own.clone()));
+    if let Some(name) = playing.filter(|name| own.iter().any(|o| o == name)) {
+        let others: Vec<String> = own.iter().filter(|o| *o != name).cloned().collect();
+        items.push(Item::name(format!("{RENAME_PRESET}{name}"), format!("Rename {name}…"), name.to_owned(), "Rename", others));
+        items.push(Item::delete(format!("{DELETE_PRESET}{name}"), format!("Delete {name}")));
+    }
+    if !presets.is_empty() {
+        items.push(Item::head(format!("Load into {module}")));
+    }
+    items.extend(presets.iter().map(|(folder, name)| {
+        let label = if folder == module { name.clone() } else { format!("{folder} · {name}") };
+        Item::run(format!("{LOAD}{folder}/{name}"), label).checked(folder == module && playing == Some(name.as_str()))
+    }));
+    items
+}
+
+/// What a pick in a module's menu does.
+#[must_use]
+pub fn module_picked(picked: &Picked) -> Option<ModulePick> {
+    let id = picked.id.as_str();
+    if let Some((folder, name)) = id.strip_prefix(LOAD).and_then(|rest| rest.split_once('/')) {
+        return Some(ModulePick::Load { folder: folder.to_owned(), name: name.to_owned() });
+    }
+    if id == SAVE {
+        return Some(ModulePick::Save(picked.text.clone()));
+    }
+    if let Some(from) = id.strip_prefix(RENAME_PRESET) {
+        return Some(ModulePick::Rename { from: from.to_owned(), to: picked.text.clone() });
+    }
+    id.strip_prefix(DELETE_PRESET).map(|name| ModulePick::Delete(name.to_owned()))
 }
 
 /// Module `module`'s presets as `(folder, name)`: its own folder's first
@@ -442,6 +586,40 @@ mod tests {
         assert!(!menu.contains(&DELETE.to_owned()));
         assert!(!menu.iter().any(|id| id.starts_with(MOVE_TO)), "it can only be copied away");
         assert!(menu.iter().any(|id| id.starts_with(COPY_TO)));
+    }
+
+    #[test]
+    fn a_modules_menu_loads_saves_and_renames_or_deletes_the_one_it_plays() {
+        let presets = vec![("Time".to_owned(), "Hall".to_owned()), ("Time".to_owned(), "Plate".to_owned()), ("Delay".to_owned(), "Dotted".to_owned())];
+        let items = module_items("Time", &presets, Some("Hall"));
+        let menu = ids(&items);
+        assert!(menu.contains(&format!("{LOAD}Time/Hall")) && menu.contains(&format!("{LOAD}Delay/Dotted")));
+        assert!(menu.contains(&format!("{RENAME_PRESET}Hall")) && menu.contains(&format!("{DELETE_PRESET}Hall")));
+        assert!(!ids(&module_items("Time", &presets, Some("Dotted"))).iter().any(|id| id.starts_with(DELETE_PRESET)), "another folder's isn't its to delete");
+        assert_eq!(module_picked(&picked(&format!("{LOAD}Delay/Dotted"), "")), Some(ModulePick::Load { folder: "Delay".into(), name: "Dotted".into() }));
+        assert_eq!(module_picked(&picked(SAVE, "Hall 2")), Some(ModulePick::Save("Hall 2".into())));
+        assert_eq!(module_picked(&picked(&format!("{RENAME_PRESET}Hall"), "Big Hall")), Some(ModulePick::Rename { from: "Hall".into(), to: "Big Hall".into() }));
+        assert_eq!(module_picked(&picked(&format!("{DELETE_PRESET}Hall"), "")), Some(ModulePick::Delete("Hall".into())));
+        let save = items.iter().find_map(|item| match item {
+            Item::Name { id, initial, .. } if id == SAVE => Some(initial.clone()),
+            _ => None,
+        });
+        assert_eq!(save.as_deref(), Some("Hall 2"), "a name apart from Hall");
+    }
+
+    #[test]
+    fn the_profiles_menu_renames_it_or_makes_a_new_one_three_ways() {
+        let taken = vec!["Worship".to_owned(), "New Rig".to_owned()];
+        assert_eq!(ids(&profile_items("Worship", &taken)), [RENAME, NEW_FACTORY, NEW_EMPTY, NEW_COPY]);
+        assert_eq!(profile_picked(&picked(RENAME, "Sunday")), Some(ProfilePick::Rename("Sunday".into())));
+        assert_eq!(profile_picked(&picked(NEW_FACTORY, "A")), Some(ProfilePick::New(NewProfile::Factory, "A".into())));
+        assert_eq!(profile_picked(&picked(NEW_EMPTY, "B")), Some(ProfilePick::New(NewProfile::Empty, "B".into())));
+        assert_eq!(profile_picked(&picked(NEW_COPY, "C")), Some(ProfilePick::New(NewProfile::Copy, "C".into())));
+        let first = profile_items("Worship", &taken).into_iter().find_map(|item| match item {
+            Item::Name { id, initial, .. } if id == NEW_EMPTY => Some(initial),
+            _ => None,
+        });
+        assert_eq!(first.as_deref(), Some("New Rig 2"));
     }
 
     #[test]

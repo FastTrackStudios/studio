@@ -82,7 +82,7 @@ use std::{
 
 use audio::{Audio, AudioBuffer};
 use audio_item::{AudioItem, ChannelMode, KIND};
-use item::{Item, ItemId, ItemPlayer, KindPlayer, Song, fade_level};
+use item::{Fade, FadeFrames, Item, ItemId, ItemPlayer, KindPlayer, Song, fade_level};
 use media::{Decoded, MediaId, MediaStore, MediaStoreRef, Source, Window};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate, Seconds};
@@ -178,8 +178,8 @@ pub struct Clip {
     pub length: i64,
     /// Where in the media its first frame is.
     pub from: i64,
-    pub fade_in: i64,
-    pub fade_out: i64,
+    pub fade_in: FadeFrames,
+    pub fade_out: FadeFrames,
     pub gain: f64,
     pub channels: ChannelMode,
     pub media: Source,
@@ -631,8 +631,8 @@ pub fn clip_with<M: Into<Source>>(
         start,
         length: frames(item.end()) - start,
         from: first_frame(item, rate),
-        fade_in: frames(item.fade_in.seconds),
-        fade_out: frames(item.fade_out.seconds),
+        fade_in: fade_frames(&item.fade_in, frames),
+        fade_out: fade_frames(&item.fade_out, frames),
         gain: audio.gain,
         channels: audio.channels,
         media: media(&audio)?.into(),
@@ -645,6 +645,14 @@ pub fn clip_with<M: Into<Source>>(
 /// How `item` is read at `per_second` frames a second (see [`How`]).
 /// (`pitch`: a pitch envelope's points, and where the clip's frame 0 is in
 /// it, seconds.)
+/// A fade as frames at the engine's rate, its shape kept.
+fn fade_frames(fade: &Fade, frames: impl Fn(f64) -> i64) -> FadeFrames {
+    FadeFrames {
+        frames: frames(fade.seconds),
+        shape: fade.shape,
+    }
+}
+
 fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(Vec<curve::Point>, f64)>) -> How {
     let warp = Warp::of(item, per_second);
     let speed_only = warp.rate == 1.0 && warp.pins.is_empty();

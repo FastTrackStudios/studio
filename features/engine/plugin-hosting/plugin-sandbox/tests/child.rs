@@ -38,13 +38,14 @@ impl Engine {
         let (from, child_writes) = std::io::pipe().unwrap();
         let child = std::thread::spawn(move || {
             let host = Arc::new(FakeHost::new());
-            let open = move |_: &Descriptor| {
+            let open = move |_: &Descriptor, _: Arc<dyn clap_extensions::host::HostActions>| {
                 Ok::<_, PluginError>(Opened {
                     host: host.clone(),
                     sound: host.clone(),
+                    feed: None,
                 })
             };
-            child::run(&open, &mut BufReader::new(child_reads), &mut { child_writes })
+            child::run(&open, Box::new(BufReader::new(child_reads)), Box::new(child_writes))
         });
         Engine {
             to: Some(to),

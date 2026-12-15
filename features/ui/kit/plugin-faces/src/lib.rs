@@ -16,6 +16,7 @@ pub mod delay;
 pub mod eq;
 pub mod face;
 pub mod lane;
+pub mod model_faces;
 pub mod modulation;
 pub mod reverb;
 pub mod rig_amp;
@@ -34,6 +35,7 @@ pub mod suite_funk_rhythm;
 pub mod suite_modern_rhythm;
 pub mod suite_poly_clean;
 pub mod suite_studio_blues;
+pub mod unit_faces;
 
 pub use face::{Face, canvas, catalogs};
 
@@ -64,6 +66,7 @@ pub fn all() -> Vec<Face> {
     v.extend(suite_djent_forge::faces());
     v.extend(suite_modern_rhythm::faces());
     v.extend(suite_blackout_gain::faces());
+    v.extend(unit_faces::faces());
     for f in &mut v {
         if f.plugin == "comp" && f.file != "00-sc-eq" {
             comp_sc::add_key(f);
@@ -75,6 +78,9 @@ pub fn all() -> Vec<Face> {
         let scene = std::mem::replace(&mut f.scene, frame::document::proto::Scene::new("Surface"));
         f.scene = face::stable_ids(scene, &format!("{}/{}", f.plugin, f.file));
     }
+    // The compressor's and the EQ's hardware, in the rig's set too.
+    let copies = model_faces::copies(&v);
+    v.extend(copies);
     v
 }
 

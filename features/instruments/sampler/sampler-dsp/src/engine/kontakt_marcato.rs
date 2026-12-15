@@ -49,7 +49,7 @@ impl SampleEngine {
         // fading and its release sample sounding at its own key-up. Null
         // test: harmonics A3 → F#3, −15.2 → −33.4 dB (fading the body at
         // the new key-on instead ran it out 50 ms early).
-        let artic = self.articulation.clone();
+        let artic = self.articulation;
         let covered = self
             .patch
             .spec
@@ -303,7 +303,7 @@ impl SampleEngine {
     ) {
         let lower = from.min(to);
         let direction = if to > from { "up" } else { "down" };
-        let marc = self.articulation.clone();
+        let marc = self.articulation;
         // Layers whose groups hold the same recording (CSW: every marc-leg
         // group holds the one MLeg set) play it as one voice per group in
         // Kontakt: their levels add, into one voice here.

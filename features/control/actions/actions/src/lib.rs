@@ -1828,6 +1828,9 @@ actions! {
         ProfileSetSwitches "profile_set_switches" Changes,
         ProfileRemove "profile_remove" Destroys,
         ProfileEdit "profile_edit" Changes,
+        ProfileNew "profile_new" Changes,
+        ModulePresetRename "module_preset_rename" Changes,
+        ModulePresetDelete "module_preset_delete" Destroys,
         ChooseRig "choose_rig" Changes,
         GetMacros "get_macros" Reads,
         SetMacro "set_macro" Changes,
@@ -1967,6 +1970,7 @@ actions! {
     }
     AudioOutput("audio_output", audio_device::OutputAction, audio_device::OutputAction) {
         ChooseOutput "choose_output" Changes,
+        ChooseInput "choose_input" Changes,
         SetReferenceMonitor "set_reference_monitor" Changes,
     }
     DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {

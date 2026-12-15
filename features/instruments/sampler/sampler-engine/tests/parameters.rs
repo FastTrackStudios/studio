@@ -86,7 +86,7 @@ fn by_hand(fixture: &Fixture) -> [Vec<f32>; 2] {
         let part = &mut scratch[..frames * 2];
         part.fill(0.0);
         bank.render(part);
-        for frame in part.chunks_exact(2) {
+        for frame in part.as_chunks::<2>().0 {
             out[0].push(frame[0]);
             out[1].push(frame[1]);
         }
@@ -172,7 +172,7 @@ fn its_declared_latency_is_what_a_note_measures() {
     bank.midi_message(0, 0x90, 60, 127);
     let mut own = vec![0.0; FRAMES as usize * 2];
     bank.render(&mut own);
-    let own = own.chunks_exact(2).position(|frame| frame[0] != 0.0).expect("the bank sounded");
+    let own = own.as_chunks::<2>().0.iter().position(|frame| frame[0] != 0.0).expect("the bank sounded");
     let onset = heard.iter().position(|s| *s != 0.0).expect("the note sounded");
     let late = onset - (FRAMES as usize + 100) - own;
     assert_eq!(late as u32, processor.latency());

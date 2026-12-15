@@ -20,6 +20,11 @@ sample-stream = { workspace = true, features = ["load", "engine-core"] }
 serde = { version = "1.0", features = ["derive"] }
 # A voice's envelope segments, inline: a note-on doesn't allocate for them.
 smallvec = "1.15.2"
+# Fixed-capacity names on the audio thread (an articulation's or a layer's
+# id copied out of the spec without allocating).
+arrayvec = "0.7"
+# The loop-analysis requests an engine hands its worker: a preallocated ring.
+rtrb.workspace = true
 tracing = { workspace = true, features = ["std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

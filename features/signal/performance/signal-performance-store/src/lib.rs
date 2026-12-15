@@ -388,6 +388,35 @@ impl RigFiles for Files {
         Places::with_home(self.home.clone()).map_blocks(&mut preset.blocks, Places::resolve);
         Ok(preset)
     }
+
+    fn load_profile(&self, name: &str) -> Result<Profile, PresetError> {
+        load_profile(profile_path_in(&self.home, name)).map_err(|why| PresetError::Files { why: format!("profile {name}: {why}") })
+    }
+
+    fn create_profile(&self, profile: &Profile) -> Result<(), PresetError> {
+        presets::check_name(&profile.name)?;
+        let path = profile_path_in(&self.home, &profile.name);
+        if path.exists() || self.profiles().iter().any(|name| name.eq_ignore_ascii_case(profile.name.trim())) {
+            return Err(PresetError::Taken { name: profile.name.clone() });
+        }
+        save_profile(&path, profile).map_err(|why| PresetError::Files { why: why.to_string() })
+    }
+
+    fn save_module_preset(&self, module: &str, name: &str, preset: &ModulePreset) -> Result<(), PresetError> {
+        // Kept portable, as a profile is: a capture under Signal's home by
+        // its place there.
+        let mut kept = preset.clone();
+        Places::with_home(self.home.clone()).map_blocks(&mut kept.blocks, Places::portable);
+        presets::save(&self.modules_root(), module, name, &kept)
+    }
+
+    fn rename_module_preset(&self, module: &str, from: &str, to: &str) -> Result<(), PresetError> {
+        presets::rename(&self.modules_root(), module, from, to)
+    }
+
+    fn delete_module_preset(&self, module: &str, name: &str) -> Result<(), PresetError> {
+        presets::delete(&self.modules_root(), module, name).map(|_| ())
+    }
 }
 
 fn is_capture(path: &Path) -> bool {

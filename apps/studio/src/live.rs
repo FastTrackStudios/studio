@@ -87,6 +87,7 @@ fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Op
     let mix = engine.latency().map_or(0.0, |frames| f64::from(frames) / rate * 1_000.0);
     let input = match strip.input {
         Some(mixer::Input::Audio { channel }) => format!("input {}", channel + 1),
+        Some(mixer::Input::Stereo { channel }) => format!("inputs {}/{}", channel + 1, channel + 2),
         Some(mixer::Input::Midi { .. }) => "MIDI in".to_owned(),
         None => "no input".to_owned(),
     };

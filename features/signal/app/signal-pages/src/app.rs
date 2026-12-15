@@ -33,6 +33,12 @@ pub const MODE_BAR: f64 = 44.0;
 /// Under this width (logical px) the rig's top bar is cut down.
 const UPRIGHT: f64 = 1000.0;
 
+/// Given as a root context (`signal shot --as-playing`, the pages
+/// gallery): the rig is drawn as playing though nothing loaded it (a shot
+/// plays nothing). Never in the app.
+#[derive(Clone, Copy, Debug)]
+pub struct ShownPlaying;
+
 /// Signal's window, `width` logical px wide, on `host`.
 #[component]
 pub fn SignalApp(host: HostRef, width: f64) -> Element {
@@ -332,6 +338,18 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
             }),
+            // The player's own keys over Signal's.
+            keys: Some(host.0.own_keys()).filter(|keys| !keys.trim().is_empty()),
+            // A profile made in Build, loaded as the rig chooser loads one.
+            load_rig: Some(EventHandler::new({
+                let host = host.clone();
+                move |name: String| {
+                    host.0.load_rig(&name);
+                    let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
+                    round.set(next);
+                    made += 1;
+                }
+            })),
             // The layout choices (the switches' layout), kept across starts.
             prefs: Some(signal_live_view::PrefsHost {
                 now: signal_live_view::ViewPrefs::from_json(&host.0.view_prefs()),
@@ -632,7 +650,9 @@ fn ModeBar(
 #[component]
 fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Around>) -> Element {
     let live = use_hook(|| host.0.live());
+    let shown_playing = try_use_context::<ShownPlaying>().is_some();
     let state = match host.0.rig() {
+        _ if shown_playing => RigState::Loaded,
         RigNow::Playing { .. } | RigNow::Asked => RigState::Loaded,
         RigNow::None { failed } => RigState::Controller { failed },
         RigNow::Loading { .. } => RigState::Controller { failed: None },

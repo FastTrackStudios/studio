@@ -31,7 +31,43 @@ fn opens_the_file_rpp_file_names() {
         *targets.entry(target.split(['(', ' ']).next().unwrap_or_default().to_owned()).or_default() += 1;
     }
     println!("envelopes by target {targets:?}");
+    // Each effect by its format, and how many keep their plug-in's own state.
+    let mut effects: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let chains = serde_json::to_value(&state.effects).expect("JSON");
+    let mut blocks = Vec::new();
+    collect_blocks(&chains, &mut blocks);
+    for block in blocks {
+        let format = serde_json::from_value::<signal::BlockKind>(block["kind"].clone())
+            .map(|kind| kind.processor().format.prefix().to_owned())
+            .unwrap_or_else(|_| block["kind"].to_string());
+        // Its own state: base64 (REAPER's text of it, kept for one no host reads here, isn't).
+        let own = block["state"].as_str().is_some_and(|state| {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD.decode(state).is_ok()
+        });
+        if !own && matches!(format.as_str(), "vst3" | "clap") {
+            println!("no state of its own: {} {}", block["name"], block["kind"]);
+        }
+        let entry = effects.entry(format).or_default();
+        entry.0 += 1;
+        entry.1 += usize::from(own);
+    }
+    println!("effects by format (count, with their own state) {effects:?}");
     for (kind, (count, example)) in kinds {
         println!("not carried {kind} x{count}: {example}");
+    }
+}
+
+/// Every block in `value` (anything with a `kind` and an `id`).
+fn collect_blocks<'a>(value: &'a serde_json::Value, into: &mut Vec<&'a serde_json::Value>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.contains_key("kind") && map.contains_key("id") {
+                into.push(value);
+            }
+            map.values().for_each(|inner| collect_blocks(inner, into));
+        }
+        serde_json::Value::Array(list) => list.iter().for_each(|inner| collect_blocks(inner, into)),
+        _ => {}
     }
 }

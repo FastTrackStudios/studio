@@ -301,6 +301,7 @@ fn input_heard(reader: &device_input::InputReader, channel: u32, frames: u32) ->
         reader.clone(),
         Hearing {
             channel,
+            pair: false,
             heard: Heard::Always,
         },
     );
@@ -578,6 +579,7 @@ fn hosting(
         host: Arc::clone(host) as plugin_host::PluginHostRef,
         sound: Box::new(move |instance, rate| sound(&made, instance, rate)),
         reloading: None,
+        feed: None,
     }
 }
 

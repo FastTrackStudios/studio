@@ -3834,6 +3834,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-faces"
+version = "26.12.3"
+dependencies = [
+ "delay",
+ "frame",
+ "reverb",
+ "serde_json",
+]
+
+[[package]]
 name = "block-padding"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8376,6 +8386,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fasttrackstudio"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "studio-web",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8786,6 +8805,7 @@ dependencies = [
  "kurbo 0.13.1",
  "loro",
  "miniz_oxide 0.8.9",
+ "nice-plug-core 0.3.0",
  "peniko 0.6.1",
  "pollster",
  "roxmltree 0.20.0",
@@ -8799,6 +8819,7 @@ dependencies = [
  "unicode-segmentation",
  "uuid",
  "vello",
+ "vello_cpu",
  "winit 0.30.13",
  "zip 2.6.1",
 ]
@@ -13398,6 +13419,7 @@ dependencies = [
  "item",
  "midi",
  "midi-item",
+ "plugin-host",
  "processor",
  "processor-conformance",
  "tempo-map",
@@ -14132,8 +14154,8 @@ dependencies = [
  "fragile",
  "libc",
  "nice-log",
- "nice-plug-core",
- "nice-plug-derive",
+ "nice-plug-core 0.4.2",
+ "nice-plug-derive 0.1.2 (git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03)",
  "objc2 0.6.5",
  "parking_lot",
  "raw-window-handle 0.6.2",
@@ -14149,6 +14171,25 @@ dependencies = [
 
 [[package]]
 name = "nice-plug-core"
+version = "0.3.0"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?tag=fts-upstream-2026-11#9fb4741c4453ac6c7e80ba0a3b71655aa7777b49"
+dependencies = [
+ "atomic_float",
+ "atomic_refcell",
+ "bitflags 2.13.2",
+ "crossbeam-utils",
+ "dpi",
+ "midi-consts",
+ "nice-plug-derive 0.1.2 (git+https://github.com/FastTrackStudios/nice-plug.git?tag=fts-upstream-2026-11)",
+ "parking_lot",
+ "raw-window-handle 0.6.2",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "nice-plug-core"
 version = "0.4.2"
 source = "git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03#c399a13021850fcd8523818cf8aa6d8de64dbbc4"
 dependencies = [
@@ -14158,13 +14199,23 @@ dependencies = [
  "crossbeam-utils",
  "dpi",
  "midi-consts",
- "nice-plug-derive",
+ "nice-plug-derive 0.1.2 (git+https://github.com/FastTrackStudios/nice-plug.git?branch=fts-baseview-03)",
  "parking_lot",
  "raw-window-handle 0.6.2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "nice-plug-derive"
+version = "0.1.2"
+source = "git+https://github.com/FastTrackStudios/nice-plug.git?tag=fts-upstream-2026-11#9fb4741c4453ac6c7e80ba0a3b71655aa7777b49"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -14196,7 +14247,7 @@ dependencies = [
  "futures-util",
  "keyboard-types",
  "libc",
- "nice-plug-core",
+ "nice-plug-core 0.4.2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "parking_lot",
@@ -16497,6 +16548,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "clap-extensions",
  "memmap2",
  "midi",
  "parameters",
@@ -18315,6 +18367,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation",
+ "base64 0.22.1",
  "comping",
  "curve",
  "effect-chains",
@@ -18331,6 +18384,7 @@ dependencies = [
  "rpp",
  "serde",
  "serde_json",
+ "signal",
  "tempo-map",
  "timebase",
  "track",
@@ -18695,6 +18749,7 @@ dependencies = [
  "facet-styx",
  "hound",
  "keyflow-annotate",
+ "midly",
  "plugin-instance",
  "sample-stream",
  "sampler-dsp",
@@ -18707,11 +18762,13 @@ dependencies = [
 name = "sampler-dsp"
 version = "26.12.3"
 dependencies = [
+ "arrayvec",
  "facet",
  "facet-styx",
  "facet-toml",
  "memmap2",
  "realfft",
+ "rtrb 0.4.1",
  "sample-stream",
  "serde",
  "smallvec 1.16.6",
@@ -19526,6 +19583,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-planner"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "people",
+ "setlist",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "setlist-send"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "part-charts",
+ "people",
+ "setlist",
+ "setlist-planner",
+ "song",
+ "song-key",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19860,6 +19942,7 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "block-faces",
  "bytemuck",
  "comp",
  "delay",
@@ -20124,9 +20207,11 @@ dependencies = [
 name = "signal-live-view"
 version = "26.12.3"
 dependencies = [
+ "action-call",
  "anyrender",
  "blitz-dom",
  "blitz-traits",
+ "block-faces",
  "bytemuck",
  "delay",
  "dioxus",
@@ -20134,10 +20219,10 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "key-bindings",
  "kurbo 0.13.1",
  "parameters",
  "parley 0.12.0",
- "reverb",
  "serde_json",
  "signal",
  "signal-performance",
@@ -21864,6 +21949,7 @@ version = "26.12.3"
 dependencies = [
  "au-host",
  "audio",
+ "clap-extensions",
  "clap-host",
  "plugin-audio",
  "plugin-host",
@@ -21895,6 +21981,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -21917,11 +22004,16 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
+ "setlist-planner",
+ "setlist-send",
  "show-position",
  "signal-live-view",
  "signal-performance",
+ "song",
+ "song-key",
  "studio-web-assembly",
  "telemetry",
+ "tempo-map",
  "timeline",
  "timeline-view-model",
  "track",

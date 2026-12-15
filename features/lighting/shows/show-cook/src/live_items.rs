@@ -907,6 +907,9 @@ impl ItemLights {
             } else {
                 per_frame.as_ref()
             };
+            // A per-frame effect's relative values: what's below, moved (a
+            // stutter's drop-outs, a hit stop), landed as they are.
+            let mut moved_below = alloc.set();
             let (values, own) = match active_playing.filter(|_| played_per_frame) {
                 // A per-frame effect's values; a relative one over what
                 // the layers below show.
@@ -916,6 +919,9 @@ impl ItemLights {
                         let key = (v.chan, v.attr.clone());
                         let under = || out.get(&key).copied().unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
                         let value = if v.relative { under() + v.value } else { v.value };
+                        if v.relative {
+                            moved_below.insert(key.clone());
+                        }
                         values.insert(key, value);
                     }
                     (values, alloc.map())
@@ -945,6 +951,14 @@ impl ItemLights {
                         recoloured.insert(key.0);
                     }
                     out.insert(key, moved);
+                    continue;
+                }
+                // What's below, moved: it lands, by the column's level, not
+                // weighed against what it moved (at one priority a dimmer
+                // takes the highest, so a drop toward dark never showed).
+                if moved_below.contains(&key) {
+                    let under = out.get(&key).copied().unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
+                    out.insert(key, (value - under).mul_add(level, under));
                     continue;
                 }
                 let value = if key.1 == Attribute::Dimmer { value * level } else { value };

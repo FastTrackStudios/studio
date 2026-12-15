@@ -269,14 +269,16 @@ fn a_choice_beats_the_default_but_never_sandboxes_a_built_in() {
 }
 
 #[test]
-fn a_plugin_that_reads_its_track_s_timeline_runs_in_the_engine_and_says_why() {
-    let sampler = described(Format::Clap, &["com.fasttrackstudio.host-timeline/1"]);
+fn a_plugin_that_asks_for_an_extension_the_sandbox_doesnt_forward_runs_in_the_engine_and_says_why() {
+    let forwarded = described(Format::Clap, &["com.fasttrackstudio.host-timeline/1"]);
+    assert_eq!(place(&forwarded, None, Purpose::Mix).placement, Placement::Sandboxed, "the timeline crosses");
+    let sampler = described(Format::Clap, &["com.fasttrackstudio.host-automation/1"]);
     let placed = place(&sampler, Some(Placement::Sandboxed), Purpose::Mix);
     assert_eq!(placed.placement, Placement::InProcess, "whatever was chosen");
     assert_eq!(
         placed.because,
         PlacedBecause::NeedsHostExtension {
-            extension: "com.fasttrackstudio.host-timeline/1".into()
+            extension: "com.fasttrackstudio.host-automation/1".into()
         }
     );
 }
@@ -333,4 +335,13 @@ fn a_track_timeline_reads_as_json_and_the_fake_feed_answers_what_a_test_tells_it
     let feed = FakeTimelineFeed::new();
     feed.on_playback_claimed(|_| Ok(true));
     assert_eq!(feed.playback_claimed(ONE), Ok(true));
+}
+
+#[test]
+fn a_vst3_state_gives_back_its_component_and_controller() {
+    let state = State::vst3(b"component", b"ctl");
+    assert_eq!(state.vst3_parts(), Some((&b"component"[..], &b"ctl"[..])));
+    assert_eq!(State::vst3(b"", b"").vst3_parts(), Some((&b""[..], &b""[..])));
+    assert_eq!(State(alloc::vec![9, 0, 0, 0, 1]).vst3_parts(), None);
+    assert_eq!(State(state.0[..6].to_vec()).vst3_parts(), None, "cut short");
 }

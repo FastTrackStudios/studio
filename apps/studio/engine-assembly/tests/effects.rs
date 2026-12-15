@@ -31,6 +31,7 @@ fn engine(host: Option<&Arc<FakeHost>>) -> Engine {
             host: Arc::clone(host) as plugin_host::PluginHostRef,
             sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
             reloading: None,
+            feed: None,
         }
     });
     studio_parts::start_hosting(
@@ -163,6 +164,30 @@ fn a_hosted_plug_in_is_heard_as_its_values_say() {
     let factor = 10f32.powf(-6.0 / 20.0);
     let dry = dry(48_000);
     assert!(dry.iter().any(|sample| *sample != 0.0));
+    for (k, (heard, dry)) in heard.iter().zip(&dry).enumerate() {
+        assert!((heard - dry * factor).abs() < 1e-6, "frame {k}: {heard} against {}", dry * factor);
+    }
+}
+
+#[test]
+fn a_hosted_plug_in_opens_with_the_state_its_block_keeps() {
+    use base64::Engine as _;
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    // The gain at -6 dB, saved by its host: the state an imported project
+    // or a saved session gives the block, base64, and no values at all.
+    let instance = host.instantiate(plugin_host_fake::gain()).unwrap();
+    let gain = host.parameters(instance).unwrap().remove(0);
+    host.set_value(instance, gain.id.clone(), gain.normalize(-6.0)).unwrap();
+    let saved = host.save_state(instance).unwrap();
+    host.release(instance).unwrap();
+    let mut block = slot(10, "clap:com.example.gain");
+    block.state = Some(base64::engine::general_purpose::STANDARD.encode(saved.0));
+    add(&engine, 1, block);
+    let heard = from_the_start(&engine, 48_000);
+    let factor = 10f32.powf(-6.0 / 20.0);
+    let dry = dry(48_000);
     for (k, (heard, dry)) in heard.iter().zip(&dry).enumerate() {
         assert!((heard - dry * factor).abs() < 1e-6, "frame {k}: {heard} against {}", dry * factor);
     }

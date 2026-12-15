@@ -1,7 +1,7 @@
 //! What each strip's fader plays (`strip-fader`): its settings, and the
 //! envelopes that move them (the project's automation, by target: a
-//! track's volume, pre-FX volume, pan, pre-FX pan and mute; a send's volume,
-//! pan and mute; the master's volume and pan). An envelope that's off, or
+//! track's volume, pre-FX volume, trim, pan, pre-FX pan and mute; a send's
+//! volume, pan and mute; the master's volume, trim and pan). An envelope that's off, or
 //! has no points, plays nothing. The mode decides whether the envelope
 //! trims the fader (trim-read) or replaces it (read, and the writing modes,
 //! which play what was written as read does).
@@ -65,7 +65,13 @@ fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve:
 /// a beats envelope through the tempo map), and whether it replaces the
 /// fader's value (its track's mode is anything but trim-read).
 fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
-    let envelope = project.automation.on(&target.address())?;
+    lane_on(project, &target.address())
+}
+
+/// [`lane`] by the parameter's address: what a [`Target`] doesn't name,
+/// as the trim volume.
+fn lane_on(project: &ProjectState, address: &parameters::Address) -> Option<(Lane, bool)> {
+    let envelope = project.automation.on(address)?;
     if !plays(project, envelope) {
         return None;
     }
@@ -77,10 +83,16 @@ fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
     ))
 }
 
+/// A strip's trim volume envelope (REAPER's `VOLENV3`): it multiplies the
+/// fader whatever the mode.
+fn trim(project: &ProjectState, holder: Holder) -> Option<Lane> {
+    lane_on(project, &parameters::Address::new(holder, parameters::strip::TRIM_VOLUME)).map(|(lane, _)| lane)
+}
+
 fn lanes(
     project: &ProjectState,
     volume: Option<Target>,
-    volume_pre_fx: Option<Target>,
+    trim: Option<Lane>,
     pan: Option<Target>,
     pan_pre_fx: Option<Target>,
     mute: Option<Target>,
@@ -92,7 +104,7 @@ fn lanes(
         pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
         volume: volume.map(|(lane, _)| lane),
         pan: pan.map(|(lane, _)| lane),
-        volume_pre_fx: get(volume_pre_fx).map(|(lane, _)| lane),
+        trim,
         pan_pre_fx: get(pan_pre_fx).map(|(lane, _)| lane),
         mute: get(mute).map(|(lane, _)| lane),
     }
@@ -164,11 +176,18 @@ pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings 
     }
 }
 
-/// A track's fader's envelopes: its volume, pan and mute. Its pre-FX
+/// A track's fader's envelopes: its volume, trim, pan and mute. Its pre-FX
 /// volume and pan play on a node of their own, before its effects
 /// ([`pre_fx_lanes`]).
 pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
-    lanes(project, Some(Target::Volume(track)), None, Some(Target::Pan(track)), None, Some(Target::Mute(track)))
+    lanes(
+        project,
+        Some(Target::Volume(track)),
+        trim(project, Holder::Track(track.0)),
+        Some(Target::Pan(track)),
+        None,
+        Some(Target::Mute(track)),
+    )
 }
 
 /// What a track's pre-FX node is set to: unity, centred, its envelopes the
@@ -204,7 +223,7 @@ pub(crate) fn master_settings(project: &ProjectState) -> Settings {
 }
 
 pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
-    lanes(project, Some(Target::MasterVolume), None, Some(Target::MasterPan), None, None)
+    lanes(project, Some(Target::MasterVolume), trim(project, Holder::Master), Some(Target::MasterPan), None, None)
 }
 
 /// A send's level and pan as a fader applies them, by the old engine's

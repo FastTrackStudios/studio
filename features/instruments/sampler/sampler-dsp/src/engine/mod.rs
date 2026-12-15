@@ -443,7 +443,9 @@ impl Default for LegatoLine {
     fn default() -> Self {
         Self {
             note: None,
-            order: Vec::new(),
+            // every key at once, built with the line (at load): a note-on
+            // pushing onto it never grows it on the audio thread
+            order: Vec::with_capacity(128),
             state: LegatoState::Idle,
             cc1: 64,
             cc2: 0,
@@ -533,6 +535,8 @@ const ID_CAPACITY: usize = 128;
 
 /// Real-time sample playback engine for one sample library section.
 pub struct SampleEngine {
+    /// Loop-analysis requests to the worker ([`loop_queue`]), made at load.
+    loop_requests: rtrb::Producer<LoopRequest>,
     /// Behind an `Arc` (it never changes once loaded), so a note-on can
     /// borrow ids and paths from it while it changes the engine, with no
     /// copies on the audio thread.
@@ -575,7 +579,7 @@ pub struct SampleEngine {
     /// Active section ID (e.g. `"1v"`, `"Va"`, `"Ce"`).
     section: std::sync::Arc<str>,
     /// Active articulation ID (e.g. `"Vibsus"`, `"Staccato"`).
-    articulation: String,
+    articulation: Name,
     /// Active microphone position ID (e.g. `"Mix"`, `"Main"`).
     mic: std::sync::Arc<str>,
     /// Opt-in single-mic filter for multi-mic zone sets that declare no
@@ -716,7 +720,7 @@ pub struct SampleEngine {
     /// pedal variant. The original (no-pedal) ID lives here so we can snap
     /// back on pedal-up. `None` when the active articulation isn't a pedal
     /// swap — i.e. normal play.
-    no_pedal_articulation: Option<String>,
+    no_pedal_articulation: Option<Name>,
     /// Whether Con Sordino mode is active. When true, `articulation` holds the
     /// sordino artic ID (e.g. `"SordVibsus"`); switching modes remaps it.
     con_sordino: bool,
@@ -804,7 +808,7 @@ pub struct SampleEngine {
     /// `(note, velocity, frame)`, and the trill note due `(frame, note,
     /// velocity, articulation)`.
     pub(crate) trill_first: Option<(u8, u8, u64)>,
-    pub(crate) trill_due: Option<(u64, u8, u8, String)>,
+    pub(crate) trill_due: Option<(u64, u8, u8, Name)>,
     pub(crate) trill_bypass: bool,
     /// The running `ArticulationSpec::phrase` (see `phrase.rs`), and the
     /// first RR the last phrase played.
@@ -1042,7 +1046,7 @@ pub struct SampleEngine {
     /// The next spawns' `(hold, fade)` script fade (`Voice::with_delayed_fade`).
     pub(crate) spawn_delayed_fade: Option<(usize, usize)>,
     /// The articulation of the last note played (`artic_change_fade_ms`).
-    pub(crate) last_note_artic: Option<String>,
+    pub(crate) last_note_artic: Option<Name>,
     /// Which keys are down, whatever they play (`KeynoiseSpec::force_key`).
     pub(crate) keys_down: [bool; 128],
     /// The host's tempo, µs per quarter note (`set_host_tempo`).
@@ -1052,7 +1056,7 @@ pub struct SampleEngine {
     /// dynamic, velocity). A key's note-off releases every one of them
     /// (KONTRA running MOJO 2's script: a key struck again while held plays
     /// two release samples at the first note-off, none at the second).
-    pub(crate) release_sample_notes: Vec<Vec<(String, String, u8)>>,
+    pub(crate) release_sample_notes: Vec<ReleaseRecords>,
     /// Per key, the strike of its latest note-on: the one body a MOJO-style
     /// script tracks per key (`%gbku1[10·note]`), which every release of
     /// that key fades; earlier bodies of a re-struck key end with their
@@ -1224,13 +1228,14 @@ impl SampleEngine {
             zoned_groups: Vec::with_capacity(16),
             rr_slots_scratch: Vec::with_capacity(32),
             patch: std::sync::Arc::new(patch),
+            loop_requests: loop_queue(),
             cache,
             voices: VoicePool::new(),
             bend_range_st: 2.0,
             rr: RefCell::new(RrCounters::new()),
             sample_rate,
             section: section.into(),
-            articulation,
+            articulation: name(&articulation),
             mic: mic.into(),
             solo_mic: None,
             keyswitch_notes,
@@ -1391,7 +1396,7 @@ impl SampleEngine {
             last_note_artic: None,
             quarter_us: 500_000,
             keys_down: [false; 128],
-            release_sample_notes: vec![Vec::new(); 128],
+            release_sample_notes: vec![ReleaseRecords::new(); 128],
             release_body_strike: vec![None; 128],
             zone_rr_random_state: TUNE_RNG_SEED,
             zone_rr_last_slots: HashMap::with_capacity(128),
@@ -1416,6 +1421,18 @@ impl SampleEngine {
         engine
             .voices
             .set_interp(resample::Interp::parse(&engine.patch.spec.performance.interpolation));
+        // the defaults the legato engine reads on the audio thread, built here
+        let _ = crate::spec::default_overlap_delay(); // built for its side effect: the static is filled
+        let _ = engine.patch.spec.legato_cfg(); // likewise
+        // ids and labels the audio thread copies must fit a `Name` whole
+        if !names_fit(&engine.patch.spec) {
+            tracing::warn!(library = %engine.patch.spec.name, "an articulation id or layer label is longer than 64 bytes: it is cut on the audio thread");
+        }
+        // A library that transposes through the pitch shifter takes its
+        // shifters from a pool built here, never on the audio thread.
+        if engine.shifts_pitch() {
+            engine.voices.reserve_pitch_shifters(SHIFTER_PAIRS);
+        }
         // High / Ultra read through tables built once, here, off the audio thread
         let sinc = std::iter::once(engine.patch.spec.performance.interpolation.as_str())
             .chain(engine.patch.spec.articulations.iter().map(|a| a.interpolation.as_str()))
@@ -1464,6 +1481,14 @@ impl SampleEngine {
                 a.eq_ignore_ascii_case(&z.articulation) && (d.is_empty() || d.eq_ignore_ascii_case(&z.dynamic))
             })
             .map(|(_, _, p)| std::sync::Arc::clone(p))
+    }
+
+    /// Whether voices may shift their pitch through the shifter: a CS-family
+    /// library that doesn't resample its transposes, or an articulation
+    /// that transposes (the harmonics).
+    fn shifts_pitch(&self) -> bool {
+        (self.cs_family() && !self.patch.spec.performance.resample_transpose)
+            || self.patch.spec.articulations.iter().any(|a| a.transpose != 0)
     }
 
     /// Controller `cc` as line `line` hears it: CC1/CC2 are per line, the
@@ -2521,7 +2546,7 @@ impl SampleEngine {
         {
             // The trill's own articulation stays selected: its note-off
             // plays that trill's release (WTrel for a whole-tone trill).
-            self.articulation = artic;
+            self.articulation = name(&artic);
             self.trill_bypass = true;
             self.note_on(note, velocity);
             self.trill_bypass = false;
@@ -2621,6 +2646,46 @@ fn css_short_makeup_db(_artic_id: &str) -> f32 {
     // short (null test, 2026-11-12: ours exactly 9.5 dB under).
     0.0
 }
+
+/// An articulation id or a layer label held by value on the audio thread:
+/// a fixed-capacity copy of the spec's string, never a heap allocation.
+pub(crate) type Name = arrayvec::ArrayString<NAME_CAPACITY>;
+
+/// The longest name [`name`] holds whole, bytes.
+pub(crate) const NAME_CAPACITY: usize = 64;
+
+/// `s` as a [`Name`]: whole when it fits (every id and label a library
+/// uses; the load-time check `names_fit` says so), else cut at a character
+/// boundary.
+#[must_use]
+pub(crate) fn name(s: &str) -> Name {
+    let mut end = s.len().min(NAME_CAPACITY);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    Name::from(&s[..end]).expect("cut to the capacity")
+}
+
+/// Whether every articulation id and dynamic label of `spec` fits a [`Name`].
+pub(crate) fn names_fit(spec: &crate::spec::LibrarySpec) -> bool {
+    let fits = |s: &str| s.len() <= NAME_CAPACITY;
+    spec.articulations.iter().all(|a| fits(&a.id) && a.dynamics.iter().all(|d| fits(d)))
+        && spec.zones.iter().all(|z| fits(&z.dynamic) && fits(&z.articulation) && fits(&z.mic))
+}
+
+/// The release samples a held key will play at its key-up: (articulation,
+/// dynamic, velocity), fixed capacity (a key holds a handful).
+pub(crate) type ReleaseRecords = arrayvec::ArrayVec<(Name, Name, u8), RELEASE_RECORDS>;
+
+/// Most zones a short layers at one key beside the one it picked.
+pub(crate) const MAX_LAYERED_ZONES: usize = 32;
+
+/// Most release records one key keeps; a record past it is not kept.
+pub(crate) const RELEASE_RECORDS: usize = 16;
+
+/// Pitch-shifter pairs a transposing library keeps ready: enough for the
+/// voices that shift at once (128 KB a pair).
+const SHIFTER_PAIRS: usize = 32;
 
 // ── Amp envelopes ────────────────────────────────────────────────────────────
 //
@@ -2859,51 +2924,119 @@ type LoopKey = (usize, usize, usize, usize);
 /// What we know about one (sample, window).
 #[derive(Clone, Copy)]
 enum LoopScan {
-    /// Handed to the worker; not answered yet.
-    Pending,
     Done(Option<(usize, usize)>),
 }
 
 // layout:allow(static) the loop-analysis results shared by every engine; ported as it was
 static LOOP_REGIONS: std::sync::Mutex<Option<HashMap<LoopKey, LoopScan>>> = std::sync::Mutex::new(None);
 
-/// Work queued for the loop-analysis worker.
-#[cfg(not(target_arch = "wasm32"))]
-// layout:allow(static) the loop-analysis worker's queue, one per process; ported as it was
-static LOOP_QUEUE: std::sync::OnceLock<std::sync::mpsc::Sender<(LoopKey, Arc<SampleData>)>> = std::sync::OnceLock::new();
+/// A request for the loop-analysis worker: the sample and its window.
+pub(crate) type LoopRequest = (LoopKey, Arc<SampleData>);
 
-/// Hand `data` to the worker for analysis, once.
+/// Requests one engine can have waiting for the worker; a request past it is
+/// dropped (asked again at the sample's next note).
+const LOOP_REQUESTS: usize = 256;
+
+/// The loop-analysis worker: one thread for the process, started when the
+/// first engine loads, reading every engine's request ring.
 #[cfg(not(target_arch = "wasm32"))]
-fn queue_loop_analysis(key: LoopKey, data: Arc<SampleData>) {
-    let tx = LOOP_QUEUE.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(LoopKey, Arc<SampleData>)>();
-        let _ = std::thread::Builder::new().name("signal-loopscan".into()).spawn(move || {
-            while let Ok((key, data)) = rx.recv() {
-                let (_, lo, hi, min_len) = key;
-                let found = steady_loop_region(&data, lo, hi, min_len);
-                // Worker thread, not the audio thread: blocking here is
-                // correct, and the audio side reads the same map with
-                // `try_lock` precisely so it never waits on this.
-                #[allow(clippy::disallowed_methods, reason = "analysis worker, not the audio thread")]
-                if let Ok(mut map) = LOOP_REGIONS.lock() {
-                    map.get_or_insert_with(HashMap::new).insert(key, LoopScan::Done(found));
-                }
-            }
-        });
-        tx
-    });
-    let _ = tx.send((key, data));
+struct LoopWorker {
+    queues: std::sync::Mutex<Vec<rtrb::Consumer<LoopRequest>>>,
+    thread: std::thread::Thread,
 }
 
-#[cfg(target_arch = "wasm32")]
-fn queue_loop_analysis(_key: LoopKey, _data: Arc<SampleData>) {}
+#[cfg(not(target_arch = "wasm32"))]
+// layout:allow(static) the loop-analysis worker and its engines' rings, one per process; started at load
+static LOOP_WORKER: std::sync::OnceLock<LoopWorker> = std::sync::OnceLock::new();
+
+/// A new engine's ring to the loop worker, made at load (the worker starts
+/// with the first): the audio thread only pushes onto it.
+pub(crate) fn loop_queue() -> rtrb::Producer<LoopRequest> {
+    let (tx, rx) = rtrb::RingBuffer::new(LOOP_REQUESTS);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // Load time, not the audio thread: the registry's lock may wait.
+        #[allow(clippy::disallowed_methods, reason = "engine load, not the audio thread")]
+        if let Ok(mut queues) = loop_worker().queues.lock() {
+            queues.push(rx);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    drop(rx); // no worker without threads: requests are never answered
+    tx
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn loop_worker() -> &'static LoopWorker {
+    LOOP_WORKER.get_or_init(|| {
+        let handle = std::thread::Builder::new()
+            .name("signal-loopscan".into())
+            .spawn(run_loop_worker)
+            .expect("the loop-analysis worker starts");
+        LoopWorker {
+            queues: std::sync::Mutex::new(Vec::new()),
+            thread: handle.thread().clone(),
+        }
+    })
+}
+
+/// The worker: wakes when an engine asks (or every 50 ms), analyses each new
+/// request once and publishes it; an engine gone takes its ring with it.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_loop_worker() {
+    let mut todo: Vec<LoopRequest> = Vec::new();
+    loop {
+        std::thread::park_timeout(std::time::Duration::from_millis(50));
+        let Some(worker) = LOOP_WORKER.get() else { continue };
+        // Worker thread, not the audio thread: blocking on these is correct.
+        #[allow(clippy::disallowed_methods, reason = "analysis worker, not the audio thread")]
+        if let Ok(mut queues) = worker.queues.lock() {
+            queues.retain(|q| !(q.is_abandoned() && q.is_empty()));
+            for q in queues.iter_mut() {
+                while let Ok(request) = q.pop() {
+                    todo.push(request);
+                }
+            }
+        }
+        for (key, data) in todo.drain(..) {
+            #[allow(clippy::disallowed_methods, reason = "analysis worker, not the audio thread")]
+            let known = LOOP_REGIONS.lock().is_ok_and(|map| map.as_ref().is_some_and(|m| m.contains_key(&key)));
+            if known {
+                continue;
+            }
+            let (_, lo, hi, min_len) = key;
+            let found = steady_loop_region(&data, lo, hi, min_len);
+            #[allow(clippy::disallowed_methods, reason = "analysis worker, not the audio thread")]
+            if let Ok(mut map) = LOOP_REGIONS.lock() {
+                map.get_or_insert_with(HashMap::new).insert(key, LoopScan::Done(found));
+            }
+        }
+    }
+}
+
+/// Ask the worker to analyse `request` (the audio thread: a push and a wake,
+/// neither allocating nor waiting).
+fn queue_loop_analysis(requests: &mut rtrb::Producer<LoopRequest>, request: LoopRequest) {
+    // a full ring drops the request: the sample's next note asks again
+    let _ = requests.push(request);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(worker) = LOOP_WORKER.get() {
+        worker.thread.unpark();
+    }
+}
 
 /// The steady loop region for `data`, if it has already been analysed.
 ///
 /// **Audio-thread safe**: never scans. A miss queues the analysis and returns
 /// `None`, so the caller takes its documented fractional fallback for now and
 /// the real plateau is used from the next note on.
-pub(crate) fn steady_loop_region_cached(data: &Arc<SampleData>, lo: usize, hi: usize, min_len: usize) -> Option<(usize, usize)> {
+pub(crate) fn steady_loop_region_cached(
+    data: &Arc<SampleData>,
+    lo: usize,
+    hi: usize,
+    min_len: usize,
+    requests: &mut rtrb::Producer<LoopRequest>,
+) -> Option<(usize, usize)> {
     // Identity by pointer: stable while the sample is resident, and a reload
     // at a new address costs one re-analysis, never a wrong answer.
     let key = (Arc::as_ptr(data) as usize, lo, hi, min_len);
@@ -2920,15 +3053,14 @@ pub(crate) fn steady_loop_region_cached(data: &Arc<SampleData>, lo: usize, hi: u
         }
         std::hint::spin_loop();
     }
-    let mut guard = guard?;
-    let map = guard.get_or_insert_with(HashMap::new);
-    match map.get(&key) {
-        Some(LoopScan::Done(found)) => *found,
-        Some(LoopScan::Pending) => None,
+    let guard = guard?;
+    // read only: the worker alone inserts, so the map never grows here
+    let known = guard.as_ref().and_then(|map| map.get(&key).copied());
+    drop(guard);
+    match known {
+        Some(LoopScan::Done(found)) => found,
         None => {
-            map.insert(key, LoopScan::Pending);
-            drop(guard);
-            queue_loop_analysis(key, Arc::clone(data));
+            queue_loop_analysis(requests, (key, Arc::clone(data)));
             None
         }
     }
@@ -3209,23 +3341,22 @@ fn zone_is_alternating_loop(zone: &crate::spec::ZoneSpec) -> bool {
     is_one_of(&zone.playback_mode, &["alternate", "alternating", "ping-pong", "ping_pong"])
 }
 
-fn dynamic_label_for_velocity(dynamics: &[String], velocity: u8) -> Option<String> {
+fn dynamic_label_for_velocity(dynamics: &[String], velocity: u8) -> Option<&str> {
     if dynamics.is_empty() {
         return None;
     }
 
-    let numeric = dynamics.iter().map(|label| label.parse::<u8>()).collect::<Result<Vec<_>, _>>();
-    if let Ok(values) = numeric {
-        let (_, label) = values
+    // numeric labels (velocities): the nearest; parsed in place, no list
+    if dynamics.iter().all(|label| label.parse::<u8>().is_ok()) {
+        let label = dynamics
             .iter()
-            .zip(dynamics.iter())
-            .min_by_key(|(value, _)| value.abs_diff(velocity))?;
-        return Some(label.clone());
+            .min_by_key(|label| label.parse::<u8>().map_or(u8::MAX, |value| value.abs_diff(velocity)))?;
+        return Some(label.as_str());
     }
 
     let n = dynamics.len();
     let idx = (velocity as usize * n / 128).min(n - 1);
-    Some(dynamics[idx].clone())
+    Some(dynamics[idx].as_str())
 }
 
 fn select_zone_rr_slot(

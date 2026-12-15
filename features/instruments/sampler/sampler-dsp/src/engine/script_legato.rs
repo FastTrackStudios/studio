@@ -54,15 +54,15 @@ pub(crate) struct ScriptLegPending {
 pub(crate) enum ScriptLegStage {
     /// The transition fades, the sustain enters at its offset.
     Target {
-        artic: String,
+        artic: Name,
         fade_out: usize,
         target_offset: usize,
     },
     /// Natural octave: the transition fades, the unison tail enters.
-    Tail { artic: String, fade_out: usize },
+    Tail { artic: Name, fade_out: usize },
     /// A natural note's (or tail's) end: the release sample, if the key is
     /// still down and the note still the line's last.
-    Expire { artic: String },
+    Expire { artic: Name },
 }
 
 /// The connection's speed in percent and hold in ms, as the script forms
@@ -290,7 +290,7 @@ impl SampleEngine {
 
         // The line's voices fade over the fade-in (26438-26443, the
         // previous transition too, 26124).
-        let sustain = self.articulation.clone();
+        let sustain = self.articulation;
         let line = self.cur_line as u8;
         self.voices.fade_out_line_bodies(line, ms_to_frames_f(t.fade_in_ms, sr));
 
@@ -320,13 +320,14 @@ impl SampleEngine {
             .is_some_and(|a| a.release_sample.is_some() || a.release_types.is_some());
         if has_release {
             let (dynamic_of, _) = self.short_layer_and_velvol(&sustain, velocity);
-            self.release_sample_notes[k].push((sustain.clone(), dynamic_of, velocity));
+            // a full key's record is not kept: it has 16 already
+            let _ = self.release_sample_notes[k].try_push((name(&sustain), dynamic_of, velocity));
         }
         let fade_out = ms_to_frames_f(t.fade_out_ms, sr);
         let stage = match nat {
             Some(_) if !octave => ScriptLegStage::Expire { artic: sustain },
             Some(n) => ScriptLegStage::Tail {
-                artic: n.tail.clone(),
+                artic: name(&n.tail),
                 fade_out,
             },
             None => ScriptLegStage::Target {
@@ -451,7 +452,7 @@ impl SampleEngine {
     /// The target sustain: `artic` at `offset`, fading in over `fade`
     /// (26790-27111).
     fn script_target(&mut self, artic: &str, note: u8, velocity: u8, fade: usize, offset: usize) {
-        let saved_artic = std::mem::replace(&mut self.articulation, artic.to_string());
+        let saved_artic = std::mem::replace(&mut self.articulation, name(artic));
         let saved = (self.spawn_extra_start, self.spawn_fade_in, self.in_transition);
         self.spawn_extra_start = offset;
         self.spawn_fade_in = fade;
@@ -474,7 +475,7 @@ impl SampleEngine {
         let Some(nat) = spec.natural.clone() else {
             return;
         };
-        let sustain = self.articulation.clone();
+        let sustain = self.articulation;
         let level_db = self
             .patch
             .spec

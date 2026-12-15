@@ -234,6 +234,26 @@ impl FadeShape {
     pub fn to_reaper(self) -> i32 {
         FadeShape::ALL.iter().position(|shape| *shape == self).expect("every shape is listed") as i32
     }
+
+    /// A fade in's level `x` of the way through it (0 to 1), as REAPER
+    /// plays the shape at curve 0; a fade out is the same curve read from
+    /// its end (`level(1 - x)`). Measured from REAPER 7's renders of a
+    /// constant signal: fast start is `x(2 - x)`, slow start and end is
+    /// smoothstep, the steep one two quartics meeting at the middle, and
+    /// fast end and the two steep fast shapes are straight lines until
+    /// their curve bends them.
+    pub fn level(self, x: f64) -> f64 {
+        let x = x.clamp(0.0, 1.0);
+        match self {
+            FadeShape::Linear | FadeShape::FastEnd | FadeShape::FastStartSteep | FadeShape::FastEndSteep => x,
+            FadeShape::FastStart => x * (2.0 - x),
+            FadeShape::SlowStartEnd => x * x * (3.0 - 2.0 * x),
+            FadeShape::SlowStartEndSteep => {
+                let quartic = |at: f64| 0.5 * (2.0 * at) * (2.0 * at) * (2.0 * at) * (2.0 * at);
+                if x < 0.5 { quartic(x) } else { 1.0 - quartic(1.0 - x) }
+            }
+        }
+    }
 }
 
 /// A fade at one end of an item.
@@ -637,18 +657,35 @@ impl Item {
     }
 }
 
+/// A fade in frames, as a player draws it: how long, and its shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FadeFrames {
+    pub frames: i64,
+    pub shape: FadeShape,
+}
+
+impl FadeFrames {
+    pub const fn linear(frames: i64) -> FadeFrames {
+        FadeFrames {
+            frames,
+            shape: FadeShape::Linear,
+        }
+    }
+}
+
 /// How loud frame `at` of an item `length` frames long is, from its fades
-/// alone: a fade in rises in a straight line from 0 on the first frame; a
-/// fade out falls so that it would reach 0 on the frame after the last.
-/// Frames, not seconds, so every player draws the same fade.
-pub fn fade_level(at: i64, length: i64, fade_in: i64, fade_out: i64) -> f64 {
+/// alone: a fade in rises from 0 on the first frame; a fade out falls so
+/// that it would reach 0 on the frame after the last; each follows its
+/// [`FadeShape::level`]. Frames, not seconds, so every player draws the
+/// same fade.
+pub fn fade_level(at: i64, length: i64, fade_in: FadeFrames, fade_out: FadeFrames) -> f64 {
     let mut level = 1.0;
-    if at < fade_in {
-        level *= at as f64 / fade_in as f64;
+    if at < fade_in.frames {
+        level *= fade_in.shape.level(at as f64 / fade_in.frames as f64);
     }
     let left = length - at;
-    if left < fade_out {
-        level *= left as f64 / fade_out as f64;
+    if left < fade_out.frames {
+        level *= fade_out.shape.level(left as f64 / fade_out.frames as f64);
     }
     level
 }

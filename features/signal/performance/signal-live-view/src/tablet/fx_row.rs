@@ -112,9 +112,16 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
     use super::{face_binding, faces, frame_face::FrameFace};
 
     let kind = super::routing::kind(block);
-    let machine = face_binding::machine(&kind, block.algorithm.as_deref(), block.params.get("profile").copied());
+    // The parameter holding the block's algorithm (the drum trigger's
+    // detector, the EQ's model; every other kind's profile).
+    let chosen = block.params.get(match kind.as_str() {
+        "drum-trigger" => "algorithm",
+        "eq" => "model",
+        _ => "profile",
+    }).copied();
+    let machine = face_binding::machine(&kind, block.algorithm.as_deref(), chosen);
     let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default();
-    let pick = faces::Pick {
+    let pick = block_faces::choice::Pick {
         algorithm: machine.as_deref(),
         name: &block.name,
         capture,
@@ -134,16 +141,17 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
         .chain([("on".to_string(), if block.bypass { 0.0 } else { 1.0 })])
         .map(|(leaf, value)| (format!("{namespace}/{leaf}"), value))
         .collect();
-    let (rig, id) = (rig.clone(), block.id.clone());
+    let (rig, id, on_block) = (rig.clone(), block.id.clone(), held.clone());
     let face = rsx! {
         FrameFace {
             name: face.face,
+            tiers: face.tiers,
             values,
             on_edit: move |(address, value): (String, f64)| {
                 let Some((_, leaf)) = address.split_once('/') else { return };
                 if leaf == "on" {
                     rig.set_bypass(&id, Some(value < 0.5));
-                } else if let Some((key, value)) = face_binding::to_block(&namespace, leaf, value) {
+                } else if let Some((key, value)) = face_binding::to_block_on(&namespace, leaf, value, &on_block) {
                     rig.set_parameter(&id, &key, value);
                 }
             },
@@ -156,12 +164,14 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
 /// the value the block holds (else its default): the face's More side.
 #[cfg(not(target_arch = "wasm32"))]
 fn unreached(namespace: &str, parameters: &[Parameter], held: &std::collections::BTreeMap<String, f64>) -> Vec<(Parameter, f64)> {
+    let params: Vec<(String, f64)> = parameters.iter().map(|p| signal::parameter_key(&p.id)).map(|key| (key.clone(), held.get(&key).copied().unwrap_or_default())).collect();
+    let reached: std::collections::BTreeSet<String> = super::face_binding::bindings(namespace, &params).into_iter().map(|(_, key)| key).collect();
     parameters
         .iter()
         .filter_map(|p| {
             let key = signal::parameter_key(&p.id);
             let value = held.get(&key).copied().unwrap_or(p.default);
-            super::face_binding::leaves(namespace, &[(key, value)]).is_empty().then(|| (p.clone(), value))
+            (!reached.contains(&key)).then(|| (p.clone(), value))
         })
         .collect()
 }

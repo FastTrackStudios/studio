@@ -21,7 +21,9 @@ use anyrender::{ImageRenderer as _, PaintScene};
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use parley::{FontContext, FontFamily, FontWeight, LayoutContext, PositionedLayoutItem, StyleProperty};
 use serde_json::Value;
-use signal_live_view::face_choice::{self, FX_H};
+use block_faces::binding;
+use block_faces::choice::{self, Tier};
+use signal_live_view::face_choice;
 use vello::peniko::{Color, Fill};
 
 use super::Variant;
@@ -37,14 +39,22 @@ const WINDOWS: &[(&str, f64, f64)] = &[
     ("iPhone portrait", 390.0, 844.0),
 ];
 
-/// The FX row's side panel (name and bypass) and its face's padding, pt
-/// (`fx_row::FxRow`): the face gets the rest of the row.
-const SIDE: f64 = 220.0;
-const PAD: f64 = 8.0;
+/// The sidebar's width, pt (`shell::SIDEBAR_W`), and the main area a
+/// window keeps it out for: under it, it is drawn hidden.
+const SIDEBAR: f64 = 360.0;
+const MAIN_WITH_SIDEBAR: f64 = 480.0;
 
-/// The box the FX row gives a face in a window `width` wide.
+/// The main area of a window `width` wide, and whether the sidebar is out.
+fn main_area(width: f64) -> (f64, bool) {
+    if width - SIDEBAR >= MAIN_WITH_SIDEBAR { (width - SIDEBAR, true) } else { (width, false) }
+}
+
+/// The box the FX row gives a face in a window `width` wide
+/// (`fx_row::face_box` of its main area).
 fn face_box(width: f64) -> (f64, f64) {
-    ((width - SIDE - 2.0 * PAD).max(1.0), FX_H - 2.0 * PAD)
+    let (main, _) = main_area(width);
+    let (w, h) = face_choice::face_box(main);
+    (w.max(1.0), h)
 }
 
 /// Pixels per point on the sheet: half size keeps a kind's picture a few MB.
@@ -52,7 +62,7 @@ const SCALE: f64 = 0.5;
 
 // The sheet's measures, pt.
 const MARGIN: f64 = 32.0;
-const GAP: f64 = 28.0;
+const GAP: f64 = 36.0;
 const TITLE: f64 = 84.0;
 const HEADER: f64 = 52.0;
 const LABEL: f64 = 52.0;
@@ -75,6 +85,8 @@ const WARN: Color = Color::from_rgb8(0xf0, 0xa0, 0x4b);
 struct Row<'a> {
     face: String,
     namespace: String,
+    /// Its versions, one drawn per box ([`choice::best_tier`]).
+    tiers: Vec<Tier>,
     /// The variants wearing it, the first the one whose defaults it shows.
     variants: Vec<&'a Variant>,
 }
@@ -83,10 +95,10 @@ struct Row<'a> {
 fn rows<'a>(doc: &Value, kind: &str, variants: &'a [Variant]) -> Vec<Row<'a>> {
     let mut rows: Vec<Row<'a>> = Vec::new();
     for variant in variants {
-        let Some(face) = face_choice::editor_face_in(doc, kind, variant.pick()) else { continue };
+        let Some(face) = choice::editor_face_in(doc, kind, variant.pick()) else { continue };
         match rows.iter_mut().find(|row| row.face == face.face) {
             Some(row) => row.variants.push(variant),
-            None => rows.push(Row { face: face.face, namespace: face.namespace, variants: vec![variant] }),
+            None => rows.push(Row { face: face.face, namespace: face.namespace, tiers: face.tiers, variants: vec![variant] }),
         }
     }
     rows
@@ -106,7 +118,7 @@ fn values(parameters: &[parameters::Parameter], algorithm: Option<&str>, variant
             (key, value)
         })
         .collect();
-    face_choice::leaves(namespace, &held).into_iter().chain([(String::from("on"), 1.0)]).map(|(leaf, value)| (format!("{namespace}/{leaf}"), value)).collect()
+    binding::leaves(namespace, &held).into_iter().chain([(String::from("on"), 1.0)]).map(|(leaf, value)| (format!("{namespace}/{leaf}"), value)).collect()
 }
 
 /// Text on the sheet: parley's layout of the computer's sans, else frame's Inter.
@@ -209,7 +221,8 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
             let mut x = MARGIN;
             for (label, w, h) in WINDOWS {
                 let (bw, bh) = face_box(*w);
-                writer.write(scene, at, &format!("{label}  {w}×{h}  ·  face {bw}×{bh}"), (x, top), 22.0, 650.0, INK_2);
+                let sidebar = if main_area(*w).1 { "" } else { "  ·  sidebar hidden" };
+                writer.write(scene, at, &format!("{label}  {w}×{h}{sidebar}  ·  face {bw}×{bh}"), (x, top), 22.0, 650.0, INK_2);
                 x += column(*w) + GAP;
             }
             if sheet.rows.is_empty() {
@@ -225,10 +238,12 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
                     let (bw, bh) = face_box(*w);
                     let cell = RoundedRect::from_rect(Rect::new(x, y + LABEL, x + bw, y + LABEL + bh), 6.0);
                     scene.fill(Fill::NonZero, at, &anyrender::Paint::from(WELL), None, &cell);
-                    let mut live = open(dir, &row.face);
+                    let drawn = choice::best_tier(&row.tiers, (bw, bh)).map_or(row.face.as_str(), |tier| tier.face.as_str());
+                    let mut live = open(dir, drawn);
                     live.apply_real(values(sheet.parameters, sheet.algorithm, row.variants[0], &row.namespace));
                     live.paint_vectors_at(scene, bw, bh, (at * Affine::translate((x, y + LABEL))).as_coeffs());
                     scene.stroke(&Stroke::new(1.0), at, &anyrender::Paint::from(RULE), None, &cell);
+                    writer.write(scene, at, drawn, (x, y + LABEL + bh + 4.0), 16.0, 500.0, INK_2);
                     x += column(*w) + GAP;
                 }
             }
@@ -269,7 +284,8 @@ fn draw_the_gallery() {
 }
 
 #[test]
-fn the_fx_rows_box_is_the_window_less_its_side() {
-    assert_eq!(face_box(1194.0), (958.0, FX_H - 16.0));
-    assert_eq!(face_box(100.0).0, 1.0);
+fn a_window_too_narrow_for_the_sidebar_draws_it_hidden() {
+    assert_eq!(main_area(1194.0), (834.0, true));
+    assert_eq!(main_area(390.0), (390.0, false));
+    assert_eq!(face_box(1194.0), face_choice::face_box(834.0));
 }

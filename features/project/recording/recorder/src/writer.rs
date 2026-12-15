@@ -55,9 +55,10 @@ impl Files for Disk {
 }
 
 /// One file being written: a track's, from one input channel of the
-/// recording (its place in the interleaved frames).
+/// recording, or a stereo pair's two (their places in the interleaved
+/// frames, left first: the file's channels).
 pub(crate) struct Track {
-    pub place: usize,
+    pub places: Vec<usize>,
     pub path: PathBuf,
     pub wav: hound::WavWriter<Box<dyn Sink>>,
 }
@@ -138,11 +139,13 @@ impl Session {
         }
         let mut failure = None;
         for track in &mut self.files {
-            for frame in 0..frames as usize {
-                let sample = samples.get(frame * channels + track.place).copied().unwrap_or(0.0);
-                if let Err(why) = track.wav.write_sample(sample) {
-                    failure = Some((track.path.clone(), why));
-                    break;
+            'frames: for frame in 0..frames as usize {
+                for place in &track.places {
+                    let sample = samples.get(frame * channels + place).copied().unwrap_or(0.0);
+                    if let Err(why) = track.wav.write_sample(sample) {
+                        failure = Some((track.path.clone(), why));
+                        break 'frames;
+                    }
                 }
             }
             if failure.is_some() {

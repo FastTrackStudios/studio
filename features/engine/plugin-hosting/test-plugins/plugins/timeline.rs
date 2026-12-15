@@ -1,23 +1,32 @@
 //! A CLAP effect for tests of FastTrackStudio's `host-timeline/1`: when it's
 //! activated it reads its track's timeline from the host and claims its
-//! playback; each block it writes what it knows instead of sound: the left
+//! playback, and it reads it again (on the main thread) whenever its
+//! revision moves, as a real plug-in does; each block it writes what it knows instead of sound: the left
 //! channel the number of notes it read, the right the timeline's revision
 //! now (read lock-free, as a plug-in may from its audio thread). With no
 //! `host-timeline/1`, both are -1.
+//!
+//! It also calls the host's actions (`host-actions/1`) as it's activated:
+//! `run("echo", {"n": 7})`. If the host echoes it, the left channel has 100
+//! times the `n` it got back added (703 for three notes).
 #![allow(unsafe_code)]
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use clack_extensions::audio_ports::{AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts, PluginAudioPortsImpl};
 use clack_plugin::prelude::*;
-use clap_extensions::plugin::HostTimelineClient;
+use clap_extensions::plugin::{HostActionsClient, HostTimelineClient};
 
 pub struct TimelinePlugin;
 
 pub struct TimelineShared<'a> {
     host: HostSharedHandle<'a>,
-    /// Notes read at the last activation (-1: no extension).
+    /// Notes read last (-1: no extension).
     notes: AtomicI64,
+    /// 100 times the `n` the host echoed at activation.
+    echoed: AtomicI64,
+    /// The timeline revision read last.
+    read: AtomicU64,
 }
 
 impl<'a> PluginShared<'a> for TimelineShared<'a> {}
@@ -27,13 +36,27 @@ impl TimelineShared<'_> {
         // SAFETY: the host this plug-in was made with.
         unsafe { HostTimelineClient::query(self.host.as_raw()) }
     }
+
+    /// On the main thread: the timeline read again, if the host has one.
+    fn read_timeline(&self) {
+        let Some(client) = self.client() else { return };
+        // The revision first: a change after it is read again next time.
+        let revision = client.revision();
+        let notes = client.read().map_or(0, |timeline| timeline.notes.len() as i64);
+        self.read.store(revision, Ordering::Release);
+        self.notes.store(notes, Ordering::Release);
+    }
 }
 
 pub struct TimelineMain<'a> {
     shared: &'a TimelineShared<'a>,
 }
 
-impl<'a> PluginMainThread<'a, TimelineShared<'a>> for TimelineMain<'a> {}
+impl<'a> PluginMainThread<'a, TimelineShared<'a>> for TimelineMain<'a> {
+    fn on_main_thread(&mut self) {
+        self.shared.read_timeline();
+    }
+}
 
 pub struct TimelineAudio<'a> {
     shared: &'a TimelineShared<'a>,
@@ -63,6 +86,8 @@ impl DefaultPluginFactory for TimelinePlugin {
         Ok(TimelineShared {
             host,
             notes: AtomicI64::new(-1),
+            echoed: AtomicI64::new(0),
+            read: AtomicU64::new(0),
         })
     }
 
@@ -99,22 +124,30 @@ impl<'a> PluginAudioProcessor<'a, TimelineShared<'a>, TimelineMain<'a>> for Time
         _config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         let client = main.shared.client();
-        let notes = match &client {
-            Some(client) => {
-                // A host that can't take the claim keeps sending notes: fine here.
-                let _ = client.set_playback_claimed(true);
-                client.read().map_or(0, |timeline| timeline.notes.len() as i64)
-            }
-            None => -1,
-        };
-        shared.notes.store(notes, Ordering::Release);
+        if let Some(client) = &client {
+            // A host that can't take the claim keeps sending notes: fine here.
+            let _ = client.set_playback_claimed(true);
+        }
+        main.shared.read_timeline();
+        // SAFETY: the host this plug-in was made with, on its main thread.
+        let echoed = unsafe { HostActionsClient::query(main.shared.host.as_raw()) }
+            .and_then(|actions| actions.run("echo", r#"{"n": 7}"#).ok())
+            .and_then(|answer| serde_json::from_str::<serde_json::Value>(&answer).ok())
+            .and_then(|answer| answer["n"].as_i64())
+            .unwrap_or(0);
+        shared.echoed.store(100 * echoed, Ordering::Release);
         Ok(TimelineAudio { shared, client })
     }
 
     fn process(&mut self, _process: Process, mut audio: Audio, _events: Events) -> Result<ProcessStatus, PluginError> {
         let frames = audio.frames_count() as usize;
-        let notes = self.shared.notes.load(Ordering::Acquire) as f32;
-        let revision = self.client.as_ref().map_or(-1.0, |client| client.revision() as f32);
+        let notes = (self.shared.notes.load(Ordering::Acquire) + self.shared.echoed.load(Ordering::Acquire)) as f32;
+        let now = self.client.as_ref().map(|client| client.revision());
+        if now.is_some_and(|now| now != self.shared.read.load(Ordering::Acquire)) {
+            // Read again on the main thread.
+            self.shared.host.request_callback();
+        }
+        let revision = now.map_or(-1.0, |now| now as f32);
         let mut pair = audio.port_pair(0).ok_or(PluginError::Message("no main port"))?;
         let mut channels = pair.channels()?.into_f32().ok_or(PluginError::Message("not f32"))?;
         for (channel, value) in channels.iter_mut().zip([notes, revision]) {

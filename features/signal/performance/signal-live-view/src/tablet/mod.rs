@@ -15,12 +15,13 @@ mod browser;
 mod build;
 #[allow(dead_code)]
 pub mod colors;
-pub(crate) mod face_binding;
+pub(crate) use block_faces::binding as face_binding;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
 pub(crate) mod fx_row;
+mod keys;
 mod macros;
 mod marks;
 #[allow(dead_code)]
@@ -37,6 +38,7 @@ pub mod status;
 pub mod song_stacks;
 #[allow(dead_code)]
 mod switches;
+mod take;
 #[allow(dead_code)]
 pub mod tokens;
 mod topbar;
@@ -163,7 +165,40 @@ pub struct Around {
     /// The player's layout choices, kept by the app across starts. None:
     /// the defaults, kept for this run only.
     pub prefs: Option<PrefsHost>,
+    /// Load the rig of this profile's name (a new one made in Build), as
+    /// the rig chooser does: the app's.
+    pub load_rig: Option<EventHandler<String>>,
+    /// The player's own keys (`keys.json` in Signal's home: a key-bindings
+    /// profile), replacing the defaults of the commands it binds.
+    pub keys: Option<String>,
 }
+
+/// The keys in use, for the screen's tooltips ([`keys::hint`]).
+#[derive(Clone, Copy)]
+pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
+
+/// A command's keys as this computer writes them, for a tooltip ("" when
+/// none, or no screen).
+pub(crate) fn key_hint(command: keys::Command) -> String {
+    try_consume_context::<SignalKeys>().map(|k| keys::hint(&k.0.peek(), command, keys::on_mac())).unwrap_or_default()
+}
+
+/// `label` with `command`'s keys after it, as a tooltip says it.
+pub(crate) fn with_keys(label: &str, command: keys::Command) -> String {
+    match key_hint(command) {
+        hint if hint.is_empty() => label.to_owned(),
+        hint => format!("{label} ({hint})"),
+    }
+}
+
+/// The app's loading of a rig by its profile's name, lent to Build.
+#[derive(Clone, Copy)]
+pub(crate) struct LoadRig(pub EventHandler<String>);
+
+/// The window's size in points before it's measured, when the host knows
+/// it (a shot: a headless window reports none): a root context.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InitialWindow(pub f64, pub f64);
 
 /// What program mode needs of the app.
 #[derive(Clone, PartialEq)]
@@ -334,20 +369,26 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     signal_widgets::PopupHost::provide();
     // The window's size, which menus keep inside (old Signal's host gave
     // it): the screen's own, measured when it's laid out and on a resize.
-    let mut size = use_signal(|| (0.0_f64, 0.0_f64));
+    let mut size = use_signal(|| try_consume_context::<InitialWindow>().map_or((0.0_f64, 0.0_f64), |known| (known.0, known.1)));
     use_context_provider(|| shell::WindowSize(size));
     rsx! {
         div { style: "position: relative; flex: 1; width: 100%; height: 100%; display: flex;",
             onmounted: move |e| {
                 let el = e.data();
                 spawn(async move {
-                    if let Ok(rect) = el.get_client_rect().await {
+                    // A window that measures nothing (a headless one) keeps
+                    // the size it was told.
+                    if let Ok(rect) = el.get_client_rect().await
+                        && rect.max_x() > 0.0
+                    {
                         size.set((rect.max_x(), rect.max_y()));
                     }
                 });
             },
             onresize: move |e| {
-                if let Ok(rect) = e.get_border_box_size() {
+                if let Ok(rect) = e.get_border_box_size()
+                    && rect.width > 0.0
+                {
                     size.set((rect.width, rect.height));
                 }
             },
@@ -382,12 +423,41 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     // Build (the profile made on the screen) or Perform.
     let mut building = use_signal(|| false);
+    // A phone's window, once measured: the sidebar and the macros start
+    // put away where they'd leave the main area too little (each a tap
+    // back), decided once.
+    let mut fitted = use_signal(|| false);
+    use_effect(move || {
+        let Some(size) = try_consume_context::<shell::WindowSize>() else { return };
+        let (width, height) = size.0();
+        if *fitted.peek() || width <= 0.0 {
+            return;
+        }
+        fitted.set(true);
+        let (side, bar) = phone_fit(width, height, f64::from(shell::sidebar_w()));
+        if !side {
+            sidebar.set(false);
+        }
+        if !bar {
+            macros.set(false);
+        }
+    });
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs),
-        None => (rsx! {}, None, false, None, None, None, None, None, None),
+    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept, own_keys) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys }) => {
+            if let Some(load) = load_rig {
+                provide_context(LoadRig(load));
+            }
+            (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs, own_keys)
+        }
+        None => (rsx! {}, None, false, None, None, None, None, None, None, None),
     };
+    // The keys: the defaults, and the player's own over them.
+    let key_map = use_context_provider(|| {
+        let own = own_keys.as_deref().and_then(|text| serde_json::from_str::<key_bindings::Profile>(text).inspect_err(|why| tracing::warn!(%why, "signal: keys.json doesn't read")).ok());
+        SignalKeys(Signal::new(keys::bindings(own.as_ref())))
+    });
     // The layout choices: the app's at the start, each change handed back.
     let mut prefs = use_signal(|| kept.as_ref().map(|kept| kept.now).unwrap_or_default());
     let keep = kept.map(|kept| kept.on_change);
@@ -414,6 +484,44 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let setlist_shown = has_setlist && side_mode() == 2;
     rsx! {
         Frame {
+            onkeydown: {
+                let rig = rig.clone();
+                move |e: KeyboardEvent| {
+                    let held = e.modifiers();
+                    // Every key of Signal's holds a modifier: plain typing
+                    // (a name being entered) passes through.
+                    if !(held.ctrl() || held.meta() || held.alt()) {
+                        return;
+                    }
+                    let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
+                    let Some(chord) = key_bindings::Chord::from_key(&e.key().to_string(), modifiers) else { return };
+                    let Some(command) = keys::command(&key_map.0.peek(), chord) else { return };
+                    e.prevent_default();
+                    let mut view = |to: MainView| {
+                        building.set(false);
+                        middle.set(to);
+                    };
+                    match command {
+                        keys::Command::Undo => {
+                            rig.undo();
+                        }
+                        keys::Command::Redo => {
+                            rig.redo();
+                        }
+                        keys::Command::NewPatch => build::new_empty_patch(&rig),
+                        keys::Command::Duplicate => build::duplicate_playing(&rig),
+                        keys::Command::NewStack => build::new_stack(&rig),
+                        keys::Command::Perform => building.set(false),
+                        keys::Command::Build => building.set(true),
+                        keys::Command::Chart if has_chart => view(MainView::Chart),
+                        keys::Command::Chart => {}
+                        keys::Command::Routing => view(MainView::Routing),
+                        keys::Command::Browser => view(MainView::Browser),
+                        keys::Command::Arrangement => view(MainView::Arrangement),
+                        keys::Command::ProgressBar => change_prefs(&|p: &mut ViewPrefs| p.strip_shown = !p.strip_shown),
+                    }
+                }
+            },
             topbar::TopBar {
                 sidebar: sidebar(),
                 on_sidebar: move |()| sidebar.toggle(),
@@ -534,6 +642,18 @@ fn TabletRemote(around: Option<Around>) -> Element {
 }
 
 // ── Foot bar ───────────────────────────────────────────────────────────────
+
+/// Under this main-area width (pt) the sidebar starts put away.
+pub const SIDEBAR_LEAVES_AT_LEAST: f64 = 460.0;
+/// Under this window height (pt) the macro bar starts put away.
+pub const MACROS_BELOW_HEIGHT: f64 = 560.0;
+
+/// Whether a window `width` × `height` starts with the sidebar (`side_w`
+/// wide) and the macro bar out: `(sidebar, macros)`.
+#[must_use]
+pub fn phone_fit(width: f64, height: f64, side_w: f64) -> (bool, bool) {
+    (width - side_w >= SIDEBAR_LEAVES_AT_LEAST, height >= MACROS_BELOW_HEIGHT)
+}
 
 /// The main area's width, pt: the window's less the sidebar while it's
 /// out (0 before the window is measured).
@@ -689,5 +809,18 @@ fn TabletFoot(
                 move |_| rig.say("Setup isn't in this Signal yet")
             } }
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::phone_fit;
+
+    #[test]
+    fn a_phone_starts_without_the_sidebar_and_a_short_window_without_the_macros() {
+        assert_eq!(phone_fit(1194.0, 834.0, 360.0), (true, true), "an iPad held flat: both");
+        assert_eq!(phone_fit(834.0, 1194.0, 360.0), (true, true), "an iPad upright: 474 pt left, the sidebar stays");
+        assert_eq!(phone_fit(844.0, 390.0, 360.0), (true, false), "a phone on its side: the sidebar fits, the macros don't");
+        assert_eq!(phone_fit(390.0, 844.0, 360.0), (false, true), "a phone upright");
     }
 }

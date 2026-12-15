@@ -126,3 +126,34 @@ fn a_profile_from_another_machine_finds_its_captures_here_and_is_saved_portable(
     assert!(saved.contains("\"captures/Rooms/room.wav\""));
     assert_eq!(load_profile(&path).unwrap(), profile, "read back the same");
 }
+
+#[test]
+fn a_new_profile_is_kept_under_its_name_and_a_taken_name_refused() {
+
+    let folder = tempfile::tempdir().expect("a folder");
+    let files = signal_performance_store::Files::under(folder.path().to_owned(), folder.path().join("profiles/Playing.json"));
+    let mut made = starter();
+    made.name = "Sunday".into();
+    files.create_profile(&made).expect("made");
+    assert!(folder.path().join("profiles/Sunday.json").is_file(), "beside the one playing");
+    assert!(matches!(files.create_profile(&made), Err(signal_performance::PresetError::Taken { .. })));
+    made.name = "a/b".into();
+    assert!(files.create_profile(&made).is_err(), "not a file's name");
+}
+
+#[test]
+fn a_module_preset_is_saved_renamed_and_deleted_aside() {
+    use signal_performance::presets::ModulePreset;
+    let folder = tempfile::tempdir().expect("a folder");
+    let files = signal_performance_store::Files::under(folder.path().to_owned(), folder.path().join("profiles/p.json"));
+    let blocks = signal_performance::worship_guitar("/c").blocks().into_iter().filter(|b| b.id == "delay").collect();
+    files.save_module_preset("Time", "Dotted", &ModulePreset { blocks }).expect("saved");
+    assert_eq!(files.module_presets("Time"), ["Dotted"]);
+    assert_eq!(files.load_module_preset("Time", "Dotted").expect("read").blocks.len(), 1);
+    files.rename_module_preset("Time", "Dotted", "Dotted Eighth").expect("renamed");
+    assert_eq!(files.module_presets("Time"), ["Dotted Eighth"]);
+    files.delete_module_preset("Time", "Dotted Eighth").expect("deleted");
+    assert!(files.module_presets("Time").is_empty());
+    let aside = std::fs::read_dir(folder.path().join("presets/modules/Time")).expect("the folder").count();
+    assert_eq!(aside, 1, "kept aside, never removed");
+}

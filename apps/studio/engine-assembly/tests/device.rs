@@ -60,6 +60,7 @@ fn sample(name: &str) -> Option<Value> {
         "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
         "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
+        "audio_output.choose_input" => json!({"input_device": "Studio Inputs"}),
         "audio_output.set_reference_monitor" => json!({"on": false, "outputs": 3}),
         _ => return None,
     })
@@ -72,7 +73,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 9, "{names:?}");
+    assert_eq!(names.len(), 10, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -198,4 +199,16 @@ fn the_reference_monitor_is_kept_and_a_device_choice_keeps_it() {
     assert_eq!(next.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: false, outputs: Some(3) });
     run(&next, "audio_output.set_reference_monitor", json!({"on": true, "master": true})).unwrap();
     assert_eq!(next.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: true, outputs: None });
+}
+
+/// The device tracks record from is this device's setting: kept, and the
+/// next engine reads it (a sound card's opens it).
+#[test]
+fn the_input_chosen_is_kept_for_the_next_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    let answered = run(&first, "audio_output.choose_input", json!({"input_device": "Studio Inputs"})).unwrap().unwrap();
+    assert_eq!(answered["input_device"], json!("Studio Inputs"), "{answered}");
+    let next = engine(dir.path());
+    assert_eq!(next.device_settings().output.input_device, "Studio Inputs");
 }

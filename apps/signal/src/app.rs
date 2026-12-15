@@ -10,7 +10,7 @@
 //! signal --control rig.local [--rig-pass P]     # a controller of the device's rig
 //!   [--setlist NAME] [--profile NAME] [--load] [--size WxH]
 //!                                               # --load: the rig loaded at once
-//! signal shot OUT.png [flags] [--click SELECTOR|@X,Y]...
+//! signal shot OUT.png [flags] [--scale 2] [--click SELECTOR|@X,Y]...
 //!                                               # drawn with no screen, pressed, saved as a PNG
 //! signal import-old OLD-RIG-DIR SIGNAL-HOME [--library SONGS SETLISTS]
 //!                                               # old Signal's rig into a Signal home (`import_old`)
@@ -62,7 +62,7 @@ pub fn main() -> ExitCode {
         Some((first, rest)) if first == "shot" => match rest.split_first() {
             Some((out, rest)) => (Some(PathBuf::from(out)), rest.to_vec()),
             None => {
-                eprintln!("signal shot OUT.png [flags] [--click SELECTOR]...");
+                eprintln!("signal shot OUT.png [flags] [--scale 2] [--click SELECTOR]...");
                 return ExitCode::from(2);
             }
         },
@@ -133,7 +133,7 @@ pub fn main() -> ExitCode {
         .flatten();
     let host = HostRef(desktop);
     match shot_to {
-        Some(out) => shot(host, &out, options.size, &options.clicks),
+        Some(out) => shot(host, &out, options.size, options.scale, options.as_playing, &options.clicks, &options.keys),
         None => {
             window(host, options.size);
             ExitCode::SUCCESS
@@ -255,6 +255,12 @@ struct Options {
     into_rig: bool,
     size: (u32, u32),
     clicks: Vec<String>,
+    /// A shot's keys pressed after its clicks (`--key ctrl+2`).
+    keys: Vec<String>,
+    /// A shot's device pixels a layout pixel (`--scale`, 1 unless said).
+    scale: f32,
+    /// A shot draws the rig as playing (`--as-playing`).
+    as_playing: bool,
     /// The library's folders from `launch.json`, under the environment's.
     songs: Option<PathBuf>,
     setlists: Option<PathBuf>,
@@ -278,6 +284,9 @@ impl Options {
             into_rig: false,
             size: SIZE,
             clicks: Vec::new(),
+            keys: Vec::new(),
+            scale: 1.0,
+            as_playing: false,
             songs: None,
             setlists: None,
         };
@@ -297,7 +306,13 @@ impl Options {
                 "--hub" => options.hub = true,
                 "--rig-pass" => options.rig_pass = Some(value()?),
                 "--click" => options.clicks.push(value()?),
+                // A key pressed after the clicks (`ctrl+2`).
+                "--key" => options.keys.push(value()?),
+                // A shot's device pixels a layout pixel (2: Retina).
+                "--scale" => options.scale = value()?.parse().map_err(|_| "--scale takes a number, as 2".to_owned())?,
                 "--load" => options.load = true,
+                // A shot drawn as if the rig played (the pages gallery).
+                "--as-playing" => options.as_playing = true,
                 "--size" => {
                     let size = value()?;
                     options.size = size
@@ -487,11 +502,14 @@ fn Window(host: HostRef, width: f64) -> Element {
 
 /// Signal drawn with no screen at `size`, each of `clicks` pressed in turn,
 /// written to `out`.
-fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitCode {
+fn shot(host: HostRef, out: &Path, size: (u32, u32), scale: f32, as_playing: bool, clicks: &[String], keys: &[String]) -> ExitCode {
     let started = Instant::now();
     let now = || started.elapsed().as_secs_f64() * 1e3;
     let vdom = VirtualDom::new_with_props(SignalApp, signal_pages::SignalAppProps::new(host, f64::from(size.0)));
-    let mut window = headless_window::Headless::new(vdom, size, now());
+    let vdom = if as_playing { vdom.with_root_context(signal_pages::ShownPlaying) } else { vdom };
+    // A headless window reports no size: the screen is told it.
+    let vdom = vdom.with_root_context(signal_live_view::InitialWindow(f64::from(size.0), f64::from(size.1)));
+    let mut window = headless_window::Headless::scaled(vdom, size, scale, now());
     window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     for click in clicks {
         // Painted first, as a window paints every frame: a canvas learns its
@@ -507,6 +525,13 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), clicks: &[String]) -> ExitC
         window.move_to(at, false, now());
         window.down(at, now());
         window.up(at, now());
+        window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
+    }
+    for combo in keys {
+        if !window.press(combo, now()) {
+            eprintln!("signal shot: {combo} isn't a key (ctrl+2, cmd+shift+z)");
+            return ExitCode::FAILURE;
+        }
         window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
     }
     match headless_window::write_png(out, &window.pixels()) {

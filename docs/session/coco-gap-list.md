@@ -7,7 +7,7 @@ instance, on the MIX BUS track).
 
 Session's machine is battleship (Linux). The project is copied there,
 read-only from the Mac it was made on, to
-`/run/media/Development/studio-data/coco-session-test/`.
+`~/studio-data/coco-session-test/` (the root disk).
 
 How this was measured: the file, copied (the original is never touched),
 run through the importer Session uses (`rpp_to_project::open`, through
@@ -25,16 +25,16 @@ on open, reported), *missing* (left out without a word).
 
 | # | Feature | Used in Coco | Works in Session? | Gap |
 |---|---|---|---|---|
-| 1 | **Third-party plugin state** | ~100 instances (FabFilter Pro-Q 4 / Pro-C 3 / Saturn 2 / Pro-G / Pro-MB / Pro-DS / Timeless 3 / Pro-R 2, Silencer, KClip3, Valhalla Room / VintageVerb, Seventh Heaven, Soundtoys) | **no** | The engine makes a hosted instance and never loads its saved state (`engine-assembly/src/effects.rs` `hosted`): every plugin would open at its defaults. REAPER's chunk (VST3: a header, then the component and controller states; CLAP: `<STATE`) has to be decoded to the plugin's own bytes. |
-| 2 | **VST3 plugin identity** | 60+ VST3 instances | **no** | The importer names a VST3 by its file (`vst3:FabFilter Pro-Q 4.vst3`); the VST3 host finds plugins by class id, so none is found and each plays as a pass-through. The class id is in REAPER's header (`…{56535446…}`). CLAP ids (`clap:com.fabfilter.Pro-Q.4`) already match. |
-| 3 | **FX containers** | 72 containers (the phase containers **Rescue · Tone · Relational · Polish** on every drum and vocal track), holding ~60 plugins | **dropped** | `rpp_to_project` drops a container and everything in it. They are Signal's phases by name: each track's chain should open as a Signal chain with these phases. |
+| 1 | **Third-party plugin state** | ~100 instances (FabFilter, Valhalla, Silencer, KClip3, Seventh Heaven, Soundtoys) | **fixed** (#1292), to verify by ear | The importer decodes REAPER's chunk (VST3: header, component, controller; CLAP: `<STATE`) into the bytes the host loads, and the engine loads a block's state when it makes the instance (it never did). Every top-level VST3 and CLAP in Coco decodes except Ozone's. Still missing: a plugin's state saved back into the session when it's changed in Session. |
+| 2 | **VST3 plugin identity** | 60+ VST3 instances | **fixed** (#1292) | A VST3 is now named by the class id in REAPER's header (`vst3:ED57BD72…`), which is how the VST3 host finds it. |
+| 3 | **FX containers** | 72 containers (**Rescue · Tone · Relational · Polish** on every drum and vocal track), holding ~60 plugins | **fixed** (#1292), flat | A container's effects play in the chain, in order, bypassed with it. Next: open them as Signal phases (needs hosted plugins to run inside a Signal chain), and the 7 four-channel containers' own pin routing. |
 | 4 | **Drum replacement: JS drumtrigger → ReaSamplOmatic5000** | 8 `midi/drumtrigger` (kick, snare, three toms) feeding 5 RS5K samplers, plus 3 ReaSynth (sub, tom fundamentals) | **no** | Cockos plugins exist only inside REAPER and there's no JS host. Needs Signal blocks: an audio-to-MIDI trigger, the sampler (`fts:sampler` exists) loaded with RS5K's sample and settings, and a sine/synth voice for ReaSynth. |
 | 5 | **JS effects' names** | 11 top-level JS | **fixed** (#1256) | REAPER writes a JS path bare (`<JS midi/drumtrigger ""`); the reader took only a quoted one, so every JS had an empty id and was left out. They import now; they still don't play (#4, #6). |
 | 6 | **Other JS** | 2 `utility/volume_pan_sample_accurate_auto`, 2 `delay/time_adjustment` | **no** | Map to Signal's gain/pan and a delay (sample-accurate). |
 | 7 | **Sidechains into plugins** | 7 tracks at 4 channels; receives into channels 3/4 for Pro-C 3, Pro-G and Silencer (kick/bass, snare/toms, BGVs/lead) | partly | The graph sends channels 3+ to the first effect with a `key` input only; REAPER's per-plugin pin maps (63 `IN_PINS`) aren't read, and keyed plugins inside containers can't be reached (#3). |
-| 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **dropped** | The importer says "no target", but `automation::Target::ItemVolume` exists. Map item `VOLENV` to it. |
+| 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **fixed** (#1300) | The audio item player already followed an item's volume, pan and mute curves; the importer now maps a take's `VOLENV`, `PANENV` and `MUTEENV` to them. |
 | 9 | **VST2 plugin** | 1 Seventh Heaven (VST2) | **no** | No VST2 host. Swap to its VST3 (same vendor state isn't guaranteed). |
-| 10 | **Fade shapes** | 5,644 fade ends (all shape 1; 44 automatic crossfades) | imported, straight | Fades are kept as straight lines; shapes aren't played. 10 ms fades: little audible; crossfades: audible. |
+| 10 | **Fade shapes** | 5,744 fade ends (5,700 shape 1, 40 `1.1` on automatic crossfades) | **fixed** (#1310) | Shapes play as REAPER draws them at curve 0 (measured from its renders). The curve (field 6) isn't carried; Coco bends none. |
 | 11 | **Items too short to be** | 2 items (71 ms) on tom T2 | **dropped** | "no item can be that": check the length rule. |
 | 12 | **FX parameter envelopes** | 2 (Timeless 3 sync/offset on Throw, one point each) | **missing** | Not among the 16 imported lanes and not reported. Each is one constant point here, so harmless for Coco; it matters for any real plugin automation. |
 
@@ -80,21 +80,45 @@ mixed with them anyway.
 | Audio items: position, offset, rate, mute (576 muted), timebase | 2,870 of 2,872 | imported |
 | Sends and receives, pre-FX (5) and post-fader (48), level, pan | 53 | imported; sidechain caveat (#7) |
 | Track volume envelopes (linear and square points) | 13 lanes, 1,097 points | imported |
-| Trim volume envelopes (`VOLENV3`) | 3 lanes, 93 points | imported |
+| Trim volume envelopes (`VOLENV3`: INST BUS, VOX BUS, Vox FX) | 3 lanes, 93 points | **fixed** (#1309): opened as unplayed by-name lanes and the engine played no trim; both now |
 | Tempo map (8 points, gradual changes across five songs) | 1 | imported |
 | Markers and regions (on ruler lanes) | 95 | imported |
 | Groups (`GROUP_FLAGS`) | 10 tracks | imported |
 | Track automation modes | all `trim/read` | imported |
+| Track and master FX switched off (`FX 0`, `MASTER_FX 0`) | | imported as the chain's bypass (#1296) |
 | Fixed lanes (`FIXEDLANES`): one track uses lanes (an audition rack) | 1 track, 7 items on lanes | imported |
 
 Not used in this mix, so not measured here: takes and swipe comps,
 stretch markers, take FX, pan/width/mute/send envelopes, automation items,
 VCAs. The Crescendum workflow (step 4) needs them from scratch.
 
+## The null test, dry
+
+Both renders on battleship, 48 kHz float, 30.5–958.71 s (REAPER's render
+range): REAPER 7 under Xvfb from a copy with every effect chain taken out
+and the master's off; Session's engine (`engine open`, `engine render`) on
+the same copy. `compare.py` (level, octave bands, lag, least-squares gain,
+residual over the whole and per 10 s window).
+
+| Session build | Level, B−A | Bands B−A | Residual (whole) | Worst 10 s |
+|---|---|---|---|---|
+| main at #1297 | +0.96 dB RMS | +0.3 to +2.1 dB (mids) | −14.5 dB | −8.1 dB @620 s |
+| + #1300 (take envelopes: the lead's slate ride) | +0.42 dB | | −22.9 dB | −15.5 dB @340 s |
+| + #1309 (trim envelopes), #1310 (fade shapes) | 0.00 dB | 0.00 dB in every band | **−52.9 dB** | −20.7 dB @140 s |
+
+Lag: none, to a tenth of a sample, in every window. Most of the song nulls
+to −77 dB. Rendered one top-level folder at a time (the others' items
+taken out), every group lined up with the same 320–340 s window (the
+trim ride), Unsorted nulled to −154 dB and Acoustic to −76 dB before the
+fixes.
+
+Left: the windows at 140 s, 210–360 s and 630 s.
+
 ## Next
 
-1. Null test against REAPER (after the owner saves and closes it).
-2. Fixes, in the order above: #8 and #12 (importer bugs) first, then #2 and
-   #1 (plugins load as themselves, with their settings: most of the mix),
-   then #3 (phases), #4 and #6 (Signal blocks for REAPER's own effects),
-   #7, #10.
+1. The remaining dry windows; then the full mix: plug-ins hosted through
+   yabridge on battleship (REAPER there hangs loading the Pro-Q 4 CLAP:
+   to solve or go round), and the Mac reference render on the show
+   machine once the owner has saved and closed REAPER there.
+2. #4 and #6 (Signal blocks for REAPER's own effects), #7, #3 (phases),
+   #9, #11, #12.

@@ -383,6 +383,21 @@ each-alone *args:
 showcase script="three-clients" *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- run {{script}} {{args}}
 
+# Ignition's main pages (apps/ignition/gallery/pages.txt) at desktop, iPad and iPhone sizes, 2 pixels a point, on the
+# made-up library in a home of its own, into docs/ignition/pages/ (README.md the index): `just ignition-pages-gallery`
+ignition-pages-gallery:
+    cargo build --profile release-fast -p ignition -p stage-viz --bin ignition --bin stage-viz --example made_up_library
+    rm -rf target/ignition-gallery && mkdir -p target/ignition-gallery/home
+    target/release-fast/examples/made_up_library target/ignition-gallery/library
+    rm -rf docs/ignition/pages
+    HOME="$PWD/target/ignition-gallery/home" STUDIO_SONGS="$PWD/target/ignition-gallery/library/Songs" \
+    STUDIO_SETLISTS="$PWD/target/ignition-gallery/library/Setlists" STUDIO_LIGHTS_LINK=0 OTEL_SDK_DISABLED=true RUST_LOG=error \
+    target/release-fast/ignition gallery apps/ignition/gallery/pages.txt --density 2 --readme "Ignition's pages" \
+        --sizes "Desktop:1440x900,Desktop:1920x1080,iPad:1194x834,iPad:1366x1024,iPhone:844x390,iPhone:390x844" \
+        --out docs/ignition/pages
+    mv docs/ignition/pages/studio.log target/ignition-gallery/
+    du -sh docs/ignition/pages
+
 # One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
 showcase-shot name *args="":
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "{{name}}" {{args}}
@@ -497,6 +512,14 @@ bundle-linux:
 install-signal:
     bash scripts/bundle/install-signal-linux.sh
 
+# Session for this person. A Mac: the signed app (built here, or ZIP=<its
+# zip>) swapped into /Applications/Session.app, the one before kept as
+# "Session (previous <v>).app". Linux: the release build in
+# ~/.local/share/session-linux/<rev>/ and in the launcher.
+# Both: `session` on the PATH (~/.local/bin). No system config.
+install-session:
+    bash scripts/desktop/install-session.sh
+
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
 # bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
@@ -597,14 +620,26 @@ web-app-signal:
     cd apps/signal-web-app && dx bundle --platform web -p signal-web-app --release
     just signal-into target/dx/signal-web-app/release/web/public/signal
 
-# All three.
-web-apps: web-app-session web-app-ignition web-app-signal
+# FastTrackStudio, the hub (app.fasttrackstudio.app): its pages and Chart and
+# Lyrics, the web audio engine beside it (engine/) for each song's reference.
+web-app-fasttrackstudio:
+    rm -rf target/dx/fasttrackstudio/release/web/public
+    cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
+    just engine-into target/dx/fasttrackstudio/release/web/public/engine
+
+# All four.
+web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudio
 
 # The three apps' bundles in headless Chrome: each opens on a set's
 # Overview, Open goes into its view, each of its tabs shows; screenshots
 # at a phone's and a desktop's width, no console errors.
 web-apps-check:
     node tests/web/apps-check.mjs target/dx
+
+# FastTrackStudio's bundle in headless Chrome: Home, a set, Lineup, Send, a
+# musician's page, a chart engraved, Play (`just web-app-fasttrackstudio` first).
+web-check-fasttrackstudio:
+    node tests/web/hub-check.mjs target/dx/fasttrackstudio/release/web/public
 
 # The three apps opening a library as big as a real one (tens of thousands of
 # folders: sample libraries, a song's Media and Backups), from a throwaway Drive
@@ -641,3 +676,9 @@ signal-faces-gallery:
 # Signal's block inventory (docs/signal/blocks.md, blocks.json, face-gaps.txt), written from the code.
 signal-blocks:
     UPDATE_BLOCKS=1 OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks
+
+# Signal's pages gallery: every main page at desktop, iPad and iPhone sizes,
+# 2×, drawn with the demo set and the factory rig, into docs/signal/pages.
+# `just signal-pages-gallery --only perform,build --sizes 1194x834` for some.
+signal-pages-gallery *args:
+    python3 scripts/signal-pages-gallery.py {{args}}
