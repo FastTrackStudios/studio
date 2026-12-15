@@ -34,7 +34,7 @@ on open, reported), *missing* (left out without a word).
 | 7 | **Sidechains into plugins** | 7 tracks at 4 channels; receives into channels 3/4 for Pro-C 3, Pro-G and Silencer (kick/bass, snare/toms, BGVs/lead) | partly | The graph sends channels 3+ to the first effect with a `key` input only; REAPER's per-plugin pin maps (63 `IN_PINS`) aren't read, and keyed plugins inside containers can't be reached (#3). |
 | 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **fixed** (#1300) | The audio item player already followed an item's volume, pan and mute curves; the importer now maps a take's `VOLENV`, `PANENV` and `MUTEENV` to them. |
 | 9 | **VST2 plugin** | 1 Seventh Heaven (VST2) | **no** | No VST2 host. Swap to its VST3 (same vendor state isn't guaranteed). |
-| 10 | **Fade shapes** | 5,744 fade ends (5,700 shape 1, 40 `1.1` on automatic crossfades) | **fixed** (#1310) | Shapes play as REAPER draws them at curve 0 (measured from its renders). The curve (field 6) isn't carried; Coco bends none. |
+| 10 | **Fade shapes** | 5,744 fade ends (5,700 shape 1, 40 `1.1` on automatic crossfades) | **fixed** (#1310, #1333) | Shapes play as REAPER draws them at curve 0 (measured from its renders), `1.1` too: a quartic close to equal power. The curve (field 6) isn't carried; Coco bends none. |
 | 11 | **Fades longer than their item** | 2 items (71 ms) on toms T2 and T3 | **fixed** (#1327) | Their fades are cut as REAPER plays them (fade in kept, fade out over what it leaves; measured), not left out. |
 | 12 | **FX parameter envelopes** | 2 (Timeless 3 sync/offset on Throw, one point each) | **missing** | Not among the 16 imported lanes and not reported. Each is one constant point here, so harmless for Coco; it matters for any real plugin automation. |
 
@@ -106,7 +106,9 @@ residual over the whole and per 10 s window).
 | + #1300 (take envelopes: the lead's slate ride) | +0.42 dB | | −22.9 dB | −15.5 dB @340 s |
 | + #1309 (trim envelopes), #1310 (fade shapes) | 0.00 dB | 0.00 dB in every band | −52.9 dB | −20.7 dB @140 s |
 | + #1321 (volume envelopes along the fader, REAPER's `VOLTYPE 1`) | 0.00 dB | 0.00 dB | −56.9 dB | −41.4 dB @220 s |
-| + #1326 (media offset rounded once against the position), #1327 | 0.00 dB | 0.00 dB | **−63.7 dB** | −47.6 dB @240 s |
+| + #1326 (media offset rounded once against the position) | 0.00 dB | 0.00 dB | −63.7 dB | −47.6 dB @240 s |
+| + #1327 (fades longer than their item) | 0.00 dB | 0.00 dB | −76.1 dB | −57.9 dB @140 s |
+| + #1333 (REAPER's automatic crossfade shape `1.1`) | 0.00 dB | 0.00 dB | **−97.9 dB** | −75.4 dB @920 s |
 
 Lag: none, to a tenth of a sample, in every window. Most of the song nulls
 to −122 dB: float precision, the same samples. Rendered one top-level folder at a time (the others' items
@@ -114,23 +116,51 @@ taken out), every group lined up with the same 320–340 s window (the
 trim ride), Unsorted nulled to −154 dB and Acoustic to −76 dB before the
 fixes.
 
-Left: REAPER's automatic crossfade shape `1.1` (40 fade ends, the drum
-edits at 141.7 s): a fast start close to equal power (0.7098 halfway,
-sin's 0.7071), played here as fast start (0.75): peaks of −46 dBFS in the
-residual. Its formula isn't pinned yet.
+Left: one 19 ms spot at 927.58 s, where the two halves of the lead's
+slate ride cross (a 10 ms linear automatic crossfade, the same media and
+the same item volume envelope on both): Session is up to 4 % low from the
+second item's start until 9 ms after the first ends. Not yet explained.
 
 What REAPER showed along the way, each measured from its own renders and
 kept in the tests that pin them: a volume envelope's `VOLTYPE 1` joins its
 points along the fader (`k(x³ + x⁶)`, read from `ScaleToEnvelopeMode`);
 the trim envelope is `VOLENV3`; a fade's shape is `FADEIN`'s first field
-and its curve the sixth; fades longer than their item are cut, the fade
+and its curve the sixth, and `1.1` there (automatic crossfades) is
+`(π/2)x + (4 − 5π/4)x² + (π − 4)x³ + (1 − π/4)x⁴` (`5.1` plays as 6, other
+tenths as their whole number); fades longer than their item are cut, the fade
 out first; an item's media offset is rounded once against its position.
+
+## Plug-ins, one at a time
+
+Each plug-in instance from the mix, alone on a track of white noise,
+rendered by REAPER (under Xvfb) and by Session's engine with plug-ins
+hosted (`engine serve --plugins ~/.clap/yabridge`, #1335), both through
+yabridge on battleship; residual against REAPER's render:
+
+| Plug-in | Format | Residual |
+|---|---|---|
+| Pro-Q 4 | CLAP and VST3 | none (bit for bit) |
+| Saturn 2 | VST3 −119 dB, CLAP −117 dB | float precision |
+| Pro-C 3 (kick Sum, keyed) | VST3 | silent in both (it waits for its key) |
+| ValhallaRoom, ValhallaVintageVerb | VST3 | **−28 dB, −30 dB**: the same level, but the wet sound differs, more with frequency (−29 dB below 200 Hz, uncorrelated above 12 kHz). Each host is deterministic, and Session's doesn't change with its block size or with VST3's offline process mode. REAPER's own changes a little (−48 dB) when the item moves on the timeline. Not explained. |
+| Pro-G | CLAP | REAPER hangs loading it here (after yabridge has initialised it) |
+
+REAPER on battleship also hangs on the first Pro-Q 4 CLAP of the whole
+mix (kick Sum), which renders alone in 8 s. It hung while Session's
+engine was hosting plug-ins in the same Wine prefix, so the next try is
+REAPER alone.
+
+`engine render --seconds n` renders whatever the transport is doing: after
+`engine play`, the song; stopped, silence. `engine render` with no
+seconds plays the song from the start. The command waits for it however
+long it takes (#1340): the mix with its plug-ins renders at about 0.15×
+real time.
 
 ## Next
 
-1. The remaining dry windows; then the full mix: plug-ins hosted through
-   yabridge on battleship (REAPER there hangs loading the Pro-Q 4 CLAP:
-   to solve or go round), and the Mac reference render on the show
-   machine once the owner has saved and closed REAPER there.
+1. The full mix, with the plug-ins both hosts can play and the rest
+   bypassed and offline in both (`coco-render-hostable.RPP`), then the
+   Mac reference render on the show machine once the owner has saved and
+   closed REAPER there.
 2. #4 and #6 (Signal blocks for REAPER's own effects), #7, #3 (phases),
    #9, #11, #12.
