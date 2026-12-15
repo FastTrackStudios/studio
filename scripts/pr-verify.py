@@ -50,7 +50,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Mapping
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = os.environ.get("FTS_REPO", "FastTrackStudios/studio")
@@ -70,7 +70,7 @@ NEEDS_CHECK = {"clippy", "tests", "rt-check"}
 GLOBAL_FILES = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "rustfmt.toml", "clippy.toml"}
 
 # Set in the environment, these replace the repository's flags and change every kache key.
-FORBIDDEN_ENV = ("RUSTFLAGS", "CARGO_TARGET_DIR", "RUSTC_WRAPPER")
+FORBIDDEN_ENV = ("RUSTFLAGS", "CARGO_TARGET_DIR")
 
 GIT_AUTH = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]
 
@@ -618,10 +618,24 @@ def host_name() -> str:
     return socket.gethostname().split(".")[0].lower()
 
 
+def bad_environment(env: Mapping[str, str]) -> list[str]:
+    """The variables that change every kache key. The devenv shell sets RUSTC_WRAPPER to kache itself: that one is fine."""
+    bad = [name for name in FORBIDDEN_ENV if env.get(name)]
+    wrapper = env.get("RUSTC_WRAPPER")
+    if wrapper and Path(wrapper).name != "kache":
+        bad.append("RUSTC_WRAPPER")
+    return bad
+
+
 def refuse_environment() -> None:
-    bad = [name for name in FORBIDDEN_ENV if os.environ.get(name)]
-    if bad:
+    if bad := bad_environment(os.environ):
         raise SystemExit(f"pr-verify: {', '.join(bad)} is set: it changes every kache key. Unset it (AGENTS.md).")
+
+
+def build_disk(work: Path) -> Path:
+    """The directory whose disk the build fills: `target/` where it really lives (it may be a symlink to a bigger disk)."""
+    target = work / "target"
+    return target.resolve() if target.exists() else work
 
 
 def refuse_full_disk(path: Path) -> None:
@@ -678,8 +692,8 @@ def run_checks(n: int, merge: bool, only: list[str] | None, post: bool, keep: bo
     if merge and pr["isDraft"]:
         raise SystemExit(f"pr-verify: PR #{n} is a draft: mark it ready first")
     sha = pr["headRefOid"]
-    refuse_full_disk(ROOT)
     work, scratch = prepare_checkout(n, sha)
+    refuse_full_disk(build_disk(work))
     logs = work.parent / ".pr-verify" / "logs" / f"pr-{n}-{sha[:8]}" if scratch else work / "target" / "tmp" / "pr-verify" / f"pr-{n}-{sha[:8]}"
     base = git("merge-base", f"origin/{BASE_BRANCH}", sha, cwd=work).strip()
     changed = [l.split("\t", 1)[1] for l in git("diff", "--name-status", "--no-renames", base, sha, cwd=work).splitlines() if "\t" in l]
