@@ -32,7 +32,7 @@ use processor::{Direction, Inputs, Outputs, Port, Processor};
 use time::Block;
 use transport::{Follow, Timeline, TimelineEvent};
 
-use crate::region::{Header, Region, VALUES, Value};
+use crate::region::{Header, Lane, Region, VALUES, Value};
 
 /// What the audio thread and the host share about one sandboxed instance.
 #[derive(Debug, Default)]
@@ -67,6 +67,7 @@ impl Watch {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Wiring {
     pub sound: Option<usize>,
+    pub key: Option<usize>,
     pub notes: Option<usize>,
     pub timeline: Option<usize>,
 }
@@ -81,6 +82,7 @@ impl Wiring {
         };
         Wiring {
             sound: input(plugin_audio::SOUND_IN),
+            key: input(plugin_audio::KEY),
             notes: input(plugin_audio::NOTES),
             timeline: input(plugin_audio::TIMELINE),
         }
@@ -139,7 +141,9 @@ impl DryLine {
         for (channel, line) in self.lines.iter_mut().enumerate() {
             let len = line.len();
             for frame in 0..frames {
-                line[(start + frame) % len] = sound.filter(|sound| sound.channels() > 0).map_or(0.0, |sound| sound.channel(channel.min(sound.channels() - 1))[frame]);
+                line[(start + frame) % len] = sound
+                    .filter(|sound| sound.channels() > 0)
+                    .map_or(0.0, |sound| sound.channel(channel.min(sound.channels() - 1))[frame]);
             }
         }
         self.at = (start + frames) % self.lines[0].len();
@@ -186,11 +190,9 @@ impl SandboxedProcessor {
         });
         self.write_runs(inputs, frames);
         let sound = self.wiring.sound.and_then(|port| inputs.get::<Audio>(port));
-        for channel in 0..usize::from(self.region.shape().channels) {
-            match sound.filter(|sound| channel < sound.channels()) {
-                Some(sound) => self.region.write_channel(false, channel, &sound.channel(channel)[..frames as usize]),
-                None => self.region.silence_channel(false, channel, frames as usize),
-            }
+        self.write_lane(Lane::In, sound, frames as usize);
+        if let Some(port) = self.wiring.key {
+            self.write_lane(Lane::Key, inputs.get::<Audio>(port), frames as usize);
         }
         let notes = self.wiring.notes.and_then(|port| inputs.get::<Midi>(port));
         self.region.write_notes(notes.into_iter().flat_map(|notes| notes.iter()));
@@ -198,6 +200,16 @@ impl SandboxedProcessor {
         self.values.clear();
         self.number = self.number.wrapping_add(1);
         self.region.post(self.number);
+    }
+
+    /// `sound` into the region's `lane`, a channel it lacks silent.
+    fn write_lane(&self, lane: Lane, sound: Option<&audio::AudioBuffer>, frames: usize) {
+        for channel in 0..usize::from(self.region.shape().channels) {
+            match sound.filter(|sound| channel < sound.channels()) {
+                Some(sound) => self.region.write_channel(lane, channel, &sound.channel(channel)[..frames]),
+                None => self.region.silence_channel(lane, channel, frames),
+            }
+        }
     }
 
     /// Every run of the block's timeline, as this side follows it. It saw
@@ -257,7 +269,7 @@ impl SandboxedProcessor {
         let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         for (channel, buffer) in out.channels_mut().enumerate() {
             let frames = frames.min(buffer.len());
-            self.region.read_channel(true, channel, &mut buffer[..frames]);
+            self.region.read_channel(Lane::Out, channel, &mut buffer[..frames]);
         }
     }
 

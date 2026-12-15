@@ -550,7 +550,7 @@ impl Mix {
         let built_ins = &self.built_ins;
         let takes = |block: &signal::Block| Some(effects::takes(block, built_ins, hosting));
         let midi_out = |block: &signal::Block| effects::midi_out(block, built_ins);
-        let key_in = |block: &signal::Block| effects::key_in(block, built_ins);
+        let key_in = |block: &signal::Block| effects::key_in(block, built_ins, hosting);
         let makes = Makes {
             players: &plays,
             effect: &takes,

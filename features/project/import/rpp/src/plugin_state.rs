@@ -66,6 +66,18 @@ impl FxPlugin {
         (inside.len() == 32 && inside.chars().all(|c| c.is_ascii_hexdigit())).then(|| inside.to_ascii_uppercase())
     }
 
+    /// Its input pins' maps, as REAPER's header has them: for each of the
+    /// plug-in's inputs, the track channels (bit `c`, channel `c + 1`) it
+    /// hears. `None` for a format with no such header (a CLAP, a JS).
+    pub fn input_pins(&self) -> Option<Vec<u64>> {
+        if !matches!(self.plugin_type, PluginType::Vst3 | PluginType::Vst) {
+            return None;
+        }
+        let bytes = vst_header(&self.block_lines())?;
+        let inputs = u32_at(&bytes, 8)? as usize;
+        (0..inputs).map(|pin| u64_at(&bytes, 12 + 8 * pin)).collect()
+    }
+
     /// The lines inside its block, its header and its closing `>` left out.
     fn block_lines(&self) -> Vec<&str> {
         if self.raw_block.is_empty() {
@@ -95,16 +107,23 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
+fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// A VST block's bytes, header first: its first run of lines (what
+/// follows them, a PRESETNAME or nothing, isn't base64), `None` without
+/// REAPER's magic.
+fn vst_header(lines: &[&str]) -> Option<Vec<u8>> {
+    let base64: Vec<&str> = lines.iter().copied().take_while(|line| !line.contains(' ') && !line.starts_with('<')).collect();
+    let bytes = decode_lines(base64)?;
+    MAGICS.contains(&u32_at(&bytes, 4)?).then_some(bytes)
+}
+
 /// The plug-in's own bytes in a VST block's lines: past REAPER's header,
 /// as many as it says.
 fn vst_payload(lines: &[&str]) -> Option<Vec<u8>> {
-    // The block's base64 lines are its first run of lines (what follows
-    // them, a PRESETNAME or nothing, isn't base64).
-    let base64: Vec<&str> = lines.iter().copied().take_while(|line| !line.contains(' ') && !line.starts_with('<')).collect();
-    let bytes = decode_lines(base64)?;
-    if !MAGICS.contains(&u32_at(&bytes, 4)?) {
-        return None;
-    }
+    let bytes = vst_header(lines)?;
     let inputs = u32_at(&bytes, 8)? as usize;
     let outputs_at = 12 + 8 * inputs;
     let outputs = u32_at(&bytes, outputs_at)? as usize;
@@ -137,7 +156,7 @@ mod tests {
     use crate::types::fx_chain::{FxChain, FxChainNode};
 
     /// A REAPER VST3 block around `component` and `controller`, `inputs`
-    /// and `outputs` pins, lines of `width` base64 characters, each
+    /// and `outputs` pins (pin `n` on channel `n`, REAPER's default), lines of `width` base64 characters, each
     /// segment encoded on its own as REAPER does.
     fn vst3_block(component: &[u8], controller: &[u8], inputs: u32, outputs: u32, width: usize) -> String {
         let mut payload = Vec::new();
@@ -150,9 +169,9 @@ mod tests {
         header.extend(0x37b3_ed96u32.to_le_bytes());
         header.extend(0xfeed_5eeeu32.to_le_bytes());
         header.extend(inputs.to_le_bytes());
-        header.extend(std::iter::repeat_n(0u8, 8 * inputs as usize));
+        header.extend((0..inputs).flat_map(|pin| (1u64 << pin).to_le_bytes()));
         header.extend(outputs.to_le_bytes());
-        header.extend(std::iter::repeat_n(0u8, 8 * outputs as usize));
+        header.extend((0..outputs).flat_map(|pin| (1u64 << pin).to_le_bytes()));
         header.extend((payload.len() as u32).to_le_bytes());
         header.extend([1, 0, 0, 0, 0, 0, 16, 0]);
         let mut lines = Vec::new();
@@ -184,6 +203,13 @@ mod tests {
                 Some(SavedState::Vst3 { component: component.clone(), controller: controller.clone() })
             );
         }
+    }
+
+    #[test]
+    fn a_vst3s_input_pins_are_the_channels_each_hears() {
+        let found = plugin(&vst3_block(b"state", b"", 4, 2, 128));
+        assert_eq!(found.input_pins(), Some(vec![1, 2, 4, 8]));
+        assert_eq!(plugin(&vst3_block(b"state", b"", 2, 2, 128)).input_pins(), Some(vec![1, 2]));
     }
 
     #[test]

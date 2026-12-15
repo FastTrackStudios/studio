@@ -31,7 +31,7 @@ impl fmt::Display for What {
         match self {
             What::PanMode { mode } => write!(f, "pan mode {mode}: panned as stereo balance (mode 3)"),
             What::PanLaw { law } => write!(f, "pan law {law}: panned with a 0 dB law"),
-            What::FxContainer { name, channels } => write!(f, "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two"),
+            What::FxContainer { name, channels } => write!(f, "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two (channels 3 and up reach only sidechains)"),
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
             What::AutomationItems { count } => write!(f, "{count} automation items: the envelope's own points are kept, the items left out"),

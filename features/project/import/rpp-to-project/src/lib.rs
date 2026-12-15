@@ -183,6 +183,7 @@ pub fn open(file: &ReaperProject) -> Opened {
     let (master_chain, master_envelopes) = carry::chain(
         Chain::Master,
         file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
+        2,
         rate,
         &mut numbers,
         &Place::Master,
@@ -221,7 +222,15 @@ pub fn open(file: &ReaperProject) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, rate, &mut numbers, &place, &mut notes);
+            let (mut owned, envelopes) = carry::chain(
+                Chain::Track(id),
+                &chain.nodes,
+                from.channel_count,
+                rate,
+                &mut numbers,
+                &place,
+                &mut notes,
+            );
             // FX 0: the track's effects switched off as one (its chain's bypass).
             owned.chain.bypass = !from.fx_enabled;
             parts.effects.push(owned);

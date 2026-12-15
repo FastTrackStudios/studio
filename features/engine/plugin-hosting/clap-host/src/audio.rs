@@ -47,17 +47,6 @@ const EVENTS: usize = 2048;
 /// Events the plug-in may send out in one block before its buffer grows.
 const EVENTS_OUT: usize = 1024;
 
-// Each with the transport's `timeline`, for CLAP's transport (and the slot's automation).
-const TIMELINE: Port = Port::input::<Timeline>("timeline");
-const EFFECT: &[Port] = &[Port::input::<Audio>("in"), TIMELINE, Port::output::<Audio>("out")];
-const EFFECT_WITH_NOTES: &[Port] = &[
-    Port::input::<Audio>("in"),
-    Port::input::<Midi>("midi"),
-    TIMELINE,
-    Port::output::<Audio>("out"),
-];
-const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
-
 /// CLAP's transport for the block that starts with `run`: its tempo, its
 /// place in seconds and in beats (at its tempo, from the start: the
 /// timeline carries no tempo map), and whether it plays. No loop and no time
@@ -86,23 +75,14 @@ fn transport_of(run: &Run, rate: f64) -> TransportEvent {
     }
 }
 
-/// Which graph ports a plug-in has, from its own: sound in if it has a main
-/// input, notes in if it has a note port.
-pub(crate) fn ports_for(ports: &Ports) -> &'static [Port] {
-    let sound = ports.audio_in.iter().any(|port| port.main) || (ports.audio_in.len() == 1);
-    match (sound, ports.midi_in) {
-        (true, false) => EFFECT,
-        (true, true) => EFFECT_WITH_NOTES,
-        (false, _) => INSTRUMENT,
-    }
-}
-
 /// The plug-in's own port buffers: one list of channels per port, each
 /// channel the activation's longest block.
 struct Buffers {
     ports: Vec<Vec<Vec<f32>>>,
     /// Which port the graph's sound goes through.
     main: Option<usize>,
+    /// Which port the graph's key goes through: its sidechain.
+    key: Option<usize>,
 }
 
 impl Buffers {
@@ -110,6 +90,7 @@ impl Buffers {
         Buffers {
             ports: ports.iter().map(|port| vec![vec![0.0; frames]; usize::from(port.channels.max(1))]).collect(),
             main: ports.iter().position(|port| port.main).or((!ports.is_empty()).then_some(0)),
+            key: None,
         }
     }
 
@@ -129,8 +110,8 @@ pub struct HostedProcessor {
     swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
     link: Arc<Link>,
     ports: &'static [Port],
-    /// The graph's port numbers: (sound in, notes in), and the timeline's.
-    inputs: (Option<usize>, Option<usize>),
+    /// The graph's port numbers: (sound in, notes in, key in), and the timeline's.
+    inputs: (Option<usize>, Option<usize>, Option<usize>),
     timeline: Option<usize>,
     /// The block's first run of the timeline: CLAP's transport.
     follow: Follow,
@@ -192,8 +173,11 @@ impl HostedProcessor {
     pub(crate) fn new(making: Making) -> HostedProcessor {
         let parameters = making.link.numbered();
         let frames = making.max_frames as usize;
-        let ports = ports_for(&making.ports);
-        let ins = Buffers::new(&making.ports.audio_in, frames);
+        let ports = plugin_audio::ports_for(&making.ports);
+        let ins = Buffers {
+            key: plugin_audio::key_input(&making.ports),
+            ..Buffers::new(&making.ports.audio_in, frames)
+        };
         let outs = Buffers::new(&making.ports.audio_out, frames);
         let input = |name: &str| {
             ports
@@ -201,8 +185,8 @@ impl HostedProcessor {
                 .filter(|port| port.direction == processor::Direction::Input)
                 .position(|port| port.name == name)
         };
-        let inputs = (input("in"), input("midi"));
-        let timeline = input("timeline");
+        let inputs = (input(plugin_audio::SOUND_IN), input(plugin_audio::NOTES), input(plugin_audio::KEY));
+        let timeline = input(plugin_audio::TIMELINE);
         HostedProcessor {
             instance: making.instance,
             audio: Some(making.audio),
@@ -417,19 +401,26 @@ impl Processor for HostedProcessor {
         let transport = first.map(|run| transport_of(&run, f64::from(block.rate.hz())));
         self.events_out.clear();
 
-        // The graph's sound into the plug-in's main input; every other
-        // input port silent, and said to be constant.
+        // The graph's sound into the plug-in's main input, its key into the
+        // sidechain; every other input port silent, and said to be constant.
         let sound = self.inputs.0.and_then(|port| inputs.get::<Audio>(port));
+        let key = self.inputs.2.and_then(|port| inputs.get::<Audio>(port));
         for (index, port) in self.ins.ports.iter_mut().enumerate() {
+            let from = if Some(index) == self.ins.main {
+                sound
+            } else if Some(index) == self.ins.key {
+                key
+            } else {
+                None
+            };
             for (channel, buffer) in port.iter_mut().enumerate() {
-                let from = sound.filter(|_| Some(index) == self.ins.main).filter(|sound| sound.channels() > 0);
-                match from {
+                match from.filter(|sound| sound.channels() > 0) {
                     Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[..frames]),
                     None => buffer[..frames].fill(0.0),
                 }
             }
         }
-        let main_in = self.ins.main;
+        let fed = [self.ins.main, self.ins.key];
         let Self {
             audio,
             ins,
@@ -446,7 +437,7 @@ impl Processor for HostedProcessor {
             latency: 0,
             channels: AudioPortBufferType::f32_input_only(port.iter_mut().map(move |buffer| InputChannel {
                 buffer: &mut buffer[..frames],
-                is_constant: Some(index) != main_in,
+                is_constant: !fed.contains(&Some(index)),
             })),
         }));
         let mut output_buffers = out_ports.with_output_buffers(outs.ports.iter_mut().map(|port| AudioPortBuffer {

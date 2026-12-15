@@ -7,6 +7,7 @@
 //!   child process. The engine never asks which.
 //! - **One shape in the graph.** [`ports_for`] says a plug-in's graph
 //!   ports from its own ([`plugin_host::Ports`]): sound in ([`SOUND_IN`]),
+//!   a sidechain in ([`KEY`], when it has an input besides its main one),
 //!   notes in ([`NOTES`]), the transport's timeline ([`TIMELINE`]) and
 //!   sound out ([`SOUND_OUT`]), in that order. A sandboxed instance has the
 //!   same ports as the one in the engine, so moving it is invisible to the
@@ -48,6 +49,9 @@ use transport::{Run, Timeline};
 
 /// The graph's sound into the plug-in's main input.
 pub const SOUND_IN: &str = "in";
+/// The graph's sound into the plug-in's sidechain: its first audio input
+/// that isn't the main one ([`key_input`]).
+pub const KEY: &str = "key";
 /// Notes and MIDI into the plug-in.
 pub const NOTES: &str = "midi";
 /// The transport's timeline: where the song is, each block.
@@ -66,6 +70,19 @@ const EFFECT_WITH_NOTES: &[Port] = &[
     Port::input::<Timeline>(TIMELINE),
     Port::output::<Audio>(SOUND_OUT),
 ];
+const KEYED: &[Port] = &[
+    Port::input::<Audio>(SOUND_IN),
+    Port::input::<Audio>(KEY),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+];
+const KEYED_WITH_NOTES: &[Port] = &[
+    Port::input::<Audio>(SOUND_IN),
+    Port::input::<Audio>(KEY),
+    Port::input::<Midi>(NOTES),
+    Port::input::<Timeline>(TIMELINE),
+    Port::output::<Audio>(SOUND_OUT),
+];
 const INSTRUMENT: &[Port] = &[
     Port::input::<Midi>(NOTES),
     Port::input::<Timeline>(TIMELINE),
@@ -73,16 +90,37 @@ const INSTRUMENT: &[Port] = &[
 ];
 
 /// A plug-in's ports in the graph, from its own: sound in if it has a main
-/// input (or only one), notes in if it takes notes; always the timeline and
+/// input (or only one), a key in if it also has a sidechain
+/// ([`key_input`]), notes in if it takes notes; always the timeline and
 /// sound out.
 #[must_use]
 pub fn ports_for(ports: &Ports) -> &'static [Port] {
-    let sound = ports.audio_in.iter().any(|port| port.main) || ports.audio_in.len() == 1;
-    match (sound, ports.midi_in) {
-        (true, false) => EFFECT,
-        (true, true) => EFFECT_WITH_NOTES,
-        (false, _) => INSTRUMENT,
+    match (main_input(ports).is_some(), key_input(ports).is_some(), ports.midi_in) {
+        (true, false, false) => EFFECT,
+        (true, false, true) => EFFECT_WITH_NOTES,
+        (true, true, false) => KEYED,
+        (true, true, true) => KEYED_WITH_NOTES,
+        (false, ..) => INSTRUMENT,
     }
+}
+
+/// Which of a plug-in's audio inputs the graph's sound goes into: the one
+/// it calls main, or its only one.
+#[must_use]
+pub fn main_input(ports: &Ports) -> Option<usize> {
+    ports
+        .audio_in
+        .iter()
+        .position(|port| port.main)
+        .or((ports.audio_in.len() == 1).then_some(0))
+}
+
+/// Which of a plug-in's audio inputs is its sidechain, the graph's [`KEY`]:
+/// the first besides its main one, if it has a main one.
+#[must_use]
+pub fn key_input(ports: &Ports) -> Option<usize> {
+    let main = main_input(ports)?;
+    (0..ports.audio_in.len()).find(|index| *index != main)
 }
 
 /// Where the song is for a block whose first run of the timeline is `run`,
@@ -140,9 +178,24 @@ mod tests {
             audio_out: vec![port(true)],
             ..Ports::default()
         };
-        assert_eq!(ports_for(&effect), EFFECT);
-        let with_notes = Ports { midi_in: true, ..effect };
-        assert_eq!(ports_for(&with_notes), EFFECT_WITH_NOTES);
+        assert_eq!(ports_for(&effect), KEYED, "a second input is its sidechain");
+        assert_eq!((main_input(&effect), key_input(&effect)), (Some(0), Some(1)));
+        let with_notes = Ports {
+            midi_in: true,
+            ..effect.clone()
+        };
+        assert_eq!(ports_for(&with_notes), KEYED_WITH_NOTES);
+        let plain = Ports {
+            audio_in: vec![port(true)],
+            ..effect.clone()
+        };
+        assert_eq!(ports_for(&plain), EFFECT);
+        assert_eq!(ports_for(&Ports { midi_in: true, ..plain }), EFFECT_WITH_NOTES);
+        let key_first = Ports {
+            audio_in: vec![port(false), port(true)],
+            ..effect
+        };
+        assert_eq!((main_input(&key_first), key_input(&key_first)), (Some(1), Some(0)));
         let instrument = Ports {
             audio_out: vec![port(true)],
             midi_in: true,
@@ -154,7 +207,8 @@ mod tests {
             ..Ports::default()
         };
         assert_eq!(ports_for(&lone_input), EFFECT, "one input is the main one");
-        for ports in [EFFECT, EFFECT_WITH_NOTES, INSTRUMENT] {
+        assert_eq!(key_input(&instrument), None);
+        for ports in [EFFECT, EFFECT_WITH_NOTES, KEYED, KEYED_WITH_NOTES, INSTRUMENT] {
             assert!(ports.iter().any(|port| port.name == TIMELINE));
             assert_eq!(ports.last().map(|port| port.name), Some(SOUND_OUT));
         }
