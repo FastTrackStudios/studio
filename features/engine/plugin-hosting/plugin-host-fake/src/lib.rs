@@ -566,3 +566,10 @@ mod sound {
         assert!(matches!(host.processor(instance, 48_000.0), Err(PluginError::Crashed { .. })));
     }
 }
+
+/// Its sound for a graph, as every format's host gives it.
+impl plugin_audio::PluginSound for FakeHost {
+    fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.processor(instance, rate)
+    }
+}

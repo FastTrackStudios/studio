@@ -294,13 +294,13 @@
   10 pitch-engine
    8 placement-dsp
  113 playback
-   1 plugin-audio
+   3 plugin-audio
   32 plugin-core
   24 plugin-editor
   20 plugin-faces
  130 plugin-host
    2 plugin-host-conformance
-   1 plugin-host-fake
+   2 plugin-host-fake
   18 plugin-instance
   12 plugin-processors
    0 plugin-sandbox
@@ -489,7 +489,7 @@
   31 transient
   14 transient-dsp
   10 transient-engine
-  76 transport
+  77 transport
   18 transport-bar
    2 transport-conformance
    7 transport-engine

@@ -8,12 +8,18 @@
 //!   deadline. A block the child is late with passes the sound dry, and the
 //!   child gets no new block until it has caught up; a child that has died
 //!   ([`Watch::die`]) leaves its slot passing dry.
-//! - [`serve`]: the child's side: each block posted, run through its
-//!   plug-in's processor (whatever its format), its sound written back.
+//! - [`serve`]: the child's block loop: each block posted, run through
+//!   its plug-in's processor (whatever its format), its sound written back.
+//! - [`wire`]: what the engine and a child say over the child's pipes
+//!   (parameters, state, editor, lifecycle, latency), one small message
+//!   each; [`child::run`]: the child answering them, one instance of any
+//!   format, until its pipe closes.
 #![forbid(unsafe_op_in_unsafe_fn)]
 
+pub mod child;
 pub mod region;
 mod sandboxed;
 pub mod serve;
+pub mod wire;
 
 pub use crate::sandboxed::{SandboxedProcessor, Watch};

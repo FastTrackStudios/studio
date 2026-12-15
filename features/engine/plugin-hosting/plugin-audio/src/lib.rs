@@ -100,6 +100,10 @@ pub fn song_position(run: &Run, rate: f64) -> SongPosition {
     }
 }
 
+// conformance:none. A factory beside `plugin_host::PluginHost`: what it
+// gives is a processor, and each host runs `processor-conformance` on it;
+// its refusals are the instance's lifecycle, which `plugin-host-conformance`
+// checks.
 /// Gives hosted instances' sound to the graph. The assembly holds one per
 /// host and puts what it gives in the graph.
 pub trait PluginSound: Send + Sync {
