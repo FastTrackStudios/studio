@@ -335,3 +335,18 @@ fn a_profile_edit_needs_a_profile_and_reads_as_the_build_views_edit() {
     let text = r#"{"edit": "move_patch", "stack": "Clean", "patch": "Verb", "into": "Lead", "to": 0}"#;
     assert_eq!(serde_json::from_str::<StackEdit>(text).expect("read"), StackEdit::MovePatch { stack: "Clean".into(), patch: "Verb".into(), into: "Lead".into(), to: 0, copy: false });
 }
+
+#[test]
+fn a_new_profile_and_a_module_presets_rename_and_delete_need_their_names() {
+    let new = LiveAction::ProfileNew { profile: "Sunday".into(), from: NewProfileFrom::CopyOf { profile: "Worship".into() } };
+    assert_eq!(check(new.clone(), &unloaded(), None), Ok(Checked::EditProfile(new)));
+    let copy_of_nothing = LiveAction::ProfileNew { profile: "Sunday".into(), from: NewProfileFrom::CopyOf { profile: " ".into() } };
+    assert!(matches!(check(copy_of_nothing, &unloaded(), None), Err(LiveError::BadProfile { .. })));
+    let rename = LiveAction::ModulePresetRename { module: "Time".into(), preset: "Hall".into(), to: "".into() };
+    assert!(matches!(check(rename, &unloaded(), None), Err(LiveError::BadProfile { .. })), "a new name needed");
+    let delete = LiveAction::ModulePresetDelete { module: "Time".into(), preset: "Hall".into() };
+    assert_eq!(check(delete.clone(), &unloaded(), None), Ok(Checked::EditProfile(delete)));
+    let text = r#"{"profile": "Sunday", "from": "factory"}"#;
+    assert!(serde_json::from_str::<serde_json::Value>(text).is_ok());
+    assert_eq!(serde_json::from_str::<NewProfileFrom>(r#""empty""#).expect("read"), NewProfileFrom::Empty);
+}
