@@ -40,8 +40,8 @@ pub(crate) struct PlayerMods {
 /// One note callback's choices, kept for a divisi gather that plays later.
 #[derive(Debug, Clone)]
 pub(crate) struct ShortPlan {
-    pub(crate) artic: String,
-    pub(crate) dynamic: String,
+    pub(crate) artic: Name,
+    pub(crate) dynamic: Name,
     pub(crate) gain: f32,
     pub(crate) stretch: f64,
     pub(crate) tune_cents: i32,
@@ -302,7 +302,8 @@ impl SampleEngine {
             .articulation(&plan.artic)
             .is_some_and(|a| a.release_sample.is_some() || a.release_types.is_some());
         if wants {
-            self.release_sample_notes[usize::from(note & 127)].push((plan.artic.clone(), plan.dynamic.clone(), plan.velocity));
+            // a full key's record is not kept: it has 16 already
+            let _ = self.release_sample_notes[usize::from(note & 127)].try_push((name(&plan.artic), name(&plan.dynamic), plan.velocity));
         }
     }
 
@@ -311,7 +312,7 @@ impl SampleEngine {
     /// noise. `divisi`: the players take their voices (a busy one's old
     /// voice fades: a steal).
     fn play_players(&mut self, plan: &ShortPlan, assign: &[Option<u8>; MAX_PLAYERS], divisi: bool) {
-        let artic = plan.artic.clone();
+        let artic = plan.artic;
         let (range, n_rr) = self.patch.spec.articulation(&artic).map_or((None, 1), |a| {
             let r = match a.key_range[..] {
                 [lo, hi] => Some((lo, hi)),
@@ -554,7 +555,7 @@ impl SampleEngine {
             parent: self.players.last,
             ..plan
         };
-        let keep = std::mem::replace(&mut self.articulation, plan.artic.clone());
+        let keep = std::mem::replace(&mut self.articulation, plan.artic);
         self.play_players(&plan, &assign, true);
         self.articulation = keep;
         self.players.owner = None;

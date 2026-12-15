@@ -80,6 +80,22 @@ impl PitchShifter {
         }
     }
 
+    /// Start again for `cents` as [`Self::new`] would, reusing the buffer:
+    /// a pool's shifter handed to a new voice allocates nothing.
+    pub fn reset(&mut self, cents: f64) {
+        self.ratio = 2.0f64.powf(cents / 1200.0);
+        self.buf.fill(0.0);
+        self.write = 0;
+        self.sweep_a = 0.0;
+        self.sweep_b = 0.5;
+    }
+
+    /// Build the crossfade table now (at load), so a voice's first tick on
+    /// the audio thread only reads it.
+    pub fn warm() {
+        let _ = crossfade_table(); // built for its side effect: the table is filled
+    }
+
     /// True when this shifter is effectively unity (caller can bypass).
     #[must_use]
     pub fn is_unity(cents: f64) -> bool {
