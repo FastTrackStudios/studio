@@ -45,6 +45,7 @@ rebuilds:
 # (a scan without it fails). Built where cargo puts the engine and the app.
 helpers:
     cargo build -p clap-host --bin clap-scan
+    cargo build -p sandboxed-plugin
 
 # Run the engine. It exports to otel.fasttrackstudio.app when FTS_OTLP_INGEST_KEY is set (it is baked in at build time),
 # or to the collector OTEL_EXPORTER_OTLP_ENDPOINT names (e.g. http://localhost:4318); neither: nothing.

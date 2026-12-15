@@ -164,8 +164,56 @@ impl BuiltIns for StudioEffects {
             editors: false,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        Some(clap(&host))
+        Some(routed(&host))
     }
+}
+
+/// Every format's host behind the router (`plugin-router`), for a mix:
+/// CLAP in the engine, and the sandbox (`plugin-sandbox`, a
+/// `sandboxed-plugin` per instance) for the formats it takes. CLAP isn't
+/// one of them yet: a CLAP that restarts with another latency needs the
+/// graph to follow, which doesn't cross the sandbox yet.
+pub fn routed(clap: &clap_host::ClapHost) -> Hosting {
+    use plugin_router::{Backend, PluginRouter, Sandbox};
+    let clap_backend = Backend {
+        host: Arc::new(clap.clone()),
+        sound: Arc::new(clap.clone()),
+        reloading: Some(Arc::new(clap.clone())),
+    };
+    let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
+        launch: Arc::new(plugin_sandbox::launch::Program {
+            program: helper("sandboxed-plugin"),
+        }),
+        catalog: Arc::new(clap.clone()),
+        deadline: std::time::Duration::from_millis(3),
+        answer_within: std::time::Duration::from_secs(10),
+        regions: regions_folder(),
+    });
+    let router = PluginRouter::new(plugin_router::Setup {
+        formats: vec![(plugin_host::Format::Clap, clap_backend)],
+        sandbox: Some(Sandbox {
+            backend: Backend {
+                host: Arc::new(sandbox.clone()),
+                sound: Arc::new(sandbox.clone()),
+                reloading: Some(Arc::new(sandbox)),
+            },
+            formats: Vec::new(),
+        }),
+        purpose: plugin_host::Purpose::Mix,
+    });
+    let sound = router.clone();
+    Hosting {
+        host: Arc::new(architect::Traced(router.clone())),
+        sound: Box::new(move |instance, rate| plugin_audio::PluginSound::sound(&sound, instance, rate)),
+        reloading: Some(Arc::new(architect::Traced(router))),
+    }
+}
+
+/// Where a sandboxed plug-in's blocks are shared: memory, where the
+/// system has a folder of it.
+fn regions_folder() -> PathBuf {
+    let memory = Path::new("/dev/shm");
+    if memory.is_dir() { memory.to_path_buf() } else { std::env::temp_dir() }
 }
 
 /// CLAP plug-ins hosted by `host` (`clap-host`).
@@ -181,7 +229,13 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
 /// The scan's helper (`clap-scan`): beside this program, or one folder up
 /// (cargo puts tests in `deps/`).
 pub fn scan_helper() -> PathBuf {
-    let name = format!("clap-scan{}", std::env::consts::EXE_SUFFIX);
+    helper("clap-scan")
+}
+
+/// A helper program the engine runs (`clap-scan`, `sandboxed-plugin`):
+/// beside this program, or one folder up (cargo puts tests in `deps/`).
+fn helper(name: &str) -> PathBuf {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let here = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default();
     let beside = here.join(&name);
     match (beside.exists(), here.parent()) {

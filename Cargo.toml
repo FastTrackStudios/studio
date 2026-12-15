@@ -211,6 +211,7 @@ lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-pre
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
 plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
+plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 show-follow = { path = "features/session/transport-link/show-follow" }

@@ -52,6 +52,9 @@ pub enum PlacedBecause {
     /// It asked for a host extension a sandbox doesn't forward, so it runs
     /// in the engine whatever was chosen.
     NeedsHostExtension { extension: String },
+    /// It would run sandboxed, and this app's sandbox can't host it (no
+    /// sandbox, or not yet its format): it runs in the engine.
+    NoSandbox { why: String },
 }
 
 /// Where a plug-in runs, and why.

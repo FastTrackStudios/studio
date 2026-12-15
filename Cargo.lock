@@ -16330,6 +16330,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-router"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+ "plugin-audio",
+ "plugin-host",
+ "plugin-host-conformance",
+ "plugin-host-fake",
+ "processor",
+]
+
+[[package]]
 name = "plugin-sandbox"
 version = "26.12.3"
 dependencies = [
@@ -21296,7 +21308,11 @@ dependencies = [
  "parameters",
  "pitch",
  "pitch-engine",
+ "plugin-audio",
+ "plugin-host",
  "plugin-instance",
+ "plugin-router",
+ "plugin-sandbox",
  "processor",
  "project",
  "project-document",
@@ -21499,9 +21515,12 @@ dependencies = [
  "pitch",
  "pitch-engine",
  "playback",
+ "plugin-audio",
  "plugin-host",
  "plugin-host-fake",
  "plugin-instance",
+ "plugin-router",
+ "plugin-sandbox",
  "preset-library",
  "processor",
  "project",
