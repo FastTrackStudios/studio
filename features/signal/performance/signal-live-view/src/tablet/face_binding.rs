@@ -22,6 +22,18 @@ enum Scale {
     Bipolar,
     /// The face stops short of the block's top: a value past it is held there.
     Capped(f64),
+    /// The block's is the face's times this (the EQ's Q, which the block
+    /// holds √2 times over).
+    Times(f64),
+    /// The block's is `slope × face + at` (the manifest's `linear` map: a
+    /// Distressor's input as a threshold).
+    Linear { slope: f64, at: f64 },
+    /// A choice of `n` on the face (its value runs 0…1 over them) is the
+    /// block's index.
+    Choice(usize),
+    /// A choice on the face whose options are these block values in turn
+    /// (the manifest's `table` map); the block's value is the nearest.
+    Table(&'static [f64]),
 }
 
 impl Scale {
@@ -30,6 +42,17 @@ impl Scale {
             Self::Same => block,
             Self::Bipolar => block * 2.0 - 1.0,
             Self::Capped(top) => block.min(top),
+            Self::Times(k) => block / k,
+            Self::Linear { slope, at } => (block - at) / slope,
+            Self::Choice(n) => choice_to_face(block.round().max(0.0) as usize, n),
+            Self::Table(values) => {
+                let nearest = values
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, a), (_, b)| (*a - block).abs().total_cmp(&(*b - block).abs()))
+                    .map_or(0, |(at, _)| at);
+                choice_to_face(nearest, values.len())
+            }
         }
     }
 
@@ -37,8 +60,22 @@ impl Scale {
         match self {
             Self::Same | Self::Capped(_) => face,
             Self::Bipolar => (face + 1.0) / 2.0,
+            Self::Times(k) => face * k,
+            Self::Linear { slope, at } => slope * face + at,
+            Self::Choice(n) => choice_of_face(face, n) as f64,
+            Self::Table(values) => values.get(choice_of_face(face, values.len())).copied().unwrap_or_default(),
         }
     }
+}
+
+/// Option `at` of `n` as a face's choice holds it (0…1 across them).
+fn choice_to_face(at: usize, n: usize) -> f64 {
+    if n < 2 { 0.0 } else { at.min(n - 1) as f64 / (n - 1) as f64 }
+}
+
+/// The option a face's choice value is on.
+fn choice_of_face(face: f64, n: usize) -> usize {
+    if n < 2 { 0 } else { (face.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize }
 }
 
 /// One bound control: the face's leaf, the block's parameter key, the scale.
@@ -87,14 +124,81 @@ const DYNAMICS: &[Row] = &[
     row("makeup", "makeup", Scale::Same),
 ];
 
-/// The rows of a face's namespace (none: nothing of it is bound).
+/// The post compressor's face (`dist/`, a Distressor) on a comp block: the
+/// manifest's `post_comp` maps (input as the threshold, the ratio's
+/// switch as its ratios), its times and its output.
+const DISTRESSOR: &[Row] = &[
+    row("input", "threshold", Scale::Linear { slope: -6.0, at: 0.0 }),
+    row("ratio", "ratio", Scale::Table(&[1.0, 2.0, 3.0, 4.0, 6.0, 10.0, 20.0, 20.0])),
+    row("attack", "attack", Scale::Same),
+    row("release", "release", Scale::Same),
+    row("level", "makeup", Scale::Same),
+];
+
+/// The drive board's compressor pedal (`precomp/`): its sustain the
+/// threshold (the manifest's `pre_comp_pedal` map).
+const PRE_COMP_PEDAL: &[Row] = &[row("sustain", "threshold", Scale::Linear { slope: -5.0, at: 0.0 })];
+
+/// An amp's face (`deluxe/`, `trio/`…) on a capture block: GAIN (0…1) the
+/// capture's input, −24…+24 dB; LEVEL its output in dB. A capture has no
+/// tone stack: an amp face's other knobs, where it has them, are not bound.
+const AMP: &[Row] = &[
+    row("drive", "input_db", Scale::Linear { slope: 48.0, at: -24.0 }),
+    row("level", "output_db", Scale::Same),
+];
+
+/// The amps' faces' namespaces (`rig_faces::ns`, and the trio's).
+const AMP_FACES: &[&str] = &["dumble_sss", "dumble_ods", "vibroverb", "tworock", "deluxe", "twin", "ac30", "trio"];
+
+/// The EQ face's per-band controls (`eq/b{n}_<leaf>`) and the EQ block's
+/// (`<key>_{n}`): on, the shape (the face's ten are the block's first
+/// ten), frequency, gain, Q and the cut's slope.
+const EQ_BAND: &[Row] = &[
+    row("on", "on", Scale::Same),
+    row("shape", "type", Scale::Choice(10)),
+    row("freq", "freq", Scale::Same),
+    row("gain", "gain", Scale::Same),
+    row("q", "q", Scale::Times(core::f64::consts::SQRT_2)),
+    row("slope", "slope", Scale::Choice(11)),
+];
+
+/// The EQ block's bands (`eq::BANDS`).
+const EQ_BANDS: usize = 24;
+
+/// The rows of a face's namespace (none: nothing of it is bound). The
+/// EQ's are per band: [`eq_to_block`], [`eq_to_face`].
 fn rows(namespace: &str) -> &'static [Row] {
     match namespace {
         "dly" => DELAY,
         "verb" => REVERB,
         "gate" | "comp" => DYNAMICS,
+        "dist" => DISTRESSOR,
+        "precomp" => PRE_COMP_PEDAL,
+        amp if AMP_FACES.contains(&amp) => AMP,
         _ => &[],
     }
+}
+
+/// An EQ face's band leaf (`b3_freq`) as the block's key (`freq_3`), its
+/// value converted.
+fn eq_to_block(leaf: &str, value: f64) -> Option<(String, f64)> {
+    let (band, what) = leaf.strip_prefix('b')?.split_once('_')?;
+    let band: usize = band.parse().ok().filter(|n| (1..=EQ_BANDS).contains(n))?;
+    let r = EQ_BAND.iter().find(|r| r.leaf == what)?;
+    Some((format!("{}_{band}", r.key), r.scale.to_block(value)))
+}
+
+/// An EQ block's band key (`freq_3`) as the face's leaves: the control, and
+/// for `on` the band's `used` too (a band the block has on is drawn).
+fn eq_to_face(key: &str, value: f64) -> Vec<(String, f64)> {
+    let Some((what, band)) = key.rsplit_once('_') else { return Vec::new() };
+    let Some(band) = band.parse::<usize>().ok().filter(|n| (1..=EQ_BANDS).contains(n)) else { return Vec::new() };
+    let Some(r) = EQ_BAND.iter().find(|r| r.key == what) else { return Vec::new() };
+    let mut out = vec![(format!("b{band}_{}", r.leaf), r.scale.to_face(value))];
+    if r.leaf == "on" {
+        out.push((format!("b{band}_used"), value));
+    }
+    out
 }
 
 /// A delay machine, by the name its `profile` has in the delay contract, and
@@ -164,15 +268,21 @@ pub fn machine(kind: &str, algorithm: Option<&str>, profile: Option<f64>) -> Opt
 /// `None` when no face control is this parameter.
 #[cfg(test)]
 #[must_use]
-pub fn to_face(namespace: &str, key: &str, value: f64) -> Option<(&'static str, f64)> {
-    rows(namespace).iter().find(|r| r.key == key).map(|r| (r.leaf, r.scale.to_face(value)))
+pub fn to_face(namespace: &str, key: &str, value: f64) -> Option<(String, f64)> {
+    if namespace == "eq" {
+        return eq_to_face(key, value).into_iter().next();
+    }
+    rows(namespace).iter().find(|r| r.key == key).map(|r| (r.leaf.to_string(), r.scale.to_face(value)))
 }
 
 /// A face edit of `leaf` as the block's: `(key, value)`, or `None` when
 /// the leaf is not bound (an edit of it changes nothing).
 #[must_use]
-pub fn to_block(namespace: &str, leaf: &str, value: f64) -> Option<(&'static str, f64)> {
-    rows(namespace).iter().find(|r| r.leaf == leaf).map(|r| (r.key, r.scale.to_block(value)))
+pub fn to_block(namespace: &str, leaf: &str, value: f64) -> Option<(String, f64)> {
+    if namespace == "eq" {
+        return eq_to_block(leaf, value);
+    }
+    rows(namespace).iter().find(|r| r.leaf == leaf).map(|r| (r.key.to_string(), r.scale.to_block(value)))
 }
 
 /// A block's parameters (by key) as the leaves a face is given, under the
@@ -180,6 +290,9 @@ pub fn to_block(namespace: &str, leaf: &str, value: f64) -> Option<(&'static str
 /// `damping` and `damp`) is given both.
 #[must_use]
 pub fn leaves(namespace: &str, params: &[(String, f64)]) -> Vec<(String, f64)> {
+    if namespace == "eq" {
+        return params.iter().flat_map(|(key, value)| eq_to_face(key, *value)).collect();
+    }
     params
         .iter()
         .flat_map(|(key, value)| rows(namespace).iter().filter(move |r| r.key == key).map(move |r| (r.leaf.to_string(), r.scale.to_face(*value))))
@@ -195,6 +308,7 @@ pub fn namespace_of(kind: &str) -> Option<&'static str> {
         "reverb" => Some("verb"),
         "gate" => Some("gate"),
         "comp" => Some("comp"),
+        "eq" => Some("eq"),
         _ => None,
     }
 }
@@ -232,20 +346,20 @@ mod tests {
     #[test]
     fn a_leaf_goes_to_its_parameter_and_back() {
         let (key, value) = to_block("dly", "time", 375.0).expect("bound");
-        assert_eq!((key, value), ("time_l", 375.0));
-        assert_eq!(to_face("dly", key, value), Some(("time", 375.0)));
+        assert_eq!((key.as_str(), value), ("time_l", 375.0));
+        assert_eq!(to_face("dly", &key, value), Some(("time".to_string(), 375.0)));
     }
 
     #[test]
     fn the_reverbs_tone_is_bipolar_on_the_face_only() {
-        assert_eq!(to_block("verb", "tone", -1.0), Some(("tone", 0.0)));
-        assert_eq!(to_block("verb", "tone", 1.0), Some(("tone", 1.0)));
-        assert_eq!(to_face("verb", "tone", 0.5), Some(("tone", 0.0)));
+        assert_eq!(to_block("verb", "tone", -1.0), Some(("tone".to_string(), 0.0)));
+        assert_eq!(to_block("verb", "tone", 1.0), Some(("tone".to_string(), 1.0)));
+        assert_eq!(to_face("verb", "tone", 0.5), Some(("tone".to_string(), 0.0)));
     }
 
     #[test]
     fn feedback_past_the_faces_top_is_held_there() {
-        assert_eq!(to_face("dly", "feedback", 1.1), Some(("feedback", 0.95)));
+        assert_eq!(to_face("dly", "feedback", 1.1), Some(("feedback".to_string(), 0.95)));
     }
 
     #[test]
@@ -258,8 +372,8 @@ mod tests {
     #[test]
     fn the_dynamics_faces_use_the_contracts_names() {
         for leaf in ["threshold", "attack", "release", "hold", "range", "hysteresis", "ratio", "knee", "makeup"] {
-            assert_eq!(to_block("gate", leaf, 1.0), Some((leaf, 1.0)));
-            assert_eq!(to_block("comp", leaf, 1.0), Some((leaf, 1.0)));
+            assert_eq!(to_block("gate", leaf, 1.0), Some((leaf.to_string(), 1.0)));
+            assert_eq!(to_block("comp", leaf, 1.0), Some((leaf.to_string(), 1.0)));
         }
     }
 
@@ -275,14 +389,69 @@ mod tests {
 
     #[test]
     fn every_row_round_trips() {
-        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", DYNAMICS)] {
+        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", DYNAMICS), ("dist", DISTRESSOR), ("precomp", PRE_COMP_PEDAL), ("deluxe", AMP)] {
             for r in table {
                 let (key, v) = to_block(namespace, r.leaf, 0.25).expect("bound");
                 assert_eq!(key, r.key);
-                let (leaf, back) = to_face(namespace, key, v).expect("bound");
+                let (leaf, back) = to_face(namespace, &key, v).expect("bound");
                 assert!(rows(namespace).iter().any(|x| x.leaf == leaf));
-                assert!((back - 0.25).abs() < 1e-9 || matches!(r.scale, Scale::Capped(_)), "{namespace}/{}", r.leaf);
+                // A choice lands on its option, not between.
+                let exact = !matches!(r.scale, Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_));
+                assert!(!exact || (back - 0.25).abs() < 1e-9, "{namespace}/{}", r.leaf);
             }
+        }
+    }
+
+    #[test]
+    fn every_eq_band_control_goes_to_its_band_and_back() {
+        for band in [1, 5, 24] {
+            for r in EQ_BAND {
+                let leaf = format!("b{band}_{}", r.leaf);
+                let face = match r.scale {
+                    Scale::Choice(n) => choice_to_face(2, n),
+                    _ => 0.5,
+                };
+                let (key, value) = to_block("eq", &leaf, face).expect("bound");
+                assert_eq!(key, format!("{}_{band}", r.key));
+                assert!((to_face("eq", &key, value).expect("bound").1 - face).abs() < 1e-9, "{leaf}");
+            }
+        }
+        assert_eq!(to_block("eq", "b25_freq", 100.0), None, "the block has 24 bands");
+        assert_eq!(to_block("eq", "range", 2.0), None, "the graph's own controls are the face's");
+    }
+
+    #[test]
+    fn the_eqs_q_shows_without_the_blocks_root_two() {
+        let (key, block) = to_block("eq", "b2_q", 1.0).expect("bound");
+        assert_eq!(key, "q_2");
+        assert!((block - core::f64::consts::SQRT_2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_band_on_is_drawn_in_use() {
+        let leaves = leaves("eq", &[("on_3".to_string(), 1.0), ("freq_3".to_string(), 560.0), ("output_gain".to_string(), 2.0)]);
+        assert!(leaves.contains(&("b3_on".to_string(), 1.0)));
+        assert!(leaves.contains(&("b3_used".to_string(), 1.0)));
+        assert!(leaves.contains(&("b3_freq".to_string(), 560.0)));
+        assert_eq!(leaves.len(), 3, "the EQ's own output is not a band's");
+    }
+
+    #[test]
+    fn the_distressors_input_is_the_threshold_and_its_ratio_switch_the_ratios() {
+        assert_eq!(to_block("dist", "input", 4.0), Some(("threshold".to_string(), -24.0)));
+        assert_eq!(to_face("dist", "threshold", -23.0).map(|(_, v)| (v * 1e6).round() / 1e6), Some(3.833333));
+        // 2:1 is the second of eight.
+        assert_eq!(to_face("dist", "ratio", 2.0), Some(("ratio".to_string(), 1.0 / 7.0)));
+        assert_eq!(to_block("dist", "ratio", 1.0 / 7.0), Some(("ratio".to_string(), 2.0)));
+        assert_eq!(to_face("dist", "ratio", 5.5), Some(("ratio".to_string(), 4.0 / 7.0)), "between two: the nearer, 6:1");
+    }
+
+    #[test]
+    fn an_amps_gain_and_level_are_its_captures_input_and_output() {
+        for amp in AMP_FACES {
+            assert_eq!(to_block(amp, "drive", 0.375), Some(("input_db".to_string(), -6.0)), "{amp}");
+            assert_eq!(to_block(amp, "level", -19.0), Some(("output_db".to_string(), -19.0)), "{amp}");
+            assert_eq!(to_block(amp, "bass", 5.0), None, "a capture has no tone stack");
         }
     }
 }
