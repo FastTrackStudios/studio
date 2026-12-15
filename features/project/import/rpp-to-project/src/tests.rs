@@ -888,3 +888,18 @@ fn a_volume_envelopes_voltype_is_its_scaling() {
         assert_eq!(envelope.scaling, scaling, "{voltype:?}");
     }
 }
+
+/// Two 71 ms tom slices in the Coco mix fade out over 71.5 ms after a
+/// 10 ms fade in; REAPER plays them, the fade out cut to what the fade in
+/// leaves (its render: 0.825 halfway, as `x(2 − x)` over 61.2 ms says).
+/// They were left out as items no item can be.
+#[test]
+fn fades_longer_than_their_item_play_as_reaper_cuts_them() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T2\n    <ITEM\n      POSITION 1\n      LENGTH 0.0712\n      FADEIN 1 0.01 0 1 0 0 0\n      FADEOUT 1 0.0715 0 1 0 0 0\n      <SOURCE WAVE\n        FILE \"t2.wav\"\n      >\n    >\n    <ITEM\n      POSITION 2\n      LENGTH 0.1\n      FADEIN 1 0 0 1 0 0 0\n      FADEOUT 1 0.15 0 1 0 0 0\n      <SOURCE WAVE\n        FILE \"t2.wav\"\n      >\n    >\n  >\n>\n";
+    let (state, notes) = opened(file);
+    assert!(notes.is_empty(), "{notes:?}");
+    let fades: Vec<(f64, f64)> = state.items.all().iter().map(|item| (item.fade_in.seconds, item.fade_out.seconds)).collect();
+    assert_eq!(fades.len(), 2);
+    assert!((fades[0].0 - 0.01).abs() < 1e-12 && (fades[0].1 - 0.0612).abs() < 1e-12, "{fades:?}");
+    assert!(fades[1].0 == 0.0 && (fades[1].1 - 0.1).abs() < 1e-12, "{fades:?}");
+}

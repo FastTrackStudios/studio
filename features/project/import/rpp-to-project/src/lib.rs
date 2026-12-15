@@ -557,6 +557,7 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     if item.offset < 0.0 {
         before_its_source(item, place, notes);
     }
+    fit_fades(item);
     if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
         notes.add(place, What::TakeColor);
     }
@@ -663,6 +664,17 @@ fn fade(fade: Option<&FadeSettings>) -> Fade {
     Fade {
         shape: FadeShape::from_reaper(number),
         ..Fade::linear(time)
+    }
+}
+
+/// Fades longer than their item, as REAPER plays them (measured from its
+/// renders): the fade in up to the item's length, the fade out over what
+/// the fade in leaves. REAPER keeps the longer lengths in the file; an
+/// item here holds what plays.
+fn fit_fades(item: &mut Item) {
+    if item.length.is_finite() && item.length > 0.0 {
+        item.fade_in.seconds = item.fade_in.seconds.min(item.length);
+        item.fade_out.seconds = item.fade_out.seconds.min(item.length - item.fade_in.seconds);
     }
 }
 
