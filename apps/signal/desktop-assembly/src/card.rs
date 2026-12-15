@@ -190,10 +190,7 @@ impl LiveRig for CardRig {
 #[must_use]
 pub fn choose_interface(setup: &signal_performance::setup::Setup) -> RigSetup {
     let (outputs, _) = sound_card::device_names();
-    let present = |rig: &&RigSetup| {
-        let part = rig.device.to_lowercase();
-        outputs.iter().any(|name| name.to_lowercase().contains(&part))
-    };
+    let present = |rig: &&RigSetup| outputs.iter().any(|name| sound_card::matches_name(name, &rig.device));
     setup
         .rigs
         .get(setup.rig_index)

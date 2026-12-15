@@ -71,12 +71,32 @@ impl Choice {
     }
 }
 
-/// The first device of the default host whose name holds `part`, any case.
+/// The first device of the default host whose name holds `part`, any case,
+/// spaces aside (a setup's "Galaxy32" is PipeWire's "Galaxy 32"). An input
+/// is a capturing device first: PipeWire also offers each output as an
+/// input (what it plays), under the same name as the interface's inputs.
 fn named(part: &str, input: bool) -> Option<cpal::Device> {
-    let part = part.trim().to_lowercase();
+    let part = loose(part);
     let host = cpal::default_host();
     let devices = if input { host.input_devices().ok()?.collect::<Vec<_>>() } else { host.output_devices().ok()?.collect() };
-    devices.into_iter().find(|device| device.description().is_ok_and(|about| about.to_string().to_lowercase().contains(&part)))
+    let matching: Vec<(cpal::DeviceDirection, cpal::Device)> = devices
+        .into_iter()
+        .filter_map(|device| device.description().ok().filter(|about| loose(about.name()).contains(&part)).map(|about| (about.direction(), device)))
+        .collect();
+    let capturing = matching.iter().position(|(direction, _)| input && *direction == cpal::DeviceDirection::Input);
+    matching.into_iter().nth(capturing.unwrap_or(0)).map(|(_, device)| device)
+}
+
+/// Whether device `name` is the one `part` names, as a [`Choice`] matches:
+/// any case, spaces aside.
+#[must_use]
+pub fn matches_name(name: &str, part: &str) -> bool {
+    loose(name).contains(&loose(part))
+}
+
+/// `name` as device names are compared: lower case, without whitespace.
+fn loose(name: &str) -> String {
+    name.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
 }
 
 /// The output device `choice` names (the default when it names none).
@@ -579,6 +599,14 @@ mod tests {
         channels: 2,
         inputs: 1,
     };
+
+    #[test]
+    fn a_setups_name_finds_the_device_any_case_spaces_aside() {
+        assert!(matches_name("Galaxy 32", "Galaxy32"), "PipeWire's name for the setup's interface");
+        assert!(matches_name("Galaxy32", "galaxy 32"));
+        assert!(matches_name("Arturia MiniFuse 4", "MiniFuse 4"));
+        assert!(!matches_name("Galaxy 32", "Galaxy 64"));
+    }
 
     /// Plays frame `n` of the clock as `n` on the left and `-n` on the
     /// right, and records each block's start, length and lateness.
