@@ -367,6 +367,32 @@ impl Lifecycle {
 #[serde(transparent)]
 pub struct State(pub Vec<u8>);
 
+impl State {
+    /// A VST3's state as a VST3 host keeps it: its component's state and
+    /// its controller's, each after its length (4 bytes, little-endian).
+    pub fn vst3(component: &[u8], controller: &[u8]) -> State {
+        let mut bytes = Vec::with_capacity(8 + component.len() + controller.len());
+        for part in [component, controller] {
+            bytes.extend_from_slice(&(part.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(part);
+        }
+        State(bytes)
+    }
+
+    /// The component's and the controller's state in a [`State::vst3`];
+    /// `None` when it isn't one.
+    pub fn vst3_parts(&self) -> Option<(&[u8], &[u8])> {
+        fn part(from: &[u8]) -> Option<(&[u8], &[u8])> {
+            let length = u32::from_le_bytes(from.get(..4)?.try_into().ok()?) as usize;
+            let rest = &from[4..];
+            (rest.len() >= length).then(|| rest.split_at(length))
+        }
+        let (component, rest) = part(&self.0)?;
+        let (controller, _) = part(rest)?;
+        Some((component, controller))
+    }
+}
+
 /// How far behind its input an instance's output is, in frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]

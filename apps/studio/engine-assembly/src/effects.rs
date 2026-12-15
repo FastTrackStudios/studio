@@ -168,12 +168,12 @@ fn by_processor(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting
     if id.format == Format::BuiltIn {
         match (built_in(&id.id, block, built_ins, making), hosting) {
             // A built-in this registry doesn't make may be the host's.
-            (Err(Unmade::NoSuchBuiltIn { .. }), Some(hosting)) => return hosted(id, hosting, making),
+            (Err(Unmade::NoSuchBuiltIn { .. }), Some(hosting)) => return hosted(id, block.state.as_deref(), hosting, making),
             (made, _) => return made,
         }
     }
     let hosting = hosting.ok_or_else(|| Unmade::NoHost { id: id.to_string() })?;
-    hosted(id, hosting, making)
+    hosted(id, block.state.as_deref(), hosting, making)
 }
 
 /// The node in its place when it can't be made: the ports it was wired for.
@@ -260,11 +260,19 @@ pub fn one_block(name: &str) -> signal::Chain {
     }
 }
 
-fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmade> {
+/// Hosted plug-in `id`, made with `state` (its own bytes, base64, as
+/// `signal::Block::state` keeps them) loaded before it starts. A state
+/// that isn't base64 (REAPER's text of a plug-in no host here reads) or
+/// that the plug-in refuses leaves it as it was made.
+fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) -> Result<Made, Unmade> {
+    use base64::Engine as _;
     let host_error = |error| Unmade::Host { error };
     let host = &hosting.host;
     host.describe(id.clone()).map_err(host_error)?;
     let instance = host.instantiate(id).map_err(host_error)?;
+    if let Some(bytes) = state.and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok()) {
+        let _ = host.load_state(instance, plugin_host::State(bytes));
+    }
     let started = host
         .execute(InstanceAction::Activate {
             instance,

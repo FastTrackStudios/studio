@@ -1,0 +1,218 @@
+//! A plug-in's own saved state, out of the chunk REAPER wrote it in.
+//!
+//! REAPER keeps a plug-in's state inside its FX block as base64 lines.
+//! Each line is a whole number of base64 quanta (REAPER breaks every
+//! segment at a fixed width and pads its last line), so the lines decode
+//! one by one and their bytes, joined, are what REAPER wrote:
+//!
+//! - **VST2 and VST3** (`<VST …>`): a header, then the plug-in's bytes,
+//!   then REAPER's trailer (the program name). The header (`0xfeed5eee`
+//!   or `0xfeed5eef`): the plug-in's id (4 bytes), the magic (4), the
+//!   input count `n` (4) and `n` pin masks (8 each), the output count `m`
+//!   (4) and `m` masks (8 each), the size of the plug-in's bytes (4), and
+//!   8 bytes more. A VST3's bytes are its component's state and its
+//!   controller's, each after a length (4 bytes) and 4 bytes more:
+//!   `[len][?][component][len][?][controller]`.
+//! - **CLAP** (`<CLAP …>`): the plug-in's stream, in a `<STATE …>` block
+//!   of its own.
+//!
+//! Settled by the Coco mix (REAPER 7.86, macOS): every VST3 in it (Pro-Q 4,
+//! Pro-C 3, Valhalla Room and others: 4 inputs or 2) reads so to the last
+//! byte, the controller's state ending exactly where the size says.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
+
+use crate::types::fx_chain::{FxPlugin, PluginType};
+
+/// The magic of a VST block's header: with, and without, a preset bank.
+const MAGICS: [u32; 2] = [0xfeed_5eee, 0xfeed_5eef];
+
+/// A plug-in's saved state, as its own format has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SavedState {
+    /// A VST3's component state and controller state.
+    Vst3 { component: Vec<u8>, controller: Vec<u8> },
+    /// A VST2's chunk.
+    Vst2(Vec<u8>),
+    /// A CLAP's stream.
+    Clap(Vec<u8>),
+}
+
+impl FxPlugin {
+    /// Its state, as the plug-in saved it; `None` when it has none, or
+    /// what's there isn't what REAPER writes.
+    pub fn saved_state(&self) -> Option<SavedState> {
+        let lines = self.block_lines();
+        match self.plugin_type {
+            PluginType::Vst3 => {
+                let (component, controller) = vst3_parts(&vst_payload(&lines)?)?;
+                Some(SavedState::Vst3 { component, controller })
+            }
+            PluginType::Vst => vst_payload(&lines).map(SavedState::Vst2),
+            PluginType::Clap => clap_stream(&lines).map(SavedState::Clap),
+            _ => None,
+        }
+    }
+
+    /// A VST3's class id, as REAPER's header names it (`…{ED57BD72…}`):
+    /// 32 hex digits, upper case, in the order VST3's `FUID` prints them.
+    pub fn vst3_class_id(&self) -> Option<String> {
+        if self.plugin_type != PluginType::Vst3 {
+            return None;
+        }
+        let tail = &self.header_extra.as_ref()?.tail;
+        let inside = tail.split_once('{')?.1.split_once('}')?.0;
+        (inside.len() == 32 && inside.chars().all(|c| c.is_ascii_hexdigit())).then(|| inside.to_ascii_uppercase())
+    }
+
+    /// The lines inside its block, its header and its closing `>` left out.
+    fn block_lines(&self) -> Vec<&str> {
+        if self.raw_block.is_empty() {
+            return self.state_data.iter().map(|line| line.trim()).collect();
+        }
+        let mut lines: Vec<&str> = self.raw_block.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+        if lines.first().is_some_and(|line| line.starts_with('<')) {
+            lines.remove(0);
+        }
+        if lines.last() == Some(&">") {
+            lines.pop();
+        }
+        lines
+    }
+}
+
+/// `lines` decoded one by one and joined; `None` when one isn't base64.
+fn decode_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for line in lines {
+        bytes.extend(B64.decode(line).ok()?);
+    }
+    Some(bytes)
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// The plug-in's own bytes in a VST block's lines: past REAPER's header,
+/// as many as it says.
+fn vst_payload(lines: &[&str]) -> Option<Vec<u8>> {
+    // The block's base64 lines are its first run of lines (what follows
+    // them, a PRESETNAME or nothing, isn't base64).
+    let base64: Vec<&str> = lines.iter().copied().take_while(|line| !line.contains(' ') && !line.starts_with('<')).collect();
+    let bytes = decode_lines(base64)?;
+    if !MAGICS.contains(&u32_at(&bytes, 4)?) {
+        return None;
+    }
+    let inputs = u32_at(&bytes, 8)? as usize;
+    let outputs_at = 12 + 8 * inputs;
+    let outputs = u32_at(&bytes, outputs_at)? as usize;
+    let size_at = outputs_at + 4 + 8 * outputs;
+    let size = u32_at(&bytes, size_at)? as usize;
+    let start = size_at + 12;
+    bytes.get(start..start + size).map(<[u8]>::to_vec)
+}
+
+/// A VST3's payload as its component's and its controller's states.
+fn vst3_parts(payload: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let component_size = u32_at(payload, 0)? as usize;
+    let component = payload.get(8..8 + component_size)?;
+    let rest = &payload[8 + component_size..];
+    let controller_size = u32_at(rest, 0)? as usize;
+    let controller = rest.get(8..8 + controller_size)?;
+    (rest.len() == 8 + controller_size).then(|| (component.to_vec(), controller.to_vec()))
+}
+
+/// A CLAP block's stream: the lines of its `<STATE` block.
+fn clap_stream(lines: &[&str]) -> Option<Vec<u8>> {
+    let start = lines.iter().position(|line| line.starts_with("<STATE"))? + 1;
+    let length = lines[start..].iter().position(|line| *line == ">")?;
+    decode_lines(lines[start..start + length].iter().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::fx_chain::{FxChain, FxChainNode};
+
+    /// A REAPER VST3 block around `component` and `controller`, `inputs`
+    /// and `outputs` pins, lines of `width` base64 characters, each
+    /// segment encoded on its own as REAPER does.
+    fn vst3_block(component: &[u8], controller: &[u8], inputs: u32, outputs: u32, width: usize) -> String {
+        let mut payload = Vec::new();
+        for part in [component, controller] {
+            payload.extend((part.len() as u32).to_le_bytes());
+            payload.extend([u8::from(part == component), 0, 0, 0]);
+            payload.extend(part);
+        }
+        let mut header = Vec::new();
+        header.extend(0x37b3_ed96u32.to_le_bytes());
+        header.extend(0xfeed_5eeeu32.to_le_bytes());
+        header.extend(inputs.to_le_bytes());
+        header.extend(std::iter::repeat_n(0u8, 8 * inputs as usize));
+        header.extend(outputs.to_le_bytes());
+        header.extend(std::iter::repeat_n(0u8, 8 * outputs as usize));
+        header.extend((payload.len() as u32).to_le_bytes());
+        header.extend([1, 0, 0, 0, 0, 0, 16, 0]);
+        let mut lines = Vec::new();
+        for segment in [header, payload, vec![0u8; 6]] {
+            let text = B64.encode(segment);
+            lines.extend(text.as_bytes().chunks(width).map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()));
+        }
+        format!(
+            "<FXCHAIN\n<VST \"VST3: Pro-Q 4 (FabFilter)\" \"FabFilter Pro-Q 4.vst3\" 0 \"\" 934538646{{ED57BD725C60467EA64DD2F400758B6F}} \"\"\n{}\n>\nFXID {{X}}\n>",
+            lines.join("\n")
+        )
+    }
+
+    fn plugin(text: &str) -> FxPlugin {
+        match FxChain::parse(text).unwrap().nodes.remove(0) {
+            FxChainNode::Plugin(plugin) => plugin,
+            FxChainNode::Container(_) => panic!("a plugin"),
+        }
+    }
+
+    #[test]
+    fn a_vst3s_component_and_controller_come_out_byte_for_byte() {
+        let component: Vec<u8> = (0..=255u8).cycle().take(2424).collect();
+        let controller: Vec<u8> = b"FQ4p".iter().copied().cycle().take(319).collect();
+        for (inputs, outputs) in [(4, 2), (2, 2)] {
+            let found = plugin(&vst3_block(&component, &controller, inputs, outputs, 128));
+            assert_eq!(
+                found.saved_state(),
+                Some(SavedState::Vst3 { component: component.clone(), controller: controller.clone() })
+            );
+        }
+    }
+
+    #[test]
+    fn a_vst3_with_no_controller_state_has_an_empty_one() {
+        let found = plugin(&vst3_block(b"VstW state", b"", 2, 2, 128));
+        assert_eq!(found.saved_state(), Some(SavedState::Vst3 { component: b"VstW state".to_vec(), controller: Vec::new() }));
+    }
+
+    #[test]
+    fn a_vst3s_class_id_is_read_from_its_header() {
+        let found = plugin(&vst3_block(b"x", b"", 2, 2, 128));
+        assert_eq!(found.vst3_class_id().as_deref(), Some("ED57BD725C60467EA64DD2F400758B6F"));
+    }
+
+    #[test]
+    fn a_header_without_reapers_magic_is_no_state() {
+        let text = "<FXCHAIN\n<VST \"VST3: X\" x.vst3 0 \"\" 1{ED57BD725C60467EA64DD2F400758B6F} \"\"\nAAAAAAAAAAAAAAAA\n>\n>";
+        assert_eq!(plugin(text).saved_state(), None);
+    }
+
+    #[test]
+    fn a_claps_stream_is_its_state_blocks_bytes() {
+        let stream: Vec<u8> = b"FFBS".iter().copied().chain(0..200u8).collect();
+        let lines: Vec<String> =
+            B64.encode(&stream).as_bytes().chunks(128).map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
+        let text = format!(
+            "<FXCHAIN\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\nCFG 4 760 520 \"\"\n<STATE\n{}\n>\n>\nFXID {{X}}\n>",
+            lines.join("\n")
+        );
+        assert_eq!(plugin(&text).saved_state(), Some(SavedState::Clap(stream)));
+    }
+}
