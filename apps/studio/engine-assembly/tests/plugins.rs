@@ -30,6 +30,8 @@ fn gain_delay() -> String {
 fn engine() -> Engine {
     let folder = test_plugins::bundles().good.clone();
     test_plugins::binary("clap-host", "clap-scan");
+    // CLAP plug-ins run sandboxed: the child program beside the tests.
+    test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,

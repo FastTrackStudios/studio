@@ -169,13 +169,13 @@ impl BuiltIns for StudioEffects {
 }
 
 /// Every format's host behind the router (`plugin-router`), for a mix:
-/// CLAP and VST3 each with a host in the engine, and the sandbox
-/// (`plugin-sandbox`, a `sandboxed-plugin` per instance) for the formats it
-/// takes. VST3 plug-ins are found out of process (`plugin-scan`, the same
-/// program reading each bundle) and run sandboxed unless one is placed in
-/// the engine; so do Audio Units, on macOS (found through AudioToolbox's
-/// list, which reads no plug-in's code). CLAP isn't sandboxed yet: a CLAP that restarts with another
-/// latency needs the graph to follow, which doesn't cross the sandbox yet.
+/// CLAP, VST3 and (on macOS) Audio Units each with a host in the engine,
+/// and the sandbox (`plugin-sandbox`, a `sandboxed-plugin` per instance)
+/// taking all three: a third-party plug-in in a mix runs in a sandbox of
+/// its own unless it's placed in the engine (or asks for a host extension
+/// the sandbox doesn't forward). VST3 plug-ins are found out of process
+/// (`plugin-scan`), CLAP ones by `clap-scan`, Audio Units through
+/// AudioToolbox's list (which reads no plug-in's code).
 pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering: effect_making::Rendering) -> Hosting {
     use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
@@ -248,7 +248,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
                 sound: Arc::new(sandbox.clone()),
                 reloading: Some(Arc::new(sandbox)),
             },
-            formats: vec![Format::Vst3, Format::Au],
+            formats: vec![Format::Clap, Format::Vst3, Format::Au],
         }),
         purpose: plugin_host::Purpose::Mix,
     });
