@@ -98,23 +98,35 @@ fn presence_travels_and_is_never_the_documents() {
     assert_eq!(carter.borrow().project(), song(), "and none of it is in the document");
 }
 
-/// The testing page's shared-state test, through the app: three people
-/// and the engine make random edits over a network that loses one message
-/// in five; then heartbeats (each says what it has, whoever has more
-/// answers) until a round changes nothing. Every copy, and the engine,
-/// ends the same.
-#[test]
-fn everyone_converges_over_a_network_that_loses_a_fifth() {
-    let mut room = room(5);
+deterministic::test! {
+    iterations = 4;
+    /// The testing page's shared-state test, through the app: three people
+    /// and the engine make random edits over a network that loses one message
+    /// in five; then heartbeats (each says what it has, whoever has more
+    /// answers) until a round changes nothing. Every copy, and the engine,
+    /// ends the same. Who edits what, and which messages are lost, come from
+    /// the seed: `SEED=<n>` re-runs one case, `ITERATIONS=<n>` tries more.
+    fn everyone_converges_over_a_network_that_loses_a_fifth(seed) {
+        converge(seed);
+    }
+}
+
+fn converge(seed: deterministic::Seed) {
+    let engine = engine();
+    engine.project.execute_all(song().building_actions()).expect("the song builds");
+    let mut room = Room::losing(engine, 5, seed);
     let people: Vec<_> = (1..=3).map(|n| room.join(n, &format!("Person {n}"))).collect();
-    room.heartbeat();
-    let mut random = 0x5EED_u64;
-    let mut next = move |below: u64| {
-        random ^= random << 13;
-        random ^= random >> 7;
-        random ^= random << 17;
-        random % below
-    };
+    // The project's first transfer can be lost too: heartbeats until every
+    // newcomer has it, so nobody edits a track they haven't been sent.
+    for _ in 0..20 {
+        room.heartbeat();
+        if people.iter().all(|person| person.borrow().project() == song()) {
+            break;
+        }
+    }
+    assert!(people.iter().all(|person| person.borrow().project() == song()), "every newcomer got the project");
+    let mut rng = seed.rng();
+    let mut next = move |below: u64| rng.below(below);
     let (edits, mut added) = (120, 0);
     for n in 0..edits {
         let who = &people[next(3) as usize];
@@ -134,9 +146,13 @@ fn everyone_converges_over_a_network_that_loses_a_fifth() {
     let mut rounds = 0;
     loop {
         rounds += 1;
-        let before: Vec<ProjectState> = people.iter().map(|person| person.borrow().project()).collect();
+        // Everyone's copy, the engine's last: repair ends when none changes and all agree.
+        let copies = |room: &Room| -> Vec<ProjectState> {
+            people.iter().map(|person| person.borrow().project()).chain([room.engine.project.state()]).collect()
+        };
+        let before = copies(&room);
         room.heartbeat();
-        let after: Vec<ProjectState> = people.iter().map(|person| person.borrow().project()).collect();
+        let after = copies(&room);
         if before == after && after.windows(2).all(|pair| pair[0] == pair[1]) {
             break;
         }

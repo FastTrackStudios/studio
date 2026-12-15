@@ -352,6 +352,8 @@ library-bundle.workspace = true
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
+# Seeds for the tests that explore orders and losses (tests/together.rs).
+deterministic.workspace = true
 mixer.workspace = true
 # A phone joining the lights' link, as the phone's own link does (tests/lights_link.rs).
 lan-carrier.workspace = true

@@ -21412,6 +21412,7 @@ dependencies = [
  "comping",
  "crash-report",
  "desk-view",
+ "deterministic",
  "device-link",
  "dioxus",
  "dioxus-native",

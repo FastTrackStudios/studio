@@ -98,15 +98,23 @@ impl Room {
     /// `engine` in a session over the app's loopback carrier, or, when
     /// `lose_one_in` isn't 0, over a network that loses one message in that many.
     pub fn new(engine: Arc<Engine>, lose_one_in: u64) -> Room {
-        let network = if lose_one_in == 0 {
+        if lose_one_in == 0 {
             let traffic = studio_assembly::Traffic::default();
-            Net::Loopback {
-                relay: studio_assembly::host_counted(traffic.clone()).expect("a relay on 127.0.0.1"),
-                traffic,
-            }
+            let relay = studio_assembly::host_counted(traffic.clone()).expect("a relay on 127.0.0.1");
+            Room::on(engine, Net::Loopback { relay, traffic })
         } else {
-            Net::Lossy(carrier_fake::FakeNetwork::losing(lose_one_in, 0x5EED))
-        };
+            Room::losing(engine, lose_one_in, deterministic::Seed(0x5EED))
+        }
+    }
+
+    /// `engine` in a session over the in-memory network, losing one message
+    /// in `one_in`, which ones chosen by `seed`.
+    pub fn losing(engine: Arc<Engine>, one_in: u64, seed: deterministic::Seed) -> Room {
+        // The fake's generator never starts at zero.
+        Room::on(engine, Net::Lossy(carrier_fake::FakeNetwork::losing(one_in, seed.fork(1).0.max(1))))
+    }
+
+    fn on(engine: Arc<Engine>, network: Net) -> Room {
         let hub = Hub::new(engine.clone(), network.carrier(ENGINE.peer()), network.invite());
         Room {
             network,
