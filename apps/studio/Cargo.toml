@@ -44,7 +44,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "app-shell-native?/hot-reload", "dep:dioxus-native", "dep:fontique"]
 # The phone (docs/one-app.md): this app in a phone-sized window, with what
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
