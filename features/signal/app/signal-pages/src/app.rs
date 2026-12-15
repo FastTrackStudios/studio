@@ -338,6 +338,26 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
             }),
+            // The song on's overrides of the profile's sounds (kept with
+            // the song, in the cue sheet), and their edits.
+            overrides: {
+                edits();
+                up().and_then(|(_, row)| {
+                    let (title, overrides) = host.0.song_overrides(row.entry)?;
+                    let host = host.clone();
+                    Some(signal_live_view::SongOverridesNow {
+                        title,
+                        overrides,
+                        on_edit: Callback::new(move |edit: signal_cues::OverrideEdit| {
+                            let done = host.0.edit_overrides(row.entry, edit);
+                            if done.is_ok() {
+                                edits += 1;
+                            }
+                            done
+                        }),
+                    })
+                })
+            },
             // The player's own keys over Signal's.
             keys: Some(host.0.own_keys()).filter(|keys| !keys.trim().is_empty()),
             // A profile made in Build, loaded as the rig chooser loads one.

@@ -71,7 +71,9 @@ pub fn FxRow(
 ) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let blocks = rig::blocks(&profile);
+    // The song on's overrides are laid on what's shown: read, to follow them.
+    let _ = (rig.song.read(), rig.scope.read());
+    let blocks: Vec<signal::Block> = rig::blocks(&profile).iter().map(|block| rig.shown(block)).collect();
     let wanted = rig.selected.read().clone();
     // Nothing picked: the drive board's first pedal (the Kilt), else the
     // amp, else the first block — the preset bar's block too.
@@ -94,8 +96,14 @@ pub fn FxRow(
     let shown = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect::<Vec<_>>().join(";");
     let flip = rig.clone();
     let id = block.id.clone();
+    let names: Vec<(String, String)> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.name.clone())).collect();
+    let marked = !super::song_scope::marks(&rig, &block.id).is_empty();
     let side = if main_width > 0.0 { side_w(main_width) } else { FX_SIDE_W };
     let folded = folds(main_width);
+    // A song on: its scope picker and marks share the side, so the ON
+    // button and the gaps give them room.
+    let song_on = rig.song.read().is_some();
+    let (gap, on_h) = if song_on { (8, 44) } else { (10, 64) };
     let on_button = format!(
         "display: flex; align-items: center; justify-content: center; border: none; border-radius: {R_MD}; background: {}; color: {}; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer;",
         pick(on, LIVE, FILL_ON),
@@ -108,22 +116,27 @@ pub fn FxRow(
                 // the whole width.
                 div { style: "height: {FX_HEADER_H}px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
-                    span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
+                    span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    super::song_scope::ScopePicker { compact: true }
                     button {
                         "aria-pressed": "{on}",
+                        "data-fx-on": "{on}",
                         style: "{on_button} flex-shrink: 0; height: 34px; min-width: 64px; padding: 0 12px; font-size: 14px;",
                         onclick: move |_| flip.set_bypass(&id, None),
                         if on { "ON" } else { "BYPASSED" }
                     }
                 }
             } else {
-                div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
+                div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: {gap}px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
-                    span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
+                    span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    super::song_scope::ScopePicker {}
+                    super::song_scope::OverrideMarks { block: block.id.clone(), names: names.clone() }
                     span { style: "flex: 1;" }
                     button {
                         "aria-pressed": "{on}",
-                        style: "{on_button} height: 64px; font-size: 18px;",
+                        "data-fx-on": "{on}",
+                        style: "{on_button} height: {on_h}px; flex-shrink: 0; font-size: 18px;",
                         onclick: move |_| flip.set_bypass(&id, None),
                         if on { "ON" } else { "BYPASSED" }
                     }
@@ -315,13 +328,28 @@ fn ParameterCard(block: String, parameter: Parameter, value: f64) -> Element {
         Some(_) => vec![("‹", -1.0), ("›", 1.0)],
         None => vec![("−", -0.01), ("+", 0.01), ("−−", -0.05), ("++", 0.05)],
     };
+    let key = signal::parameter_key(&parameter.id);
+    let source = super::song_scope::marks(&rig, &block).source(&key);
+    let overridden = source != signal_cues::Source::Profile;
+    // A double tap puts an overridden value back one layer, else the
+    // parameter back to its default.
     let reset = {
-        let (rig, block, key, default) = (rig.clone(), block.clone(), signal::parameter_key(&parameter.id), parameter.default);
-        move |_| rig.set_parameter(&block, &key, default)
+        let (rig, block, key, default) = (rig.clone(), block.clone(), key.clone(), parameter.default);
+        move |_| {
+            if overridden {
+                super::song_scope::revert_param(&rig, &block, &key, source);
+            } else {
+                rig.set_parameter(&block, &key, default);
+            }
+        }
     };
+    let name_ink = if overridden { super::song_scope::SONG } else { INK_2 };
     rsx! {
         div { style: "min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 10px 12px; background: {SHEET};",
-            span { style: "font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: {INK_2}; white-space: nowrap; overflow: hidden; cursor: pointer;", ondoubleclick: reset, "{parameter.name}" }
+            span { style: "font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: {name_ink}; white-space: nowrap; overflow: hidden; cursor: pointer;", "data-overridden": "{overridden}", ondoubleclick: reset,
+                if overridden { "● " }
+                "{parameter.name}"
+            }
             span { style: "font-size: 22px; font-weight: 750; color: {INK}; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums;", "{text}" }
             span { style: "position: relative; height: 6px; border-radius: 3px; overflow: hidden; background: {WELL};",
                 span { style: "position: absolute; left: 0; top: 0; bottom: 0; width: {fill}%; background: {INK_2};" }
@@ -332,7 +360,7 @@ fn ParameterCard(block: String, parameter: Parameter, value: f64) -> Element {
                     {
                         let (rig, block, parameter) = (rig.clone(), block.clone(), parameter.clone());
                         rsx! {
-                            button { key: "{label}",
+                            button { key: "{label}", "data-nudge": "{label}",
                                 style: "height: {HIT}px; min-width: 0; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 18px; font-weight: 750; font-family: {FONT}; cursor: pointer;",
                                 onclick: move |_| rig.nudge(&block, &parameter, delta),
                                 "{label}"
