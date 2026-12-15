@@ -10,7 +10,6 @@
 
 use std::{
     ffi::c_void,
-    ptr::NonNull,
     sync::{Arc, Mutex, OnceLock, PoisonError, mpsc},
     time::Duration,
 };
@@ -198,7 +197,7 @@ pub fn as_its_ui(unit: AudioUnit, id: u32, value: f32) {
     // SAFETY: a live unit; our events and parameter, read for each call.
     unsafe {
         AUEventListenerNotify(std::ptr::null_mut(), std::ptr::null_mut(), &event(BEGIN_GESTURE));
-        AUParameterSet(std::ptr::null_mut(), std::ptr::null_mut(), NonNull::from(&parameter).as_ptr(), value, 0);
+        AUParameterSet(std::ptr::null_mut(), std::ptr::null_mut(), &parameter, value, 0);
         AUEventListenerNotify(std::ptr::null_mut(), std::ptr::null_mut(), &event(END_GESTURE));
     }
 }
