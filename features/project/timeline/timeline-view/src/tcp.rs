@@ -141,8 +141,8 @@ pub struct Inputs {
 const CHANNELS_A_LINE: usize = 8;
 
 /// An armed row's input list, open under its input field: no input, the
-/// open device's channels as a grid of numbers, then the devices to
-/// record from. A choice sets the track's input (or opens the device) and
+/// open device's channels as a grid of numbers, its stereo pairs (1/2,
+/// 3/4…), then the devices to record from. A choice sets the track's input (or opens the device) and
 /// shuts the list.
 #[component]
 fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandler<()>) -> Element {
@@ -153,6 +153,8 @@ fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandl
     let mut choices = mixer_view_model::input::input_choices(&names).into_iter();
     let (none_label, _) = choices.next().expect("no input comes first");
     let channels: Vec<(String, Option<mixer::Input>)> = choices.collect();
+    let pairs = mixer_view_model::input::stereo_choices(&names);
+    let pair_cell = (width - 2.0) / (CHANNELS_A_LINE / 2) as f32;
     let open = devices.iter().find(|(_, open)| *open).map(|(device, _)| device.clone());
     let cell = (width - 2.0) / CHANNELS_A_LINE as f32;
     let choose = move |input: Option<mixer::Input>, track: Track| {
@@ -191,6 +193,27 @@ fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandl
                                     style: "width:{cell}px; height:18px; line-height:18px; text-align:center; cursor:pointer; background:{choice_ground(chosen)};",
                                     onclick: choose(input, track.clone()),
                                     "{number}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !pairs.is_empty() {
+                div { style: "padding:3px 8px 1px; height:13px; font-size:10px; color:#a1a1aa;", "Stereo" }
+                div {
+                    style: "display:flex; flex-wrap:wrap;",
+                    for (label, input) in pairs {
+                        {
+                            let chosen = track.record_input == Some(input);
+                            let shown = label.trim_start_matches("Input ").to_owned();
+                            rsx! {
+                                div {
+                                    key: "{shown}",
+                                    "data-input-choice": "{shown}",
+                                    style: "width:{pair_cell}px; height:18px; line-height:18px; text-align:center; cursor:pointer; background:{choice_ground(chosen)};",
+                                    onclick: choose(Some(input), track.clone()),
+                                    "{shown}"
                                 }
                             }
                         }

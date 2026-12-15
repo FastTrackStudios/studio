@@ -329,9 +329,12 @@ impl<'t> Reader<'t> {
             strip.record = self.word::<Record>(v)?;
         }
         if let Some(v) = fields.take("input") {
-            const WHAT: &str = "an input (@audio(1) or @midi{device 0, channel 1})";
+            const WHAT: &str = "an input (@audio(1), @stereo(0) or @midi{device 0, channel 1})";
             strip.input = Some(match self.tagged(v, WHAT)? {
                 ("audio", payload) => Input::Audio {
+                    channel: self.whole(&self.args(v, payload, 1, WHAT)?[0], "a channel")?,
+                },
+                ("stereo", payload) => Input::Stereo {
                     channel: self.whole(&self.args(v, payload, 1, WHAT)?[0], "a channel")?,
                 },
                 ("midi", _) => {

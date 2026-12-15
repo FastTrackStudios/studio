@@ -301,6 +301,7 @@ fn input_heard(reader: &device_input::InputReader, channel: u32, frames: u32) ->
         reader.clone(),
         Hearing {
             channel,
+            pair: false,
             heard: Heard::Always,
         },
     );

@@ -431,7 +431,7 @@ pub fn hears_midi_live(project: &ProjectState, track: TrackId) -> bool {
 /// monitored (on, or auto).
 pub fn hears_audio_live(project: &ProjectState, track: TrackId) -> bool {
     let strip = project.mixer.strip(track);
-    strip.armed && matches!(strip.input, Some(mixer::Input::Audio { .. })) && strip.monitoring != mixer::Monitoring::Off
+    strip.armed && matches!(strip.input, Some(mixer::Input::Audio { .. } | mixer::Input::Stereo { .. })) && strip.monitoring != mixer::Monitoring::Off
 }
 
 /// The graph `project` plays through, on an engine that `makes` these.

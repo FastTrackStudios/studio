@@ -7,11 +7,12 @@
 use mixer::Input;
 
 /// The input's name in the strip's dropdown: `No input`, `Input 3`,
-/// `MIDI 2 ch 10`. Audio channels count from 0; MIDI channels are 1 to 16.
+/// `Input 3/4` (a stereo pair), `MIDI 2 ch 10`. Audio channels count from 0; MIDI channels are 1 to 16.
 pub fn record_input_name(input: Option<Input>) -> String {
     match input {
         None => "No input".to_string(),
         Some(Input::Audio { channel }) => format!("Input {}", channel + 1),
+        Some(Input::Stereo { channel }) => format!("Input {}/{}", channel + 1, channel + 2),
         Some(Input::Midi { device, channel }) => match (device, channel) {
             (Some(d), Some(c)) => format!("MIDI {d} ch {c}"),
             (Some(d), None) => format!("MIDI {d}"),
@@ -26,6 +27,7 @@ pub fn record_input_label(input: Option<Input>) -> String {
     match input {
         None => "in —".to_string(),
         Some(Input::Audio { channel }) => format!("in {}", channel + 1),
+        Some(Input::Stereo { channel }) => format!("in {}/{}", channel + 1, channel + 2),
         Some(Input::Midi { device, channel }) => {
             let dev = device.map(|d| d.to_string()).unwrap_or_else(|| "all".into());
             let ch = channel.map(|c| c.to_string()).unwrap_or_else(|| "all".into());
@@ -45,4 +47,16 @@ pub fn input_choices(names: &[String]) -> Vec<(String, Option<Input>)> {
         (shown, Some(input))
     });
     core::iter::once((record_input_name(None), None)).chain(channels).collect()
+}
+
+/// The stereo pairs a track's input list offers, from the open channels
+/// (`names`, as [`input_choices`]): 1/2, 3/4… as far as both of a pair
+/// are open, each with what it's called.
+pub fn stereo_choices(names: &[String]) -> Vec<(String, Input)> {
+    (0..names.len() / 2)
+        .map(|pair| {
+            let input = Input::Stereo { channel: 2 * pair as u32 };
+            (record_input_name(Some(input)), input)
+        })
+        .collect()
 }
