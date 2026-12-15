@@ -31,15 +31,21 @@ function preview() {
     .join("")}</div></div>`;
 }
 
-function family(base: string) {
+function family() {
   return `<section id="apps" class="wrap section">
 <p class="eyebrow">The apps</p><h2>Tools for the studio and stage.</h2>
 <div class="family">${apps
     .map((id) => {
       const app = products[id];
-      return `<a href="${base}/${id}" style="--accent:${app.color}"><div class="thumb">${shot(app.screen, app.alt, "", true)}</div><h3>${icon(id)}${app.name} ${arrow}</h3><p>${app.category}</p></a>`;
+      return `<a href="${home(id)}/" style="--accent:${app.color}"><div class="thumb">${shot(app.screen, app.alt, "", true)}</div><h3>${icon(id)}${app.name} ${arrow}</h3><p>${app.category}</p></a>`;
     })
-    .join("")}</div></section>`;
+    .join("")}
+    <article id="keyflow" style="--accent:#b586ff">
+      <div class="thumb"><img src="/_site/score.svg" alt="A music chart with chord symbols above the staff" loading="lazy"></div>
+      <h3><img width="42" height="42" alt="" src="/_site/keyflow.svg">Keyflow</h3>
+      <p>Sheet music and charting</p>
+      <small>In development</small>
+    </article></div></section>`;
 }
 
 function features(id: App) {
@@ -51,7 +57,7 @@ function features(id: App) {
 
 function mix() {
   return `<section class="wrap section demo"><div><p class="eyebrow">In the studio</p><h2>Build the mix.</h2><p>Arrange the tracks in Session, then shape the guitar tone with Signal. Automate the level so the guitar sits under the vocal in the verse and comes forward for the solo.</p>
-  <div class="actions"><a href="/session">Explore Session ${arrow}</a><a href="/signal">Explore Signal ${arrow}</a></div></div>
+  <div class="actions"><a href="${home("session")}/">Open Session ${arrow}</a><a href="${home("signal")}/">Open Signal ${arrow}</a></div></div>
   ${shot("mixer", "Color-coded channels, faders, and pan controls in the Session mixer", "mix-screen", true)}</section>`;
 }
 
@@ -92,14 +98,14 @@ export function page(id: Page, standalone = false) {
  <body class="${id}"><a class="skip" href="#main">Skip to content</a>
  <header class="wrap"><a class="brand" href="${base}/">${mark}</a>
  <button class="menu" aria-expanded="false" aria-controls="links">Menu</button>
- <nav id="links" aria-label="Main">${apps.map((key) => `<a ${key === id ? 'aria-current="page"' : ""} href="${base}/${key}">${products[key].name}</a>`).join("")}<a href="#downloads">Downloads</a></nav>
+ <nav id="links" aria-label="Main">${apps.map((key) => `<a ${key === id ? 'aria-current="page"' : ""} href="${home(key)}/">${products[key].name}</a>`).join("")}<a href="#keyflow">Keyflow</a><a href="#downloads">Downloads</a></nav>
  <a class="github" href="${repository}">GitHub ${arrow}</a></header>
  <main id="main"><section class="hero wrap" data-enter><div class="intro"><p class="tag">${app ? `${icon(id as App)}${name}` : "Music software"}</p>
  <h1>${headline[0]}<br><em>${headline[1]}</em></h1><p class="lead">${description}</p>
  <div class="actions">${open}<a href="${app ? "#features" : "#apps"}">${app ? "See features" : "Explore apps"} <span aria-hidden="true">↓</span></a></div></div>
  <div class="visual">${id === "studio" ? preview() : screens(id)}</div></section>
- ${app ? features(id as App) : mix() + song() + family(base)}
- ${app ? family(base) : ""}
+ ${app ? features(id as App) : mix() + song() + family()}
+ ${app ? family() : ""}
  <section id="downloads" class="wrap section download"><div><p class="eyebrow">Downloads</p><h2>Get ${name}.</h2><p>Open the web app or check the Studio releases for available desktop builds.</p></div><div class="actions">${open}<a href="${repository}/releases">View releases ${arrow}</a></div></section>
  </main><footer class="wrap"><a class="brand" href="${base}/">${mark}</a><a href="https://codywright.info">Cody Wright ${arrow}</a><a href="${repository}">GitHub ${arrow}</a></footer></body></html>`;
 }

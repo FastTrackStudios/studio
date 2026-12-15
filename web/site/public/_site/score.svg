@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 296" fill="#f2eaff">
+ <title>Sheet music with chord symbols</title>
+ <rect width="480" height="296" fill="#1c142b"/>
+ <g font-family="sans-serif"><text x="30" y="39" fill="#c7a3ff" font-size="15" letter-spacing="3">VERSE</text><text x="452" y="39" text-anchor="end" font-size="16">4/4</text>
+ <g font-size="23" font-weight="600"><text x="30" y="97">C</text><text x="139" y="97">Am</text><text x="244" y="97">F</text><text x="349" y="97">G</text></g></g>
+ <path stroke="#b09dc9" stroke-width="1.5" d="M30 134H450M30 148H450M30 162H450M30 176H450M30 190H450M30 134V190M135 134V190M240 134V190M345 134V190M450 134V190"/>
+ <g id="pair"><ellipse cx="58" cy="183" rx="10" ry="6.8" fill="#1c142b" stroke="#f2eaff" stroke-width="3.5" transform="rotate(-20 58 183)"/><ellipse cx="106" cy="169" rx="10" ry="6.8" fill="#1c142b" stroke="#f2eaff" stroke-width="3.5" transform="rotate(-20 106 169)"/><path fill="none" stroke="#f2eaff" stroke-width="2.6" d="M67 182V141M115 168V127"/></g>
+ <use href="#pair" x="105" y="-14"/><use href="#pair" x="210" y="-7"/><use href="#pair" x="315" y="-21"/>
+ <g fill="#bc85ff"><rect x="226" y="108" width="3" height="118"/><path d="M219 108H236L227.5 119Z"/></g>
+ <rect x="30" y="254" width="420" height="5" rx="2.5" fill="#423453"/><rect x="30" y="254" width="198" height="5" rx="2.5" fill="#ae72ff"/>
+</svg>

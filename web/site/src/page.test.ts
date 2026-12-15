@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { apps, home, domain } from "./products";
+import { apps, home } from "./products";
 import { page } from "./page";
 import { existsSync } from "node:fs";
 
@@ -23,11 +23,22 @@ for (const id of ["studio", ...apps] as const) {
 }
 for (const id of apps)
   test(
-    id + " standalone links back to the catalog and preserves app paths",
+    id + " links directly to the app domains",
     () => {
       const html = page(id, true);
       for (const app of apps)
-        expect(html).toContain('href="' + domain + "/" + app + '"');
+        expect(html).toContain('href="' + home(app) + "/" + '"');
       expect(html).toContain('rel="canonical" href="' + home(id) + '/"');
     },
   );
+
+test("the catalog opens the apps and previews Keyflow without a launch link", () => {
+  const html = page("studio");
+  for (const app of apps) {
+    expect(html).toContain(`href="${home(app)}/"`);
+    expect(html).not.toContain(`href="/${app}"`);
+  }
+  expect(html).toContain('id="keyflow"');
+  expect(html).toContain("Sheet music and charting");
+  expect(html).not.toContain("keyflow.fasttrackstudio.app");
+});
