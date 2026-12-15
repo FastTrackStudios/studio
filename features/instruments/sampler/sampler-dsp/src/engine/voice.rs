@@ -478,7 +478,7 @@ pub struct Voice {
     /// group): the playhead moves at `speed` × the pitch's rate while two
     /// read heads play the sample at its pitch. `None` plays it plainly.
     stretch: Option<Stretch>,
-    /// A script's `fade_out` owns this voice's end (see `script_fade`).
+    /// A script's `fade_out` owns this voice's end (see `kontakt_fade_out`).
     script_faded: bool,
     /// Its key went up (a note-off reached it). A script's fade is not a
     /// key-up: Kontakt's `fade_out` ramps the voice's level and leaves its
@@ -1505,6 +1505,59 @@ impl Voice {
         if frames > 0 && matches!(self.state, VoiceState::Releasing { .. }) && !matches!(self.kind, VoiceKind::Release | VoiceKind::Short) {
             self.release_cut = frames;
         }
+    }
+
+    /// The level its release or fade has brought the voice to, 0..=1, the
+    /// one its next frame plays at (1 while it plays, 0 once done).
+    #[must_use]
+    fn fade_level(&self) -> f32 {
+        match self.state {
+            VoiceState::Playing => 1.0,
+            VoiceState::Done | VoiceState::Releasing { frames_remaining: 0 } => 0.0,
+            VoiceState::Releasing { frames_remaining } => {
+                let t = frames_remaining as f32 / self.release_frames.max(1) as f32;
+                let elapsed = self.release_frames.saturating_sub(frames_remaining);
+                let cut = if self.release_cut > 0 {
+                    (1.0 - elapsed as f32 / self.release_cut as f32).max(0.0)
+                } else {
+                    1.0
+                };
+                self.release_shape(t) * cut
+            }
+        }
+    }
+
+    /// Kontakt's script `fade_out` over `frames`: a straight line from the
+    /// level the voice is at now (a running fade-in, release or earlier fade
+    /// included) to silence, its first frame that level and its `frames`th
+    /// silent (at least 2: `BDsp::FadeVoice` adds `(target − level)/(N − 1)`
+    /// a frame). A later fade always takes over from where the last one is,
+    /// longer or shorter; a voice already done stays done. Whether the fade
+    /// also holds the voice's envelopes (`script_faded`) is the
+    /// caller's.
+    ///
+    /// Ported from KONTRA (FastTrackStudios/kontra,
+    /// `crates/engine/voice/src/fade.rs` `FadeCurve::Kontakt` @ 973579ac2;
+    /// Apache-2.0, © DerpcatMusic and contributors); changed: folded into
+    /// the voice's gain and release. CSSS marcato fades a leg voice over
+    /// 150 ms, then 60 ms later over 250 ms: Kontakt plays to 431 ms
+    /// (null −54.7 → −96.9 dB).
+    pub fn kontakt_fade_out(&mut self, frames: usize) {
+        if self.state == VoiceState::Done {
+            return;
+        }
+        // the level now becomes the voice's gain, and any ramp stops there
+        self.gain *= self.fade_level();
+        self.target_gain = self.gain;
+        self.gain_ramp_frames = 0;
+        self.stage1_run = 0;
+        self.stage2_frames = 0;
+        self.release_hold = 0;
+        self.release_cut = 0;
+        self.release_k_active = 0.0;
+        let steps = frames.max(2) - 1;
+        self.release_frames = steps;
+        self.state = VoiceState::Releasing { frames_remaining: steps };
     }
 
     /// Run the layer's group insert chain (see [`super::inserts`]).
@@ -3075,7 +3128,8 @@ impl VoicePool {
             if v.note != note || v.line != line || matches!(v.kind, VoiceKind::Release) {
                 continue;
             }
-            Self::script_fade(v, frames.max(1));
+            v.script_faded = true;
+            v.kontakt_fade_out(frames);
         }
     }
 
@@ -3115,20 +3169,20 @@ impl VoicePool {
         for v in &mut self.voices {
             // a released note still ringing is faded too (the script
             // fades by marks, key up or down); one already fading by a
-            // script keeps its fade
-            if v.line == line && !matches!(v.kind, VoiceKind::Release) && !v.script_faded {
-                Self::script_fade(v, frames.max(1));
+            // script is taken over from where it is
+            if v.line == line && !matches!(v.kind, VoiceKind::Release) {
+                v.script_faded = true;
+                v.kontakt_fade_out(frames);
             }
         }
     }
 
-    /// A script's `fade_out($ALL_EVENTS)`: every voice not already fading
-    /// by a script, linear from its current level over `frames`.
+    /// A script's `fade_out($ALL_EVENTS)`: every voice, linear from its
+    /// current level over `frames` (one already fading is taken over).
     pub fn fade_out_all(&mut self, frames: usize) {
         for v in &mut self.voices {
-            if !v.script_faded {
-                Self::script_fade(v, frames.max(1));
-            }
+            v.script_faded = true;
+            v.kontakt_fade_out(frames);
         }
     }
 
@@ -3137,7 +3191,8 @@ impl VoicePool {
     pub fn fade_out_strike_bodies(&mut self, strike: u32, frames: usize) {
         for v in &mut self.voices {
             if v.strike == strike && !matches!(v.kind, VoiceKind::Release) {
-                Self::script_fade(v, frames.max(1));
+                v.script_faded = true;
+                v.kontakt_fade_out(frames);
             }
         }
     }
@@ -3152,28 +3207,16 @@ impl VoicePool {
             if !matches!(v.kind, VoiceKind::Release) {
                 continue;
             }
-            match v.state {
-                VoiceState::Playing => Self::script_fade(v, frames.max(1)),
-                VoiceState::Releasing { frames_remaining } if v.script_faded => {
-                    // the running fade's level becomes the voice's gain
-                    let level = frames_remaining as f32 / v.release_frames.max(1) as f32;
-                    v.gain *= level;
-                    Self::script_fade(v, frames.max(1));
-                }
-                _ => {}
+            let fading = match v.state {
+                VoiceState::Playing => true,
+                VoiceState::Releasing { .. } => v.script_faded,
+                VoiceState::Done => false,
+            };
+            if fading {
+                v.script_faded = true;
+                v.kontakt_fade_out(frames);
             }
         }
-    }
-
-    fn script_fade(v: &mut Voice, fade: usize) {
-        v.script_faded = true;
-        v.target_gain = v.gain;
-        v.gain_ramp_frames = 0;
-        v.stage1_run = 0;
-        v.stage2_frames = 0;
-        v.release_frames = fade;
-        v.release_k_active = 0.0;
-        v.state = VoiceState::Releasing { frames_remaining: fade };
     }
 
     /// Kontakt `fade_out`: a LINEAR fade to silence over `trans_fade` frames
@@ -3199,35 +3242,17 @@ impl VoicePool {
     /// `frames` (≤ 1: at once) from the current level.
     pub fn fade_out_tagged(&mut self, tag: u32, frames: usize) {
         for v in &mut self.voices {
-            if tag == 0 || v.script_tag != tag {
-                continue;
+            if tag != 0 && v.script_tag == tag {
+                v.kontakt_fade_out(frames);
             }
-            v.target_gain = v.gain;
-            v.gain_ramp_frames = 0;
-            v.stage1_run = 0;
-            v.stage2_frames = 0;
-            v.release_frames = frames.max(1);
-            v.release_k_active = 0.0;
-            v.state = VoiceState::Releasing {
-                frames_remaining: frames.max(1),
-            };
         }
     }
 
     pub fn fade_out_note_line_any(&mut self, line: u8, note: u8, frames: usize) {
         for v in &mut self.voices {
-            if v.note != note || v.line != line {
-                continue;
+            if v.note == note && v.line == line {
+                v.kontakt_fade_out(frames);
             }
-            v.target_gain = v.gain;
-            v.gain_ramp_frames = 0;
-            v.stage1_run = 0;
-            v.stage2_frames = 0;
-            v.release_frames = frames.max(1);
-            v.release_k_active = 0.0;
-            v.state = VoiceState::Releasing {
-                frames_remaining: frames.max(1),
-            };
         }
     }
 
@@ -3254,16 +3279,10 @@ impl VoicePool {
             }
             .max(1);
             // Kontakt's fade_out starts from the voice's CURRENT level and
-            // replaces any fade-in still running (null test: a zone-3 first
-            // note mid fade-in, ×0.23, fades linearly to 0 from there). Freeze
-            // the gain ramp and any staged fade-in where they are.
-            v.target_gain = v.gain;
-            v.gain_ramp_frames = 0;
-            v.stage1_run = 0;
-            v.stage2_frames = 0;
-            v.release_frames = fade;
-            v.release_k_active = 0.0;
-            v.state = VoiceState::Releasing { frames_remaining: fade };
+            // replaces any fade-in, release or fade still running (null
+            // test: a zone-3 first note mid fade-in, ×0.23, fades linearly
+            // to 0 from there).
+            v.kontakt_fade_out(fade);
         }
     }
 
@@ -3302,13 +3321,7 @@ impl VoicePool {
                 _ => continue,
             }
             .max(1);
-            v.target_gain = v.gain;
-            v.gain_ramp_frames = 0;
-            v.stage1_run = 0;
-            v.stage2_frames = 0;
-            v.release_frames = fade;
-            v.release_k_active = 0.0;
-            v.state = VoiceState::Releasing { frames_remaining: fade };
+            v.kontakt_fade_out(fade);
             if body {
                 v.set_pitch_glide(0.0, bend, glide);
                 if let Some(e) = sink {
@@ -3793,6 +3806,67 @@ mod tests {
         for _ in 0..mics {
             pool.spawn(Voice::new(sample(), note, VoiceKind::SustainLo, 0, 1.0, 128));
         }
+    }
+
+    /// A voice of a DC sample at full gain, playing.
+    fn dc_voice(frames: usize) -> Voice {
+        let data = Arc::new(SampleData::from_f32(vec![1.0; frames], 1, 48_000, frames));
+        Voice::new(data, 60, VoiceKind::SustainLo, 0, 1.0, 128)
+    }
+
+    /// Kontakt's fade: the first frame is the level it starts from and the
+    /// `N`th is silent, a straight line between (KONTRA 973579ac2,
+    /// `BDsp::FadeVoice`).
+    #[test]
+    fn a_kontakt_fade_starts_on_its_level_and_is_silent_on_its_last_frame() {
+        let mut v = dc_voice(1000);
+        v.kontakt_fade_out(5);
+        let out: Vec<f32> = (0..6).map(|_| v.next_frame().0).collect();
+        let want = [1.0, 0.75, 0.5, 0.25, 0.0, 0.0];
+        assert!(out.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6), "{out:?}");
+    }
+
+    /// A second fade on a voice already fading takes over from the level
+    /// the first has reached, longer or shorter; it never jumps back up.
+    /// CSSS marcato fades a leg voice over 150 ms, then 60 ms later over
+    /// 250 ms: Kontakt plays the second fade out in full from where the
+    /// first left it (KONTRA 973579ac2: null −54.7 → −96.9 dB). Before, the
+    /// second fade restarted from full level.
+    #[test]
+    fn a_later_fade_takes_over_from_where_the_first_is() {
+        let ms = |n: usize| n * 48;
+        let mut pool = VoicePool::new();
+        pool.begin_strike();
+        pool.spawn(dc_voice(48_000).with_line(0));
+        pool.fade_out_note_line_any(0, 60, ms(150));
+        let mut last = f32::INFINITY;
+        let mut frames = 0;
+        let mut out = vec![0.0f32; 2];
+        let mut full = 0.0f32;
+        for _ in 0..ms(60) {
+            out.fill(0.0);
+            pool.render(&mut out);
+            assert!(out[0] <= last + 1e-6, "rose at {frames}: {} > {last}", out[0]);
+            last = out[0];
+            full = full.max(last);
+            frames += 1;
+        }
+        let at_60 = last / full;
+        assert!((at_60 - 0.6).abs() < 0.01, "{at_60}");
+        pool.fade_out_note_line_any(0, 60, ms(250));
+        while frames < ms(1000) {
+            out.fill(0.0);
+            pool.render(&mut out);
+            assert!(out[0] <= last + 1e-6, "rose at {frames}: {} > {last}", out[0]);
+            last = out[0];
+            frames += 1;
+            if out[0] == 0.0 {
+                break;
+            }
+        }
+        // silent 250 ms after the second fade began: at 310 ms
+        let end_ms = frames as f32 / 48.0;
+        assert!((end_ms - 310.0).abs() < 0.1, "{end_ms}");
     }
 
     fn sounding(pool: &VoicePool) -> usize {
@@ -4550,10 +4624,11 @@ mod stretch_tests {
         for _ in 0..1000 {
             v.next_frame();
         }
-        VoicePool::script_fade(v, 1000);
+        v.script_faded = true;
+        v.kontakt_fade_out(1000);
         for k in 0..900 {
             let (l, _) = v.next_frame();
-            let want = 0.5 * (1.0 - k as f32 / 1000.0);
+            let want = 0.5 * (1.0 - k as f32 / 999.0);
             assert!((l - want).abs() < 1e-3, "frame {k}: {l} vs {want}");
         }
     }
