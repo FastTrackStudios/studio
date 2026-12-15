@@ -146,6 +146,10 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
 }
 
 /// Put `holder`'s lock at `path` whole, if none is there.
+///
+/// Staged and hard-linked in, so it appears whole. A folder whose file
+/// system has no hard links (a FUSE mount such as Drive's) gets it created
+/// only if absent and written at once instead.
 fn take(path: &Path, holder: &Holder) -> io::Result<()> {
     let mut staged = path.as_os_str().to_owned();
     staged.push(format!(".{}", own_name()));
@@ -153,7 +157,21 @@ fn take(path: &Path, holder: &Holder) -> io::Result<()> {
     fs::write(&staged, holder.text())?;
     let linked = fs::hard_link(&staged, path);
     let _ = fs::remove_file(&staged);
-    linked
+    match linked {
+        Err(why) if no_hard_links(&why) => create_new(path, &holder.text()),
+        linked => linked,
+    }
+}
+
+/// The file system has no hard links: refused, as unsupported or not permitted.
+fn no_hard_links(why: &io::Error) -> bool {
+    matches!(why.kind(), io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied)
+}
+
+/// `text` at `path` in one write, if nothing is there (`AlreadyExists` if it is).
+fn create_new(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(text.as_bytes())
 }
 
 /// A name no other call, in this process or another, uses now: the pid
@@ -164,4 +182,27 @@ fn own_name() -> String {
     // layout:allow(static) a count of names handed out, process-wide
     static NEXT: AtomicU64 = AtomicU64::new(0);
     format!("{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_hard_links_the_lock_is_created_once_and_whole() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join(LOCK);
+        create_new(&path, "pid 1\nsocket /s\n").expect("created");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "pid 1\nsocket /s\n");
+        let again = create_new(&path, "pid 2\nsocket /t\n").expect_err("there already");
+        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists, "a second taker finds it, as with a link");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "pid 1\nsocket /s\n", "the first stays");
+    }
+
+    #[test]
+    fn a_refused_link_is_no_hard_links_and_a_taken_lock_is_not() {
+        assert!(no_hard_links(&io::Error::from_raw_os_error(1)), "EPERM: Drive's FUSE mount");
+        assert!(no_hard_links(&io::Error::from(io::ErrorKind::Unsupported)));
+        assert!(!no_hard_links(&io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
 }
