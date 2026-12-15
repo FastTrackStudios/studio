@@ -22,7 +22,7 @@
   28 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
-  81 audio
+  82 audio
   19 audio-controls
   26 audio-device
    3 audio-device-conformance
@@ -236,7 +236,7 @@
    9 mic-modeling-dsp
    8 mic-modeling-engine
   18 mic-modeling-view
-  37 midi
+  38 midi
   55 midi-conventions
   21 midi-device
    2 midi-device-conformance
@@ -277,7 +277,7 @@
    9 old-session
    1 old-signal-import
  114 palette
- 199 parameters
+ 200 parameters
    1 parameters-conformance
    0 parameters-fake
  123 patch
@@ -294,20 +294,21 @@
   10 pitch-engine
    8 placement-dsp
  113 playback
-   0 plugin-audio
+   1 plugin-audio
   32 plugin-core
   24 plugin-editor
   20 plugin-faces
- 129 plugin-host
+ 130 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
   18 plugin-instance
   12 plugin-processors
+   0 plugin-sandbox
   22 preset-browser
    7 preset-library
    3 pro-tools
- 233 processor
-  40 processor-conformance
+ 234 processor
+  41 processor-conformance
   20 progress-view
   22 progress-view-model
   87 project
@@ -467,7 +468,7 @@
    3 test-plugins
   56 theme
   20 theme-widget
- 252 time
+ 253 time
    2 time-conformance
  175 timebase
   11 timecode
@@ -488,7 +489,7 @@
   31 transient
   14 transient-dsp
   10 transient-engine
-  75 transport
+  76 transport
   18 transport-bar
    2 transport-conformance
    7 transport-engine
