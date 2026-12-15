@@ -36,6 +36,8 @@ sample-stream = { workspace = true, features = ["engine"] }
 
 [dev-dependencies]
 sampler-dsp = { workspace = true }
+# examples/render_midi: a MIDI file through an instrument, for a null test
+midly = "0.5"
 sample-stream = { workspace = true }
 tempfile = "3.8"
 tracing-subscriber = { workspace = true }

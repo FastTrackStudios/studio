@@ -47,6 +47,28 @@ python3 -I fretted/generators/shreddage_section.py …     # see its docstring
 The engine reads `library.styx` with its `section.styx` overlay and the
 library spec (`PlayerPatch::load_merged`).
 
+## Null tests against Kontakt
+
+Seeded Kontakt renders (KSP seed 777, the KSP Seed CLAP before Kontakt) are
+on voyager in `~/orchestra-ab/batch/<mode>-seed777-<tag>/` (`mojo_<tag>.wav`
+the stem, `seed_<tag>.rpp` the project), made by
+`orchestra/generators/mojo_kontakt.py`. To null one against Studio:
+
+```sh
+# the probe MIDI and its manifest (deterministic: the same file Kontakt played)
+python3 -I orchestra/generators/mojo_probe.py sustains Trumpet sustains.mid sustains_manifest.tsv
+# ours, through Studio's engine with the same seed
+cargo run -p sampler-bank --example render_midi -- \
+    features/instruments/sampler/sampler-pack-builder/orchestra/specs/mojo2-horns.styx \
+    "/run/media/AudioHaven/Sampled/Horns/MOJO 2 Horn Section" Trumpet sustains.mid ours.wav --ksp-seed 777
+# the residual per unit (needs numpy)
+python3 -I orchestra/generators/null_test.py sustains_manifest.tsv ours.wav mojo_tp.wav
+```
+
+Measured 2026-12-15 (strict median / worst, dB): Trumpet sustains −60.1 /
+−35.6, Alto Sax sustains −53.0 / −21.0, Trumpet release types −46.9 /
+−34.0, Alto Sax release types −47.4 / −36.2.
+
 ## Not here yet
 
 - **The decoder** (`nki`, `nki-styx`, `ncw`, `nkx`; repository
