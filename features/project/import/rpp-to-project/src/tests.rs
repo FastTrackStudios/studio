@@ -745,3 +745,13 @@ fn pooled_items_are_carried_on_their_pool() {
     assert_eq!(state.automation_items.value_at(volume, 5.0), Some(0.5), "half way up the pool's ramp, a second in");
     assert!(!whats(&notes).iter().any(|what| matches!(what, What::AutomationItems { .. })), "no items left out: {notes:?}");
 }
+
+/// `REC`'s input `| 1024` is a stereo pair from that channel (1026: inputs
+/// 3 and 4); without it, one channel.
+#[test]
+fn a_stereo_record_input_is_carried_as_a_pair() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Keys\n    REC 1 1026 1 0 0 0 0 0\n  >\n  <TRACK\n    NAME Vox\n    REC 1 3 1 0 0 0 0 0\n  >\n>\n";
+    let (state, _) = opened(file);
+    assert_eq!(state.mixer.strip(TrackId(1)).input, Some(Input::Stereo { channel: 2 }));
+    assert_eq!(state.mixer.strip(TrackId(2)).input, Some(Input::Audio { channel: 3 }));
+}

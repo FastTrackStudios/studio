@@ -257,6 +257,13 @@ fn choosing_an_input_from_what_the_card_has_open() {
         "none first, then each open channel by the card's name, or its number"
     );
     assert_eq!(input::input_choices(&[]), vec![("No input".to_owned(), None)], "no inputs open: only none");
+    let five: Vec<String> = (1..=5).map(|n| format!("Card {n}")).collect();
+    assert_eq!(
+        input::stereo_choices(&five),
+        vec![("Input 1/2".to_owned(), Input::Stereo { channel: 0 }), ("Input 3/4".to_owned(), Input::Stereo { channel: 2 })],
+        "pairs as far as both are open: 5 has none"
+    );
+    assert_eq!(input::record_input_label(Some(Input::Stereo { channel: 2 })), "in 3/4");
     let bass = strip("4");
     let second = Some(Input::Audio { channel: 1 });
     assert_eq!(gesture::choose_input(&bass, second), mixer(MixerAction::SetInput { id: BASS, input: second }));
