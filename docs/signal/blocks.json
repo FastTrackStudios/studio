@@ -3666,171 +3666,456 @@
       "algorithm_parameter": "profile",
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knobb",
+            "knobc",
+            "knobd",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 0,
           "name": "Juno",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 1,
           "name": "CE-2",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 2,
           "name": "Dimension",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 3,
           "name": "Small Clone",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 4,
           "name": "Tri-Chorus",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 5,
           "name": "SCF",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 6,
           "name": "Julia",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knobb",
+            "knobc",
+            "knobd",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 7,
           "name": "Bucket Brigade",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knobb",
+            "knobc",
+            "knobd",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 8,
           "name": "Tape",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knobb",
+            "knobc",
+            "knobd",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 9,
           "name": "Orbit",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "100-mod-chorus",
+            "fx_row": "100-mod-chorus",
+            "ipad": "100-mod-chorus-ipad",
+            "namespace": "mod",
+            "phone": "100-mod-chorus-phone",
+            "row": null
+          },
           "index": 10,
           "name": "Clean",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "104-mod-flanger",
+            "fx_row": "104-mod-flanger",
+            "ipad": "104-mod-flanger-ipad",
+            "namespace": "mod",
+            "phone": "104-mod-flanger-phone",
+            "row": null
+          },
           "index": 11,
           "name": "Flanger",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "knoba",
+            "knobb",
+            "knobc",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "104-mod-flanger",
+            "fx_row": "104-mod-flanger",
+            "ipad": "104-mod-flanger-ipad",
+            "namespace": "mod",
+            "phone": "104-mod-flanger-phone",
+            "row": null
+          },
           "index": 12,
           "name": "Analog Flanger",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "102-motion-vibrato",
+            "fx_row": "102-motion-vibrato",
+            "ipad": "102-motion-vibrato-ipad",
+            "namespace": "motion",
+            "phone": "102-motion-vibrato-phone",
+            "row": null
+          },
           "index": 13,
           "name": "Vibrato",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "102-motion-vibrato",
+            "fx_row": "102-motion-vibrato",
+            "ipad": "102-motion-vibrato-ipad",
+            "namespace": "motion",
+            "phone": "102-motion-vibrato-phone",
+            "row": null
+          },
           "index": 14,
           "name": "CE-1 Vibrato",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "102-motion-vibrato",
+            "fx_row": "102-motion-vibrato",
+            "ipad": "102-motion-vibrato-ipad",
+            "namespace": "motion",
+            "phone": "102-motion-vibrato-phone",
+            "row": null
+          },
           "index": 15,
           "name": "Juno Vibrato",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "101-motion-tremolo",
+            "fx_row": "101-motion-tremolo",
+            "ipad": "101-motion-tremolo-ipad",
+            "namespace": "motion",
+            "phone": "101-motion-tremolo-phone",
+            "row": null
+          },
           "index": 16,
           "name": "Opto",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "101-motion-tremolo",
+            "fx_row": "101-motion-tremolo",
+            "ipad": "101-motion-tremolo-ipad",
+            "namespace": "motion",
+            "phone": "101-motion-tremolo-phone",
+            "row": null
+          },
           "index": 17,
           "name": "Stereo",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "depth",
+            "mix",
+            "profile",
+            "rate"
+          ],
+          "face": {
+            "desktop": "101-motion-tremolo",
+            "fx_row": "101-motion-tremolo",
+            "ipad": "101-motion-tremolo-ipad",
+            "namespace": "motion",
+            "phone": "101-motion-tremolo-phone",
+            "row": null
+          },
           "index": 18,
           "name": "Harmonic",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "knoba"
+          ],
+          "face": {
+            "desktop": "30-wah-unit",
+            "fx_row": "30-wah-row",
+            "ipad": null,
+            "namespace": "wah",
+            "phone": "30-wah-phone",
+            "row": "30-wah-row"
+          },
           "index": 19,
           "name": "Auto Wah",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "knoba"
+          ],
+          "face": {
+            "desktop": "30-wah-unit",
+            "fx_row": "30-wah-row",
+            "ipad": null,
+            "namespace": "wah",
+            "phone": "30-wah-phone",
+            "row": "30-wah-row"
+          },
           "index": 20,
           "name": "Pedal",
-          "status": "no face"
+          "status": "family face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "knoba"
+          ],
+          "face": {
+            "desktop": "30-wah-unit",
+            "fx_row": "30-wah-row",
+            "ipad": null,
+            "namespace": "wah",
+            "phone": "30-wah-phone",
+            "row": "30-wah-row"
+          },
           "index": 21,
           "name": "Rhythmic",
-          "status": "no face"
+          "status": "family face"
         }
       ],
       "kind": "modulation",
       "never_bound": [
-        "profile",
-        "rate",
-        "depth",
-        "mix",
         "output",
-        "knoba",
-        "knobb",
-        "knobc",
-        "knobd",
         "rate_sync",
         "rate_div"
       ],
@@ -3853,61 +4138,129 @@
       "algorithm_parameter": "algo",
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 0,
           "name": "PSOLA",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 1,
           "name": "WSOLA",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 2,
           "name": "Granular",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 3,
           "name": "Spectral",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 4,
           "name": "Poly Octave",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 5,
           "name": "Octave Divider",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "mix",
+            "semitones"
+          ],
+          "face": {
+            "desktop": "33-pitch-voices",
+            "fx_row": "33-pitch-voices",
+            "ipad": null,
+            "namespace": "pitch",
+            "phone": "32-octaver-phone",
+            "row": null
+          },
           "index": 6,
           "name": "Sub (PLL)",
-          "status": "no face"
+          "status": "the kind's face"
         }
       ],
       "kind": "pitch",
       "never_bound": [
-        "semitones",
         "cents",
         "algo",
-        "mix",
         "output"
       ],
       "parameters": [
@@ -3923,35 +4276,67 @@
       "algorithm_parameter": "algo",
       "algorithms": [
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "delay",
+            "detune",
+            "spread",
+            "wet"
+          ],
+          "face": {
+            "desktop": "35-doubler",
+            "fx_row": "35-doubler",
+            "ipad": null,
+            "namespace": "doubler",
+            "phone": "35-doubler-phone",
+            "row": null
+          },
           "index": 0,
           "name": "PSOLA",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "delay",
+            "detune",
+            "spread",
+            "wet"
+          ],
+          "face": {
+            "desktop": "35-doubler",
+            "fx_row": "35-doubler",
+            "ipad": null,
+            "namespace": "doubler",
+            "phone": "35-doubler-phone",
+            "row": null
+          },
           "index": 1,
           "name": "WSOLA",
-          "status": "no face"
+          "status": "the kind's face"
         },
         {
-          "bound": [],
-          "face": null,
+          "bound": [
+            "delay",
+            "detune",
+            "spread",
+            "wet"
+          ],
+          "face": {
+            "desktop": "35-doubler",
+            "fx_row": "35-doubler",
+            "ipad": null,
+            "namespace": "doubler",
+            "phone": "35-doubler-phone",
+            "row": null
+          },
           "index": 2,
           "name": "Granular",
-          "status": "no face"
+          "status": "the kind's face"
         }
       ],
       "kind": "unison",
       "never_bound": [
         "voices",
-        "detune",
-        "spread",
-        "delay",
         "dry",
-        "wet",
         "algo",
         "output"
       ],

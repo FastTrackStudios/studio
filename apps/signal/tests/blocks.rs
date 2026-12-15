@@ -221,29 +221,45 @@ fn worn(doc: &Value, kind: &str, variant: &Variant) -> Option<Worn> {
 /// The inventory: every kind's algorithms, the face each wears and what
 /// of the block its controls reach. `leaves_of(face)` is the face's
 /// controls' addresses (`dly/time`); `web` the kinds a browser makes.
-fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, web: &BTreeSet<String>) -> Inventory {
+/// `anywhere` is every control of every face (`ns/leaf`): a binding whose
+/// control no face has is dead; one the worn face lacks but another face
+/// of its namespace has (the tremolo's Mode, on the vibrato) is not.
+fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere: &BTreeSet<String>, web: &BTreeSet<String>) -> Inventory {
     let kinds = KINDS
         .iter()
         .map(|kind| {
             let parameters = (kind.parameters)();
-            let keys: Vec<String> = parameters.iter().map(|p| signal::parameter_key(&p.id)).collect();
             let mut dead = BTreeSet::new();
             let algorithms = variants(kind, &parameters, doc)
                 .into_iter()
                 .map(|variant| {
                     let face = worn(doc, kind.id, &variant);
                     let (index, name, named) = (variant.index, variant.name.clone(), variant.named() && face.is_some());
+                    // The block as this variant has it: every parameter at its
+                    // default, its algorithm parameter at its own.
+                    let params: Vec<(String, f64)> = parameters
+                        .iter()
+                        .map(|p| {
+                            let key = signal::parameter_key(&p.id);
+                            let value = match (index, kind.algorithm) {
+                                (Some(at), Some(algorithm)) if key == algorithm => at as f64,
+                                _ => p.default,
+                            };
+                            (key, value)
+                        })
+                        .collect();
                     let bound = face.as_ref().map_or_else(BTreeSet::new, |face| {
                         let on_face = leaves_of(&face.file);
-                        let reached = |leaf: &str| on_face.contains(&format!("{}/{leaf}", face.namespace));
-                        for key in &keys {
-                            for (leaf, _) in face_choice::leaves(&face.namespace, &[(key.clone(), 0.5)]) {
-                                if !reached(&leaf) {
-                                    dead.insert((face.file.clone(), leaf));
-                                }
+                        let mut bound = BTreeSet::new();
+                        for (leaf, key) in face_choice::bindings(&face.namespace, &params) {
+                            let address = format!("{}/{leaf}", face.namespace);
+                            if on_face.contains(&address) {
+                                bound.insert(key);
+                            } else if !anywhere.contains(&address) {
+                                dead.insert((face.file.clone(), leaf));
                             }
                         }
-                        keys.iter().filter(|key| face_choice::leaves(&face.namespace, &[((*key).clone(), 0.5)]).iter().any(|(leaf, _)| reached(leaf))).cloned().collect()
+                        bound
                     });
                     Algorithm { index, name, face, named, bound }
                 })
@@ -329,7 +345,7 @@ fn markdown(inventory: &Inventory) -> String {
         let _ = writeln!(out, "Not reached by any face: {}.\n", list(&never));
         if !kind.dead.is_empty() {
             let dead: Vec<String> = kind.dead.iter().map(|(face, leaf)| format!("`{leaf}` on `{face}`")).collect();
-            let _ = writeln!(out, "Bound to a control the face doesn't have: {}.\n", dead.join(", "));
+            let _ = writeln!(out, "Bound to a control no face has: {}.\n", dead.join(", "));
         }
     }
     let _ = writeln!(out, "## Not inventoried yet\n");
@@ -424,7 +440,8 @@ fn the_inventory_is_what_the_code_says_and_every_gap_is_listed() {
     let doc: Value = serde_json::from_str(&plugin_faces::rig_faces::manifest()).expect("the manifest");
     let leaves = face_leaves();
     let leaves_of = |file: &str| leaves.get(file).cloned().unwrap_or_default();
-    let inventory = inventory(&doc, &leaves_of, &web_kinds(&root));
+    let anywhere: BTreeSet<String> = leaves.values().flatten().cloned().collect();
+    let inventory = inventory(&doc, &leaves_of, &anywhere, &web_kinds(&root));
     let update = std::env::var_os("UPDATE_BLOCKS").is_some();
     let docs = root.join("docs/signal");
     std::fs::create_dir_all(&docs).expect("docs/signal");
@@ -463,4 +480,34 @@ fn a_face_is_found_by_its_desktop_or_its_row_file() {
     assert_eq!(tiers.phone.as_deref(), Some("51-gate-phone"));
     assert_eq!(tiers.ipad, None);
     assert!(entry_of(&doc, "nothing").is_none());
+}
+
+/// The modulation faces' knobs by role, their families and their Engine
+/// switch, as `face_binding` holds them, are the modulation contract's.
+#[test]
+fn the_modulation_faces_follow_the_contracts_profiles() {
+    use modulation::profiles::{Character, PROFILES};
+    let knobs = ["knoba", "knobb", "knobc", "knobd"];
+    for (index, profile) in PROFILES.iter().enumerate() {
+        let params: Vec<(String, f64)> = std::iter::once(("profile".to_string(), index as f64)).chain(knobs.iter().map(|k| ((*k).to_string(), 0.5))).collect();
+        let family = match profile.id {
+            id if id.starts_with("trem") => "tremolo",
+            id if id.starts_with("wah") => "wah",
+            id if id.starts_with("flanger") => "flanger",
+            id if id.starts_with("vibrato") => "vibrato",
+            _ => "chorus",
+        };
+        assert_eq!(face_choice::machine("modulation", None, Some(index as f64)).as_deref(), Some(family), "{}", profile.id);
+        for (role, namespace, leaf) in [(Character::Colour, "mod", "color"), (Character::Feedback, "mod", "feedback"), (Character::Width, "mod", "width"), (Character::Position, "wah", "position")] {
+            let slot = profile.voicing.knobs.iter().position(|k| k.role == role);
+            let bound = face_choice::bindings(namespace, &params).into_iter().find(|(l, _)| l == leaf).map(|(_, key)| key);
+            assert_eq!(bound, slot.map(|s| knobs[s].to_string()), "{} {role:?}", profile.id);
+        }
+    }
+    // The Engine switch's options are the chorus profiles of those names.
+    let engines = ["Clean", "Bucket Brigade", "Tape", "Orbit", "Juno", "CE-2", "Dimension", "Small Clone", "Tri-Chorus", "SCF", "Julia"];
+    for (at, name) in engines.iter().enumerate() {
+        let (_, profile) = face_choice::to_block("mod", "engine", at as f64).expect("every engine is a chorus");
+        assert_eq!(PROFILES[profile as usize].name, *name);
+    }
 }
