@@ -103,9 +103,10 @@ pub enum What {
     /// A pan law out of the mixer's range (`project/mixer`): the project's
     /// default law is kept instead.
     PanLaw { law: f64 },
-    /// A container of effects (REAPER 7's): the chain here is one effect
-    /// after another (`project/fx-chain`, to become the block system's).
-    FxContainer { name: String },
+    /// A container of effects (REAPER 7's) routing more than a stereo pair
+    /// inside: its effects play in the chain, in order, on the first two
+    /// channels (`project/fx-chain`, to become the block system's).
+    FxContainer { name: String, channels: i32 },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
     /// An effect of a format no host loads (REAPER's video processors):

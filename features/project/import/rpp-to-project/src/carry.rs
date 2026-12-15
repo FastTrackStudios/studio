@@ -16,6 +16,7 @@ use project::TrackEntry;
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use rpp::{
     FxChainNode, FxPlugin, PluginType, ReaperProject,
+    plugin_state::SavedState,
     facade::{MidiDestinationChannel, MidiSourceChannel},
     types::{
         envelope::EnvelopePointShape,
@@ -402,8 +403,30 @@ fn effect_id(plugin: &FxPlugin) -> EffectId {
         PluginType::Video => "video",
         PluginType::Other(other) => other.as_str(),
     };
+    // A VST3 is found by its class id (REAPER's header names it); one
+    // whose header doesn't, by its file as before.
+    if let Some(class) = plugin.vst3_class_id() {
+        return EffectId::new(format!("vst3:{class}"));
+    }
     let file = if plugin.file.is_empty() { &plugin.name } else { &plugin.file };
     EffectId::new(format!("{}:{file}", format.to_lowercase()))
+}
+
+/// What a slot keeps of a plug-in's state: a VST3's or a CLAP's own bytes
+/// as its host loads them, base64 (`signal::Block::state`); anything else
+/// REAPER's text of it, as it was.
+fn slot_state(plugin: &FxPlugin) -> Option<String> {
+    use base64::Engine as _;
+    let own = match plugin.saved_state() {
+        Some(SavedState::Vst3 { component, controller }) => Some(plugin_host::State::vst3(&component, &controller).0),
+        Some(SavedState::Clap(stream)) => Some(stream),
+        Some(SavedState::Vst2(_)) | None => None,
+    };
+    if let Some(bytes) = own {
+        return Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+    }
+    let text = if plugin.raw_block.is_empty() { plugin.state_data.join("\n") } else { plugin.raw_block.clone() };
+    (!text.is_empty()).then_some(text)
 }
 
 /// A chain's effects as a signal chain of one layer (REAPER's is one
@@ -420,14 +443,7 @@ pub(crate) fn chain(
 ) -> (effect_chains::OwnedChain, Vec<Envelope>) {
     let mut slots = Vec::new();
     let mut envelopes = Vec::new();
-    for node in nodes {
-        let plugin = match node {
-            FxChainNode::Plugin(plugin) => plugin,
-            FxChainNode::Container(container) => {
-                notes.add(place, What::FxContainer { name: container.name.clone() });
-                continue;
-            }
-        };
+    for (plugin, in_bypassed) in flattened(nodes, place, notes) {
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
@@ -437,11 +453,10 @@ pub(crate) fn chain(
             continue;
         }
         let id = numbers.slot();
-        let state = if plugin.raw_block.is_empty() { plugin.state_data.join("\n") } else { plugin.raw_block.clone() };
         slots.push(Slot {
-            enabled: !plugin.bypassed,
+            enabled: !plugin.bypassed && !in_bypassed,
             offline: plugin.offline,
-            state: (!state.is_empty()).then_some(state),
+            state: slot_state(plugin),
             ..Slot::new(id, effect, plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
         });
         for from in &plugin.param_envelopes {
@@ -476,6 +491,33 @@ pub(crate) fn chain(
 }
 
 /// REAPER's automation mode number (0 trim/read … 4 latch, 5 latch preview).
+/// Every plug-in in `nodes`, in the order it plays: a container's in its
+/// place (REAPER 7's containers run their effects one after another, as a
+/// chain does), each with whether a container around it is bypassed. A
+/// container whose channels aren't a plain stereo pair is played on its
+/// first two, said so.
+fn flattened<'a>(nodes: &'a [FxChainNode], place: &Place, notes: &mut Notes) -> Vec<(&'a FxPlugin, bool)> {
+    let mut out = Vec::new();
+    for node in nodes {
+        match node {
+            FxChainNode::Plugin(plugin) => out.push((plugin, false)),
+            FxChainNode::Container(container) => {
+                if let Some([_, channels, ..]) = container.container_cfg
+                    && channels > 2
+                {
+                    notes.add(place, What::FxContainer { name: container.name.clone(), channels });
+                }
+                if container.parallel {
+                    notes.add(place, What::ParallelFx { name: container.name.clone() });
+                }
+                let off = container.bypassed || container.offline;
+                out.extend(flattened(&container.children, place, notes).into_iter().map(|(plugin, inner)| (plugin, inner || off)));
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn mode(number: i32) -> Mode {
     match number {
         1 => Mode::Read,

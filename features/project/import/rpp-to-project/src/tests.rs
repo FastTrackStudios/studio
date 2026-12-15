@@ -206,6 +206,76 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
 }
 
+/// A track whose chain is `chain` (REAPER's lines, indented as it writes them).
+fn one_chain(chain: &str) -> String {
+    format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Kick\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n{chain}\n    >\n  >\n>\n")
+}
+
+/// REAPER's VST3 block around `component` and `controller`: its header (two
+/// pins in, two out), the plug-in's bytes, the trailer; each its own base64.
+fn reaper_vst3(component: &[u8], controller: &[u8]) -> String {
+    use base64::Engine as _;
+    let mut payload = Vec::new();
+    for (part, flag) in [(component, 1u32), (controller, 0)] {
+        payload.extend((part.len() as u32).to_le_bytes());
+        payload.extend(flag.to_le_bytes());
+        payload.extend(part);
+    }
+    let mut header: Vec<u8> = Vec::new();
+    for word in [0x7c87_9f8cu32, 0xfeed_5eee, 2, 1, 0, 2, 0, 2, 1, 0, 2, 0] {
+        header.extend(word.to_le_bytes());
+    }
+    header.extend((payload.len() as u32).to_le_bytes());
+    header.extend([1, 0, 0, 0, 0xff, 0xff, 0, 0]);
+    let lines: Vec<String> = [header, payload, vec![0; 6]].iter().map(|segment| base64::engine::general_purpose::STANDARD.encode(segment)).collect();
+    format!(
+        "      <VST \"VST3: ValhallaRoom (Valhalla DSP, LLC)\" ValhallaRoom.vst3 0 \"\" 2089262988{{5653545275756D76616C68616C6C6172}} \"\"\n        {}\n      >\n      FXID {{1}}",
+        lines.join("\n        ")
+    )
+}
+
+#[test]
+fn a_vst3_opens_by_its_class_id_with_its_own_state_as_its_host_keeps_it() {
+    use base64::Engine as _;
+    let (state, notes) = opened(&one_chain(&format!("      BYPASS 0 0 0\n{}", reaper_vst3(b"VstW room", b"ctl"))));
+    assert_eq!(notes, []);
+    let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
+    let [room] = chain.lanes[0].blocks.as_slice() else { panic!("one block: {chain:?}") };
+    assert_eq!(room.kind.processor().to_string(), "vst3:5653545275756D76616C68616C6C6172");
+    let bytes = base64::engine::general_purpose::STANDARD.decode(room.state.as_deref().expect("a state")).expect("base64");
+    assert_eq!(plugin_host::State(bytes).vst3_parts(), Some((&b"VstW room"[..], &b"ctl"[..])));
+}
+
+#[test]
+fn a_containers_effects_play_in_its_place_and_bypassing_it_bypasses_them() {
+    let js = |name: &str, n: u32| format!("      BYPASS 0 0 0\n      <JS {name} \"\"\n        0 - -\n      >\n      FXID {{{n}}}");
+    let container = |name: &str, bypass: u32, cfg: &str, inside: &str| {
+        format!("      BYPASS {bypass} 0 0\n      <CONTAINER Container {name}\n        CONTAINER_CFG {cfg}\n        SHOW 0\n        LASTSEL 0\n        DOCKED 0\n{inside}\n      >\n      FXID {{9}}")
+    };
+    let chain = [
+        js("utility/first", 1),
+        container("Rescue", 0, "2 2 2 0", &js("utility/rescue", 2)),
+        container("Tone", 1, "2 4 2 0", &format!("{}\n{}", js("utility/tone", 3), container("Inner", 0, "2 2 2 0", &js("utility/inner", 4)))),
+        js("utility/last", 5),
+    ]
+    .join("\n");
+    let (state, notes) = opened(&one_chain(&chain));
+    let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
+    assert_eq!(said, ["track 1 \"Kick\": effect container \"Tone\" routes 4 channels: its effects play in the chain, in order, on the first two"]);
+    let blocks = &state.effects.chain(Chain::Track(TrackId(1))).expect("the chain").lanes[0].blocks;
+    let played: Vec<(String, bool)> = blocks.iter().map(|block| (block.kind.processor().to_string(), block.bypass)).collect();
+    assert_eq!(
+        played,
+        [
+            ("js:utility/first".to_owned(), false),
+            ("js:utility/rescue".to_owned(), false),
+            ("js:utility/tone".to_owned(), true),
+            ("js:utility/inner".to_owned(), true),
+            ("js:utility/last".to_owned(), false),
+        ]
+    );
+}
+
 #[test]
 fn a_video_effect_is_noted_and_left_out_and_the_rest_of_its_chain_kept() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <VIDEO_EFFECT \"Video processor\" \"\"\n      >\n      FXID {1}\n      BYPASS 0 0 0\n      <JS \"utility/volume\" \"\"\n        0.000000 - - - - -\n      >\n      FXID {2}\n    >\n  >\n>\n";

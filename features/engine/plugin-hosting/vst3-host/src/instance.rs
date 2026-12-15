@@ -125,18 +125,12 @@ impl Made {
     /// Its state: the component's bytes and the controller's, each with
     /// its length first.
     pub fn save(&self) -> State {
-        let (component, controller) = (self.component_state(), self.controller_state());
-        let mut bytes = Vec::with_capacity(8 + component.len() + controller.len());
-        for part in [&component, &controller] {
-            bytes.extend_from_slice(&(part.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(part);
-        }
-        State(bytes)
+        State::vst3(&self.component_state(), &self.controller_state())
     }
 
     /// Load what [`save`](Self::save) gave.
     pub fn load(&self, state: &State) -> Result<(), String> {
-        let (component, controller) = split(&state.0).ok_or("not a VST3 state of this host's")?;
+        let (component, controller) = state.vst3_parts().ok_or("not a VST3 state of this host's")?;
         let stream = ComWrapper::new(Stream::of(component));
         let reading = stream.to_com_ptr::<IBStream>().ok_or("a stream")?;
         // SAFETY: a live component reading our stream.
@@ -365,33 +359,4 @@ pub(crate) fn wide(text: &[u16]) -> String {
 /// What a plug-in wrote into a stream.
 fn drop_wrapper(stream: ComWrapper<Stream>) -> Vec<u8> {
     stream.bytes()
-}
-
-/// The two parts of a saved state.
-fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
-    let part = |from: &[u8]| -> Option<(usize, usize)> {
-        let length = u32::from_le_bytes(from.get(..4)?.try_into().ok()?) as usize;
-        (from.len() >= 4 + length).then_some((4, 4 + length))
-    };
-    let (start, end) = part(bytes)?;
-    let component = &bytes[start..end];
-    let rest = &bytes[end..];
-    let (start, end) = part(rest)?;
-    Some((component, &rest[start..end]))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_saved_state_splits_back_into_its_two_halves() {
-        let mut bytes = Vec::new();
-        for part in [&b"component"[..], &b"ctl"[..]] {
-            bytes.extend_from_slice(&(part.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(part);
-        }
-        assert_eq!(split(&bytes), Some((&b"component"[..], &b"ctl"[..])));
-        assert_eq!(split(&bytes[..6]), None, "cut short");
-    }
 }
