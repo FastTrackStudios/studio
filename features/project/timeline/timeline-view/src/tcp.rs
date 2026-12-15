@@ -45,7 +45,7 @@ pub fn row_height(look: &Look) -> f32 {
 
 /// What a row's controls are called in a page (`@name`) and to a script
 /// (`data-control`): the same word.
-const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
+const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "input", "monitor", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
 
 /// `track`'s fields for `tcp.row`: what the spec lists for it.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
@@ -125,6 +125,110 @@ pub(crate) struct RowAt<'a> {
     pub(crate) hover: Option<&'static str>,
 }
 
+/// What an armed row's input list offers, asked as it opens: the sound
+/// card's open input channels by name (the first the engine's input 1),
+/// the devices it can record from (each with whether it's the one open),
+/// and choosing one of them. The app provides it; without one the list
+/// offers only "No input".
+#[derive(Clone, Copy)]
+pub struct Inputs {
+    pub names: Callback<(), Vec<String>>,
+    pub devices: Callback<(), Vec<(String, bool)>>,
+    pub choose_device: Callback<String>,
+}
+
+/// How many channel buttons an input list's grid holds a line.
+const CHANNELS_A_LINE: usize = 8;
+
+/// An armed row's input list, open under its input field: no input, the
+/// open device's channels as a grid of numbers, then the devices to
+/// record from. A choice sets the track's input (or opens the device) and
+/// shuts the list.
+#[component]
+fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen: EventHandler<()>) -> Element {
+    let execute = use_execute();
+    let inputs = try_use_context::<Inputs>();
+    let names = inputs.map(|inputs| inputs.names.call(())).unwrap_or_default();
+    let devices = inputs.map(|inputs| inputs.devices.call(())).unwrap_or_default();
+    let mut choices = mixer_view_model::input::input_choices(&names).into_iter();
+    let (none_label, _) = choices.next().expect("no input comes first");
+    let channels: Vec<(String, Option<mixer::Input>)> = choices.collect();
+    let open = devices.iter().find(|(_, open)| *open).map(|(device, _)| device.clone());
+    let cell = (width - 2.0) / CHANNELS_A_LINE as f32;
+    let choose = move |input: Option<mixer::Input>, track: Track| {
+        move |evt: MouseEvent| {
+            evt.stop_propagation();
+            run(execute, "input", strip_gesture::choose_input(&track, input));
+            onchosen.call(());
+        }
+    };
+    rsx! {
+        div {
+            "data-input-list": "",
+            style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; z-index:50; display:flex; flex-direction:column; \
+                    background:#18181b; border:1px solid #3f3f46; font-size:11px; color:#e4e4e7;",
+            onmousedown: move |evt: MouseEvent| evt.stop_propagation(),
+            onclick: move |evt: MouseEvent| evt.stop_propagation(),
+            div {
+                "data-input-choice": "none",
+                style: "padding:3px 8px; height:15px; cursor:pointer; background:{choice_ground(track.record_input.is_none())};",
+                onclick: choose(None, track.clone()),
+                "{none_label}"
+            }
+            if !channels.is_empty() {
+                div { style: "padding:3px 8px 1px; height:13px; font-size:10px; color:#a1a1aa; overflow:hidden;", "{open.clone().unwrap_or_default()}" }
+                div {
+                    style: "display:flex; flex-wrap:wrap;",
+                    for (label, input) in channels {
+                        {
+                            let chosen = track.record_input == input;
+                            let number = match input { Some(mixer::Input::Audio { channel }) => channel + 1, _ => 0 };
+                            rsx! {
+                                div {
+                                    key: "{number}",
+                                    "data-input-choice": "{number}",
+                                    title: "{label}",
+                                    style: "width:{cell}px; height:18px; line-height:18px; text-align:center; cursor:pointer; background:{choice_ground(chosen)};",
+                                    onclick: choose(input, track.clone()),
+                                    "{number}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !devices.is_empty() {
+                div { style: "padding:5px 8px 1px; height:13px; font-size:10px; color:#a1a1aa; border-top:1px solid #3f3f46;", "Record from" }
+                for (device, open) in devices {
+                    {
+                        let choosing = device.clone();
+                        rsx! {
+                            div {
+                                key: "{device}",
+                                "data-input-device": "{device}",
+                                style: "padding:2px 8px; height:15px; overflow:hidden; cursor:pointer; background:{choice_ground(open)};",
+                                onclick: move |evt: MouseEvent| {
+                                    evt.stop_propagation();
+                                    if let Some(inputs) = inputs {
+                                        inputs.choose_device.call(choosing.clone());
+                                    }
+                                    onchosen.call(());
+                                },
+                                "{device}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An input list's row's ground: the track's own input lit.
+fn choice_ground(chosen: bool) -> &'static str {
+    if chosen { "#27272a" } else { "transparent" }
+}
+
 /// One track's row in the panel, drawn by the pack's `tcp.row`.
 ///
 /// Public so a test, a playground or a design review can photograph a row
@@ -176,11 +280,14 @@ pub fn TrackRow(
     let look = use_look();
     let execute = use_execute();
     let mut hover = use_signal(|| None::<&'static str>);
+    let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
     let at = RowAt { index, height, depth, selected, collapsed, renaming: renaming.as_deref(), hover: hover() };
     let values = row_values(&look, &track, at);
     let drawn = painted::draw(&look, "tcp.row", (width, height), &values, &format!("tcp{}", track.guid));
     let meter = drawn.slot("meter").map(|(at, ink)| (at, ink.to_owned()));
+    // The input list hangs under the input field, while the field is there.
+    let input_field = drawn.target("input").filter(|_| choosing_input());
 
     rsx! {
         div {
@@ -229,12 +336,18 @@ pub fn TrackRow(
                                     "mute" => run(execute, "mute", strip_gesture::toggle_mute(&track)),
                                     "solo" => run(execute, "solo", strip_gesture::toggle_solo(&track)),
                                     "arm" => run(execute, "arm", strip_gesture::toggle_arm(&track)),
+                                    "monitor" => run(execute, "monitor", strip_gesture::step_monitoring(&track)),
                                     "phase" => run(execute, "phase", strip_gesture::toggle_phase(&track)),
                                     "routing" => run(execute, "routing", strip_gesture::toggle_parent_send(&track)),
                                     _ => {}
                                 }
                             },
                             onclick: move |evt: MouseEvent| {
+                                if name == "input" {
+                                    evt.stop_propagation();
+                                    choosing_input.toggle();
+                                    return;
+                                }
                                 let handler = match name {
                                     "folder" => onfoldertoggle,
                                     "envelopes" => onenvelopes,
@@ -257,6 +370,15 @@ pub fn TrackRow(
                             },
                         }
                     }
+                }
+            }
+            if let Some(field) = input_field {
+                InputList {
+                    track: track.clone(),
+                    left: field.x0 as f32,
+                    top: field.y1 as f32,
+                    width: field.width() as f32,
+                    onchosen: move |()| choosing_input.set(false),
                 }
             }
         }
