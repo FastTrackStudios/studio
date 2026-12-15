@@ -4,7 +4,9 @@
 // `/home`), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
-// Overview. The console must stay free of errors. Screenshots of the
+// Overview. Ignition is its view alone (docs/apps.md, "No launchers"): it
+// lands on the set's live page, the set loaded from the foot's set button,
+// with no Overview, Open, Back or places. The console must stay free of errors. Screenshots of the
 // Overview and each view's tabs go to the shots folder; the wasm each
 // bundle ships is weighed (raw and brotli, as dx wrote it).
 //
@@ -53,7 +55,9 @@ const APPS = [
   },
   {
     name: "ignition", package: "ignition-web",
-    places: ["Home", "Setlists", "Shows"], own: "Shows", foreign: "/signal",
+    places: [], own: null, foreign: "/signal",
+    // Its view alone: no Overview, Open, Back or places in front of it.
+    alone: true,
     overview: ["Overview"],
     view: ["Ignition", "Looks", "FX", "Rig"],
     // Its More: the lighting cue list, the rig's addresses, colour presets.
@@ -250,6 +254,43 @@ async function run() {
   const on = () => js(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab ?? ""`);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+  // An app that is its view alone (Ignition): the set's live page at once,
+  // the set named on the foot's button and loaded from its sheet; every tab
+  // of the view shows its page; no Overview, Open, Back or places; a link to
+  // another app's place lands on the live page too.
+  const aloneWalk = async (app, tag, label, origin) => {
+    const landed = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean); return t.includes(${JSON.stringify(app.view[0])}) && document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])} && t; })()`, 20000);
+    check(`${tag}: lands on the live page, ${app.view.join(" · ")}`, same(landed, app.more ? [...app.view, "More"] : app.view), landed ? landed.join(" · ") : (await pill()).join(" · "));
+    const nothingInFront = await js(`!document.querySelector("[data-home-press=open-view]") && !document.querySelector("[data-home-press=back]") && !document.querySelector("[data-home-sidebar]") && ![...document.querySelectorAll("[data-home-pill] [data-home-tab]")].some((b) => b.dataset.homeTab === "Overview")`);
+    check(`${tag}: no Overview, Open, Back or places in front of it`, nothingInFront === true);
+    const named = await until(`document.querySelector("[data-home-press=sets]")?.dataset.homeSetOpen ?? ""`, 10000);
+    check(`${tag}: the set's button names the set`, named === "Sunday Morning", named || "no set button");
+    await press("[data-home-press=sets]");
+    const sheet = await until(`(() => { const s = [...document.querySelectorAll("[data-home-sets-sheet] [data-home-set]")].map((b) => b.dataset.homeSet); return s.length && s; })()`, 10000);
+    check(`${tag}: Load a setlist lists the sets and Realtime`, !!sheet && sheet.includes("Sunday Morning") && sheet.includes("realtime"), sheet ? sheet.join(" · ") : "no sheet");
+    await wait(400);
+    await shot(`${app.name}-${label}-load-a-setlist`);
+    await js(`document.querySelector(".ln-scrim")?.click()`);
+    await until(`!document.querySelector("[data-home-sets-sheet]")`, 5000);
+    for (const tab of app.view) {
+      await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
+      const here = await until(`(document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}) && (${app.shows(tab)})`, 30000);
+      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
+      if (tab === app.view[0]) {
+        const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
+        const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
+        check(`${tag}: the stage draws`, stage?.stage === "drawn", stage ? `${stage.stage}, ${stage.pictures} picture(s), fed ${stage.fed}, ${stage.lit} lit` : "no stage");
+        await wait(1500);
+      } else {
+        await wait(400);
+      }
+      if (tab === app.view[0] || label === "desktop") await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+    }
+    await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
+    const foreign = await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])}`, 60000);
+    check(`${tag}: ${app.foreign} (another app's) lands on the live page`, foreign === true, foreign ? "" : `on ${await on()}`);
+  };
+
   // What only a deploy has (APPS_LIVE): headers, the SPA fallback, config.json,
   // and Sign in going to the issuer with this app's own callback.
   const deployed = async (app, origin) => {
@@ -337,6 +378,9 @@ async function run() {
         const failed = await js(`document.querySelector("[data-opening-failed]")?.textContent ?? ""`);
         check(`${tag}: opens`, !failed && !!(await js(`!!document.querySelector("[data-studio-web]")`)), failed || `${Date.now() - t0} ms`);
 
+        if (app.alone) {
+          await aloneWalk(app, tag, label, origin);
+        } else {
         // Lands on the set's Overview: its songs, its own tabs, Open.
         const overview = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]") && document.body.innerText`, 20000);
         check(`${tag}: lands on the set's Overview with Open`, !!overview, overview ? overview.slice(0, 100).replace(/\s+/g, " ") : (await js(`document.body.innerText.slice(0, 160)`)).replace(/\s+/g, " "));
@@ -410,6 +454,7 @@ async function run() {
         const lands = await until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && { t, on: document.querySelector("[data-home-place][aria-current=page]")?.dataset.homePlace, note: document.querySelector("[data-note]")?.textContent ?? "" }; })()`, 60000);
         check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands && same(lands.t, app.places) && lands.on === "Home" && / is in /.test(lands.note), lands ? `${lands.on}; ${lands.note}` : "no page");
         await shot(`${app.name}-${label}-navigation-foreign-link`);
+        }
         // Missing by design: config.json (none: the made-up library) and the
         // venue's areas.json (read as optional). Listed, not failed.
         const expected = (line) => /404/.test(line) && /\/config\.json|\/areas\.json/.test(line);
@@ -422,8 +467,10 @@ async function run() {
       await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       const beforeLinks = errors.length;
       await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture` });
-      const deep = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]")`, 60000);
-      check(`${app.name}: /setlists/<name> opens that setlist's Overview`, !!deep, deep ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
+      const deep = app.alone
+        ? await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])} && !!document.querySelector('[data-home-set-open="Sunday Morning"]')`, 60000)
+        : await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]")`, 60000);
+      check(`${app.name}: /setlists/<name> opens that setlist${app.alone ? "'s live page" : "'s Overview"}`, !!deep, deep ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
       await shot(`${app.name}-desktop-deeplink`);
       await page("Page.navigate", { url: `${origin}/home?fixture` });
       const homeOpened = await until(`!!document.querySelector("[data-studio-web]")`, 60000);
