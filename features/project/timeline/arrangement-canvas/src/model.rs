@@ -511,6 +511,51 @@ pub struct BandMark {
     pub key: u64,
 }
 
+/// The page a marker on the Markers band is drawn with.
+pub const MARKER_PAGE: &str = "band.marker";
+
+/// The least a marker is drawn, px: its pole and flag, whatever is near.
+const MARKER_LEAST: f64 = 10.0;
+
+/// How wide marker `marks[n]` is drawn at `zoom` (px a second): its own
+/// width, ending 4 px before the next marker on its band, so two near one
+/// another don't write over each other's names (its page cuts its name
+/// short instead); never under its pole and flag. Any other mark: its own.
+#[must_use]
+pub fn marker_room(marks: &[BandMark], n: usize, zoom: f64) -> f64 {
+    let Some(mark) = marks.get(n).filter(|mark| mark.page == MARKER_PAGE) else {
+        return marks.get(n).map_or(0.0, |mark| mark.width);
+    };
+    let next = marks.iter().filter(|other| other.page == MARKER_PAGE && other.band == mark.band && other.start > mark.start).map(|other| other.start).fold(f64::INFINITY, f64::min);
+    let gap = (next - mark.start) * zoom - 4.0;
+    mark.width.min(gap).max(MARKER_LEAST)
+}
+
+#[cfg(test)]
+mod marker_room_tests {
+    use super::{BandMark, MARKER_PAGE, marker_room};
+    use theme::pages::Values;
+
+    fn mark(start: f64, page: &'static str) -> BandMark {
+        BandMark { band: 1, start, nudge: 0.0, end: None, width: 80.0, page, values: Values::new(), key: 0 }
+    }
+
+    #[test]
+    fn a_marker_ends_before_the_next_so_names_never_overlap() {
+        let marks = [mark(0.0, MARKER_PAGE), mark(1.0, MARKER_PAGE), mark(10.0, MARKER_PAGE)];
+        assert_eq!(marker_room(&marks, 0, 30.0), 26.0, "the next 30 px on: 26 px, its name cut");
+        assert_eq!(marker_room(&marks, 1, 30.0), 80.0, "room enough: its own width");
+        assert_eq!(marker_room(&marks, 2, 30.0), 80.0, "the last: its own width");
+        assert_eq!(marker_room(&marks, 0, 2.0), 10.0, "never under its pole and flag");
+    }
+
+    #[test]
+    fn only_markers_are_cut() {
+        let marks = [mark(0.0, "band.tempo"), mark(0.1, MARKER_PAGE)];
+        assert_eq!(marker_room(&marks, 0, 30.0), 80.0);
+    }
+}
+
 /// A line a region's edge or a marker drops through the lanes, from under
 /// its band: where (seconds), its colour, at what strength. Drawn in order
 /// (the last over the rest).
