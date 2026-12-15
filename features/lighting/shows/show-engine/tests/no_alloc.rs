@@ -145,6 +145,8 @@ fn the_evaluator_allocates_nothing_while_the_show_is_edited_and_played_by_hand()
                     metronome: false,
                     rate: 1.0,
                     fraction: 0.0,
+                    looping: Default::default(),
+                    meter: Default::default(),
                 });
             }
             rig.run(&mut processor, &block);

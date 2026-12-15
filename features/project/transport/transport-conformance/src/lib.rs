@@ -78,6 +78,8 @@ pub fn every_action_does_what_the_rule_says<R: Rig>(new: impl Fn(TransportState)
         SetLoopRange { start: 1.0, end: 3.0 },
         SetLooping { on: true },
         SetMetronome { on: false },
+        SetMeter { numerator: 7, denominator: 8 },
+        SetMeter { numerator: 7, denominator: 7 },
         Stop,
         Stop,
         Seek { seconds: 2.0 },

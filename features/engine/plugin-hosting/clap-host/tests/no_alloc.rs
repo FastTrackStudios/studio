@@ -98,6 +98,8 @@ fn timeline(n: u64) -> TimelineEvent {
         metronome: n.is_multiple_of(50),
         rate: 1.0,
         fraction: 0.0,
+        looping: Default::default(),
+        meter: Default::default(),
     }
 }
 

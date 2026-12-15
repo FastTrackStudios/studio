@@ -53,7 +53,7 @@ fn render_media(media: Arc<Decoded>, rate: f64, keep: bool, seconds: f64) -> (Ve
     while (out.len() as f64) < seconds * HZ {
         rig.clear_inputs(BLOCK);
         let whole = place.floor();
-        let event = TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole };
+        let event = TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole, looping: Default::default(), meter: Default::default(), };
         assert!(rig.input::<Timeline>(0).unwrap().push(event));
         rig.run(&mut processor, &block);
         out.extend_from_slice(&rig.output::<Audio>(0).unwrap().channel(0)[..BLOCK as usize]);
@@ -165,7 +165,7 @@ fn cost_of_keeping_pitch_on_100_stems() {
         let blocks = (10.0 * HZ) as u32 / BLOCK;
         for _ in 0..blocks {
             let whole = place.floor();
-            let event = TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole };
+            let event = TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate, fraction: place - whole, looping: Default::default(), meter: Default::default(), };
             for (_, processor, rig) in &mut players {
                 rig.clear_inputs(BLOCK);
                 rig.input::<Timeline>(0).unwrap().push(event);

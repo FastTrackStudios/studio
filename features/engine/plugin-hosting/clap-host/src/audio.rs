@@ -60,29 +60,42 @@ const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::outpu
 
 /// CLAP's transport for the block that starts with `run`: its tempo, its
 /// place in seconds and in beats (at its tempo, from the start: the
-/// timeline carries no tempo map), and whether it plays. No loop and no time
-/// signature: the timeline carries neither.
+/// timeline carries no tempo map), whether it plays, the time signature and
+/// the bar, and the loop while one is played round
+/// ([`plugin_audio::song_position`], the answer every format gives).
 fn transport_of(run: &Run, rate: f64) -> TransportEvent {
-    let seconds = run.position.0 as f64 / rate;
+    let song = plugin_audio::song_position(run, rate);
+    let seconds_of = |quarters: f64| if song.tempo > 0.0 { quarters * 60.0 / song.tempo } else { 0.0 };
     let mut flags = TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE | TransportFlags::HAS_SECONDS_TIMELINE;
-    if run.playing {
+    if song.playing {
         flags |= TransportFlags::IS_PLAYING;
     }
+    let looping = song.looping.unwrap_or(plugin_host::LoopRange { start: 0.0, end: 0.0 });
+    if song.looping.is_some() {
+        flags |= TransportFlags::IS_LOOP_ACTIVE;
+    }
+    let (signature, bar) = match (song.meter, song.bar()) {
+        (Some(meter), Some(bar)) => {
+            flags |= TransportFlags::HAS_TIME_SIGNATURE;
+            (meter.signature, bar)
+        }
+        _ => (plugin_host::TimeSignature { numerator: 0, denominator: 0 }, plugin_host::Bar { number: 0, start: 0.0 }),
+    };
     TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
         flags,
-        song_pos_beats: BeatTime::from_float(seconds * run.bpm / 60.0),
-        song_pos_seconds: SecondsTime::from_float(seconds),
-        tempo: run.bpm,
+        song_pos_beats: BeatTime::from_float(song.beats()),
+        song_pos_seconds: SecondsTime::from_float(song.seconds()),
+        tempo: song.tempo,
         tempo_inc: 0.0,
-        loop_start_beats: BeatTime::from_float(0.0),
-        loop_end_beats: BeatTime::from_float(0.0),
-        loop_start_seconds: SecondsTime::from_float(0.0),
-        loop_end_seconds: SecondsTime::from_float(0.0),
-        bar_start: BeatTime::from_float(0.0),
-        bar_number: 0,
-        time_signature_numerator: 0,
-        time_signature_denominator: 0,
+        loop_start_beats: BeatTime::from_float(looping.start),
+        loop_end_beats: BeatTime::from_float(looping.end),
+        loop_start_seconds: SecondsTime::from_float(seconds_of(looping.start)),
+        loop_end_seconds: SecondsTime::from_float(seconds_of(looping.end)),
+        bar_start: BeatTime::from_float(bar.start),
+        bar_number: bar.number,
+        time_signature_numerator: signature.numerator,
+        time_signature_denominator: signature.denominator,
     }
 }
 
@@ -538,6 +551,8 @@ mod transport_tests {
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
+            meter: transport::Meter { numerator: 3, denominator: 4 },
+            looping: playing.then_some(transport::LoopRange { start: time::Samples(0), end: time::Samples(192_000) }),
         };
         let mut timeline = processor::Events::with_capacity(1);
         timeline.push(event);
@@ -561,14 +576,15 @@ mod transport_tests {
                 | TransportFlags::HAS_BEATS_TIMELINE
                 | TransportFlags::HAS_SECONDS_TIMELINE
         ));
-        assert!(
-            !playing
-                .flags
-                .intersects(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE),
-            "the timeline carries neither"
-        );
+        assert!(playing.flags.contains(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE));
+        // 3/4 at 90 bpm: beat 3 starts bar 1; the loop is 4 s, 6 quarters.
+        assert_eq!((playing.time_signature_numerator, playing.time_signature_denominator), (3, 4));
+        assert_eq!((playing.bar_number, playing.bar_start.to_float()), (1, 3.0));
+        assert_eq!((playing.loop_start_beats.to_float(), playing.loop_end_beats.to_float()), (0.0, 6.0));
+        assert_eq!(playing.loop_end_seconds.to_float(), 4.0);
         let stopped = transport_of(&run(0, false, 120.0), 48_000.0);
         assert!(!stopped.flags.contains(TransportFlags::IS_PLAYING));
+        assert!(!stopped.flags.contains(TransportFlags::IS_LOOP_ACTIVE), "the transport loops only while playing");
         assert_eq!(stopped.song_pos_beats.to_float(), 0.0);
     }
 }

@@ -11,6 +11,8 @@
 use processor::{Event, EventDelay, Events, Format, Media};
 use time::Samples;
 
+use crate::{LoopRange, Meter};
+
 /// The timeline kind, for `Port::output::<Timeline>(..)`. One transport
 /// feeds an input: two timelines into one have no single meaning.
 pub struct Timeline;
@@ -33,6 +35,28 @@ pub struct TimelineEvent {
     /// How far past [`position`](Self::position) the playhead is, in part
     /// of a sample: 0 at rate 1. What a player that resamples reads from.
     pub fraction: f64,
+    /// The song's time signature.
+    pub meter: Meter,
+    /// The loop playback goes round, while it does (playing, looping,
+    /// not past its end): where a loop wrap will land.
+    pub looping: Option<LoopRange>,
+}
+
+impl Default for TimelineEvent {
+    /// Stopped at the start of the timeline, at 120 bpm in 4/4, rate 1.
+    fn default() -> Self {
+        TimelineEvent {
+            offset: 0,
+            position: Samples(0),
+            playing: false,
+            bpm: 120.0,
+            metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
+            meter: Meter::COMMON,
+            looping: None,
+        }
+    }
 }
 
 impl TimelineEvent {
@@ -92,6 +116,17 @@ pub struct Run {
     pub rate: f64,
     /// How far past [`position`](Self::position) the run's first frame is.
     pub fraction: f64,
+    /// The song's time signature ([`TimelineEvent::meter`]).
+    pub meter: Meter,
+    /// The loop being played round ([`TimelineEvent::looping`]).
+    pub looping: Option<LoopRange>,
+}
+
+impl Default for Run {
+    /// No frames, on the [`TimelineEvent::default`] timeline.
+    fn default() -> Self {
+        Run::from(&TimelineEvent::default())
+    }
 }
 
 impl Run {
@@ -105,6 +140,8 @@ impl Run {
             metronome: event.metronome,
             rate: event.rate,
             fraction: event.fraction,
+            meter: event.meter,
+            looping: event.looping,
         }
     }
 
@@ -212,6 +249,8 @@ mod tests {
             metronome: true,
             rate: 1.0,
             fraction: 0.0,
+            meter: Meter::COMMON,
+            looping: None,
         }
     }
 

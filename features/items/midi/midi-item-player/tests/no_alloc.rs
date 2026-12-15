@@ -81,6 +81,8 @@ fn processing_allocates_nothing_while_the_document_changes() {
                     metronome: false,
                     rate: 1.0,
                     fraction: 0.0,
+                    looping: Default::default(),
+                    meter: Default::default(),
                 });
             }
             rig.run(&mut processor, &block);
@@ -131,6 +133,8 @@ fn a_message_costs_well_under_a_microsecond() {
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             });
         }
         rig.run(&mut processor, &block);

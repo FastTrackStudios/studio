@@ -54,6 +54,8 @@ impl Outlet {
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
+            looping: Default::default(),
+            meter: Default::default(),
         }));
         if let Some(level) = level {
             let dmx = self.rig.input::<Dmx>(0).unwrap();

@@ -71,6 +71,8 @@ fn dimming_on_a_stop_allocates_nothing() {
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             });
             rig.input::<Dmx>(0).unwrap().push(DmxEvent {
                 offset: 0,

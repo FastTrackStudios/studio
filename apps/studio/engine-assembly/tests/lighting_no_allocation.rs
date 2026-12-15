@@ -127,6 +127,8 @@ fn recital_show_evaluation_stamping_and_outlet_never_allocate() {
         metronome: false,
         rate: 1.0,
         fraction: 0.0,
+        looping: Default::default(),
+        meter: Default::default(),
     };
 
     // Prime one block so Tick takes the published version.

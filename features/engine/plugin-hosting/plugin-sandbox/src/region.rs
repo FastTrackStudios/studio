@@ -28,6 +28,9 @@ pub const VALUES: usize = 256;
 /// every locate and loop wrap, so it rarely holds more than one.
 pub const RUNS: usize = 16;
 
+/// The words one run of the timeline takes.
+const RUN: usize = 17;
+
 /// "FTSB": a file that is a block region.
 const MAGIC: u32 = 0x4654_5342;
 
@@ -46,10 +49,12 @@ mod word {
     /// (`u32::MAX`: not said yet).
     pub const GRANTED: usize = 9;
     pub const RUN_COUNT: usize = 10;
-    /// Each run of the timeline: its offset, position (two words), playing,
-    /// tempo (two), metronome, rate (two), fraction (two).
+    /// Each run of the timeline ([`RUN`](super::RUN) words): its offset,
+    /// position (two words), playing, tempo (two), metronome, rate (two),
+    /// fraction (two), meter (numerator and denominator, a half each),
+    /// whether it's looping, the loop's start and end (two each).
     pub const RUNS: usize = 11;
-    pub const NOTE_COUNT: usize = RUNS + 11 * super::RUNS;
+    pub const NOTE_COUNT: usize = RUNS + super::RUN * super::RUNS;
     /// Each note: its frame, then its three bytes.
     pub const NOTES: usize = NOTE_COUNT + 1;
     pub const VALUE_COUNT: usize = NOTES + 2 * super::NOTES;
@@ -238,7 +243,7 @@ impl Region {
         if n >= RUNS {
             return;
         }
-        let at = word::RUNS + 11 * n;
+        let at = word::RUNS + RUN * n;
         self.store(at, run.offset);
         self.store_u64(at + 1, run.position.0 as u64);
         self.store(at + 3, u32::from(run.playing));
@@ -246,6 +251,11 @@ impl Region {
         self.store(at + 6, u32::from(run.metronome));
         self.store_u64(at + 7, run.rate.to_bits());
         self.store_u64(at + 9, run.fraction.to_bits());
+        self.store(at + 11, (u32::from(run.meter.numerator) << 16) | u32::from(run.meter.denominator));
+        self.store(at + 12, u32::from(run.looping.is_some()));
+        let range = run.looping.unwrap_or(transport::LoopRange { start: time::Samples(0), end: time::Samples(0) });
+        self.store_u64(at + 13, range.start.0 as u64);
+        self.store_u64(at + 15, range.end.0 as u64);
     }
 
     /// How many runs the block's timeline has.
@@ -257,7 +267,12 @@ impl Region {
     pub fn runs(&self) -> impl Iterator<Item = TimelineEvent> + '_ {
         let count = (self.load(word::RUN_COUNT) as usize).min(RUNS);
         (0..count).map(|n| {
-            let at = word::RUNS + 11 * n;
+            let at = word::RUNS + RUN * n;
+            let meter = self.load(at + 11);
+            let looping = (self.load(at + 12) != 0).then(|| transport::LoopRange {
+                start: time::Samples(self.load_u64(at + 13) as i64),
+                end: time::Samples(self.load_u64(at + 15) as i64),
+            });
             TimelineEvent {
                 offset: self.load(at),
                 position: time::Samples(self.load_u64(at + 1) as i64),
@@ -266,6 +281,11 @@ impl Region {
                 metronome: self.load(at + 6) != 0,
                 rate: f64::from_bits(self.load_u64(at + 7)),
                 fraction: f64::from_bits(self.load_u64(at + 9)),
+                meter: transport::Meter {
+                    numerator: (meter >> 16) as u16,
+                    denominator: meter as u16,
+                },
+                looping,
             }
         })
     }
@@ -386,6 +406,9 @@ mod tests {
             metronome: true,
             rate: 1.0,
             fraction: 0.5,
+            // 7/8, looping round 1 000 to 9 000.
+            meter: transport::Meter { numerator: 7, denominator: 8 },
+            looping: Some(transport::LoopRange { start: time::Samples(1_000), end: time::Samples(9_000) }),
         }
     }
 

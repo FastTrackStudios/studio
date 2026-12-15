@@ -54,6 +54,8 @@ fn play(frames: usize, bpm: Option<f64>, then: Option<(usize, f64)>) -> Vec<f32>
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             };
             let at_start = then.filter(|(at, _)| *at <= start).map_or(bpm, |(_, then)| then);
             let timeline = rig.input::<Timeline>(1).unwrap();

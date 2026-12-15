@@ -783,6 +783,8 @@ mod tests {
                 metronome: false,
                 rate: 1.0,
                 fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
             }));
             let mut out = Events::with_capacity(1_024);
             self.stamp.block(&self.block, &timeline, &mut out, None);
