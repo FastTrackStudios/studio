@@ -1478,8 +1478,12 @@ pub struct ArticulationOverlay {
     pub amp_env_law: Option<String>,
     /// See [`ArticulationSpec::interpolation`].
     pub interpolation: Option<String>,
+    /// See [`ArticulationSpec::pitch_modulated`].
+    pub pitch_modulated: Option<bool>,
     /// See [`ArticulationSpec::amp_env_points`].
     pub amp_env_points: Option<Vec<FlexPointRouteSpec>>,
+    /// See [`ArticulationSpec::amp_env_beside`].
+    pub amp_env_beside: Option<f32>,
     pub amp_env_hold: Option<bool>,
     pub amp_env_release: Option<u32>,
     /// See [`ArticulationSpec::release_ms_by_held`].
@@ -1582,8 +1586,14 @@ impl SectionOverlay {
             if let Some(v) = &o.interpolation {
                 a.interpolation.clone_from(v);
             }
+            if let Some(v) = o.pitch_modulated {
+                a.pitch_modulated = v;
+            }
             if let Some(v) = &o.amp_env_points {
                 a.amp_env_points.clone_from(v);
+            }
+            if let Some(v) = o.amp_env_beside {
+                a.amp_env_beside = Some(v);
             }
             if let Some(v) = o.amp_env_hold {
                 a.amp_env_hold = Some(v);
@@ -2491,7 +2501,8 @@ pub struct GroupFxSpec {
 /// One filter or EQ stage. `kind`: `legacy_lp1`, `legacy_lp2` (Kontakt's
 /// legacy filters, types 2 / 6), `sv_lp1`, `sv_lp2`, `sv_lp4` (the
 /// state-variable family, 50 / 52 / 55), `eq` (1–3 bands, 22–24),
-/// `saturation`, `saturation_classic`, `width` or `limiter`.
+/// `saturation`, `saturation_classic`, `width`, `limiter`,
+/// `compressor_enhanced` or `bus_comp`.
 #[derive(Debug, Clone, Facet)]
 pub struct FxStageSpec {
     pub kind: String,
@@ -2525,6 +2536,23 @@ pub struct FxStageSpec {
     pub input_db: f32,
     #[facet(default)]
     pub release_ms: f32,
+    /// `compressor_enhanced`: Kontakt's Compressor in Enhanced mode — its
+    /// saved threshold (dB, a level `2^(dB/6)`), ratio knob (0..=1, the
+    /// output slope over the threshold), attack (with `release_ms`) and the
+    /// link byte (`engine::kontakt_compressor::Enhanced`).
+    #[facet(default)]
+    pub threshold_db: f32,
+    #[facet(default)]
+    pub ratio: f32,
+    #[facet(default)]
+    pub attack_ms: f32,
+    #[facet(default)]
+    pub link: bool,
+    /// `bus_comp`: Solid Bus Comp's saved knobs, 0..=1: threshold, make-up,
+    /// attack, release, ratio, mix (`engine::kontakt_compressor::BusComp`;
+    /// `link` as above).
+    #[facet(default)]
+    pub knobs: Vec<f32>,
 }
 
 /// A controller route onto one stage's knob: the knob moves by
@@ -2776,10 +2804,20 @@ pub struct ArticulationSpec {
     /// patch's.
     #[facet(default)]
     pub interpolation: String,
+    /// The articulation's groups modulate pitch (a non-bypassed pitch
+    /// modulator, e.g. Damage's pitch bend route): Kontakt reads a voice's
+    /// first block through its pitch-mod kernel (`resample::block_serial`).
+    #[facet(default)]
+    pub pitch_modulated: bool,
     /// Routes onto `amp_env`'s points (Kontakt's `fm7_levelN` /
     /// `fm7_timeN`), read at the note's start; `amp_env_law kontakt` only.
     #[facet(default)]
     pub amp_env_points: Vec<FlexPointRouteSpec>,
+    /// With `amp_ahdsr` and `amp_env_law kontakt` both set, `amp_env` runs
+    /// beside the AHDSR on the volume at this intensity (default 1), the
+    /// two multiplied per control step.
+    #[facet(default)]
+    pub amp_env_beside: Option<f32>,
     /// Kontakt per-group CC volume tables, decoded from the instrument
     /// (`groups.json` `CC_VOLUME` mods). A dynamic layer's gain is the
     /// PRODUCT of its curves at the current CC values — this replaces the

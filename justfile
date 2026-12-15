@@ -473,6 +473,12 @@ bundle-macos:
 bundle-linux:
     bash scripts/bundle/linux.sh
 
+# Signal on this Linux desktop: a release build with its frame faces and factory library in
+# ~/.local/share/signal-linux/<rev>/, `~/.local/bin/signal`, and a launcher entry with its icon.
+# It never stops a running Signal (scripts/bundle/install-signal-linux.sh). PROFILE=release-fast
+install-signal:
+    bash scripts/bundle/install-signal-linux.sh
+
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
 # bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.
@@ -612,3 +618,13 @@ web-check:
 # opens from it, then a setlist put from outside shows up live over /sync.
 web-check-drive:
     tests/web/drive-fixture.sh target/dx/studio-web/release/web/public
+
+# Signal's faces gallery: docs/signal/faces/<kind>.png, every block's
+# algorithms' faces as the FX row draws them on desktop, iPad and iPhone
+# (landscape and portrait). Draw again whenever a face or its binding changes.
+signal-faces-gallery:
+    OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks -- --ignored draw_the_gallery
+
+# Signal's block inventory (docs/signal/blocks.md, blocks.json, face-gaps.txt), written from the code.
+signal-blocks:
+    UPDATE_BLOCKS=1 OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks

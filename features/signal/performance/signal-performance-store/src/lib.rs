@@ -8,7 +8,9 @@
 //! kept beside it (`.bad-<seconds>`) and the starter saved in its place; a
 //! profile from an earlier build has what it lacks filled in (the file as
 //! it was kept beside it first); nothing he tuned is ever overwritten
-//! without a copy.
+//! without a copy. Its captures and IRs are kept relative to Signal's home
+//! and found here when it is read ([`places`]), so a profile synced from
+//! another machine plays.
 
 use std::{
     fs, io,
@@ -24,7 +26,10 @@ use signal_performance::{
     setup::Setup,
 };
 
+pub mod places;
 pub mod presets;
+
+pub use places::Places;
 
 /// Why a file couldn't be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -40,8 +45,18 @@ pub enum FileError {
 /// Signal's home: `~/Library/Application Support/Signal/Studio`.
 #[must_use]
 pub fn home() -> PathBuf {
-    let user = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
-    user.join("Library/Application Support/Signal/Studio")
+    user_home().join(places::HOME_UNDER_USER)
+}
+
+/// The user's home, from `HOME`.
+pub(crate) fn user_home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from)
+}
+
+/// The places of the profile at `path`: its home is the folder above its
+/// `profiles/`.
+fn places_of(path: &Path) -> Option<Places> {
+    path.parent().and_then(Path::parent).map(|home| Places::with_home(home.to_owned()))
 }
 
 /// Where profile `name` is saved: `home()/profiles/<name>.json`.
@@ -100,7 +115,8 @@ fn captures_in(home: &Path) -> String {
     home.join("captures").display().to_string()
 }
 
-/// Reads and validates the profile at `path`.
+/// Reads and validates the profile at `path`, its files found on this
+/// machine ([`Places::resolve`]).
 ///
 /// # Errors
 ///
@@ -109,9 +125,11 @@ pub fn load_profile(path: impl AsRef<Path>) -> Result<Profile, FileError> {
     let path = path.as_ref();
     let mut profile: Profile = serde_json::from_slice(&fs::read(path)?)?;
     // A profile's home is the folder above its `profiles/`: its patches'
-    // linked module presets are laid on them from there.
-    if let Some(home) = path.parent().and_then(Path::parent) {
-        compose_links(&mut profile, &home.join("presets").join("modules"));
+    // linked module presets are laid on them from there, then every file
+    // they name is found here.
+    if let Some(places) = places_of(path) {
+        compose_links(&mut profile, &places.home.join("presets").join("modules"));
+        places.map_profile(&mut profile, Places::resolve);
     }
     profile.validate()?;
     Ok(profile)
@@ -135,13 +153,18 @@ pub fn compose_links(profile: &mut Profile, modules: &Path) {
     }
 }
 
-/// Writes `profile` as pretty JSON to `path` atomically.
+/// Writes `profile` as pretty JSON to `path` atomically, its files named
+/// relative to its home ([`Places::portable`]).
 ///
 /// # Errors
 ///
 /// It couldn't be written.
 pub fn save_profile(path: impl AsRef<Path>, profile: &Profile) -> Result<(), FileError> {
-    write_json(path.as_ref(), profile)
+    let path = path.as_ref();
+    let Some(places) = places_of(path) else { return write_json(path, profile) };
+    let mut portable = profile.clone();
+    places.map_profile(&mut portable, Places::portable);
+    write_json(path, &portable)
 }
 
 /// Reads the setup at `path`.
@@ -361,7 +384,9 @@ impl RigFiles for Files {
     }
 
     fn load_module_preset(&self, module: &str, name: &str) -> Result<ModulePreset, PresetError> {
-        presets::read(&self.modules_root(), module, name)
+        let mut preset: ModulePreset = presets::read(&self.modules_root(), module, name)?;
+        Places::with_home(self.home.clone()).map_blocks(&mut preset.blocks, Places::resolve);
+        Ok(preset)
     }
 }
 

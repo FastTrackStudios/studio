@@ -13,17 +13,18 @@
 mod browser;
 #[allow(dead_code)]
 pub mod colors;
-mod face_binding;
+pub(crate) mod face_binding;
 #[cfg(not(target_arch = "wasm32"))]
-mod faces;
+pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
-mod fx_row;
+pub(crate) mod fx_row;
 mod macros;
 mod marks;
 #[allow(dead_code)]
 pub mod menu;
 mod preset_bar;
+mod prefs;
 mod routing;
 #[allow(dead_code)]
 mod routing_canvas;
@@ -43,6 +44,7 @@ use std::{rc::Rc, time::Duration};
 
 use dioxus::prelude::*;
 
+pub use self::prefs::{PrefsHost, ViewPrefs};
 pub use self::shell::{WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
 use self::tokens::*;
@@ -156,6 +158,9 @@ pub struct Around {
     /// Program mode's host: whether Signal follows another system now,
     /// and the app's `program` (a patch into the section the show is in).
     pub program: Option<ProgramHost>,
+    /// The player's layout choices, kept by the app across starts. None:
+    /// the defaults, kept for this run only.
+    pub prefs: Option<PrefsHost>,
 }
 
 /// What program mode needs of the app.
@@ -375,11 +380,23 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let mut macros = use_signal(|| true);
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _ }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement),
-        None => (rsx! {}, None, false, None, None, None, None, None),
+    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs),
+        None => (rsx! {}, None, false, None, None, None, None, None, None),
+    };
+    // The layout choices: the app's at the start, each change handed back.
+    let mut prefs = use_signal(|| kept.as_ref().map(|kept| kept.now).unwrap_or_default());
+    let keep = kept.map(|kept| kept.on_change);
+    let mut change_prefs = move |change: &dyn Fn(&mut ViewPrefs)| {
+        let mut next = *prefs.peek();
+        change(&mut next);
+        prefs.set(next);
+        if let Some(keep) = keep {
+            keep.call(next);
+        }
     };
     let has_chart = chart.is_some();
+    let has_strip = strip.is_some();
     // The chart first when the app lends one, as old Signal's gig opened.
     let mut middle = use_signal(move || if has_chart { MainView::Chart } else { MainView::Routing });
     let (chart_view, chart_tools) = match chart {
@@ -405,8 +422,11 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         side_mode.set(mode);
                     }
                 },
+                prefs: prefs(),
+                has_strip,
+                on_prefs: move |next: ViewPrefs| change_prefs(&|p: &mut ViewPrefs| *p = next),
             }
-            if let Some(strip) = strip {
+            if let (true, Some(strip)) = (prefs().strip_shown, strip) {
                 {strip}
             }
             Middle {
@@ -450,17 +470,24 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         }
                     }
                     if fx_on() {
-                        Dock { fx_row::FxRow {} }
+                        Dock { fx_row::FxRow { main_width: main_width(sidebar()) } }
                     } else if docked() {
-                        // Condensed, as old Signal's iPad had them under the
-                        // chart (its `TouchSwitches` Compact: both rows, 38
-                        // + 58), the owner's reference (2026-12-12).
-                        Dock { switches::TouchSwitches { compact: true } }
+                        // Collapsed by default, as old Signal's iPad had them
+                        // under the chart (its `TouchSwitches` Compact: both
+                        // rows, 38 + 58), the owner's reference (2026-12-12);
+                        // full (Normal) by the player's choice.
+                        Dock {
+                            switches::SwitchesDock {
+                                collapsed: prefs().switches_collapsed,
+                                on_collapsed: move |collapsed: bool| change_prefs(&|p: &mut ViewPrefs| p.switches_collapsed = collapsed),
+                            }
+                        }
                     }
                 }
             }
             TabletFoot {
                 way_out,
+                narrow,
                 middle: middle(),
                 has_chart,
                 on_middle: move |to: MainView| {
@@ -499,6 +526,30 @@ fn TabletRemote(around: Option<Around>) -> Element {
 
 // ── Foot bar ───────────────────────────────────────────────────────────────
 
+/// The main area's width, pt: the window's less the sidebar while it's
+/// out (0 before the window is measured).
+fn main_width(sidebar: bool) -> f64 {
+    let window = try_consume_context::<shell::WindowSize>().map_or(0.0, |size| size.0.read().0);
+    if window <= 0.0 {
+        return 0.0;
+    }
+    window - if sidebar { f64::from(shell::sidebar_w()) } else { 0.0 }
+}
+
+/// Under this window width (pt) the foot bar's buttons drop their labels.
+pub const COMPACT_FOOT_BELOW: f64 = 1280.0;
+
+/// Whether a window `width` wide has the foot bar's buttons as marks only
+/// (a width not measured yet, 0, keeps the labels).
+#[must_use]
+pub fn compact_foot(width: f64) -> bool {
+    width > 0.0 && width < COMPACT_FOOT_BELOW
+}
+
+/// The foot bar is compact (its buttons marks only): what [`shell::FootButton`] reads.
+#[derive(Clone, Copy)]
+pub(crate) struct CompactFoot(pub Signal<bool>);
+
 /// Old Signal's foot bar (`features/rigs/guitar/src/ui/tablet/mod.rs`
 /// `TabletFoot` in the legacy tree): the app's way out, then Perform ·
 /// Build · Edit; Perform's middle (Chart · Routing · Browser ·
@@ -509,6 +560,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
 #[component]
 fn TabletFoot(
     way_out: Option<(&'static str, EventHandler<()>)>,
+    /// The window is narrow (upright): the buttons are their marks.
+    narrow: bool,
     middle: MainView,
     has_chart: bool,
     on_middle: EventHandler<MainView>,
@@ -521,13 +574,15 @@ fn TabletFoot(
     on_fx: EventHandler<()>,
 ) -> Element {
     let rig = use_context::<Rig>();
-    let perform = true;
     let (chart, routing, browser, arrangement) = (middle == MainView::Chart && has_chart, middle == MainView::Routing || (middle == MainView::Chart && !has_chart), middle == MainView::Browser, middle == MainView::Arrangement);
-    let saying = rig.clone();
-    let not_yet = move |view: &'static str| {
-        let rig = saying.clone();
-        move |_| rig.say(format!("{view} isn't in this Signal yet"))
-    };
+    // Narrower than every label needs: the buttons are their marks, their
+    // names in their titles.
+    let compact = narrow || try_use_context::<shell::WindowSize>().is_some_and(|size| compact_foot(size.0.read().0));
+    use_context_provider(|| CompactFoot(Signal::new(compact)));
+    let mut lent = use_context::<CompactFoot>().0;
+    if *lent.peek() != compact {
+        lent.set(compact);
+    }
     rsx! {
         FootBar {
             // The app's way out (the rig chooser), a view's tab to the left
@@ -538,23 +593,10 @@ fn TabletFoot(
                 }
                 Rule {}
             }
-            FootButton { label: "Perform", on: perform, pin: false, mark: "perform", onclick: move |_| {},
-                path { d: "M5 3.5v11l9-5.5Z", fill: ink(perform) }
-            }
-            FootButton { label: "Build", on: false, pin: false, mark: "build", onclick: not_yet("Build"),
-                rect { x: "2.5", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(false), stroke_width: "1.4" }
-                rect { x: "10", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(false), stroke_width: "1.4" }
-                rect { x: "2.5", y: "10", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(false), stroke_width: "1.4" }
-                path { d: "M12.75 10v5.5M10 12.75h5.5", stroke: ink(false), stroke_width: "1.4", stroke_linecap: "round" }
-            }
-            FootButton { label: "Edit", on: false, pin: false, mark: "edit", onclick: not_yet("Edit"),
-                path { d: "M4 2.5v13M9 2.5v13M14 2.5v13", stroke: ink(false), stroke_width: "1.4", stroke_linecap: "round" }
-                rect { x: "2.3", y: "10", width: "3.4", height: "2.6", rx: "0.8", fill: ink(false) }
-                rect { x: "7.3", y: "5", width: "3.4", height: "2.6", rx: "0.8", fill: ink(false) }
-                rect { x: "12.3", y: "8", width: "3.4", height: "2.6", rx: "0.8", fill: ink(false) }
-            }
-            // Perform: what the middle holds, and the macros along the top.
-            Rule {}
+            // Perform, Build and Edit come back as tabs when Build and Edit
+            // have views: one view alone needs no tab (both said only
+            // "isn't in this Signal yet").
+            // What the middle holds, and the macros along the top.
             Group {
                 if has_chart {
                     FootButton { label: "Chart", on: chart, pin: true, grouped: true, mark: "chart", onclick: move |_| on_middle.call(MainView::Chart),

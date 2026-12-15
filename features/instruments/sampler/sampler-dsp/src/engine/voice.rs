@@ -491,6 +491,9 @@ pub struct Voice {
     kt: Option<KontaktVoice>,
     /// Its own interpolation quality (its articulation's), over the pool's.
     interp: Option<super::resample::Interp>,
+    /// Its group modulates pitch (`ArticulationSpec::pitch_modulated`):
+    /// Kontakt reads its first block through the pitch-mod kernel.
+    pitch_modulated: bool,
     /// Plays grain by grain through Kontakt's Time Machine II
     /// ([`super::tm2`]): set for a zone of a Time Machine II group whose
     /// marks are found. Boxed (its block buffers are ~12 KB): one allocation
@@ -558,6 +561,9 @@ struct KontaktVoice {
     step: f64,
     /// Its quality: Normal's Lagrange, or High's or Ultra's sinc.
     interp: super::resample::Interp,
+    /// Its first block reads through the pitch-mod kernel (its group
+    /// modulates pitch); cleared once that block is planned.
+    serial_first: bool,
 }
 
 impl KontaktVoice {
@@ -565,6 +571,7 @@ impl KontaktVoice {
         Self {
             origin,
             interp,
+            serial_first: false,
             started: false,
             layout: super::resample::Layout {
                 start: 0,
@@ -671,6 +678,9 @@ pub struct FlexEnv {
     /// Runs as Kontakt's flexible envelope's stage law instead of the
     /// fitted segments ([`Self::kontakt_flex`]).
     kontakt_flex: Option<super::kontakt_flex::Flex>,
+    /// With both an AHDSR and a flex envelope: the flex's intensity onto
+    /// the volume, the two multiplied per control step.
+    beside: Option<f32>,
 }
 
 impl FlexEnv {
@@ -724,6 +734,7 @@ impl FlexEnv {
             kontakt: None,
             release_routes: None,
             kontakt_flex: None,
+            beside: None,
         })
     }
 
@@ -742,7 +753,7 @@ impl FlexEnv {
     #[must_use]
     pub fn ended(&self) -> bool {
         if let Some(k) = &self.kontakt {
-            return k.is_off();
+            return k.is_off() || self.kontakt_flex.as_ref().is_some_and(super::kontakt_flex::Flex::is_off);
         }
         if let Some(f) = &self.kontakt_flex {
             return f.is_off();
@@ -770,6 +781,7 @@ impl FlexEnv {
             kontakt: Some(super::kontakt_ahdsr::Ahdsr::new(settings)),
             release_routes: None,
             kontakt_flex: None,
+            beside: None,
         }
     }
 
@@ -801,6 +813,7 @@ impl FlexEnv {
             kontakt: None,
             release_routes: None,
             kontakt_flex: None,
+            beside: None,
         }
     }
 
@@ -808,6 +821,21 @@ impl FlexEnv {
     #[must_use]
     pub fn kontakt_settings(&self) -> Option<super::kontakt_ahdsr::Settings> {
         self.kontakt.as_ref().map(super::kontakt_ahdsr::Ahdsr::settings)
+    }
+
+    /// A Kontakt flex envelope beside this Kontakt AHDSR, onto the volume at
+    /// `intensity`: each control step's value is the AHDSR's times
+    /// `1 − (1 − flex)·intensity`, ramped once; the key-up releases the flex
+    /// at once and the AHDSR at its next step; the voice ends with either.
+    /// CSSS marcato's release groups started 256 frames late without it
+    /// (KONTRA 7c3c77980).
+    #[must_use]
+    pub fn with_flex_beside(mut self, flex: super::kontakt_flex::Flex, intensity: f32) -> Self {
+        if self.kontakt.is_some() {
+            self.kontakt_flex = Some(flex);
+            self.beside = Some(intensity);
+        }
+        self
     }
 
     /// Keep a Kontakt AHDSR's release routes to read again at the key-up
@@ -840,6 +868,9 @@ impl FlexEnv {
         if let Some(k) = self.kontakt.as_mut() {
             if !self.released {
                 k.release();
+                if let Some(f) = self.kontakt_flex.as_mut() {
+                    f.release();
+                }
             }
             self.released = true;
             return;
@@ -967,7 +998,11 @@ impl FlexEnv {
             if released {
                 self.release();
             }
-            let lvl = self.kontakt.as_mut().map_or(0.0, super::kontakt_ahdsr::Ahdsr::tick);
+            let lvl = match (self.kontakt.as_mut(), self.kontakt_flex.as_mut(), self.beside) {
+                (Some(k), Some(f), Some(i)) => k.tick_by(|| 1.0 - (1.0 - f.step_value()) * i),
+                (Some(k), ..) => k.tick(),
+                (None, ..) => 0.0,
+            };
             return 1.0 - self.depth * (1.0 - lvl);
         }
         if self.kontakt_flex.is_some() {
@@ -1092,6 +1127,7 @@ impl Voice {
             key_up: false,
             kt: None,
             interp: None,
+            pitch_modulated: false,
             tm2: None,
         }
     }
@@ -1184,6 +1220,7 @@ impl Voice {
             key_up: false,
             kt: None,
             interp: None,
+            pitch_modulated: false,
             tm2: None,
         }
     }
@@ -2027,9 +2064,12 @@ impl Voice {
             let layout = kt.layout;
             kt.copy = if kt.interp.is_sinc() {
                 resample::sinc_block(&mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
+            } else if kt.serial_first {
+                resample::block_serial(&layout, &mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
             } else {
                 resample::block(&layout, &mut kt.cursor, kt.step as f32, &mut kt.taps[..frames])
             };
+            kt.serial_first = false;
             kt.len = frames;
             kt.used = 0;
         }
@@ -2081,6 +2121,14 @@ impl Voice {
     #[must_use]
     pub fn with_interp(mut self, interp: Option<super::resample::Interp>) -> Self {
         self.interp = interp;
+        self
+    }
+
+    /// Its group modulates pitch: its first Kontakt block reads through the
+    /// pitch-mod kernel (`super::resample::block_serial`).
+    #[must_use]
+    pub fn with_pitch_modulated(mut self, on: bool) -> Self {
+        self.pitch_modulated = on;
         self
     }
 
@@ -3020,7 +3068,11 @@ impl VoicePool {
         } else {
             let interp = voice.interp.unwrap_or(self.interp);
             if interp.is_kontakt() {
-                voice.kt = Some(KontaktVoice::new(self.now, interp));
+                // Kontakt resamples it, and applies its gain per control step
+                voice.inserts = voice.inserts.take().map(super::inserts::InsertState::with_stepped_volume);
+                let mut kt = KontaktVoice::new(self.now, interp);
+                kt.serial_first = voice.pitch_modulated;
+                voice.kt = Some(kt);
             }
         }
         // Remove done voices first

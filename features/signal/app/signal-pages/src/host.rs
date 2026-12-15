@@ -130,6 +130,15 @@ pub struct Tick {
     pub place: Option<(EntryId, usize)>,
 }
 
+/// A press on the progress bar's transport, asked of the show followed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Transport {
+    Play,
+    Stop,
+    /// To this many seconds into the song playing.
+    Seek(f64),
+}
+
 /// Automated patch changes, as the top bar shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutoNow {
@@ -267,6 +276,21 @@ pub trait SignalHost {
     fn entry_start(&self, entry: EntryId) -> f64 {
         let _ = entry;
         0.0
+    }
+    /// `ask` sent to the show followed (play, stop, a seek): whether it
+    /// went. Nothing followed, nothing to ask: false.
+    fn transport(&self, ask: Transport) -> bool {
+        let _ = ask;
+        false
+    }
+    /// The rig screen's layout choices as last kept (`ViewPrefs` JSON),
+    /// empty when none were.
+    fn view_prefs(&self) -> String {
+        String::new()
+    }
+    /// Keep the rig screen's layout choices for the next start.
+    fn set_view_prefs(&self, json: &str) {
+        let _ = json;
     }
     /// The patches the profile has, by name: what a patch change can play.
     fn patches(&self) -> Vec<String> {

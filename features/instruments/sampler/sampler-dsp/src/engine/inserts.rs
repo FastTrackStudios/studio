@@ -61,6 +61,9 @@ enum StageKind {
     /// Kontakt's Saturation, Classic mode: the soft polynomial at the base
     /// rate (`super::kontakt_saturation::Classic`).
     SaturationClassic,
+    /// Kontakt's Compressor (Enhanced) or Solid Bus Comp
+    /// (`super::kontakt_compressor`): both channels at its place.
+    Compressor,
     /// Kontakt's classic Limiter (kind-3 group insert,
     /// `super::kontakt_limiter`): both channels at its place in the chain.
     Limiter,
@@ -93,6 +96,8 @@ struct PlanStage {
     sat: [f32; 3],
     /// `SaturationClassic`: the curve at the saved shape.
     classic: super::kontakt_saturation::Classic,
+    /// `Compressor`: how to build it at a rate (its state is the voice's).
+    compressor: Option<CompressorSettings>,
     /// `Limiter`: input gain (dB), release (ms).
     limiter: [f32; 2],
     /// The stage's output gain (linear).
@@ -191,6 +196,7 @@ fn plan_stage(s: &FxStageSpec) -> Option<PlanStage> {
         "width" => StageKind::Width,
         "saturation" => StageKind::Saturation,
         "saturation_classic" => StageKind::SaturationClassic,
+        "compressor_enhanced" | "bus_comp" => StageKind::Compressor,
         "limiter" => StageKind::Limiter,
         _ => return None,
     };
@@ -206,6 +212,7 @@ fn plan_stage(s: &FxStageSpec) -> Option<PlanStage> {
         width: s.width,
         sat: super::kontakt_saturation::enhanced_at(s.shape),
         classic: super::kontakt_saturation::Classic::new(s.shape),
+        compressor: compressor_settings(s),
         limiter: [s.input_db, s.release_ms],
         out_gain: 10f32.powf(s.output_db / 20.0),
     })
@@ -232,6 +239,7 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
                     | StageKind::Width
                     | StageKind::Saturation
                     | StageKind::SaturationClassic
+                    | StageKind::Compressor
                     | StageKind::Limiter
             )
         })
@@ -279,6 +287,52 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
     })
 }
 
+/// A compressor stage's saved settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CompressorSettings {
+    Enhanced { threshold_db: f32, ratio: f32, attack_ms: f32, release_ms: f32, link: bool },
+    BusComp { knobs: super::kontakt_compressor::BusKnobs, link: bool },
+}
+
+impl CompressorSettings {
+    /// A fresh compressor of these settings at `rate` Hz.
+    fn build(self, rate: f32) -> super::kontakt_compressor::KontaktCompressor {
+        use super::kontakt_compressor::{BusComp, Enhanced, KontaktCompressor};
+        match self {
+            Self::Enhanced { threshold_db, ratio, attack_ms, release_ms, link } => {
+                KontaktCompressor::Enhanced(Enhanced::new(threshold_db, ratio, attack_ms, release_ms, link, rate))
+            }
+            Self::BusComp { knobs, link } => KontaktCompressor::BusComp(BusComp::new(knobs, link, rate)),
+        }
+    }
+}
+
+/// A stage's compressor settings, for the compressor kinds.
+fn compressor_settings(s: &FxStageSpec) -> Option<CompressorSettings> {
+    match s.kind.as_str() {
+        "compressor_enhanced" => Some(CompressorSettings::Enhanced {
+            threshold_db: s.threshold_db,
+            ratio: s.ratio,
+            attack_ms: s.attack_ms,
+            release_ms: s.release_ms,
+            link: s.link,
+        }),
+        "bus_comp" => {
+            let k = |i: usize, default: f32| s.knobs.get(i).copied().unwrap_or(default);
+            let knobs = super::kontakt_compressor::BusKnobs {
+                threshold: k(0, 1.0),
+                makeup: k(1, 0.2),
+                attack: k(2, 0.0),
+                release: k(3, 0.0),
+                ratio: k(4, 0.0),
+                mix: k(5, 1.0),
+            };
+            Some(CompressorSettings::BusComp { knobs, link: s.link })
+        }
+        _ => None,
+    }
+}
+
 /// Kontakt's controller volume law, a gain from a source `x` in 0..=1
 /// (plain power, as for a controller): `1 − (1 − x)·I`, so the source pulls
 /// the level down from unity by its depth. A negative intensity mirrors the
@@ -312,6 +366,29 @@ fn centred_key_table(points: &[f32], x: f32) -> f32 {
     2.0 * kontakt_table_value(points, x) - 1.0
 }
 
+/// Kontakt's control-rate gain: a value read per 32-frame step, ramped.
+#[derive(Debug, Clone, Copy, Default)]
+struct SteppedVolume {
+    prev: f32,
+    cur: f32,
+    phase: u32,
+    started: bool,
+}
+
+impl SteppedVolume {
+    /// The next frame's gain, `value` the volume read at a step's start.
+    fn next(&mut self, value: f32) -> f32 {
+        if self.phase == 0 {
+            self.prev = if self.started { self.cur } else { value };
+            self.cur = value;
+            self.started = true;
+        }
+        let g = self.prev + (self.phase as f32 * 0.031_25) * (self.cur - self.prev);
+        self.phase = (self.phase + 1) % 32;
+        g
+    }
+}
+
 /// One filter section's coefficients.
 #[derive(Debug, Clone, Copy)]
 enum Section {
@@ -343,6 +420,8 @@ pub struct InsertState {
     countdown: u16,
     /// The chain's limiter stage, if it has one: its index and state.
     limiter: Option<(usize, super::kontakt_limiter::KontaktLimiter)>,
+    /// Each compressor stage's state, at its stage's index.
+    compressors: [Option<super::kontakt_compressor::KontaktCompressor>; MAX_STAGES],
     /// A voice's amplifier balance inside the chain (`set_pan`): per
     /// channel gain, and the stage it follows (`None` = ahead of all).
     pan: Option<([f32; 2], Option<usize>)>,
@@ -350,6 +429,10 @@ pub struct InsertState {
     /// the stage `amp_at` (`None` = ahead of all), as the pan.
     volume: f32,
     amp_at: Option<usize>,
+    /// A Kontakt-resampled voice's volume as Kontakt applies it
+    /// ([`Self::with_stepped_volume`]): the value read at each 32-frame step
+    /// of the voice's grid and the one before, ramped over the step.
+    stepped: Option<SteppedVolume>,
 }
 
 impl InsertState {
@@ -367,15 +450,20 @@ impl InsertState {
             mem: [[[[0.0; 4]; MAX_SECTIONS]; MAX_STAGES]; 2],
             countdown: 0,
             limiter: None,
+            compressors: [None; MAX_STAGES],
             pan: None,
             volume: 1.0,
             amp_at: None,
+            stepped: None,
         };
         s.amp_at = s
             .plan
             .stages
             .iter()
             .rposition(|st| matches!(st.kind, StageKind::Saturation | StageKind::SaturationClassic));
+        for (slot, st) in s.compressors.iter_mut().zip(&s.plan.stages) {
+            *slot = st.compressor.map(|c| c.build(sample_rate));
+        }
         s.limiter = s.plan.stages.iter().position(|st| st.kind == StageKind::Limiter).map(|i| {
             let [input_db, release_ms] = s.plan.stages[i].limiter;
             let settings = super::kontakt_limiter::KontaktSettings { input_db, release_ms };
@@ -431,6 +519,22 @@ impl InsertState {
             }
         }
         self.countdown = 0;
+        self
+    }
+
+    /// Apply the volume routes as Kontakt does for a voice it resamples
+    /// itself: read once per 32-frame control step of the voice's own grid,
+    /// ramped linearly to over the next step (`ProcessVoice`
+    /// 0x45bd3c..0x45bdcc), not smoothed per frame.
+    ///
+    /// Ported from KONTRA (FastTrackStudios/kontra,
+    /// `crates/engine/voice/src/lib.rs` `Voice::set_gain_in`/stepped gain @
+    /// aa2d67a75; Apache-2.0, © DerpcatMusic and contributors); changed: on
+    /// the volume routes' product. STRIKEFORCE Absurdo1's first hit
+    /// −54.8 → −92.1 dB.
+    #[must_use]
+    pub fn with_stepped_volume(mut self) -> Self {
+        self.stepped = Some(SteppedVolume::default());
         self
     }
 
@@ -514,9 +618,13 @@ impl InsertState {
             out[0] *= g[0];
             out[1] *= g[1];
         }
+        let volume = match self.stepped.as_mut() {
+            Some(s) => s.next(self.volume),
+            None => self.volume,
+        };
         if self.amp_at.is_none() {
-            out[0] *= self.volume;
-            out[1] *= self.volume;
+            out[0] *= volume;
+            out[1] *= volume;
         }
         // stage by stage, both channels at each (a limiter needs both; the
         // per-channel stages are indifferent to the order)
@@ -527,6 +635,9 @@ impl InsertState {
                 let mut frame = [out];
                 lim.process(&mut frame);
                 out = frame[0];
+            }
+            if let Some(c) = self.compressors[i].as_mut() {
+                out = c.tick(out);
             }
             for (ch, x) in out.iter_mut().enumerate() {
                 for (sec, m) in self.sections[i].iter().zip(self.mem[ch][i].iter_mut()) {
@@ -545,7 +656,7 @@ impl InsertState {
                     *x *= g[ch];
                 }
                 if self.amp_at == Some(i) {
-                    *x *= self.volume;
+                    *x *= volume;
                 }
             }
         }
@@ -618,7 +729,7 @@ fn coefficients(st: &PlanStage, cutoff: f32, res: f32, db: [f32; 3], fs: f32) ->
     let r = res.clamp(0.0, 1.0);
     match st.kind {
         StageKind::Width => (out, 1.0),
-        StageKind::Saturation | StageKind::SaturationClassic | StageKind::Limiter => (out, st.out_gain),
+        StageKind::Saturation | StageKind::SaturationClassic | StageKind::Compressor | StageKind::Limiter => (out, st.out_gain),
         StageKind::OnePole(law) => {
             let g = warp(cutoff_hz(law, cutoff), fs);
             out[0] = Section::OnePole(g / (1.0 + g));
@@ -662,6 +773,20 @@ fn coefficients(st: &PlanStage, cutoff: f32, res: f32, db: [f32; 3], fs: f32) ->
 /// at 0 dB is skipped. The cookbook peak (`A`, `α = sin ω·sinh(octaves·ln 2)`)
 /// with `ω` and its sine and cosine in f32, the coefficients in f64 from
 /// them, stored as f32.
+/// A band's stored dB through the EQ's knob and back, with Kontakt's fused
+/// ops: `SetBand` (0x67e91c) makes the knob `((dB + 18)/36)·2 − 1`, and
+/// `SetBandInt` (0x67f8f8) the dB `fma(g/2 + 1/2, 36, −18)`.
+///
+/// Ported from KONTRA (FastTrackStudios/kontra,
+/// `crates/format/kontakt/src/laws.rs` `eq_set_band`/`eq_set_band_int` @
+/// eb9e0f2e0; Apache-2.0, © DerpcatMusic and contributors): one ulp of the
+/// band's `A` was about −70 dB of response error at low Hz.
+fn eq_gain_round_trip(stored_db: f32) -> f32 {
+    let g = (stored_db + 18.0) / 36.0;
+    let g = ((g + g) + -1.0).clamp(-1.0, 1.0);
+    (g * 0.5 + 0.5).mul_add(36.0, -18.0)
+}
+
 fn bell(hz: f32, octaves: f32, stored_db: f32, fs: f32) -> Section {
     if !(hz > 0.0 && octaves > 0.0) {
         return Section::Off;
@@ -670,9 +795,8 @@ fn bell(hz: f32, octaves: f32, stored_db: f32, fs: f32) -> Section {
     unit = eq_hz_to_unit(eq_unit_to_hz(unit));
     let hz = eq_unit_to_hz(unit);
     let bandwidth = ((octaves - 1.0 / 3.0) / (8.0 / 3.0)).clamp(0.0, 1.0);
-    let octaves = bandwidth * 2.666_666_7 + 0.333_333_34;
-    let g = (stored_db / 18.0).clamp(-1.0, 1.0);
-    let a = fast_exp2(((g * 0.5 + 0.5) * 36.0 - 18.0) / 6.0);
+    let octaves = bandwidth.mul_add(2.666_666_7, 0.333_333_34);
+    let a = fast_exp2(eq_gain_round_trip(stored_db) / 6.0);
     if a == 1.0 {
         return Section::Off;
     }
@@ -737,6 +861,11 @@ mod tests {
                 release_ms: 0.0,
                 shape: 0.0,
                 output_db: 0.0,
+                threshold_db: 0.0,
+                ratio: 0.0,
+                attack_ms: 0.0,
+                link: false,
+                knobs: vec![],
             }],
             routes,
         }
@@ -946,5 +1075,64 @@ mod tests {
         let (l, r) = st.tick(0.1, -0.9);
         assert!((l - (0.8 - 0.16)).abs() < 1e-6, "{l}");
         assert!((r + 1.0).abs() < 1e-6, "{r}");
+    }
+
+    /// The stored dB's knob round trip uses Kontakt's fused ops: within an
+    /// ulp of the plain algebra, held to ±18 dB.
+    #[test]
+    fn the_eq_gain_round_trip_holds_and_stays_close() {
+        for db in [-24.0f32, -18.0, -3.7, 0.0, 0.3, 6.0, 12.25, 18.0, 30.0] {
+            let plain = ((db / 18.0).clamp(-1.0, 1.0) * 0.5 + 0.5) * 36.0 - 18.0;
+            let got = eq_gain_round_trip(db);
+            assert!((got - plain).abs() <= 4.0 * f32::EPSILON * 18.0, "{db}: {got} vs {plain}");
+            assert!((-18.0..=18.0).contains(&got));
+        }
+        assert_eq!(eq_gain_round_trip(0.0), 0.0);
+    }
+
+    /// A compressor stage runs in the chain at its place: a loud tone is
+    /// pulled down, a quiet one passes.
+    #[test]
+    fn a_compressor_stage_compresses_in_the_chain() {
+        let mut g = spec("compressor_enhanced", 0.0, vec![], vec![]);
+        g.stages[0].threshold_db = -24.0;
+        g.stages[0].ratio = 0.1;
+        g.stages[0].attack_ms = 1.0;
+        g.stages[0].release_ms = 100.0;
+        let plan = InsertPlan::new(&g, 48_000.0).unwrap();
+        assert!(gain_at(Arc::clone(&plan), 1000.0, 0) < -3.0);
+        let mut bus = spec("bus_comp", 0.0, vec![], vec![]);
+        bus.stages[0].knobs = vec![0.0, 0.2, 0.0, 0.0, 1.0, 1.0];
+        let plan = InsertPlan::new(&bus, 48_000.0).unwrap();
+        assert!(gain_at(plan, 1000.0, 0) < -3.0);
+    }
+
+    /// A stepped volume reads the route at each 32-frame step and ramps to
+    /// it over the next: a controller jump reaches its value 32 frames
+    /// after the step that read it, linearly, never in between steps.
+    #[test]
+    fn a_stepped_volume_ramps_over_its_control_step() {
+        let route = FxRouteSpec {
+            stage: 0,
+            param: "volume".into(),
+            cc: 1,
+            intensity: 1.0,
+            lag_ms: 0.0,
+            points: vec![],
+            env: vec![],
+            source: String::new(),
+            table: vec![],
+        };
+        let plan = InsertPlan::new(&spec("eq", 0.0, vec![1000.0, 1.0, 0.0], vec![route]), 48_000.0).unwrap();
+        let mut st = InsertState::new(plan, 48_000.0, |_| 127).with_stepped_volume();
+        let first: Vec<f32> = (0..32).map(|_| st.tick(1.0, 1.0).0).collect();
+        assert!(first.iter().all(|&g| (g - 1.0).abs() < 1e-6));
+        // CC1 to 0 during the first step: read at the next step's start
+        // (frame 32), ramped to over that step, silent from frame 64
+        st.set_ccs(|_| 0);
+        let out: Vec<f32> = (32..96).map(|_| st.tick(1.0, 1.0).0).collect();
+        assert!((out[0] - 1.0).abs() < 1e-6, "{}", out[0]);
+        assert!((out[16] - 0.5).abs() < 1e-6, "{}", out[16]);
+        assert!(out[32..].iter().all(|g| g.abs() < 1e-6), "{:?}", &out[32..]);
     }
 }

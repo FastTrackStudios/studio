@@ -14,6 +14,11 @@
 //!   frames late as Latency says (0 to 256, stepped, id 0, default 64). A
 //!   new Latency asks the host to restart; the latency changes from the
 //!   next activation, as CLAP has it, and is what it reports.
+//! - **Timeline** ([`TIMELINE`]): a stereo effect that reads its track's
+//!   timeline when it's activated (FastTrackStudio's `host-timeline/1`) and
+//!   claims its playback; each block its left channel is the number of
+//!   notes it read, its right the timeline's revision now (-1 on both
+//!   with no such extension).
 //!
 //! Each declares its parameters and keeps them as its state; the two that
 //! work have an editor that opens no window. Each is an example of this
@@ -37,6 +42,9 @@ pub const SYNTH: &str = "com.fasttrackstudio.test.synth";
 pub const CRASH: &str = "com.fasttrackstudio.test.crash";
 /// The CLAP id of the effect whose latency changes across a restart.
 pub const LATENCY: &str = "com.fasttrackstudio.test.latency";
+/// The CLAP id of the effect that reads its track's timeline
+/// (`host-timeline/1`) and claims its playback.
+pub const TIMELINE: &str = "com.fasttrackstudio.test.timeline";
 
 /// Where the built plug-ins are.
 #[derive(Debug, Clone)]
@@ -47,10 +55,13 @@ pub struct Bundles {
     pub changing: PathBuf,
     /// A folder holding only the crashing plug-in.
     pub crashing: PathBuf,
+    /// A folder holding only the timeline plug-in.
+    pub reading: PathBuf,
     pub gain_delay: PathBuf,
     pub synth: PathBuf,
     pub crash: PathBuf,
     pub latency: PathBuf,
+    pub timeline: PathBuf,
 }
 
 /// The four plug-ins, built and laid out as `.clap`s. Built once per
@@ -88,6 +99,7 @@ fn build_bundles() -> Result<Bundles, String> {
     let synth = library("fts_test_synth")?;
     let crash = library("fts_test_crash")?;
     let latency = library("fts_test_latency")?;
+    let timeline = library("fts_test_timeline")?;
     // Beside cargo's own output: `target/<profile>/test-plugins`.
     let root = gain_delay
         .parent()
@@ -97,6 +109,7 @@ fn build_bundles() -> Result<Bundles, String> {
     let good = root.join("good");
     let crashing = root.join("crashing");
     let changing = root.join("changing");
+    let reading = root.join("reading");
     // nextest runs each test in a process of its own: the bundles are laid
     // out by one process at a time (a lock beside them), or two tear each
     // other's folders down ("Directory not empty", "No such file").
@@ -108,6 +121,8 @@ fn build_bundles() -> Result<Bundles, String> {
         synth: lay_out(&synth, &good, "FTS Test Synth", SYNTH)?,
         crash: lay_out(&crash, &crashing, "FTS Test Crash", CRASH)?,
         latency: lay_out(&latency, &changing, "FTS Test Latency", LATENCY)?,
+        timeline: lay_out(&timeline, &reading, "FTS Test Timeline", TIMELINE)?,
+        reading,
         good,
         crashing,
         changing,

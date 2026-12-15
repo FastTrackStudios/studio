@@ -40,6 +40,9 @@
 //!   plug-in; third-party formats default to the sandbox in a mix and to
 //!   the engine on the live rig, and a plug-in that asks for an FTS host
 //!   extension a sandbox doesn't forward always runs in the engine.
+//! - [`TrackTimeline`] and [`TimelineFeed`]: a track's whole notes,
+//!   controllers and tempo map, given to each instance, and whether its
+//!   plug-in claimed their playback (CLAP's `host-timeline/1`).
 //! - [`Trouble`]: a slot whose plug-in crashed, couldn't start or isn't
 //!   installed, as it's shown; the slot is bypassed and the show goes on.
 //! - **FTS host extensions** (`host-timeline/1`, `host-actions/1`,
@@ -565,8 +568,9 @@ pub trait PluginHost {
 mod listing;
 mod placement;
 mod song;
+mod timeline;
 mod trouble;
-pub use self::{listing::*, placement::*, song::*, trouble::*};
+pub use self::{listing::*, placement::*, song::*, timeline::*, trouble::*};
 
 #[cfg(test)]
 mod tests;

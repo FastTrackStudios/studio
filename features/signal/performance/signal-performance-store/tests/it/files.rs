@@ -88,3 +88,41 @@ fn a_profile_saved_through_the_service_is_written_when_the_files_go() {
         std::thread::yield_now();
     }
 }
+
+/// A profile synced from another machine names its captures in that
+/// machine's home: read here, they are this home's; saved, they are kept
+/// relative to it.
+#[test]
+fn a_profile_from_another_machine_finds_its_captures_here_and_is_saved_portable() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("Library/Application Support/Signal/Studio");
+    let path = home.join("profiles/Worship Bass.json");
+    let mac = "/Users/someone/Library/Application Support/Signal/Studio/captures";
+    let mut text = serde_json::to_string(&signal_performance::worship_bass(mac)).unwrap();
+    let mut cab = signal::Block::signal("ir", "cab");
+    cab.asset = Some(signal::AssetRef::path(format!("{mac}/Rooms/room.wav")));
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value["stacks"][0]["patches"][0]["chain"]["lanes"][0]["blocks"].as_array_mut().unwrap().push(serde_json::to_value(&cab).unwrap());
+    text = value.to_string();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+
+    let profile = load_profile(&path).unwrap();
+    let here = home.join("captures").display().to_string();
+    let files: Vec<String> = profile
+        .stacks
+        .iter()
+        .flat_map(|s| &s.patches)
+        .flat_map(|p| &p.chain.lanes)
+        .flat_map(|l| &l.blocks)
+        .filter_map(|b| b.asset.as_ref().map(|a| a.path.clone()).or_else(|| b.state.clone().filter(|_| b.kind == signal::BlockKind::Signal("nam".into()))))
+        .collect();
+    assert!(files.len() > 1, "the bass's captures and the IR");
+    assert!(files.iter().all(|f| f.starts_with(&here)), "{files:?}");
+
+    save_profile(&path, &profile).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("/Users/someone") && !saved.contains(&here), "kept relative: {saved}");
+    assert!(saved.contains("\"captures/Rooms/room.wav\""));
+    assert_eq!(load_profile(&path).unwrap(), profile, "read back the same");
+}

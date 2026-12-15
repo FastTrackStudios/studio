@@ -15,7 +15,17 @@ mod rig;
 mod tablet;
 
 pub use adapter::Live;
+
+/// How the FX row chooses a block's face and gives it the block's values:
+/// what the faces' inventory and gallery (`apps/signal/tests/blocks.rs`,
+/// `faces_gallery.rs`) are written from, so they show what the app does.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod face_choice {
+    pub use crate::tablet::face_binding::{leaves, machine, to_block};
+    pub use crate::tablet::faces::{EditorFace, Pick, editor_face_in};
+    pub use crate::tablet::fx_row::{FX_H, face_box, side_w};
+}
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 pub use tablet::{WindowButtons, WindowDrag, drag_window, window_buttons};
-pub use tablet::{Around, LiveRef, MainView, ProgramHost, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
+pub use tablet::{Around, LiveRef, MainView, PrefsHost, ProgramHost, ViewPrefs, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};

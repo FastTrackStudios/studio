@@ -72,6 +72,7 @@ fn clap_alone() -> ClapHost {
         // On macOS a plug-in's window must be made on the process's main
         // thread, which runs no AppKit loop here yet.
         editors: !cfg!(target_os = "macos"),
+        actions: None,
     })
 }
 

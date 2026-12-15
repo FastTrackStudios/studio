@@ -1,7 +1,8 @@
 //! The FX row. Old Studio's Perform drew the selected block in it as its
 //! face from the rig-faces set (`rig_faces`), which didn't come over:
 //! here the row (its box, `FX_H`, kept) holds the block's parameters as
-//! plain cards in the tablet's tokens.
+//! plain cards in the tablet's tokens, or the block's own frame face.
+//! Where a face is drawn is [`face_box`].
 
 use dioxus::prelude::*;
 use parameters::Parameter;
@@ -13,10 +14,39 @@ use crate::{adapter::Rig, rig};
 /// are cut from, so the dock never moves when the two swap.
 pub const FX_H: f64 = 254.0;
 
+/// The row's side panel (the block's kind, name and ON), pt: narrower when
+/// the main area is (an iPad held upright, the sidebar out).
+pub const FX_SIDE_W: f64 = 220.0;
+pub const FX_SIDE_NARROW_W: f64 = 160.0;
+/// A main area narrower than this (pt) has the narrow side panel.
+pub const FX_NARROW_BELOW: f64 = 640.0;
+/// The room around the face, each side, pt.
+pub const FX_FACE_PAD: f64 = 8.0;
+/// The line along the row's top, pt.
+const FX_RULE: f64 = 1.0;
+
+/// The side panel's width in a main area `main_width` wide.
+#[must_use]
+pub fn side_w(main_width: f64) -> f64 {
+    if main_width < FX_NARROW_BELOW { FX_SIDE_NARROW_W } else { FX_SIDE_W }
+}
+
+/// The box a block's face is drawn in, `(width, height)` pt, in a main area
+/// `main_width` wide: the row less its side panel, its top line and the
+/// face's padding. The faces' gallery draws them at this size.
+#[must_use]
+pub fn face_box(main_width: f64) -> (f64, f64) {
+    ((main_width - side_w(main_width) - 2.0 * FX_FACE_PAD).max(0.0), FX_H - FX_RULE - 2.0 * FX_FACE_PAD)
+}
+
 /// The selected block's controls, in the switches' place: its name and
 /// bypass, then a card for each parameter.
 #[component]
-pub fn FxRow() -> Element {
+pub fn FxRow(
+    /// The main area's width, pt (0: not measured, the wide panel).
+    #[props(default)]
+    main_width: f64,
+) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
     let blocks = rig::blocks(&profile);
@@ -42,9 +72,10 @@ pub fn FxRow() -> Element {
     let shown = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect::<Vec<_>>().join(";");
     let flip = rig.clone();
     let id = block.id.clone();
+    let side = if main_width > 0.0 { side_w(main_width) } else { FX_SIDE_W };
     rsx! {
         div { "data-fx-block": "{block.id}", "data-fx-values": "{shown}", style: "flex-shrink: 0; height: {FX_H}px; box-sizing: border-box; border-top: 1px solid {WELL}; background: {SHEET}; display: flex; align-items: stretch;",
-            div { style: "width: 220px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
+            div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                 span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                 span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{name}" }
                 span { style: "flex: 1;" }
@@ -56,7 +87,7 @@ pub fn FxRow() -> Element {
                 }
             }
             if let Some(editor) = editor {
-                div { style: "flex: 1; min-width: 0; min-height: 0; padding: 8px; box-sizing: border-box;",
+                div { style: "flex: 1; min-width: 0; min-height: 0; padding: {FX_FACE_PAD}px; box-sizing: border-box;",
                     {editor}
                 }
             } else if parameters.is_empty() {
@@ -82,7 +113,14 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
 
     let kind = super::routing::kind(block);
     let machine = face_binding::machine(&kind, block.algorithm.as_deref(), block.params.get("profile").copied());
-    let face = faces::editor_face(&kind, machine.as_deref())?;
+    let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default();
+    let pick = faces::Pick {
+        algorithm: machine.as_deref(),
+        name: &block.name,
+        capture,
+        bands: block.params.keys().any(|key| key.starts_with("freq_")),
+    };
+    let face = faces::editor_face(&kind, pick)?;
     // What each parameter holds now: the block's own value, else the
     // parameter's default (a rig that is not running has no parameters to
     // ask: the block's values stand alone).
@@ -105,7 +143,7 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
                 if leaf == "on" {
                     rig.set_bypass(&id, Some(value < 0.5));
                 } else if let Some((key, value)) = face_binding::to_block(&namespace, leaf, value) {
-                    rig.set_parameter(&id, key, value);
+                    rig.set_parameter(&id, &key, value);
                 }
             },
         }
@@ -157,5 +195,17 @@ fn ParameterCard(block: String, parameter: Parameter, value: f64) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod box_tests {
+    use super::*;
+
+    #[test]
+    fn the_face_has_the_row_less_its_panel_line_and_padding() {
+        assert_eq!(face_box(834.0), (834.0 - 220.0 - 16.0, 254.0 - 1.0 - 16.0), "an iPad held flat, the sidebar out");
+        assert_eq!(face_box(474.0), (474.0 - 160.0 - 16.0, 237.0), "upright: the narrow panel");
+        assert_eq!(face_box(100.0).0, 0.0, "never below nothing");
     }
 }

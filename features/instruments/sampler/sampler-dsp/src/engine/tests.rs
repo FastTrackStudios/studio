@@ -1503,3 +1503,60 @@ fn an_articulation_can_play_at_high_quality() {
     assert!((high[1000] - normal[1000]).abs() < 0.02 * normal[1000].abs().max(1e-3), "{} {}", high[1000], normal[1000]);
     assert!(high[..40].iter().zip(&normal[..40]).any(|(h, n)| (h - n).abs() > 1e-4));
 }
+
+/// A script's start offset on a zone that limits it (KONTRA d19bc0220):
+/// a DFD zone takes no offset once its S.Mod range is no more than the
+/// offset (`(float)range <= offset`), one that allows none takes none, and
+/// a zone without a limit takes it whole, formed in f32 and truncated.
+#[test]
+fn a_zone_ignores_a_script_offset_at_or_past_its_start_range() {
+    let engine = engine_from_styx(
+        "name \"o\"\n\
+         zones (\n\
+           {file \"a.wav\", key_min 60, key_max 60, root_key 60, start_mod 24000}\n\
+           {file \"b.wav\", key_min 61, key_max 61, root_key 61, start_mod -1}\n\
+           {file \"c.wav\", key_min 62, key_max 62, root_key 62}\n\
+         )\n",
+    );
+    let at = |ms: f32| kontakt_offset_frames(ms, 48_000);
+    assert_eq!(at(447.0), 21_455);
+    assert_eq!(engine.script_offset(0, at(500.0)), 0);
+    assert_eq!(engine.script_offset(0, at(444.0)), 21_312);
+    assert_eq!(engine.script_offset(1, at(444.0)), 0);
+    assert_eq!(engine.script_offset(2, at(500.0)), 24_000);
+    }
+
+/// A flex envelope beside a Kontakt AHDSR multiplies its control steps,
+/// the product ramped one step late (KONTRA 7c3c77980's test): the first
+/// step's value holds over the first 32 frames, the next is reached at
+/// frame 64; at half intensity the flex pulls the level to `1 − (1 − 0.5)/2`.
+#[test]
+fn a_flex_envelope_beside_the_ahdsr_multiplies_its_steps() {
+    let styx = |beside: &str| {
+        format!(
+            "name \"b\"\n\
+             articulations ( {{id Rel, label Rel, kind @Sustain, amp_env_law kontakt, amp_env_hold true, amp_env_release 2, {beside}\n\
+               amp_ahdsr {{attack_ms 0, sustain 1, release_ms 10}},\n\
+               amp_env ( {{time_ms 1, level 0.5, curve 0.5}} {{time_ms 4000, level 0.5, curve 0.5}} {{time_ms 10, level 0, curve 0.5}} )}} )\n"
+        )
+    };
+    let cc = |_: u8| 0;
+    let sources = TimeRouteSources { velocity: 100, cc: &cc };
+    let spec = crate::LibrarySpec::from_styx(&styx("")).expect("parse");
+    let mut env = amp_env_for(&spec, "Rel", "", &VoiceKind::SustainLayer, true, 48_000, &sources).unwrap();
+    let out: Vec<f32> = (0..32 * 6).map(|_| env.next(false)).collect();
+    assert!(out[..33].iter().all(|&g| (g - 0.25).abs() < 1e-6), "{:?}", &out[..34]);
+    assert!((out[48] - 0.375).abs() < 1e-6, "{}", out[48]);
+    assert!((out[64] - 0.5).abs() < 1e-6, "{}", out[64]);
+    let half = crate::LibrarySpec::from_styx(&styx("amp_env_beside 0.5,")).expect("parse");
+    let mut env2 = amp_env_for(&half, "Rel", "", &VoiceKind::SustainLayer, true, 48_000, &sources).unwrap();
+    let out: Vec<f32> = (0..32 * 6).map(|_| env2.next(false)).collect();
+    assert!((out[191] - 0.75).abs() < 1e-6, "{}", out[191]);
+    // the key-up ends it within the AHDSR's and the flex's releases
+    let mut n = 0;
+    while !env.ended() && n < 48_000 {
+        env.next(true);
+        n += 1;
+    }
+    assert!(n < 2_000, "{n}");
+}
