@@ -190,6 +190,14 @@ fn record_arm_monitoring_and_input() {
         channel: Some(0),
     };
     assert_eq!(apply(&mixer, SetInput { id: t(2), input: Some(bad) }), Err(MixerError::BadInput { input: bad }));
+    // A stereo pair: its left input, the right the next; the last pair
+    // REAPER encodes is 1022 and 1023.
+    let pair = Some(Input::Stereo { channel: 2 });
+    assert_eq!(after(SetInput { id: t(2), input: pair }).strip(t(2)).input, pair);
+    let last = Some(Input::Stereo { channel: 1022 });
+    assert_eq!(after(SetInput { id: t(2), input: last }).strip(t(2)).input, last);
+    let past = Input::Stereo { channel: 1023 };
+    assert_eq!(apply(&mixer, SetInput { id: t(2), input: Some(past) }), Err(MixerError::BadInput { input: past }));
 }
 
 #[test]

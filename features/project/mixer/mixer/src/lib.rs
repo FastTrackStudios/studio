@@ -113,6 +113,9 @@ pub enum Record {
 pub enum Input {
     /// One of the sound card's inputs, from 0.
     Audio { channel: u32 },
+    /// Two of the sound card's inputs side by side, left and right: this
+    /// one, from 0, and the next (REAPER's stereo flag, `I_RECINPUT & 1024`).
+    Stereo { channel: u32 },
     /// MIDI from one device (or every one) on one channel (or every one).
     Midi {
         #[serde(default)]
@@ -867,6 +870,7 @@ fn check_pan(pan: f64) -> Result<(), MixerError> {
 fn check_input(input: Input) -> Result<(), MixerError> {
     let ok = match input {
         Input::Audio { channel } => channel < 1024,
+        Input::Stereo { channel } => channel < 1023,
         Input::Midi { channel, .. } => channel.is_none_or(|channel| (1..=16).contains(&channel)),
     };
     if ok { Ok(()) } else { Err(MixerError::BadInput { input }) }

@@ -389,9 +389,10 @@ pub(crate) fn wire(
 /// recording, else while stopped (tape style, as a MIDI input's).
 pub(crate) fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_input::Hearing {
     use device_input::Heard;
-    let channel = match strip.input {
-        Some(mixer::Input::Audio { channel }) => channel,
-        _ => 0,
+    let (channel, pair) = match strip.input {
+        Some(mixer::Input::Audio { channel }) => (channel, false),
+        Some(mixer::Input::Stereo { channel }) => (channel, true),
+        _ => (0, false),
     };
     // Only armed (`mixer::Strip::hears_input`).
     let heard = match strip.monitoring {
@@ -401,7 +402,7 @@ pub(crate) fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_inp
         mixer::Monitoring::Auto => Heard::WhileStopped,
         mixer::Monitoring::Off => Heard::Never,
     };
-    device_input::Hearing { channel, heard }
+    device_input::Hearing { channel, pair, heard }
 }
 
 impl Mix {
@@ -1004,7 +1005,7 @@ impl Mix {
                     // commit's block, which Buffer Guard may take a while
                     // to reach (it plays what it rendered ahead first).
                     if let Some(controller) = self.inputs.remove(&track) {
-                        controller.follow(device_input::Hearing { channel: 0, heard: device_input::Heard::Never });
+                        controller.follow(device_input::Hearing { channel: 0, pair: false, heard: device_input::Heard::Never });
                     }
                 }
                 // Its entry went when it closed: nothing holds its ring but the reader's.

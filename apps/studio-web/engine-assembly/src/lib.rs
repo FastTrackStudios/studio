@@ -166,9 +166,10 @@ pub const INPUT_CHANNELS: u16 = 8;
 /// engine doesn't record, so auto hears it only while stopped.
 fn input_hearing(strip: &mixer::Strip) -> device_input::Hearing {
     use device_input::Heard;
-    let channel = match strip.input {
-        Some(mixer::Input::Audio { channel }) => channel,
-        _ => 0,
+    let (channel, pair) = match strip.input {
+        Some(mixer::Input::Audio { channel }) => (channel, false),
+        Some(mixer::Input::Stereo { channel }) => (channel, true),
+        _ => (0, false),
     };
     let heard = match strip.monitoring {
         _ if !strip.armed => Heard::Never,
@@ -176,7 +177,7 @@ fn input_hearing(strip: &mixer::Strip) -> device_input::Hearing {
         mixer::Monitoring::Auto => Heard::WhileStopped,
         mixer::Monitoring::Off => Heard::Never,
     };
-    device_input::Hearing { channel, heard }
+    device_input::Hearing { channel, pair, heard }
 }
 
 impl WebEngine {

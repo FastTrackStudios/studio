@@ -285,6 +285,7 @@ impl Recorder {
             .iter()
             .filter(|armed| match armed.input {
                 Input::Audio { channel } => channel < u32::from(self.setup.inputs) && (channel as usize) < MAX_CHANNELS,
+                Input::Stereo { channel } => channel + 1 < u32::from(self.setup.inputs) && (channel as usize) + 1 < MAX_CHANNELS,
                 Input::Midi { .. } => true,
             })
             .collect();
@@ -305,16 +306,14 @@ impl Recorder {
         let mut files = Vec::new();
         let mut audio = Vec::new();
         let mut taken: Vec<String> = Vec::new();
-        for armed in recordable.iter().filter(|armed| matches!(armed.input, Input::Audio { .. })) {
-            let Input::Audio { channel } = armed.input else { continue };
-            let channel = channel as u16;
-            let place = match channels.iter().position(|have| *have == channel) {
-                Some(place) => place,
-                None => {
-                    channels.push(channel);
-                    channels.len() - 1
-                }
+        for armed in &recordable {
+            // The channels it hears, left first: one, or a pair's two.
+            let (first, count) = match armed.input {
+                Input::Audio { channel } => (channel as u16, 1),
+                Input::Stereo { channel } => (channel as u16, 2),
+                Input::Midi { .. } => continue,
             };
+            let places: Vec<usize> = (first..first + count).map(|channel| place_of(&mut channels, channel)).collect();
             let name = recording::take_file_name(&armed.name, |name| {
                 taken.iter().any(|used| used == name) || self.files.exists(&context.folder.join(name))
             });
@@ -325,7 +324,7 @@ impl Recorder {
             });
             let wav = created.and_then(|sink| {
                 let spec = hound::WavSpec {
-                    channels: 1,
+                    channels: places.len() as u16,
                     sample_rate: self.setup.rate,
                     bits_per_sample: 32,
                     sample_format: hound::SampleFormat::Float,
@@ -346,7 +345,7 @@ impl Recorder {
                     return Err(why);
                 }
             };
-            files.push(Track { place, path, wav });
+            files.push(Track { places, path, wav });
             taken.push(name.clone());
             audio.push((armed.track, name));
         }
@@ -572,6 +571,18 @@ fn midi_data(
     }
     content.length = end.max(0);
     content.write_into(&KindData::new())
+}
+
+/// Where `channel` is in the recording's interleaved frames: its place
+/// among `channels`, added at the end the first time it's heard.
+fn place_of(channels: &mut Vec<u16>, channel: u16) -> usize {
+    match channels.iter().position(|have| *have == channel) {
+        Some(place) => place,
+        None => {
+            channels.push(channel);
+            channels.len() - 1
+        }
+    }
 }
 
 #[cfg(test)]

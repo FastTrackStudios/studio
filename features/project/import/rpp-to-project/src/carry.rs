@@ -246,6 +246,11 @@ fn input(field: i32) -> Option<Input> {
             channel: (1..=16).contains(&channel).then_some(channel as u8),
         });
     }
+    // 1024: a stereo pair from this channel (2048, multichannel, isn't
+    // carried: its first channel, mono).
+    if field & 2048 == 0 && field & 1024 != 0 {
+        return Some(Input::Stereo { channel: field & 1023 });
+    }
     Some(Input::Audio { channel: field & 1023 })
 }
 
