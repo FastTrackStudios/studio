@@ -3,6 +3,7 @@
 //! rig's services (`signal_performance::LiveRig`, `RigFiles`,
 //! `FootController`): the reads they drew from, and the actions they sent.
 
+use crate::history::{self, FileStep, Shelf, Step};
 use std::{
     rc::Rc,
     sync::{
@@ -557,8 +558,11 @@ impl Rig {
     /// Save block `block` as preset `name` of its kind (over one of that name).
     pub fn save_block_preset(&self, block: &str, kind: &str, name: &str) {
         let Some(preset) = self.as_preset(block) else { return };
+        let shelf = Shelf::Block(kind.to_owned());
+        let was = history::read(&*self.live.files, &shelf, name);
         match self.live.files.save_preset(kind, name, &preset) {
             Ok(()) => {
+                self.did(Step::File(FileStep::Was { shelf, name: name.to_owned(), was }));
                 let mut applied = self.applied;
                 applied.write().insert(block.to_owned(), (name.to_owned(), preset));
                 self.say(format!("Saved {name}"));
@@ -571,6 +575,7 @@ impl Rig {
     pub fn rename_block_preset(&self, block: &str, kind: &str, from: &str, to: &str) {
         match self.live.files.rename_preset(kind, from, to) {
             Ok(()) => {
+                self.did(Step::File(FileStep::Named { shelf: Shelf::Block(kind.to_owned()), from: from.to_owned(), to: to.to_owned() }));
                 let mut applied = self.applied;
                 if let Some(entry) = applied.write().get_mut(block) {
                     entry.0 = to.to_owned();
@@ -583,8 +588,11 @@ impl Rig {
     /// Delete preset `name` (kept aside on disk); block `block` no longer
     /// names it.
     pub fn delete_block_preset(&self, block: &str, kind: &str, name: &str) {
+        let shelf = Shelf::Block(kind.to_owned());
+        let was = history::read(&*self.live.files, &shelf, name);
         match self.live.files.delete_preset(kind, name) {
             Ok(()) => {
+                self.did(Step::File(FileStep::Was { shelf, name: name.to_owned(), was }));
                 let mut applied = self.applied;
                 applied.write().remove(block);
                 self.say(format!("Deleted {name}"));
@@ -655,10 +663,33 @@ impl Rig {
         let before = self.profile.peek().clone();
         let mut next = before.clone();
         let made = next.edit(edit).inspect_err(|why| self.say(format!("Not changed: {why}")))?;
-        let mut history = self.history;
-        history.write().did(before);
+        self.did(Step::Profile(before));
         self.put_profile(next);
         Ok(made)
+    }
+
+    /// `step` puts back what was just done: undoable.
+    fn did(&self, step: Step) {
+        let mut history = self.history;
+        history.write().did(step);
+    }
+
+    /// `step` put back: the step that undoes that (none: the files refused).
+    fn revert(&self, step: Step) -> Option<Step> {
+        match step {
+            Step::Profile(back) => {
+                let now = self.profile.peek().clone();
+                self.put_profile(back);
+                Some(Step::Profile(now))
+            }
+            Step::File(file) => match file.revert(&*self.live.files) {
+                Ok(inverse) => Some(Step::File(inverse)),
+                Err(why) => {
+                    self.say(format!("Not undone: {why}"));
+                    None
+                }
+            },
+        }
     }
 
     /// The playing patch's blocks that module `module` (of the layout)
@@ -668,8 +699,11 @@ impl Rig {
         if preset.blocks.is_empty() {
             return self.say(format!("{} has nothing in this patch to keep", module.name));
         }
+        let shelf = Shelf::Module(module.name.clone());
+        let was = history::read(&*self.live.files, &shelf, name.trim());
         match self.live.files.save_module_preset(&module.name, name.trim(), &preset) {
             Ok(()) => {
+                self.did(Step::File(FileStep::Was { shelf, name: name.trim().to_owned(), was }));
                 let mut applied = self.modules_applied;
                 applied.write().insert(module.name.clone(), name.trim().to_owned());
                 self.say(format!("{}: kept as {}", module.name, name.trim()));
@@ -682,6 +716,7 @@ impl Rig {
     pub fn rename_module_preset(&self, module: &str, from: &str, to: &str) {
         match self.live.files.rename_module_preset(module, from, to.trim()) {
             Ok(()) => {
+                self.did(Step::File(FileStep::Named { shelf: Shelf::Module(module.to_owned()), from: from.to_owned(), to: to.trim().to_owned() }));
                 let mut applied = self.modules_applied;
                 if applied.peek().get(module).is_some_and(|name| name == from) {
                     applied.write().insert(module.to_owned(), to.trim().to_owned());
@@ -693,8 +728,11 @@ impl Rig {
 
     /// Module `module`'s preset `name` deleted (kept aside by the files).
     pub fn delete_module_preset(&self, module: &str, name: &str) {
+        let shelf = Shelf::Module(module.to_owned());
+        let was = history::read(&*self.live.files, &shelf, name);
         match self.live.files.delete_module_preset(module, name) {
             Ok(()) => {
+                self.did(Step::File(FileStep::Was { shelf, name: name.to_owned(), was }));
                 let mut applied = self.modules_applied;
                 if applied.peek().get(module).is_some_and(|playing| playing == name) {
                     applied.write().remove(module);
@@ -716,20 +754,23 @@ impl Rig {
         Ok(made)
     }
 
-    /// The last profile edit undone; false when there's none.
+    /// The last step undone (a profile edit, a preset saved, renamed or
+    /// deleted); false when there's none or it couldn't be.
     pub fn undo(&self) -> bool {
-        let now = self.profile.peek().clone();
         let mut history = self.history;
-        let back = history.write().undo(now);
-        back.map(|back| self.put_profile(back)).is_some()
+        let Some(step) = history.write().take_undo() else { return false };
+        let Some(inverse) = self.revert(step) else { return false };
+        history.write().undone(inverse);
+        true
     }
 
-    /// The last undo done again; false when there's none.
+    /// The last undo done again; false when there's none or it couldn't be.
     pub fn redo(&self) -> bool {
-        let now = self.profile.peek().clone();
         let mut history = self.history;
-        let forward = history.write().redo(now);
-        forward.map(|forward| self.put_profile(forward)).is_some()
+        let Some(step) = history.write().take_redo() else { return false };
+        let Some(inverse) = self.revert(step) else { return false };
+        history.write().redone(inverse);
+        true
     }
 
     /// `profile` as the one now: shown, kept, and its playing patch played
@@ -1071,6 +1112,28 @@ mod tests {
         let time = signal_performance::layout::guitar().into_iter().find(|m| m.name == "Time").expect("a Time module");
         let ids: Vec<String> = module_of(&profile, &time).blocks.into_iter().map(|b| b.id).collect();
         assert!(!ids.is_empty() && ids.iter().all(|id| time.slots.iter().any(|slot| slot.blocks.contains(id))), "{ids:?}");
+    }
+
+    #[test]
+    fn undo_walks_back_profile_edits_and_preset_files_in_the_order_they_were_done() {
+        after_on(guitar, |rig, _| {
+            let time = signal_performance::layout::guitar().into_iter().find(|m| m.name == "Time").expect("Time");
+            let stack = rig.profile.peek().stacks[0].id.clone();
+            rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack, name: "Glass".into() }).expect("renamed");
+            rig.save_module_preset(&time, "Dotted");
+            rig.delete_module_preset("Time", "Dotted");
+            assert!(rig.live.files.module_presets("Time").is_empty());
+            assert!(rig.undo(), "the delete undone");
+            assert_eq!(rig.live.files.module_presets("Time"), ["Dotted"], "back");
+            assert!(rig.undo(), "the save undone");
+            assert!(rig.live.files.module_presets("Time").is_empty(), "a new one: gone");
+            assert_eq!(rig.profile.peek().stacks[0].name, "Glass", "the edit before it stands");
+            assert!(rig.undo(), "the edit undone");
+            assert_ne!(rig.profile.peek().stacks[0].name, "Glass");
+            assert!(rig.redo() && rig.redo(), "the edit and the save again");
+            assert_eq!(rig.live.files.module_presets("Time"), ["Dotted"]);
+            assert_eq!(rig.profile.peek().stacks[0].name, "Glass");
+        });
     }
 
     #[test]
