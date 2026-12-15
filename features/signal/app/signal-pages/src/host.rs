@@ -268,6 +268,15 @@ pub trait SignalHost {
         let _ = entry;
         0.0
     }
+    /// The rig screen's layout choices as last kept (`ViewPrefs` JSON),
+    /// empty when none were.
+    fn view_prefs(&self) -> String {
+        String::new()
+    }
+    /// Keep the rig screen's layout choices for the next start.
+    fn set_view_prefs(&self, json: &str) {
+        let _ = json;
+    }
     /// The patches the profile has, by name: what a patch change can play.
     fn patches(&self) -> Vec<String> {
         Vec::new()
