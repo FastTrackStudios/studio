@@ -314,6 +314,17 @@ pub fn press_new(screen: &Screen) {
     act(screen, Does::NewProject);
 }
 
+/// The session folder `path` opened, from a window's Open list.
+pub fn press_open(screen: &Screen, path: &str) {
+    act(screen, Does::Open(path.to_owned()));
+}
+
+/// The sessions a window's Open list offers: the recent ones still here,
+/// the latest first, each its title and folder. None without Home.
+pub fn recent_sessions(screen: &Screen) -> Vec<(String, String)> {
+    screen.platform.home.as_ref().map(|places| places.recents().list().iter().map(|recent| (recent.title.clone(), recent.path.clone())).collect()).unwrap_or_default()
+}
+
 /// The screenset a More item shows the set on.
 pub fn screenset_of(more: Option<More>) -> &'static str {
     match more {
