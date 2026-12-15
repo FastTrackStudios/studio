@@ -42,9 +42,9 @@
   20 automation-writing
    1 automation-writing-conformance
    1 benchmark-scenarios
-  50 carrier
-   4 carrier-conformance
-  10 carrier-fake
+  51 carrier
+   5 carrier-conformance
+  11 carrier-fake
   20 changes
    2 changes-conformance
    0 changes-fake
@@ -408,7 +408,7 @@
    2 signal-pages
   46 signal-performance
    6 signal-performance-conformance
-   3 signal-performance-fake
+   4 signal-performance-fake
    9 signal-performance-store
   10 signal-rig-link
   15 signal-support
@@ -530,6 +530,7 @@
   16 vocal-leveling-dsp
   10 vst3-host
   31 web-canvas
+   8 web-carrier
    6 web-drive-access
    4 which-key
   18 workspace

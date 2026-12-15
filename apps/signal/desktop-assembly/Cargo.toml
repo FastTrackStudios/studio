@@ -29,6 +29,8 @@ follower.workspace = true
 show-follow.workspace = true
 carrier.workspace = true
 lan-carrier.workspace = true
+# Pages controlling the rig (live mode): a WebSocket gateway into the rig's relay.
+web-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }
 # The rig on this machine's sound card.
 audio.workspace = true
@@ -100,4 +102,6 @@ device-link = { workspace = true, features = ["relay"] }
 
 [dev-dependencies]
 signal-performance-conformance.workspace = true
+# tests/web_live.rs: a rig with no sound card.
+signal-performance-fake.workspace = true
 tempfile = "3"

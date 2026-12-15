@@ -19985,6 +19985,7 @@ dependencies = [
  "signal-pages",
  "signal-performance",
  "signal-performance-conformance",
+ "signal-performance-fake",
  "signal-performance-store",
  "signal-rig-link",
  "song-base",
@@ -19998,6 +19999,7 @@ dependencies = [
  "transient-engine",
  "transport-link",
  "unison-engine",
+ "web-carrier",
 ]
 
 [[package]]
@@ -25872,6 +25874,22 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu 30.0.2",
+]
+
+[[package]]
+name = "web-carrier"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-conformance",
+ "carrier-fake",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "tungstenite 0.30.0",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
