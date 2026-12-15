@@ -35,9 +35,16 @@
 //! - [`SongPosition`]: where the song is on a block's first frame (tempo,
 //!   beats, bar and time signature, loop, playing), as every format tells
 //!   a plug-in.
-//! - [`Placement`] and [`Placing`]: whether a plug-in runs in the engine or
-//!   in a sandbox of its own, chosen per plug-in; third-party formats
-//!   default to the sandbox.
+//! - [`Placement`], [`Purpose`], [`place`] and [`Placing`]: whether a
+//!   plug-in runs in the engine or in a sandbox of its own, chosen per
+//!   plug-in; third-party formats default to the sandbox in a mix and to
+//!   the engine on the live rig, and a plug-in that asks for an FTS host
+//!   extension a sandbox doesn't forward always runs in the engine.
+//! - [`Trouble`]: a slot whose plug-in crashed, couldn't start or isn't
+//!   installed, as it's shown; the slot is bypassed and the show goes on.
+//! - **FTS host extensions** (`host-timeline/1`, `host-actions/1`,
+//!   `host-events/1`, `clap-extensions`) are CLAP's alone: VST3 and Audio
+//!   Units have no equivalent, and their hosts offer none.
 //! - [`EffectListing`], [`ParameterListing`] and [`PluginQuery`]: a track's
 //!   effects and an effect's parameters as listed (`FX_LIST`, `FX_PARAMS`),
 //!   and [`Reloading`]: a rebuilt bundle swapped in under its instances
@@ -199,6 +206,11 @@ pub struct Descriptor {
     /// The file or bundle it's loaded from; none for a built-in.
     #[serde(default)]
     pub path: Option<String>,
+    /// The FTS host extensions (`com.fasttrackstudio.*`) it asked the host
+    /// for when it was read: what keeps it in the engine when a sandbox
+    /// can't forward one ([`place`]).
+    #[serde(default)]
+    pub host_extensions: Vec<String>,
 }
 
 /// A plug-in that couldn't be read during a scan.
@@ -553,7 +565,8 @@ pub trait PluginHost {
 mod listing;
 mod placement;
 mod song;
-pub use self::{listing::*, placement::*, song::*};
+mod trouble;
+pub use self::{listing::*, placement::*, song::*, trouble::*};
 
 #[cfg(test)]
 mod tests;

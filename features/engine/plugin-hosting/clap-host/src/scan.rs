@@ -292,6 +292,10 @@ pub mod helper {
             instrument,
             ports,
             path: Some(bundle.display().to_string()),
+            // This host offers none of the FTS host extensions yet, so there
+            // is nothing to record: a plug-in asking finds none, in the
+            // engine or sandboxed alike.
+            host_extensions: Vec::new(),
         })
     }
 

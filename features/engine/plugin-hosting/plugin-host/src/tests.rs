@@ -225,11 +225,70 @@ fn a_signature_with_a_zero_has_no_bars() {
 }
 
 #[test]
-fn third_party_formats_run_sandboxed_and_built_ins_in_the_engine() {
+fn third_party_formats_run_sandboxed_in_a_mix_and_in_the_engine_on_the_live_rig() {
     for format in Format::ALL {
-        let expected = if format.is_built_in() { Placement::InProcess } else { Placement::Sandboxed };
-        assert_eq!(Placement::default_for(format), expected, "{format:?}");
+        let in_a_mix = if format.is_built_in() { Placement::InProcess } else { Placement::Sandboxed };
+        assert_eq!(Placement::default_for(format, Purpose::Mix), in_a_mix, "{format:?}");
+        assert_eq!(Placement::default_for(format, Purpose::LiveRig), Placement::InProcess, "{format:?}");
     }
+}
+
+fn described(format: Format, host_extensions: &[&str]) -> Descriptor {
+    Descriptor {
+        id: PluginId::new(format, "a"),
+        name: "A".into(),
+        vendor: String::new(),
+        version: String::new(),
+        instrument: false,
+        ports: Ports::default(),
+        path: None,
+        host_extensions: host_extensions.iter().map(|extension| (*extension).into()).collect(),
+    }
+}
+
+#[test]
+fn a_choice_beats_the_default_but_never_sandboxes_a_built_in() {
+    let clap = described(Format::Clap, &[]);
+    assert_eq!(
+        place(&clap, None, Purpose::Mix),
+        Placed {
+            placement: Placement::Sandboxed,
+            because: PlacedBecause::Default
+        }
+    );
+    assert_eq!(
+        place(&clap, Some(Placement::Sandboxed), Purpose::LiveRig),
+        Placed {
+            placement: Placement::Sandboxed,
+            because: PlacedBecause::Chosen
+        },
+        "the player opted in"
+    );
+    let built_in = described(Format::BuiltIn, &[]);
+    assert_eq!(place(&built_in, Some(Placement::Sandboxed), Purpose::Mix).placement, Placement::InProcess);
+}
+
+#[test]
+fn a_plugin_that_reads_its_track_s_timeline_runs_in_the_engine_and_says_why() {
+    let sampler = described(Format::Clap, &["com.fasttrackstudio.host-timeline/1"]);
+    let placed = place(&sampler, Some(Placement::Sandboxed), Purpose::Mix);
+    assert_eq!(placed.placement, Placement::InProcess, "whatever was chosen");
+    assert_eq!(
+        placed.because,
+        PlacedBecause::NeedsHostExtension {
+            extension: "com.fasttrackstudio.host-timeline/1".into()
+        }
+    );
+}
+
+#[test]
+fn trouble_reads_as_the_slot_shows_it() {
+    let crashed = Trouble::of(&PluginError::Crashed { why: "its process died".into() });
+    assert_eq!(crashed.to_string(), "Crashed: its process died");
+    let missing = Trouble::of(&PluginError::NoSuchPlugin { id: "vst3:x".into() });
+    assert_eq!(missing.to_string(), "Not installed; kept with its settings");
+    let refused = Trouble::of(&PluginError::BadActivation);
+    assert_eq!(refused.to_string(), "Could not start: activating needs a sample rate and a block size");
 }
 
 #[test]
