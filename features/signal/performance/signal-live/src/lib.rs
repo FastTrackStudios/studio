@@ -726,6 +726,8 @@ pub enum StackEdit {
     /// A stack, last, with one empty patch.
     NewStack { name: String, #[serde(default)] colour: Option<String> },
     RenameStack { stack: String, name: String },
+    /// A copy of `stack`, every patch of it, named `name`, just after it.
+    DuplicateStack { stack: String, name: String },
     DeleteStack { stack: String },
     /// To place `to` (0 first).
     MoveStack { stack: String, to: usize },

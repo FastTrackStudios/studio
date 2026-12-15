@@ -41,10 +41,12 @@ pub fn stack_items(profile: &Profile, at: usize) -> Vec<Item> {
     let Some(stack) = profile.stacks.get(at) else { return Vec::new() };
     let others: Vec<String> = profile.stacks.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, s)| s.name.clone()).collect();
     let patches: Vec<&str> = stack.patches.iter().map(|p| p.name.as_str()).collect();
+    let stacks: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
     vec![
         Item::head(stack.name.clone()),
         Item::name(RENAME, "Rename…", stack.name.clone(), "Rename", others),
         Item::name(NEW_PATCH, "New patch…", free_name("New Patch", &patches), "Make", patches.iter().map(|p| (*p).to_owned()).collect()),
+        Item::name(DUPLICATE, "Duplicate…", free_name(&stack.name, &stacks), "Duplicate", stacks.iter().map(|s| (*s).to_owned()).collect()),
         Item::run(UP, "Move up").unless((at == 0).then(|| "It's first".to_owned())),
         Item::run(DOWN, "Move down").unless((at + 1 == profile.stacks.len()).then(|| "It's last".to_owned())),
         Item::Sep,
@@ -59,6 +61,7 @@ pub fn stack_picked(profile: &Profile, at: usize, picked: &Picked) -> Option<Pro
     Some(match picked.id.as_str() {
         RENAME => ProfileEdit::RenameStack { stack, name: picked.text.clone() },
         NEW_PATCH => ProfileEdit::NewPatch { stack, name: picked.text.clone(), from: PatchFrom::Empty },
+        DUPLICATE => ProfileEdit::DuplicateStack { stack, name: picked.text.clone() },
         UP => ProfileEdit::MoveStack { stack, to: at.checked_sub(1)? },
         DOWN => ProfileEdit::MoveStack { stack, to: at + 1 },
         DELETE => ProfileEdit::DeleteStack { stack },
@@ -554,6 +557,8 @@ mod tests {
         assert_eq!(done(&p, stack_picked(&p, 0, &picked(DOWN, ""))).stacks[1].id, p.stacks[0].id);
         assert_eq!(done(&p, stack_picked(&p, 1, &picked(UP, ""))).stacks[0].id, p.stacks[1].id);
         assert_eq!(done(&p, stack_picked(&p, 0, &picked(DELETE, ""))).stacks.len(), p.stacks.len() - 1);
+        let twin = done(&p, stack_picked(&p, 0, &picked(DUPLICATE, "Glass")));
+        assert_eq!((twin.stacks[1].name.as_str(), twin.stacks[1].patches.len()), ("Glass", p.stacks[0].patches.len()), "duplicated just after it");
         assert_eq!(stack_picked(&p, 0, &picked(UP, "")), None, "the first stack has no up");
         assert_eq!(stack_picked(&p, 0, &picked("other", "")), None);
     }
