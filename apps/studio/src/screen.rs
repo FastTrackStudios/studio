@@ -1923,8 +1923,10 @@ pub fn App() -> Element {
                 }
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+                // Over the work area's foot, inside the window whatever the
+                // dock holds: a line after the dock went below a tall mixer.
+                RefusedLine {}
             }
-            RefusedLine {}
             KeyLine {}
             PerfLine {}
             // An open inside the window, over everything while it runs.
@@ -3234,9 +3236,14 @@ fn RefusedLine() -> Element {
         Some(why) => ("block", why.as_str()),
         None => ("none", ""),
     };
+    let mut dismissed = screen.refused;
     rsx! {
         div {
-            style: "display:{display}; flex:0 0 auto; padding:2px 8px; background:#7f1d1d; color:#fecaca; font-size:12px;",
+            "data-testid": "refused",
+            title: "Click to dismiss",
+            style: "display:{display}; position:absolute; left:0; right:0; bottom:0; z-index:40; padding:6px 10px; \
+                    background:#7f1d1d; color:#fecaca; font-size:12px; border-top:1px solid #b91c1c; cursor:pointer;",
+            onclick: move |_| dismissed.set(None),
             "Refused: {text}"
         }
     }
