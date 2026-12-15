@@ -164,40 +164,72 @@ impl BuiltIns for StudioEffects {
             editors: false,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        Some(routed(&host))
+        Some(routed(&host, vst3_folders()))
     }
 }
 
 /// Every format's host behind the router (`plugin-router`), for a mix:
-/// CLAP in the engine, and the sandbox (`plugin-sandbox`, a
-/// `sandboxed-plugin` per instance) for the formats it takes. CLAP isn't
-/// one of them yet: a CLAP that restarts with another latency needs the
-/// graph to follow, which doesn't cross the sandbox yet.
-pub fn routed(clap: &clap_host::ClapHost) -> Hosting {
+/// CLAP and VST3 each with a host in the engine, and the sandbox
+/// (`plugin-sandbox`, a `sandboxed-plugin` per instance) for the formats it
+/// takes. VST3 plug-ins are found out of process (`plugin-scan`, the same
+/// program reading each bundle) and run sandboxed unless one is placed in
+/// the engine. CLAP isn't sandboxed yet: a CLAP that restarts with another
+/// latency needs the graph to follow, which doesn't cross the sandbox yet.
+pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>) -> Hosting {
+    use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
-    let clap_backend = Backend {
-        host: Arc::new(clap.clone()),
-        sound: Arc::new(clap.clone()),
-        reloading: Some(Arc::new(clap.clone())),
-    };
+    let program = helper("sandboxed-plugin");
+    let scan = Arc::new(plugin_scan::ScanCatalog::new(plugin_scan::Setup {
+        program: program.clone(),
+        folders: vec![(Format::Vst3, vst3_folders.clone())],
+        cache: None,
+        timeout: std::time::Duration::from_secs(30),
+    }));
+    let vst3 = vst3_host::Vst3Host::new(vst3_host::Setup {
+        folders: vst3_folders,
+        editors: false,
+        find: Some(Arc::new(move || scan.scan(Format::Vst3))),
+    });
+    let in_the_engine = vec![
+        (
+            Format::Clap,
+            Backend {
+                host: Arc::new(clap.clone()),
+                sound: Arc::new(clap.clone()),
+                reloading: Some(Arc::new(clap.clone())),
+            },
+        ),
+        (
+            Format::Vst3,
+            Backend {
+                host: Arc::new(vst3.clone()),
+                sound: Arc::new(vst3.clone()),
+                reloading: Some(Arc::new(vst3)),
+            },
+        ),
+    ];
+    // What the sandbox describes plug-ins by: every format's host here.
+    let catalog = PluginRouter::new(plugin_router::Setup {
+        formats: in_the_engine.clone(),
+        sandbox: None,
+        purpose: plugin_host::Purpose::Mix,
+    });
     let sandbox = plugin_sandbox::SandboxHost::new(plugin_sandbox::Setup {
-        launch: Arc::new(plugin_sandbox::launch::Program {
-            program: helper("sandboxed-plugin"),
-        }),
-        catalog: Arc::new(clap.clone()),
+        launch: Arc::new(plugin_sandbox::launch::Program { program }),
+        catalog: Arc::new(catalog),
         deadline: std::time::Duration::from_millis(3),
         answer_within: std::time::Duration::from_secs(10),
         regions: regions_folder(),
     });
     let router = PluginRouter::new(plugin_router::Setup {
-        formats: vec![(plugin_host::Format::Clap, clap_backend)],
+        formats: in_the_engine,
         sandbox: Some(Sandbox {
             backend: Backend {
                 host: Arc::new(sandbox.clone()),
                 sound: Arc::new(sandbox.clone()),
                 reloading: Some(Arc::new(sandbox)),
             },
-            formats: Vec::new(),
+            formats: vec![Format::Vst3],
         }),
         purpose: plugin_host::Purpose::Mix,
     });
@@ -207,6 +239,12 @@ pub fn routed(clap: &clap_host::ClapHost) -> Hosting {
         sound: Box::new(move |instance, rate| plugin_audio::PluginSound::sound(&sound, instance, rate)),
         reloading: Some(Arc::new(architect::Traced(router))),
     }
+}
+
+/// The platform's VST3 folders and `VST3_PATH`'s, for this user.
+pub fn vst3_folders() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    plugin_scan::standard_folders(plugin_host::Format::Vst3, &|name| std::env::var(name).ok(), home.as_deref())
 }
 
 /// Where a sandboxed plug-in's blocks are shared: memory, where the

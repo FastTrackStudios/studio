@@ -396,7 +396,15 @@ impl PluginHost for Vst3Host {
     }
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
-        self.with_instance(instance, move |hosted| hosted.made.load(&state).map_err(|why| PluginError::BadState { why }))
+        self.with_instance(instance, move |hosted| {
+            hosted.made.load(&state).map_err(|why| PluginError::BadState { why })?;
+            // The loaded values, to the sound too (its component has them
+            // from the state; the controller's own may differ).
+            if let Some(values) = hosted.values.as_mut() {
+                send_all(&hosted.made, values);
+            }
+            Ok(())
+        })
     }
 
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
@@ -564,7 +572,10 @@ impl Vst3Host {
             let (Lifecycle::Active { max_frames, .. } | Lifecycle::Processing { max_frames, .. }) = hosted.lifecycle else {
                 return Err(PluginError::NotActive);
             };
-            let (producer, consumer) = rtrb::RingBuffer::new(VALUES);
+            let (mut producer, consumer) = rtrb::RingBuffer::new(VALUES);
+            // The component hears values only as it processes: every value
+            // the controller holds goes with the first block.
+            send_all(&hosted.made, &mut producer);
             hosted.values = Some(producer);
             Ok(Vst3Processor::new(audio::Making {
                 processor: audio::AudioHalf(hosted.made.processor.clone()),
@@ -583,5 +594,15 @@ impl Vst3Host {
 impl plugin_audio::PluginSound for Vst3Host {
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, PluginError> {
         Ok(Box::new(self.processor(instance, rate)?))
+    }
+}
+
+/// Every parameter's value as the controller holds it, onto `values` (as
+/// many as fit).
+fn send_all(made: &Made, values: &mut rtrb::Producer<(u32, f64)>) {
+    for (id, _) in &made.parameters {
+        if values.push((*id, made.value(*id).get())).is_err() {
+            return;
+        }
     }
 }

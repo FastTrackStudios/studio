@@ -34,6 +34,44 @@ use serde::{Deserialize, Serialize};
 pub const PREFIX: &str = "FTS-SCAN/1 ";
 /// The most of a helper's output read for one bundle.
 pub const OUTPUT_CAP: u64 = 1 << 20;
+/// The operating system this was built for.
+const fn this_os() -> plugin_host::Os {
+    if cfg!(target_os = "macos") {
+        plugin_host::Os::MacOs
+    } else if cfg!(target_os = "windows") {
+        plugin_host::Os::Windows
+    } else {
+        plugin_host::Os::Linux
+    }
+}
+
+/// Where `format` is looked for here: the folders its path variable lists
+/// (`VST3_PATH`), then the platform's own (`plugin_host::search_folders`),
+/// `~` read as `home` and `%NAME%` from `env`, each once.
+pub fn standard_folders(format: Format, env: &dyn Fn(&str) -> Option<String>, home: Option<&Path>) -> Vec<PathBuf> {
+    let listed = plugin_host::path_variable(format)
+        .and_then(env)
+        .map(|list| std::env::split_paths(&list).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let standard = plugin_host::search_folders(format, this_os()).iter().filter_map(|folder| {
+        if let Some(rest) = folder.strip_prefix("~/") {
+            return home.map(|home| home.join(rest));
+        }
+        if let Some(rest) = folder.strip_prefix('%') {
+            let (name, rest) = rest.split_once('%')?;
+            return env(name).map(|value| PathBuf::from(value).join(rest.trim_start_matches('\\')));
+        }
+        Some(PathBuf::from(folder))
+    });
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for folder in listed.into_iter().chain(standard) {
+        if !folder.as_os_str().is_empty() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
 /// How deep under a folder bundles are looked for.
 const DEPTH: usize = 3;
 
@@ -313,6 +351,18 @@ mod tests {
             timeout: Duration::from_secs(5),
         });
         assert!(again.scan(Format::Clap).failed.is_empty(), "the cache carried over: the failing helper never ran");
+    }
+
+    #[test]
+    fn a_formats_folders_are_its_path_variables_then_the_platforms() {
+        let env = |name: &str| (name == "VST3_PATH").then(|| "/mine/vst3".to_string());
+        let folders = standard_folders(Format::Vst3, &env, Some(Path::new("/home/me")));
+        assert_eq!(folders.first(), Some(&PathBuf::from("/mine/vst3")));
+        if cfg!(target_os = "linux") {
+            assert!(folders.contains(&PathBuf::from("/home/me/.vst3")));
+            assert!(folders.contains(&PathBuf::from("/usr/lib/vst3")));
+        }
+        assert!(standard_folders(Format::Js, &|_| None, None).iter().all(|folder| !folder.starts_with("~")));
     }
 
     #[test]
