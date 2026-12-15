@@ -280,13 +280,13 @@ fn feed(rig: &mut Rig, start: u64) {
                     let n = start as usize + k;
                     // Bursts (a drum for the trigger and the gate) over a ramp.
                     let burst = if n % 6_000 < 400 { (-((n % 6_000) as f32) / 60.0).exp() } else { 0.0 };
-                    *sample = burst * if n % 2 == 0 { 0.9 } else { -0.9 } + (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.2;
+                    *sample = burst * if n.is_multiple_of(2) { 0.9 } else { -0.9 } + (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.2;
                 }
             }
         }
         if let Some(notes) = rig.input::<Midi>(input) {
             // A storm: eight notes on, then all of them off, in turn.
-            let on = (start / u64::from(FRAMES)) % 2 == 0;
+            let on = (start / u64::from(FRAMES)).is_multiple_of(2);
             for (k, note) in (36..44_u8).enumerate() {
                 let at = (k as u32 * 29) % FRAMES;
                 let _ = notes.push(if on { MidiEvent::note_on(at, 0, note, 100) } else { MidiEvent::note_off(at, 0, note) });
@@ -294,7 +294,7 @@ fn feed(rig: &mut Rig, start: u64) {
         }
         if let Some(timeline) = rig.input::<Timeline>(input) {
             // The tempo moves every 40 blocks, and once in the middle of one.
-            let bpm = |block: u64| if (block / 40) % 2 == 0 { 120.0 } else { 93.0 };
+            let bpm = |block: u64| if (block / 40).is_multiple_of(2) { 120.0 } else { 93.0 };
             let block = start / u64::from(FRAMES);
             let event = |offset: u32, bpm: f64| TimelineEvent {
                 offset,
@@ -415,7 +415,7 @@ fn sweep_rig() -> Result<Option<String>, String> {
         n += 1;
         // A patch change landing inside the block (as its item's lane does):
         // the block split there, on this thread.
-        let moved = (n % 5 == 0).then(|| ((n / 5) % 3) as f64 / signal::LAST_PATCH);
+        let moved = n.is_multiple_of(5).then(|| ((n / 5) % 3) as f64 / signal::LAST_PATCH);
         if let Some(trace) = watched(|| {
             if let Some(value) = moved {
                 processor::Processor::automate(&mut processor, block.start + 37, 0, value);
@@ -521,8 +521,8 @@ fn sweep_fader() -> Option<String> {
             pan: lane(0.9, 0.0),
             pan_pre_fx: lane(0.1, 0.0),
             mute: lane(0.6, 0.0),
-            volume_replaces: n % 2 == 0,
-            pan_replaces: n % 3 == 0,
+            volume_replaces: n.is_multiple_of(2),
+            pan_replaces: n.is_multiple_of(3),
         }
     };
     let sets: Vec<Lanes> = (0..200).map(lanes).collect();

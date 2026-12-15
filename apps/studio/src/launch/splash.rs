@@ -136,17 +136,16 @@ impl Splash {
                 let (mut showing, mut told) = (false, u64::MAX);
                 while !stopping.load(Ordering::Acquire) {
                     let version = feed.version();
-                    if version != told || !showing {
-                        if let Some(line) = feed
+                    if (version != told || !showing)
+                        && let Some(line) = feed
                             .progress()
                             .and_then(|progress| next_line(&progress, showing, started.elapsed().as_secs_f64() * 1_000.0))
-                        {
-                            showing |= matches!(line, Line::Show { .. });
-                            if !splash.say(&line) {
-                                break;
-                            }
-                            told = version;
+                    {
+                        showing |= matches!(line, Line::Show { .. });
+                        if !splash.say(&line) {
+                            break;
                         }
+                        told = version;
                     }
                     std::thread::sleep(Duration::from_millis(30));
                 }
@@ -204,10 +203,13 @@ struct Told {
     version: u64,
 }
 
+/// What the splash's stdin said, and what wakes the window when it says more.
+type Shared = Arc<(Mutex<Told>, Condvar)>;
+
 #[cfg(feature = "window")]
 thread_local! {
     // layout:allow(static) what the splash's stdin said, handed to its window's root (a fn pointer takes no arguments)
-    static TOLD: RefCell<Option<Arc<(Mutex<Told>, Condvar)>>> = const { RefCell::new(None) };
+    static TOLD: RefCell<Option<Shared>> = const { RefCell::new(None) };
 }
 
 /// `studio splash <name>`: read the load's lines, open the window when

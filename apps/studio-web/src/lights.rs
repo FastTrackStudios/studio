@@ -61,14 +61,14 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
     // The song's show, read from Drive, and posted to the stage once it listens (it says so).
     let texts = use_resource(use_reactive!(|(show, library)| async move {
         use drive_access::DriveAccess as _;
-        let Some(show) = show else { return None };
+        let show = show?;
         let read = |doc: drive_access::DocPath| {
             let library = library.clone();
             async move { library.drive.read(&library.org, &doc).await.ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()) }
         };
         Some((read(show.session).await?, read(show.file).await?))
     }));
-    let mut ready = use_signal(|| 0_u32);
+    let ready = use_signal(|| 0_u32);
     use_hook(|| {
         listen_for_stage(move || {
             let mut ready = ready;

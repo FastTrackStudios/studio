@@ -23,6 +23,8 @@
 //! refusal naming its contract. ([`Engine::execute`] and [`EngineAction`]
 //! are the same for the actions this engine runs, for code that already
 //! holds one.)
+#![expect(clippy::result_large_err, reason = "OpenError and the session's errors say where and why a song did not open")]
+
 
 use std::{
     collections::BTreeMap,
@@ -237,6 +239,7 @@ impl Default for Config {
 /// each is its own action, `{"action": "play"}`, `{"action": "set_mute", "id": 2, "muted": true}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum EngineAction {
     Transport(TransportAction),
     Project(ProjectAction),

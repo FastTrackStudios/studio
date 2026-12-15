@@ -85,6 +85,7 @@ struct Loading {
 }
 
 /// What the links are.
+#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 enum Links {
     None,
     /// A Remote device: following Session (when dialled), serving its rig.

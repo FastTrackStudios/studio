@@ -515,7 +515,7 @@ impl Guarded {
             }
         }
         let Some(events) = graph.output::<Timeline>(self.transport, 0) else { return };
-        if let Some(last) = events.iter().filter(|event| event.offset < block.frames).last() {
+        if let Some(last) = events.iter().rfind(|event| event.offset < block.frames) {
             let moved = if last.playing { u64::from(block.frames - last.offset) } else { 0 };
             // A block ending on the loop's end: the next starts at its start.
             self.next = Some((Wrap::advanced(self.shared.wrap(), last.position.0 as f64, moved), last.playing));

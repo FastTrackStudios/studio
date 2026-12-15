@@ -674,13 +674,16 @@ impl Engine {
     }
 }
 
+/// (channel, universe, level) of what a test holds.
+type Bytes = Vec<(u16, u16, u8)>;
+
 /// Every fixture under test as bytes: (universe, channel from 0, byte) at
 /// each of its addresses, every channel of its footprint, through its mode
 /// on `rig` (the paired venue's, else the session's); and its strobe
 /// channels closed, which the outlet lays over them while the safety rules
 /// have strobes off. A fixture not in the rig, or of an unknown mode, holds
 /// nothing.
-fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (Vec<(u16, u16, u8)>, Vec<(u16, u16, u8)>) {
+fn held_bytes(rig: &show_import::pairing::Rig<'_>, tests: &playback::Tests) -> (Bytes, Bytes) {
     let (mut held, mut strobes) = (Vec::new(), Vec::new());
     for (chan, test) in &tests.fixtures {
         let Some(patched) = rig.patch.get(*chan) else { continue };

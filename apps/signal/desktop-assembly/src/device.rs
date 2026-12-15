@@ -120,6 +120,20 @@ fn ops(access: Access) -> Vec<Value> {
         .collect()
 }
 
+
+/// The hub on this computer (the stage computer's Signal, `--hub`): the
+/// owner's devices on this network link to it behind `pass`, and
+/// `signal mcp --relay ws://127.0.0.1:4719` reaches them. Dropped, it stops.
+///
+/// # Errors
+/// No pass, or the port won't open.
+#[cfg(not(target_os = "ios"))]
+pub fn hub(listen: &str, pass: &str) -> Result<device_link::relay::Running, String> {
+    let running = device_link::relay::hub(listen, pass)?;
+    tracing::info!(addr = %running.addr, "signal: the hub for the owner's devices");
+    Ok(running)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,17 +161,4 @@ mod tests {
         let refused = answer(&json!({ "windows": {} })).expect_err("not served");
         assert_eq!(refused["class"], "not_served");
     }
-}
-
-/// The hub on this computer (the stage computer's Signal, `--hub`): the
-/// owner's devices on this network link to it behind `pass`, and
-/// `signal mcp --relay ws://127.0.0.1:4719` reaches them. Dropped, it stops.
-///
-/// # Errors
-/// No pass, or the port won't open.
-#[cfg(not(target_os = "ios"))]
-pub fn hub(listen: &str, pass: &str) -> Result<device_link::relay::Running, String> {
-    let running = device_link::relay::hub(listen, pass)?;
-    tracing::info!(addr = %running.addr, "signal: the hub for the owner's devices");
-    Ok(running)
 }

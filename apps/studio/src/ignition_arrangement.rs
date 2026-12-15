@@ -102,7 +102,7 @@ pub fn IgnitionArrangement() -> Element {
         Rc::new(arrangement_of(&project.read(), &peaks))
     });
     let position = use_memo(move || f64::from(playhead()));
-    let shown = transport.read().clone();
+    let shown = *transport.read();
     let following = !matches!(crate::link_mode::mode(&screen.link.read()), crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached);
     let offset = *screen.link_offset.read();
     let words = following.then(|| if offset.abs() < 0.05 { "in sync".to_owned() } else { format!("{offset:+.0} ms") });
