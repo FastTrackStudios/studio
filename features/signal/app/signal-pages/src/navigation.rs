@@ -1,8 +1,8 @@
 //! Where Signal is (`docs/apps.md`, phone navigation in the split apps):
 //! `launcher_model::navigation` as Signal, every move a pure function.
-//! Signal opens on a set's Overview (its songs and their rigs); Open goes
-//! into Signal's view (Signal · Switches · Macros · Browser, one set of
-//! tabs); Back comes out to the Overview. No swipe between sets.
+//! Signal opens into its view (Signal · Switches · Macros · Browser, one
+//! set of tabs) when a set is open (no start page, docs/apps.md); Back
+//! comes out to the set's Overview. No swipe between sets.
 
 use launcher_model::RunningOrder;
 use launcher_model::navigation::{App, Opened, Place, Tab, Where};
