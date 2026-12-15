@@ -662,6 +662,20 @@ fn coefficients(st: &PlanStage, cutoff: f32, res: f32, db: [f32; 3], fs: f32) ->
 /// at 0 dB is skipped. The cookbook peak (`A`, `α = sin ω·sinh(octaves·ln 2)`)
 /// with `ω` and its sine and cosine in f32, the coefficients in f64 from
 /// them, stored as f32.
+/// A band's stored dB through the EQ's knob and back, with Kontakt's fused
+/// ops: `SetBand` (0x67e91c) makes the knob `((dB + 18)/36)·2 − 1`, and
+/// `SetBandInt` (0x67f8f8) the dB `fma(g/2 + 1/2, 36, −18)`.
+///
+/// Ported from KONTRA (FastTrackStudios/kontra,
+/// `crates/format/kontakt/src/laws.rs` `eq_set_band`/`eq_set_band_int` @
+/// eb9e0f2e0; Apache-2.0, © DerpcatMusic and contributors): one ulp of the
+/// band's `A` was about −70 dB of response error at low Hz.
+fn eq_gain_round_trip(stored_db: f32) -> f32 {
+    let g = (stored_db + 18.0) / 36.0;
+    let g = ((g + g) + -1.0).clamp(-1.0, 1.0);
+    (g * 0.5 + 0.5).mul_add(36.0, -18.0)
+}
+
 fn bell(hz: f32, octaves: f32, stored_db: f32, fs: f32) -> Section {
     if !(hz > 0.0 && octaves > 0.0) {
         return Section::Off;
@@ -670,9 +684,8 @@ fn bell(hz: f32, octaves: f32, stored_db: f32, fs: f32) -> Section {
     unit = eq_hz_to_unit(eq_unit_to_hz(unit));
     let hz = eq_unit_to_hz(unit);
     let bandwidth = ((octaves - 1.0 / 3.0) / (8.0 / 3.0)).clamp(0.0, 1.0);
-    let octaves = bandwidth * 2.666_666_7 + 0.333_333_34;
-    let g = (stored_db / 18.0).clamp(-1.0, 1.0);
-    let a = fast_exp2(((g * 0.5 + 0.5) * 36.0 - 18.0) / 6.0);
+    let octaves = bandwidth.mul_add(2.666_666_7, 0.333_333_34);
+    let a = fast_exp2(eq_gain_round_trip(stored_db) / 6.0);
     if a == 1.0 {
         return Section::Off;
     }
@@ -946,5 +959,18 @@ mod tests {
         let (l, r) = st.tick(0.1, -0.9);
         assert!((l - (0.8 - 0.16)).abs() < 1e-6, "{l}");
         assert!((r + 1.0).abs() < 1e-6, "{r}");
+    }
+
+    /// The stored dB's knob round trip uses Kontakt's fused ops: within an
+    /// ulp of the plain algebra, held to ±18 dB.
+    #[test]
+    fn the_eq_gain_round_trip_holds_and_stays_close() {
+        for db in [-24.0f32, -18.0, -3.7, 0.0, 0.3, 6.0, 12.25, 18.0, 30.0] {
+            let plain = ((db / 18.0).clamp(-1.0, 1.0) * 0.5 + 0.5) * 36.0 - 18.0;
+            let got = eq_gain_round_trip(db);
+            assert!((got - plain).abs() <= 4.0 * f32::EPSILON * 18.0, "{db}: {got} vs {plain}");
+            assert!((-18.0..=18.0).contains(&got));
+        }
+        assert_eq!(eq_gain_round_trip(0.0), 0.0);
     }
 }
