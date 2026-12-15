@@ -49,6 +49,9 @@ enum Scale {
     /// The block's 0…1 is the face's `lo·(hi/lo)^k` (a modulation rate in
     /// Hz: the contract's knob is exponential).
     Exponential { lo: f64, hi: f64 },
+    /// A dial running `face.0…face.1` over block values `block.0…block.1`
+    /// spaced as a log (the 1176's attack: 1 is slow, 7 fast).
+    LogDial { face: (f64, f64), block: (f64, f64) },
 }
 
 impl Scale {
@@ -62,6 +65,10 @@ impl Scale {
             Self::Choice(n) => choice_to_face(block.round().max(0.0) as usize, n),
             Self::Gain => (20.0 * block.max(0.001).log10()).max(-60.0),
             Self::Exponential { lo, hi } => lo * (hi / lo).powf(block.clamp(0.0, 1.0)),
+            Self::LogDial { face, block: (lo, hi) } => {
+                let at = ((block.max(1e-9) / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0);
+                face.0 + at * (face.1 - face.0)
+            }
             Self::Indexed(options) => option_at(options, block).unwrap_or(0) as f64,
             Self::Options(options) => choice_to_face(option_at(options, block).unwrap_or(0), options.len()),
             Self::Table(values) => {
@@ -89,6 +96,7 @@ impl Scale {
             Self::Options(options) => return options.get(choice_of_face(face, options.len())).copied().flatten(),
             Self::Indexed(options) => return options.get(face.round().max(0.0) as usize).copied().flatten(),
             Self::Exponential { lo, hi } => ((face.max(lo) / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0),
+            Self::LogDial { face: (from, to), block: (lo, hi) } => lo * (hi / lo).powf(((face - from) / (to - from)).clamp(0.0, 1.0)),
         })
     }
 }
@@ -297,6 +305,103 @@ const DRUM_TRIGGER: &[Row] = &[
     row("vel_max", "vel_max", Scale::Same),
 ];
 
+/// The compressor's profiles' hardware (`plugin-faces`' `model_faces`):
+/// the 1176s (`fet/`): input and output each half again the dial's travel
+/// about unity, attack and release dials of 1 (slow) to 7 (fast), the
+/// ratio keys (All is 100:1).
+const FET: &[Row] = &[
+    row("input", "ingain", Scale::Linear { slope: 1.5, at: 36.0 }),
+    row("output", "makeup", Scale::Linear { slope: 1.5, at: 36.0 }),
+    row("attack", "attack", Scale::LogDial { face: (1.0, 7.0), block: (0.8, 0.02) }),
+    row("release", "release", Scale::LogDial { face: (1.0, 7.0), block: (1100.0, 50.0) }),
+    row("ratio", "ratio", Scale::Table(&[4.0, 8.0, 12.0, 20.0, 100.0])),
+];
+/// The LA-2A (`opto/`): its gain and peak reduction, 0…100, the
+/// contract's own two.
+const OPTO_LEVELER: &[Row] = &[
+    row("gain", "la2a_gain", Scale::Linear { slope: 0.01, at: 0.0 }),
+    row("peak_reduction", "la2a_peak_reduction", Scale::Linear { slope: 0.01, at: 0.0 }),
+];
+/// The CL 1B (`optocomp/`): its release in seconds.
+const OPTO_COMP: &[Row] = &[
+    row("threshold", "threshold", Scale::Same),
+    row("ratio", "ratio", Scale::Same),
+    row("attack", "attack", Scale::Same),
+    row("release", "release", Scale::Times(1000.0)),
+    row("gain", "makeup", Scale::Same),
+];
+/// The Fairchild (`twinvalve/`): its threshold dial 0…10 down to −40 dB.
+const TWIN_VALVE: &[Row] = &[row("input_gain", "ingain", Scale::Same), row("threshold", "threshold", Scale::Linear { slope: -4.0, at: 0.0 })];
+/// The vari-mu (`varimu/`): its left channel, the block's.
+const VARI_MU: &[Row] = &[
+    row("input", "ingain", Scale::Same),
+    row("threshold_l", "threshold", Scale::Same),
+    row("attack_l", "attack", Scale::Same),
+    row("output_l", "makeup", Scale::Same),
+];
+/// The SSL bus (`buscomp/`): its ratio, attack and release switches.
+const BUS_COMP: &[Row] = &[
+    row("threshold", "threshold", Scale::Same),
+    row("ratio", "ratio", Scale::Table(&[2.0, 4.0, 10.0])),
+    row("attack", "attack", Scale::Table(&[0.1, 0.3, 1.0, 3.0, 10.0, 30.0])),
+    row("release", "release", Scale::Table(&[100.0, 300.0, 600.0, 1200.0, 1200.0])),
+    row("makeup", "makeup", Scale::Same),
+];
+/// The dbx 160 (`vcacomp/`).
+const VCA_COMP: &[Row] = &[row("threshold", "threshold", Scale::Same), row("ratio", "ratio", Scale::Same), row("output", "makeup", Scale::Same)];
+
+/// The EQ's models' hardware: the Pultec (`progeq/`), its switches the
+/// contract's steps.
+const PULTEC: &[Row] = &[
+    row("low_boost", "pultec_low_boost", Scale::Same),
+    row("low_atten", "pultec_low_atten", Scale::Same),
+    row("low_freq", "pultec_low_freq", Scale::Choice(4)),
+    row("high_boost", "pultec_high_boost", Scale::Same),
+    row("high_boost_freq", "pultec_high_boost_freq", Scale::Choice(7)),
+    row("bandwidth", "pultec_bandwidth", Scale::Same),
+    row("high_atten", "pultec_high_atten", Scale::Same),
+    row("high_atten_freq", "pultec_high_atten_freq", Scale::Choice(3)),
+    row("eq_in", "pultec_eq_in", Scale::Same),
+];
+/// The SSL E and G (`consoleeq/`).
+const SSL: &[Row] = &[
+    row("hpf", "ssl_hpf", Scale::Same),
+    row("lpf", "ssl_lpf", Scale::Same),
+    row("lf_gain", "ssl_lf_gain", Scale::Same),
+    row("lf_freq", "ssl_lf_freq", Scale::Same),
+    row("lmf_gain", "ssl_lmf_gain", Scale::Same),
+    row("lmf_freq", "ssl_lmf_freq", Scale::Same),
+    row("hmf_gain", "ssl_hmf_gain", Scale::Same),
+    row("hmf_freq", "ssl_hmf_freq", Scale::Same),
+    row("hf_gain", "ssl_hf_gain", Scale::Same),
+    row("hf_freq", "ssl_hf_freq", Scale::Same),
+    row("eq_in", "ssl_eq_in", Scale::Same),
+    row("trim", "ssl_trim", Scale::Same),
+];
+/// The API 550A (`propeq/`): its seven-way frequency switches, of which
+/// the contract has four or five (the rest are none).
+const API: &[Row] = &[
+    row("low_freq", "api_low_freq", Scale::Options(&[None, None, Some(0.0), Some(1.0), Some(2.0), None, Some(3.0)])),
+    row("low_gain", "api_low_gain", Scale::Same),
+    row("mid_freq", "api_mid_freq", Scale::Options(&[None, Some(0.0), None, Some(1.0), Some(2.0), Some(3.0), Some(4.0)])),
+    row("mid_gain", "api_mid_gain", Scale::Same),
+    row("high_freq", "api_high_freq", Scale::Options(&[None, Some(0.0), Some(1.0), Some(2.0), Some(3.0), Some(4.0), None])),
+    row("high_gain", "api_high_gain", Scale::Same),
+    row("eq_in", "api_eq_in", Scale::Same),
+];
+/// The Neve 1073 (`classaeq/`).
+const NEVE: &[Row] = &[
+    row("drive", "neve_drive", Scale::Same),
+    row("high_gain", "neve_high_gain", Scale::Same),
+    row("mid_freq", "neve_mid_freq", Scale::Choice(7)),
+    row("mid_gain", "neve_mid_gain", Scale::Same),
+    row("low_freq", "neve_low_freq", Scale::Choice(5)),
+    row("low_gain", "neve_low_gain", Scale::Same),
+    row("hpf", "neve_hpf", Scale::Choice(5)),
+    row("phase", "neve_phase", Scale::Same),
+    row("eq_in", "neve_eq_in", Scale::Same),
+];
+
 /// The gate's faces use the contract's own names.
 const GATE: &[Row] = &[
     row("threshold", "threshold", Scale::Same),
@@ -373,6 +478,17 @@ fn rows(namespace: &str) -> &'static [Row] {
         "pitch" => PITCH_VOICES,
         "transpose" | "dive" => TRANSPOSE,
         "harm" => HARMONY,
+        "fet" => FET,
+        "opto" => OPTO_LEVELER,
+        "optocomp" => OPTO_COMP,
+        "twinvalve" => TWIN_VALVE,
+        "varimu" => VARI_MU,
+        "buscomp" => BUS_COMP,
+        "vcacomp" => VCA_COMP,
+        "progeq" => PULTEC,
+        "consoleeq" => SSL,
+        "propeq" => API,
+        "classaeq" => NEVE,
         "sat" => SATURATION,
         "lim" => LIMITER,
         "trans" => TRANSIENT,
@@ -466,7 +582,7 @@ pub fn machine(kind: &str, algorithm: Option<&str>, profile: Option<f64>) -> Opt
         "reverb" => (reverb::profiles::PROFILES.get(index)?.name, REVERB_ALGORITHMS),
         "modulation" => return MODULATION_FAMILIES.get(index).map(|family| (*family).to_string()),
         // The units are matched by the algorithm's index itself.
-        "saturation" | "drum-trigger" => return Some(index.to_string()),
+        "saturation" | "drum-trigger" | "comp" | "eq" => return Some(index.to_string()),
         _ => return None,
     };
     table.iter().find(|(known, _)| *known == name).map(|(_, word)| (*word).to_string())
@@ -772,5 +888,29 @@ mod tests {
         assert_eq!(to_block("motion", "engine", 4.0), Some(("profile".to_string(), 15.0)), "the Juno's vibrato");
         assert_eq!(to_block("motion", "engine", 1.0), None, "a BBD vibrato is none");
         assert_eq!(machine("modulation", None, Some(19.0)).as_deref(), Some("wah"));
+    }
+
+    #[test]
+    fn the_hardware_compressors_dials_are_the_blocks_values() {
+        let near = |got: Option<(String, f64)>, key: &str, want: f64| got.is_some_and(|(k, v)| k == key && (v - want).abs() < 1e-9);
+        // The 1176's attack: 7 fastest (20 µs), 1 slowest (800 µs).
+        assert!(near(to_block("fet", "attack", 7.0), "attack", 0.02));
+        assert!(near(to_block("fet", "attack", 1.0), "attack", 0.8));
+        assert!((to_face("fet", "attack", 0.02).expect("bound").1 - 7.0).abs() < 1e-9);
+        // All buttons in is 100:1; unity input is two thirds up the dial.
+        assert_eq!(to_block("fet", "ratio", 1.0), Some(("ratio".to_string(), 100.0)));
+        assert_eq!(to_face("fet", "ingain", 0.0), Some(("input".to_string(), -24.0)));
+        // The CL 1B's release dial is in seconds.
+        assert_eq!(to_block("optocomp", "release", 1.5), Some(("release".to_string(), 1500.0)));
+    }
+
+    #[test]
+    fn the_hardware_eqs_switches_are_the_contracts_steps() {
+        // The API's 50 Hz is the contract's first low frequency; its 30 Hz none.
+        assert_eq!(to_block("propeq", "low_freq", choice_to_face(2, 7)), Some(("api_low_freq".to_string(), 0.0)));
+        assert_eq!(to_block("propeq", "low_freq", choice_to_face(0, 7)), None);
+        // The Neve's 80 Hz high-pass is its third step.
+        assert_eq!(to_block("classaeq", "hpf", choice_to_face(2, 5)), Some(("neve_hpf".to_string(), 2.0)));
+        assert_eq!(machine("eq", None, Some(1.0)).as_deref(), Some("1"));
     }
 }

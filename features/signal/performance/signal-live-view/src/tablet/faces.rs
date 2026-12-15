@@ -98,8 +98,12 @@ pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorF
         "reverb" => by_algorithm(doc.get("time")?.get("reverb")?, pick.algorithm, "hall")?,
         "gate" => doc.get("gate")?,
         "comp" if pick.name.to_lowercase().contains("post comp") => doc.get("post_comp")?,
-        "comp" => doc.get("comp")?,
-        "eq" if pick.bands => doc.get("eq")?,
+        // A compressor's profile's hardware (the Distressor's is the post
+        // compressor's), else the scope.
+        "comp" if pick.algorithm == Some(DISTRESSOR) => doc.get("post_comp")?,
+        "comp" => model(doc, kind, pick.algorithm).or_else(|| doc.get("comp"))?,
+        // An EQ's hardware model, else (the parametric) the band EQ.
+        "eq" => model(doc, kind, pick.algorithm).or_else(|| doc.get("eq").filter(|_| pick.bands))?,
         "cab" => doc.get("cab")?,
         "nam" => by_words(doc.get("amps")?, pick.capture)?,
         // A modulation profile's family: the wah's own unit, else the
@@ -122,6 +126,16 @@ pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorF
         _ => return None,
     };
     face_of(entry)
+}
+
+/// The compressor's Distressor profile, by its index (`comp::profiles`).
+const DISTRESSOR: &str = "8";
+
+/// The `models` entry of a compressor's profile or an EQ's model, by its
+/// index (none for one with no hardware of its own).
+fn model<'a>(doc: &'a Value, kind: &str, index: Option<&str>) -> Option<&'a Value> {
+    let index = index?;
+    doc.get("models")?.get(kind)?.as_array()?.iter().find(|e| e.get("match").and_then(Value::as_array).is_some_and(|words| words.iter().any(|w| w.as_str() == Some(index))))
 }
 
 /// The first entry one of whose `match` words `name` has (`a+b` needs
