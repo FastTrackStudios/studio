@@ -5,6 +5,9 @@
 //!   number, default key, tempo, length, tags, energy, colour, notes, its
 //!   session folder and its other arrangements' (each a path relative to
 //!   the song's own folder), and its chart (a file, relative the same way).
+//! - [`PartChart`]: a chart for one part (bass, sax, keys…) beside the
+//!   master rhythm chart, in its instrument's transposition ([`Written`]),
+//!   given as well as the master chart or instead of it.
 //! - [`RelativePath`]: a path inside a folder, never out of it, never
 //!   absolute: what lets a library be moved, copied to another disk or
 //!   opened on another machine and still load.
@@ -279,9 +282,79 @@ pub struct Song {
     pub colour: Option<u32>,
     #[serde(default)]
     pub notes: String,
-    /// Its chart (a `.kf` file), relative to the song's folder.
+    /// Its chart (a `.kf` file), relative to the song's folder: the
+    /// master rhythm chart, the one every musician gets.
     #[serde(default)]
     pub chart: Option<RelativePath>,
+    /// Charts for one part (a seat of the lineup's vocabulary), beside the
+    /// master rhythm chart (`chart`).
+    #[serde(default)]
+    pub parts: Vec<PartChart>,
+}
+
+/// A chart for one part of a song: who it's for, where it is, how the
+/// instrument reads, and whether it replaces the master rhythm chart.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct PartChart {
+    /// A seat id of the lineup's vocabulary (`people::DEFAULT`): `bass`,
+    /// `sax`, `trumpet`, `keys`.
+    pub seat: String,
+    /// The part's `.kf`, relative to the song's folder.
+    pub chart: RelativePath,
+    /// The instrument's transposition: what key the part is written in.
+    #[serde(default)]
+    pub written: Written,
+    /// True: whoever plays the seat gets this instead of the master rhythm
+    /// chart; false: as well as it.
+    #[serde(default)]
+    pub instead: bool,
+}
+
+/// How an instrument's part is written against concert pitch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Written {
+    /// As it sounds: piano, guitar, bass, trombone, flute.
+    #[default]
+    Concert,
+    /// A B♭ instrument: trumpet, clarinet, tenor and soprano sax.
+    Bb,
+    /// An E♭ instrument: alto and baritone sax.
+    Eb,
+    /// An F instrument: horn.
+    F,
+}
+
+impl Written {
+    /// Every transposition, in order.
+    pub const ALL: [Written; 4] = [Written::Concert, Written::Bb, Written::Eb, Written::F];
+
+    /// How far above concert pitch the part is written, in semitones,
+    /// within an octave: a B♭ instrument reads a major second up (2), an
+    /// E♭ one a major sixth (9), an F one a fifth (7).
+    pub fn semitones(self) -> i8 {
+        match self {
+            Written::Concert => 0,
+            Written::Bb => 2,
+            Written::Eb => 9,
+            Written::F => 7,
+        }
+    }
+
+    /// Its name in files (`eb`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Written::Concert => "concert",
+            Written::Bb => "bb",
+            Written::Eb => "eb",
+            Written::F => "f",
+        }
+    }
+
+    /// The transposition named `name`, any case.
+    pub fn named(name: &str) -> Option<Written> {
+        Written::ALL.into_iter().find(|written| written.name().eq_ignore_ascii_case(name.trim()))
+    }
 }
 
 /// Where a studio session is, writing to release (the prototype's ribbon).
@@ -376,6 +449,7 @@ impl Song {
             colour: None,
             notes: String::new(),
             chart: None,
+            parts: Vec::new(),
         }
     }
 
@@ -435,7 +509,26 @@ impl Song {
         if let Some(pair) = names.windows(2).find(|pair| pair[0] == pair[1]) {
             return Err(SongError::RepeatedArrangement { name: pair[0].into() });
         }
-        Ok(())
+        self.check_parts()
+    }
+
+    /// Whether each part chart names a seat, once per chart file.
+    fn check_parts(&self) -> Result<(), SongError> {
+        if let Some(part) = self.parts.iter().find(|part| !is_id(&part.seat)) {
+            return Err(SongError::NotASeat { seat: part.seat.clone() });
+        }
+        let repeated = self
+            .parts
+            .iter()
+            .enumerate()
+            .find(|(at, part)| self.parts[..*at].iter().any(|other| other.seat == part.seat && other.chart == part.chart));
+        match repeated {
+            Some((_, part)) => Err(SongError::RepeatedPart {
+                seat: part.seat.clone(),
+                chart: part.chart.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 }
 
@@ -521,6 +614,10 @@ pub enum SongError {
     UnnamedArrangement,
     #[error("two arrangements are called `{name}`")]
     RepeatedArrangement { name: String },
+    #[error("`{seat}` can't be a seat: letters, digits, `-` and `_` (bass, sax, keys)")]
+    NotASeat { seat: String },
+    #[error("seat `{seat}` has chart `{chart}` twice")]
+    RepeatedPart { seat: String, chart: RelativePath },
     #[error("song `{song}` has no arrangement called `{name}`")]
     NoSuchArrangement { song: SongId, name: String },
     #[error("there's no song `{id}` in the library")]

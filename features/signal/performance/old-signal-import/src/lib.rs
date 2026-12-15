@@ -762,6 +762,7 @@ fn library_songs(songs: &[SongDef], report: &mut Report) -> (Vec<song::Song>, BT
             colour: None,
             notes: String::new(),
             chart: None,
+            parts: Vec::new(),
         });
     }
     (out, ids)
