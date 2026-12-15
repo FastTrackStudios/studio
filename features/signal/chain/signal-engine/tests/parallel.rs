@@ -122,21 +122,24 @@ fn a_routing_loop_goes_to_the_output() {
     assert!(out[0].is_finite() && out[0] > 0.0, "the loop's lanes are heard: {out:?}");
 }
 
+/// Every block counted on its own, the hold row's toggle switching Amp R
+/// off and on between blocks, on the control side, where it belongs: the
+/// switch takes the control side's lock, which is not the audio thread's
+/// business and on some platforms allocates the first time.
 #[test]
 fn running_parallel_lanes_allocates_nothing() {
     let (control, mut rig) = rig(split_and_sum());
     let mut buffers = Rig::new(&rig, &FORMAT);
     let _ = play(&mut rig, &mut buffers, 1, 0.1);
-    let last = architect::rt::assert_no_alloc(|| {
-        let mut last = [0.0; 2];
-        for n in 0..200 {
-            if n == 100 {
-                // An atomic: the switch the hold row's toggle makes.
-                let _ = control.bypassed("a/1", "amp-r");
-            }
-            last = play(&mut rig, &mut buffers, 1, 0.1);
+    let mut levels = Vec::with_capacity(200);
+    for n in 0..200 {
+        match n {
+            100 => assert!(control.bypass("a/1", "amp-r", true)),
+            150 => assert!(control.bypass("a/1", "amp-r", false)),
+            _ => {}
         }
-        last
-    });
-    assert!((last[0] - 0.4).abs() < 1e-5, "{last:?}");
+        levels.push(architect::rt::assert_no_alloc(|| play(&mut rig, &mut buffers, 1, 0.1))[0]);
+    }
+    assert!((levels[120] - 0.2).abs() < 1e-5, "Amp R switched off: {}", levels[120]);
+    assert!((levels[199] - 0.4).abs() < 1e-5, "and on again: {}", levels[199]);
 }

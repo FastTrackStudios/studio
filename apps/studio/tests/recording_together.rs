@@ -1,12 +1,16 @@
 //! The plan's check for recording: a take recorded in one studio appears in
 //! the other's. Two studios as two processes would be (each its own engine
-//! and person) over the loopback carrier, as `two_studios.rs` does; the
-//! first's engine records with no sound card (its inputs hear its own
-//! output, a known latency late).
+//! and person) on one in-memory network (`carrier-fake`): what's sent is in
+//! the receiver's inbox at once, so the test hands frames on until none is
+//! left, never waiting on sockets or a clock (`two_studios.rs` covers the
+//! real loopback carrier). The first's engine records with no sound card
+//! (its inputs hear its own output, a known latency late).
 
 mod common;
 
-use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+use carrier_fake::FakeNetwork;
 
 use mixer::{Input, MixerAction};
 use project::{Project, ProjectAction};
@@ -27,7 +31,7 @@ struct Process {
 }
 
 impl Process {
-    fn start(at: std::net::SocketAddr, traffic: &studio_assembly::Traffic, seed: u64, name: &str, folder: &std::path::Path) -> Process {
+    fn start(network: &FakeNetwork, seed: u64, name: &str, folder: &std::path::Path) -> Process {
         let engine = studio::start_engine(Config {
             output: Output::Offline,
             loopback: Some(audio_device::Latency {
@@ -40,9 +44,9 @@ impl Process {
         engine.new_session(folder).expect("a session");
         engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
         let engine = Arc::new(engine);
-        let join = |peer: u64| studio_assembly::join_counted(at, peer, traffic.clone()).expect("the relay takes a peer");
+        let join = |peer: u64| -> carrier::CarrierRef { Arc::new(network.join(carrier::PeerId(peer))) };
         let engine_author = Author { person: PersonId(0), device: DeviceId(seed) };
-        let invite = carrier::Invite(at.to_string());
+        let invite = carrier::Invite("an in-process network".into());
         let hub = Hub::new(engine.clone(), join(engine_author.peer()), invite.clone());
         let author = Author { person: PersonId(seed + 1), device: DeviceId(seed + 100) };
         let copy = studio_assembly::copy(author.peer());
@@ -58,11 +62,10 @@ impl Process {
     }
 }
 
-fn run(processes: &mut [&mut Process], traffic: &studio_assembly::Traffic) {
+/// Hand every frame on until nobody has anything left to take in.
+fn run(processes: &mut [&mut Process]) {
     for _ in 0..64 {
-        assert!(traffic.settle(Duration::from_secs(10)), "everything in flight arrived");
         let work: usize = processes.iter_mut().map(|process| process.frame()).sum();
-        assert!(traffic.settle(Duration::from_secs(10)), "everything in flight arrived");
         if work == 0 {
             return;
         }
@@ -72,10 +75,9 @@ fn run(processes: &mut [&mut Process], traffic: &studio_assembly::Traffic) {
 
 #[test]
 fn a_take_recorded_in_one_studio_appears_in_the_other() {
-    let traffic = studio_assembly::Traffic::default();
-    let relay = studio_assembly::host_counted(traffic.clone()).expect("a relay");
+    let network = FakeNetwork::new();
     let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut first = Process::start(relay.addr(), &traffic, 1 << 20, "Cody", here.path());
+    let mut first = Process::start(&network, 1 << 20, "Cody", here.path());
     first
         .engine
         .project
@@ -91,8 +93,8 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
         ])
         .expect("an armed track");
-    let mut second = Process::start(relay.addr(), &traffic, 2 << 20, "Carter", there.path());
-    run(&mut [&mut first, &mut second], &traffic);
+    let mut second = Process::start(&network, 2 << 20, "Carter", there.path());
+    run(&mut [&mut first, &mut second]);
 
     first.engine.run_recorder(RecorderAction::StartRecording, common::ENGINE).expect("recording starts");
     first.engine.render_wav(24_000).expect("a second of it");
@@ -100,7 +102,7 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
     // The engine's own edit goes out as the hub announces it (as it does
     // for an edit from the command line or MCP).
     first.hub.announce();
-    run(&mut [&mut first, &mut second], &traffic);
+    run(&mut [&mut first, &mut second]);
 
     let take = first.engine.project.state().items.on(TrackId(1)).next().cloned().expect("the take, here");
     for process in [&first, &second] {
