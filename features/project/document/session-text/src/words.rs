@@ -74,6 +74,17 @@ impl Word for TempoShape {
     }
 }
 
+impl Word for curve::Scaling {
+    const ALL: &'static [Self] = &[curve::Scaling::Amplitude, curve::Scaling::Fader];
+    const WHAT: &'static str = "an envelope's scaling (amplitude or fader)";
+    fn word(self) -> &'static str {
+        match self {
+            curve::Scaling::Amplitude => "amplitude",
+            curve::Scaling::Fader => "fader",
+        }
+    }
+}
+
 impl Word for Shape {
     const ALL: &'static [Self] = &[
         Shape::Linear,

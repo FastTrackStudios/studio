@@ -1623,6 +1623,9 @@ fn envelope_edits(now: &Envelope, to: &Envelope, tempo: &tempo_map::TempoMap) ->
     if now.default_shape != to.default_shape {
         edits.push(AutomationAction::SetDefaultShape { id, shape: to.default_shape });
     }
+    if now.scaling != to.scaling {
+        edits.push(AutomationAction::SetEnvelopeScaling { id, scaling: to.scaling });
+    }
     if now.visible != to.visible {
         edits.push(AutomationAction::ShowEnvelope { id, visible: to.visible });
     }

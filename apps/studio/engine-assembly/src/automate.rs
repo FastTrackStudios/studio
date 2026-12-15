@@ -56,9 +56,17 @@ fn plays(project: &ProjectState, envelope: &automation::Envelope) -> bool {
 }
 
 /// What `envelope` plays, in seconds: its points with its automation items
-/// played into them (`automation::flatten`), through the tempo map.
+/// played into them (`automation::flatten`), through the tempo map, each
+/// valued as its scaling joins them (a fader-scaled volume's in fader
+/// positions: the player turns them back into gains).
 fn played(project: &ProjectState, envelope: &automation::Envelope) -> Vec<curve::Point> {
-    automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo)
+    let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
+    if envelope.scaling != curve::Scaling::Amplitude {
+        for point in &mut points {
+            point.value = envelope.scaling.to_curve(point.value);
+        }
+    }
+    points
 }
 
 /// The envelope on `target`, if it plays: its lane (its points in seconds,
@@ -78,6 +86,7 @@ fn lane_on(project: &ProjectState, address: &parameters::Address) -> Option<(Lan
     Some((
         Lane {
             points: played(project, envelope),
+            scaling: envelope.scaling,
         },
         project.mode_for(&envelope.target) != Mode::TrimRead,
     ))
@@ -276,7 +285,7 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
         let points = played(project, envelope);
         match target {
-            Target::ItemVolume(_) => curves.volume = points,
+            Target::ItemVolume(_) => (curves.volume, curves.volume_scaling) = (points, envelope.scaling),
             Target::ItemPan(_) => curves.pan = points,
             Target::ItemMute(_) => curves.mute = points,
             Target::ItemPitch(_) => curves.pitch = points,
@@ -288,6 +297,7 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
                         from: item.timeline_time(start),
                         to: item.timeline_time(end),
                         volume: points.clone(),
+                        scaling: envelope.scaling,
                     });
                 }
             }

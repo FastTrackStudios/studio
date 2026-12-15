@@ -468,6 +468,7 @@ impl EnvelopeBuilder {
                 lane_height: 0,
                 armed: false,
                 default_shape: 0,
+                fader_scaled: false,
                 points: vec![],
                 automation_items: vec![],
                 extension_data: vec![],

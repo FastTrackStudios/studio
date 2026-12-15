@@ -1106,6 +1106,7 @@ actions! {
         SetEnvelopeBypassed "set_envelope_bypassed" Changes,
         SetEnvelopePlacement "set_envelope_placement" Changes,
         SetDefaultShape "set_default_shape" Changes,
+        SetEnvelopeScaling "set_envelope_scaling" Changes,
         SetEnvelopeColour "set_envelope_colour" Changes,
         SetEnvelopeOrder "set_envelope_order" Changes,
         SetEnvelopeTime "set_envelope_time" Changes,

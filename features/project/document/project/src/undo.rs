@@ -267,6 +267,7 @@ impl ProjectAction {
                 | A::SetEnvelopeColour { .. }
                 | A::SetEnvelopeOrder { .. } => "Automation lane",
                 A::SetDefaultShape { .. } => "Default shape",
+                A::SetEnvelopeScaling { .. } => "Envelope scaling",
                 A::SetEnvelopeArmed { .. } => "Arm envelope",
                 A::AddPoint { .. }
                 | A::RemovePoint { .. }
