@@ -1,0 +1,781 @@
+# Every block, algorithm and parameter still without a face or a binding: apps/signal/tests/blocks.rs's list.
+# Fix one and delete its line; never add one to get green.
+reverb.profile: no face control
+reverb.pre_sync: no face control
+reverb.pre_div: no face control
+reverb.width: no face control
+reverb.mix: no face control
+reverb.diffusion: no face control
+reverb.bass: no face control
+reverb.chara: no face control
+reverb.charb: no face control
+reverb.shimint: no face control
+reverb.springs: no face control
+reverb.harmonics: no face control
+reverb.singers: no face control
+reverb.regen: no face control
+reverb.chop: no face control
+reverb.pshape_1: no face control
+reverb.pfreq_1: no face control
+reverb.pgain_1: no face control
+reverb.pq_1: no face control
+reverb.pshape_2: no face control
+reverb.pfreq_2: no face control
+reverb.pgain_2: no face control
+reverb.pq_2: no face control
+reverb.pshape_3: no face control
+reverb.pfreq_3: no face control
+reverb.pgain_3: no face control
+reverb.pq_3: no face control
+reverb.pshape_4: no face control
+reverb.pfreq_4: no face control
+reverb.pgain_4: no face control
+reverb.pq_4: no face control
+reverb.pshape_5: no face control
+reverb.pfreq_5: no face control
+reverb.pgain_5: no face control
+reverb.pq_5: no face control
+reverb.pshape_6: no face control
+reverb.pfreq_6: no face control
+reverb.pgain_6: no face control
+reverb.pq_6: no face control
+reverb.dshape_1: no face control
+reverb.dfreq_1: no face control
+reverb.drate_1: no face control
+reverb.dq_1: no face control
+reverb.dshape_2: no face control
+reverb.dfreq_2: no face control
+reverb.drate_2: no face control
+reverb.dq_2: no face control
+reverb.dshape_3: no face control
+reverb.dfreq_3: no face control
+reverb.drate_3: no face control
+reverb.dq_3: no face control
+reverb.dshape_4: no face control
+reverb.dfreq_4: no face control
+reverb.drate_4: no face control
+reverb.dq_4: no face control
+reverb.dshape_5: no face control
+reverb.dfreq_5: no face control
+reverb.drate_5: no face control
+reverb.dq_5: no face control
+reverb.dshape_6: no face control
+reverb.dfreq_6: no face control
+reverb.drate_6: no face control
+reverb.dq_6: no face control
+reverb.dshape_7: no face control
+reverb.dfreq_7: no face control
+reverb.drate_7: no face control
+reverb.dq_7: no face control
+reverb.dshape_8: no face control
+reverb.dfreq_8: no face control
+reverb.drate_8: no face control
+reverb.dq_8: no face control
+reverb.decay_mode: no face control
+reverb.decay_time: no face control
+reverb.decay_div: no face control
+reverb: bound leaf damp is not on 80-verb-room
+reverb: bound leaf density is not on 80-verb-room
+reverb: bound leaf mix is not on 80-verb-room
+reverb: bound leaf damp is not on 81-verb-hall
+reverb: bound leaf density is not on 81-verb-hall
+reverb: bound leaf mix is not on 81-verb-hall
+reverb: bound leaf damp is not on 82-verb-plate
+reverb: bound leaf density is not on 82-verb-plate
+reverb: bound leaf mix is not on 82-verb-plate
+reverb: bound leaf damp is not on 83-verb-spring
+reverb: bound leaf density is not on 83-verb-spring
+reverb: bound leaf mix is not on 83-verb-spring
+reverb: bound leaf damp is not on 84-verb-cloud
+reverb: bound leaf density is not on 84-verb-cloud
+reverb: bound leaf mix is not on 84-verb-cloud
+reverb: bound leaf damp is not on 85-verb-bloom
+reverb: bound leaf density is not on 85-verb-bloom
+reverb: bound leaf mix is not on 85-verb-bloom
+reverb: bound leaf damp is not on 86-verb-shimmer
+reverb: bound leaf density is not on 86-verb-shimmer
+reverb: bound leaf mix is not on 86-verb-shimmer
+reverb: bound leaf damp is not on 87-verb-chorale
+reverb: bound leaf density is not on 87-verb-chorale
+reverb: bound leaf mix is not on 87-verb-chorale
+reverb: bound leaf damp is not on 88-verb-magneto
+reverb: bound leaf density is not on 88-verb-magneto
+reverb: bound leaf mix is not on 88-verb-magneto
+reverb: bound leaf damp is not on 89-verb-nonlinear
+reverb: bound leaf density is not on 89-verb-nonlinear
+reverb: bound leaf mix is not on 89-verb-nonlinear
+reverb: bound leaf damp is not on 90-verb-swell
+reverb: bound leaf density is not on 90-verb-swell
+reverb: bound leaf mix is not on 90-verb-swell
+reverb: bound leaf damp is not on 91-verb-reflections
+reverb: bound leaf density is not on 91-verb-reflections
+reverb: bound leaf mix is not on 91-verb-reflections
+reverb: bound leaf damp is not on 92-verb-velvet
+reverb: bound leaf density is not on 92-verb-velvet
+reverb: bound leaf mix is not on 92-verb-velvet
+reverb: bound leaf damp is not on 93-verb-freeverb
+reverb: bound leaf density is not on 93-verb-freeverb
+reverb: bound leaf mix is not on 93-verb-freeverb
+reverb: bound leaf damp is not on 94-verb-convolution
+reverb: bound leaf density is not on 94-verb-convolution
+reverb: bound leaf mix is not on 94-verb-convolution
+reverb: bound leaf damp is not on 95-verb-random
+reverb: bound leaf density is not on 95-verb-random
+reverb: bound leaf mix is not on 95-verb-random
+delay/Pitch: no face of its own
+delay/Diffuse: no face of its own
+delay.profile: no face control
+delay.time_r: no face control
+delay.div_r: no face control
+delay.link: no face control
+delay.tone: no face control
+delay.drive: no face control
+delay.wow: no face control
+delay.flutter: no face control
+delay.duck: no face control
+delay.mix: no face control
+delay.chara: no face control
+delay.charb: no face control
+delay: bound leaf mix is not on 60-dly-tape
+delay: bound leaf mix is not on 61-dly-digital
+delay: bound leaf sync is not on 61-dly-digital
+delay: bound leaf mix is not on 62-dly-analog
+delay: bound leaf mix is not on 63-dly-lo-fi
+delay: bound leaf mix is not on 64-dly-shimmer
+delay: bound leaf mix is not on 65-dly-reverse
+delay: bound leaf mix is not on 67-dly-rhythm
+delay: bound leaf mix is not on 68-dly-drum
+delay: bound leaf mix is not on 69-dly-oil-can
+delay: bound leaf mix is not on 70-dly-multitap
+delay: bound leaf mix is not on 71-dly-spectral
+delay: bound leaf mix is not on 72-dly-filter
+eq.model: no face control
+eq.output_gain: no face control
+eq.delta: no face control
+eq.db_range: no face control
+eq.gain_scale: no face control
+eq.auto_gain: no face control
+eq.character: no face control
+eq.output_pan: no face control
+eq.output_pan_mode: no face control
+eq.tune_peak_q_comp: no face control
+eq.neve_eq_in: no face control
+eq.neve_phase: no face control
+eq.neve_trim: no face control
+eq.neve_drive: no face control
+eq.neve_hpf: no face control
+eq.neve_low_freq: no face control
+eq.neve_low_gain: no face control
+eq.neve_mid_freq: no face control
+eq.neve_mid_gain: no face control
+eq.neve_high_gain: no face control
+eq.pultec_eq_in: no face control
+eq.pultec_low_freq: no face control
+eq.pultec_low_boost: no face control
+eq.pultec_low_atten: no face control
+eq.pultec_high_boost_freq: no face control
+eq.pultec_high_boost: no face control
+eq.pultec_bandwidth: no face control
+eq.pultec_high_atten_freq: no face control
+eq.pultec_high_atten: no face control
+eq.pultec_drive: no face control
+eq.pultec_trim: no face control
+eq.api_eq_in: no face control
+eq.api_low_freq: no face control
+eq.api_low_gain: no face control
+eq.api_mid_freq: no face control
+eq.api_mid_gain: no face control
+eq.api_high_freq: no face control
+eq.api_high_gain: no face control
+eq.api_drive: no face control
+eq.api_trim: no face control
+eq.ssl_eq_in: no face control
+eq.ssl_hpf: no face control
+eq.ssl_lpf: no face control
+eq.ssl_lf_freq: no face control
+eq.ssl_lf_gain: no face control
+eq.ssl_lmf_freq: no face control
+eq.ssl_lmf_gain: no face control
+eq.ssl_hmf_freq: no face control
+eq.ssl_hmf_gain: no face control
+eq.ssl_hf_freq: no face control
+eq.ssl_hf_gain: no face control
+eq.ssl_drive: no face control
+eq.ssl_trim: no face control
+eq.focus_1: no face control
+eq.dynrange_1: no face control
+eq.dynthr_1: no face control
+eq.dynatk_1: no face control
+eq.dynrel_1: no face control
+eq.dynauto_1: no face control
+eq.spectral_1: no face control
+eq.place_1: no face control
+eq.specdens_1: no face control
+eq.spectilt_1: no face control
+eq.scfilt_1: no face control
+eq.sclo_1: no face control
+eq.schi_1: no face control
+eq.dynrelmode_1: no face control
+eq.dynkey_1: no face control
+eq.focus_2: no face control
+eq.dynrange_2: no face control
+eq.dynthr_2: no face control
+eq.dynatk_2: no face control
+eq.dynrel_2: no face control
+eq.dynauto_2: no face control
+eq.spectral_2: no face control
+eq.place_2: no face control
+eq.specdens_2: no face control
+eq.spectilt_2: no face control
+eq.scfilt_2: no face control
+eq.sclo_2: no face control
+eq.schi_2: no face control
+eq.dynrelmode_2: no face control
+eq.dynkey_2: no face control
+eq.focus_3: no face control
+eq.dynrange_3: no face control
+eq.dynthr_3: no face control
+eq.dynatk_3: no face control
+eq.dynrel_3: no face control
+eq.dynauto_3: no face control
+eq.spectral_3: no face control
+eq.place_3: no face control
+eq.specdens_3: no face control
+eq.spectilt_3: no face control
+eq.scfilt_3: no face control
+eq.sclo_3: no face control
+eq.schi_3: no face control
+eq.dynrelmode_3: no face control
+eq.dynkey_3: no face control
+eq.focus_4: no face control
+eq.dynrange_4: no face control
+eq.dynthr_4: no face control
+eq.dynatk_4: no face control
+eq.dynrel_4: no face control
+eq.dynauto_4: no face control
+eq.spectral_4: no face control
+eq.place_4: no face control
+eq.specdens_4: no face control
+eq.spectilt_4: no face control
+eq.scfilt_4: no face control
+eq.sclo_4: no face control
+eq.schi_4: no face control
+eq.dynrelmode_4: no face control
+eq.dynkey_4: no face control
+eq.focus_5: no face control
+eq.dynrange_5: no face control
+eq.dynthr_5: no face control
+eq.dynatk_5: no face control
+eq.dynrel_5: no face control
+eq.dynauto_5: no face control
+eq.spectral_5: no face control
+eq.place_5: no face control
+eq.specdens_5: no face control
+eq.spectilt_5: no face control
+eq.scfilt_5: no face control
+eq.sclo_5: no face control
+eq.schi_5: no face control
+eq.dynrelmode_5: no face control
+eq.dynkey_5: no face control
+eq.focus_6: no face control
+eq.dynrange_6: no face control
+eq.dynthr_6: no face control
+eq.dynatk_6: no face control
+eq.dynrel_6: no face control
+eq.dynauto_6: no face control
+eq.spectral_6: no face control
+eq.place_6: no face control
+eq.specdens_6: no face control
+eq.spectilt_6: no face control
+eq.scfilt_6: no face control
+eq.sclo_6: no face control
+eq.schi_6: no face control
+eq.dynrelmode_6: no face control
+eq.dynkey_6: no face control
+eq.focus_7: no face control
+eq.dynrange_7: no face control
+eq.dynthr_7: no face control
+eq.dynatk_7: no face control
+eq.dynrel_7: no face control
+eq.dynauto_7: no face control
+eq.spectral_7: no face control
+eq.place_7: no face control
+eq.specdens_7: no face control
+eq.spectilt_7: no face control
+eq.scfilt_7: no face control
+eq.sclo_7: no face control
+eq.schi_7: no face control
+eq.dynrelmode_7: no face control
+eq.dynkey_7: no face control
+eq.focus_8: no face control
+eq.dynrange_8: no face control
+eq.dynthr_8: no face control
+eq.dynatk_8: no face control
+eq.dynrel_8: no face control
+eq.dynauto_8: no face control
+eq.spectral_8: no face control
+eq.place_8: no face control
+eq.specdens_8: no face control
+eq.spectilt_8: no face control
+eq.scfilt_8: no face control
+eq.sclo_8: no face control
+eq.schi_8: no face control
+eq.dynrelmode_8: no face control
+eq.dynkey_8: no face control
+eq.focus_9: no face control
+eq.dynrange_9: no face control
+eq.dynthr_9: no face control
+eq.dynatk_9: no face control
+eq.dynrel_9: no face control
+eq.dynauto_9: no face control
+eq.spectral_9: no face control
+eq.place_9: no face control
+eq.specdens_9: no face control
+eq.spectilt_9: no face control
+eq.scfilt_9: no face control
+eq.sclo_9: no face control
+eq.schi_9: no face control
+eq.dynrelmode_9: no face control
+eq.dynkey_9: no face control
+eq.focus_10: no face control
+eq.dynrange_10: no face control
+eq.dynthr_10: no face control
+eq.dynatk_10: no face control
+eq.dynrel_10: no face control
+eq.dynauto_10: no face control
+eq.spectral_10: no face control
+eq.place_10: no face control
+eq.specdens_10: no face control
+eq.spectilt_10: no face control
+eq.scfilt_10: no face control
+eq.sclo_10: no face control
+eq.schi_10: no face control
+eq.dynrelmode_10: no face control
+eq.dynkey_10: no face control
+eq.focus_11: no face control
+eq.dynrange_11: no face control
+eq.dynthr_11: no face control
+eq.dynatk_11: no face control
+eq.dynrel_11: no face control
+eq.dynauto_11: no face control
+eq.spectral_11: no face control
+eq.place_11: no face control
+eq.specdens_11: no face control
+eq.spectilt_11: no face control
+eq.scfilt_11: no face control
+eq.sclo_11: no face control
+eq.schi_11: no face control
+eq.dynrelmode_11: no face control
+eq.dynkey_11: no face control
+eq.focus_12: no face control
+eq.dynrange_12: no face control
+eq.dynthr_12: no face control
+eq.dynatk_12: no face control
+eq.dynrel_12: no face control
+eq.dynauto_12: no face control
+eq.spectral_12: no face control
+eq.place_12: no face control
+eq.specdens_12: no face control
+eq.spectilt_12: no face control
+eq.scfilt_12: no face control
+eq.sclo_12: no face control
+eq.schi_12: no face control
+eq.dynrelmode_12: no face control
+eq.dynkey_12: no face control
+eq.focus_13: no face control
+eq.dynrange_13: no face control
+eq.dynthr_13: no face control
+eq.dynatk_13: no face control
+eq.dynrel_13: no face control
+eq.dynauto_13: no face control
+eq.spectral_13: no face control
+eq.place_13: no face control
+eq.specdens_13: no face control
+eq.spectilt_13: no face control
+eq.scfilt_13: no face control
+eq.sclo_13: no face control
+eq.schi_13: no face control
+eq.dynrelmode_13: no face control
+eq.dynkey_13: no face control
+eq.focus_14: no face control
+eq.dynrange_14: no face control
+eq.dynthr_14: no face control
+eq.dynatk_14: no face control
+eq.dynrel_14: no face control
+eq.dynauto_14: no face control
+eq.spectral_14: no face control
+eq.place_14: no face control
+eq.specdens_14: no face control
+eq.spectilt_14: no face control
+eq.scfilt_14: no face control
+eq.sclo_14: no face control
+eq.schi_14: no face control
+eq.dynrelmode_14: no face control
+eq.dynkey_14: no face control
+eq.focus_15: no face control
+eq.dynrange_15: no face control
+eq.dynthr_15: no face control
+eq.dynatk_15: no face control
+eq.dynrel_15: no face control
+eq.dynauto_15: no face control
+eq.spectral_15: no face control
+eq.place_15: no face control
+eq.specdens_15: no face control
+eq.spectilt_15: no face control
+eq.scfilt_15: no face control
+eq.sclo_15: no face control
+eq.schi_15: no face control
+eq.dynrelmode_15: no face control
+eq.dynkey_15: no face control
+eq.focus_16: no face control
+eq.dynrange_16: no face control
+eq.dynthr_16: no face control
+eq.dynatk_16: no face control
+eq.dynrel_16: no face control
+eq.dynauto_16: no face control
+eq.spectral_16: no face control
+eq.place_16: no face control
+eq.specdens_16: no face control
+eq.spectilt_16: no face control
+eq.scfilt_16: no face control
+eq.sclo_16: no face control
+eq.schi_16: no face control
+eq.dynrelmode_16: no face control
+eq.dynkey_16: no face control
+eq.focus_17: no face control
+eq.dynrange_17: no face control
+eq.dynthr_17: no face control
+eq.dynatk_17: no face control
+eq.dynrel_17: no face control
+eq.dynauto_17: no face control
+eq.spectral_17: no face control
+eq.place_17: no face control
+eq.specdens_17: no face control
+eq.spectilt_17: no face control
+eq.scfilt_17: no face control
+eq.sclo_17: no face control
+eq.schi_17: no face control
+eq.dynrelmode_17: no face control
+eq.dynkey_17: no face control
+eq.focus_18: no face control
+eq.dynrange_18: no face control
+eq.dynthr_18: no face control
+eq.dynatk_18: no face control
+eq.dynrel_18: no face control
+eq.dynauto_18: no face control
+eq.spectral_18: no face control
+eq.place_18: no face control
+eq.specdens_18: no face control
+eq.spectilt_18: no face control
+eq.scfilt_18: no face control
+eq.sclo_18: no face control
+eq.schi_18: no face control
+eq.dynrelmode_18: no face control
+eq.dynkey_18: no face control
+eq.focus_19: no face control
+eq.dynrange_19: no face control
+eq.dynthr_19: no face control
+eq.dynatk_19: no face control
+eq.dynrel_19: no face control
+eq.dynauto_19: no face control
+eq.spectral_19: no face control
+eq.place_19: no face control
+eq.specdens_19: no face control
+eq.spectilt_19: no face control
+eq.scfilt_19: no face control
+eq.sclo_19: no face control
+eq.schi_19: no face control
+eq.dynrelmode_19: no face control
+eq.dynkey_19: no face control
+eq.focus_20: no face control
+eq.dynrange_20: no face control
+eq.dynthr_20: no face control
+eq.dynatk_20: no face control
+eq.dynrel_20: no face control
+eq.dynauto_20: no face control
+eq.spectral_20: no face control
+eq.place_20: no face control
+eq.specdens_20: no face control
+eq.spectilt_20: no face control
+eq.scfilt_20: no face control
+eq.sclo_20: no face control
+eq.schi_20: no face control
+eq.dynrelmode_20: no face control
+eq.dynkey_20: no face control
+eq.focus_21: no face control
+eq.dynrange_21: no face control
+eq.dynthr_21: no face control
+eq.dynatk_21: no face control
+eq.dynrel_21: no face control
+eq.dynauto_21: no face control
+eq.spectral_21: no face control
+eq.place_21: no face control
+eq.specdens_21: no face control
+eq.spectilt_21: no face control
+eq.scfilt_21: no face control
+eq.sclo_21: no face control
+eq.schi_21: no face control
+eq.dynrelmode_21: no face control
+eq.dynkey_21: no face control
+eq.focus_22: no face control
+eq.dynrange_22: no face control
+eq.dynthr_22: no face control
+eq.dynatk_22: no face control
+eq.dynrel_22: no face control
+eq.dynauto_22: no face control
+eq.spectral_22: no face control
+eq.place_22: no face control
+eq.specdens_22: no face control
+eq.spectilt_22: no face control
+eq.scfilt_22: no face control
+eq.sclo_22: no face control
+eq.schi_22: no face control
+eq.dynrelmode_22: no face control
+eq.dynkey_22: no face control
+eq.focus_23: no face control
+eq.dynrange_23: no face control
+eq.dynthr_23: no face control
+eq.dynatk_23: no face control
+eq.dynrel_23: no face control
+eq.dynauto_23: no face control
+eq.spectral_23: no face control
+eq.place_23: no face control
+eq.specdens_23: no face control
+eq.spectilt_23: no face control
+eq.scfilt_23: no face control
+eq.sclo_23: no face control
+eq.schi_23: no face control
+eq.dynrelmode_23: no face control
+eq.dynkey_23: no face control
+eq.focus_24: no face control
+eq.dynrange_24: no face control
+eq.dynthr_24: no face control
+eq.dynatk_24: no face control
+eq.dynrel_24: no face control
+eq.dynauto_24: no face control
+eq.spectral_24: no face control
+eq.place_24: no face control
+eq.specdens_24: no face control
+eq.spectilt_24: no face control
+eq.scfilt_24: no face control
+eq.sclo_24: no face control
+eq.schi_24: no face control
+eq.dynrelmode_24: no face control
+eq.dynkey_24: no face control
+eq.auto_range: no face control
+comp.mix: no face control
+comp.link: no face control
+comp.atk_sync: no face control
+comp.atk_div: no face control
+comp.rel_sync: no face control
+comp.rel_div: no face control
+comp.style: no face control
+comp.charmode: no face control
+comp.drive: no face control
+comp.ingain: no face control
+comp.automake: no face control
+comp.rmsmix: no face control
+comp.feedback: no face control
+comp.hold: no face control
+comp.lookahead: no face control
+comp.inertia: no face control
+comp.inertiadecay: no face control
+comp.schp: no face control
+comp.sclp: no face control
+comp.range: no face control
+comp.expthresh: no face control
+comp.expratio: no face control
+comp.upthresh: no face control
+comp.upratio: no face control
+comp.ceiling: no face control
+comp.la2a_peak_reduction: no face control
+comp.la2a_gain: no face control
+comp.profile: no face control
+comp.macro1: no face control
+comp.macro2: no face control
+comp.scshape_1: no face control
+comp.scfreq_1: no face control
+comp.scgain_1: no face control
+comp.scq_1: no face control
+comp.scshape_2: no face control
+comp.scfreq_2: no face control
+comp.scgain_2: no face control
+comp.scq_2: no face control
+comp.scshape_3: no face control
+comp.scfreq_3: no face control
+comp.scgain_3: no face control
+comp.scq_3: no face control
+comp.scshape_4: no face control
+comp.scfreq_4: no face control
+comp.scgain_4: no face control
+comp.scq_4: no face control
+comp.scshape_5: no face control
+comp.scfreq_5: no face control
+comp.scgain_5: no face control
+comp.scq_5: no face control
+comp.scshape_6: no face control
+comp.scfreq_6: no face control
+comp.scgain_6: no face control
+comp.scq_6: no face control
+comp: bound leaf hold is not on 56-comp-scope-ipad
+comp: bound leaf range is not on 56-comp-scope-ipad
+gate.reduction: no face control
+gate.length: no face control
+gate.mode: no face control
+gate.debleed: no face control
+gate.ghost: no face control
+gate.output: no face control
+gate.style: no face control
+gate.key: no face control
+gate.hold: no face control
+gate.range: no face control
+gate.hysteresis: no face control
+gate.sidechain: no face control
+gate: bound leaf hold is not on 51-gate-row
+gate: bound leaf hysteresis is not on 51-gate-row
+gate: bound leaf range is not on 51-gate-row
+limiter/(one): no face
+limiter.in_gain: no face control
+limiter.ceiling: no face control
+limiter.release: no face control
+limiter.character: no face control
+limiter.true_peak: no face control
+saturation/Triode: no face
+saturation/Pentode: no face
+saturation/Tape: no face
+saturation/Hot Tape: no face
+saturation/Transformer: no face
+saturation/Transistor: no face
+saturation/Fuzz: no face
+saturation/Clip: no face
+saturation/Bitcrush: no face
+saturation/Deluxe: no face
+saturation/Bluebox: no face
+saturation/Bluebox Low: no face
+saturation/Bluebox High: no face
+saturation/Bluebox Alt: no face
+saturation/Bluebox Alt Low: no face
+saturation/Bluebox Alt High: no face
+saturation.profile: no face control
+saturation.drive: no face control
+saturation.q_point: no face control
+saturation.sag: no face control
+saturation.tilt: no face control
+saturation.mix: no face control
+saturation.output: no face control
+saturation.chara: no face control
+saturation.charb: no face control
+saturation.eshape_1: no face control
+saturation.efreq_1: no face control
+saturation.egain_1: no face control
+saturation.eq_1: no face control
+saturation.eshape_2: no face control
+saturation.efreq_2: no face control
+saturation.egain_2: no face control
+saturation.eq_2: no face control
+saturation.eshape_3: no face control
+saturation.efreq_3: no face control
+saturation.egain_3: no face control
+saturation.eq_3: no face control
+saturation.eshape_4: no face control
+saturation.efreq_4: no face control
+saturation.egain_4: no face control
+saturation.eq_4: no face control
+saturation.eshape_5: no face control
+saturation.efreq_5: no face control
+saturation.egain_5: no face control
+saturation.eq_5: no face control
+saturation.eshape_6: no face control
+saturation.efreq_6: no face control
+saturation.egain_6: no face control
+saturation.eq_6: no face control
+modulation/Juno: no face
+modulation/CE-2: no face
+modulation/Dimension: no face
+modulation/Small Clone: no face
+modulation/Tri-Chorus: no face
+modulation/SCF: no face
+modulation/Julia: no face
+modulation/Bucket Brigade: no face
+modulation/Tape: no face
+modulation/Orbit: no face
+modulation/Clean: no face
+modulation/Flanger: no face
+modulation/Analog Flanger: no face
+modulation/Vibrato: no face
+modulation/CE-1 Vibrato: no face
+modulation/Juno Vibrato: no face
+modulation/Opto: no face
+modulation/Stereo: no face
+modulation/Harmonic: no face
+modulation/Auto Wah: no face
+modulation/Pedal: no face
+modulation/Rhythmic: no face
+modulation.profile: no face control
+modulation.rate: no face control
+modulation.depth: no face control
+modulation.mix: no face control
+modulation.output: no face control
+modulation.knoba: no face control
+modulation.knobb: no face control
+modulation.knobc: no face control
+modulation.knobd: no face control
+modulation.rate_sync: no face control
+modulation.rate_div: no face control
+pitch/PSOLA: no face
+pitch/WSOLA: no face
+pitch/Granular: no face
+pitch/Spectral: no face
+pitch/Poly Octave: no face
+pitch/Octave Divider: no face
+pitch/Sub (PLL): no face
+pitch.semitones: no face control
+pitch.cents: no face control
+pitch.algo: no face control
+pitch.mix: no face control
+pitch.output: no face control
+unison/PSOLA: no face
+unison/WSOLA: no face
+unison/Granular: no face
+unison.voices: no face control
+unison.detune: no face control
+unison.spread: no face control
+unison.delay: no face control
+unison.dry: no face control
+unison.wet: no face control
+unison.algo: no face control
+unison.output: no face control
+transient/(one): no face
+transient.attack: no face control
+transient.sustain: no face control
+transient.attack_time: no face control
+transient.sustain_time: no face control
+transient.key_window: no face control
+transient.output: no face control
+drum-trigger/Peak Env: no face
+drum-trigger/Spectral Flux: no face
+drum-trigger/SuperFlux: no face
+drum-trigger/HFC: no face
+drum-trigger/Complex: no face
+drum-trigger/Rect Complex: no face
+drum-trigger/Mod KL: no face
+drum-trigger.threshold: no face control
+drum-trigger.sensitivity: no face control
+drum-trigger.retrigger: no face control
+drum-trigger.note: no face control
+drum-trigger.vel_min: no face control
+drum-trigger.vel_max: no face control
+drum-trigger.listen: no face control
+drum-trigger.sc_hpf: no face control
+drum-trigger.sc_lpf: no face control
+drum-trigger.algorithm: no face control
+drum-trigger.vel_curve: no face control
+drum-trigger.dynamics: no face control
+nam/a capture no amp face names: no face
+amp-sim/(one): no face
+amp-sim.input_db: no face control
+amp-sim.output_db: no face control
+gain: not inventoried
+drive: not inventoried
+cab: not inventoried
+mic-modeling: not inventoried

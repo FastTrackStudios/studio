@@ -611,3 +611,13 @@ web-check:
 # opens from it, then a setlist put from outside shows up live over /sync.
 web-check-drive:
     tests/web/drive-fixture.sh target/dx/studio-web/release/web/public
+
+# Signal's faces gallery: docs/signal/faces/<kind>.png, every block's
+# algorithms' faces as the FX row draws them on desktop, iPad and iPhone
+# (landscape and portrait). Draw again whenever a face or its binding changes.
+signal-faces-gallery:
+    OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks -- --ignored draw_the_gallery
+
+# Signal's block inventory (docs/signal/blocks.md, blocks.json, face-gaps.txt), written from the code.
+signal-blocks:
+    UPDATE_BLOCKS=1 OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks
