@@ -141,7 +141,13 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
                 Some(wanted) => session.orgs.iter().find(|org| org.0 == *wanted).cloned(),
                 None => session.default.clone().or_else(|| session.orgs.first().cloned()),
             };
-            (org.ok_or("no organization to open")?, None)
+            let why = match (&opening.org, session.orgs.is_empty()) {
+                // A new account: Drive's organizations come with the sign-in.
+                (_, true) => "you're signed in, but not in an organization yet. Ask its owner to add you, or open a share link you were sent",
+                (Some(_), false) => "you're not in the organization this address names. Open the app without ?org= for your own",
+                (None, false) => "no organization to open",
+            };
+            (org.ok_or(why)?, None)
         }
     };
     let library = library::open(drive, org, progress).await?;

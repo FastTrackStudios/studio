@@ -364,6 +364,7 @@ pub fn Hub(ready: Ready) -> Element {
                         SetPage::Send => rsx! {
                             crate::hub_send::Send {
                                 setlist: setlist.clone(), setlists: setlists(), library: library.clone(), writes,
+                                shares: writes && ready.sandbox.is_none(),
                                 on_preview: {
                                     let (mut go, id) = (go, id.clone());
                                     move |person: Option<PersonKey>| go(At::Mine(id.clone(), person))

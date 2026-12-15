@@ -71,6 +71,7 @@
 .fts-empty p { margin: 0; }
 .fts-empty-title { color: var(--ink) !important; font-weight: 650; margin-bottom: 6px !important; }
 .fts-said { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--err-soft); }
+.fts-said.fts-page, .fts-note.fts-page { margin: 0 auto 12px; }
 .fts-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .fts-tag .fts-ico { width: 13px; height: 13px; }
 .fts-ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
