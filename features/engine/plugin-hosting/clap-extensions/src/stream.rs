@@ -7,6 +7,9 @@ use clap_sys::stream::clap_ostream;
 /// An output stream into a `Vec<u8>`: what a caller hands the other side.
 pub struct VecOstream {
     raw: clap_ostream,
+    // Boxed on purpose: `raw.ctx` points at the `Vec` itself, which must
+    // stay where it is when the stream moves.
+    #[allow(clippy::box_collection)]
     buf: Box<Vec<u8>>,
 }
 

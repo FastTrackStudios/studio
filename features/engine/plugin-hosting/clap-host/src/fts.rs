@@ -1,0 +1,274 @@
+//! FastTrackStudio's CLAP extensions, offered to every hosted plug-in
+//! (`clap-extensions`, `docs/host-timeline.md`):
+//!
+//! - `com.fasttrackstudio.host-timeline/1`: its track's whole notes,
+//!   controllers and tempo map ([`Fts::set_timeline`]), read on the main
+//!   thread, its revision lock-free from any thread; and the claim of their
+//!   playback, kept for the engine to read.
+//! - `com.fasttrackstudio.host-actions/1`: the engine's actions (whatever
+//!   [`crate::Setup::actions`] answers), and subscriptions to their events;
+//!   the topic `timeline` is answered here: `{"revision": N}` after every
+//!   change.
+//! - `com.fasttrackstudio.host-events/1` is the plug-in's: events reach it
+//!   through it, on the main thread.
+
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering},
+    },
+};
+
+use clack_host::extensions::prelude::*;
+use clap_extensions::{
+    ExtError,
+    host::{EventSink, HostActions, HostActionsLookup, HostActionsVtable, HostTimeline, HostTimelineLookup, HostTimelineVtable},
+    sys::{FTS_EXT_HOST_ACTIONS, FTS_EXT_HOST_TIMELINE, fts_host_actions, fts_host_timeline},
+    timeline::{Control as ClapControl, Ctrl, Note, Tempo, TempoShape, Timeline},
+};
+use clap_sys::{host::clap_host, plugin::clap_plugin};
+use plugin_host::{Control, TrackTimeline};
+
+use crate::handlers::Host;
+
+/// The topic whose events say the timeline changed.
+pub const TIMELINE_TOPIC: &str = "timeline";
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One instance's side of the FTS extensions.
+pub struct Fts {
+    revision: AtomicU64,
+    timeline: Mutex<Option<Timeline>>,
+    claimed: AtomicBool,
+    /// The plug-in, once made: where its `host-events/1` is.
+    plugin: AtomicPtr<clap_plugin>,
+    /// The engine's actions, if the host was given them.
+    actions: Option<Arc<dyn HostActions>>,
+    /// Subscriptions to `timeline`, answered here.
+    timeline_subscriptions: Mutex<BTreeMap<u64, EventSink>>,
+    next_subscription: AtomicU64,
+}
+
+impl Fts {
+    pub(crate) fn new(actions: Option<Arc<dyn HostActions>>) -> Fts {
+        Fts {
+            revision: AtomicU64::new(0),
+            timeline: Mutex::new(None),
+            claimed: AtomicBool::new(false),
+            plugin: AtomicPtr::new(std::ptr::null_mut()),
+            actions,
+            timeline_subscriptions: Mutex::default(),
+            // Ours count down from the top, the engine's up from 1.
+            next_subscription: AtomicU64::new(u64::MAX),
+        }
+    }
+
+    /// The plug-in it serves, once made (main thread).
+    pub(crate) fn set_plugin(&self, plugin: *const clap_plugin) {
+        self.plugin.store(plugin.cast_mut(), Ordering::Release);
+    }
+
+    /// Its track's timeline now. A different one moves the revision and
+    /// tells every `timeline` subscriber (main thread). Whether it changed.
+    pub fn set_timeline(&self, timeline: Option<&TrackTimeline>) -> bool {
+        let converted = timeline.map(convert);
+        let mut held = lock(&self.timeline);
+        if converted.as_ref().map(without_revision) == held.as_ref().map(without_revision) {
+            return false;
+        }
+        let revision = if converted.is_some() { self.revision.load(Ordering::Acquire) + 1 } else { 0 };
+        *held = converted.map(|timeline| Timeline { revision, ..timeline });
+        self.revision.store(revision, Ordering::Release);
+        drop(held);
+        let event = format!("{{\"revision\": {revision}}}");
+        for (subscription, sink) in lock(&self.timeline_subscriptions).iter() {
+            sink.send(*subscription, TIMELINE_TOPIC, &event);
+        }
+        true
+    }
+
+    pub fn playback_claimed(&self) -> bool {
+        self.claimed.load(Ordering::Acquire)
+    }
+}
+
+fn without_revision(timeline: &Timeline) -> Timeline {
+    Timeline { revision: 0, ..timeline.clone() }
+}
+
+/// The contract's timeline as the extension's.
+fn convert(timeline: &TrackTimeline) -> Timeline {
+    Timeline {
+        revision: 0,
+        end_qn: timeline.end_qn,
+        notes: timeline
+            .notes
+            .iter()
+            .map(|note| Note {
+                start_qn: note.start_qn,
+                end_qn: note.end_qn,
+                channel: note.channel,
+                key: note.key,
+                velocity: note.velocity,
+                release_velocity: note.release_velocity,
+            })
+            .collect(),
+        ctrls: timeline
+            .controls
+            .iter()
+            .map(|control| Ctrl {
+                qn: control.qn,
+                channel: control.channel,
+                control: match control.control {
+                    Control::Cc { controller, value } => ClapControl::Cc { controller, value },
+                    Control::PitchBend { value } => ClapControl::PitchBend(value),
+                    Control::ChannelPressure { value } => ClapControl::ChannelPressure(value),
+                    Control::PolyPressure { key, value } => ClapControl::PolyPressure { key, value },
+                    Control::Program { program } => ClapControl::Program(program),
+                },
+            })
+            .collect(),
+        tempo: timeline
+            .tempo
+            .iter()
+            .map(|point| Tempo {
+                qn: point.qn,
+                seconds: point.seconds,
+                bpm: point.bpm,
+                numerator: point.numerator,
+                denominator: point.denominator,
+                shape: if point.ramp { TempoShape::Ramp } else { TempoShape::Step },
+            })
+            .collect(),
+    }
+}
+
+impl HostTimeline for Fts {
+    fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    fn read(&self) -> Option<Timeline> {
+        lock(&self.timeline).clone()
+    }
+
+    /// Kept for the engine to read: it stops sending the track's notes.
+    fn set_playback_claimed(&self, claimed: bool) -> bool {
+        self.claimed.store(claimed, Ordering::Release);
+        true
+    }
+}
+
+impl HostActions for Fts {
+    fn list(&self) -> Result<String, ExtError> {
+        self.actions.as_ref().ok_or(ExtError::Unsupported)?.list()
+    }
+
+    fn describe(&self, id: &str) -> Result<String, ExtError> {
+        self.actions.as_ref().ok_or(ExtError::Unsupported)?.describe(id)
+    }
+
+    fn run(&self, id: &str, args_json: &str) -> Result<String, ExtError> {
+        self.actions.as_ref().ok_or(ExtError::Unsupported)?.run(id, args_json)
+    }
+
+    fn subscribe(&self, topic: &str, sink: EventSink) -> Option<u64> {
+        if topic == TIMELINE_TOPIC {
+            let subscription = self.next_subscription.fetch_sub(1, Ordering::Relaxed);
+            lock(&self.timeline_subscriptions).insert(subscription, sink);
+            return Some(subscription);
+        }
+        self.actions.as_ref()?.subscribe(topic, sink)
+    }
+
+    fn unsubscribe(&self, subscription: u64) {
+        if lock(&self.timeline_subscriptions).remove(&subscription).is_none()
+            && let Some(actions) = &self.actions
+        {
+            actions.unsubscribe(subscription);
+        }
+    }
+
+    fn load_file(&self, reference: &str, blake3: Option<&str>) -> Result<Vec<u8>, ExtError> {
+        self.actions.as_ref().ok_or_else(|| ExtError::NotFound(reference.into()))?.load_file(reference, blake3)
+    }
+}
+
+/// The instance's [`Fts`], from the raw host a plug-in calls with.
+pub(crate) struct Lookup;
+
+/// # Safety
+///
+/// `host` is a `clap_host` this host gave a plug-in.
+unsafe fn fts_of(host: *const clap_host) -> Option<Arc<Fts>> {
+    // SAFETY: as the caller promises; clack checks it's its own.
+    unsafe { HostWrapper::<Host>::handle(host.cast(), |wrapper| Ok(Arc::clone(&wrapper.shared().fts))) }
+}
+
+impl HostTimelineLookup for Lookup {
+    unsafe fn lookup(host: *const clap_host) -> Option<Arc<dyn HostTimeline>> {
+        // SAFETY: the plug-in's own host.
+        unsafe { fts_of(host) }.map(|fts| fts as Arc<dyn HostTimeline>)
+    }
+}
+
+impl HostActionsLookup for Lookup {
+    unsafe fn lookup(host: *const clap_host) -> Option<Arc<dyn HostActions>> {
+        // SAFETY: the plug-in's own host.
+        unsafe { fts_of(host) }.map(|fts| fts as Arc<dyn HostActions>)
+    }
+
+    unsafe fn event_sink(host: *const clap_host) -> Option<EventSink> {
+        // SAFETY: the plug-in's own host.
+        let plugin = unsafe { fts_of(host) }?.plugin.load(Ordering::Acquire);
+        // SAFETY: the plug-in this host made, on the main thread (where
+        // `subscribe` is called).
+        (!plugin.is_null()).then(|| unsafe { EventSink::query(plugin) }).flatten()
+    }
+}
+
+/// `host-timeline/1`, as clack registers an extension.
+#[derive(Copy, Clone)]
+pub(crate) struct HostTimelineExtension(#[allow(dead_code)] RawExtension<HostExtensionSide, fts_host_timeline>);
+
+// SAFETY: the id is `host-timeline/1`'s, and the struct is its vtable.
+unsafe impl Extension for HostTimelineExtension {
+    const IDENTIFIERS: &[&std::ffi::CStr] = &[FTS_EXT_HOST_TIMELINE];
+    type ExtensionSide = HostExtensionSide;
+
+    unsafe fn from_raw(raw: RawExtension<Self::ExtensionSide>) -> Self {
+        // SAFETY: the caller gives a pointer of this extension's type.
+        Self(unsafe { raw.cast() })
+    }
+}
+
+// SAFETY: the implementation is `host-timeline/1`'s vtable, answering
+// through this host's wrapper.
+unsafe impl ExtensionImplementation<Host> for HostTimelineExtension {
+    const IMPLEMENTATION: RawExtensionImplementation = RawExtensionImplementation::new(&HostTimelineVtable::<Lookup>::VTABLE);
+}
+
+/// `host-actions/1`, as clack registers an extension.
+#[derive(Copy, Clone)]
+pub(crate) struct HostActionsExtension(#[allow(dead_code)] RawExtension<HostExtensionSide, fts_host_actions>);
+
+// SAFETY: the id is `host-actions/1`'s, and the struct is its vtable.
+unsafe impl Extension for HostActionsExtension {
+    const IDENTIFIERS: &[&std::ffi::CStr] = &[FTS_EXT_HOST_ACTIONS];
+    type ExtensionSide = HostExtensionSide;
+
+    unsafe fn from_raw(raw: RawExtension<Self::ExtensionSide>) -> Self {
+        // SAFETY: the caller gives a pointer of this extension's type.
+        Self(unsafe { raw.cast() })
+    }
+}
+
+// SAFETY: the implementation is `host-actions/1`'s vtable, answering
+// through this host's wrapper.
+unsafe impl ExtensionImplementation<Host> for HostActionsExtension {
+    const IMPLEMENTATION: RawExtensionImplementation = RawExtensionImplementation::new(&HostActionsVtable::<Lookup>::VTABLE);
+}

@@ -22,6 +22,10 @@ path = "src/bin/clap-scan.rs"
 # The transport's timeline: CLAP's transport for each block.
 transport.workspace = true
 plugin-host.workspace = true
+# FastTrackStudio's CLAP extensions, offered to plug-ins (host-timeline/1,
+# host-actions/1, host-events/1).
+clap-extensions.workspace = true
+clap-sys = "0.5"
 # Its sound, as every host gives it (`PluginSound`).
 plugin-audio.workspace = true
 parameters.workspace = true

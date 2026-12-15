@@ -162,6 +162,7 @@ impl BuiltIns for StudioEffects {
             folders,
             helper: Some(scan_helper()),
             editors: false,
+            actions: None,
         });
         plugin_instance::hosted::install_loader(host.loader());
         Some(routed(&host, vst3_folders(), rendering))

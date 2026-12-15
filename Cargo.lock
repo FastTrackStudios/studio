@@ -4672,6 +4672,8 @@ dependencies = [
  "audio",
  "clack-extensions",
  "clack-host",
+ "clap-extensions",
+ "clap-sys",
  "midi",
  "parameters",
  "plugin-audio",
@@ -22903,6 +22905,7 @@ version = "26.12.3"
 dependencies = [
  "clack-extensions",
  "clack-plugin",
+ "clap-extensions",
  "serde_json",
  "vst3",
 ]

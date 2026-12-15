@@ -63,11 +63,11 @@ pub(crate) struct MainThread {
 }
 
 impl MainThread {
-    pub fn start(editors: bool) -> MainThread {
+    pub fn start(editors: bool, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> MainThread {
         let (jobs, came): (Sender<Job>, Receiver<Job>) = mpsc::channel();
         std::thread::Builder::new()
             .name("clap-main".into())
-            .spawn(move || run(&came, &mut State::new(editors)))
+            .spawn(move || run(&came, &mut State::new(editors, actions)))
             .expect("a thread for the plug-in host");
         MainThread { jobs }
     }
@@ -124,6 +124,8 @@ pub(crate) struct Hosted {
     pub retiring: Vec<PluginInstance<Host>>,
     /// Where the processor sends those audio halves back.
     pub swapped_back: Option<rtrb::Consumer<PluginAudioProcessor<Host>>>,
+    /// Its side of FastTrackStudio's extensions.
+    pub fts: Arc<crate::fts::Fts>,
 }
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -146,6 +148,13 @@ fn take_back(hosted: &mut Hosted, mut audio: PluginAudioProcessor<Host>) -> Opti
 }
 
 /// Everything the main thread owns.
+/// A plug-in instance just made, and what it shares with the host.
+struct Created {
+    instance: PluginInstance<Host>,
+    notices: Arc<Notices>,
+    fts: Arc<crate::fts::Fts>,
+}
+
 pub(crate) struct State {
     pub instances: BTreeMap<InstanceId, Hosted>,
     entries: BTreeMap<PathBuf, PluginEntry>,
@@ -153,6 +162,8 @@ pub(crate) struct State {
     info: HostInfo,
     /// Whether editors may open (a plug-in's own window).
     pub editors: bool,
+    /// The engine's actions, offered to plug-ins (`host-actions/1`).
+    actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
 }
 
 impl Drop for State {
@@ -169,7 +180,7 @@ impl Drop for State {
 }
 
 impl State {
-    fn new(editors: bool) -> State {
+    fn new(editors: bool, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> State {
         State {
             instances: BTreeMap::new(),
             entries: BTreeMap::new(),
@@ -177,6 +188,7 @@ impl State {
             info: HostInfo::new("Studio", "FastTrackStudio", "https://fasttrackstudio.com", env!("CARGO_PKG_VERSION"))
                 .expect("the host's own name has no NUL"),
             editors,
+            actions,
         }
     }
 
@@ -200,7 +212,7 @@ impl State {
 
     /// Make an instance of `plugin` from `bundle`, inactive.
     pub fn make(&mut self, id: InstanceId, plugin: PluginId, bundle: &Path) -> Result<Arc<Link>, PluginError> {
-        let (mut instance, notices) = self.create(&plugin, bundle)?;
+        let Created { mut instance, notices, fts } = self.create(&plugin, bundle, None)?;
         let ports = crate::scan::helper::ports(&mut instance);
         let clap_notes = clap_notes(&mut instance);
         let link = Arc::new(Link::new(parameters(&mut instance)));
@@ -223,6 +235,7 @@ impl State {
                 max_frames: 0,
                 retiring: Vec::new(),
                 swapped_back: None,
+                fts,
             },
         );
         Ok(link)
@@ -230,7 +243,9 @@ impl State {
 
     /// A new instance of `plugin` from `bundle` (CLAP's `create_plugin` and
     /// `init`), and what it will ask of the host.
-    fn create(&mut self, plugin: &PluginId, bundle: &Path) -> Result<(PluginInstance<Host>, Arc<Notices>), PluginError> {
+    /// A new build of a running instance shares its `fts` (its timeline and
+    /// claim carry over); a new instance gets its own.
+    fn create(&mut self, plugin: &PluginId, bundle: &Path, fts: Option<Arc<crate::fts::Fts>>) -> Result<Created, PluginError> {
         let failed = |why: String| PluginError::LoadFailed {
             id: plugin.to_string(),
             why,
@@ -239,11 +254,14 @@ impl State {
         let c_id = CString::new(plugin.id.as_str()).map_err(|why| failed(why.to_string()))?;
         let notices = Arc::new(Notices::default());
         let (shared, main) = (Arc::clone(&notices), Arc::clone(&notices));
+        let fts = fts.unwrap_or_else(|| Arc::new(crate::fts::Fts::new(self.actions.clone())));
+        let theirs = Arc::clone(&fts);
         let thread = std::thread::current().id();
         let instance = PluginInstance::<Host>::new(
             move |_| Shared {
                 notices: shared,
                 main: thread,
+                fts: theirs,
             },
             move |_| Main::new(main),
             &entry,
@@ -251,7 +269,8 @@ impl State {
             &self.info,
         )
         .map_err(|why| failed(format!("it didn't start: {why}")))?;
-        Ok((instance, notices))
+        fts.set_plugin(instance.raw_instance());
+        Ok(Created { instance, notices, fts })
     }
 
     /// A rebuilt bundle's instance swapped in under `instance`'s running
@@ -259,8 +278,9 @@ impl State {
     /// it was, and handed to the audio thread, which stops the old one and
     /// sends it back to be deactivated here ([`State::answer_requests`]).
     pub fn swap_in(&mut self, instance: InstanceId, copy: &Path, state: &[u8]) -> Result<(), String> {
-        let plugin = self.hosted(instance).map_err(|why| why.to_string())?.plugin.clone();
-        let (mut new, notices) = self.create(&plugin, copy).map_err(|why| why.to_string())?;
+        let running = self.hosted(instance).map_err(|why| why.to_string())?;
+        let (plugin, fts) = (running.plugin.clone(), Arc::clone(&running.fts));
+        let Created { instance: mut new, notices, .. } = self.create(&plugin, copy, Some(fts)).map_err(|why| why.to_string())?;
         let hosted = self.hosted(instance).map_err(|why| why.to_string())?;
         let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else {
             return Err("it isn't active".into());

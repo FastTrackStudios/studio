@@ -37,6 +37,7 @@ fn sandbox() -> SandboxHost {
         folders: vec![test_plugins::bundles().good.clone()],
         helper: Some(test_plugins::binary("clap-host", "clap-scan")),
         editors: false,
+        actions: None,
     });
     SandboxHost::new(Setup {
         launch: Arc::new(Program { program: program() }),
