@@ -301,3 +301,36 @@ fn a_placement_and_a_position_read_as_json() {
     let json = serde_json::to_string(&position).unwrap();
     assert_eq!(serde_json::from_str::<SongPosition>(&json).unwrap(), position);
 }
+
+#[test]
+fn a_track_timeline_reads_as_json_and_the_fake_feed_answers_what_a_test_tells_it() {
+    let timeline = TrackTimeline {
+        end_qn: 8.0,
+        notes: alloc::vec![TimelineNote {
+            start_qn: 0.0,
+            end_qn: 1.0,
+            channel: 0,
+            key: 60,
+            velocity: 100,
+            release_velocity: 64,
+        }],
+        controls: alloc::vec![TimelineControl {
+            qn: 0.5,
+            channel: 1,
+            control: Control::Cc { controller: 58, value: 3 },
+        }],
+        tempo: alloc::vec![TempoPoint {
+            qn: 0.0,
+            seconds: 0.0,
+            bpm: 120.0,
+            numerator: 4,
+            denominator: 4,
+            ramp: false,
+        }],
+    };
+    let json = serde_json::to_string(&timeline).unwrap();
+    assert_eq!(serde_json::from_str::<TrackTimeline>(&json).unwrap(), timeline);
+    let feed = FakeTimelineFeed::new();
+    feed.on_playback_claimed(|_| Ok(true));
+    assert_eq!(feed.playback_claimed(ONE), Ok(true));
+}
