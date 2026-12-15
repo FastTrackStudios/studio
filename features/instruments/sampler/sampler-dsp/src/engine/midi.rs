@@ -3006,6 +3006,7 @@ impl SampleEngine {
         // re-levelling must keep (`Voice::level`).
         let artic = self.patch.spec.articulation(&self.patch.spec.zones[idx].articulation);
         let artic_interp = artic.map(|a| a.interpolation.as_str()).filter(|s| !s.is_empty()).map(super::resample::Interp::parse);
+        let artic_pitch_modulated = artic.is_some_and(|a| a.pitch_modulated);
         // A sustained body's level by velocity (`ArticulationSpec::
         // vel_gain_db`; shorts apply it in `trigger_zoned_short`): CSSS
         // marcato, `(127 − vel) · %lwgt4[50] / 100` from `$5n14h` (CSSS
@@ -3257,6 +3258,7 @@ impl SampleEngine {
                 .with_pitch_cents(transpose_cents)
                 .with_level(level * comp)
                 .with_interp(artic_interp)
+                .with_pitch_modulated(artic_pitch_modulated)
                 .with_sample_window(start_frame, (sample_end > 0).then_some(sample_end as usize));
             // A Time Machine II zone plays grain by grain at any speed; one
             // whose marks are not found yet (never warmed) stretches plainly.

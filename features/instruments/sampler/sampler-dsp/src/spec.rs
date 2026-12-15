@@ -1478,6 +1478,8 @@ pub struct ArticulationOverlay {
     pub amp_env_law: Option<String>,
     /// See [`ArticulationSpec::interpolation`].
     pub interpolation: Option<String>,
+    /// See [`ArticulationSpec::pitch_modulated`].
+    pub pitch_modulated: Option<bool>,
     /// See [`ArticulationSpec::amp_env_points`].
     pub amp_env_points: Option<Vec<FlexPointRouteSpec>>,
     /// See [`ArticulationSpec::amp_env_beside`].
@@ -1583,6 +1585,9 @@ impl SectionOverlay {
             }
             if let Some(v) = &o.interpolation {
                 a.interpolation.clone_from(v);
+            }
+            if let Some(v) = o.pitch_modulated {
+                a.pitch_modulated = v;
             }
             if let Some(v) = &o.amp_env_points {
                 a.amp_env_points.clone_from(v);
@@ -2799,6 +2804,11 @@ pub struct ArticulationSpec {
     /// patch's.
     #[facet(default)]
     pub interpolation: String,
+    /// The articulation's groups modulate pitch (a non-bypassed pitch
+    /// modulator, e.g. Damage's pitch bend route): Kontakt reads a voice's
+    /// first block through its pitch-mod kernel (`resample::block_serial`).
+    #[facet(default)]
+    pub pitch_modulated: bool,
     /// Routes onto `amp_env`'s points (Kontakt's `fm7_levelN` /
     /// `fm7_timeN`), read at the note's start; `amp_env_law kontakt` only.
     #[facet(default)]

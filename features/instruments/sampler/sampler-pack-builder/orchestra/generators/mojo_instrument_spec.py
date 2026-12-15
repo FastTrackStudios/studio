@@ -101,6 +101,14 @@ def ahdsr_env(groups, start):
         env.get("intensity", 1.0)
 
 
+def pitch_modulated(groups, start):
+    """Whether the articulation's Bus1 group has a pitch modulator (MOJO 2:
+    the pitch bend route): Kontakt then reads a voice's first block through
+    its pitch-mod kernel (engine::resample::block_serial, KONTRA a74d1f681)."""
+    g = next((g for g in groups if g["index"] == start), None)
+    return bool(g) and any(m.get("target") == "pitch" and m.get("intensity") for m in g.get("mods", []))
+
+
 def ahdsr_line(groups, start):
     """`amp_ahdsr { … }`: the Bus1 group's volume ENV_AHDSR as Kontakt runs
     it at its control rate (engine::kontakt_ahdsr), in place of `amp_env`'s
@@ -580,6 +588,8 @@ def build(nki):
             if depth is not None:
                 lines.append(f"        amp_env_depth {fmt(depth)}  // the ENV -> volume route's intensity")
             lines += layer_depths(art, starts[i], names, groups)
+        if pitch_modulated(groups, starts[i]):
+            lines.append("        pitch_modulated true  // a pitch modulator: the first block reads serially")
         if art in TIMED:
             pre, cc, ship = TIMED[art]
             bpm = int(p0[f"${pre}BPM"][0])

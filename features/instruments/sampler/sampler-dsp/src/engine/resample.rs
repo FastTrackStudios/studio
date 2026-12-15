@@ -151,8 +151,37 @@ pub(crate) fn block(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap
         copy_block(cur, out);
         return true;
     }
-    resl(layout, cur, step, out, 0, None);
+    resl_by(layout, cur, step, out, 0, None, Kernel::Quad);
     false
+}
+
+/// [`block`] for the first block of a voice whose group modulates pitch:
+/// Kontakt's `ProcessVoice` (0x45aad0) reads it through
+/// `ResampleChannelQuad_L_mod_SSE2` (0x4cf538), whose cursor steps one
+/// frame at a time, `p += s·1.0`, instead of four lanes stepping by `4s`;
+/// the sub-frame offset that leaves holds for the voice's life.
+///
+/// Ported from KONTRA (FastTrackStudios/kontra,
+/// `crates/engine/voice/src/resample.rs` `quad_mod` @ b9ea9e629, narrowed
+/// to pitch-modulated groups by a74d1f681; Apache-2.0, © DerpcatMusic and
+/// contributors). CSSS Violin I shorts −75.7 → −103.9 dB, Damage Ethnic
+/// Ens −76.9 → −86.9 dB.
+pub(crate) fn block_serial(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap]) -> bool {
+    if (step + -1.0).abs() <= BYPASS {
+        copy_block(cur, out);
+        return true;
+    }
+    resl_by(layout, cur, step, out, 0, None, Kernel::Serial);
+    false
+}
+
+/// Which kernel a cache window's run reads through.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kernel {
+    /// `ResampleChannelQuad_L_SSE2`: four lanes stepping by `4s`.
+    Quad,
+    /// `ResampleChannelQuad_L_mod_SSE2`: one frame at a time.
+    Serial,
 }
 
 /// [`block`] at High or Ultra quality: `BFractionalPos` steps the cursor by
@@ -204,7 +233,12 @@ fn cache_window(layout: &Layout, pos: i64) -> Option<(i64, i64)> {
 /// the kernel's limit is at most `end` less the cache buffer's first frame,
 /// and it reads while the cursor is before `end`); returns the next output
 /// index. Time Machine II reads its grains through it ([`super::tm2`]).
-pub(crate) fn resl(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap], mut o: usize, end: Option<i64>) -> usize {
+pub(crate) fn resl(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap], o: usize, end: Option<i64>) -> usize {
+    resl_by(layout, cur, step, out, o, end, Kernel::Quad)
+}
+
+/// [`resl`] through `kernel`.
+fn resl_by(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap], mut o: usize, end: Option<i64>, kernel: Kernel) -> usize {
     let n = out.len();
     while o < n && end.is_none_or(|e| cur.pos < e) {
         if let Some((base, limit)) = cache_window(layout, cur.pos).map(|(base, limit)| (base, end.map_or(limit, |e| limit.min(e - base))))
@@ -212,7 +246,10 @@ pub(crate) fn resl(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap]
         {
             let mut rel = (cur.pos - base) as i32;
             let before = o;
-            o = quad(base, &mut rel, &mut cur.frac, step, limit as i32, out, o);
+            o = match kernel {
+                Kernel::Quad => quad(base, &mut rel, &mut cur.frac, step, limit as i32, out, o),
+                Kernel::Serial => serial(base, &mut rel, &mut cur.frac, step, limit as i32, out, o),
+            };
             cur.pos = base + i64::from(rel);
             if o > before {
                 continue;
@@ -239,6 +276,29 @@ pub(crate) fn resl(layout: &Layout, cur: &mut Cursor, step: f32, out: &mut [Tap]
         cur.frac = p - i as f32;
         cur.pos += i64::from(i - 1);
     }
+    o
+}
+
+/// `ResampleChannelQuad_L_mod_SSE2` (0x4cf538) with every frame's pitch
+/// factor 1.0: the cursor steps one frame at a time, `p = p + s·1.0`
+/// (0x4cf6d0..0x4cf7f4), until the relative frame reaches `limit`; returns
+/// the next output index.
+fn serial(base: i64, rel: &mut i32, frac: &mut f32, s: f32, limit: i32, out: &mut [Tap], mut o: usize) -> usize {
+    let mut p = *frac + *rel as f32;
+    let mut i = *rel;
+    while o < out.len() && i < limit {
+        if let Some(tap) = out.get_mut(o) {
+            *tap = Tap {
+                at: base + i64::from(i),
+                frac: p - i as f32,
+            };
+        }
+        o += 1;
+        p += s * 1.0;
+        i = p as i32;
+    }
+    *frac = p - i as f32;
+    *rel = i;
     o
 }
 
@@ -676,5 +736,30 @@ mod tests {
         assert_eq!((cur.pos, cur.frac), (15, 0.5));
         assert_eq!(Interp::parse("kontakt_ultra"), Interp::KontaktUltra);
         assert!(Interp::parse("kontakt_high").is_sinc());
+    }
+
+    /// The serial kernel steps its cursor one frame at a time; over a run
+    /// its fractions drift from the four-lane kernel's by f32 rounding only,
+    /// and both read the same frames to within a step.
+    #[test]
+    fn the_serial_kernel_steps_one_frame_at_a_time() {
+        let layout = Layout { start: 0, end: 100_000, looped: None };
+        let step = 1.003_7f32;
+        let (mut a, mut b) = (Cursor { pos: 1, frac: 0.25 }, Cursor { pos: 1, frac: 0.25 });
+        let (mut qa, mut qb) = ([Tap::default(); KONTAKT_BLOCK], [Tap::default(); KONTAKT_BLOCK]);
+        block(&layout, &mut a, step, &mut qa);
+        block_serial(&layout, &mut b, step, &mut qb);
+        let mut p = 0.25f32 + 1.0;
+        for t in &qb[..] {
+            let i = p as i32;
+            assert_eq!(t.at, i64::from(i));
+            assert_eq!(t.frac, p - i as f32);
+            p += step * 1.0;
+        }
+        for (x, y) in qa.iter().zip(&qb) {
+            let (lx, ly) = (x.at as f64 + f64::from(x.frac), y.at as f64 + f64::from(y.frac));
+            assert!((lx - ly).abs() < 1e-3, "{lx} {ly}");
+        }
+        assert!(qa.iter().zip(&qb).any(|(x, y)| x.frac != y.frac), "the kernels differ in the last bits");
     }
 }
