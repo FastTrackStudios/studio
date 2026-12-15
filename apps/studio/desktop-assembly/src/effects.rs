@@ -173,7 +173,7 @@ impl BuiltIns for StudioEffects {
             actions: None,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        Some(routed(&host, vst3_folders(), rendering))
+        Some(routed(&host, vst3_folders(), scan_cache(), rendering))
     }
 }
 
@@ -183,16 +183,17 @@ impl BuiltIns for StudioEffects {
 /// taking all three: a third-party plug-in in a mix runs in a sandbox of
 /// its own unless it's placed in the engine (or asks for a host extension
 /// the sandbox doesn't forward). VST3 plug-ins are found out of process
-/// (`plugin-scan`), CLAP ones by `clap-scan`, Audio Units through
+/// (`plugin-scan`, remembered in `cache` between runs: a bundle unchanged
+/// since is not read again), CLAP ones by `clap-scan`, Audio Units through
 /// AudioToolbox's list (which reads no plug-in's code).
-pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering: effect_making::Rendering) -> Hosting {
+pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Option<PathBuf>, rendering: effect_making::Rendering) -> Hosting {
     use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
     let program = helper("sandboxed-plugin");
     let scan = Arc::new(plugin_scan::ScanCatalog::new(plugin_scan::Setup {
         program: program.clone(),
         folders: vec![(Format::Vst3, vst3_folders.clone())],
-        cache: None,
+        cache,
         timeout: std::time::Duration::from_secs(30),
     }));
     let vst3 = vst3_host::Vst3Host::new(vst3_host::Setup {
@@ -280,6 +281,24 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, rendering:
 pub fn vst3_folders() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     plugin_scan::standard_folders(plugin_host::Format::Vst3, &|name| std::env::var(name).ok(), home.as_deref())
+}
+
+/// Where the VST3 scan is remembered for this user.
+fn scan_cache() -> Option<PathBuf> {
+    let env = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| !path.as_os_str().is_empty());
+    scan_cache_in(cfg!(target_os = "macos"), env("XDG_CACHE_HOME"), env("HOME").or_else(|| env("LOCALAPPDATA")))
+}
+
+/// The scan's cache file: the platform's cache folder for the user, under
+/// Studio's name (`~/Library/Caches` on macOS, `XDG_CACHE_HOME` or
+/// `~/.cache` elsewhere). `None` with no home to put it in.
+fn scan_cache_in(macos: bool, xdg_cache: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let folder = if macos {
+        home?.join("Library/Caches")
+    } else {
+        xdg_cache.or_else(|| home.map(|home| home.join(".cache")))?
+    };
+    Some(folder.join("FastTrackStudio").join("vst3-scan.json"))
 }
 
 /// Where a sandboxed plug-in's blocks are shared: memory, where the
@@ -470,3 +489,17 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scan_is_remembered_in_the_platforms_cache_folder() {
+        let home = || Some(PathBuf::from("/home/someone"));
+        assert_eq!(scan_cache_in(true, None, home()), Some(PathBuf::from("/home/someone/Library/Caches/FastTrackStudio/vst3-scan.json")));
+        assert_eq!(scan_cache_in(false, None, home()), Some(PathBuf::from("/home/someone/.cache/FastTrackStudio/vst3-scan.json")));
+        assert_eq!(scan_cache_in(false, Some(PathBuf::from("/cache")), home()), Some(PathBuf::from("/cache/FastTrackStudio/vst3-scan.json")));
+        assert_eq!(scan_cache_in(false, None, None), None);
+    }
+}

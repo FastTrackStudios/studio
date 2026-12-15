@@ -28,10 +28,12 @@ icon = ["../../scripts/desktop/icon-1024.png"]
 #   lighting-data/data   the venues (the Venue screenset's stage), GDTF models, profiles, the library
 #   stage-viz-assets     the 3D stage's people, props and fixture meshes (a link to stage-3d/assets)
 resources = ["../../features/lighting/shared/lighting-data", "bundle/stage-viz-assets"]
-# The sidecar: dx copies `<path>-<target triple>` beside `studio` as
-# `stage-viz` (Contents/MacOS, /usr/bin). scripts/bundle/stage-viz.sh builds
-# it there first; dx builds only `studio`.
-external_bin = ["../../target/bundle/stage-viz"]
+# The sidecars: dx copies `<path>-<target triple>` beside `studio` under
+# its name (Contents/MacOS, /usr/bin). scripts/bundle/lib.sh builds them
+# there first (build_stage_viz, build_plugin_helpers); dx builds only
+# `studio`. `sandboxed-plugin` runs a plug-in in a sandbox of its own and
+# reads VST3 bundles for the scan; `clap-scan` reads CLAP bundles.
+external_bin = ["../../target/bundle/stage-viz", "../../target/bundle/sandboxed-plugin", "../../target/bundle/clap-scan"]
 
 [bundle.macos]
 minimum_system_version = "13.0"
