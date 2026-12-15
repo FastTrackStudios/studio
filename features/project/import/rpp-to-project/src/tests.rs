@@ -293,6 +293,19 @@ fn a_tracks_and_the_masters_effects_switched_off_as_one_are_their_chains_bypass(
 }
 
 #[test]
+fn an_items_take_envelopes_are_the_items_own() {
+    let envelopes = "      <VOLENV\n        ACT 1 -1\n        VIS 1 1 1\n        LANEHEIGHT 0 0\n        ARM 0\n        DEFSHAPE 0 -1 -1\n        VOLTYPE 1\n        PT 0 1 0\n        PT 1 0.5 0\n      >\n      <PANENV\n        ACT 0 -1\n        PT 0 -0.5 0\n      >\n      <PITCHENV\n        ACT 1 -1\n        PT 0 2 0\n      >";
+    let file = one_item("").replace("        FILE \"Media/a.wav\"\n      >\n", &format!("        FILE \"Media/a.wav\"\n      >\n{envelopes}\n"));
+    let (state, notes) = opened(&file);
+    let item = state.items.all()[0].id;
+    let volume = state.automation.on(&Target::ItemVolume(item).address()).expect("the item's volume envelope");
+    assert_eq!((volume.value_at(0.0), volume.value_at(0.5), volume.value_at(1.0)), (Some(1.0), Some(0.75), Some(0.5)));
+    let pan = state.automation.on(&Target::ItemPan(item).address()).expect("the item's pan envelope");
+    assert!(pan.bypassed, "ACT 0");
+    assert_eq!(whats(&notes), [&What::Envelopes { count: 1 }], "the pitch envelope, noted");
+}
+
+#[test]
 fn a_video_effect_is_noted_and_left_out_and_the_rest_of_its_chain_kept() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <VIDEO_EFFECT \"Video processor\" \"\"\n      >\n      FXID {1}\n      BYPASS 0 0 0\n      <JS \"utility/volume\" \"\"\n        0.000000 - - - - -\n      >\n      FXID {2}\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
