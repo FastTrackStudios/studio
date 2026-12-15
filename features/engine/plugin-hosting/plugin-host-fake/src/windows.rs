@@ -3,7 +3,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use plugin_host::{EditorWindow, EditorWindows, ParentWindow, PluginError};
+use plugin_host::{EditorWindow, EditorWindows, MainLoop, MainThreadWork, ParentWindow, PluginError, Waker};
 
 /// One window as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,5 +80,55 @@ impl EditorWindows for FakeWindows {
 
     fn closed(&self) -> Vec<u64> {
         std::mem::take(&mut self.held().closed_by_hand)
+    }
+}
+
+/// [`MainLoop`] on a thread of its own: each host adopted is made there
+/// and stepped every millisecond, and at once when woken. It counts the
+/// hosts it was handed and the steps it took.
+#[derive(Default)]
+pub struct FakeMainLoop {
+    counts: std::sync::Arc<Mutex<(usize, usize)>>,
+    thread: Mutex<Option<std::thread::ThreadId>>,
+}
+
+impl FakeMainLoop {
+    /// How many hosts were handed to it, and how many steps it has taken.
+    pub fn counts(&self) -> (usize, usize) {
+        *self.counts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The thread the last host adopted runs on.
+    pub fn thread(&self) -> Option<std::thread::ThreadId> {
+        *self.thread.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl MainLoop for FakeMainLoop {
+    fn adopt(&self, work: MainThreadWork) -> Waker {
+        let (wake, woken) = std::sync::mpsc::channel::<()>();
+        let (started, thread) = std::sync::mpsc::sync_channel(1);
+        let counts = std::sync::Arc::clone(&self.counts);
+        counts.lock().unwrap_or_else(PoisonError::into_inner).0 += 1;
+        std::thread::spawn(move || {
+            let _ = started.send(std::thread::current().id());
+            let mut step = work();
+            loop {
+                counts.lock().unwrap_or_else(PoisonError::into_inner).1 += 1;
+                if !step() {
+                    return;
+                }
+                match woken.recv_timeout(std::time::Duration::from_millis(1)) {
+                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    // Nothing will wake it again; it steps on until done.
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
+                }
+            }
+        });
+        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = thread.recv().ok();
+        let wake = Mutex::new(wake);
+        Box::new(move || {
+            let _ = wake.lock().unwrap_or_else(PoisonError::into_inner).send(());
+        })
     }
 }

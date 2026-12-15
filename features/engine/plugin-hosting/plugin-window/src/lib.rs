@@ -7,7 +7,9 @@
 //!   the event loop on its own thread.
 //! - **Windows**: the event loop on its own thread.
 //! - **macOS**: AppKit wants windows on the process's main thread, which a
-//!   library can't take: [`Windows::start`] gives none there.
+//!   library can't take: [`Windows::start`] gives none there. A program
+//!   that gives its main thread ([`run_on_main_thread`]) gets
+//!   [`MainWindows`] instead, with its hosts' main threads run in the loop.
 //!
 //! With no display (no `DISPLAY`, a server), there are no windows, and hosts
 //! answer `NoEditor`.
@@ -21,6 +23,10 @@ use std::{
 };
 
 use plugin_host::{EditorWindow, EditorWindows, ParentWindow, PluginError};
+
+mod main_loop;
+
+pub use crate::main_loop::{MainWindows, run_on_main_thread};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,

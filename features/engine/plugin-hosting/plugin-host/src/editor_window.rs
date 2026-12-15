@@ -4,7 +4,7 @@
 //! added to it). Whoever makes the windows owns them: a sandbox's child for
 //! its plug-in, the app for one in its own process.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
@@ -47,4 +47,23 @@ pub trait EditorWindows: Send + Sync {
     /// The windows a person closed since this was last asked: each one's
     /// editor is let go of by its host. Asking takes them.
     fn closed(&self) -> Vec<u64>;
+}
+
+/// A host's main-thread state, as the main loop is handed it: made there,
+/// then stepped (what was asked of it run, what its plug-ins asked for
+/// answered) until it says it's done (`false`).
+pub type MainThreadWork = Box<dyn FnOnce() -> Box<dyn FnMut() -> bool> + Send>;
+
+/// Wakes the main loop to step its hosts now rather than at its next tick.
+pub type Waker = Box<dyn Fn() + Send + Sync>;
+
+/// The process's main thread, where a platform wants plug-ins' editors
+/// made (macOS: AppKit's). A host whose editors must be there runs its own
+/// main thread inside it, instead of on a thread of its own.
+// conformance:none. Its one implementation runs the process's event loop;
+// it's tested by hand on the platform that needs it.
+pub trait MainLoop: Send + Sync {
+    /// Make `work`'s state on the main thread and step it every tick, and
+    /// whenever the waker given back is called, until it says it's done.
+    fn adopt(&self, work: MainThreadWork) -> Waker;
 }
