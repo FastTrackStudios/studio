@@ -857,3 +857,11 @@
 .ln-noset-words span { color: #9b958a; font-size: 13px; line-height: 1.4; }
 .ln-noset-load { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-radius: 4px; border: 1px solid #ffb02e; background: #ffb02e; color: #16110a; font-size: 14px; font-weight: 700; cursor: pointer; }
 .ln-noset-load:hover { background: #ffc45c; }
+/* A short window (a phone held sideways): the no-set panel down to its
+   name and its button, in the slim room under the stage. */
+@media (max-height: 559px) {
+  .ln-noset { min-height: 0; padding: 6px 12px; gap: 12px; }
+  .ln-noset-words span { display: none; }
+  .ln-noset-words b { font-size: 14px; }
+  .ln-noset-load { height: 36px; padding: 0 14px; font-size: 13px; }
+}
