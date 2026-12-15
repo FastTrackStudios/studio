@@ -315,6 +315,7 @@ fn merging_cues_never_clobbers_a_song_set_by_hand() {
     let sheet = |songs: &[(&str, Vec<Cue>)]| CueSheet {
         pedal: "AIRSTEP".into(),
         songs: songs.iter().cloned().map(|(t, c)| (t.to_owned(), c)).collect(),
+        ..CueSheet::default()
     };
     let by_hand = sheet(&[("Fire", vec![cue("Intro", "clean")])]);
     let imported = sheet(&[("Fire", vec![cue("Intro", "drive")]), ("Hey!", vec![cue("Intro", "crunch")])]);

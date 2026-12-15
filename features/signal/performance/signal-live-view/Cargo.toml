@@ -12,6 +12,8 @@ kind = "ui"
 [dependencies]
 # The rig's contract: the profile and the services the screen reaches the rig through.
 signal-performance.workspace = true
+# A song's overrides of the profile's sounds (kept in the cue sheet).
+signal-cues.workspace = true
 signal.workspace = true
 parameters.workspace = true
 # Which face a block wears and what its controls are on the block.

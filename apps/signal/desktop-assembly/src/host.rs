@@ -29,6 +29,7 @@ use signal_cues::{AutoPatches, Change, ChangePoint, CueEdit, CueSheet, Gesture, 
 use song_base::SongBase;
 
 mod live;
+mod overrides;
 #[cfg(test)]
 mod auto_tests;
 
@@ -172,6 +173,8 @@ struct State {
     tempo: Option<TempoNow>,
     /// The patch and tempo (in tenths) the delays were last given.
     tempo_applied: Option<(String, i64)>,
+    /// The song's overrides last laid on the rig.
+    laid: overrides::Laid,
 }
 
 /// A tempo and where it came from.
@@ -322,6 +325,7 @@ impl Desktop {
                 set: None,
                 tempo: None,
                 tempo_applied: None,
+                laid: overrides::Laid::default(),
             }),
             pedal: Arc::new(pedal),
             agents,
@@ -1103,6 +1107,18 @@ impl SignalHost for Desktop {
         went
     }
 
+    fn song_overrides(&self, entry: EntryId) -> Option<(String, signal_cues::SongOverrides)> {
+        let state = self.state.borrow();
+        let (_, title) = state.songs.iter().find(|(each, _)| *each == entry)?;
+        Some((title.clone(), state.sheet.overrides.get(title).cloned().unwrap_or_default()))
+    }
+
+    fn edit_overrides(&self, entry: EntryId, edit: signal_cues::OverrideEdit) -> Result<(), String> {
+        let title = self.state.borrow().songs.iter().find(|(each, _)| *each == entry).map(|(_, title)| title.clone()).ok_or_else(|| "that song isn't in the set open".to_owned())?;
+        tracing::info!(song = %title, ?edit, "signal: a song's override");
+        self.edit_song_overrides(&title, &edit)
+    }
+
     fn view_prefs(&self) -> String {
         std::fs::read_to_string(self.home.join(VIEW_PREFS)).unwrap_or_default()
     }
@@ -1352,6 +1368,8 @@ impl SignalHost for Desktop {
         let mut state = self.state.borrow_mut();
         self.loaded(&mut state);
         self.foot(&mut state);
+        // The song on's own values on the rig (a new song, a rig loaded).
+        self.lay_overrides(&mut state, false);
         let mut link = Link::None;
         let mut asked = Vec::new();
         let mut wanted = None;

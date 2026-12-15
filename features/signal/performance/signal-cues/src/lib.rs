@@ -12,8 +12,10 @@ use serde::{Deserialize, Serialize};
 use signal_performance::{PatchId, PerformAction, Profile, StackId};
 
 mod auto;
+mod overrides;
 mod tempo;
 mod simple;
+pub use overrides::{BlockOverride, Blocks, OverrideEdit, Scope, SongOverrides, Source};
 pub use simple::{RUNAWAY_FEEDBACK, SLAP_MS, Simplified, check, simplify};
 pub use tempo::{SyncedTimeOf, note_label, note_ms, synced_times};
 pub use auto::{AutoPatches, Change, ChangePoint, Hold, Planned, SectionSpan, Spot, change_point, planned, section_key};
@@ -28,13 +30,17 @@ pub const STEP_SWITCH: usize = 4;
 /// What a set plays from the foot: the controller's port, and each song's
 /// sections with the patch each plays, in order. Songs by title, patches
 /// by id or name (any case).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CueSheet {
     /// Part of the foot controller's MIDI port name.
     #[serde(default = "airstep")]
     pub pedal: String,
     #[serde(default)]
     pub songs: BTreeMap<String, Vec<Cue>>,
+    /// Each song's own changes to the profile's sounds, by title
+    /// ([`SongOverrides`]): kept with the song, never in the profile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, SongOverrides>,
 }
 
 impl Default for CueSheet {
@@ -42,6 +48,7 @@ impl Default for CueSheet {
         CueSheet {
             pedal: airstep(),
             songs: BTreeMap::new(),
+            overrides: BTreeMap::new(),
         }
     }
 }

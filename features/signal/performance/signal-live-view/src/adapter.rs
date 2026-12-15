@@ -198,6 +198,31 @@ pub struct Rig {
     pub program: Signal<bool>,
     /// The profile edits to undo and redo.
     pub history: Signal<crate::history::History>,
+    /// The song on and its overrides of the profile's sounds (the app's).
+    pub song: Signal<Option<SongOverridesNow>>,
+    /// Where an edit of a block goes: the profile, or the song on.
+    pub scope: Signal<EditScope>,
+}
+
+/// Where the FX row's edits go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EditScope {
+    /// The profile itself.
+    #[default]
+    Profile,
+    /// Every scene, for the song on.
+    Song,
+    /// The scene playing, for the song on.
+    Scene,
+}
+
+/// The song on (by title), its overrides, and where an edit of them goes:
+/// the app's.
+#[derive(Clone, PartialEq)]
+pub struct SongOverridesNow {
+    pub title: String,
+    pub overrides: signal_cues::SongOverrides,
+    pub on_edit: Callback<signal_cues::OverrideEdit, Result<(), String>>,
 }
 
 impl PartialEq for Rig {
@@ -272,7 +297,46 @@ impl Rig {
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
             program: Signal::new(false),
             history: Signal::new(crate::history::History::default()),
+            song: Signal::new(None),
+            scope: Signal::new(EditScope::Profile),
         }
+    }
+
+    /// The scope an edit of the playing scene goes to, when it goes to the
+    /// song on (none: to the profile).
+    fn override_scope(&self) -> Option<(signal_cues::Scope, Callback<signal_cues::OverrideEdit, Result<(), String>>)> {
+        let song = self.song.peek().clone()?;
+        let scope = match *self.scope.peek() {
+            EditScope::Profile => return None,
+            EditScope::Song => signal_cues::Scope::Song,
+            EditScope::Scene => signal_cues::Scope::Scene(self.profile.peek().playing_id()),
+        };
+        Some((scope, song.on_edit))
+    }
+
+    /// `edit` of the song on's overrides kept (the app's), said when refused.
+    pub fn edit_overrides(&self, edit: signal_cues::OverrideEdit) {
+        let Some(song) = self.song.peek().clone() else { return };
+        if let Err(why) = song.on_edit.call(edit) {
+            self.say(format!("Not changed: {why}"));
+        }
+    }
+
+    /// Block `block` of the playing scene as the song on plays it: the
+    /// profile's, its overrides laid on.
+    #[must_use]
+    pub fn shown(&self, block: &signal::Block) -> signal::Block {
+        let mut shown = block.clone();
+        if let Some(song) = self.song.peek().as_ref() {
+            let playing = self.profile.peek().playing_id();
+            if let Some(over) = song.overrides.for_scene(&playing).get(&block.id) {
+                shown.params.extend(over.params.iter().map(|(k, v)| (k.clone(), *v)));
+                if let Some(bypass) = over.bypass {
+                    shown.bypass = bypass;
+                }
+            }
+        }
+        shown
     }
 
     // ── Actions ────────────────────────────────────────────────────────────
@@ -610,6 +674,20 @@ impl Rig {
     /// Bypass block `block` of the playing patch (`None`: flip it), in the
     /// profile (the engine follows).
     pub fn set_bypass(&self, block: &str, bypass: Option<bool>) {
+        if let Some((scope, on_edit)) = self.override_scope() {
+            let found = self.profile.peek().blocks().into_iter().find(|b| b.id == block);
+            let Some(found) = found.map(|b| self.shown(&b)) else { return };
+            let now = bypass.unwrap_or(!found.bypass);
+            if let Err(why) = on_edit.call(signal_cues::OverrideEdit::Bypass {
+                scope,
+                block: block.to_owned(),
+                bypass: Some(now),
+            }) {
+                return self.say(format!("Not changed: {why}"));
+            }
+            self.live.rig.bypass(&self.profile.peek().playing_id(), block, now);
+            return;
+        }
         let mut signal = self.profile;
         let mut profile = signal.write();
         let Some(found) = profile.block_mut(block) else {
@@ -632,6 +710,19 @@ impl Rig {
     /// Set parameter `key` of block `block` of the playing patch, in the
     /// profile (the engine follows).
     pub fn set_parameter(&self, block: &str, key: &str, value: f64) {
+        // The song on's, not the profile's: kept with the song, heard now.
+        if let Some((scope, on_edit)) = self.override_scope() {
+            if let Err(why) = on_edit.call(signal_cues::OverrideEdit::Set {
+                scope,
+                block: block.to_owned(),
+                param: key.to_owned(),
+                value,
+            }) {
+                return self.say(format!("Not changed: {why}"));
+            }
+            self.live.rig.set(&self.profile.peek().playing_id(), block, key, value);
+            return;
+        }
         let mut signal = self.profile;
         let mut profile = signal.write();
         let Some(found) = profile.block_mut(block) else { return };
@@ -827,8 +918,11 @@ impl Rig {
     /// A parameter's value as the profile has it now.
     #[must_use]
     pub fn value(&self, block: &str, key: &str, parameter: &Parameter) -> f64 {
-        let profile = self.profile.peek();
-        profile.blocks().into_iter().find(|b| b.id == block).and_then(|b| b.params.get(key).copied()).unwrap_or(parameter.default)
+        let found = self.profile.peek().blocks().into_iter().find(|b| b.id == block);
+        found
+            .map(|b| self.shown(&b))
+            .and_then(|b| b.params.get(key).copied())
+            .unwrap_or(parameter.default)
     }
 
     /// Ten times a second: the meter, the device's health, a hold that's

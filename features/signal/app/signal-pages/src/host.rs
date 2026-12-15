@@ -283,6 +283,23 @@ pub trait SignalHost {
         let _ = ask;
         false
     }
+    /// Song `entry`'s title and its overrides of the profile's sounds (none:
+    /// it's not in the set open, or the host keeps none).
+    fn song_overrides(&self, entry: EntryId) -> Option<(String, signal_cues::SongOverrides)> {
+        let _ = entry;
+        None
+    }
+    /// Song `entry`'s overrides edited, kept with the song (the cue sheet),
+    /// and heard while it's the song on.
+    ///
+    /// # Errors
+    ///
+    /// The song isn't in the set open, the edit's refused, or the sheet
+    /// couldn't be written.
+    fn edit_overrides(&self, entry: EntryId, edit: signal_cues::OverrideEdit) -> Result<(), String> {
+        let _ = (entry, edit);
+        Err("song overrides aren't kept here".to_owned())
+    }
     /// The rig screen's layout choices as last kept (`ViewPrefs` JSON),
     /// empty when none were.
     fn view_prefs(&self) -> String {

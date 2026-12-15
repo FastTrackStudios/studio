@@ -35,6 +35,7 @@ mod routing;
 mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
+mod song_scope;
 pub mod sidebar;
 pub mod status;
 pub mod song_stacks;
@@ -173,6 +174,10 @@ pub struct Around {
     /// The player's own keys (`keys.json` in Signal's home: a key-bindings
     /// profile), replacing the defaults of the commands it binds.
     pub keys: Option<String>,
+    /// The song on, its overrides of the profile's sounds and where an
+    /// edit of them goes: the app's. None: no song on (edits go to the
+    /// profile).
+    pub overrides: Option<crate::adapter::SongOverridesNow>,
 }
 
 /// The keys in use, for the screen's tooltips ([`keys::hint`]).
@@ -350,6 +355,17 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     if *song.peek() != lent {
         song.set(lent);
     }
+    // The song on's overrides, laid on what the FX row shows; a new song
+    // starts with edits going to the profile.
+    let lent = around.as_ref().and_then(|around| around.overrides.clone());
+    let same = |a: &Option<crate::adapter::SongOverridesNow>| a.as_ref().map(|s| (&s.title, &s.overrides)) == lent.as_ref().map(|s| (&s.title, &s.overrides));
+    if !same(&rig.song.peek()) {
+        let (mut song_on, mut scope) = (rig.song, rig.scope);
+        if rig.song.peek().as_ref().map(|s| &s.title) != lent.as_ref().map(|s| &s.title) {
+            scope.set(crate::adapter::EditScope::Profile);
+        }
+        song_on.set(lent);
+    }
     let mut program = use_context_provider(|| ProgramNow(Signal::new(None))).0;
     let lent = around.as_ref().and_then(|around| around.program.clone());
     if *program.peek() != lent {
@@ -447,7 +463,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept, own_keys) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys }) => {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys, overrides: _ }) => {
             if let Some(load) = load_rig {
                 provide_context(LoadRig(load));
             }
