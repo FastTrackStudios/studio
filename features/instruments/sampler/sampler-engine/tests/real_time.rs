@@ -219,7 +219,7 @@ fn a_storm_of_notes_neither_allocates_nor_frees_on_the_audio_thread() {
 /// The check itself: a free counts, not only an allocation.
 #[test]
 #[should_panic(expected = "allocated or freed 1 time")]
-fn freeing_on_the_audio_thread_is_caught() {
+fn freeing_on_the_audio_thread_is_caught_by_the_allocation_guard() {
     let boxed = std::hint::black_box(Box::new(7_u64));
     architect::rt::assert_no_alloc(move || drop(boxed));
 }

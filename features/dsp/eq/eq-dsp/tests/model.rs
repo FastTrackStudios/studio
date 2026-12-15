@@ -4,7 +4,7 @@ use eq_dsp::{Error, ProcessSpec};
 dsp_core::install_counting_allocator!();
 
 #[test]
-fn pultec_prepares_interacting_controls_and_rejects_invalid_settings() {
+fn pultec_prepares_interacting_controls_and_rejects_invalid_settings_without_allocating() {
     let spec = ProcessSpec::new(48000.0, 512).unwrap();
     let settings = PultecEqp1aSettings {
         low_boost_db: 8.0,
@@ -207,7 +207,7 @@ fn incompatible_model_update_is_transactional() {
 }
 
 #[test]
-fn hardware_updates_preserve_valid_configuration_and_history() {
+fn hardware_updates_preserve_valid_configuration_and_history_without_allocating() {
     use eq_dsp::hardware::hardware_eq::{HardwareEqModel, HardwareEqSettings};
     use eq_dsp::hardware::neve_1073::{Neve1073Model, Neve1073Settings};
     let settings = PultecEqp1aSettings::default();

@@ -235,7 +235,7 @@ fn steady(value: f64) -> Lanes {
 }
 
 #[test]
-fn an_edit_during_playback_does_not_step() {
+fn an_edit_during_playback_does_not_step_and_allocates_nothing() {
     let size = 256;
     let (controller, mut fader, mut rig) = rig(size, 8, steady(1.0));
     let mut out = Vec::with_capacity(size as usize * 12);
@@ -281,7 +281,7 @@ fn a_mute_edit_lands_on_its_frame() {
 }
 
 #[test]
-fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor() {
+fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor_without_allocating() {
     let size = 1024;
     let ramp = Lanes {
         volume: lane(&[(0.0, 0.0, Shape::Linear), (0.01, 1.0, Shape::SlowStartEnd), (0.02, 0.5, Shape::Linear)]),
@@ -350,7 +350,7 @@ fn cost_per_block() {
 /// the envelope from the next block; let go, the fader glides back to the
 /// envelope over the return; a trim multiplies the envelope.
 #[test]
-fn a_held_value_plays_and_a_release_glides_back_over_the_return() {
+fn a_held_value_plays_and_a_release_glides_back_over_the_return_without_allocating() {
     use strip_fader::{Held, Hold};
     let size = 128;
     let (controller, mut fader, mut rig) = rig(size, 8, steady(1.0));

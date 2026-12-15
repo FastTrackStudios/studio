@@ -92,7 +92,7 @@ fn pump_until(engines: &[&Engine], bound: Duration, done: impl Fn() -> bool) -> 
 }
 
 #[test]
-fn a_session_over_the_socket_carrier_never_touches_the_audio_thread() {
+fn a_session_over_the_socket_carrier_never_allocates_on_the_audio_thread() {
     let runtime = tempfile::tempdir().expect("a folder");
     std::fs::set_permissions(runtime.path(), std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("private");
     // Two networks on one runtime folder, as two processes' would be: the
