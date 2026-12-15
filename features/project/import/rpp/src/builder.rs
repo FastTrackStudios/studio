@@ -748,6 +748,7 @@ impl ItemBuilder {
     pub fn fade_in(mut self, time: f64, curve: FadeCurveType) -> Self {
         self.item.fade_in = Some(FadeSettings {
             curve_type: curve,
+            shape_tenth: false,
             time,
             auto_time: 0.0,
             unknown_field_4: 1,
@@ -762,6 +763,7 @@ impl ItemBuilder {
     pub fn fade_out(mut self, time: f64, curve: FadeCurveType) -> Self {
         self.item.fade_out = Some(FadeSettings {
             curve_type: curve,
+            shape_tenth: false,
             time,
             auto_time: 0.0,
             unknown_field_4: 1,

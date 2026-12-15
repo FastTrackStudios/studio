@@ -74,6 +74,12 @@ fn fade_curve_to_i32(c: &FadeCurveType) -> i32 {
     }
 }
 
+/// A fade's shape as REAPER writes it: `1`, or `1.1` with its tenth.
+fn fade_shape(c: &FadeCurveType, tenth: bool) -> String {
+    let whole = fade_curve_to_i32(c);
+    if tenth { format!("{whole}.1") } else { whole.to_string() }
+}
+
 fn solo_state_to_i32(s: &SoloState) -> i32 {
     match s {
         SoloState::NotSoloed => 0,
@@ -495,7 +501,7 @@ impl RppSerialize for Item {
             out.push_str(&format!(
                 "{}FADEIN {} {} {} {} {} {} {}\n",
                 inner,
-                fade_curve_to_i32(&fi.curve_type),
+                fade_shape(&fi.curve_type, fi.shape_tenth),
                 fi.time,
                 fi.auto_time,
                 fi.unknown_field_4,
@@ -508,7 +514,7 @@ impl RppSerialize for Item {
             out.push_str(&format!(
                 "{}FADEOUT {} {} {} {} {} {} {}\n",
                 inner,
-                fade_curve_to_i32(&fo.curve_type),
+                fade_shape(&fo.curve_type, fo.shape_tenth),
                 fo.time,
                 fo.auto_time,
                 fo.unknown_field_4,

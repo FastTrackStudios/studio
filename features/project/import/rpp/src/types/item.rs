@@ -387,6 +387,10 @@ impl Default for Item {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FadeSettings {
     pub curve_type: FadeCurveType, // field 1 - fade curve type
+    /// Field 1's tenth: REAPER's automatic crossfades write their shape
+    /// as `1.1`, which plays a curve of its own (and `5.1` plays as 6).
+    #[serde(default)]
+    pub shape_tenth: bool,
     pub time: f64,                 // field 2 - fade time in seconds
     /// Field 3: the automatic crossfade's length, seconds (0: none). It's
     /// what plays when set: in every REAPER-saved file here it equals the
@@ -814,6 +818,7 @@ impl Item {
             "FADEIN" if tokens.len() >= 3 => {
                 item.fade_in = Some(FadeSettings {
                     curve_type: FadeCurveType::from(Self::parse_int(&tokens[1])?),
+                    shape_tenth: Self::has_tenth(&tokens[1]),
                     time: Self::parse_float(&tokens[2])?,
                     auto_time: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
                     unknown_field_4: if tokens.len() > 4 { Self::parse_int(&tokens[4])? } else { 0 },
@@ -825,6 +830,7 @@ impl Item {
             "FADEOUT" if tokens.len() >= 3 => {
                 item.fade_out = Some(FadeSettings {
                     curve_type: FadeCurveType::from(Self::parse_int(&tokens[1])?),
+                    shape_tenth: Self::has_tenth(&tokens[1]),
                     time: Self::parse_float(&tokens[2])?,
                     auto_time: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
                     unknown_field_4: if tokens.len() > 4 { Self::parse_int(&tokens[4])? } else { 0 },
@@ -1565,6 +1571,11 @@ impl Item {
     }
 
     /// Parse an integer from a token
+    /// Whether a number has a fraction (`1.1`, not `1`).
+    fn has_tenth(token: &Token) -> bool {
+        matches!(token, Token::Float(f) if f.fract() != 0.0)
+    }
+
     fn parse_int(token: &Token) -> Result<i32, String> {
         match token {
             Token::Integer(i) => Ok(*i as i32),

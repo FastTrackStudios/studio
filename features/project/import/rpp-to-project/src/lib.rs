@@ -642,7 +642,7 @@ fn take_rate(take: &Take, _place: &Place, _notes: &mut Notes) -> f64 {
 
 /// A fade: its length and its shape (`FADEIN`'s first field, REAPER's item
 /// fade shape number; `1.1`, which REAPER writes on automatic crossfades,
-/// is read as 1). Its curve, the sixth field (`D_FADEINDIR`), isn't
+/// is equal power). Its curve, the sixth field (`D_FADEINDIR`), isn't
 /// carried: no file here bends one (features/project/import/README.md).
 fn fade(fade: Option<&FadeSettings>) -> Fade {
     let Some(fade) = fade else { return Fade::NONE };
@@ -661,8 +661,9 @@ fn fade(fade: Option<&FadeSettings>) -> Fade {
         FadeCurveType::Bezier => 5,
         FadeCurveType::Unknown(number) => number,
     };
+    let tenth = if fade.shape_tenth { 0.1 } else { 0.0 };
     Fade {
-        shape: FadeShape::from_reaper(number),
+        shape: FadeShape::from_reaper(f64::from(number) + tenth),
         ..Fade::linear(time)
     }
 }

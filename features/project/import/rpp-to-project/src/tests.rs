@@ -903,3 +903,17 @@ fn fades_longer_than_their_item_play_as_reaper_cuts_them() {
     assert!((fades[0].0 - 0.01).abs() < 1e-12 && (fades[0].1 - 0.0612).abs() < 1e-12, "{fades:?}");
     assert!(fades[1].0 == 0.0 && (fades[1].1 - 0.1).abs() < 1e-12, "{fades:?}");
 }
+
+/// REAPER writes its automatic crossfades' shape as `1.1` (40 fade ends in
+/// the Coco mix); it plays close to equal power, not as shape 1, and
+/// `5.1` plays as 6 (its renders).
+#[test]
+fn reapers_automatic_crossfade_shape_is_equal_power() {
+    let (state, notes) = opened(&one_item("      FADEIN 1.1 0.01 0.5 1 1 0 0\n      FADEOUT 5.1 0.2 0 1 0 0 0"));
+    assert!(notes.is_empty(), "{notes:?}");
+    let item = &state.items.all()[0];
+    assert_eq!(
+        (item.fade_in.shape, item.fade_out.shape),
+        (item::FadeShape::EqualPower, item::FadeShape::SlowStartEndSteep)
+    );
+}
