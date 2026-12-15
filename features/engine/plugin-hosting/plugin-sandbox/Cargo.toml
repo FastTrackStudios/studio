@@ -21,8 +21,14 @@ midi.workspace = true
 time.workspace = true
 transport.workspace = true
 memmap2.workspace = true
+# The messages over the child's pipes.
+parameters.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 architect = { workspace = true, features = ["rt"] }
 # The processor contract's promises, for a sandboxed plug-in's sound.
 processor-conformance.workspace = true
+# A host to serve from a child, in tests.
+plugin-host-fake.workspace = true

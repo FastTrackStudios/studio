@@ -11,6 +11,8 @@ kind = "fake"
 
 [dependencies]
 plugin-host.workspace = true
+# Its sound, as every host gives it (`PluginSound`).
+plugin-audio.workspace = true
 parameters.workspace = true
 # Each instance's sound, as a real host's implementation makes it.
 processor.workspace = true
