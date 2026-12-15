@@ -766,6 +766,9 @@ fn session_file(folder: &Path) -> Option<PathBuf> {
 pub const LAST_RIG: &str = "last-rig.json";
 /// The rig screen's layout choices in Signal's home (`ViewPrefs`).
 pub const VIEW_PREFS: &str = "view.json";
+/// The player's own keys in Signal's home (a key-bindings profile: its
+/// bindings replace those of the commands they bind).
+pub const OWN_KEYS: &str = "keys.json";
 
 /// `name` remembered as the last rig chosen (Signal's own file).
 fn remember_rig(home: &Path, name: &str) {
@@ -1102,6 +1105,10 @@ impl SignalHost for Desktop {
 
     fn view_prefs(&self) -> String {
         std::fs::read_to_string(self.home.join(VIEW_PREFS)).unwrap_or_default()
+    }
+
+    fn own_keys(&self) -> String {
+        std::fs::read_to_string(self.home.join(OWN_KEYS)).unwrap_or_default()
     }
 
     fn set_view_prefs(&self, json: &str) {

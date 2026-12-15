@@ -34,54 +34,11 @@ pub fn bindings() -> KeyBindings {
     KeyBindings::from_profiles(profiles, active)
 }
 
-/// A key as the window reports it (`"a"`, `"Z"`, `" "`, `"Enter"`,
-/// `"ArrowLeft"`, `"+"`), with the modifiers held, as the profiles write
-/// it: named keys in lower case (`space`, `enter`, `left`, `plus`); a
-/// letter typed with Shift alone is the capital (`D`), with Ctrl, Alt or
-/// the meta key it's the letter with Shift held (`<C-S-z>`); a symbol is
-/// itself, its Shift already in it.
+/// A key as the window reports it, with the modifiers held, as the
+/// profiles write it: [`key_bindings::Chord::from_key`] (Signal reads keys
+/// the same way).
 pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Option<Chord> {
-    let named = match key {
-        " " => Some("space"),
-        "+" => Some("plus"),
-        "-" => Some("minus"),
-        "Enter" => Some("enter"),
-        "Escape" => Some("escape"),
-        "Delete" => Some("delete"),
-        "Backspace" => Some("backspace"),
-        "Tab" => Some("tab"),
-        "ArrowLeft" => Some("left"),
-        "ArrowRight" => Some("right"),
-        "ArrowUp" => Some("up"),
-        "ArrowDown" => Some("down"),
-        "Home" => Some("home"),
-        "End" => Some("end"),
-        _ => None,
-    };
-    let held = |shift| Modifiers { ctrl, alt, shift, meta };
-    // F1 to F12, as the profiles write them (`<C-F1>`).
-    if key.len() > 1 && key.starts_with('F') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) {
-        return Some(Chord { key: key.into(), modifiers: held(shift) });
-    }
-    if let Some(name) = named {
-        // `+` and `-` are symbols the profiles name: their Shift is in them.
-        let symbol = matches!(key, "+" | "-");
-        return Some(Chord { key: name.into(), modifiers: held(shift && !symbol) });
-    }
-    let mut chars = key.chars();
-    let (Some(one), None) = (chars.next(), chars.next()) else {
-        // Shift, Control and the like: not a key the profiles bind here.
-        return None;
-    };
-    if one.is_alphabetic() {
-        let plain = !(ctrl || alt || meta);
-        return Some(if plain {
-            Chord { key: one.to_string(), modifiers: held(false) }
-        } else {
-            Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
-        });
-    }
-    Some(Chord { key: one.to_string(), modifiers: held(false) })
+    Chord::from_key(key, Modifiers { ctrl, alt, shift, meta })
 }
 
 /// The letter or digit a physical key code names (`KeyV` is `v`,

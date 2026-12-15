@@ -20163,6 +20163,7 @@ dependencies = [
 name = "signal-live-view"
 version = "26.12.3"
 dependencies = [
+ "action-call",
  "anyrender",
  "blitz-dom",
  "blitz-traits",
@@ -20173,6 +20174,7 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "key-bindings",
  "kurbo 0.13.1",
  "parameters",
  "parley 0.12.0",

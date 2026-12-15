@@ -134,7 +134,7 @@ fn StripToggle(shown: bool, on_toggle: EventHandler<bool>) -> Element {
             "data-strip-toggle": if shown { "shown" } else { "hidden" },
             "aria-pressed": "{shown}",
             "aria-label": if shown { "Hide the progress bar" } else { "Show the progress bar" },
-            title: if shown { "Hide the progress bar" } else { "Show the progress bar" },
+            title: super::with_keys(if shown { "Hide the progress bar" } else { "Show the progress bar" }, super::keys::Command::ProgressBar),
             style: "align-self: stretch; min-width: {HIT}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: none; background: transparent; cursor: pointer;",
             onclick: move |_| on_toggle.call(!shown),
             svg { key: "{shown}", width: "22", height: "18", view_box: "0 0 22 18",
