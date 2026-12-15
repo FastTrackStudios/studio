@@ -41,13 +41,15 @@
 //! and the editor's window parented across processes: what Bitwig does,
 //! and not built here.
 //!
-//! **Editors.** CLAP's `gui` extension, as a floating window only, and only
-//! when [`Setup::editors`] allows it: on macOS a plug-in's window must be
-//! made on the process's main thread (AppKit), which this host's own main
-//! thread is not. The app that shows editors must run the host's
-//! main-thread work on its UI thread, and give the plug-in a parent view
-//! to embed in; until then the engine leaves `editors` off and answers
-//! `NoEditor`. The test plug-ins' editors open no window.
+//! **Editors.** CLAP's `gui` extension. With windows to put them in
+//! ([`Setup::editors`]' [`EditorWindows`](plugin_host::EditorWindows)), an
+//! editor is embedded in a window of the host's at the size it asks for,
+//! follows its `request_resize`, and is let go of when a person closes the
+//! window; a plug-in that can't be embedded opens its own floating window
+//! when `floating` allows it. With neither, `NoEditor`. On macOS a plug-in's
+//! window must be made on the process's main thread (AppKit), which this
+//! host's own main thread is not: there editors wait for that. The test
+//! plug-ins' editors draw nothing.
 
 mod audio;
 pub mod fts;
@@ -91,8 +93,9 @@ pub struct Setup {
     /// The scan's helper (`clap-scan`). `None` scans in this process, where
     /// a plug-in that crashes while it's read takes the host with it.
     pub helper: Option<PathBuf>,
-    /// Whether plug-ins' own editor windows may open ([`crate`]'s notes).
-    pub editors: bool,
+    /// Whether plug-ins' editors may open, and the windows they're put in
+    /// ([`crate`]'s notes).
+    pub editors: main_thread::Editors,
     /// The engine's actions, offered to plug-ins (`host-actions/1`). `None`
     /// offers the extension with none (only the `timeline` topic).
     pub actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
@@ -128,7 +131,7 @@ impl std::ops::Deref for ClapHost {
 impl ClapHost {
     pub fn new(setup: Setup) -> ClapHost {
         ClapHost(Arc::new(Inner {
-            main: MainThread::start(setup.editors, setup.actions.clone()),
+            main: MainThread::start(setup.editors.clone(), setup.actions.clone()),
             setup,
             links: Mutex::default(),
             found: Mutex::default(),

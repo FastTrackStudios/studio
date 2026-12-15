@@ -18,6 +18,7 @@ plugin-sandbox.workspace = true
 # The engine's actions, as the child offers them to a CLAP.
 clap-extensions.workspace = true
 clap-host.workspace = true
+plugin-window.workspace = true
 vst3-host.workspace = true
 # Audio Units (macOS; empty elsewhere).
 au-host.workspace = true

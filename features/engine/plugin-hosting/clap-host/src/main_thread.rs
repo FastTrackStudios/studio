@@ -23,7 +23,7 @@ use std::{
 };
 
 use clack_extensions::{
-    gui::{GuiApiType, GuiConfiguration, PluginGui},
+    gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window},
     latency::PluginLatency,
     note_ports::{NoteDialect, NotePortInfoBuffer, PluginNotePorts},
     params::{ParamInfoBuffer, PluginParams},
@@ -37,7 +37,7 @@ use clack_host::{
     utils::Cookie,
 };
 use parameters::Parameter;
-use plugin_host::{EditorToken, Health, InstanceId, Lifecycle, PluginError, PluginId, Ports};
+use plugin_host::{EditorToken, EditorWindows, Health, InstanceId, Lifecycle, ParentWindow, PluginError, PluginId, Ports};
 
 use crate::{
     handlers::{Audio, Host, Main, Notices, Shared},
@@ -63,7 +63,7 @@ pub(crate) struct MainThread {
 }
 
 impl MainThread {
-    pub fn start(editors: bool, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> MainThread {
+    pub fn start(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> MainThread {
         let (jobs, came): (Sender<Job>, Receiver<Job>) = mpsc::channel();
         std::thread::Builder::new()
             .name("clap-main".into())
@@ -117,6 +117,8 @@ pub(crate) struct Hosted {
     /// Values sent while active and before a processor exists.
     pub waiting: Vec<ParameterIn>,
     pub editor: Option<EditorToken>,
+    /// The window its editor is in, when the host made one for it.
+    pub window: Option<u64>,
     pub clap_notes: bool,
     pub max_frames: u32,
     /// Old builds swapped out under a running processor, waiting for their
@@ -160,8 +162,8 @@ pub(crate) struct State {
     entries: BTreeMap<PathBuf, PluginEntry>,
     pub health: BTreeMap<PluginId, Health>,
     info: HostInfo,
-    /// Whether editors may open (a plug-in's own window).
-    pub editors: bool,
+    /// Whether editors may open, and the windows they're put in.
+    pub editors: Editors,
     /// The engine's actions, offered to plug-ins (`host-actions/1`).
     actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
 }
@@ -170,7 +172,7 @@ impl Drop for State {
     fn drop(&mut self) {
         for (_, mut hosted) in std::mem::take(&mut self.instances) {
             if hosted.editor.take().is_some() {
-                close_editor(&mut hosted);
+                close_editor(&mut hosted, self.editors.windows.as_deref());
             }
             deactivate_now(&mut hosted);
         }
@@ -180,7 +182,7 @@ impl Drop for State {
 }
 
 impl State {
-    fn new(editors: bool, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> State {
+    fn new(editors: Editors, actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> State {
         State {
             instances: BTreeMap::new(),
             entries: BTreeMap::new(),
@@ -231,6 +233,7 @@ impl State {
                 released: false,
                 waiting: Vec::new(),
                 editor: None,
+                window: None,
                 clap_notes,
                 max_frames: 0,
                 retiring: Vec::new(),
@@ -385,11 +388,12 @@ impl State {
 
     /// Release: destroyed now, or once its processor comes back.
     pub fn release(&mut self, instance: InstanceId) -> Result<(), PluginError> {
+        let windows = self.editors.windows.clone();
         let hosted = self.hosted(instance)?;
         hosted.link.run.store(false, Ordering::Release);
         hosted.link.active.store(false, Ordering::Release);
         if hosted.editor.take().is_some() {
-            close_editor(hosted);
+            close_editor(hosted, windows.as_deref());
         }
         if hosted.out {
             hosted.released = true;
@@ -475,23 +479,37 @@ impl State {
         Ok(())
     }
 
+    /// Its editor opened: in a window of the host's when there are windows
+    /// and the plug-in can be put in one, else in a floating window of its
+    /// own when it offers one (and floating windows are allowed).
     pub fn open_editor(&mut self, instance: InstanceId) -> Result<EditorToken, PluginError> {
-        let editors = self.editors;
+        let editors = self.editors.clone();
         let hosted = self.hosted(instance)?;
         if let Some(token) = hosted.editor {
             return Ok(token);
         }
+        let title = hosted.plugin.id.clone();
         let mut handle = hosted.instance.plugin_handle();
         let gui = handle.get_extension::<PluginGui>().ok_or(PluginError::NoEditor)?;
         let api = GuiApiType::default_for_current_platform().ok_or(PluginError::NoEditor)?;
+        let embedded = GuiConfiguration { api_type: api, is_floating: false };
         let floating = GuiConfiguration { api_type: api, is_floating: true };
-        if !editors || !gui.is_api_supported(&mut handle, floating) {
-            return Err(PluginError::NoEditor);
-        }
-        gui.create(&mut handle, floating).map_err(|_| PluginError::NoEditor)?;
-        if gui.show(&mut handle).is_err() {
-            gui.destroy(&mut handle);
-            return Err(PluginError::NoEditor);
+        let window = match editors.windows {
+            Some(windows) if gui.is_api_supported(&mut handle, embedded) => put_in_window(&mut handle, &gui, &*windows, title),
+            _ => None,
+        };
+        match window {
+            Some(window) => hosted.window = Some(window),
+            // No window of the host's (none made here, no display): its own
+            // floating one, if it has one and that's allowed.
+            None if editors.floating && gui.is_api_supported(&mut handle, floating) => {
+                gui.create(&mut handle, floating).map_err(|_| PluginError::NoEditor)?;
+                if gui.show(&mut handle).is_err() {
+                    gui.destroy(&mut handle);
+                    return Err(PluginError::NoEditor);
+                }
+            }
+            None => return Err(PluginError::NoEditor),
         }
         let token = EditorToken(instance.0);
         hosted.editor = Some(token);
@@ -499,9 +517,10 @@ impl State {
     }
 
     pub fn close_editor(&mut self, instance: InstanceId) -> Result<(), PluginError> {
+        let windows = self.editors.windows.clone();
         let hosted = self.hosted(instance)?;
         hosted.editor.take().ok_or(PluginError::EditorClosed)?;
-        close_editor(hosted);
+        close_editor(hosted, windows.as_deref());
         Ok(())
     }
 
@@ -509,6 +528,9 @@ impl State {
     /// ones that asked, ask a new latency, fire timers, note a closed editor.
     pub fn answer_requests(&mut self) {
         let now = Instant::now();
+        let windows = self.editors.windows.clone();
+        // Windows a person closed: their editors let go of.
+        let shut = windows.as_ref().map(|windows| windows.closed()).unwrap_or_default();
         let mut held_restarts = Vec::new();
         for (id, hosted) in self.instances.iter_mut().filter(|(_, hosted)| !hosted.released) {
             let back: Vec<_> = hosted
@@ -541,8 +563,21 @@ impl State {
             if Notices::take(&notices.rescan) {
                 hosted.link.set_parameters(parameters(&mut hosted.instance));
             }
-            if Notices::take(&notices.editor_closed) && hosted.editor.take().is_some() {
-                close_editor(hosted);
+            let shut_by_hand = hosted.window.is_some_and(|window| shut.contains(&window));
+            if shut_by_hand {
+                // Already gone: nothing to close again.
+                hosted.window = None;
+            }
+            if (Notices::take(&notices.editor_closed) || shut_by_hand) && hosted.editor.take().is_some() {
+                close_editor(hosted, windows.as_deref());
+            }
+            let asked = notices.editor_size.swap(0, Ordering::AcqRel);
+            if let (Some(window), Some(windows), true) = (hosted.window, &windows, asked != 0) {
+                windows.resize(window, asked >> 16, asked & 0xffff);
+                let mut handle = hosted.instance.plugin_handle();
+                if let Some(gui) = handle.get_extension::<PluginGui>() {
+                    let _ = gui.set_size(&mut handle, GuiSize { width: asked >> 16, height: asked & 0xffff });
+                }
             }
             let due = hosted.instance.access_handler_mut(|main| main.due(now));
             if !due.is_empty() {
@@ -690,11 +725,56 @@ fn restart(hosted: &mut Hosted) {
     }
 }
 
-fn close_editor(hosted: &mut Hosted) {
+/// Its editor destroyed, then the window it was in (if the host made one) closed.
+fn close_editor(hosted: &mut Hosted, windows: Option<&dyn EditorWindows>) {
     let mut handle = hosted.instance.plugin_handle();
     if let Some(gui) = handle.get_extension::<PluginGui>() {
         let _ = gui.hide(&mut handle);
         gui.destroy(&mut handle);
+    }
+    if let (Some(window), Some(windows)) = (hosted.window.take(), windows) {
+        windows.close(window);
+    }
+}
+
+/// An editor made embedded and put in a new window of `windows`, at the
+/// size it asks for, and shown: the window's number. `None` (nothing left
+/// made) when any step fails.
+fn put_in_window(handle: &mut PluginMainThreadHandle<'_>, gui: &PluginGui, windows: &dyn EditorWindows, title: String) -> Option<u64> {
+    let api = GuiApiType::default_for_current_platform()?;
+    gui.create(handle, GuiConfiguration { api_type: api, is_floating: false }).ok()?;
+    let size = gui.get_size(handle).unwrap_or(GuiSize { width: 640, height: 480 });
+    let Ok(window) = windows.open(title, size.width, size.height) else {
+        gui.destroy(handle);
+        return None;
+    };
+    // SAFETY: the window stays open until the editor is destroyed:
+    // `close_editor` destroys it first, then closes the window.
+    let put = unsafe { gui.set_parent(handle, clap_window(window.parent)) }.is_ok() && gui.show(handle).is_ok();
+    if !put {
+        gui.destroy(handle);
+        windows.close(window.id);
+        return None;
+    }
+    Some(window.id)
+}
+
+/// Whether editors may open, and where.
+#[derive(Clone, Default)]
+pub struct Editors {
+    /// A plug-in's own floating window is allowed (one that can't be put in
+    /// a window of the host's).
+    pub floating: bool,
+    /// The windows editors are put in; `None` makes none.
+    pub windows: Option<Arc<dyn EditorWindows>>,
+}
+
+/// A window of the host's as CLAP names it to a plug-in.
+fn clap_window(parent: ParentWindow) -> Window<'static> {
+    match parent {
+        ParentWindow::X11 { window } => Window::from_x11_handle(window as std::ffi::c_ulong),
+        ParentWindow::Cocoa { view } => Window::from_cocoa_nsview(view as *mut std::ffi::c_void),
+        ParentWindow::Win32 { window } => Window::from_win32_hwnd(window as *mut std::ffi::c_void),
     }
 }
 

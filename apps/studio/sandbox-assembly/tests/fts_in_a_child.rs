@@ -40,7 +40,7 @@ fn sandbox() -> SandboxHost {
     let catalog = ClapHost::new(clap_host::Setup {
         folders: vec![test_plugins::bundles().reading.clone()],
         helper: Some(test_plugins::binary("clap-host", "clap-scan")),
-        editors: false,
+        editors: clap_host::main_thread::Editors::default(),
         actions: None,
     });
     SandboxHost::new(Setup {

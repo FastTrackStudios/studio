@@ -218,6 +218,7 @@ plugin-audio = { path = "features/engine/plugin-hosting/plugin-audio" }
 plugin-router = { path = "features/engine/plugin-hosting/plugin-router" }
 plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }
+plugin-window = { path = "features/engine/plugin-hosting/plugin-window" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }

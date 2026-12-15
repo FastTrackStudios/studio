@@ -39,7 +39,7 @@ fn host_of(folders: Vec<PathBuf>) -> ClapHost {
     ClapHost::new(Setup {
         folders,
         helper: Some(helper()),
-        editors: true,
+        editors: clap_host::main_thread::Editors { floating: true, windows: None },
         actions: None,
     })
 }
@@ -425,4 +425,80 @@ fn hosted_plugin_load_goes_through_the_host_once_installed() {
     for (n, sent) in input[..input.len() - delay].iter().enumerate() {
         assert_eq!(inout[2 * (n + delay)], *sent, "frame {n}, late by its latency");
     }
+}
+
+/// A host whose editors are put in `windows`.
+fn host_with_windows(windows: &Arc<plugin_host_fake::windows::FakeWindows>) -> ClapHost {
+    ClapHost::new(Setup {
+        folders: vec![test_plugins::bundles().good.clone()],
+        helper: Some(helper()),
+        editors: clap_host::main_thread::Editors {
+            floating: false,
+            windows: Some(Arc::clone(windows) as Arc<dyn plugin_host::EditorWindows>),
+        },
+        actions: None,
+    })
+}
+
+#[test]
+fn an_editor_is_put_in_a_window_of_its_size_and_closing_it_closes_the_window() {
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain()).unwrap();
+    let token = host.open_editor(instance).unwrap();
+    assert_eq!(host.open_editor(instance), Ok(token), "open already: the same one");
+    let [window] = &windows.windows()[..] else { panic!("{:?}", windows.windows()) };
+    assert_eq!((window.title.as_str(), window.size, window.open), (test_plugins::GAIN_DELAY, (320, 200), true));
+    assert_eq!(host.instance(instance).unwrap().editor, Some(token));
+    host.close_editor(instance).unwrap();
+    assert!(!windows.windows()[0].open, "its window closed with it");
+    assert_eq!(host.close_editor(instance), Err(PluginError::EditorClosed));
+}
+
+#[test]
+fn a_window_closed_by_hand_lets_go_of_its_editor() {
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain()).unwrap();
+    host.open_editor(instance).unwrap();
+    windows.close_by_hand(windows.windows()[0].id);
+    // The host's main thread notices on its next round.
+    let started = std::time::Instant::now();
+    while host.instance(instance).unwrap().editor.is_some() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "the editor was never let go of");
+        std::thread::yield_now();
+    }
+    assert_eq!(host.close_editor(instance), Err(PluginError::EditorClosed));
+    host.open_editor(instance).unwrap();
+    assert_eq!(windows.windows().len(), 2, "opened again: a new window");
+}
+
+#[test]
+fn with_no_display_and_no_floating_window_there_is_no_editor() {
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    windows.refuse();
+    let host = host_with_windows(&windows);
+    let instance = host.instantiate(gain()).unwrap();
+    assert_eq!(host.open_editor(instance), Err(PluginError::NoEditor));
+    assert_eq!(host.instance(instance).unwrap().editor, None);
+}
+
+#[test]
+fn with_no_display_a_plug_in_that_floats_opens_its_own_window() {
+    let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
+    windows.refuse();
+    let host = ClapHost::new(Setup {
+        folders: vec![test_plugins::bundles().good.clone()],
+        helper: Some(helper()),
+        editors: clap_host::main_thread::Editors {
+            floating: true,
+            windows: Some(Arc::clone(&windows) as Arc<dyn plugin_host::EditorWindows>),
+        },
+        actions: None,
+    });
+    let instance = host.instantiate(gain()).unwrap();
+    let token = host.open_editor(instance).unwrap();
+    assert!(windows.windows().is_empty(), "no window of the host's");
+    assert_eq!(host.instance(instance).unwrap().editor, Some(token));
+    host.close_editor(instance).unwrap();
 }

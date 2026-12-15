@@ -68,11 +68,21 @@ fn clap_alone(actions: Option<Arc<dyn clap_extensions::host::HostActions>>) -> C
     ClapHost::new(clap_host::Setup {
         folders: Vec::new(),
         helper: None,
-        // On macOS a plug-in's window must be made on the process's main
-        // thread, which runs no AppKit loop here yet.
-        editors: !cfg!(target_os = "macos"),
+        // Its editor in a window this child owns. On macOS a plug-in's window
+        // must be made on the process's main thread, which runs no AppKit
+        // loop here yet: no windows there.
+        editors: editors(),
         actions,
     })
+}
+
+/// Where this process's plug-ins' editors open: windows of its own
+/// (started the first time one opens), or a plug-in's floating window.
+fn editors() -> clap_host::main_thread::Editors {
+    clap_host::main_thread::Editors {
+        floating: !cfg!(target_os = "macos"),
+        windows: Some(Arc::new(plugin_window::OnDemand::default())),
+    }
 }
 
 /// A VST3 host that knows only what it's told to read.

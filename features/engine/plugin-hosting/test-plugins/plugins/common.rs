@@ -29,9 +29,10 @@ impl Shared {
     }
 }
 
-/// An editor with no window: the test plug-ins must never draw on the
-/// machine's display. It takes a floating window only, says it was made and
-/// shown, and holds a fixed size; a host's editor path runs end to end.
+/// An editor that draws nothing: the test plug-ins must never draw on the
+/// machine's display. It takes a host's window to be put in, or a floating
+/// one of its own, says it was made and shown, and holds a fixed size; a
+/// host's editor path runs end to end.
 #[derive(Default)]
 pub struct Editor {
     pub made: AtomicBool,
@@ -39,8 +40,8 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn is_api_supported(configuration: GuiConfiguration) -> bool {
-        configuration.is_floating
+    pub fn is_api_supported(_configuration: GuiConfiguration) -> bool {
+        true
     }
 
     pub fn create(&self) -> Result<(), PluginError> {
@@ -59,8 +60,9 @@ impl Editor {
         GuiSize { width: 320, height: 200 }
     }
 
+    /// Put in the host's window: nothing is drawn in it.
     pub fn set_parent(_window: Window) -> Result<(), PluginError> {
-        Err(PluginError::Message("floating only"))
+        Ok(())
     }
 
     /// Shown: whether it was hidden before.
