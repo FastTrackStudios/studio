@@ -871,5 +871,20 @@ fn reapers_volenv3_is_the_trim_envelope_on_a_track_and_the_master() {
         let trim = parameters::Address::new(holder.clone(), parameters::strip::TRIM_VOLUME);
         let points = state.automation.on(&trim).map(|e| e.points.iter().map(|p| (p.at, p.value)).collect::<Vec<_>>());
         assert_eq!(points, Some(vec![(0.0, 1.0), (2.0, 0.5)]), "{holder:?}'s VOLENV3");
+        assert_eq!(state.automation.on(&trim).map(|e| e.scaling), Some(curve::Scaling::Fader), "VOLTYPE 1: along the fader");
+    }
+}
+
+/// `VOLTYPE 1` joins a volume envelope's points along the fader (REAPER's
+/// fader scaling); with none, in amplitude.
+#[test]
+fn a_volume_envelopes_voltype_is_its_scaling() {
+    let file = |voltype: &str| {
+        format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n    <VOLENV2\n      ACT 1 -1\n      DEFSHAPE 0 -1 -1\n{voltype}      PT 0 1 0\n      PT 1 0.25 0\n    >\n  >\n>\n")
+    };
+    for (voltype, scaling) in [("      VOLTYPE 1\n", curve::Scaling::Fader), ("", curve::Scaling::Amplitude)] {
+        let (state, _) = opened(&file(voltype));
+        let envelope = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume envelope");
+        assert_eq!(envelope.scaling, scaling, "{voltype:?}");
     }
 }

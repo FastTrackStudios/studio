@@ -354,6 +354,10 @@ pub struct Envelope {
     /// The shape a new point takes.
     #[serde(default, skip_serializing_if = "is_default")]
     pub default_shape: Shape,
+    /// How a volume envelope's points are joined: in amplitude, or along
+    /// the fader (REAPER's `VOLTYPE 1`). Its points are gains either way.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scaling: curve::Scaling,
     /// Shown in a lane of its own or over the media.
     #[serde(default)]
     pub visible: bool,
@@ -399,6 +403,7 @@ impl Envelope {
             time: EnvelopeTime::Seconds,
             bypassed: false,
             default_shape: Shape::Linear,
+            scaling: curve::Scaling::Amplitude,
             visible: false,
             placement: Placement::Lane,
             armed: false,
@@ -737,6 +742,7 @@ impl Automation {
             AutomationAction::SetEnvelopeBypassed { id, bypassed } => next.envelope_mut(*id)?.bypassed = *bypassed,
             AutomationAction::SetEnvelopePlacement { id, placement } => next.envelope_mut(*id)?.placement = *placement,
             AutomationAction::SetDefaultShape { id, shape } => next.envelope_mut(*id)?.default_shape = *shape,
+            AutomationAction::SetEnvelopeScaling { id, scaling } => next.envelope_mut(*id)?.scaling = *scaling,
             AutomationAction::SetEnvelopeColour { id, colour } => next.envelope_mut(*id)?.colour = *colour,
             AutomationAction::SetEnvelopeOrder { id, order } => next.envelope_mut(*id)?.order = *order,
             AutomationAction::SetEnvelopeTime { id, time, tempo } => {
@@ -978,6 +984,8 @@ pub enum AutomationAction {
     SetEnvelopePlacement { id: EnvelopeId, placement: Placement },
     /// The shape new points on an envelope take.
     SetDefaultShape { id: EnvelopeId, shape: Shape },
+    /// How a volume envelope's points are joined: in amplitude or along the fader.
+    SetEnvelopeScaling { id: EnvelopeId, scaling: curve::Scaling },
     /// Give an envelope's lane a colour (`0xRRGGBB`), or the parameter's.
     SetEnvelopeColour {
         id: EnvelopeId,

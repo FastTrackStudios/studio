@@ -2780,6 +2780,22 @@ fn a_takes_volume_envelope_is_written_by_its_take() {
 }
 
 #[test]
+fn a_fader_scaled_envelope_keeps_its_scaling_and_changing_it_is_one_action() {
+    let mut envelope = Envelope::new(EnvelopeId(9), Target::TakeVolume { item: ItemId(10), lane: comping::LaneId(6) });
+    envelope.points = vec![Point::new(0.0, 0.5), Point::new(0.5, 1.0)];
+    envelope.scaling = curve::Scaling::Fader;
+    let song = song().apply(&AutomationAction::AddEnvelope { envelope }.into()).expect("the take is there");
+    let text = to_text(&song);
+    assert!(text.contains("target @take-volume(10 6), scaling fader, points"), "{text}");
+    assert_eq!(from_text(&text), Ok(song.clone()));
+    let amplitude = text.replacen(", scaling fader", "", 1);
+    assert_eq!(
+        import(&amplitude, &song),
+        Ok(vec![AutomationAction::SetEnvelopeScaling { id: EnvelopeId(9), scaling: curve::Scaling::Amplitude }.into()])
+    );
+}
+
+#[test]
 fn a_kit_tracks_kind_is_one_line_edit_and_one_action() {
     let song = song();
     let text = to_text(&song);

@@ -51,6 +51,7 @@ pub fn every_envelope_action_lands_and_is_one_undo_step<P: Project>(new: impl Fn
         A::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: true },
         A::SetEnvelopePlacement { id: EnvelopeId(1), placement: Placement::OverMedia },
         A::SetDefaultShape { id: EnvelopeId(1), shape: Shape::Square },
+        A::SetEnvelopeScaling { id: EnvelopeId(1), scaling: curve::Scaling::Fader },
         A::SetEnvelopeColour { id: EnvelopeId(1), colour: Some(0x3388ff) },
         A::SetEnvelopeOrder { id: EnvelopeId(2), order: 4 },
         A::SetEnvelopeTime { id: EnvelopeId(1), time: EnvelopeTime::Beats, tempo: TempoMap::constant(90.0, TimeSignature::COMMON) },

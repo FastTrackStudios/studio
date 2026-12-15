@@ -817,6 +817,7 @@ fn envelope(envelope: &Envelope) -> String {
         time,
         bypassed,
         default_shape,
+        scaling,
         visible,
         placement,
         armed,
@@ -835,6 +836,7 @@ fn envelope(envelope: &Envelope) -> String {
         .unless("time", *time, EnvelopeTime::Seconds, |time| time.word().into())
         .unless("bypass", *bypassed, false, flag)
         .unless("default-shape", *default_shape, Shape::Linear, |shape| shape.word().into())
+        .unless("scaling", *scaling, curve::Scaling::Amplitude, |scaling| scaling.word().into())
         .unless("visible", *visible, false, flag)
         .unless("placement", *placement, Placement::Lane, |placement| placement.word().into())
         .unless("arm", *armed, false, flag)

@@ -513,6 +513,8 @@ fn sweep_fader() -> Option<String> {
                         ..Point::new(f64::from(k as u32) * 0.05, offset + scale * (f64::from(k as u32 + n) * 0.7).sin())
                     })
                     .collect(),
+                // The volume and trim along the fader, as REAPER's are.
+                scaling: curve::Scaling::Fader,
             })
         };
         Lanes {

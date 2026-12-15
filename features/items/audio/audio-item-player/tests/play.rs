@@ -608,6 +608,30 @@ fn a_volume_envelope_scales_every_frame_as_worked_out_by_hand() {
     }
 }
 
+/// A fader-scaled item volume envelope (REAPER's take `VOLTYPE 1`) from
+/// 0 dB to −12 dB is heard along the fader: −5.6 dB halfway, as REAPER
+/// renders it, not the −4.1 dB of a straight line in amplitude.
+#[test]
+fn a_fader_scaled_volume_envelope_is_heard_along_the_fader() {
+    let media = ramp(48_000);
+    let item = audio(1, 0.0, 960.0 / 48_000.0);
+    let scaling = curve::Scaling::Fader;
+    let curves = item::ItemCurves {
+        origin: 0.0,
+        volume: vec![point(0.0, scaling.to_curve(1.0)), point(480.0, scaling.to_curve(0.25))],
+        volume_scaling: scaling,
+        ..Default::default()
+    };
+    let mut player = Player::new();
+    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    let (left, _) = player.run(960);
+    // The media is frame k at k/1000; REAPER's levels halfway and at the end.
+    for (k, reaper) in [(240usize, 0.522_02), (600, 0.25)] {
+        let gain = f64::from(left[k]) / (k as f64 / 1_000.0);
+        assert!((gain - reaper).abs() < 2e-4, "frame {k}: {gain} against {reaper}");
+    }
+}
+
 #[test]
 fn a_mute_envelope_silences_from_its_frame_and_pan_turns_down_the_far_side() {
     // Mute 1 (square) from frame 100 to 200; pan −1 (left) throughout.
@@ -656,7 +680,7 @@ fn the_playing_take_s_volume_envelope_is_its_own() {
     let first = audio(1, 0.0, 240.0 / 48_000.0);
     let mut second = audio(1, 240.0 / 48_000.0, 240.0 / 48_000.0);
     second.offset = 240.0 / 48_000.0;
-    let take = |from: f64, to: f64, value: f64| item::TakeCurve { from: from / 48_000.0, to: to / 48_000.0, volume: vec![point(0.0, value)] };
+    let take = |from: f64, to: f64, value: f64| item::TakeCurve { from: from / 48_000.0, to: to / 48_000.0, volume: vec![point(0.0, value)], ..Default::default() };
     let curves = item::ItemCurves { origin: 0.0, takes: vec![take(0.0, 240.0, 0.5), take(240.0, 480.0, 0.25)], ..Default::default() };
     let mut player = Player::new();
     player.controller.play(clips_with(&[first, second], &media, &[(ItemId(1), curves)].into_iter().collect()));

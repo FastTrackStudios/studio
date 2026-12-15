@@ -121,6 +121,8 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
                 let curves = |i: u64| item::ItemCurves {
                     origin: i as f64 * 0.05,
                     volume: vec![curve::Point::new(0.0, 1.0), curve::Point::new(0.5, 0.25)],
+                    // Along the fader, as REAPER's are: a gain worked out each frame.
+                    volume_scaling: curve::Scaling::Fader,
                     pan: vec![curve::Point::new(0.0, -0.5), curve::Point::new(0.5, 0.5)],
                     mute: vec![curve::Point::new(0.0, 0.0)],
                     pitch: if i == 2 { vec![curve::Point::new(0.0, 0.0), curve::Point::new(0.5, 7.0)] } else { Vec::new() },

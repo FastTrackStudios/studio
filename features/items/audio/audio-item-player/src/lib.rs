@@ -98,8 +98,10 @@ pub struct Curves {
     /// Seconds a frame.
     pub per_frame: f64,
     pub volume: Vec<curve::Point>,
+    pub volume_scaling: curve::Scaling,
     /// Its playing take's volume.
     pub take: Vec<curve::Point>,
+    pub take_scaling: curve::Scaling,
     pub mute: Vec<curve::Point>,
     pub pan: Vec<curve::Point>,
     /// Where each envelope was last read (volume, take, mute, pan): read
@@ -132,12 +134,14 @@ impl Curves {
     /// `item`'s envelopes for a clip of it starting at its own position,
     /// at `per_second` frames a second; none when it has none.
     pub fn of(item: &Item, curves: &item::ItemCurves, per_second: f64) -> Option<Curves> {
-        let take = curves.take_at(item.position + 1e-9).map(|take| take.volume.clone()).unwrap_or_default();
+        let (take, take_scaling) = curves.take_at(item.position + 1e-9).map(|take| (take.volume.clone(), take.scaling)).unwrap_or_default();
         let made = Curves {
             shift: item.position - curves.origin,
             per_frame: 1.0 / per_second,
             volume: curves.volume.clone(),
+            volume_scaling: curves.volume_scaling,
             take,
+            take_scaling,
             mute: curves.mute.clone(),
             pan: curves.pan.clone(),
             walk: Walk::default(),
@@ -154,7 +158,8 @@ impl Curves {
         if value(2, &self.mute, 0.0) > 0.5 {
             return (0.0, 0.0);
         }
-        let gain = value(0, &self.volume, 1.0) * value(1, &self.take, 1.0);
+        let gain = |n: usize, points: &[curve::Point], scaling: curve::Scaling| self.walk.value(n, points, at).map_or(1.0, |value| scaling.gain(value));
+        let gain = gain(0, &self.volume, self.volume_scaling) * gain(1, &self.take, self.take_scaling);
         let (left, right) = mixer::balance(value(3, &self.pan, 0.0));
         (gain * left, gain * right)
     }

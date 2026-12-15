@@ -1316,7 +1316,9 @@ pub struct ItemCurves {
     /// Where the item starts on the timeline: its envelopes' 0. A comp
     /// piece of it, starting later, plays them from there.
     pub origin: f64,
+    /// Valued as `volume_scaling` joins them ([`curve::Scaling::to_curve`]).
     pub volume: Vec<curve::Point>,
+    pub volume_scaling: curve::Scaling,
     pub pan: Vec<curve::Point>,
     pub mute: Vec<curve::Point>,
     pub pitch: Vec<curve::Point>,
@@ -1330,7 +1332,9 @@ pub struct ItemCurves {
 pub struct TakeCurve {
     pub from: f64,
     pub to: f64,
+    /// Valued as `scaling` joins them ([`curve::Scaling::to_curve`]).
     pub volume: Vec<curve::Point>,
+    pub scaling: curve::Scaling,
 }
 
 impl ItemCurves {

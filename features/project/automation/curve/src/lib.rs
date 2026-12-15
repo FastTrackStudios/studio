@@ -16,9 +16,11 @@ extern crate alloc;
 
 mod cursor;
 mod maths;
+mod scaling;
 mod thin;
 
 pub use self::cursor::{Cursor, fill};
+pub use self::scaling::{Scaling, fader_gain, gain_fader};
 pub use self::thin::thin;
 
 use schemars::JsonSchema;
