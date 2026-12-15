@@ -334,6 +334,9 @@ fn Cell(
         let name = name.clone();
         move |x: f64| rig.set_macro(&name, x)
     };
+    // A narrow cell (a tablet upright's eight across) keeps its name whole:
+    // less padding and tracking under 80pt.
+    let (pad, tracking) = if width() < 80.0 { (5, 0.02) } else { (8, 0.06) };
     rsx! {
         div {
             role: "slider",
@@ -438,8 +441,8 @@ fn Cell(
             if !quiet {
                 span { style: "position: absolute; bottom: 0; height: 10px; left: calc({pct_of(v)}% - 1px); width: 2px; background: {colour};" }
             }
-            span { style: "position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 8px; box-sizing: border-box;",
-                span { style: "min-width: 0; display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: {label_ink}; white-space: nowrap; overflow: hidden;",
+            span { style: "position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 {pad}px; box-sizing: border-box;",
+                span { style: "min-width: 0; display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; letter-spacing: {tracking}em; text-transform: uppercase; color: {label_ink}; white-space: nowrap; overflow: hidden;",
                     span { style: "overflow: hidden; text-overflow: ellipsis;", "{label}" }
                     if more {
                         svg { key: "{open}", width: "8", height: "5", view_box: "0 0 8 5", style: "flex-shrink: 0; opacity: 0.8; {pick(open, ROTATED, NOTHING)}",

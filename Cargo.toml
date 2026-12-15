@@ -16,7 +16,10 @@ members = [
   "xtask",
 ]
 # Third-party crates patched for a reason their FTS-PATCH.md gives.
-exclude = ["vendor/printpdf"]
+# apps/keyflow holds only its integration-test skeleton until the Keyflow
+# app is a crate (docs/onboarding/README.md): drop it from here with the
+# manifest that makes it one.
+exclude = ["vendor/printpdf", "apps/keyflow"]
 
 [workspace.package]
 version = "26.12.3"

@@ -42,6 +42,12 @@ drive-1/2; Time: delay, delay2, verb, verb2; Modulation: chorus); a block
 it owns that its preset doesn't set is bypassed. `simple`: gate →
 captures → reverb → delay → chorus, compressors and limiters bypassed.
 
+`song_override` reads, sets and reverts a song's overrides of its profile
+(`{"song": "Amazing Grace", "change": {"change": "set", "scene": "Ambient",
+"block": "dly1", "param": "mix", "value": 0.3}}`; no `scene`: song-wide;
+`revert` with `block`/`param` or neither; `list`; `profile` names the song's
+base profile), kept in `cues.json` under `overrides`, as the FX row keeps them.
+
 `module_preset_save` / `module_preset_set` make and edit library presets;
 `profile_check` flags all-wet delays, reverbs and choruses, feedback near
 runaway, a compressor or limiter on, a non-slap delay in ms, two amps at

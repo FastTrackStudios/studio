@@ -225,6 +225,8 @@ struct SongLine {
     key: String,
     bpm: Option<f64>,
     rig: Option<SongRig>,
+    /// The profile the song plays by its overrides (none: the set's).
+    profile: Option<String>,
     sections: Vec<SongSection>,
 }
 
@@ -247,6 +249,30 @@ pub struct SetlistActions {
     pub edit: EventHandler<(EntryId, CueEdit)>,
     /// A set picked from the sets.
     pub set: EventHandler<SetlistId>,
+    /// A song's base profile picked (none: the set's rig), kept with the
+    /// song's overrides.
+    pub profile: EventHandler<(EntryId, Option<String>)>,
+}
+
+/// What a song menu's profile item's id starts with (after it: the
+/// profile's name; nothing: the set's rig).
+const PLAYS: &str = "plays:";
+
+/// A song's menu's profile choices: the set's rig, then each of `rigs`,
+/// the one it plays (`chosen`; none: the set's) checked.
+fn profile_items(rigs: &[String], chosen: Option<&str>) -> Vec<Item> {
+    if rigs.is_empty() {
+        return Vec::new();
+    }
+    let mut items = vec![Item::Sep, Item::head("Plays"), Item::run(PLAYS, "The set's rig").checked(chosen.is_none())];
+    items.extend(rigs.iter().map(|rig| Item::run(format!("{PLAYS}{rig}"), rig.clone()).checked(chosen.is_some_and(|c| c.eq_ignore_ascii_case(rig)))));
+    items
+}
+
+/// The profile a song menu's pick `id` chooses: `Some(None)` the set's
+/// rig, `Some(Some(name))` one of its own; none: not a profile pick.
+fn profile_picked(id: &str) -> Option<Option<String>> {
+    id.strip_prefix(PLAYS).map(|name| (!name.is_empty()).then(|| name.to_owned()))
 }
 
 /// The set `order`, the song Session plays (`playing`) or the pedal's
@@ -261,6 +287,10 @@ pub fn SetlistSide(
     #[props(default)] sections: Vec<(EntryId, Vec<SongSection>)>,
     #[props(default)] sets: Vec<SetlistCard>,
     #[props(default)] actions: Option<SetlistActions>,
+    /// The rigs (profiles) a song can play, for its menu.
+    #[props(default)] rigs: Vec<String>,
+    /// Each song's own profile, where it names one.
+    #[props(default)] song_profiles: Vec<(EntryId, String)>,
 ) -> Element {
     let query = use_signal(String::new);
     let mut panel = use_signal(|| None::<SidePanel>);
@@ -283,6 +313,7 @@ pub fn SetlistSide(
                 key,
                 bpm,
                 rig: order.rigs.iter().find(|(entry, _)| *entry == row.entry).map(|(_, rig)| rig.clone()),
+                profile: song_profiles.iter().find(|(entry, _)| *entry == row.entry).map(|(_, name)| name.clone()),
                 sections: sections.iter().find(|(entry, _)| *entry == row.entry).map(|(_, each)| each.clone()).unwrap_or_default(),
             }
         })
@@ -338,6 +369,7 @@ pub fn SetlistSide(
                             mark: Mark::of(i, at),
                             open: at == Some(i),
                             actions,
+                            rigs: rigs.clone(),
                             on_start: move |entry| panel.set(Some(SidePanel::Patch(entry, 0))),
                         }
                         if at == Some(i) {
@@ -647,7 +679,7 @@ fn PatchChip(patch: String, small: bool, lit: bool) -> Element {
 /// Next, its key and tempo, what it starts on; ⋯ (and a right-click) its
 /// menu.
 #[component]
-fn SongRow(song: SongLine, index: usize, mark: Mark, open: bool, actions: Option<SetlistActions>, on_start: EventHandler<EntryId>) -> Element {
+fn SongRow(song: SongLine, index: usize, mark: Mark, open: bool, actions: Option<SetlistActions>, #[props(default)] rigs: Vec<String>, on_start: EventHandler<EntryId>) -> Element {
     let colour = song_colour(&song.title);
     let up = mark == Mark::Now;
     let played = mark == Mark::Done;
@@ -655,9 +687,10 @@ fn SongRow(song: SongLine, index: usize, mark: Mark, open: bool, actions: Option
     let bg = if open { tint(colour, pick(up, 7, 4)) } else { CLEAR.to_string() };
     let (key_chip, key_rest) = split_key(&song.key);
     let start = song.sections.first().map(|section| section.patch.clone()).filter(|patch| !patch.is_empty());
+    // Its own rig: its session's, else the one its overrides name.
     let own_rig = match &song.rig {
         Some(SongRig::Rig { profile, .. }) => Some(profile.clone()),
-        Some(SongRig::NoRig) | None => None,
+        Some(SongRig::NoRig) | None => song.profile.clone(),
     };
     let sections = song.sections.len();
     let has_more = start.is_some() || own_rig.is_some() || (!open && sections > 0);
@@ -670,7 +703,10 @@ fn SongRow(song: SongLine, index: usize, mark: Mark, open: bool, actions: Option
         Item::run("start", "Starts on…")
             .detail(start.clone().unwrap_or_else(|| "default".to_string()))
             .unless((sections == 0).then(|| "No sections yet: add one first".to_string())),
-    ];
+    ]
+    .into_iter()
+    .chain(profile_items(&rigs, song.profile.as_deref()))
+    .collect::<Vec<_>>();
     let pick_handler = EventHandler::new(move |p: Picked| match p.id.as_str() {
         "go" => {
             if let Some(actions) = actions {
@@ -678,7 +714,11 @@ fn SongRow(song: SongLine, index: usize, mark: Mark, open: bool, actions: Option
             }
         }
         "start" => on_start.call(entry),
-        _ => {}
+        id => {
+            if let (Some(actions), Some(profile)) = (actions, profile_picked(id)) {
+                actions.profile.call((entry, profile));
+            }
+        }
     });
     rsx! {
         RowMenu {
@@ -907,6 +947,20 @@ fn SectionRow(song: SongLine, section: SongSection, index: usize, count: usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_songs_menu_offers_the_sets_rig_and_each_profile_its_own_checked() {
+        let rigs = ["Worship".to_owned(), "Rock".to_owned()];
+        let checked = |items: &[Item]| -> Vec<String> {
+            items.iter().filter_map(|item| match item { Item::Run { id, checked: true, .. } => Some(id.clone()), _ => None }).collect()
+        };
+        assert_eq!(checked(&profile_items(&rigs, None)), ["plays:"]);
+        assert_eq!(checked(&profile_items(&rigs, Some("rock"))), ["plays:Rock"]);
+        assert!(profile_items(&[], None).is_empty(), "no rigs, no choice");
+        assert_eq!(profile_picked("plays:Rock"), Some(Some("Rock".to_owned())));
+        assert_eq!(profile_picked("plays:"), Some(None));
+        assert_eq!(profile_picked("start"), None);
+    }
 
     #[test]
     fn a_row_is_done_now_next_or_ahead_of_the_one_up() {

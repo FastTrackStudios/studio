@@ -19,17 +19,18 @@ test *filter:
     cargo nextest run --workspace {{filter}}
     cargo test --workspace --doc
 
-# The big integration tests: they start the whole app, cross processes or machines (a relay, the phone link,
-# a sandboxed plug-in process), or take more than a few seconds. Each is `#[ignore = "integration: <what it needs>"]`,
-# in one `tests/integration/` program per crate, so `just test` skips them; run them on request and before a release.
-test-integration:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if command -v cargo-nextest >/dev/null; then
-        cargo nextest run --workspace --run-ignored only -E 'binary(integration)'
-    else
-        cargo test --workspace --test integration -- --ignored
-    fi
+# The opt-in whole-app tests: every app crate's one `tests/integration.rs`, each test
+# `#[ignore = "integration: …"]` (the style guide's testing page). On request and before a release.
+test-integration *filter:
+    cargo nextest run --workspace --run-ignored ignored-only -E 'binary(integration)' {{filter}}
+
+# The first-run journeys (docs/onboarding/): Session's live tracks, Signal's guitar rig,
+# Ignition's light show, and Keyflow's rehearsal charts and band member (apps/keyflow, run once
+# it is a crate), each from a fresh data folder to done.
+# Each prints `journey <name>: <n> steps, <t> s (budget …); todo: …`, so a red run is also
+# the list of what's left to build.
+test-onboarding:
+    cargo nextest run --workspace --run-ignored ignored-only --no-fail-fast --no-capture -E 'binary(integration) & test(/^onboarding::/)'
 
 # Clippy for every target, warnings as errors, the crate layout rules, and the real-time proof (rt-check)
 check:

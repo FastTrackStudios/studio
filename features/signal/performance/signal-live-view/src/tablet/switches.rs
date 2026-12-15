@@ -714,9 +714,18 @@ fn FnTile(
             if lit { LitRing {} }
             SwitchNo { no, ink: ink.clone(), inline: tight }
             span { style: "{LINE_WORDS} flex-shrink: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: {ink};", "{title}" }
-            span { style: "{LINE_WORDS} font-size: 13px; opacity: 0.85; color: {ink};", "{subtitle}" }
+            span { style: "{LINE_WORDS} font-size: 13px; opacity: 0.85; color: {ink};", "{after_title(&title, &subtitle)}" }
         }
     }
+}
+
+/// A one-line tile's second words: `subtitle` less the `title` it repeats
+/// ("Boost off" beside "Boost" is "off"), else all of it.
+fn after_title<'a>(title: &str, subtitle: &'a str) -> &'a str {
+    subtitle
+        .get(..title.len())
+        .filter(|head| head.eq_ignore_ascii_case(title))
+        .map_or(subtitle, |_| subtitle[title.len()..].trim_start())
 }
 
 #[component]
@@ -837,6 +846,14 @@ fn TunerTile(no: u32, muted: bool, #[props(default)] gig: bool, #[props(default)
 #[cfg(test)]
 mod layout_tests {
     use super::*;
+
+    #[test]
+    fn a_one_line_tile_says_its_state_without_its_name_again() {
+        assert_eq!(after_title("Boost", "Boost off"), "off");
+        assert_eq!(after_title("Delay", "delay on"), "on");
+        assert_eq!(after_title("Song", "Amazing Grace"), "Amazing Grace");
+        assert_eq!(after_title("Octave", "Oct"), "Oct");
+    }
 
     #[test]
     fn the_menu_offers_both_layouts_and_checks_the_one_in_use() {

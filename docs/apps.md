@@ -143,6 +143,29 @@ Follows from this:
   editor. Chart and lyrics are in both Session and FastTrackStudio, from the
   same crates.
 
+## Keyflow: the chart app (owner, 2026-12-15)
+
+Keyflow becomes an app of its own, `apps/keyflow`, on the phone, iPad,
+desktop and the web at **keyflow.fasttrackstudio.app**, and is also built
+into Session the way Signal is (a module of Session, not a tab of another
+app's).
+
+- **What it does:** charts, chart setlists, transposing, parts and
+  annotations, sharing a part by link, and following live playback.
+- **What it doesn't:** it has no audio engine and doesn't create or run
+  sessions. It edits the same song document that Session plays.
+- **Who it's for:** the music director putting a rehearsal's charts
+  together, and the band member who downloads it only to see the chart
+  while the leader runs Session: they open Keyflow, join the running
+  session in a tap or two, and the chart follows along, each person
+  choosing their part and transpose.
+
+The first-run journeys for both are `docs/onboarding/rehearsal-charts.md`
+and `docs/onboarding/band-member.md`. Not built yet: the crate, its web
+build (keyflow.fasttrackstudio.app serves the keyflow repository's site
+today: a landing and a one-chart editor), and Session's Chart tab as
+Keyflow.
+
 ## One shared session (owner, 2026-12-10)
 
 All three apps join **the same session**. One shared base serves every app,
@@ -345,6 +368,50 @@ app, has no palette and keeps the shell as it was.
 - To change one: edit its `Palette` in `theme.rs`, then the same numbers in
   `docs/web/landing-comps/src/gen.mjs` (`APPS`) and the table above (and,
   for Signal, `tokens.rs`).
+
+## Keyflow: the charts, an app of its own (owner, 2026-12-15)
+
+Keyflow, the charting tool, is an app of its own, `apps/keyflow` beside
+Session, Signal and Ignition, built independently from shared crates, and
+it loads inside Session as Signal does. It is also what a band member
+downloads when all they want is the chart: they open it, join the Session
+that is playing, and read along.
+
+- **Does:** reads and writes charts (Keyflow `.kf`), steps through a chart
+  setlist, transposes, picks an instrument part, annotates, shares a part
+  by link, and **follows live playback**: the chart scrolls and lights the
+  section and bar while Session or Ignition plays elsewhere.
+- **Joining a playing Session is a first-class path**, on Home: one or two
+  taps (a code or link from Session, the last one joined remembered, nearby
+  sessions once the LAN beacon exists). The chart follows Session's song
+  changes and its transport; each person's part and transpose are their
+  own, never sent back.
+- **Doesn't:** no audio engine, never creates or runs a Session. At most
+  it plays the song's reference and a click. It edits the same song
+  document Session plays (one song document).
+- **Where:** phone, iPad, desktop, and the web at
+  `keyflow.fasttrackstudio.app`. Sign-in is fts-auth; setlists and songs
+  come from the account (the VPS vault).
+- **Opens into:** Home (Join a session, then the setlists) and Charts; no
+  launcher. Its own look from one set of product tokens: **magenta**
+  `#E8479A` (hover `#F06BAE`, pressed `#CF2F84`) on near-black tinted
+  toward it (desk `#0A0609`, surface `#171016`, rule `#33282F`).
+- **Rehearsal charts** (`docs/onboarding/rehearsal-charts.md`) start
+  here: a musician's part link opens their part in Keyflow.
+
+**Crates** (the style guide's crate layout; nothing in Signal or Ignition
+changes):
+
+| crate | kind | holds |
+|---|---|---|
+| `features/music/chord-charts/keyflow-pages` | ui | the screens: Home (join, setlists), a set's songs, the chart (`notation_view::EngravedPage` on the transposed text) with its part and transpose bar; the pure model under them (the library as values, what is open, a person's view, a join code, which song and place a followed show means) |
+| `apps/keyflow/desktop-assembly` (`keyflow-assembly`) | assembly | the library from its folders (`setlist-files`, `studio-config`), joining a Session (`lan-carrier` + `follower` on the show link) |
+| `apps/keyflow/web-assembly` (`keyflow-web-assembly`) | assembly | the browser's library (the demo set, then the account's vault) |
+| `apps/keyflow` (`keyflow-app`) | app | `keyflow` (desktop) and `keyflow-ios` (phone and iPad, feature `phone`), thin; its `Dioxus.toml` for `dx bundle` |
+
+Session's chart pane draws `keyflow_pages::ChartSheet`, so there is one
+chart UI; the chart crates (`chart`, `chart-editing`, `chord-chart`,
+`notation-view`, `part-charts`) are used as they are.
 
 ## The layout: 3 apps × 3 platforms
 

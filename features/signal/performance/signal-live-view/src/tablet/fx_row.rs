@@ -174,12 +174,14 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
         .chain([("on".to_string(), if block.bypass { 0.0 } else { 1.0 })])
         .map(|(leaf, value)| (format!("{namespace}/{leaf}"), value))
         .collect();
+    let texts: Vec<(String, String)> = face_binding::texts(&namespace, &held);
     let (rig, id, on_block) = (rig.clone(), block.id.clone(), held.clone());
     let face = rsx! {
         FrameFace {
             name: face.face,
             tiers: face.tiers,
             values,
+            texts,
             on_edit: move |(address, value): (String, f64)| {
                 let Some((_, leaf)) = address.split_once('/') else { return };
                 if leaf == "on" {

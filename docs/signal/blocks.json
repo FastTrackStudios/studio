@@ -5,15 +5,12 @@
       "algorithms": [
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "94-verb-convolution",
@@ -31,13 +28,11 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "81-verb-hall",
@@ -55,13 +50,11 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "81-verb-hall",
@@ -79,13 +72,11 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "81-verb-hall",
@@ -103,11 +94,10 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -127,11 +117,10 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -151,11 +140,10 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -173,15 +161,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "80-verb-room",
@@ -197,15 +182,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "80-verb-room",
@@ -221,15 +203,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "80-verb-room",
@@ -245,13 +224,10 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
-            "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -269,13 +245,10 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
-            "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -293,15 +266,13 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
             "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "84-verb-cloud",
@@ -317,15 +288,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "85-verb-bloom",
@@ -341,15 +309,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "90-verb-swell",
@@ -365,15 +330,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "92-verb-velvet",
@@ -389,15 +351,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
-            "predelay",
-            "profile",
             "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "86-verb-shimmer",
@@ -413,13 +372,11 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
             "modulation",
-            "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -437,15 +394,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "88-verb-magneto",
@@ -463,11 +417,10 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
             "size",
             "tone"
           ],
@@ -485,15 +438,12 @@
         },
         {
           "bound": [
-            "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
             "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "91-verb-reflections",
@@ -511,13 +461,10 @@
           "bound": [
             "damping",
             "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
-            "modulation",
-            "predelay",
-            "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "93-verb-freeverb",
@@ -534,14 +481,13 @@
         {
           "bound": [
             "damping",
-            "decay",
+            "decay_mode",
+            "decay_time",
             "mix",
             "modulation",
             "predelay",
             "profile",
-            "shimint",
-            "size",
-            "tone"
+            "size"
           ],
           "face": {
             "desktop": "95-verb-random",
@@ -626,8 +572,6 @@
         "dfreq_8",
         "drate_8",
         "dq_8",
-        "decay_mode",
-        "decay_time",
         "decay_div"
       ],
       "parameters": [
@@ -719,11 +663,8 @@
       "algorithms": [
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l"
           ],
           "face": {
@@ -740,11 +681,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -762,11 +700,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -784,11 +719,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -806,11 +738,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -828,11 +757,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -850,11 +776,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l"
           ],
           "face": {
@@ -871,11 +794,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -893,11 +813,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -915,11 +832,9 @@
         },
         {
           "bound": [
-            "div_l",
             "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -937,11 +852,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -959,11 +871,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -981,11 +890,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l",
             "time_sync"
           ],
@@ -1003,11 +909,8 @@
         },
         {
           "bound": [
-            "div_l",
-            "duck",
             "feedback",
             "mix",
-            "profile",
             "time_l"
           ],
           "face": {
@@ -1025,7 +928,9 @@
       ],
       "kind": "delay",
       "never_bound": [
+        "profile",
         "time_r",
+        "div_l",
         "div_r",
         "link",
         "tone",
@@ -2291,7 +2196,6 @@
           "bound": [
             "attack",
             "knee",
-            "makeup",
             "ratio",
             "release",
             "threshold"
@@ -3164,11 +3068,8 @@
         {
           "bound": [
             "depth",
-            "knobb",
-            "knobc",
             "knobd",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3186,11 +3087,8 @@
         {
           "bound": [
             "depth",
-            "knoba",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3208,11 +3106,8 @@
         {
           "bound": [
             "depth",
-            "knoba",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3230,11 +3125,8 @@
         {
           "bound": [
             "depth",
-            "knoba",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3252,11 +3144,8 @@
         {
           "bound": [
             "depth",
-            "knoba",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3274,11 +3163,8 @@
         {
           "bound": [
             "depth",
-            "knoba",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3296,11 +3182,8 @@
         {
           "bound": [
             "depth",
-            "knoba",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3318,11 +3201,8 @@
         {
           "bound": [
             "depth",
-            "knobb",
-            "knobc",
             "knobd",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3340,11 +3220,8 @@
         {
           "bound": [
             "depth",
-            "knobb",
-            "knobc",
             "knobd",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3362,11 +3239,8 @@
         {
           "bound": [
             "depth",
-            "knobb",
-            "knobc",
             "knobd",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3384,10 +3258,8 @@
         {
           "bound": [
             "depth",
-            "knobb",
             "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3406,10 +3278,7 @@
           "bound": [
             "depth",
             "knoba",
-            "knobb",
-            "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3428,10 +3297,7 @@
           "bound": [
             "depth",
             "knoba",
-            "knobb",
-            "knobc",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3450,7 +3316,6 @@
           "bound": [
             "depth",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3469,7 +3334,6 @@
           "bound": [
             "depth",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3488,7 +3352,6 @@
           "bound": [
             "depth",
             "mix",
-            "profile",
             "rate"
           ],
           "face": {
@@ -3612,6 +3475,7 @@
       "kind": "modulation",
       "never_bound": [
         "output",
+        "knobb",
         "rate_sync",
         "rate_div"
       ],

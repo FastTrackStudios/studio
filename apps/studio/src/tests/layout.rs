@@ -65,10 +65,14 @@ fn the_signal_screenset_shows_the_chain_editor() {
 fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
     let (room, cody) = person();
     let home = tempfile::tempdir().expect("a made-up Signal home");
-    // The starter's scenes without its captures (files only his machine has).
+    // The starter's scenes with its captures (files only the owner's machine
+    // has) unloaded: still there, so the profile is a bass rig as saved
+    // (`fill_in` knows a bass chain by them), but nothing reads their files.
     let mut profile = signal_performance::worship_bass("/made/up/captures");
     for lane in profile.stacks.iter_mut().flat_map(|stack| stack.patches.iter_mut()).flat_map(|patch| patch.chain.lanes.iter_mut()) {
-        lane.blocks.retain(|block| block.kind != signal::BlockKind::Signal("nam".into()));
+        for block in lane.blocks.iter_mut().filter(|block| block.kind == signal::BlockKind::Signal("nam".into())) {
+            block.unloaded = true;
+        }
     }
     let saved = home.path().join("profiles/Worship Bass.json");
     std::fs::create_dir_all(saved.parent().unwrap()).unwrap();

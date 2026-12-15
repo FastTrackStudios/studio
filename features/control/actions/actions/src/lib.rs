@@ -1841,6 +1841,7 @@ actions! {
         ProfileCheck "profile_check" Reads,
         ModulePresetSave "module_preset_save" Changes,
         ModulePresetSet "module_preset_set" Changes,
+        SongOverride "song_override" Changes,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,

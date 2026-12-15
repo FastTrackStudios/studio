@@ -4,7 +4,10 @@
 //! the receiver's inbox at once, so the test hands frames on until none is
 //! left, never waiting on sockets or a clock (`two_studios.rs` covers the
 //! real loopback carrier). The first's engine records with no sound card
-//! (its inputs hear its own output, a known latency late).
+//! (its inputs hear its own output, a known latency late). The second
+//! joins the first's song: it opens no session of its own (a song of its
+//! own is another document, whose frames the first's would drop, never
+//! merge).
 
 use super::common;
 
@@ -31,7 +34,7 @@ struct Process {
 }
 
 impl Process {
-    fn start(network: &FakeNetwork, seed: u64, name: &str, folder: &std::path::Path) -> Process {
+    fn start(network: &FakeNetwork, seed: u64, name: &str, folder: Option<&std::path::Path>) -> Process {
         let engine = crate::start_engine(Config {
             output: Output::Offline,
             loopback: Some(audio_device::Latency {
@@ -41,7 +44,9 @@ impl Process {
             ..Config::default()
         })
         .expect("an offline engine starts");
-        engine.new_session(folder).expect("a session");
+        if let Some(folder) = folder {
+            engine.new_session(folder).expect("a session");
+        }
         engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
         let engine = Arc::new(engine);
         let join = |peer: u64| -> carrier::CarrierRef { Arc::new(network.join(carrier::PeerId(peer))) };
@@ -76,8 +81,8 @@ fn run(processes: &mut [&mut Process]) {
 #[test]
 fn a_take_recorded_in_one_studio_appears_in_the_other() {
     let network = FakeNetwork::new();
-    let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut first = Process::start(&network, 1 << 20, "Cody", here.path());
+    let here = tempfile::tempdir().unwrap();
+    let mut first = Process::start(&network, 1 << 20, "Cody", Some(here.path()));
     first
         .engine
         .project
@@ -93,7 +98,7 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
         ])
         .expect("an armed track");
-    let mut second = Process::start(&network, 2 << 20, "Carter", there.path());
+    let mut second = Process::start(&network, 2 << 20, "Carter", None);
     run(&mut [&mut first, &mut second]);
 
     first.engine.run_recorder(RecorderAction::StartRecording, common::ENGINE).expect("recording starts");
