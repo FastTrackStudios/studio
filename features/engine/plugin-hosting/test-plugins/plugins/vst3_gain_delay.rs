@@ -604,10 +604,12 @@ extern "system" fn ExitDll() -> bool {
     true
 }
 
+/// Refused without its bundle (a `CFBundleRef`), as plug-ins that read
+/// their own resources through it refuse.
 #[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
-extern "system" fn BundleEntry(_: *mut c_void) -> bool {
-    true
+extern "system" fn BundleEntry(bundle: *mut c_void) -> bool {
+    !bundle.is_null()
 }
 
 #[cfg(target_os = "macos")]

@@ -95,6 +95,9 @@ pub struct Module {
     factory: Option<ComPtr<IPluginFactory>>,
     library: libloading::Library,
     pub bundle: PathBuf,
+    /// The bundle as `BundleEntry` was given it (macOS).
+    #[cfg(target_os = "macos")]
+    cf_bundle: Option<objc2_core_foundation::CFRetained<objc2_core_foundation::CFBundle>>,
 }
 
 impl Module {
@@ -109,7 +112,15 @@ impl Module {
         // what hosting it means. A crash in them is the reason scans and
         // sandboxed instances run in a child process.
         let library = unsafe { libloading::Library::new(&path) }.map_err(|why| format!("{}: {why}", path.display()))?;
-        enter(&library)?;
+        // macOS's entry takes the bundle as CoreFoundation's, kept while
+        // the module is (until after its exit).
+        #[cfg(target_os = "macos")]
+        let cf_bundle = objc2_core_foundation::CFURL::from_directory_path(bundle).and_then(|url| objc2_core_foundation::CFBundle::new(None, Some(&url)));
+        #[cfg(target_os = "macos")]
+        let argument = cf_bundle.as_deref().map_or(std::ptr::null_mut(), |cf| std::ptr::from_ref(cf).cast_mut().cast::<c_void>());
+        #[cfg(not(target_os = "macos"))]
+        let argument = std::ptr::null_mut();
+        enter(&library, argument)?;
         // SAFETY: `GetPluginFactory` is VST3's one required export, with
         // this signature.
         let get: libloading::Symbol<'_, GetFactory> = unsafe { library.get(b"GetPluginFactory\0") }.map_err(|why| why.to_string())?;
@@ -120,6 +131,8 @@ impl Module {
             factory: Some(factory),
             library,
             bundle: bundle.to_path_buf(),
+            #[cfg(target_os = "macos")]
+            cf_bundle,
         })
     }
 
@@ -177,16 +190,16 @@ fn class(factory: &ComPtr<IPluginFactory>, second: Option<&ComPtr<IPluginFactory
     })
 }
 
-/// The platform's module entry, if the library has one.
-fn enter(library: &libloading::Library) -> Result<(), String> {
-    let (name, argument): (&[u8], *mut c_void) = if cfg!(target_os = "windows") {
-        (b"InitDll\0", std::ptr::null_mut())
+/// The platform's module entry, if the library has one, given `argument`
+/// (macOS's `BundleEntry`: the bundle's `CFBundleRef`; Linux's
+/// `ModuleEntry`: nothing).
+fn enter(library: &libloading::Library, argument: *mut c_void) -> Result<(), String> {
+    let name: &[u8] = if cfg!(target_os = "windows") {
+        b"InitDll\0"
     } else if cfg!(target_os = "macos") {
-        // A CFBundleRef is wanted; plug-ins that look up resources through
-        // it need the Mac host's bundle handling (not yet: null).
-        (b"BundleEntry\0", std::ptr::null_mut())
+        b"BundleEntry\0"
     } else {
-        (b"ModuleEntry\0", std::ptr::null_mut())
+        b"ModuleEntry\0"
     };
     if cfg!(target_os = "windows") {
         // SAFETY: `InitDll` takes nothing; called through the same pointer
