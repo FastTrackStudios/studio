@@ -146,6 +146,12 @@ struct Options {
 }
 
 impl Options {
+    /// Whether nothing to open was handed over: no folder, no setlist, no
+    /// session to join, no stage desk, and a window to show it in.
+    fn handed_nothing(&self) -> bool {
+        self.path.is_none() && self.setlists.is_empty() && self.join.is_none() && !self.stage_desk && !self.headless
+    }
+
     fn parse(args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             path: None,
@@ -497,7 +503,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         }
         _ => (None, args.to_vec()),
     };
-    let options = Options::parse(&args)?;
+    let mut options = Options::parse(&args)?;
+    // Session opens straight into its arrangement (docs/apps.md, "Session
+    // opens into the DAW"): handed nothing, the latest session still here,
+    // else a new empty one.
+    if product() == Product::Session && options.handed_nothing() && signal.is_none() {
+        let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file).map_err(|why| format!("the configuration: {why}"))?;
+        let places = launcher_home::Places::of(&config, crate::library::platform().data_dir.as_deref(), env);
+        let latest = places.recents().list().first().map(|recent| PathBuf::from(&recent.path));
+        std::fs::create_dir_all(&config.songs).map_err(|why| format!("{}: {why}", config.songs.display()))?;
+        options.path = Some(session_to_open(latest, || launcher_home::new_project_folder(&config.songs, None)));
+    }
     // A split app opens Home on the set's Overview (docs/apps.md: no swipe
     // between sets; Open goes into the app's own view from there).
     if product() != Product::Studio
@@ -967,6 +983,12 @@ fn is_project_file(path: &Path) -> bool {
     path.extension().is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
+/// The session Session opens when it's handed none: the latest one still
+/// on the disk, else a new empty one (`new`, made when it's opened).
+fn session_to_open(latest: Option<PathBuf>, new: impl FnOnce() -> PathBuf) -> PathBuf {
+    latest.unwrap_or_else(new)
+}
+
 /// `studio new [name] [flags…]` as `studio <songs>/<name> [flags…]`: the
 /// songs' folder's first free "Untitled", "Untitled 2"… (or `name`, or
 /// "<name> 2"…), which opening makes. Any other command line as it is.
@@ -1315,6 +1337,26 @@ mod tests {
 
     fn parsed(args: &[&str]) -> Result<Options, String> {
         Options::parse(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>())
+    }
+
+    /// Session handed nothing opens the latest session, else a new one;
+    /// handed a folder, a setlist or a join, or headless, it opens that.
+    #[test]
+    fn session_handed_nothing_opens_the_latest_session_else_a_new_one() {
+        let mut windowed = parsed(&[]).unwrap();
+        windowed.headless = false;
+        assert!(windowed.handed_nothing());
+        for handed in [&["Songs/Demo"][..], &["--setlist", "recital"], &["--join", "unix:/tmp/s.sock"], &["--stage-desk"]] {
+            let mut options = parsed(handed).unwrap();
+            options.headless = false;
+            assert!(!options.handed_nothing(), "{handed:?}");
+        }
+        let mut headless = parsed(&[]).unwrap();
+        headless.headless = true;
+        assert!(!headless.handed_nothing(), "headless (an agent's) opens nothing it wasn't handed");
+        let latest = PathBuf::from("/songs/Demo");
+        assert_eq!(super::session_to_open(Some(latest.clone()), || unreachable!("the latest is there")), latest);
+        assert_eq!(super::session_to_open(None, || PathBuf::from("/songs/Untitled")), PathBuf::from("/songs/Untitled"));
     }
 
     #[test]
