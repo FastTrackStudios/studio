@@ -44,10 +44,7 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
     write(&home.join("presets/blocks/flanger/Jet.json"), &serde_json::json!({"params": {"rate": 0.3}, "bypass": false}));
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
-    run.tap("[data-signal-rigs-back]");
-    run.until("the Overview", Duration::from_secs(20), |run| run.showing("Overview"));
-    run.tap("[data-home-press=open-view]");
+    run.opened();
     run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
 
     run.step = "the Browser, on Time";

@@ -197,6 +197,12 @@ impl Run {
         }
     }
 
+    /// Signal opened, as it opens with no start page (docs/apps.md): the
+    /// rig's whole screen, the set (when one's open) in its sidebar.
+    pub fn opened(&mut self) {
+        self.until("the rig's screen", Duration::from_secs(20), |run| run.has("[data-signal-live=screen]"));
+    }
+
     pub fn until(&mut self, what: &str, most: Duration, done: impl Fn(&Run) -> bool) {
         self.until_with(what, most, |_| {}, done);
     }

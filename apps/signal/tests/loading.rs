@@ -50,8 +50,11 @@ fn a_rig_chosen_loads_under_the_opening_screen() {
     let mut run = Run::open(host.clone(), SIZE);
 
     run.step = "the rig chooser";
-    run.until("the rig chooser", Duration::from_secs(20), |run| run.has("[data-signal-rigs-back]"));
+    run.opened();
     assert!(!run.has("[data-signal-loading]"), "nothing loads at a first start");
+    // The rig chooser: a panel over the rig, from the foot bar's Rigs.
+    run.tap("[data-foot=way-out]");
+    run.until("the rig chooser", Duration::from_secs(10), |run| run.has("[data-signal-rigs-back]"));
 
     run.step = "the first rig (Worship Guitar) chosen";
     run.tap("[data-signal-rig-choice]");
