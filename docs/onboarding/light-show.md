@@ -1,0 +1,141 @@
+# Light show
+
+**Who.** Someone with a complete show (the songs, their recordings or an
+Ableton set, maybe a REAPER or Session project) who now needs lights for
+it: a band's tech, a church's lighting volunteer, a school. They own a rig
+(a few PARs, maybe moving heads, a DMX interface or an Art-Net node), or
+just want to see it first. They know their songs; they may not know DMX
+addressing.
+
+**Done.**
+
+1. **On the stage:** their show's first song plays with lights that follow
+   its sections (verse dim, chorus bright, hits on the hits) on the 3D
+   stage, in **under 10 minutes**.
+2. **On their rig:** the same, out to their fixtures over DMX, in a further
+   **10 minutes**.
+
+**App.** Ignition (desktop, iPhone, web; DMX on desktop and iPhone, the web
+drives a lights machine).
+
+## Today (walked 2026-12-15)
+
+| # | the person does | the screen | stuck? |
+|---|---|---|---|
+| 1 | landing → **Open Ignition** | — | |
+| 2 | (opens `/home`) | "Sign in to open your setlists." ([j4-02](shots/j4-02-ignition-home.jpg)) | **dead end** without an account |
+
+With `?fixture` or `/demo` (known only to us): Ignition's live page, the
+Console and transport, "**NO VENUE**", LOOK "No look", the masters
+([j4-03](shots/j4-03-ignition-fixture.jpg), [j4-06](shots/j4-06-ignition-demo.jpg));
+**Rig** shows "GROUPS —" and an empty black stage with no way to add a
+fixture ([j4-04](shots/j4-04-rig.jpg)); **Looks** shows empty LOOKS, COLOR,
+POSITION, BEAM ([j4-05](shots/j4-05-looks.jpg)). There is no way in the UI to
+bring their own song or show: the set comes from Session or a setlist
+folder; Daslight showfiles (`daslight` crate) and GDTF profiles (`gdtf`)
+are read in code, not offered. No DMX on the web (by design).
+
+On the desktop (read from the code, not walked): Ignition follows Ableton
+by default (`--follow-ableton`), so a first open with no Ableton running
+waits on a link; the venue (rig, positions, room) is data the owner
+prepared for the recital (`features/lighting/stage`); sACN/Art-Net out
+exists (`dmx-artnet`), nothing discovers a node.
+
+**Today: blocked at step 2.** Done never reached.
+
+## The shortest path (designed)
+
+**On the stage, 6 steps.**
+
+| # | screen | they do |
+|---|---|---|
+| 0 | the live page on **Demo song**, a starter rig on the 3D stage (6 wash PARs, 2 spots, 2 movers), playing with lights already following its sections; the clock is Ignition's own (nothing to follow yet). Start here: **Bring your song** · **Follow my show** (Ableton / Session) | (nothing: Play shows the point) |
+| 1 | — | press **Bring your song** |
+| 2 | "Drop a song's audio, a Session song, or an Ableton set" | drop the song's audio |
+| 3 | the song opens as the current song: its sections found (`tempo-detect`'s beats + energy; Session's sections when it's a Session song), shown on the progress bar; "**Intro · Verse · Chorus · …** — right?" | press **Looks right** (or rename a section in place) |
+| 4 | the busk generates a show for it from the sections' energy and the song's hits (the existing energy × focus looks, tag-driven hit/build/fill/stop/ending); the timeline shows the lighting items | press **Play** — the stage follows the song — **done 1** after a "Keep this show" |
+| 5 | — | press **Keep this show** (saves `<song>/Ignition/<show>.ignition`) |
+
+Six with step 0's play. The whole set: **Bring your song** again for each,
+or **Follow my show**: Ableton found running (the existing link) or a
+Session on the network, and each of its songs gets a generated show as it's
+first played.
+
+**On their rig, 3 more.**
+
+| # | screen | they do |
+|---|---|---|
+| 6 | Rig tab, the starter rig shown: "Is this your rig? **Use a starter rig** (pick the closest) · **Import a Daslight show** · **Add fixtures**" | press **Add fixtures**: search the fixture library (GDTF), type the count and the first address; the stage places them by type (washes on the truss, movers on the floor) |
+| 7 | the output: nodes found on the network (Art-Net poll, sACN) and USB interfaces, the first one picked: "Sending to **Art-Net 2.0.0.10, universe 1** · Change" | press **Send to my lights** |
+| 8 | the fixtures blink in order, one by one, each lit on the 3D stage at the same moment: "Did they light up in this order?" | press **Yes** — **done 2** (No: "Which one was wrong?" re-addresses) |
+
+**From a share link.** A show link (an Ignition show and the songs' base it
+needs) opens in Ignition as a guest, playing on the 3D stage against the
+song's reference; **Use on my rig** asks for sign-in, then continues at
+step 6.
+
+**From Session.** Session's Ignition lane "Open in Ignition" hands the song;
+the path starts at step 4.
+
+## Automatic
+
+- **Clock:** Ignition's own until a show source is found; Ableton or a
+  Session on the network offered when found, never waited for.
+- **Sections:** from the song's session when there is one, else detected
+  and named by position and energy.
+- **Looks:** generated by the busk per section from energy (the existing
+  Ignition busking design), using the rig's colours; nothing hardcoded in
+  Rust (lighting effects are a user library).
+- **Rig:** the starter rig until they add theirs; GDTF profiles from the
+  library; positions by fixture type.
+- **DMX:** Art-Net poll and sACN discovery; USB DMX by device id; universe 1
+  from address 1 unless the import says otherwise.
+
+## Empty states and hints
+
+| where | empty | the button |
+|---|---|---|
+| "NO VENUE" today | "No rig yet · this is a starter rig so you can see the show" | **Add your lights** |
+| Rig ▸ GROUPS — | "Groups appear when you add fixtures: washes, spots, movers" | **Add fixtures** |
+| Looks, none | "Looks are made for each song's sections. Play a song to see them, or make one from what's on stage." | **Save what's on stage** |
+| the set button with no set | "No setlist · Bring your song or follow your show" | **Bring your song** |
+| output, nothing found | "No lights found. Is the interface plugged in or the node on this network?" | **Search again** · **Help** |
+
+Hints, once each: the progress bar ("Tap a section to jump; the lights
+follow"), Keep this show, the GO button on the Console the first time a look
+is queued.
+
+## Integration test
+
+`apps/ignition/tests/integration.rs`, `onboarding::light_show`,
+`#[ignore = "integration: Ignition headless on a fresh data folder, fake DMX out and a synthetic song"]`.
+
+- **Arrange:** a fresh data folder; a synthetic 60 s song (quiet 20 s, loud
+  20 s with accents, quiet 20 s) written as WAV; `dmx-out-fake` answering
+  an Art-Net poll as one node; a GDTF profile for a generic RGB PAR;
+  `ManualClock` + `Executor`.
+- **Act:** Ignition headless at 1280×800 with `--own-clock`; the steps above.
+- **Assert done 1:** three sections found; the show file exists; playing on
+  the clock, the stage's master intensity is higher in the loud section
+  than the quiet ones and a hit cue fires on an accent.
+- **Assert done 2:** the fake node receives DMX on universe 1 for the 6
+  added fixtures; the order test lights them one by one.
+- **Record:** steps (budget 6 and 9), time (budget 600 s and 1200 s).
+
+## Gaps, ranked (each a small PR)
+
+| # | gap | owner |
+|---|---|---|
+| 1 | `/home` signed out: open on the demo song and starter rig, not a sign-in wall | web thread |
+| 2 | a starter rig and a demo song in the app, shown on the 3D stage on a first open | Ignition thread + content |
+| 3 | **Bring your song:** drop audio → a song with detected sections, Ignition's own clock | Ignition thread |
+| 4 | generate a show for a song from its sections and hits (the busk, saved as the sidecar) | Ignition thread |
+| 5 | Rig tab empty states and **Add fixtures** (GDTF search, count, first address, placed by type) | Ignition thread |
+| 6 | DMX node discovery (Art-Net poll, sACN) and the "Sending to…" line | Ignition thread |
+| 7 | the address check: blink in order, re-address on "No" | Ignition thread |
+| 8 | the desktop's first open doesn't wait on Ableton: own clock until a source is found | Ignition thread |
+| 9 | Import a Daslight show (the `daslight` crate) from the Rig tab | Ignition thread |
+| 10 | "NO VENUE", "No look", "No preset" replaced by the empty-state words | Ignition thread |
+| 11 | the ignition harness takes a `ClockRef` and the fake DMX out (its tests use the studio harness) | Ignition thread |
+
+**Top 5:** 1, 2, 3, 4, 5.
