@@ -245,6 +245,10 @@ pub fn Studio(ready: Ready) -> Element {
     #[cfg_attr(not(feature = "session-pages"), expect(unused_mut, reason = "only the Session views' mode switch changes it"))]
     let mut mode = use_signal(|| players.mode());
     let width = browser::use_width();
+    // Ignition's busk, one for its tabs (the Console's and the pages'): its
+    // presses go to the stage page's engine (crate::lights).
+    let busk = use_signal(launcher_model::busk::Busk::default);
+    use_context_provider(|| launcher_view::BuskShared(busk));
     let today = launcher_model::date_of(browser::today_days());
     let store = library.store.clone();
     let mut listed = use_signal({
@@ -489,10 +493,17 @@ pub fn Studio(ready: Ready) -> Element {
             }
         }
     };
+    // One handler for the page and Ignition's transport bar: a press made
+    // into what it does as Home makes it (`launcher_model::press`).
+    let on_does = EventHandler::new(on_does);
+    let on_press = EventHandler::new(move |pressed: launcher_model::Press| on_does.call(launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), pressed)));
     let shows_playing = library::setlist_of(&at.read().stack).is_some_and(|id| position.read().song.as_ref().is_some_and(|song| song.setlist == id.0));
     let playing = shows_playing && position.read().playing;
     let guide = position.read().guide;
     let tab = at.read().tab();
+    // The song's bar: the foot's, and a laptop Ignition's beside the stage.
+    let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
+    let playhead = use_memo(move || seconds().max(0.0) as f32);
     let page = match tab {
         #[cfg(feature = "session-pages")]
         Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
@@ -535,7 +546,27 @@ pub fn Studio(ready: Ready) -> Element {
                 RowKind::Song { folder: Some(folder), .. } => Some(folder.clone()),
                 _ => None,
             });
-            let props = crate::lights::LightsTabProps { tab, realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)), width: width(), library: library.clone(), seconds: song, folder };
+            // A laptop's width: the transport and the song's progress where the
+            // desktop draws its arrangement (the Console beside the stage).
+            let wide = width() > launcher_view::PHONE_WIDTH;
+            let arrangement = wide.then(|| {
+                rsx! {
+                    launcher_view::ArrangementBar { playing, on_press,
+                        progress: rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned() } },
+                    }
+                }
+            });
+            let on_open = EventHandler::new(move |tab: Tab| on_does.call(Does::Go(at.peek().show_tab(tab))));
+            let props = crate::lights::LightsTabProps {
+                tab,
+                realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)),
+                width: width(),
+                library: library.clone(),
+                seconds: song,
+                folder,
+                arrangement,
+                on_open: Some(on_open),
+            };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Ignition(props) } }
         }
         #[cfg(feature = "chart-pages")]
@@ -545,8 +576,6 @@ pub fn Studio(ready: Ready) -> Element {
         },
         _ => rsx! {},
     };
-    let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
-    let playhead = use_memo(move || seconds().max(0.0) as f32);
     let progress = Some(rsx! {
         progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true }
     });

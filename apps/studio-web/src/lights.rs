@@ -26,8 +26,35 @@ pub fn stage() -> String {
 }
 
 #[component]
-pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props(default)] seconds: Option<f64>, #[props(default)] folder: Option<String>) -> Element {
+pub fn LightsTab(
+    tab: Tab,
+    realtime: bool,
+    width: f64,
+    library: Library,
+    #[props(default)] seconds: Option<f64>,
+    #[props(default)] folder: Option<String>,
+    /// A laptop's arrangement, the transport and the song's progress (none:
+    /// a phone's page).
+    #[props(default)]
+    arrangement: Option<Element>,
+    /// A page of Ignition's opened (the Console's look and colour chips).
+    #[props(default)]
+    on_open: Option<EventHandler<Tab>>,
+) -> Element {
     let _ = width;
+    // The Console's asks: what its busk (the page's, shared) asks of the
+    // desk goes to the stage page's engine; a page asked for opens.
+    let on_light = EventHandler::new(move |ask: launcher_model::live_fx::LightAsk| match ask {
+        launcher_model::live_fx::LightAsk::Drives(drives) => post_drives(&drives),
+        launcher_model::live_fx::LightAsk::Open(tab) => {
+            if let Some(open) = on_open {
+                open.call(tab);
+            }
+        }
+        // Not wired on the web yet: the desk's looks, effects, tags and
+        // presets, and AUTO's planner, which read the desk the page hasn't.
+        _ => {}
+    });
     let status = match (realtime, seconds) {
         (true, _) => "Realtime · the stage".to_owned(),
         (false, Some(_)) => "The song's show".to_owned(),
@@ -44,6 +71,8 @@ pub fn LightsTab(tab: Tab, realtime: bool, width: f64, library: Library, #[props
             shows,
             at: seconds.unwrap_or(0.0),
             feed: rsx! { IgnitionStage { org, seconds, show, library: library.clone() } },
+            on_light,
+            arrangement,
         }
     }
 }
@@ -158,6 +187,30 @@ fn lights_query() -> String {
     }
     #[cfg(not(target_arch = "wasm32"))]
     String::new()
+}
+
+/// `{"drives": [...]}` posted to the stage's frame: what the page's busk
+/// asked of the desk, done by Ignition's engine there.
+fn post_drives(drives: &[launcher_model::busk::Drive]) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        let Some(frame) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.get_element_by_id("ignition-stage-frame"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlIFrameElement>().ok())
+            .and_then(|frame| frame.content_window())
+        else {
+            return;
+        };
+        let Ok(text) = serde_json::to_string(drives) else { return };
+        let Ok(value) = js_sys::JSON::parse(&text) else { return };
+        let message = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&message, &"drives".into(), &value);
+        let _ = frame.post_message(&message, "*");
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = drives;
 }
 
 /// `{"song": seconds | null}` posted to the stage's frame.

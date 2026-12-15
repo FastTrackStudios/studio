@@ -24,6 +24,11 @@ futures-timer.workspace = true
 # (std's panics there).
 web-time.workspace = true
 
+# In a browser the timers wait on `setTimeout`: futures-timer's own clock is
+# std's `Instant`, which panics there (the Console's beat on a laptop's page).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-timer = { workspace = true, features = ["wasm-bindgen"] }
+
 [dev-dependencies]
 # The foot laid out by Blitz with no screen (`tests::the_pill_sits_where_it_would_with_no_dots`).
 headless-window.workspace = true

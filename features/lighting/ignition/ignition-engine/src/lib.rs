@@ -207,6 +207,12 @@ impl Ignition {
         self.lights = next;
     }
 
+    /// What a busk elsewhere asked of the desk (a page's Console, holding
+    /// the busk itself), done as this engine's own busk's would be.
+    pub fn drive_from_page(&mut self, drives: Vec<Drive>) {
+        self.drive(drives);
+    }
+
     /// What the busk asks, done (apps/studio `lights_busk::drive_with`,
     /// for what reaches the desk).
     fn drive(&mut self, drives: Vec<Drive>) {
