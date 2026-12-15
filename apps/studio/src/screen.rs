@@ -3380,26 +3380,40 @@ pub fn ChartSheet(
         let project = reading.project.read();
         let song = song();
         let named = if song.is_empty() { chart_editing::UNTITLED } else { song.as_str() };
-        (chart_editing::page(&project, named), chart_editing::chart_source(&project, named).map(|text| launcher_home::titled(&text, &song)).unwrap_or_default())
+        let text = chart_editing::chart_source(&project, named).map(|text| launcher_home::titled(&text, &song)).unwrap_or_default();
+        (chart_editing::page(&project, named), text, project.tempo.clone())
     });
+    // This person's transpose, for this window only: Keyflow's reading bar.
+    let held = use_signal(keyflow_pages::model::Reading::default);
     let playhead = f64::from((screen.playhead)());
     let running = screen.clone();
     let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
     let seeking = screen.clone();
-    let (page, text) = read();
+    let (page, text, tempo) = read();
+    let transpose = held().transpose;
+    let tools = !stand && !bare;
+    let written_in = keyflow_pages::chart::key_label(&text, transpose);
     rsx! {
-        div { style: "width:{width}px;{height} display:flex;",
-            notation_view::EngravedPage {
-                stand,
-                quiet: bare,
-                bleed: bare,
-                song: song(),
-                text,
-                page,
-                execute,
-                width,
-                playhead,
-                onseek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+        div { style: "width:{width}px;{height} display:flex; flex-direction:column;",
+            if tools {
+                style { {keyflow_pages::tokens::sheet()} }
+                keyflow_pages::chart::ReadingBar { reading: held, parts: Vec::new(), written_in }
+            }
+            div { style: "flex:1; min-height:0; display:flex;",
+                keyflow_pages::chart::ChartSheet {
+                    title: song(),
+                    text,
+                    page,
+                    tempo,
+                    width,
+                    transpose,
+                    playhead,
+                    on_seek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+                    execute,
+                    stand,
+                    quiet: bare,
+                    bleed: bare,
+                }
             }
         }
     }

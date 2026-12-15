@@ -1,0 +1,18 @@
+[package]
+name = "keyflow-web-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keyflow in a browser, wired: the demo set's charts in memory (the account's setlists next)"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+keyflow-pages.workspace = true
+# The demo set: keyflow's own fixture charts laid out as songs.
+library-bundle.workspace = true
+chart-editing.workspace = true
+part-charts.workspace = true
+tracing.workspace = true

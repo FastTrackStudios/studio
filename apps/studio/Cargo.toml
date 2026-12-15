@@ -187,6 +187,8 @@ midi-item.workspace = true
 # named `chart` actions.
 chart.workspace = true
 notation-view.workspace = true
+# The one chart view: Keyflow's, with its transpose bar (docs/apps.md, Keyflow).
+keyflow-pages.workspace = true
 chart-editing.workspace = true
 # The lyrics panel, under the chart in Chart and Lyrics: the chart's words, lit
 # as they're sung.

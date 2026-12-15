@@ -1,0 +1,67 @@
+[package]
+name = "keyflow-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "keyflow"
+description = "Keyflow, the charts: setlists of charts in each reader's key and part, following a playing Session"
+
+[package.metadata.style]
+kind = "app"
+
+[[bin]]
+name = "keyflow"
+path = "src/main.rs"
+
+[[bin]]
+name = "keyflow-ios"
+path = "src/bin/keyflow-ios.rs"
+required-features = ["phone"]
+
+[features]
+# The iPhone and iPad app (`keyflow-ios`): the library in the app's
+# Documents, given the made-up set on a first launch.
+phone = []
+
+[dependencies]
+# The screens.
+keyflow-pages.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+keyflow-desktop-assembly.workspace = true
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# Where the library is: Studio's configuration; the phone's made-up set.
+studio-config.workspace = true
+library-bundle.workspace = true
+setlist-files.workspace = true
+dirs = "7"
+tracing.workspace = true
+# The window (Blitz), and `shot`: the window drawn with no screen.
+dioxus.workspace = true
+dioxus-native.workspace = true
+headless-window.workspace = true
+
+# In a browser: the web assembly's host, drawn in the DOM.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+keyflow-web-assembly.workspace = true
+dioxus = { workspace = true, features = ["web"] }
+
+# iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
+
+[dev-dependencies]
+# tests/integration.rs: a Session on an in-memory show link, on a manual clock.
+carrier.workspace = true
+carrier-fake.workspace = true
+deterministic.workspace = true
+show-link.workspace = true
+show-follow.workspace = true
+show-position.workspace = true
+library-bundle.workspace = true
+setlist-files.workspace = true
+tempfile = "3"

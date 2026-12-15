@@ -11495,6 +11495,56 @@ name = "keyflow-annotate"
 version = "26.12.3"
 
 [[package]]
+name = "keyflow-app"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "deterministic",
+ "dioxus",
+ "dioxus-native",
+ "dirs",
+ "headless-window",
+ "keyflow-desktop-assembly",
+ "keyflow-pages",
+ "keyflow-web-assembly",
+ "library-bundle",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
+ "setlist-files",
+ "show-follow",
+ "show-link",
+ "show-position",
+ "studio-config",
+ "telemetry",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "keyflow-desktop-assembly"
+version = "26.12.3"
+dependencies = [
+ "carrier",
+ "chart",
+ "chart-editing",
+ "follower",
+ "keyflow-pages",
+ "lan-carrier",
+ "library-bundle",
+ "part-charts",
+ "project",
+ "session-text",
+ "setlist",
+ "setlist-files",
+ "song",
+ "tempfile",
+ "tempo-map",
+ "tracing",
+]
+
+[[package]]
 name = "keyflow-lang"
 version = "26.12.3"
 dependencies = [
@@ -11520,6 +11570,32 @@ dependencies = [
  "telemetry",
  "tokio",
  "tower-lsp",
+]
+
+[[package]]
+name = "keyflow-pages"
+version = "26.12.3"
+dependencies = [
+ "chart",
+ "chart-editing",
+ "chord-chart",
+ "dioxus",
+ "futures-timer",
+ "keyflow-lang",
+ "notation-view",
+ "tempo-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "keyflow-web-assembly"
+version = "26.12.3"
+dependencies = [
+ "chart-editing",
+ "keyflow-pages",
+ "library-bundle",
+ "part-charts",
+ "tracing",
 ]
 
 [[package]]
@@ -21451,6 +21527,7 @@ dependencies = [
  "key-profiles",
  "key-sequence",
  "keyboard-focus",
+ "keyflow-pages",
  "kurbo 0.13.1",
  "lan-carrier",
  "launcher-home",

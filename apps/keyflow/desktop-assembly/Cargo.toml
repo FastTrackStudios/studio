@@ -1,0 +1,33 @@
+[package]
+name = "keyflow-desktop-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keyflow on a desktop, wired: the library from the folders Studio keeps, and joining a playing Session over its show link"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+# The screens' host, and what they show.
+keyflow-pages.workspace = true
+# The sets and songs, from their folders; each song's session for its chart.
+setlist.workspace = true
+setlist-files.workspace = true
+song.workspace = true
+library-bundle.workspace = true
+session-text.workspace = true
+project.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
+part-charts.workspace = true
+tempo-map.workspace = true
+# Joining a Session: the show link's network carrier and every app's one follower.
+carrier.workspace = true
+lan-carrier.workspace = true
+follower.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

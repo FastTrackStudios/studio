@@ -405,7 +405,7 @@ changes):
 | crate | kind | holds |
 |---|---|---|
 | `features/music/chord-charts/keyflow-pages` | ui | the screens: Home (join, setlists), a set's songs, the chart (`notation_view::EngravedPage` on the transposed text) with its part and transpose bar; the pure model under them (the library as values, what is open, a person's view, a join code, which song and place a followed show means) |
-| `apps/keyflow/desktop-assembly` (`keyflow-assembly`) | assembly | the library from its folders (`setlist-files`, `studio-config`), joining a Session (`lan-carrier` + `follower` on the show link) |
+| `apps/keyflow/desktop-assembly` (`keyflow-desktop-assembly`) | assembly | the library from its folders (`setlist-files`, `studio-config`), joining a Session (`lan-carrier` + `follower` on the show link) |
 | `apps/keyflow/web-assembly` (`keyflow-web-assembly`) | assembly | the browser's library (the demo set, then the account's vault) |
 | `apps/keyflow` (`keyflow-app`) | app | `keyflow` (desktop) and `keyflow-ios` (phone and iPad, feature `phone`), thin; its `Dioxus.toml` for `dx bundle` |
 

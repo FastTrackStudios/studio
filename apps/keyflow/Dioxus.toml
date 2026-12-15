@@ -1,0 +1,57 @@
+# Keyflow's app build: `dx bundle` makes the macOS .app/.dmg and the iOS
+# app from this file (scripts/bundle/macos.sh, scripts/bundle/ios.sh with
+# APP=keyflow). What ships: `keyflow` (the window). No engine: Keyflow
+# reads charts and follows Session, nothing else.
+
+[application]
+name = "Keyflow"
+
+[web.app]
+title = "Keyflow"
+# Served at the root of its own subdomain (keyflow.fasttrackstudio.app), so
+# no base_path. `just web-app-keyflow` builds it.
+
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+level = "z"
+
+[bundle]
+identifier = "app.fasttrackstudio.keyflow.mac"
+publisher = "FastTrackStudios"
+category = "Music"
+copyright = "© FastTrackStudios"
+short_description = "Keyflow: your charts, in your key, following the band"
+
+[bundle.macos]
+minimum_system_version = "13.0"
+hardened_runtime = true
+# Written by scripts/bundle/macos.sh from bundle/Info.plist.in.
+info_plist_path = "../../target/bundle/Info.plist"
+
+[ios]
+deployment_target = "16.0"
+
+[ios.plist]
+# What iOS shows under the icon.
+CFBundleDisplayName = "Keyflow"
+CFBundlePackageType = "APPL"
+MinimumOSVersion = "16.0"
+UILaunchScreen = {}
+UIUserInterfaceStyle = "Dark"
+# Joining a playing Session on the band's network.
+NSLocalNetworkUsageDescription = "Keyflow follows a playing Session on your network."
+ITSAppUsesNonExemptEncryption = false
+CADisableMinimumFrameDurationOnPhone = true
+# Songs and setlists in the Files app (Documents).
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+# Phone and iPad, either way up.
+UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
+
+# The UIScene lifecycle, with the app's own scene delegate (src/ios_scene.rs).
+[ios.plist.UIApplicationSceneManifest]
+UIApplicationSupportsMultipleScenes = false
+[ios.plist.UIApplicationSceneManifest.UISceneConfigurations]
+UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", UISceneDelegateClassName = "KeyflowSceneDelegate" }]

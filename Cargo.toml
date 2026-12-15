@@ -201,6 +201,9 @@ hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 ignition-engine = { path = "features/lighting/ignition/ignition-engine" }
 ignition-library = { path = "features/lighting/ignition/ignition-library" }
 ignition-link = { path = "features/lighting/ignition/ignition-link" }
+keyflow-desktop-assembly = { path = "apps/keyflow/desktop-assembly" }
+keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
+keyflow-web-assembly = { path = "apps/keyflow/web-assembly" }
 lan-carrier = { path = "features/session/carriers/lan-carrier" }
 launcher-home = { path = "features/places/launcher/launcher-home" }
 launcher-model = { path = "features/places/launcher/launcher-model" }

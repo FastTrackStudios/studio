@@ -68,14 +68,17 @@ mode="${1:-sim}"
 # ignition (apps/ignition's `ignition-ios`; app.fasttrackstudio.ignition),
 # session (apps/session's `session-ios`; app.fasttrackstudio.session) or
 # signal (apps/signal's `signal-ios`; app.fasttrackstudio.signal: no stage,
-# no lighting data, no LIBRARY; it gives itself the made-up set).
+# no lighting data, no LIBRARY; it gives itself the made-up set) or
+# keyflow (apps/keyflow's `keyflow-ios`; app.fasttrackstudio.keyflow: the
+# charts only, the same as signal's bundle).
 APP="${APP:-studio}"
 case "$APP" in
     studio) bundle_id_default=app.fasttrackstudio.studio.rewrite ;;
     ignition) bundle_id_default=app.fasttrackstudio.ignition ;;
     session) bundle_id_default=app.fasttrackstudio.session ;;
     signal) bundle_id_default=app.fasttrackstudio.signal ;;
-    *) echo "APP is studio, ignition, session or signal, not $APP" >&2; exit 2 ;;
+    keyflow) bundle_id_default=app.fasttrackstudio.keyflow ;;
+    *) echo "APP is studio, ignition, session, signal or keyflow, not $APP" >&2; exit 2 ;;
 esac
 # Ignition plays no audio: no reference proxies unless asked.
 proxies="${PROXIES:-1}"
@@ -120,8 +123,8 @@ out="$ROOT/target/dx/$APP-ios/$profile/ios"
 app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
 
-# Signal has no stage, no lights and no bundled show: done once signed.
-if [ "$APP" != signal ]; then
+# Signal and Keyflow have no stage, no lights and no bundled show: done once signed.
+if [ "$APP" != signal ] && [ "$APP" != keyflow ]; then
 # The stage's files, beside the program: the venue, the fixture profiles,
 # the stage's meshes and the recording.
 data="$ROOT/features/lighting/shared/lighting-data/data"

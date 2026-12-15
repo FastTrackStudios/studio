@@ -641,8 +641,14 @@ web-app-fasttrackstudio:
     cd apps/fasttrackstudio && dx bundle --platform web -p fasttrackstudio --release
     just engine-into target/dx/fasttrackstudio/release/web/public/engine
 
-# All four.
-web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudio
+# Keyflow, the charts (keyflow.fasttrackstudio.app): its own app crate's web
+# build, served as it is from target/dx/keyflow-app/release/web/public. No engine.
+web-app-keyflow:
+    rm -rf target/dx/keyflow-app/release/web/public
+    cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
+
+# All five.
+web-apps: web-app-session web-app-ignition web-app-signal web-app-fasttrackstudio web-app-keyflow
 
 # The three apps' bundles in headless Chrome: each opens on a set's
 # Overview, Open goes into its view, each of its tabs shows; screenshots
