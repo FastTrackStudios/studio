@@ -503,11 +503,12 @@ fn RigDesk(desk: PhoneDesk, press: Callback<DeskPress>, outputs: Vec<(String, bo
             }
         }
         div { class: "dk-outputs",
-            for (name , works) in outputs {
-                div { key: "{name}", class: if works { "dk-output on" } else { "dk-output" }, "data-lights-output": "{name}",
+            // What works only: an output not built yet is no row to press.
+            for (name , _) in outputs.into_iter().filter(|(_, works)| *works) {
+                div { key: "{name}", class: "dk-output on", "data-lights-output": "{name}",
                     span { class: "dk-output-dot" }
                     span { class: "dk-output-name", "{name}" }
-                    span { class: "dk-output-state", if works { "Sending" } else { "Coming" } }
+                    span { class: "dk-output-state", "Sending" }
                 }
             }
         }

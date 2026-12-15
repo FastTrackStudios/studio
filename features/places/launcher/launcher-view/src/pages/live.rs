@@ -288,6 +288,19 @@ const PLACES: u16 = 20;
 /// A fader across the page, 0 to 1: its marks named along it, the value
 /// lit, a value waiting (GO MODE) ringed, what it reads (`Glow 45%`) by
 /// its label. Pressed or dragged across.
+/// How far a fader's mark at `at` (0 to 1) is shifted from its point, % of
+/// its own width: centred on it, but an end's kept inside the track (the
+/// first mark at the left edge ran past it and over the fader's name).
+fn mark_shift(at: f32) -> i32 {
+    if at < 0.08 {
+        0
+    } else if at > 0.92 {
+        -100
+    } else {
+        -50
+    }
+}
+
 #[component]
 fn Fader(label: &'static str, value: f32, queued: Option<f32>, marks: Vec<(f32, String)>, set: EventHandler<f32>, #[props(default)] reading: Option<String>) -> Element {
     let named = reading.as_ref().map_or_else(|| label.to_owned(), |reads| format!("{label} · {reads}"));
@@ -319,7 +332,7 @@ fn Fader(label: &'static str, value: f32, queued: Option<f32>, marks: Vec<(f32, 
             div { class: "lv-fader-marks",
                 span { class: "lv-fader-label", "data-live-reading": reading.clone().unwrap_or_default(), "{named}" }
                 for (at , name) in marks {
-                    span { key: "{name}", class: if (at - value).abs() < 0.13 { "lv-mark on" } else { "lv-mark" }, style: "left:{(at * 100.0).round()}%;", "{name}" }
+                    span { key: "{name}", class: if (at - value).abs() < 0.13 { "lv-mark on" } else { "lv-mark" }, style: "left:{(at * 100.0).round()}%; transform:translateX({mark_shift(at)}%);", "{name}" }
                 }
             }
         }
