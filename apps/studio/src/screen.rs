@@ -1983,7 +1983,12 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
     let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
     // Ignition says where its sound goes, beside the link.
     let ignition = crate::launch::product() == crate::launch::Product::Ignition;
-    let audio_width = if ignition { crate::audio_face::WIDTH + crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH } else { 0.0 };
+    // A narrow window (a phone held sideways) keeps the setlist bar its room:
+    // the audio face goes first, then the phones' chip.
+    let chip = screen.lights_chip.read().is_some();
+    let fixed = crate::link_mode::FACE_WIDTH + if ignition { crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH } else { 0.0 };
+    let Faces { audio, chip } = faces_shown(width, fixed, Faces { audio: ignition, chip });
+    let audio_width = if ignition { crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH } else { 0.0 } + if audio { crate::audio_face::WIDTH } else { 0.0 };
     let reading = screen.clone();
     let read_audio = use_callback(move |()| reading.audio_now());
     let monitoring = screen.clone();
@@ -2011,17 +2016,21 @@ pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
                     playhead: screen.playhead,
                     left_at: screen.left_at,
                     navigator: screen.navigator,
-                    width: width - crate::link_mode::FACE_WIDTH - audio_width - if screen.lights_chip.read().is_some() { crate::lights_link::CHIP_WIDTH } else { 0.0 },
+                    width: width - crate::link_mode::FACE_WIDTH - audio_width - if chip { crate::lights_link::CHIP_WIDTH } else { 0.0 },
                     on_perform,
                 }
             }
             // Whether phones can drive the lights (the pass, how many are
             // on): on every screenset, Home and Venue too.
-            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+            if chip {
+                crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+            }
             if ignition {
                 crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
                 crate::dmx_blind::DmxBlindFace { read: read_blind, on_blind }
-                crate::audio_face::AudioFace { read: read_audio, on_monitor }
+                if audio {
+                    crate::audio_face::AudioFace { read: read_audio, on_monitor }
+                }
             }
             // The mode selector, at the bar's right end (old Studio's
             // Stems | Reference switch's place).
@@ -2512,6 +2521,48 @@ pub const CHART_OVER_THE_ARRANGEMENT: f32 = 0.6;
 /// (the chart) sizes itself by.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WindowSize(pub u32, pub u32);
+
+/// The least the title bar's setlist bar keeps (its switch, switcher and
+/// steps), px, before an optional face gives way.
+const SET_BAR_LEAST: f64 = 360.0;
+
+/// The title bar's optional faces: shown or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Faces {
+    /// Where the sound goes (Ignition's).
+    audio: bool,
+    /// The phones' link chip.
+    chip: bool,
+}
+
+/// Which of `wanted` fit in a title bar `width` wide beside `fixed` px of
+/// faces that always show, the setlist bar keeping [`SET_BAR_LEAST`]: the
+/// audio face gives way first, then the phones' chip.
+fn faces_shown(width: f64, fixed: f64, wanted: Faces) -> Faces {
+    let room = |faces: Faces| {
+        width - fixed - if faces.audio { crate::audio_face::WIDTH } else { 0.0 } - if faces.chip { crate::lights_link::CHIP_WIDTH } else { 0.0 }
+    };
+    [wanted, Faces { audio: false, ..wanted }, Faces { audio: false, chip: false }]
+        .into_iter()
+        .find(|faces| room(*faces) >= SET_BAR_LEAST)
+        .unwrap_or(Faces { audio: false, chip: false })
+}
+
+#[cfg(test)]
+mod faces_tests {
+    use super::{Faces, faces_shown};
+
+    #[test]
+    fn a_narrow_title_bar_lets_the_audio_face_go_then_the_chip() {
+        let all = Faces { audio: true, chip: true };
+        let fixed = 206.0 + 150.0 + 112.0;
+        assert_eq!(faces_shown(1440.0, fixed, all), all, "a laptop: every face");
+        assert_eq!(faces_shown(1194.0, fixed, all), all, "an iPad: every face");
+        assert_eq!(faces_shown(1010.0, fixed, all), Faces { audio: false, chip: true }, "narrower: the audio face gives way");
+        assert_eq!(faces_shown(844.0, fixed, all), Faces { audio: false, chip: false }, "a phone sideways: both");
+        assert_eq!(faces_shown(844.0, fixed, Faces { audio: false, chip: false }), Faces { audio: false, chip: false });
+    }
+}
 
 impl Default for WindowSize {
     fn default() -> Self {

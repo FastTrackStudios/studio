@@ -191,11 +191,9 @@ pub fn LightsView(
                 div { class: if busk_side { "ln-lw-controls busk" } else { "ln-lw-controls" }, "data-lights-controls-side": "", {controls} }
                 div { class: "ln-lw-right",
                     div { class: "ln-lw-feed", "data-lights-feed": "",
+                        // No badge over the stage here: every tab's controls
+                        // beside it have Live · Queued · Blind (not twice).
                         {feed}
-                        // The Console beside it has the badge (hold to change): not twice.
-                        if lit && !busk_side {
-                            div { class: "lv-badge-at", crate::pages::live::ViewBadge { on_light: light } }
-                        }
                     }
                     div { class: "ln-lw-arrangement", "data-lights-arrangement": "", {arrangement} }
                 }
