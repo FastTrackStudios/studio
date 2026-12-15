@@ -332,6 +332,16 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
             }),
+            // A profile made in Build, loaded as the rig chooser loads one.
+            load_rig: Some(EventHandler::new({
+                let host = host.clone();
+                move |name: String| {
+                    host.0.load_rig(&name);
+                    let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
+                    round.set(next);
+                    made += 1;
+                }
+            })),
             // The layout choices (the switches' layout), kept across starts.
             prefs: Some(signal_live_view::PrefsHost {
                 now: signal_live_view::ViewPrefs::from_json(&host.0.view_prefs()),
