@@ -1,0 +1,495 @@
+//! Hosting VST3 plug-ins: [`Vst3Host`] does `plugin_host::PluginHost`'s job
+//! for the `vst3:` format, on the `vst3` bindings (MIT OR Apache-2.0,
+//! generated from Steinberg's MIT-licensed SDK). Only an assembly depends
+//! on it.
+//!
+//! - **Threads.** Every call VST3 makes on the main thread is made on one
+//!   thread the host owns ([`main_thread`]); the rest of the engine calls
+//!   the service from wherever it likes and waits for its answer.
+//! - **Modules.** A bundle's library is loaded once, entered (`ModuleEntry`,
+//!   `BundleEntry`, `InitDll`), its factory kept while anything it made
+//!   lives, and left (`ModuleExit`…) after.
+//! - **Finding plug-ins.** `.vst3` bundles under the folders, each class in
+//!   the "Audio Module Class" category a plug-in, named `vst3:<class id>`
+//!   ([`objects::class_id_text`]); its ports are its component's buses.
+//!   Read in this process for now (the scan helper out of process is the
+//!   next step, shared by every format).
+//! - **An instance** is a component, its audio processor and its edit
+//!   controller (one object or two, joined by their connection points), the
+//!   controller kept in step with the component's state. Values are VST3's
+//!   own normalized values; the plug-in prints and reads them. A value set
+//!   goes to the controller at once, and to the component with its next
+//!   block. Its state is the component's bytes and the controller's.
+//! - **Not yet:** the editor (`IPlugView` needs a window of the host's;
+//!   `NoEditor`), messages between the two halves made by the host
+//!   (`IHostApplication::createInstance`), and reloading a rebuilt bundle.
+
+// The bindings' enum constants are `c_int` on Windows and `c_uint`
+// elsewhere: a cast that's a no-op here is needed there.
+#![allow(clippy::unnecessary_cast)]
+
+pub mod main_thread;
+pub mod module;
+pub mod objects;
+
+mod instance;
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use parameters::{Normalized, Parameter, ParameterId};
+use plugin_host::{
+    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError, PluginHost, PluginId,
+    ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
+};
+use vst3::{
+    ComPtr,
+    Steinberg::{IPlugView, TUID, Vst::IAudioProcessorTrait},
+};
+
+use crate::{instance::Made, main_thread::MainThread, module::Module};
+
+/// How the host is set up (by the assembly).
+#[derive(Debug, Clone, Default)]
+pub struct Setup {
+    /// Every folder to look for `.vst3`s in, in order.
+    pub folders: Vec<PathBuf>,
+    /// Whether plug-ins' editors are made: the controller's view, kept for
+    /// a window to show it in (the app's, not built yet). Off, a request
+    /// for one is `NoEditor`.
+    pub editors: bool,
+}
+
+/// What the host's main thread keeps. Instances are dropped before the
+/// modules that made them (field order).
+#[derive(Default)]
+pub struct HostState {
+    instances: BTreeMap<InstanceId, Hosted>,
+    modules: BTreeMap<PathBuf, Rc<Module>>,
+    found: BTreeMap<PluginId, (Descriptor, TUID)>,
+    health: BTreeMap<PluginId, Health>,
+    scanned: bool,
+}
+
+/// One instance and where it is in its life.
+struct Hosted {
+    plugin: PluginId,
+    /// The class it was made from, and the bundle (the original's path,
+    /// after a reload too).
+    class: TUID,
+    bundle: PathBuf,
+    /// Its editor's view while open. Dropped before `made` (field order).
+    editor: Option<(ComPtr<IPlugView>, EditorToken)>,
+    made: Made,
+    lifecycle: Lifecycle,
+}
+
+/// The VST3 host. A clone is the same host.
+#[derive(Clone)]
+pub struct Vst3Host(Arc<Inner>);
+
+struct Inner {
+    setup: Setup,
+    main: MainThread<HostState>,
+    next: AtomicU64,
+}
+
+impl Vst3Host {
+    pub fn new(setup: Setup) -> Vst3Host {
+        Vst3Host(Arc::new(Inner {
+            setup,
+            main: MainThread::start("vst3 host"),
+            next: AtomicU64::new(1),
+        }))
+    }
+
+    fn call<R: Send + 'static>(&self, job: impl FnOnce(&mut HostState) -> R + Send + 'static) -> R {
+        self.0.main.call(job)
+    }
+
+    /// Scan these bundles only, adding what they hold to what's known.
+    pub fn scan_bundles(&self, bundles: &[PathBuf]) -> ScanReport {
+        let bundles = bundles.to_vec();
+        self.call(move |state| scan_into(state, &bundles, false))
+    }
+
+    fn with_instance<R: Send + 'static>(
+        &self,
+        instance: InstanceId,
+        job: impl FnOnce(&mut Hosted) -> Result<R, PluginError> + Send + 'static,
+    ) -> Result<R, PluginError> {
+        self.call(move |state| job(state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?))
+    }
+}
+
+/// What's in `bundles`, added to what's known; `whole` (every folder was
+/// read) replaces what was known.
+fn scan_into(state: &mut HostState, bundles: &[PathBuf], whole: bool) -> ScanReport {
+    let mut report = ScanReport::default();
+    if whole {
+        state.found.retain(|id, _| state.health.get(id).is_some_and(Health::is_blocked));
+        state.scanned = true;
+    }
+    for bundle in bundles {
+        match module_of(state, bundle) {
+            Err(why) => report.failed.push(ScanFailure {
+                path: bundle.display().to_string(),
+                why,
+            }),
+            Ok(module) => describe_module(state, &module, &mut report),
+        }
+    }
+    report
+}
+
+/// `bundle`'s module, loaded once.
+fn module_of(state: &mut HostState, bundle: &Path) -> Result<Rc<Module>, String> {
+    if let Some(module) = state.modules.get(bundle) {
+        return Ok(Rc::clone(module));
+    }
+    let module = Rc::new(Module::load(bundle)?);
+    state.modules.insert(bundle.to_path_buf(), Rc::clone(&module));
+    Ok(module)
+}
+
+fn describe_module(state: &mut HostState, module: &Rc<Module>, report: &mut ScanReport) {
+    for class in module.classes().into_iter().filter(module::Class::is_plugin) {
+        let id = PluginId::new(Format::Vst3, objects::class_id_text(&class.id));
+        if state.health.get(&id).is_some_and(Health::is_blocked) {
+            report.blocked.push(id);
+            continue;
+        }
+        match Made::new(Rc::clone(module), &class.id) {
+            Ok(made) => {
+                let descriptor = Descriptor {
+                    id: id.clone(),
+                    name: class.name.clone(),
+                    vendor: class.vendor.clone(),
+                    version: class.version.clone(),
+                    instrument: class.is_instrument() || (made.ports.midi_in && made.ports.audio_in.is_empty()),
+                    ports: made.ports.clone(),
+                    path: Some(module.bundle.display().to_string()),
+                    host_extensions: Vec::new(),
+                };
+                state.found.insert(id, (descriptor.clone(), class.id));
+                report.found.push(descriptor);
+            }
+            Err(why) => report.failed.push(ScanFailure {
+                path: module.bundle.display().to_string(),
+                why: format!("{id}: {why}"),
+            }),
+        }
+    }
+}
+
+impl PluginHost for Vst3Host {
+    fn scan(&self, formats: Vec<Format>) -> ScanReport {
+        if !formats.contains(&Format::Vst3) {
+            return ScanReport::default();
+        }
+        let bundles = module::bundles_in(&self.0.setup.folders);
+        self.call(move |state| scan_into(state, &bundles, true))
+    }
+
+    fn plugins(&self) -> Vec<Descriptor> {
+        self.call(|state| state.found.values().map(|(descriptor, _)| descriptor.clone()).collect())
+    }
+
+    fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
+        if id.format != Format::Vst3 {
+            return Err(PluginError::NoSuchPlugin { id: id.to_string() });
+        }
+        let bundles = module::bundles_in(&self.0.setup.folders);
+        self.call(move |state| {
+            if !state.scanned {
+                scan_into(state, &bundles, true);
+            }
+            state.found.get(&id).map(|(descriptor, _)| descriptor.clone()).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })
+        })
+    }
+
+    fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
+        if let Health::Blocked { why } = self.health(id.clone()) {
+            return Err(PluginError::Blocked { id: id.to_string(), why });
+        }
+        let descriptor = self.describe(id.clone())?;
+        let instance = InstanceId(self.0.next.fetch_add(1, Ordering::Relaxed));
+        self.call(move |state| {
+            if let Some(Health::Blocked { why }) = state.health.get(&id) {
+                return Err(PluginError::Blocked { id: id.to_string(), why: why.clone() });
+            }
+            let failed = |why: String| PluginError::LoadFailed { id: id.to_string(), why };
+            let bundle = PathBuf::from(descriptor.path.clone().unwrap_or_default());
+            let class = state.found.get(&id).map(|(_, class)| *class).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })?;
+            let module = module_of(state, &bundle).map_err(failed)?;
+            let made = Made::new(module, &class).map_err(failed)?;
+            state.instances.insert(
+                instance,
+                Hosted {
+                    plugin: id,
+                    class,
+                    bundle,
+                    editor: None,
+                    made,
+                    lifecycle: Lifecycle::Inactive,
+                },
+            );
+            Ok(instance)
+        })
+    }
+
+    fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
+        self.call(move |state| {
+            let hosted = state.instances.remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+            if hosted.lifecycle.is_processing() {
+                // SAFETY: a live processor, stopped before its component goes.
+                unsafe { hosted.made.processor.setProcessing(0) };
+            }
+            if matches!(hosted.lifecycle, Lifecycle::Active { .. } | Lifecycle::Processing { .. }) {
+                hosted.made.deactivate();
+            }
+            Ok(())
+        })
+    }
+
+    fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {
+        self.with_instance(instance, move |hosted| {
+            Ok(Instance {
+                id: instance,
+                plugin: hosted.plugin.clone(),
+                lifecycle: hosted.lifecycle.clone(),
+                latency: hosted.made.latency(),
+                tail: hosted.made.tail(),
+                editor: hosted.editor.as_ref().map(|(_, token)| *token),
+            })
+        })
+    }
+
+    fn execute(&self, action: InstanceAction) -> Result<(), PluginError> {
+        self.with_instance(action.instance(), move |hosted| {
+            let next = hosted.lifecycle.apply(&action)?;
+            match action {
+                InstanceAction::Activate { rate, max_frames, .. } => hosted
+                    .made
+                    .activate(rate, max_frames)
+                    .map_err(|why| PluginError::LoadFailed { id: hosted.plugin.to_string(), why })?,
+                InstanceAction::Deactivate { .. } => hosted.made.deactivate(),
+                // SAFETY: a live, active processor.
+                InstanceAction::StartProcessing { .. } => unsafe {
+                    hosted.made.processor.setProcessing(1);
+                },
+                // SAFETY: a live processor that is processing.
+                InstanceAction::StopProcessing { .. } => unsafe {
+                    hosted.made.processor.setProcessing(0);
+                },
+            }
+            hosted.lifecycle = next;
+            Ok(())
+        })
+    }
+
+    fn parameters(&self, instance: InstanceId) -> Result<Vec<Parameter>, PluginError> {
+        self.with_instance(instance, |hosted| Ok(hosted.made.parameters.iter().map(|(_, parameter)| parameter.clone()).collect()))
+    }
+
+    fn value(&self, instance: InstanceId, parameter: ParameterId) -> Result<Normalized, PluginError> {
+        self.with_instance(instance, move |hosted| Ok(hosted.made.value(known(hosted, &parameter)?)))
+    }
+
+    fn set_value(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<(), PluginError> {
+        self.with_instance(instance, move |hosted| {
+            let id = known(hosted, &parameter)?;
+            hosted.made.set_value(id, on_its_step(hosted, id, value));
+            Ok(())
+        })
+    }
+
+    fn value_text(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<String, PluginError> {
+        self.with_instance(instance, move |hosted| {
+            let id = known(hosted, &parameter)?;
+            Ok(hosted.made.value_text(id, value).unwrap_or_else(|| format!("{:.2}", value.get())))
+        })
+    }
+
+    fn text_value(&self, instance: InstanceId, parameter: ParameterId, text: String) -> Result<Normalized, PluginError> {
+        self.with_instance(instance, move |hosted| {
+            let id = known(hosted, &parameter)?;
+            hosted.made.text_value(id, &text).ok_or(PluginError::UnreadableValue { text })
+        })
+    }
+
+    fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
+        self.with_instance(instance, |hosted| {
+            let mut told = hosted.made.told.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Ok(std::mem::take(&mut *told))
+        })
+    }
+
+    fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
+        self.with_instance(instance, |hosted| Ok(hosted.made.save()))
+    }
+
+    fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
+        self.with_instance(instance, move |hosted| hosted.made.load(&state).map_err(|why| PluginError::BadState { why }))
+    }
+
+    fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
+        let editors = self.0.setup.editors;
+        self.with_instance(instance, move |hosted| {
+            if let Some((_, token)) = &hosted.editor {
+                return Ok(*token);
+            }
+            if !editors {
+                return Err(PluginError::NoEditor);
+            }
+            let view = hosted.made.view().ok_or(PluginError::NoEditor)?;
+            let token = EditorToken(instance.0);
+            hosted.editor = Some((view, token));
+            Ok(token)
+        })
+    }
+
+    fn close_editor(&self, instance: InstanceId) -> Result<(), PluginError> {
+        self.with_instance(instance, |hosted| hosted.editor.take().map(drop).ok_or(PluginError::EditorClosed))
+    }
+
+    fn health(&self, id: PluginId) -> Health {
+        self.call(move |state| state.health.get(&id).cloned().unwrap_or_default())
+    }
+
+    fn set_blocked(&self, id: PluginId, blocked: bool) {
+        self.call(move |state| {
+            let health = if blocked {
+                Health::Blocked {
+                    why: "blocked by hand".into(),
+                }
+            } else {
+                Health::Fine
+            };
+            state.health.insert(id, health);
+            if !blocked {
+                state.scanned = false;
+            }
+        });
+    }
+}
+
+/// `value` on the nearest of parameter `id`'s steps, if it has steps: a
+/// VST3 parameter of `stepCount` n is at `k / n`.
+fn on_its_step(hosted: &Hosted, id: u32, value: Normalized) -> Normalized {
+    let steps = hosted.made.parameters.iter().find(|(known, _)| *known == id).map(|(_, parameter)| parameter.steps);
+    match steps {
+        Some(parameters::Steps::Count(count)) if count >= 2 => {
+            let last = f64::from(count - 1);
+            Normalized::new((value.get() * last).round() / last)
+        }
+        Some(parameters::Steps::Count(_) | parameters::Steps::Continuous) | None => value,
+    }
+}
+
+/// The VST3 id of one of `hosted`'s parameters, or why not.
+fn known(hosted: &Hosted, parameter: &ParameterId) -> Result<u32, PluginError> {
+    instance::param_id(parameter)
+        .filter(|id| hosted.made.parameters.iter().any(|(known, _)| known == id))
+        .ok_or_else(|| PluginError::NoSuchParameter { id: parameter.clone() })
+}
+
+/// A rebuilt bundle under its instances: the bundle is copied (a library
+/// once loaded stays loaded, so the new build needs another path) and each
+/// instance made again from the copy, keeping its id, its state and its
+/// lifecycle. One the new build refuses keeps the old.
+impl Reloading for Vst3Host {
+    fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
+        let bundle = PathBuf::from(&path);
+        let known = self.plugins().iter().any(|plugin| plugin.path.as_deref() == Some(path.as_str()));
+        if !known {
+            return Err(ReloadError::NotABundle { path });
+        }
+        let copy = copy_bundle(&bundle).map_err(|_| ReloadError::NotABundle { path: path.clone() })?;
+        self.call(move |state| {
+            let of_bundle: Vec<InstanceId> = state.instances.iter().filter(|(_, hosted)| hosted.bundle == bundle).map(|(id, _)| *id).collect();
+            if of_bundle.is_empty() {
+                return Err(ReloadError::NoInstances { path });
+            }
+            let module = Rc::new(Module::load(&copy).map_err(|_| ReloadError::NotABundle { path: path.clone() })?);
+            let mut report = ReloadReport {
+                path: path.clone(),
+                copy: copy.display().to_string(),
+                instances: of_bundle.len() as u32,
+                reloaded: 0,
+                failed: Vec::new(),
+                state_bytes: 0,
+            };
+            for instance in of_bundle {
+                match remake(state, instance, &module) {
+                    Ok(bytes) => {
+                        report.reloaded += 1;
+                        report.state_bytes += bytes;
+                    }
+                    Err(why) => report.failed.push((instance, why)),
+                }
+            }
+            Ok(report)
+        })
+    }
+}
+
+/// `instance` made again from `module`, with its state and lifecycle.
+fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>) -> Result<u64, String> {
+    let hosted = state.instances.get_mut(&instance).ok_or("gone")?;
+    let saved = hosted.made.save();
+    let made = Made::new(Rc::clone(module), &hosted.class)?;
+    made.load(&saved)?;
+    if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = hosted.lifecycle {
+        made.activate(rate, max_frames)?;
+    }
+    if hosted.lifecycle.is_processing() {
+        // SAFETY: a live, active processor.
+        unsafe { made.processor.setProcessing(1) };
+    }
+    let reopen = hosted.editor.take().is_some();
+    let old = std::mem::replace(&mut hosted.made, made);
+    if hosted.lifecycle.is_processing() {
+        // SAFETY: the old processor, stopped before it goes.
+        unsafe { old.processor.setProcessing(0) };
+    }
+    if !matches!(hosted.lifecycle, Lifecycle::Inactive | Lifecycle::Crashed { .. }) {
+        old.deactivate();
+    }
+    if reopen {
+        hosted.editor = hosted.made.view().map(|view| (view, EditorToken(instance.0)));
+    }
+    Ok(saved.0.len() as u64)
+}
+
+/// `bundle` copied to a fresh path in the temporary folder.
+fn copy_bundle(bundle: &Path) -> std::io::Result<PathBuf> {
+    static COPIES: AtomicU64 = AtomicU64::new(0);
+    let folder = std::env::temp_dir()
+        .join("studio-vst3-reload")
+        .join(format!("{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&folder)?;
+    let copy = folder.join(bundle.file_name().ok_or_else(|| std::io::Error::other("a bundle with no name"))?);
+    copy_all(bundle, &copy)?;
+    Ok(copy)
+}
+
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(drop)
+    }
+}

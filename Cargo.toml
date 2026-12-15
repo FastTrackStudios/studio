@@ -544,6 +544,7 @@ view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }
 vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
+vst3-host = { path = "features/engine/plugin-hosting/vst3-host" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
 web-drive-access = { path = "features/session/drive/web-drive-access" }
 which-key = { path = "features/ui/kit/which-key" }
@@ -579,6 +580,8 @@ schemars = { version = "1", default-features = false, features = ["derive"] }
 rtrb = "0.4"
 # VST3, generated from the MIT SDK (MIT OR Apache-2.0): its host and the test plug-in.
 vst3 = "0.3"
+# Loading a plug-in's library (ISC).
+libloading = "0.8"
 # A sandboxed plug-in's blocks, in memory both processes map (plugin-sandbox).
 memmap2 = "0.9"
 tokio = { version = "1", default-features = false }
