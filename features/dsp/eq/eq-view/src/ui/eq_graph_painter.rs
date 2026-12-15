@@ -4,7 +4,6 @@
 //! directly into the vello scene each frame, giving proper anti-aliasing,
 //! smooth curves, and glow effects.
 
-use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Circle, Line, Rect, Stroke};
 use peniko::{Color, Fill};
@@ -12,7 +11,9 @@ use peniko::{Color, Fill};
 // pixels — so the graph reaches whatever is drawing: vello behind a plugin
 // editor, Blitz on the desktop, WebGL2 on a browser's canvas. `PaintScene`
 // brings the `fill`/`stroke` methods into scope.
-use anyrender::{PaintScene as _, RenderContext, Scene};
+use anyrender::{PaintScene as _, Scene};
+#[cfg(all(feature = "eq-graph", not(target_arch = "wasm32")))]
+use anyrender::RenderContext;
 // The custom widget that hosts them on the desktop and in a plugin. The
 // painters above need none of it.
 #[cfg(feature = "eq-graph")]
@@ -1049,6 +1050,7 @@ fn paint_model_response_curve(
     scene.stroke(&Stroke::new(2.4), transform, color, None, &stroke_path);
 }
 
+#[expect(clippy::too_many_arguments, reason = "a node is painted from its state flags and looks, by position")]
 fn paint_band_node(
     scene: &mut Scene,
     cm: &CoordMapper,

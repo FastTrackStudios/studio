@@ -258,7 +258,7 @@ impl Pool {
     /// Run `count` steps of `steps`, on the workers and this thread, and
     /// return once every one is done. Real-time safe.
     pub(crate) fn run(&mut self, steps: &dyn Steps, count: usize) {
-        if count < 2 || count > MOST || self.threads.is_empty() {
+        if !(2..=MOST).contains(&count) || self.threads.is_empty() {
             for index in 0..count {
                 steps.run(index);
             }
