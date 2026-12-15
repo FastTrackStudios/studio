@@ -1,0 +1,352 @@
+"""Tests for pr-verify.py: `python3 -I -m unittest discover scripts`.
+
+`just pr-merge` merges on what these decide, so it is tested with plain data and a fake `gh`: no cargo, no network.
+"""
+
+import importlib.util
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(file: str):
+    spec = importlib.util.spec_from_file_location(file.replace("-", "_").removesuffix(".py"), HERE / file)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # @dataclass looks its module up here
+    spec.loader.exec_module(module)
+    return module
+
+
+pv = load("pr-verify.py")
+ci_tests = load("ci-tests.py")
+
+SHA = "a" * 40
+
+
+def step(name, state="success", description="ok", seconds=1.0, output=""):
+    return pv.Step(name, state, description, seconds, output)
+
+
+def run(steps, **kw):
+    r = pv.Run(pr=7, sha=SHA, base="b" * 40, host="thebattleship", mode=kw.pop("mode", "verify"), **kw)
+    r.steps = steps
+    r.finished = r.started + 65
+    return r
+
+
+class Docs(unittest.TestCase):
+    def test_markdown_alone_is_docs_only(self):
+        self.assertTrue(pv.docs_only(["docs/a.md", "README.md", ".changes/x.md"], lambda p: False))
+
+    def test_any_other_file_is_not(self):
+        self.assertFalse(pv.docs_only(["docs/a.md", "scripts/x.py"], lambda p: False))
+        self.assertFalse(pv.docs_only(["docs/signal/blocks.json"], lambda p: False))
+
+    def test_a_markdown_file_a_rust_source_names_is_not(self):
+        self.assertFalse(pv.docs_only(["docs/ignition/REFERENCE.md"], lambda p: p.endswith("REFERENCE.md")))
+
+    def test_an_empty_diff_is_not_docs(self):
+        self.assertFalse(pv.docs_only([], lambda p: False))
+
+
+def plan(kind, names=(), state="required"):
+    selection = {"kind": kind}
+    if kind == "packages":
+        selection["packages"] = [{"name": n} for n in names]
+    return {"work": {"cargo.test": {"state": state, "scope": {"kind": "cargo", "selection": selection}}}}
+
+
+class Rail(unittest.TestCase):
+    def test_a_narrow_plan_names_its_packages(self):
+        self.assertEqual(pv.rail_selection(plan("packages", ["b", "a"]), "cargo.test"), ("packages", ["a", "b"]))
+
+    def test_the_workspace_scope_is_not_narrowed(self):
+        self.assertEqual(pv.rail_selection(plan("workspace"), "cargo.test"), ("workspace", []))
+
+    def test_a_skipped_or_missing_work_item_is_none(self):
+        self.assertEqual(pv.rail_selection(plan("workspace", state="skipped"), "cargo.test")[0], "none")
+        self.assertEqual(pv.rail_selection({"work": {}}, "cargo.test")[0], "none")
+
+    def test_an_unknown_scope_widens(self):
+        self.assertEqual(pv.rail_selection(plan("something-new"), "cargo.test")[0], "workspace")
+
+
+def metadata():
+    """app -> view -> contract; lib -> contract; the root has no package of its own."""
+    ids = {n: f"{n} 0.1 (path+file:///w/{d})" for n, d in {"contract": "foundation/contract", "view": "features/view", "lib": "features/lib", "app": "apps/app", "outside": "other/outside"}.items()}
+    deps = {"view": ["contract"], "lib": ["contract"], "app": ["view"], "contract": [], "outside": []}
+    return {
+        "workspace_root": "/w",
+        "workspace_members": [i for n, i in ids.items() if n != "outside"],
+        "packages": [{"id": i, "name": n, "manifest_path": f"/w/{ {'contract': 'foundation/contract', 'view': 'features/view', 'lib': 'features/lib', 'app': 'apps/app', 'outside': 'other/outside'}[n] }/Cargo.toml"} for n, i in ids.items()],
+        "resolve": {"nodes": [{"id": ids[n], "deps": [{"pkg": ids[d]} for d in ds]} for n, ds in deps.items()]},
+    }
+
+
+class Affected(unittest.TestCase):
+    def test_a_changed_file_names_its_package_and_everything_above_it(self):
+        a = pv.affected_packages(metadata(), ["foundation/contract/src/lib.rs"])
+        self.assertEqual(a.changed, ["contract"])
+        self.assertEqual(a.dependents, ["app", "contract", "lib", "view"])
+        self.assertFalse(a.everything)
+
+    def test_a_leaf_has_no_dependents(self):
+        a = pv.affected_packages(metadata(), ["apps/app/src/main.rs"])
+        self.assertEqual((a.changed, a.dependents), (["app"], ["app"]))
+
+    def test_the_longest_directory_wins_and_a_prefix_is_not_a_match(self):
+        a = pv.affected_packages(metadata(), ["features/viewer/src/lib.rs", "features/view/src/lib.rs"])
+        self.assertEqual(a.changed, ["view"])
+
+    def test_files_outside_every_package_name_none(self):
+        a = pv.affected_packages(metadata(), ["docs/a.md", "scripts/x.py", ".github/workflows/ci.yml"])
+        self.assertEqual((a.changed, a.dependents, a.everything), ([], [], False))
+
+    def test_a_global_file_is_everything(self):
+        self.assertTrue(pv.affected_packages(metadata(), ["Cargo.lock"]).everything)
+
+    def test_a_package_outside_the_workspace_is_ignored(self):
+        self.assertEqual(pv.affected_packages(metadata(), ["other/outside/src/lib.rs"]).changed, [])
+
+
+class Fmt(unittest.TestCase):
+    def test_clean_files_are_green(self):
+        state, description, _ = pv.judge_fmt([pv.FmtFile("a.rs", True, True)])
+        self.assertEqual(state, "success")
+        self.assertIn("0 newly unformatted", description)
+
+    def test_a_file_that_was_clean_and_is_not_is_red(self):
+        state, _, detail = pv.judge_fmt([pv.FmtFile("a.rs", False, True)])
+        self.assertEqual(state, "failure")
+        self.assertIn("a.rs", detail)
+
+    def test_a_new_unformatted_file_is_red(self):
+        self.assertEqual(pv.judge_fmt([pv.FmtFile("new.rs", False, None)])[0], "failure")
+
+    def test_a_file_unformatted_before_is_reported_not_red(self):
+        state, description, detail = pv.judge_fmt([pv.FmtFile("old.rs", False, False)])
+        self.assertEqual(state, "success")
+        self.assertIn("1 already unformatted", description)
+        self.assertIn("old.rs", detail)
+
+    def test_no_rust_touched_is_green(self):
+        self.assertEqual(pv.judge_fmt([])[0], "success")
+
+
+def finding(file, level="warning", primary=True, rendered="warning: x"):
+    return {"message": {"level": level, "rendered": rendered, "message": "x", "spans": [{"file_name": file, "is_primary": primary}]}}
+
+
+class Clippy(unittest.TestCase):
+    def test_a_finding_in_a_changed_file_is_red(self):
+        state, _, detail = pv.judge_clippy([finding("a.rs", rendered="error: mine")], 101, {"a.rs"})
+        self.assertEqual(state, "failure")
+        self.assertIn("mine", detail)
+
+    def test_a_finding_elsewhere_is_reported_not_red(self):
+        state, description, _ = pv.judge_clippy([finding("old.rs")], 101, {"a.rs"})
+        self.assertEqual(state, "success")
+        self.assertIn("1 elsewhere", description)
+
+    def test_strict_makes_every_finding_red(self):
+        self.assertEqual(pv.judge_clippy([finding("old.rs")], 101, {"a.rs"}, strict=True)[0], "failure")
+
+    def test_a_secondary_span_is_not_where_the_finding_is(self):
+        self.assertEqual(pv.judge_clippy([finding("a.rs", primary=False)], 0, {"a.rs"})[0], "success")
+
+    def test_the_summary_line_without_a_span_is_not_a_finding(self):
+        summary = {"message": {"level": "error", "message": "aborting due to 1 previous error", "spans": []}}
+        self.assertEqual(pv.judge_clippy([summary], 0, {"a.rs"})[0], "success")
+
+    def test_a_failed_run_that_names_nothing_is_red(self):
+        self.assertEqual(pv.judge_clippy([], 101, {"a.rs"})[0], "failure")
+
+    def test_a_clean_run_is_green(self):
+        self.assertEqual(pv.judge_clippy([], 0, {"a.rs"})[0], "success")
+
+
+class Counting(unittest.TestCase):
+    def test_test_results_are_summed(self):
+        lines = ["test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured", "noise", "test result: FAILED. 5 passed; 2 failed; 0 ignored"]
+        self.assertEqual(pv.count_tests(lines), (15, 2, 1))
+
+    def test_a_description_fits_the_statuses_limit(self):
+        self.assertEqual(len(pv.clip("x" * 500)), pv.DESCRIPTION_LIMIT)
+        self.assertEqual(pv.clip("short"), "short")
+
+    def test_durations(self):
+        self.assertEqual((pv.duration(9.4), pv.duration(65), pv.duration(600)), ("9s", "1m05s", "10m00s"))
+
+    def test_ci_tests_adds_packages_to_the_fast_set_once(self):
+        got = ci_tests.packages_to_test(["--fast", "--also", "view,launcher-model,"])
+        self.assertEqual(got, ci_tests.FAST_SET + ["view"])
+        self.assertEqual(ci_tests.packages_to_test(["--fast"]), ci_tests.FAST_SET)
+
+
+class Excerpt(unittest.TestCase):
+    def test_the_cause_is_shown_not_the_progress_before_it(self):
+        lines = [f"   Checking crate{i}" for i in range(1000)] + ["error: failed to write x", "Caused by:", "  No space left on device"] + ["   Checking more"] * 5
+        text = pv.failure_excerpt(lines)
+        self.assertIn("No space left on device", text)
+        self.assertNotIn("crate10", text)
+        self.assertTrue(text.startswith("   Checking crate999\nerror: failed to write x"))
+
+    def test_a_long_cascade_keeps_its_start_and_its_end(self):
+        lines = ["error[E0425]: first"] + [f"noise {i}" for i in range(1000)] + ["error: could not compile `x`"]
+        text = pv.failure_excerpt(lines)
+        self.assertIn("error[E0425]: first", text)
+        self.assertIn("could not compile", text)
+        self.assertIn("lines left out", text)
+        self.assertLess(len(text.splitlines()), 200)
+
+    def test_output_with_no_error_line_is_kept_whole(self):
+        self.assertEqual(pv.failure_excerpt(["a", "b"]), "a\nb")
+
+
+class Comment(unittest.TestCase):
+    def test_a_green_run_is_a_table_with_the_marker(self):
+        text = pv.render_comment(run([step("fmt"), step("check", seconds=70)]))
+        self.assertTrue(text.startswith(pv.MARKER))
+        for expected in ("passed", "`local/fmt`", "`local/check`", "1m10s", "thebattleship", SHA[:10], "just pr-verify 7"):
+            self.assertIn(expected, text)
+        self.assertNotIn("<details>", text)
+
+    def test_a_red_step_puts_its_output_in_a_collapsed_block(self):
+        text = pv.render_comment(run([step("fmt"), step("check", "failure", "exited 101", output="error[E0425]: nope")]))
+        self.assertIn("failed", text)
+        self.assertIn("<details><summary><code>local/check</code>", text)
+        self.assertIn("error[E0425]: nope", text)
+
+    def test_a_merge_says_so(self):
+        r = run([step("fmt")], mode="merge")
+        r.merged = "Merged (squash, admin)"
+        text = pv.render_comment(r)
+        self.assertIn("just pr-merge 7", text)
+        self.assertIn("Merged (squash, admin)", text)
+
+    def test_output_with_backticks_cannot_close_the_block(self):
+        fenced = pv.fence("a ``` b")
+        self.assertTrue(fenced.startswith("````\n"))
+
+    def test_the_comment_stays_under_githubs_limit_and_keeps_the_end_of_the_output(self):
+        huge = "\n".join(f"line {i}" for i in range(200_000)) + "\nTHE END"
+        text = pv.render_comment(run([step("check", "failure", "exited 1", output=huge), step("tests", "failure", "x", output=huge)]))
+        self.assertLess(len(text), 65_536)
+        self.assertIn("THE END", text)
+
+    def test_a_pending_step_is_running(self):
+        text = pv.render_comment(run([step("fmt"), step("check", "pending")]))
+        self.assertIn("running", text)
+        self.assertNotIn("passed", text.split("\n")[1])
+
+
+class Summary(unittest.TestCase):
+    def test_all_green_is_success(self):
+        state, text = pv.summary_status(run([step("a"), step("b")]))
+        self.assertEqual(state, "success")
+        self.assertIn("2/2", text)
+        self.assertIn("thebattleship", text)
+
+    def test_one_red_names_it(self):
+        state, text = pv.summary_status(run([step("a"), step("b", "failure")]))
+        self.assertEqual(state, "failure")
+        self.assertIn("failed: b", text)
+
+    def test_an_unfinished_run_is_pending(self):
+        self.assertEqual(pv.summary_status(run([step("a"), step("b", "pending")]))[0], "pending")
+
+    def test_a_step_that_was_not_run_is_not_green(self):
+        self.assertEqual(pv.summary_status(run([step("a"), step("b", "error")]))[0], "failure")
+
+
+class Merging(unittest.TestCase):
+    def test_every_step_green_and_the_summary_posted_merges(self):
+        self.assertEqual(pv.can_merge([step("a"), step("b")], True), (True, ""))
+
+    def test_a_red_or_unrun_step_does_not(self):
+        for state in ("failure", "error", "pending"):
+            ok, why = pv.can_merge([step("a"), step("b", state)], True)
+            self.assertFalse(ok)
+            self.assertIn("b", why)
+
+    def test_a_pr_whose_evidence_could_not_be_posted_does_not(self):
+        ok, why = pv.can_merge([step("a")], False)
+        self.assertFalse(ok)
+        self.assertIn("evidence", why)
+
+    def test_no_steps_is_not_a_pass(self):
+        self.assertFalse(pv.can_merge([], True)[0])
+
+    def test_only_unfinished_runs_on_the_head_commit_are_cancelled(self):
+        runs = [
+            {"id": 1, "head_sha": SHA, "status": "in_progress"},
+            {"id": 2, "head_sha": SHA, "status": "completed"},
+            {"id": 3, "head_sha": "c" * 40, "status": "queued"},
+            {"id": 4, "head_sha": SHA, "status": "queued"},
+        ]
+        self.assertEqual(pv.runs_to_cancel(runs, SHA), [1, 4])
+
+
+class FakeGh:
+    """Stands in for subprocess.run: records each `gh` call and answers from a table."""
+
+    def __init__(self, answers=None, fail=()):
+        self.calls, self.answers, self.fail = [], answers or {}, fail
+
+    def __call__(self, argv, input=None, capture_output=True, text=True):
+        self.calls.append((argv[1:], json.loads(input) if input else None))
+        joined = " ".join(argv)
+        code = 1 if any(f in joined for f in self.fail) else 0
+        out = next((v for k, v in self.answers.items() if k in joined), "")
+        return types.SimpleNamespace(returncode=code, stdout=out, stderr="boom" if code else "")
+
+
+class GithubCalls(unittest.TestCase):
+    def test_a_status_goes_to_the_head_commit_with_a_short_description(self):
+        fake = FakeGh()
+        pv.Github("o/r", fake).post_status(SHA, "local/fmt", "success", "x" * 300, "https://c")
+        args, body = fake.calls[0]
+        self.assertEqual(args[:3], ["api", "-X", "POST"])
+        self.assertEqual(args[3], f"repos/o/r/statuses/{SHA}")
+        self.assertEqual(body["context"], "local/fmt")
+        self.assertEqual(body["state"], "success")
+        self.assertEqual(len(body["description"]), pv.DESCRIPTION_LIMIT)
+        self.assertEqual(body["target_url"], "https://c")
+
+    def test_the_merge_is_a_squash_admin_merge_pinned_to_the_head_commit(self):
+        fake = FakeGh()
+        pv.Github("o/r", fake).merge(7, SHA)
+        args, _ = fake.calls[0]
+        self.assertEqual(args, ["pr", "merge", "7", "-R", "o/r", "--squash", "--admin", "--match-head-commit", SHA])
+
+    def test_the_comment_is_updated_when_it_exists_and_made_when_it_does_not(self):
+        fake = FakeGh({"issues/comments/9": "{}"})
+        pv.Github("o/r", fake).upsert_comment(7, "body", (9, "u"))
+        self.assertEqual(fake.calls[0][0][:3], ["api", "-X", "PATCH"])
+        fake = FakeGh({"issues/7/comments": json.dumps({"id": 10, "html_url": "https://new"})}, fail=("PATCH",))
+        self.assertEqual(pv.Github("o/r", fake).upsert_comment(7, "body", (9, "u")), (10, "https://new"))
+        self.assertEqual(fake.calls[-1][0][:3], ["api", "-X", "POST"])
+
+    def test_the_newest_marked_comment_is_ours(self):
+        fake = FakeGh({"issues/7/comments": "3\thttps://a\n8\thttps://b\n"})
+        self.assertEqual(pv.Github("o/r", fake).find_comment(7), (8, "https://b"))
+        self.assertIsNone(pv.Github("o/r", FakeGh()).find_comment(7))
+
+    def test_a_failing_gh_is_an_error_not_silence(self):
+        with self.assertRaises(pv.GhError):
+            pv.Github("o/r", FakeGh(fail=("merge",))).merge(7, SHA)
+
+    def test_cancelling_cancels_each_unfinished_run_of_the_head_commit(self):
+        listing = json.dumps({"workflow_runs": [{"id": 1, "head_sha": SHA, "status": "queued"}, {"id": 2, "head_sha": SHA, "status": "completed"}]})
+        fake = FakeGh({"actions/runs?head_sha": listing})
+        self.assertEqual(pv.Github("o/r", fake).cancel_runs(SHA), [1])
+        self.assertEqual(fake.calls[-1][0], ["run", "cancel", "1", "-R", "o/r"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,6 +2,7 @@
 """`cargo test`, with the failures we know named, so a new one is red.
 
     scripts/ci-tests.py --fast         the fast set: what a pull request runs
+    scripts/ci-tests.py --fast --also a,b   the fast set and packages a and b (`just pr-verify`: the affected ones)
     scripts/ci-tests.py --workspace    every test of every package: what main runs
     scripts/ci-tests.py --from LOG     judge a saved `cargo test` log (the tests use this)
 
@@ -127,13 +128,19 @@ def run_cargo(packages: list[str]) -> tuple[int, list[str]]:
         return process.wait(), lines
 
 
+def packages_to_test(args: list[str]) -> list[str]:
+    """The fast set, plus the packages `--also a,b` names (what `just pr-verify` adds: the PR's affected ones)."""
+    extra = args[args.index("--also") + 1].split(",") if "--also" in args else []
+    return FAST_SET + [package for package in extra if package and package not in FAST_SET]
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
     if "--from" in args:
         exit_code, lines = 0, Path(args[args.index("--from") + 1]).read_text().splitlines()
         exit_code = 1 if any(FAILED.match(line) for line in lines) else 0
     elif "--fast" in args:
-        exit_code, lines = run_cargo(FAST_SET)
+        exit_code, lines = run_cargo(packages_to_test(args))
     elif "--workspace" in args:
         exit_code, lines = run_cargo([])
     else:

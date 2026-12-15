@@ -1,5 +1,12 @@
 # Studio (the rewrite): every command you need. Run `just` to list them.
 # The devenv shell (direnv, or `devenv shell`) gives the toolchain, mold and kache.
+#
+# MERGING A PULL REQUEST: `just pr-merge <n>`. Not `gh pr merge` by hand.
+#   It runs `just ci-pr`'s checks on this machine (fmt, check, clippy, layout, tests, rt-check),
+#   posts each as a commit status on the PR's head (`local/fmt` … `local/ci-pr`) and one comment with
+#   the table, and only if every step passed squash-merges (admin, pinned to that commit) and cancels
+#   the PR's GitHub CI runs. So a merged PR shows what was verified, where, and how long it took.
+#   `just pr-verify <n>` is the same without the merge. docs/agents/local-ci.md has the rest.
 
 default:
     @just --list --unsorted
@@ -38,6 +45,17 @@ ci-pr:
     python3 -I scripts/ci-tests.py --fast
     python3 -I scripts/rt-check.py
     python3 -I -m unittest discover scripts -p 'test_*.py'
+
+# A commit status per step (`local/fmt` … `local/rt-check`, then `local/ci-pr`) on the head commit, and one comment with the table.
+# `--only fmt,check` runs just those and posts nothing; `--no-post` posts nothing. Merges nothing.
+# Run pull request <n>'s checks here and post the result to it
+pr-verify n *args:
+    python3 -I scripts/pr-verify.py {{n}} {{args}}
+
+# Squash-merges only if every step passed (admin, pinned to the checked commit), then cancels its GitHub CI runs.
+# `pr-verify`, then merge: how every agent merges (docs/agents/local-ci.md)
+pr-merge n *args:
+    python3 -I scripts/pr-verify.py --merge {{n}} {{args}}
 
 # After fixing layout problems: lower layout-baseline.txt (it refuses to record a worse one)
 layout-baseline:
