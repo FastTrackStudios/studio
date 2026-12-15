@@ -9,6 +9,7 @@
 //! app puts [`SignalLive`] in a window or a panel.
 
 mod adapter;
+pub mod history;
 pub mod library;
 mod logic;
 mod rig;

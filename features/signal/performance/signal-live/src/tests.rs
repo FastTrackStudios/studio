@@ -325,3 +325,13 @@ fn a_macro_is_turned_by_its_name_from_0_to_1() {
     let asked: LiveAction = serde_json::from_str(r#"{"action": "set_macro", "name": "Delay", "value": 0.25}"#).unwrap();
     assert_eq!(asked, LiveAction::SetMacro { name: "Delay".into(), value: 0.25 });
 }
+
+#[test]
+fn a_profile_edit_needs_a_profile_and_reads_as_the_build_views_edit() {
+    let edit = LiveAction::ProfileEdit { profile: "Sunday".into(), edit: StackEdit::NewPatch { stack: "Clean".into(), name: "Clean 2".into(), copy_of: Some("Clean/Clean".into()) } };
+    assert_eq!(check(edit.clone(), &unloaded(), None), Ok(Checked::EditProfile(edit.clone())));
+    let nameless = LiveAction::ProfileEdit { profile: " ".into(), edit: StackEdit::DeleteStack { stack: "Lead".into() } };
+    assert!(matches!(check(nameless, &unloaded(), None), Err(LiveError::BadProfile { .. })));
+    let text = r#"{"edit": "move_patch", "stack": "Clean", "patch": "Verb", "into": "Lead", "to": 0}"#;
+    assert_eq!(serde_json::from_str::<StackEdit>(text).expect("read"), StackEdit::MovePatch { stack: "Clean".into(), patch: "Verb".into(), into: "Lead".into(), to: 0, copy: false });
+}

@@ -1827,6 +1827,7 @@ actions! {
         ProfilePutPatch "profile_put_patch" Changes,
         ProfileSetSwitches "profile_set_switches" Changes,
         ProfileRemove "profile_remove" Destroys,
+        ProfileEdit "profile_edit" Changes,
         ChooseRig "choose_rig" Changes,
         GetMacros "get_macros" Reads,
         SetMacro "set_macro" Changes,
