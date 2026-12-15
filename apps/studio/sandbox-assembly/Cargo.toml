@@ -1,0 +1,27 @@
+[package]
+name = "studio-sandbox-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The sandboxed plug-in program's wiring: each format's host, named for the child that runs one plug-in"
+
+[package.metadata.style]
+kind = "assembly"
+
+[lib]
+doctest = false
+
+[dependencies]
+plugin-host.workspace = true
+plugin-sandbox.workspace = true
+clap-host.workspace = true
+
+[dev-dependencies]
+# The CLAP plug-ins built in this workspace, and the programs a test runs.
+test-plugins.workspace = true
+plugin-audio.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+plugin-host-conformance.workspace = true

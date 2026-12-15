@@ -4614,6 +4614,7 @@ dependencies = [
  "clack-host",
  "midi",
  "parameters",
+ "plugin-audio",
  "plugin-host",
  "plugin-host-conformance",
  "plugin-instance",
@@ -18568,6 +18569,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sandboxed-plugin"
+version = "26.12.3"
+dependencies = [
+ "studio-sandbox-assembly",
+ "telemetry",
+]
+
+[[package]]
 name = "saturation"
 version = "26.12.3"
 dependencies = [
@@ -21631,6 +21640,21 @@ dependencies = [
  "signal-lens",
  "signal-live",
  "song-notes-lens",
+]
+
+[[package]]
+name = "studio-sandbox-assembly"
+version = "26.12.3"
+dependencies = [
+ "audio",
+ "clap-host",
+ "plugin-audio",
+ "plugin-host",
+ "plugin-host-conformance",
+ "plugin-sandbox",
+ "processor",
+ "test-plugins",
+ "time 26.12.3",
 ]
 
 [[package]]

@@ -126,7 +126,9 @@ impl Child {
     fn lost(&self, why: &str) -> PluginError {
         self.gone.store(true, Ordering::Release);
         self.watch.die();
-        PluginError::Crashed { why: why.into() }
+        // A process that has ended says how (a signal, an exit code).
+        let why = lock(&self.process).ended().unwrap_or_else(|| why.into());
+        PluginError::Crashed { why }
     }
 }
 
@@ -147,6 +149,12 @@ impl SandboxHost {
 
     fn ask<T: DeserializeOwned>(&self, instance: InstanceId, request: &Request) -> Result<T, PluginError> {
         self.child(instance)?.ask(request, self.0.setup.answer_within)
+    }
+
+    /// The process `instance` runs in, when its child is one: for a
+    /// person looking at the machine's processes.
+    pub fn process_id(&self, instance: InstanceId) -> Result<Option<u32>, PluginError> {
+        Ok(lock(&self.child(instance)?.process).id())
     }
 
     /// Blocks that passed dry because the child was late, for `instance`.
@@ -283,19 +291,22 @@ impl PluginHost for SandboxHost {
 
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError> {
         let child = self.child(instance)?;
+        let crashed = |why: String| Instance {
+            id: instance,
+            plugin: child.plugin.id.clone(),
+            lifecycle: Lifecycle::Crashed { why },
+            latency: Latency(0),
+            tail: Tail::None,
+            editor: None,
+        };
         if let Some(why) = lock(&child.ended).clone() {
-            return Ok(Instance {
-                id: instance,
-                plugin: child.plugin.id.clone(),
-                lifecycle: Lifecycle::Crashed { why },
-                latency: Latency(0),
-                tail: Tail::None,
-                editor: None,
-            });
+            return Ok(crashed(why));
         }
-        let mut answered: Instance = child.ask(&Request::Instance, self.0.setup.answer_within)?;
-        answered.id = instance;
-        Ok(answered)
+        match child.ask::<Instance>(&Request::Instance, self.0.setup.answer_within) {
+            Ok(answered) => Ok(Instance { id: instance, ..answered }),
+            Err(PluginError::Crashed { why }) => Ok(crashed(why)),
+            Err(other) => Err(other),
+        }
     }
 
     fn execute(&self, action: InstanceAction) -> Result<(), PluginError> {
