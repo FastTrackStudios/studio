@@ -505,7 +505,7 @@ pub fn Studio(ready: Ready) -> Element {
     let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
     let playhead = use_memo(move || seconds().max(0.0) as f32);
     // Where the song is for Ignition's arrangement on a laptop.
-    let position = use_memo(move || seconds().max(0.0));
+    let song_at = use_memo(move || seconds().max(0.0));
     let page = match tab {
         #[cfg(feature = "session-pages")]
         Some(tab @ (Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)) => match (chart(), library::setlist_of(&at.read().stack)) {
@@ -556,7 +556,7 @@ pub fn Studio(ready: Ready) -> Element {
                     on_press.call(launcher_model::Press::PlaySong);
                 }
             });
-            let arranged = wide.then(|| crate::lights::Arranged { project: project.into(), position: position.into(), playing, on_seek: seek, on_play });
+            let arranged = wide.then(|| crate::lights::Arranged { project: project.into(), position: song_at.into(), playing, on_seek: seek, on_play });
             let on_open = EventHandler::new(move |tab: Tab| on_does.call(Does::Go(at.peek().show_tab(tab))));
             let props = crate::lights::LightsTabProps {
                 tab,
