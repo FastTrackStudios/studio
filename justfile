@@ -124,6 +124,24 @@ old-session-fixtures old out="features/project/import/old-session/fixtures":
     cp '{{old}}/Cargo.lock' "$writer/Cargo.lock"
     cargo run --manifest-path "$writer/Cargo.toml" -- '{{out}}'
 
+# Rust edits reach the running window in a second or two (docs/dev/hot-patch.md); extra args go to dx.
+# kache is off for this build only (dx's hot-patch link fails with it; every other build keeps it).
+# `DX=<path>` picks the dx: the workspace's dioxus rev (`dx --version`: 0.8.0-alpha.3 (430cfb5)).
+# An app's window under `dx serve`, hot-patched: `just serve session|signal|ignition|studio`
+serve app *args="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{app}}" in
+      session) package=session-app bin=session ;;
+      signal) package=signal-app bin=signal ;;
+      ignition) package=ignition bin=ignition ;;
+      studio) package=studio bin=studio ;;
+      *) echo "just serve session|signal|ignition|studio" >&2; exit 2 ;;
+    esac
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+    cd "apps/{{app}}"
+    RUSTC_WRAPPER="" exec "${DX:-dx}" serve --platform desktop -p "$package" --bin "$bin" --hot-patch true {{args}}
+
 # The app on a session folder (made if it isn't there) or a .rpp, in a window.
 # `--people 2` opens a second person's window. Built first, then run with the
 # libraries the window loads (devenv.nix), so cargo never sees them
