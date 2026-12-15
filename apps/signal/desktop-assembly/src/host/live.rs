@@ -503,6 +503,32 @@ impl Desktop {
                 self.save_module_preset(module.trim(), preset.trim(), &made)?;
                 return Ok(json!({ "module": module.trim(), "preset": preset.trim(), "blocks": made.blocks.iter().map(|block| json!({ "id": block.id, "kind": block.kind, "on": !block.bypass, "params": block.params })).collect::<Vec<_>>() }));
             }
+            LiveAction::ModulePresetRename { module, preset, to } => {
+                let root = self.home.join("presets").join("modules");
+                signal_performance_store::presets::rename(&root, module.trim(), preset.trim(), to.trim()).map_err(|why| bad(format!("{module}/{preset} not renamed: {why}")))?;
+                tracing::info!(%module, %preset, %to, "signal: a module preset renamed by an agent");
+                return Ok(json!({ "module": module.trim(), "preset": to.trim(), "was": preset.trim() }));
+            }
+            LiveAction::ModulePresetDelete { module, preset } => {
+                let root = self.home.join("presets").join("modules");
+                let kept = signal_performance_store::presets::delete(&root, module.trim(), preset.trim()).map_err(|why| bad(format!("{module}/{preset} not deleted: {why}")))?;
+                tracing::info!(%module, %preset, kept = %kept.display(), "signal: a module preset deleted by an agent");
+                return Ok(json!({ "module": module.trim(), "deleted": preset.trim(), "kept_aside": kept.display().to_string() }));
+            }
+            LiveAction::ProfileNew { profile, from } => {
+                let name = profile.trim();
+                if signal_performance_store::profile_path_in(&self.home, name).exists() {
+                    return Err(bad(format!("there's a profile {name} already")));
+                }
+                let factory = signal_performance_store::starter_in(&self.home);
+                let (from, loaded) = match from {
+                    signal_live::NewProfileFrom::Factory => (signal_live_view::NewProfile::Factory, factory.clone()),
+                    signal_live::NewProfileFrom::Empty => (signal_live_view::NewProfile::Empty, factory.clone()),
+                    signal_live::NewProfileFrom::CopyOf { profile: of } => (signal_live_view::NewProfile::Copy, self.profile_named(of)?),
+                };
+                let made = signal_live_view::new_profile(from, name, &loaded, &factory);
+                (made.name.clone(), made)
+            }
             LiveAction::ModulePresetSet { module, preset, block, params, on } => {
                 let mut made = self.module_preset(module.trim(), preset.trim())?;
                 let here = made.blocks.iter_mut().find(|each| each.id == block.trim()).ok_or_else(|| bad(format!("{module}/{preset} has no block {block}")))?;

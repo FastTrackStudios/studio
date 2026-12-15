@@ -15,7 +15,7 @@ mod logic;
 mod rig;
 mod tablet;
 
-pub use adapter::Live;
+pub use adapter::{Live, NewProfile, new_profile};
 
 /// How the FX row chooses a block's face and gives it the block's values:
 /// what the faces' inventory and gallery (`apps/signal/tests/blocks.rs`,
