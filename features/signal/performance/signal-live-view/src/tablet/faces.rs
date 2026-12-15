@@ -21,6 +21,39 @@ pub struct EditorFace {
     pub namespace: String,
     /// Its size, as designed: its proportions.
     pub size: (f64, f64),
+    /// Every version of it made for another room (the row's, the desktop's,
+    /// the tall one, the iPad's, the phone's, an amp's other proportions),
+    /// this one first: [`best_tier`] picks one for a box.
+    pub tiers: Vec<Tier>,
+}
+
+/// One version of a face: its file and its size, as designed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tier {
+    pub face: String,
+    pub size: (f64, f64),
+}
+
+/// The version of a face that fills a `width × height` box most when fitted
+/// whole (the share of the box it covers), the first of equals. `None`
+/// for no versions.
+#[must_use]
+pub fn best_tier(tiers: &[Tier], (width, height): (f64, f64)) -> Option<&Tier> {
+    let covers = |tier: &Tier| {
+        let (w, h) = tier.size;
+        if w <= 0.0 || h <= 0.0 || width <= 0.0 || height <= 0.0 {
+            return 0.0;
+        }
+        let scale = (width / w).min(height / h);
+        (w * scale) * (h * scale) / (width * height)
+    };
+    tiers.iter().fold(None, |best: Option<(&Tier, f64)>, tier| {
+        let cover = covers(tier);
+        match best {
+            Some((_, most)) if most >= cover - 1e-9 => best,
+            _ => Some((tier, cover)),
+        }
+    }).map(|(tier, _)| tier)
 }
 
 // layout:allow(static) the manifest, read once from the faces folder
@@ -104,11 +137,39 @@ fn face_of(entry: &Value) -> Option<EditorFace> {
     let namespace = entry.get("ns")?.as_str()?.to_string();
     let made = entry.get("row").unwrap_or(entry);
     let size = made.get("size").or_else(|| entry.get("size"))?.as_array()?;
-    Some(EditorFace {
-        face: made.get("face")?.as_str()?.to_string(),
-        namespace,
-        size: (size.first()?.as_f64()?, size.get(1)?.as_f64()?),
-    })
+    let face = made.get("face")?.as_str()?.to_string();
+    let size = (size.first()?.as_f64()?, size.get(1)?.as_f64()?);
+    let mut tiers = vec![Tier { face: face.clone(), size }];
+    for tier in tiers_of(entry) {
+        if !tiers.iter().any(|known| known.face == tier.face) {
+            tiers.push(tier);
+        }
+    }
+    Some(EditorFace { face, namespace, size, tiers })
+}
+
+/// A manifest entry's versions with sizes: its own, its row's, its tall
+/// one, its phone's, and each one's proportioned variants. Not its `ipad`
+/// one: that is a desktop pane's lane (the Time faces'), whose parts are
+/// laid out past its frame, so fitted whole it is cut off.
+fn tiers_of(entry: &Value) -> Vec<Tier> {
+    let sized = |value: &Value, size_key: &str, face_key: &str| -> Option<Tier> {
+        let size = value.get(size_key)?.as_array()?;
+        Some(Tier { face: value.get(face_key)?.as_str()?.to_string(), size: (size.first()?.as_f64()?, size.get(1)?.as_f64()?) })
+    };
+    let variants = |value: &Value| -> Vec<Tier> {
+        value.get("variants").and_then(Value::as_array).into_iter().flatten().filter_map(|v| sized(v, "size", "face")).collect()
+    };
+    let mut out: Vec<Tier> = Vec::new();
+    out.extend(entry.get("row").and_then(|r| sized(r, "size", "face")));
+    out.extend(sized(entry, "size", "face"));
+    out.extend(variants(entry));
+    out.extend(sized(entry, "tall_size", "tall"));
+    if let Some(tier) = entry.get("tiers").and_then(|t| t.get("phone")) {
+        out.extend(sized(tier, "size", "face"));
+        out.extend(variants(tier));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -195,5 +256,31 @@ mod tests {
     fn a_kind_without_a_face_has_none() {
         assert_eq!(editor_face_in(&doc(), "eq", Pick::default()), None);
         assert_eq!(editor_face_in(&json!({}), "delay", Pick::default()), None);
+    }
+
+    fn tier(face: &str, w: f64, h: f64) -> Tier {
+        Tier { face: face.to_string(), size: (w, h) }
+    }
+
+    #[test]
+    fn a_face_carries_every_version_its_entry_has() {
+        let doc = json!({ "time": { "delay": [ { "match": ["tape"], "face": "60-dly-tape", "ns": "dly", "size": [960.0, 164.0],
+            "tall": "60-dly-tape-tall", "tall_size": [760.0, 328.0],
+            "tiers": { "ipad": { "face": "60-dly-tape-ipad", "size": [510.0, 164.0] }, "phone": { "face": "60-dly-tape-phone", "size": [760.0, 164.0] } } } ] } });
+        let face = editor_face_in(&doc, "delay", named(Some("tape"))).expect("tape");
+        let files: Vec<&str> = face.tiers.iter().map(|t| t.face.as_str()).collect();
+        assert_eq!(files, ["60-dly-tape", "60-dly-tape-tall", "60-dly-tape-phone"], "not the pane's lane");
+    }
+
+    #[test]
+    fn the_version_that_fills_the_box_most_is_drawn() {
+        let tiers = [tier("desk", 960.0, 164.0), tier("tall", 760.0, 328.0), tier("pane", 510.0, 164.0)];
+        // A wide desktop row: the desktop face.
+        assert_eq!(best_tier(&tiers, (1684.0, 237.0)).map(|t| t.face.as_str()), Some("desk"));
+        // An iPad's row with the sidebar out: the tall one.
+        assert_eq!(best_tier(&tiers, (598.0, 237.0)).map(|t| t.face.as_str()), Some("tall"));
+        // Equals: the first.
+        assert_eq!(best_tier(&[tier("a", 100.0, 50.0), tier("b", 200.0, 100.0)], (400.0, 100.0)).map(|t| t.face.as_str()), Some("a"));
+        assert_eq!(best_tier(&[], (400.0, 100.0)), None);
     }
 }

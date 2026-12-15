@@ -301,9 +301,9 @@ fn markdown(inventory: &Inventory) -> String {
     let _ = writeln!(out, "| Algorithms with a face | {faced} |");
     let _ = writeln!(out, "| Algorithms with a face of their own | {own} |");
     let _ = writeln!(out, "| Parameters a face control reaches | {bound} of {parameters} |\n");
-    let _ = writeln!(out, "**How a face is drawn.** The FX row draws the block's face (its `row` face when the manifest has one, else its");
-    let _ = writeln!(out, "desktop face) fitted into the row at every window size; the iPad and phone tiers below exist as faces but");
-    let _ = writeln!(out, "the FX row doesn't choose them yet. A browser draws no face: every block is edited there by its parameter");
+    let _ = writeln!(out, "**How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the");
+    let _ = writeln!(out, "iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box");
+    let _ = writeln!(out, "most, fitted whole, at any window size. A browser draws no face: every block is edited there by its parameter");
     let _ = writeln!(out, "cards (`fx_row::face_editor` is native only). \"Web\" says whether a browser makes the block at all.\n");
     let _ = writeln!(out, "**Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the");
     let _ = writeln!(out, "FX row's MORE button), so \"not reached by any face\" below means \"edited on a card, not on the face\".\n");
