@@ -1,0 +1,278 @@
+//! The sandbox host with each child on a thread of this process (the real
+//! program is tested from its assembly): the host's promises, the child's
+//! sound heard through the graph's processor, a child that ends unasked
+//! reported crashed with its slot passing dry, and one that hangs killed.
+
+use std::{
+    io::{BufRead, BufReader, PipeWriter, Write},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use audio::Audio;
+use plugin_audio::PluginSound;
+use plugin_host::{Descriptor, Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost};
+use plugin_host_fake::FakeHost;
+use plugin_sandbox::{
+    SandboxHost, Setup,
+    child::{self, Opened},
+    launch::{Launch, Launched, Process},
+};
+use processor::{Format, Rig};
+use time::{Block, SampleRate};
+
+const FRAMES: u32 = 128;
+const RATE: u32 = 48_000;
+
+/// A child on a thread, its input relayed so the test can cut it (the
+/// child then ends unasked, as a crash would end a process).
+struct Threaded {
+    input: Arc<Mutex<Option<PipeWriter>>>,
+    thread: Option<JoinHandle<()>>,
+    /// Hangs every answer while set: a plug-in stuck in a call.
+    hang: Arc<AtomicBool>,
+}
+
+impl Process for Threaded {
+    fn ended(&mut self) -> Option<String> {
+        self.thread.as_ref().is_some_and(JoinHandle::is_finished).then(|| "its thread ended".into())
+    }
+
+    fn kill(&mut self) {
+        self.hang.store(false, Ordering::Release);
+        self.input.lock().unwrap_or_else(PoisonError::into_inner).take();
+    }
+}
+
+/// What a test can do to the children it launched.
+#[derive(Default)]
+struct Children {
+    inputs: Mutex<Vec<Arc<Mutex<Option<PipeWriter>>>>>,
+    hang: Arc<AtomicBool>,
+}
+
+impl Children {
+    /// End the last child as a crash would.
+    fn crash_last(&self) {
+        let inputs = self.inputs.lock().unwrap();
+        inputs.last().unwrap().lock().unwrap().take();
+    }
+}
+
+struct ThreadLaunch(Arc<Children>);
+
+/// The child's output, held while the test says it hangs.
+struct Hanging<W> {
+    to: W,
+    hang: Arc<AtomicBool>,
+}
+
+impl<W: Write> Write for Hanging<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        while self.hang.load(Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+        self.to.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.to.flush()
+    }
+}
+
+impl Launch for ThreadLaunch {
+    fn launch(&self, _: &Descriptor) -> std::io::Result<Launched> {
+        let (relay_reads, host_writes) = std::io::pipe()?;
+        let (child_reads, child_input) = std::io::pipe()?;
+        let (from, child_writes) = std::io::pipe()?;
+        let input = Arc::new(Mutex::new(Some(child_input)));
+        let relayed = Arc::clone(&input);
+        std::thread::spawn(move || {
+            let mut lines = BufReader::new(relay_reads);
+            let mut line = String::new();
+            while lines.read_line(&mut line).is_ok_and(|read| read > 0) {
+                let mut input = relayed.lock().unwrap_or_else(PoisonError::into_inner);
+                let Some(to) = input.as_mut() else { return };
+                if to.write_all(line.as_bytes()).is_err() {
+                    return;
+                }
+                line.clear();
+            }
+            input_closed(&relayed);
+        });
+        let hang = Arc::clone(&self.0.hang);
+        let hanging = Arc::clone(&hang);
+        let thread = std::thread::spawn(move || {
+            let host = Arc::new(FakeHost::new());
+            let open = move |_: &Descriptor| {
+                Ok::<_, PluginError>(Opened {
+                    host: host.clone(),
+                    sound: host.clone(),
+                })
+            };
+            let mut to = Hanging { to: child_writes, hang: hanging };
+            // A broken pipe ends the child, as it would end a process.
+            let _ = child::run(&open, &mut BufReader::new(child_reads), &mut to);
+        });
+        self.0.inputs.lock().unwrap().push(Arc::clone(&input));
+        Ok(Launched {
+            to: Box::new(host_writes),
+            from: Box::new(BufReader::new(from)),
+            process: Box::new(Threaded {
+                input,
+                thread: Some(thread),
+                hang,
+            }),
+        })
+    }
+}
+
+/// The engine closed the child's pipe: the child's input closes too.
+fn input_closed(input: &Mutex<Option<PipeWriter>>) {
+    input.lock().unwrap_or_else(PoisonError::into_inner).take();
+}
+
+fn sandbox() -> (SandboxHost, Arc<Children>) {
+    let children = Arc::new(Children::default());
+    let host = SandboxHost::new(Setup {
+        launch: Arc::new(ThreadLaunch(Arc::clone(&children))),
+        catalog: Arc::new(FakeHost::new()),
+        deadline: Duration::from_millis(500),
+        answer_within: Duration::from_millis(500),
+        regions: std::env::temp_dir(),
+    });
+    (host, children)
+}
+
+/// Its promises, as every host's.
+mod promises {
+    use super::*;
+
+    fn host() -> SandboxHost {
+        sandbox().0
+    }
+
+    plugin_host_conformance::suite!(host, plugin_host_fake::gain());
+}
+
+fn active(host: &SandboxHost) -> InstanceId {
+    let instance = host.instantiate(plugin_host_fake::gain()).unwrap();
+    host.execute(InstanceAction::Activate {
+        instance,
+        rate: RATE,
+        max_frames: FRAMES,
+    })
+    .unwrap();
+    host.execute(InstanceAction::StartProcessing { instance }).unwrap();
+    instance
+}
+
+/// One block of `level`; the left channel's first sample out.
+fn block(rig: &mut Rig, sound: &mut dyn processor::Processor, n: u64, level: f32) -> f32 {
+    rig.clear_inputs(FRAMES);
+    rig.input::<Audio>(0).unwrap().channel_mut(0).fill(level);
+    rig.run(sound, &Block::new(n * u64::from(FRAMES), FRAMES, SampleRate::constant(RATE)));
+    rig.output::<Audio>(0).unwrap().channel(0)[0]
+}
+
+fn rig(sound: &dyn processor::Processor) -> Rig {
+    Rig::new(
+        sound,
+        &Format {
+            max_frames: FRAMES,
+            channels: 2,
+            events: 16,
+        },
+    )
+}
+
+/// Until `done`, or panic after five seconds.
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < Duration::from_secs(5), "{what} never happened");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_sandboxed_instance_s_sound_follows_its_values() {
+    let (host, _) = sandbox();
+    let instance = active(&host);
+    let gain = host.parameters(instance).unwrap()[0].clone();
+    host.set_value(instance, gain.id.clone(), gain.normalize(-6.0)).unwrap();
+    let mut sound = host.sound(instance, RATE as f32).unwrap();
+    let mut rig = rig(&*sound);
+    let heard = block(&mut rig, &mut *sound, 0, 1.0);
+    assert!((heard - 0.501).abs() < 0.01, "-6 dB: {heard}");
+    host.release(instance).unwrap();
+}
+
+#[test]
+fn a_child_that_ends_unasked_crashed_and_its_slot_passes_dry() {
+    let (host, children) = sandbox();
+    let instance = active(&host);
+    let mut sound = host.sound(instance, RATE as f32).unwrap();
+    let mut rig = rig(&*sound);
+    block(&mut rig, &mut *sound, 0, 0.5);
+    children.crash_last();
+    until("the crash being seen", || {
+        matches!(host.instance(instance).map(|it| it.lifecycle), Ok(Lifecycle::Crashed { .. }))
+    });
+    let started = Instant::now();
+    for n in 1..50 {
+        assert_eq!(block(&mut rig, &mut *sound, n, 0.5), 0.5, "dry");
+    }
+    assert!(started.elapsed() < Duration::from_millis(400), "no block waited for the dead child");
+    assert!(matches!(host.health(plugin_host_fake::gain()), Health::Crashing { crashes: 1, .. }));
+    assert!(matches!(host.parameters(instance), Err(PluginError::Crashed { .. })));
+}
+
+#[test]
+fn a_child_that_hangs_is_killed_and_reported() {
+    let (host, children) = sandbox();
+    let instance = active(&host);
+    children.hang.store(true, Ordering::Release);
+    let refused = host.parameters(instance).unwrap_err();
+    assert!(matches!(refused, PluginError::Crashed { ref why } if why.contains("didn't answer")), "{refused:?}");
+    until("the hung child ending", || {
+        matches!(host.instance(instance).map(|it| it.lifecycle), Ok(Lifecycle::Crashed { .. }))
+    });
+}
+
+#[test]
+fn a_released_child_ends_without_a_crash() {
+    let (host, _) = sandbox();
+    let instance = active(&host);
+    host.release(instance).unwrap();
+    assert_eq!(host.instance(instance), Err(PluginError::NoSuchInstance { id: instance }));
+    assert_eq!(host.health(plugin_host_fake::gain()), Health::Fine);
+}
+
+#[test]
+fn a_reloaded_instance_keeps_its_values_and_its_sound_keeps_playing() {
+    use plugin_host::Reloading;
+    let (host, _) = sandbox();
+    let instance = active(&host);
+    let gain = host.parameters(instance).unwrap()[0].clone();
+    host.set_value(instance, gain.id.clone(), gain.normalize(-6.0)).unwrap();
+    let mut sound = host.sound(instance, RATE as f32).unwrap();
+    let mut rig = rig(&*sound);
+    let before = block(&mut rig, &mut *sound, 0, 1.0);
+    let path = host.describe(plugin_host_fake::gain()).unwrap().path.unwrap();
+    let report = host.reload(path).unwrap();
+    assert_eq!((report.instances, report.reloaded), (1, 1), "{:?}", report.failed);
+    assert!(matches!(host.instance(instance).unwrap().lifecycle, Lifecycle::Processing { .. }));
+    let mut after = 0.0;
+    for n in 1..100 {
+        after = block(&mut rig, &mut *sound, n, 1.0);
+        if after == before {
+            break;
+        }
+    }
+    assert_eq!(after, before, "the same sound, from the new child, through the same processor");
+}
