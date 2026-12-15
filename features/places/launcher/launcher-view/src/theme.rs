@@ -105,6 +105,31 @@ pub const IGNITION: Palette = Palette {
 };
 
 
+/// FastTrackStudio, the hub: teal (docs/web/landing.md, "Look": the
+/// launcher's teal mark, the hub colour) on a ground tinted toward it.
+pub const FASTTRACKSTUDIO: Palette = Palette {
+    desk: "#050a0a",
+    sheet: "#081010",
+    surface: "#0d1615",
+    surface_2: "#16201f",
+    rule: "#26302f",
+    rule_soft: "#1b2524",
+    pill: "#121b1a",
+    ink: "#edf3f2",
+    ink_2: "#b8c1bf",
+    ink_3: "#99a3a1",
+    accent: "#2dd4c4",
+    accent_hover: "#5ee3d6",
+    accent_press: "#12b8a8",
+    accent_soft: "rgba(45,212,196,.14)",
+    accent_ink: "#03201d",
+    ok: "#4ad496",
+    warn: "#f4c352",
+    err: "#fd7273",
+    err_soft: "#fcc0bc",
+    err_strong: "#f75c61",
+};
+
 /// `app`'s palette; Studio has none (it keeps the shell's own).
 #[must_use]
 pub fn palette(app: App) -> Option<&'static Palette> {
@@ -114,6 +139,7 @@ pub fn palette(app: App) -> Option<&'static Palette> {
         App::Ignition => Some(&IGNITION),
         // Signal keeps old Signal's own colours (its frame's tokens), no tint.
         App::Signal => None,
+        App::FastTrackStudio => Some(&FASTTRACKSTUDIO),
     }
 }
 
@@ -168,7 +194,7 @@ pub fn css(app: App) -> String {
 mod tests {
     use super::*;
 
-    const THEMED: [App; 2] = [App::Session, App::Ignition];
+    const THEMED: [App; 3] = [App::Session, App::Ignition, App::FastTrackStudio];
 
     /// WCAG relative luminance of `#rrggbb`.
     fn luminance(hex: &str) -> f64 {
@@ -247,8 +273,12 @@ mod tests {
 
     #[test]
     fn the_themed_apps_differ_in_accent_and_in_ground() {
-        let [a, b] = THEMED.map(|app| palette(app).unwrap());
-        assert!(a.accent != b.accent && a.desk != b.desk);
+        let palettes = THEMED.map(|app| palette(app).unwrap());
+        for (n, a) in palettes.iter().enumerate() {
+            for b in &palettes[n + 1..] {
+                assert!(a.accent != b.accent && a.desk != b.desk);
+            }
+        }
     }
 
     #[test]

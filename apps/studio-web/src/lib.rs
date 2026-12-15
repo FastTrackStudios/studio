@@ -16,6 +16,7 @@
 //! | `session-pages` | Session, Mixer, Editor, FX | view-shell, timeline-view, mixer-view, Frame, web-canvas |
 //! | `signal-pages` | Signal, Switches, Macros, Browser | signal-live-view, the rig's link |
 //! | `lights-pages` | Ignition, Looks, FX, Rig, Realtime | the Lights pages and the stage's frame |
+//! | `hub-pages` | FastTrackStudio's Home, a set's songs, lineup and Send, People | setlist-planner |
 
 #![cfg_attr(
     not(target_arch = "wasm32"),
@@ -28,6 +29,10 @@ mod demo;
 mod device;
 mod engine;
 mod fixture;
+#[cfg(feature = "hub-pages")]
+mod hub;
+#[cfg(feature = "hub-pages")]
+mod hub_send;
 mod library;
 #[cfg(feature = "lights-pages")]
 mod lights;

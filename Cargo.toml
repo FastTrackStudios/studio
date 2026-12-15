@@ -217,6 +217,8 @@ plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
+setlist-planner = { path = "features/setlists/planning/setlist-planner" }
+setlist-send = { path = "features/setlists/sending/setlist-send" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
 signal-arrangement-view = { path = "features/signal/app/signal-arrangement-view" }

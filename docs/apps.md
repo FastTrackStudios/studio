@@ -105,11 +105,16 @@ Follows from this:
 - Teams, events/lineups and setlist editing move out of Session (and the
   combined Studio) into FastTrackStudio; the Overview in each app becomes a
   read of the set it pulled.
-- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`,
-  not started: the folder doesn't exist yet), web first
-  (fasttrackstudio.app), then desktop and iOS, built from the same
+- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`),
+  web first at **app.fasttrackstudio.app** (fasttrackstudio.app is its
+  landing, a site apart), then desktop and iOS, built from the same
   crates (setlists, teams, people, shares, the listen/render path for
-  reviews).
+  reviews). Built (2026-12-15): studio-web's shell launched as
+  `App::FastTrackStudio` with its `hub-pages` (`setlist-planner`): the
+  sets coming up, a set's songs, keys, segues and notes, its lineup, the
+  people, Open in Session · Signal · Ignition, and Play (a song's
+  reference in Synced with the Launcher's Chart and Lyrics). The flow the
+  owner set: project → setlist → send → each musician's view.
 - FastTrackStudio plays: the reference audio of each song, synced with its
   chart and lyrics, plus notes: everything someone preparing for the gig
   needs (owner, 2026-12-11). Full Session is the full multitracks, mixer and

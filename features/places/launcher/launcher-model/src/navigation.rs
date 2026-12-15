@@ -442,6 +442,11 @@ pub enum App {
     Session,
     Ignition,
     Signal,
+    /// The organization's hub (docs/apps.md, "FastTrackStudio"): projects,
+    /// setlists and their planning, teams, sending a set to the musicians;
+    /// it opens the other three. Its Launcher pages are a song's Chart and
+    /// Lyrics with its reference (gig prep); no view of its own.
+    FastTrackStudio,
 }
 
 impl App {
@@ -452,6 +457,7 @@ impl App {
             App::Session => "Session",
             App::Ignition => "Ignition",
             App::Signal => "Signal",
+            App::FastTrackStudio => "FastTrackStudio",
         }
     }
 
@@ -460,7 +466,7 @@ impl App {
     /// swipes between every set.
     pub fn view(self) -> Option<TabSet> {
         match self {
-            App::Studio => None,
+            App::Studio | App::FastTrackStudio => None,
             App::Session => Some(TabSet::Session),
             App::Ignition => Some(TabSet::Ignition),
             App::Signal => Some(TabSet::Signal),
@@ -490,7 +496,7 @@ impl App {
         match self {
             App::Ignition => tab == Tab::Overview || tab == Tab::More || tab.is_lights(),
             App::Signal => tab == Tab::Overview || tab.set() == Some(TabSet::Signal),
-            App::Studio | App::Session => tab.set().is_none_or(|set| self.has(set)),
+            App::Studio | App::Session | App::FastTrackStudio => tab.set().is_none_or(|set| self.has(set)),
         }
     }
 
@@ -501,6 +507,8 @@ impl App {
             // The session's pages, the lights' and the set's notes: none
             // of them Signal's.
             App::Signal => &[],
+            // Gig prep: the set's notes; no session, lights or rig pages.
+            App::FastTrackStudio => &[],
             App::Studio | App::Session => &MORE,
         }
     }
@@ -515,6 +523,7 @@ impl App {
             App::Session => &[Place::Home, Place::Setlists, Place::Sessions],
             App::Ignition => &[Place::Home, Place::Setlists, Place::LightShows],
             App::Signal => &[Place::Home, Place::Setlists, Place::Rig],
+            App::FastTrackStudio => &[Place::Home, Place::Setlists],
         }
     }
 
@@ -527,7 +536,8 @@ impl App {
     pub fn makes_projects(self) -> bool {
         match self {
             App::Studio | App::Session => true,
-            App::Ignition | App::Signal => false,
+            // Its projects are Drive projects, made on its own Home.
+            App::Ignition | App::Signal | App::FastTrackStudio => false,
         }
     }
 
@@ -538,6 +548,7 @@ impl App {
             App::Session => matches!(set, TabSet::Overview | TabSet::Session),
             App::Ignition => matches!(set, TabSet::Overview | TabSet::Ignition),
             App::Signal => matches!(set, TabSet::Overview | TabSet::Signal),
+            App::FastTrackStudio => set == TabSet::Overview,
         }
     }
 }

@@ -67,6 +67,19 @@ fn home_for(base: &str) -> String {
     if base.is_empty() { "/home".to_owned() } else { format!("{base}/") }
 }
 
+/// The page's path and query (without its `?`), as the address bar has them now.
+pub fn address() -> (String, String) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let location = web_sys::window().map(|window| window.location());
+        let path = location.as_ref().and_then(|location| location.pathname().ok()).unwrap_or_default();
+        let query = location.as_ref().and_then(|location| location.search().ok()).unwrap_or_default();
+        (path, query.trim_start_matches('?').to_owned())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    (String::new(), String::new())
+}
+
 /// The deploy's `config.json`, if it has one (none: the made-up library).
 pub async fn config() -> Option<Config> {
     #[cfg(target_arch = "wasm32")]
