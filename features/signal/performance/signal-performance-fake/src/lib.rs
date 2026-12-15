@@ -10,7 +10,10 @@ use std::{
 
 use parameters::{Parameter, Unit};
 use signal::Chain;
-use signal_performance::{DeviceHealth, FootController, LiveRig, PresetError, Profile, ProfileDocument, RigError, RigFiles, presets::BlockPreset};
+use signal_performance::{
+    DeviceHealth, FootController, LiveRig, PresetError, Profile, ProfileDocument, RigError, RigFiles,
+    presets::{BlockPreset, ModulePreset},
+};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -159,6 +162,8 @@ impl LiveRig for FakeRig {
 #[derive(Default)]
 pub struct FakeFiles {
     presets: Mutex<BTreeMap<(String, String), BlockPreset>>,
+    /// Module presets by `(module, name)`.
+    modules: Mutex<BTreeMap<(String, String), ModulePreset>>,
     saved: Mutex<Vec<Profile>>,
     /// What `profiles`, `captures` and `captures_beside` list.
     pub profiles: Vec<String>,
@@ -227,6 +232,50 @@ impl RigFiles for FakeFiles {
 
     fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError> {
         lock(&self.presets).remove(&(kind.to_owned(), name.to_owned())).map(|_| ()).ok_or_else(|| PresetError::Files { why: format!("no preset {name}") })
+    }
+
+    fn modules(&self) -> Vec<String> {
+        let mut modules: Vec<String> = lock(&self.modules).keys().map(|(module, _)| module.clone()).collect();
+        modules.dedup();
+        modules
+    }
+
+    fn module_presets(&self, module: &str) -> Vec<String> {
+        lock(&self.modules).keys().filter(|(m, _)| m == module).map(|(_, name)| name.clone()).collect()
+    }
+
+    fn load_module_preset(&self, module: &str, name: &str) -> Result<ModulePreset, PresetError> {
+        lock(&self.modules).get(&(module.to_owned(), name.to_owned())).cloned().ok_or_else(|| PresetError::Files { why: format!("no module preset {name}") })
+    }
+
+    fn create_profile(&self, profile: &Profile) -> Result<(), PresetError> {
+        check_name(&profile.name)?;
+        if self.profiles.iter().chain(lock(&self.saved).iter().map(|p| &p.name)).any(|name| name.eq_ignore_ascii_case(&profile.name)) {
+            return Err(PresetError::Taken { name: profile.name.clone() });
+        }
+        lock(&self.saved).push(profile.clone());
+        Ok(())
+    }
+
+    fn save_module_preset(&self, module: &str, name: &str, preset: &ModulePreset) -> Result<(), PresetError> {
+        check_name(name)?;
+        lock(&self.modules).insert((module.to_owned(), name.to_owned()), preset.clone());
+        Ok(())
+    }
+
+    fn rename_module_preset(&self, module: &str, from: &str, to: &str) -> Result<(), PresetError> {
+        check_name(to)?;
+        let mut modules = lock(&self.modules);
+        if modules.contains_key(&(module.to_owned(), to.to_owned())) {
+            return Err(PresetError::Taken { name: to.to_owned() });
+        }
+        let preset = modules.remove(&(module.to_owned(), from.to_owned())).ok_or_else(|| PresetError::Files { why: format!("no module preset {from}") })?;
+        modules.insert((module.to_owned(), to.to_owned()), preset);
+        Ok(())
+    }
+
+    fn delete_module_preset(&self, module: &str, name: &str) -> Result<(), PresetError> {
+        lock(&self.modules).remove(&(module.to_owned(), name.to_owned())).map(|_| ()).ok_or_else(|| PresetError::Files { why: format!("no module preset {name}") })
     }
 }
 

@@ -27,7 +27,7 @@ fn file(root: &Path, kind: &str, name: &str) -> PathBuf {
 }
 
 /// Why a name can't be a preset's: empty, or not a plain file name.
-fn check_name(name: &str) -> Result<(), PresetError> {
+pub(crate) fn check_name(name: &str) -> Result<(), PresetError> {
     let bad = name.trim().is_empty() || name.contains(['/', '\\']) || name.starts_with('.');
     if bad {
         return Err(PresetError::BadName { name: name.to_owned() });

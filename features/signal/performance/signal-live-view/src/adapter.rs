@@ -205,6 +205,55 @@ impl PartialEq for Rig {
     }
 }
 
+/// What a new profile starts from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewProfile {
+    /// The factory rig (the one a first start plays).
+    Factory,
+    /// The layout's modules and one stack with one empty patch.
+    Empty,
+    /// A copy of the profile loaded.
+    Copy,
+}
+
+/// A new profile `name` from `from`: the factory rig `factory`, empty,
+/// or a copy of `loaded`. Its playing patch is its first.
+#[must_use]
+pub fn new_profile(from: NewProfile, name: &str, loaded: &Profile, factory: &Profile) -> Profile {
+    use signal_performance::{Patch, PatchId, Playing, Stack, StackId, Switch, SwitchBank};
+    let mut made = match from {
+        NewProfile::Factory => factory.clone(),
+        NewProfile::Copy => loaded.clone(),
+        NewProfile::Empty => {
+            let (stack, patch) = (StackId("stack".into()), PatchId("patch".into()));
+            Profile {
+                name: String::new(),
+                stacks: vec![Stack {
+                    id: stack.clone(),
+                    name: "Stack".into(),
+                    colour: "#38bdf8".into(),
+                    patches: vec![Patch { id: patch.clone(), name: "Patch".into(), chain: signal::Chain::serial("Patch", Vec::new()), modules: Vec::new() }],
+                    playing_patch: 0,
+                }],
+                switches: SwitchBank { main: [Switch::Stack(stack.clone()), Switch::Empty, Switch::Empty, Switch::Empty, Switch::TapTempo], hold: Default::default() },
+                playing: Playing { stack, patch },
+                tempo_bpm: 120.0,
+                layout: factory.layout.clone(),
+            }
+        }
+    };
+    made.name = name.trim().to_owned();
+    made
+}
+
+/// The blocks of `profile`'s playing patch that `module`'s slots hold, in
+/// chain order, as its preset.
+#[must_use]
+pub fn module_of(profile: &Profile, module: &signal_performance::layout::Module) -> signal_performance::presets::ModulePreset {
+    let owned = |id: &str| module.slots.iter().any(|slot| slot.blocks.iter().any(|b| b == id));
+    signal_performance::presets::ModulePreset { blocks: crate::rig::blocks(profile).into_iter().filter(|b| owned(&b.id)).collect() }
+}
+
 impl Rig {
     /// Made once, in the root (its signals are the root's).
     pub fn new(live: Rc<Live>) -> Self {
@@ -612,6 +661,61 @@ impl Rig {
         Ok(made)
     }
 
+    /// The playing patch's blocks that module `module` (of the layout)
+    /// holds, kept as its preset `name`.
+    pub fn save_module_preset(&self, module: &signal_performance::layout::Module, name: &str) {
+        let preset = module_of(&self.profile.peek(), module);
+        if preset.blocks.is_empty() {
+            return self.say(format!("{} has nothing in this patch to keep", module.name));
+        }
+        match self.live.files.save_module_preset(&module.name, name.trim(), &preset) {
+            Ok(()) => {
+                let mut applied = self.modules_applied;
+                applied.write().insert(module.name.clone(), name.trim().to_owned());
+                self.say(format!("{}: kept as {}", module.name, name.trim()));
+            }
+            Err(why) => self.say(format!("Not kept: {why}")),
+        }
+    }
+
+    /// Module `module`'s preset `from` named `to`.
+    pub fn rename_module_preset(&self, module: &str, from: &str, to: &str) {
+        match self.live.files.rename_module_preset(module, from, to.trim()) {
+            Ok(()) => {
+                let mut applied = self.modules_applied;
+                if applied.peek().get(module).is_some_and(|name| name == from) {
+                    applied.write().insert(module.to_owned(), to.trim().to_owned());
+                }
+            }
+            Err(why) => self.say(format!("Not renamed: {why}")),
+        }
+    }
+
+    /// Module `module`'s preset `name` deleted (kept aside by the files).
+    pub fn delete_module_preset(&self, module: &str, name: &str) {
+        match self.live.files.delete_module_preset(module, name) {
+            Ok(()) => {
+                let mut applied = self.modules_applied;
+                if applied.peek().get(module).is_some_and(|playing| playing == name) {
+                    applied.write().remove(module);
+                }
+                self.say(format!("{module}: {name} deleted"));
+            }
+            Err(why) => self.say(format!("Not deleted: {why}")),
+        }
+    }
+
+    /// A new profile `name` from `from`, kept beside this one: it.
+    ///
+    /// # Errors
+    ///
+    /// The files refused it (the name is taken, or can't be a file's).
+    pub fn new_profile(&self, from: NewProfile, name: &str) -> Result<Profile, String> {
+        let made = new_profile(from, name, &self.profile.peek(), &self.live.starter);
+        self.live.files.create_profile(&made).map_err(|why| why.to_string()).inspect_err(|why| self.say(format!("Not made: {why}")))?;
+        Ok(made)
+    }
+
     /// The last profile edit undone; false when there's none.
     pub fn undo(&self) -> bool {
         let now = self.profile.peek().clone();
@@ -943,6 +1047,30 @@ mod tests {
 
     fn guitar() -> Profile {
         signal_performance::worship_guitar("/made/up/captures")
+    }
+
+    #[test]
+    fn a_new_profile_is_valid_whatever_it_starts_from_and_named_as_asked() {
+        use super::{NewProfile, new_profile};
+        let (loaded, factory) = (guitar(), signal_performance::worship_bass("/c"));
+        for from in [NewProfile::Factory, NewProfile::Empty, NewProfile::Copy] {
+            let made = new_profile(from, " Sunday ", &loaded, &factory);
+            assert_eq!(made.name, "Sunday");
+            made.validate().unwrap_or_else(|why| panic!("{from:?}: {why}"));
+        }
+        let empty = new_profile(NewProfile::Empty, "E", &loaded, &factory);
+        assert_eq!((empty.stacks.len(), empty.stacks[0].patches.len()), (1, 1));
+        assert!(crate::rig::blocks(&empty).is_empty(), "nothing in it");
+        assert_eq!(new_profile(NewProfile::Copy, "C", &loaded, &factory).stacks, loaded.stacks);
+    }
+
+    #[test]
+    fn a_modules_preset_is_the_patchs_blocks_its_slots_hold() {
+        use super::module_of;
+        let profile = guitar();
+        let time = signal_performance::layout::guitar().into_iter().find(|m| m.name == "Time").expect("a Time module");
+        let ids: Vec<String> = module_of(&profile, &time).blocks.into_iter().map(|b| b.id).collect();
+        assert!(!ids.is_empty() && ids.iter().all(|id| time.slots.iter().any(|slot| slot.blocks.contains(id))), "{ids:?}");
     }
 
     #[test]

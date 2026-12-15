@@ -163,7 +163,14 @@ pub struct Around {
     /// The player's layout choices, kept by the app across starts. None:
     /// the defaults, kept for this run only.
     pub prefs: Option<PrefsHost>,
+    /// Load the rig of this profile's name (a new one made in Build), as
+    /// the rig chooser does: the app's.
+    pub load_rig: Option<EventHandler<String>>,
 }
+
+/// The app's loading of a rig by its profile's name, lent to Build.
+#[derive(Clone, Copy)]
+pub(crate) struct LoadRig(pub EventHandler<String>);
 
 /// What program mode needs of the app.
 #[derive(Clone, PartialEq)]
@@ -385,7 +392,12 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs }) => (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs),
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig }) => {
+            if let Some(load) = load_rig {
+                provide_context(LoadRig(load));
+            }
+            (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs)
+        }
         None => (rsx! {}, None, false, None, None, None, None, None, None),
     };
     // The layout choices: the app's at the start, each change handed back.
