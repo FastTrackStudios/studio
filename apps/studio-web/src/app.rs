@@ -509,7 +509,7 @@ pub fn Studio(ready: Ready) -> Element {
         },
         #[cfg(feature = "signal-pages")]
         Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => {
-            let props = crate::signal::SignalTabProps { tab, library: library.clone(), door: crate::players::Door(players.clone()) };
+            let props = crate::signal::SignalTabProps { tab, library: Some(library.clone()), door: Some(crate::players::Door(players.clone())), whole: false };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Signal(props) } }
         }
         #[cfg(feature = "lights-pages")]
@@ -569,6 +569,20 @@ const GIVE_UP_SECS: u32 = 150;
 pub fn App() -> Element {
     let name = crate::product::get().name();
     let opening = use_hook(Opening::from_page);
+    // Signal's site opens straight into the rig, with no library to open
+    // and no sign-in (the set's library lives on fasttrackstudio.app).
+    #[cfg(feature = "signal-pages")]
+    if crate::product::get().app == launcher_model::navigation::App::Signal && opening.wants_rig_first() {
+        let theme = crate::product::get().theme_css();
+        let props = crate::signal::SignalTabProps { tab: launcher_model::navigation::Tab::Signal, library: None, door: None, whole: true };
+        return rsx! {
+            style { {theme} }
+            div { "data-studio-web": "", "data-signal-rig-first": "", style: "position:fixed; inset:0; background:var(--desk, #000); display:flex;",
+                style { {WEB_CSS} }
+                crate::split::Split { chunk: crate::split::Chunk::Signal(props) }
+            }
+        };
+    }
     let progress = use_signal(String::new);
     let mut slow = use_signal(|| false);
     use_future(move || async move {

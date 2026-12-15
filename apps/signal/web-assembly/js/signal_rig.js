@@ -1,19 +1,176 @@
 // The browser rig, page side: the 'signal-rig' worklet node in an audio
-// context (the web audio engine's, or one of its own), the instrument in,
-// the rig's files fetched, and the rig's control calls.
+// context (the web audio engine's, or one of its own made for the lowest
+// latency the browser allows), the instrument in (a device and a channel
+// of it), the output device, the rig's files fetched, the rig's control
+// calls, and the round-trip measure.
 //
-//   const rig = await SignalRig.create({ base: '/signal/', context });
-//   await rig.useInput('mic');                 // getUserMedia, the audio interface
+//   const rig = await SignalRig.create({ base: '/signal/' });   // the saved input opened first
+//   await rig.useInput();                      // the saved choice, or { deviceId, channel }
 //   await rig.load(profile, (path) => fetch(driveUrl(path)).then(r => r.arrayBuffer()));
 //   await rig.command({ play: 'drive/drive' });
-//   rig.latency();                             // { baseMs, outputMs, inputMs (guess), totalMs }
+//   await rig.measure();                       // the round trip through a loopback, ms
+//   rig.latency();                             // { baseMs, outputMs, measuredMs, … }
 //
 // Nothing loads until create() (Signal's tab opened); a rig only on load().
+//
+// The choices (input device, its channel, output device) are remembered in
+// this browser (localStorage 'signal.audio'), by device id and by label:
+// a browser may give a device a new id in a new session.
+
+const STORE = 'signal.audio';
+
+/** The choice remembered: `{ input: { deviceId, label, channel }, output: { deviceId, label } }`. */
+export function savedChoice(storage = globalThis.localStorage) {
+  try {
+    const saved = JSON.parse(storage?.getItem(STORE) ?? 'null');
+    return { input: saved?.input ?? null, output: saved?.output ?? null };
+  } catch {
+    return { input: null, output: null };
+  }
+}
+
+function saveChoice(choice, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(STORE, JSON.stringify(choice));
+  } catch {
+    // Private windows and blocked storage: the choice lasts this page.
+  }
+}
+
+/** The device of `devices` the choice names: by id, else by label (ids change between sessions). */
+export function chosenDevice(devices, choice) {
+  if (!choice) return null;
+  return devices.find((d) => d.deviceId === choice.deviceId) ?? devices.find((d) => choice.label && d.label === choice.label) ?? null;
+}
+
+/**
+ * getUserMedia's audio constraints for an instrument: the device, as many
+ * channels as it has (so a channel past the first two can be picked), and
+ * every voice processing off (a guitar is otherwise gated and compressed).
+ */
+export function inputConstraints(deviceId, channels = 32) {
+  const audio = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    // Chrome's own names for the same (older versions read only these).
+    googEchoCancellation: false,
+    googNoiseSuppression: false,
+    googAutoGainControl: false,
+    googHighpassFilter: false,
+    channelCount: { ideal: channels },
+    latency: { ideal: 0 },
+  };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  return { audio, video: false };
+}
+
+/**
+ * The channel to play from: `wanted` (0-based) when the stream came in with
+ * it, else the first, with a note saying why.
+ */
+export function channelPlan(wanted, got) {
+  const channel = Math.max(0, wanted | 0);
+  if (channel < got) return { channel, note: null };
+  return {
+    channel: 0,
+    note: `This browser gave ${got} channel${got === 1 ? '' : 's'} of this device, not ${channel + 1}: playing channel 1. Route the instrument to a source of its own (a 1-channel device) to pick it.`,
+  };
+}
+
+/** A burst for the round-trip measure: `n` samples of Hann-windowed noise, the same every time. */
+export function makeBurst(n = 96, amplitude = 0.5) {
+  const burst = new Float32Array(n);
+  let seed = 0x2545f491;
+  for (let i = 0; i < n; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const noise = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+    const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / n);
+    burst[i] = amplitude * noise * hann;
+  }
+  return burst;
+}
+
+/**
+ * Where `burst` is in `recorded`: the lag of the cross-correlation's peak
+ * (either polarity), and how alike they are there (0..1, the normalised
+ * correlation: below about 0.3 the burst wasn't heard).
+ */
+export function findDelay(recorded, burst) {
+  const n = burst.length;
+  let burstEnergy = 0;
+  for (let k = 0; k < n; k++) burstEnergy += burst[k] * burst[k];
+  // The recording's energy over each window of n, kept running.
+  let window = 0;
+  for (let k = 0; k < n && k < recorded.length; k++) window += recorded[k] * recorded[k];
+  let best = { frames: -1, confidence: 0 };
+  for (let lag = 0; lag + n <= recorded.length; lag++) {
+    if (lag > 0) window += recorded[lag + n - 1] ** 2 - recorded[lag - 1] ** 2;
+    if (window <= 1e-12) continue;
+    let sum = 0;
+    for (let k = 0; k < n; k++) sum += burst[k] * recorded[lag + k];
+    const confidence = Math.abs(sum) / Math.sqrt(burstEnergy * window);
+    if (confidence > best.confidence) best = { frames: lag, confidence };
+  }
+  return best;
+}
+
+/** The clicks' delays (frames) as ms at `rate`: the median, and the spread. */
+export function summarize(delays, rate) {
+  const heard = delays.filter((d) => d >= 0).sort((a, b) => a - b);
+  if (heard.length === 0) return null;
+  const ms = (frames) => (frames / rate) * 1000;
+  const median = heard[Math.floor(heard.length / 2)];
+  return { ms: ms(median), minMs: ms(heard[0]), maxMs: ms(heard[heard.length - 1]), frames: median, clicks: heard.length };
+}
+
+/** A new context, as quick as the browser allows: the smallest latency hint, the device's own rate. */
+function quickContext({ latencyHint, sampleRate, sinkId }) {
+  const options = { latencyHint };
+  if (sampleRate) options.sampleRate = sampleRate;
+  if (sinkId && 'setSinkId' in AudioContext.prototype) options.sinkId = sinkId;
+  try {
+    return new AudioContext(options);
+  } catch {
+    // A browser that takes no number for the hint, or not that rate, or not that sink.
+    try {
+      return new AudioContext({ latencyHint: 'interactive', ...(sampleRate ? { sampleRate } : {}) });
+    } catch {
+      return new AudioContext({ latencyHint: 'interactive' });
+    }
+  }
+}
+
+/** iPadOS and iPhone: play and record at once (Safari 17+'s Audio Session API). */
+function playAndRecord() {
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'play-and-record') navigator.audioSession.type = 'play-and-record';
+  } catch {
+    // Not settable here: the system's default session.
+  }
+}
 
 export class SignalRig {
-  static async create({ base = './', context, latencyHint = 'interactive', connect = true } = {}) {
+  /**
+   * The rig's node, in `context` (the engine's), or in a context of its own:
+   * the remembered input opened first (its rate is the context's: no
+   * resampling between the interface and the rig), the remembered output.
+   * `latencyHint`: 0 asks for the smallest buffer the browser has.
+   */
+  static async create({ base = './', context, latencyHint = 0, sampleRate, connect = true, openInput = true } = {}) {
     const rig = new SignalRig();
-    rig.ctx = context ?? new AudioContext({ latencyHint });
+    rig.choice = savedChoice();
+    rig.note = null;
+    rig.measured = null;
+    if (!context && openInput) {
+      // The input before the context: getUserMedia's permission, and the device's rate.
+      await rig.openStream(rig.choice.input).catch(() => {});
+    }
+    const rate = sampleRate ?? rig.stream?.getAudioTracks()[0]?.getSettings?.().sampleRate;
+    rig.ctx = context ?? quickContext({ latencyHint, sampleRate: rate, sinkId: rig.choice.output?.deviceId });
+    rig.own = !context;
     const bytes = await (await fetch(base + 'signal_web.wasm')).arrayBuffer();
     rig.module = await WebAssembly.compile(bytes);
     await rig.ctx.audioWorklet.addModule(base + 'signal_processor.js');
@@ -23,6 +180,7 @@ export class SignalRig {
       outputChannelCount: [2],
       channelCount: 1,
       channelCountMode: 'explicit',
+      channelInterpretation: 'discrete',
       processorOptions: { wasm: rig.module },
     });
     if (connect) rig.node.connect(rig.ctx.destination);
@@ -38,6 +196,18 @@ export class SignalRig {
     return rig;
   }
 
+  /**
+   * The audio devices: `{ inputs, outputs }`, each `{ deviceId, label }`.
+   * Labels are empty until the page may use the microphone (a Load).
+   * `outputs` is empty where the context can't choose (no `setSinkId`).
+   */
+  static async devices() {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    const pick = (kind) => all.filter((d) => d.kind === kind && d.deviceId !== 'communications').map((d) => ({ deviceId: d.deviceId, label: d.label }));
+    const outputs = 'setSinkId' in AudioContext.prototype ? pick('audiooutput') : [];
+    return { inputs: pick('audioinput'), outputs };
+  }
+
   ask(msg, transfer = []) {
     const reply = this.next++;
     return new Promise((resolve, reject) => {
@@ -50,19 +220,70 @@ export class SignalRig {
     return this.ask({ command });
   }
 
-  // The instrument: 'mic' (the audio interface's first input, every voice
-  // processing off), or any AudioNode (a fixture, a track).
+  /** getUserMedia for the device `choice` names (none: the system's default), every channel it gives. */
+  async openStream(choice) {
+    playAndRecord();
+    let deviceId = choice?.deviceId;
+    if (deviceId && choice.label) {
+      // An id from an earlier session may be stale: find the device by its label.
+      const known = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      deviceId = chosenDevice(known.filter((d) => d.kind === 'audioinput'), choice)?.deviceId ?? deviceId;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(inputConstraints(deviceId));
+    } catch (why) {
+      // The remembered device is gone: the default one.
+      if (!deviceId || why?.name !== 'OverconstrainedError' && why?.name !== 'NotFoundError') throw why;
+      stream = await navigator.mediaDevices.getUserMedia(inputConstraints(undefined));
+    }
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = stream;
+    return stream;
+  }
+
+  /**
+   * The instrument: `{ deviceId, channel }` (channel 0-based; omitted: the
+   * remembered choice, else the default device's first channel), `'mic'`
+   * (the same as omitted), or any AudioNode (a fixture, a track).
+   * Resolves to `latency()`, whose `note` says when the channel couldn't be had.
+   */
   async useInput(source) {
     this.input?.disconnect();
-    if (source === 'mic') {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: 0 },
-      });
-      source = this.ctx.createMediaStreamSource(this.stream);
+    if (!source || source === 'mic' || source.deviceId !== undefined || source.channel !== undefined) {
+      const wanted = source && source !== 'mic' ? source : this.choice.input ?? {};
+      const track = this.stream?.getAudioTracks()[0];
+      const same = track && track.readyState === 'live' && (!wanted.deviceId || track.getSettings().deviceId === wanted.deviceId);
+      const stream = same ? this.stream : await this.openStream(wanted);
+      const settings = stream.getAudioTracks()[0]?.getSettings?.() ?? {};
+      const node = this.ctx.createMediaStreamSource(stream);
+      // Every channel the stream has (a browser that doesn't say: stereo),
+      // up to what a node takes (32).
+      this.channels = Math.min(settings.channelCount ?? 2, 32);
+      const plan = channelPlan(wanted.channel ?? 0, this.channels);
+      this.channel = plan.channel;
+      this.note = plan.note;
+      this.node.channelCount = Math.max(1, this.channels);
+      await this.ask({ input: { channel: plan.channel } });
+      const device = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).find((d) => d.kind === 'audioinput' && d.deviceId === settings.deviceId);
+      this.choice.input = { deviceId: settings.deviceId ?? wanted.deviceId, label: device?.label ?? wanted.label ?? '', channel: wanted.channel ?? 0 };
+      saveChoice(this.choice);
+      source = node;
     }
     this.input = source;
     source.connect(this.node);
     if (this.ctx.state !== 'running') await this.ctx.resume();
+    return this.latency();
+  }
+
+  /** The output device (where the context can choose: Chrome, Edge; not Safari or Firefox). */
+  async useOutput(deviceId) {
+    if (!this.own || typeof this.ctx.setSinkId !== 'function') return false;
+    await this.ctx.setSinkId(deviceId ?? '');
+    const device = (await SignalRig.devices()).outputs.find((d) => d.deviceId === deviceId);
+    this.choice.output = deviceId ? { deviceId, label: device?.label ?? '' } : null;
+    saveChoice(this.choice);
+    return true;
   }
 
   // Load `rig` (a profile or patches): each file its blocks name fetched
@@ -77,6 +298,8 @@ export class SignalRig {
   }
 
   unload() {
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
     return this.command('unload');
   }
 
@@ -84,14 +307,79 @@ export class SignalRig {
     return this.ask({ stats: true });
   }
 
+  /**
+   * The round trip, measured: a burst played out on this context's output
+   * and found on the chosen input channel (a loopback cable, or the
+   * interface's own loopback), `clicks` times. The rig is silenced while it
+   * runs. `amplitude`: the burst's peak (0.5, about -6 dBFS; lower for a
+   * digital loopback no one should hear). Resolves to
+   * `{ ms, minMs, maxMs, frames, clicks, rate, heard }` (`heard`: each
+   * click's delay and how alike it was), with `ms` null when no click was
+   * heard (no loopback).
+   */
+  async measure({ clicks = 5, threshold = 0.3, amplitude = 0.5 } = {}) {
+    if (!this.input) throw new Error('no input: load the rig first');
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+    const rate = this.ctx.sampleRate;
+    const burst = makeBurst(Math.round(rate / 500), amplitude);
+    const probe = new AudioWorkletNode(this.ctx, 'signal-probe', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      channelCount: this.node.channelCount,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'discrete',
+      processorOptions: { burst, channel: this.channel ?? 0, clicks, gap: Math.round(rate * 0.4), record: Math.round(rate * 0.4) },
+    });
+    const delays = [];
+    const heard = [];
+    const finished = new Promise((resolve) => {
+      probe.port.onmessage = (e) => {
+        if (e.data.done) return resolve();
+        const found = findDelay(e.data.recorded, burst);
+        heard.push(found);
+        delays.push(found.confidence >= threshold ? found.frames : -1);
+      };
+    });
+    await this.ask({ quiet: true });
+    try {
+      this.input.connect(probe);
+      probe.connect(this.ctx.destination);
+      await Promise.race([finished, new Promise((_, no) => setTimeout(() => no(new Error('the measure timed out')), 2000 + clicks * 1000))]);
+    } finally {
+      probe.disconnect();
+      try {
+        this.input.disconnect(probe);
+      } catch {}
+      await this.ask({ quiet: false });
+    }
+    const result = summarize(delays, rate);
+    this.measured = result && { ...result, rate, heard };
+    return this.measured ?? { heard, rate, ms: null };
+  }
+
   // What the player hears late by: the context's own (its quantum and
-  // the output device's), plus the input's, which no browser reports (the
-  // track's settings say what was asked for, at best).
+  // the output device's), the input's, which no browser reports (the
+  // track's settings say what was asked for, at best), and the whole trip
+  // when it was measured.
   latency() {
     const baseMs = (this.ctx.baseLatency ?? 0) * 1000;
     const outputMs = (this.ctx.outputLatency ?? 0) * 1000;
     const settings = this.stream?.getAudioTracks()[0]?.getSettings?.() ?? {};
     const inputMs = (settings.latency ?? 0) * 1000;
-    return { baseMs, outputMs, inputMs, totalMs: baseMs + outputMs + inputMs };
+    return {
+      baseMs,
+      outputMs,
+      inputMs,
+      totalMs: baseMs + outputMs + inputMs,
+      measuredMs: this.measured?.ms ?? null,
+      rate: this.ctx.sampleRate,
+      channels: this.channels ?? 1,
+      channel: this.channel ?? 0,
+      input: this.choice?.input ?? null,
+      output: this.choice?.output ?? null,
+      canChooseOutput: this.own && typeof this.ctx.setSinkId === 'function',
+      note: this.note,
+    };
   }
 }

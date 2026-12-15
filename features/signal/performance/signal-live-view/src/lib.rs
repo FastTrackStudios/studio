@@ -25,6 +25,7 @@ pub mod face_choice {
     pub use crate::tablet::faces::{EditorFace, Pick, editor_face_in};
     pub use crate::tablet::fx_row::{FX_H, face_box, side_w};
 }
+pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as LiveLink, Practice, RigMode, Verdict, verdict};
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 pub use tablet::{WindowButtons, WindowDrag, drag_window, window_buttons};

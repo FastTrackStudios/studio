@@ -10,6 +10,7 @@
 //! gig's performer screen, the switches' Full / Compact / Hidden menu and
 //! its stored mode, the FX row's preset bar.
 
+pub mod audio;
 mod browser;
 #[allow(dead_code)]
 pub mod colors;
