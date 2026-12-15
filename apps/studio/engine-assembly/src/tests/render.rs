@@ -443,3 +443,25 @@ fn how_fast_a_listen_and_an_analysis_are() {
     eprintln!("analyze_song: {} ms, {} tracks", t.elapsed().as_millis(), analysed.tracks.len());
     assert_eq!(analysed.tracks.len(), 24);
 }
+
+/// A render whose asker has gone stops at the next chunk (a whole number
+/// of blocks, about a second): the engine's time moves no further, so the
+/// next song opened, sought and played starts where it was sought. An
+/// abandoned three-second render ran on before, and the next render began
+/// seconds late.
+#[test]
+fn a_render_told_to_stop_moves_the_engine_on_no_further() {
+    let engine = offline();
+    let from = engine.device_status().frames;
+    let mut asked = 0;
+    let stopped = engine.render_wav_while(3 * u64::from(RATE), || {
+        asked += 1;
+        asked == 1
+    });
+    assert!(matches!(stopped, Err(crate::RenderError::Stopped)), "{stopped:?}");
+    let chunk = u64::from(RATE).div_ceil(512) * 512;
+    assert_eq!(engine.device_status().frames - from, chunk);
+    // Asked throughout, it renders it all, as `render_wav` does.
+    let all = engine.render_wav_while(3 * u64::from(RATE), || true).expect("rendered");
+    assert_eq!(all.len(), engine.render_wav(3 * u64::from(RATE)).expect("rendered").len());
+}
