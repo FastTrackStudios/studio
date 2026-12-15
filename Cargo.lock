@@ -21937,6 +21937,7 @@ dependencies = [
 name = "studio-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "carrier",
  "drive-access",
  "drive-access-conformance",
  "drive-access-fake",
@@ -21944,6 +21945,7 @@ dependencies = [
  "setlist",
  "setlist-files",
  "signal-rig-link",
+ "web-carrier",
  "web-drive-access",
 ]
 

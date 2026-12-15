@@ -175,6 +175,11 @@ fn StackPatches(stack: Stack, cursor: usize) -> Element {
     }
 }
 
+/// A context read on every render (not kept from the first, as a hook keeps it).
+fn consume_context_now<T: Clone + 'static>() -> Option<T> {
+    try_consume_context::<T>()
+}
+
 /// Load's and Unload's look.
 fn rig_button() -> String {
     format!("flex-shrink: 0; height: 36px; padding: 0 14px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {FILL}; color: {INK}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;")
@@ -205,6 +210,9 @@ fn RigRow(here: RigHere) -> Element {
             if let Some(why) = failed {
                 span { "data-signal-live": "unavailable", style: "font-size: 12px; color: #f59e0b;", "Signal Live didn't start: {why}" }
             }
+        }
+        if let Some(panel) = consume_context_now::<super::audio::AudioHere>().and_then(|here| here.0.read().clone()) {
+            super::audio::AudioRow { panel }
         }
     }
 }

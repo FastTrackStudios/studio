@@ -185,6 +185,21 @@ impl Opening {
 
     /// Where the page opens in `app`: what the URL asks for, as `app` has it
     /// (a place or tab of another app's opens Home or the page's first tab).
+    /// Whether the address asks for nothing but the app itself (its root,
+    /// Home or the rig): what Signal's site opens straight into the rig on.
+    /// A set, a tab, a share link, the demo or another machine named is
+    /// the Launcher's to open.
+    pub fn wants_rig_first(&self) -> bool {
+        matches!(self.place, None | Some(Place::Home | Place::Rig))
+            && self.setlist.is_none()
+            && self.tab.is_none()
+            && self.share.is_none()
+            && !self.realtime
+            && !self.demo
+            && self.follow.is_none()
+            && self.device.is_none()
+    }
+
     pub fn in_app(&self, app: launcher_model::navigation::App, setlist: Option<SetlistId>) -> Where {
         self.at(setlist).within(app)
     }
@@ -212,6 +227,16 @@ impl Opening {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_root_home_or_the_rig_open_straight_into_the_rig() {
+        for (path, query) in [("/", ""), ("/home", ""), ("/rig", ""), ("/", "fixture")] {
+            assert!(parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
+        }
+        for (path, query) in [("/setlists", ""), ("/setlists/sunday", ""), ("/s/org/token", ""), ("/demo", ""), ("/", "tab=chart"), ("/", "follow=wss://x"), ("/sessions", "")] {
+            assert!(!parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
+        }
+    }
 
     #[test]
     fn no_words_open_home() {

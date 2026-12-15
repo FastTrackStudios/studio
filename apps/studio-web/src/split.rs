@@ -69,8 +69,8 @@ fn session_entry(props: crate::session_view::SessionViewsProps) -> Element {
 #[cfg(feature = "signal-pages")]
 fn signal_entry(props: crate::signal::SignalTabProps) -> Element {
     mark("signal");
-    let crate::signal::SignalTabProps { tab, library, door } = props;
-    rsx! { crate::signal::SignalTab { tab, library, door } }
+    let crate::signal::SignalTabProps { tab, library, door, whole } = props;
+    rsx! { crate::signal::SignalTab { tab, library, door, whole } }
 }
 
 #[cfg(feature = "lights-pages")]

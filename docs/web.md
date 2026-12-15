@@ -703,22 +703,38 @@ checks that the page shows it without a reload.
 
 ## Signal
 
-Signal on the web is two things, loaded only when Signal's tab is opened
-(a listener never loads it), and a rig only when the user presses Load:
+Signal on the web is Signal's screen (`signal-live-view`) over a rig that
+plays one of two ways, chosen in the sidebar under the profile:
 
-1. **A controller**: Signal's pages (Perform sidebar with profiles and
-   setlists, Switches, Macros, Browser: `signal-live-view`) driving a rig
-   through `LiveRig`. The rig may be in this browser (2) or on the machine
-   holding the Signal role (`docs/devices-and-modes.md`).
-2. **A rig in the browser**: the profile's patches run in an AudioWorklet,
-   the same DSP as the desktop engine.
+1. **Practice · this browser**: the profile's patches run in the page's
+   AudioWorklet, the same DSP as the desktop engine. The input (a device
+   and a channel of it) and the output are picked there, and the latency
+   is shown, measured with a loopback, with a plain verdict ("too late to
+   play live: practice only").
+2. **Live · Signal app**: the rig runs natively, in Signal on a computer
+   with the interface (a Remote device), at native latency. The page is its
+   controls, over a WebSocket to that computer (below, "Live mode"). This
+   is the way to play live from any browser, Safari included.
+
+**signal.fasttrackstudio.app opens straight into the rig** (the owner,
+2026-12-15): the whole screen (`SignalLive`: top bar, the profile, the
+chain, the switches), the factory Worship rig loaded, no sign-in. Setlists
+live on fasttrackstudio.app. `/`, `/home` and `/rig` open the rig
+(`Opening::wants_rig_first`); a set, a tab, a share link or `/demo` opens
+the Launcher as before. The factory profile and the captures it names are
+served beside the rig (`signal/factory/`, `scripts/factory-into.sh` in
+`just signal-into`, the same files the macOS app bundles); a path that
+isn't the factory's is read from Drive (`Studio/Signal/<path>`) when
+signed in.
 
 | Piece | Where |
 |---|---|
 | The rig in wasm: the registry's browser half, the patches run a block at a time, the module's exports | `apps/signal/web-assembly` (assembly; `cdylib`) |
 | The worklet processor, the module wrapper, the page side | `apps/signal/web-assembly/js/` |
 | The controller: `LiveRig` over messages (`Command`), state mirrored | `features/signal/performance/signal-rig-link` |
-| The pages, building for wasm (the routing grid in the DOM there, the tuner without a thread) | `features/signal/performance/signal-live-view` |
+| The pages, building for wasm (the routing grid in the DOM there, the tuner without a thread); the sidebar's Practice/Live panel (`tablet/audio.rs`) | `features/signal/performance/signal-live-view` |
+| Live mode's link: a page's carrier, the gateway into a relay | `features/session/carriers/web-carrier` |
+| The page: the rig started either way, the factory profile, rig-first | `apps/studio-web/src/signal.rs` |
 
 ### Signal's processor (the interface the web audio engine mounts)
 
@@ -732,11 +748,14 @@ Signal on the web is two things, loaded only when Signal's tab is opened
 - **Processor name**: `'signal-rig'`, registered by `js/signal_processor.js`
   (which imports `./signal_module.js` statically: serve both side by side).
 - **Node options**:
-  `{ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 1, channelCountMode: 'explicit', processorOptions: { wasm: <WebAssembly.Module> } }`.
+  `{ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'discrete', processorOptions: { wasm: <WebAssembly.Module> } }`.
   The page compiles the module once (`WebAssembly.compile`) and hands it
   over: no synchronous 7 MB compile on the audio thread.
-- **Audio**: input 0 is the instrument (its first channel, mono, as a
-  guitar or bass comes in); output 0 is the rig, stereo. 128 frames a call,
+- **Audio**: input 0 is the instrument: the whole stream comes in
+  (`channelCount` set to the stream's, up to 32, `discrete`), and the
+  processor plays the channel the page picked (`{ input: { channel } }`),
+  so a channel past the first two needs no `ChannelSplitterNode` between
+  the source and the worklet; output 0 is the rig, stereo. 128 frames a call,
   any rate the context runs at. The engine connects it where the rig's
   track would be: a `MediaStreamAudioSourceNode` (getUserMedia) in, its
   mixer's input out. The web audio engine owns the context; Signal makes
@@ -753,6 +772,14 @@ Signal on the web is two things, loaded only when Signal's tab is opened
     `{ replace: { id, chain } }`, `"state"`, `"heard"`.
   - `{ stats: true }`: `{ load, quanta, glitches }` (render time over audio
     time, a 1 s window; quanta skipped).
+  - `{ input: { channel } }`: the instrument's channel (0-based); one the
+    stream lacks plays the first.
+  - `{ quiet: bool }`: the rig's output silenced (the round-trip measure:
+    a loopback mustn't feed the rig back into itself).
+- **`'signal-probe'`**, the round-trip measure's processor (same file):
+  plays a 2 ms burst of windowed noise and records the input from that
+  very frame; the page cross-correlates (`findDelay`) and takes the
+  median of the clicks heard.
 - **No SharedArrayBuffer needed**: control and audio share one wasm
   instance in the worklet's thread. Cross-origin isolation is not required
   for Signal (it is for the engine's streaming).
@@ -761,12 +788,24 @@ Signal on the web is two things, loaded only when Signal's tab is opened
 
 On the page (Dioxus on the main thread), when Signal's tab is opened:
 
-1. `SignalRig.create({ base, context })` (`js/signal_rig.js`): compiles the
-   module, adds the worklet, makes the node. Nothing heavier loads until
-   Load.
-2. On Load: `rig.useInput('mic')`, then `rig.load(profile, fetchBytes)`,
-   where `fetchBytes(path)` fetches each capture or IR the profile names
-   from Drive (paths as the profile has them).
+1. On Load (practice), `SignalRig.create({ base, context })`
+   (`js/signal_rig.js`): with no context given, it opens the remembered
+   input first and makes its own context at that device's rate, with
+   `latencyHint: 0` (the smallest buffer the browser has; `'interactive'`
+   where a number isn't taken) and the remembered output (`sinkId`);
+   then it compiles the module, adds the worklet and makes the node.
+2. `rig.useInput()` (the remembered choice; or `{ deviceId, channel }`):
+   getUserMedia with `deviceId: { exact }`, `channelCount: { ideal: 32 }`,
+   `echoCancellation`, `noiseSuppression` and `autoGainControl` false
+   (and Chrome's `goog…` names), `latency: { ideal: 0 }`; on iPadOS and
+   iOS, `navigator.audioSession.type = 'play-and-record'` first. Then
+   `rig.load(profile, fetchBytes)`, where `fetchBytes(path)` fetches each
+   capture or IR the profile names (the site's factory files, else Drive).
+   The choices are remembered in `localStorage` (`signal.audio`), the
+   device by id and by label (Safari gives a device a new id each load).
+   `rig.useOutput(id)` (where `AudioContext.setSinkId` exists: Chrome,
+   Edge), `rig.measure()` (the round trip), `rig.latency()` (all of it,
+   for the panel), `SignalRig.devices()`.
 3. Rust side: `signal_rig_link::LinkedRig::new(&profile.rig_patches(), rate,
    Arc::new(signal_rig_link::builtin_parameters))` is the `LiveRig` handed
    to `signal_live_view::Live::new`; a ~30 Hz task posts
@@ -774,9 +813,9 @@ On the page (Dioxus on the main thread), when Signal's tab is opened:
    replies back (`heard_state` for `"state"`, `heard_frames` for
    `"heard"`). The main thread never links the DSP: only
    `signal-rig-link` and the effect contracts.
-4. As a controller of another machine's rig, the same `LinkedRig`, its
-   commands carried to the Signal holder instead (a carrier to that
-   machine: not built yet, `docs/devices-and-modes.md` §6).
+4. As a controller of another machine's rig (live mode), the same
+   `LinkedRig`, from `signal_rig_link::RigDial` over `web-carrier`
+   (below).
 
 `Live::new` also needs a `ProfileDocument` (the session's) and `RigFiles`
 (presets and captures: Drive's, to write for the web).
@@ -798,16 +837,145 @@ Before the fixes the capture alone was 3765 µs (141%: it could not play).
 (`js/test/browser.html`, offline), the worklet's own load meter read 6.7%
 for the capture and 9.4% for the profile, with no glitches.
 
-**Latency**: the rig adds none of its own (it runs inside the 128-frame
-quantum, 2.7 ms at 48 kHz). What the player hears late by is the browser's:
-`ctx.baseLatency + ctx.outputLatency` plus the input's, which no browser
-reports. **Not measured on hardware yet**: headless Chromium here has only
-a fake audio sink (it reports base 42.7 ms / output 128 ms for
-`interactive`, 10 / 40 ms for `balanced`: the sink's numbers, not a
-device's). `js/demo.html` shows `rig.latency()` live; measure with a
-loopback cable on the owner's interface. Expect tens of ms (**guess**):
-enough for practice, likely too much for monitoring on stage, where a
-native Signal machine with the browser as controller is the setup.
+The factory Worship rig (22 patches, its 12 captures and IRs) in
+headless Chromium's worklet on the same machine: 28% of a quantum, no
+glitches after the first quantum.
+
+### Latency, measured (2026-12-15)
+
+The rig adds none of its own (it runs inside the 128-frame quantum). What
+the player hears late by is the browser's input and output paths. No
+browser reports the input half (`baseLatency + outputLatency` is the
+output's only), so the number that counts is a **measured round trip**:
+`rig.measure()` (the sidebar's "Measure round trip"; `js/demo.html?auto…`
+and `js/test/latency-check.mjs` from a script) plays a 2 ms burst out and
+finds it on the input, 10 clicks a run, 3 runs, median shown.
+
+**How these were measured.** No cable was patched (the owner was playing
+on the Galaxy 32, and its routing matrix isn't reachable from Linux), so
+each loop is digital: on battleship a temporary PipeWire null sink
+(`Signal latency loop`), the browser playing into it and recording its
+monitor (`PULSE_SINK`/`PULSE_SOURCE` for that browser only; nothing else
+in the graph touched); on voyager Pro Tools Audio Bridge 2-A (its output
+is its input). So the figures are **the browser's and the OS's part**; an
+interface adds its own buffers and converters on top, the same for every
+row (the Galaxy 32 at quantum 128: one quantum out, one quantum plus 32
+frames in, about 6 ms, plus its converters). With a cable, the sidebar's
+Measure gives the whole figure; add it here when it's taken.
+
+| Where | Browser | Settings | Round trip (mean, SD, n) | Reported out | Glitches |
+|---|---|---|---|---|---|
+| Linux (PipeWire 48 kHz, quantum 128) | Chromium 158 | defaults (`latencyHint: 0`) | **55.4 ms**, 0.2, 30 | 2.7 + 28 ms | 0 |
+| | Chromium 158 | `--audio-buffer-size=512` | 44.7 ms, 0.2, 30 | 2.7 + 30 ms | 0 |
+| | Chromium 158 | `--audio-buffer-size=256` | 23.4 ms, 0.2, 30 | 2.7 + 15 ms | 0 |
+| | Chromium 158 | **`--audio-buffer-size=128`** | **18.1 ms**, 0.2, 30 | 2.7 + 7 ms | 0 |
+| | Chromium 158 | 128 + `PULSE_LATENCY_MSEC=3` | 17.9 ms, 0.6, 30 | 2.7 + 4 ms | 2 |
+| | Firefox 161 | defaults | 226 ms, 30, 30 (69–242) | 25 ms | 0 |
+| | Firefox 161 | `media.cubeb_latency_mtg_frames` (and `_msg_`) 128 | **49.8 ms**, 4.8, 29 | 4.7 ms | 0 |
+| | Firefox 161 | the same + `PULSE_LATENCY_MSEC=5` | 49.9 ms, 0.2, 29 | 3.8 ms | 0 |
+| | native (PipeWire's JACK, `jack_iodelay`) | quantum 128 / 64 | **2.7 ms** / 1.3 ms | | |
+| macOS 26 (voyager, M-series) | Brave (Chromium) | defaults (`latencyHint: 0`), `setSinkId` | **7.4 ms**, 0.2, 30 | 2.7 + 5 ms | 0 |
+| | Safari, Firefox, Chrome | | not run: a browser without a microphone grant can't capture over ssh (macOS asks a person); Safari's 100 ms is the research's (below) | | |
+
+"Glitches" counts quanta the worklet saw skipped after its first (every
+run counts one at start). Native Signal runs at the graph's quantum and
+adds nothing, so its round trip is the `jack_iodelay` row plus the
+interface. Estimated whole round trips on the Galaxy (loop + about 7 ms):
+native about 10 ms; Chromium with `--audio-buffer-size=128` about 25 ms;
+Chromium's defaults about 62 ms; Firefox tuned about 57 ms.
+
+Published figures for what wasn't run here
+(`/run/media/Development/research/web-low-latency-audio-2026-12.md`):
+Firefox on macOS about 14 ms (REAPER 11 ms on the same machine), Chrome
+on macOS 19–52 ms, **Safari on macOS about 100 ms** (it ignores
+`latencyHint`; about 75 ms of it is input buffering), Windows 60–105 ms
+in every browser, iPadOS Safari unmeasured and unreliable with USB
+interfaces.
+
+**What to use when:**
+
+- **On stage, or whenever it must feel like an amp: Live mode.** The
+  sound is made natively (Signal as a Remote device) at the interface's
+  own latency, and any browser, Safari and iPad included, is its controls.
+  The control link adds nothing to the sound (a page's press reaches the
+  rig in a few ms over the network).
+- **Practice in a browser:** Chrome or Edge on a Mac (about 7 ms plus the
+  interface: playable), then Firefox on a Mac (published 14 ms). On Linux,
+  Chromium with `--audio-buffer-size=128` (18 ms plus the interface:
+  playable, a little late); its defaults (55 ms) and Firefox (50 ms tuned,
+  226 ms by default) are practice only. Windows and Safari: practice only.
+- **iPad**: a native app (or an AUv3) running the same Rust engine; a
+  page can't reach native audio on iOS. Not built.
+
+The sidebar says this to the player: the measured figure in green (12 ms
+or less: playable live), amber (20 ms or less) or orange (more: "practice
+only… for the stage, use Live"), and a line for Safari, Windows and
+Chrome on Linux from the browser's own name.
+
+**Linux settings.** For Chromium, `--audio-buffer-size=128` is the one
+setting that counts (Chrome otherwise keeps 512 frames of output on
+PulseAudio); `PULSE_LATENCY_MSEC` adds nothing and brings glitches at 3.
+For Firefox, `media.cubeb_latency_mtg_frames` (and the older
+`media.cubeb_latency_msg_frames`) at 128 in `about:config`. PipeWire's
+`PIPEWIRE_LATENCY` doesn't reach a pipewire-pulse client. The graph's
+quantum (128 on battleship) is the floor; at 64 the native loop halves
+(1.3 ms), the browsers keep their own buffers.
+
+### Multichannel inputs (a channel of a 32/64-channel interface)
+
+Measured on battleship with the Galaxy 32 (64 in, 64 out) and patchbay's
+40-channel "Studio Inputs":
+
+| Browser | Channels getUserMedia gives | Channel 25 (Guitar 1 DI, Galaxy AUX24) |
+|---|---|---|
+| Firefox 161 | up to 32 (`getCapabilities().channelCount.max` 32) | **yes**: pick Input 25 in the sidebar |
+| Chromium 158 | 2, whatever is asked | no: the panel says so and plays channel 1 |
+
+For Chrome, a source of its own with the guitar on its first channel is
+the way: patchbay offering a 1-channel "Guitar DI" (not added: waiting
+on the owner's go). Safari captures mono only (the research).
+
+### Live mode: the browser as controls of a native rig
+
+```text
+ page: RigDial ⇄ WebCarrier ⇄ Socket ══wss══▶ TLS front ──▶ Gateway (127.0.0.1:47713)
+                                                              │ joins the relay with the page's pass
+ Signal (Remote device): RigServer ◀── lan-carrier's relay (:47712) ◀──┘
+```
+
+- **Native side**: Signal as a Remote device (`signal --remote-device`, or
+  `--follow-session <host>`) serves its rig on the rig link (port 47712, behind its pass,
+  `rig-link.pass` in Signal's home) and now also runs a **gateway** for
+  web pages on `127.0.0.1:47713` (`signal_assembly::web_port`). A page
+  brings the pass; the gateway joins the relay with it as the page's peer
+  (the relay checks it, as for a phone) and carries frames both ways
+  (`web-carrier`'s `wire`: binary WebSocket messages, a ping for the
+  control round trip). A Load from a page with no profile of its own
+  plays the device's library profile (`Asked::Load(null)`).
+- **Page side**: Live · Signal app in the sidebar: the gateway's address
+  and the pass (remembered in this browser), Connect. The page mirrors the
+  rig the machine plays (its profile, its patches) and shows the control
+  link's round trip. `apps/signal/desktop-assembly/tests/web_live.rs`:
+  a page loads the device's rig and plays a patch on it, a wrong pass is
+  refused. `cargo run -p signal-assembly --example web_live_device` runs
+  a Remote device with no sound card for trying it.
+- **`wss://` with a trusted certificate.** A page on https may open only
+  `wss://` to another host, and Safari blocks even `ws://localhost`. The
+  gateway speaks plain `ws://` on 127.0.0.1; the trusted front is the
+  computer's tailnet name, whose certificate Tailscale issues:
+
+  ```sh
+  tailscale serve --bg --https=47713 http://127.0.0.1:47713   # on the Signal computer
+  # the page: wss://<computer>.<tailnet>.ts.net:47713, the rig link's pass
+  tailscale serve --https=47713 off                           # to stop
+  ```
+
+  Any device on the tailnet (a Mac, an iPad, a phone) reaches it; nothing
+  is open beyond the tailnet. On battleship this has **not been switched
+  on yet** (waiting on the owner's go). A browser on the Signal computer
+  itself can use `ws://127.0.0.1:47713` from Chrome or Firefox without it.
+  Without Tailscale, the LAN hub (`docs/mcp/devices.md`, #1182) is the
+  other way to a trusted name; not built for this.
 
 ### Open: layout rule 8
 
@@ -843,9 +1011,12 @@ A capture the page didn't fetch passes its sound through, as natively.
 ### Browser limits found
 
 - **Input latency** isn't reported by any browser (`MediaStreamTrack`
-  settings' `latency` at best echoes what was asked). Output latency is
-  `ctx.baseLatency + ctx.outputLatency` (Chrome reports both; Safari has
-  no `outputLatency`; Firefox reports `outputLatency`).
+  settings' `latency` at best echoes what was asked; Chrome always says
+  21 ms). Output latency is `ctx.baseLatency + ctx.outputLatency`
+  (Chrome reports both; Safari has `outputLatency` since 18.4; Firefox
+  reports `outputLatency`, `baseLatency` 0). Hence the measured round trip.
+- **Output device**: `AudioContext.setSinkId` in Chrome and Edge only;
+  Firefox and Safari play on the system's output (the panel says so).
 - **getUserMedia** must turn voice processing off
   (`echoCancellation`, `noiseSuppression`, `autoGainControl: false`) or a
   guitar is gated and compressed. Safari ignores `latency` and may still
@@ -857,5 +1028,6 @@ A capture the page didn't fetch passes its sound through, as natively.
   capture fits (5%); a rig of two amps in parallel or a slow phone may not.
   Old Studio moved NAM models to Web Workers over SharedArrayBuffer when
   they didn't fit (that needs cross-origin isolation); not ported yet.
-- **Tested in Chromium only.** Firefox and Safari: by reading their worklet
-  scopes; not run.
+- **Run in Chromium and Firefox on Linux, Brave (Chromium) on macOS.**
+  Safari: not run (no microphone grant over ssh); its numbers are the
+  research's.
