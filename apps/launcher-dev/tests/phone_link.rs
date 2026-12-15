@@ -147,8 +147,15 @@ fn a_press_on_the_phones_console_plays_on_the_lights_machine_and_shows_when_it_c
     assert!(rig.lights.talking, "the lights machine's busk took it");
     assert!(rig.on(talking), "and the phone shows it");
 
+    // AUTO starts off (#1189: the operator turns it on), on the lights
+    // machine and the phone alike; a press on the phone turns it on there,
+    // and the phone shows it back; another turns it off.
     let auto = "[data-console-press=auto]";
-    assert!(rig.lights.auto && rig.on(auto));
+    assert!(!rig.lights.auto && !rig.on(auto), "AUTO off by default");
+    rig.press(auto);
+    rig.pump();
+    assert!(rig.lights.auto, "AUTO on on the lights machine");
+    assert!(rig.on(auto), "and the phone shows it");
     rig.press(auto);
     rig.pump();
     assert!(!rig.lights.auto, "AUTO off on the lights machine");

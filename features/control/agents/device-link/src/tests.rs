@@ -66,6 +66,7 @@ mod linked {
                     Op::new("transport.play", Effect::Changes, "Play.", json!({ "type": "object" })),
                     Op::new("read.get_transport", Effect::Reads, "Where it is.", json!({ "type": "object" })),
                     Op::new("history.forget", Effect::Destroys, "Forget.", json!({ "type": "object" })),
+                    Op::new("read.everything", Effect::Reads, "An answer past a mebibyte.", json!({ "type": "object" })),
                 ],
                 playing: Mutex::new(false),
                 groups: Mutex::new(Vec::new()),
@@ -84,6 +85,7 @@ mod linked {
                     Ok(Value::Null)
                 }
                 "read.get_transport" => Ok(json!({ "playing": *self.playing.lock().unwrap() })),
+                "read.everything" => Ok(json!({ "all": "x".repeat(BIG_ANSWER) })),
                 _ => Ok(Value::Null),
             }
         }
@@ -96,6 +98,9 @@ mod linked {
             Ok(())
         }
     }
+
+    /// An answer as big as a desktop Ignition's whole surface, and some.
+    const BIG_ANSWER: usize = 3 << 19;
 
     fn relay() -> relay::Running {
         let tokens = Tokens::new([("owner", "owner-token"), ("stranger", "stranger-token")]);
@@ -137,6 +142,19 @@ mod linked {
 
     fn url(running: &relay::Running) -> String {
         format!("ws://{}", running.addr)
+    }
+
+    #[test]
+    fn an_answer_past_a_mebibyte_arrives_whole_and_the_device_stays_linked() {
+        let running = relay();
+        let player = Player::new();
+        let _linked = link_device(&url(&running), "owner-token", device("desk-1", Access::Control), player.clone());
+        let client = Arc::new(RelayClient::connect(&url(&running), "owner-token", "test agent").unwrap());
+        let remote = RemoteSurface::new(client.clone(), "desk-1", player.ops.clone());
+        let big = remote.call("read.everything", json!({})).unwrap();
+        assert_eq!(big["all"].as_str().map(str::len), Some(BIG_ANSWER), "the whole answer");
+        assert!(client.devices().unwrap()[0].online, "still linked after it");
+        assert_eq!(remote.call("read.get_transport", json!({})).unwrap(), json!({ "playing": false }), "and still answering");
     }
 
     #[test]
