@@ -216,6 +216,15 @@ pub enum LiveAction {
         #[serde(default)]
         on: alloc::collections::BTreeMap<String, bool>,
     },
+    /// Module `module`'s preset `preset` named `to` (refused when `to` is
+    /// taken).
+    ModulePresetRename { module: String, preset: String, to: String },
+    /// Module `module`'s preset `preset` deleted (its file kept aside).
+    ModulePresetDelete { module: String, preset: String },
+    /// A new profile `profile`, from `from` (the factory rig, empty, or a
+    /// copy of a profile), kept beside the others (refused when the name is
+    /// taken). Build's New profile.
+    ProfileNew { profile: String, from: NewProfileFrom },
     /// A module preset of the library changed: block `block`'s values
     /// `params` laid on, and on or off (`on`); saved over itself.
     ModulePresetSet {
@@ -506,6 +515,24 @@ impl LiveAction {
                 }
                 Ok(Checked::EditProfile(self.clone()))
             }
+            LiveAction::ModulePresetRename { module, preset, to } => {
+                named("a module", module)?;
+                named("a preset", preset)?;
+                named("its new name", to)?;
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ModulePresetDelete { module, preset } => {
+                named("a module", module)?;
+                named("a preset", preset)?;
+                Ok(Checked::EditProfile(self.clone()))
+            }
+            LiveAction::ProfileNew { profile, from } => {
+                named("a profile", profile)?;
+                if let NewProfileFrom::CopyOf { profile: of } = from {
+                    named("the profile copied", of)?;
+                }
+                Ok(Checked::EditProfile(self.clone()))
+            }
             LiveAction::ModulePresetSet { module, preset, block, .. } => {
                 named("a module", module)?;
                 named("a preset", preset)?;
@@ -583,6 +610,18 @@ impl LiveAction {
 }
 
 /// `name`, trimmed, when it isn't blank.
+/// What a new profile starts from (Build's New profile).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NewProfileFrom {
+    /// The factory rig (the worship guitar).
+    Factory,
+    /// The layout's modules, one stack with one empty patch.
+    Empty,
+    /// A copy of profile `profile`.
+    CopyOf { profile: String },
+}
+
 /// One edit of a profile's stacks and patches, as an agent asks it
 /// (`signal_performance::ProfileEdit`, by names): the Build view's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

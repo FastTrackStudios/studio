@@ -1,0 +1,135 @@
+{
+  "pedal": "AIRSTEP",
+  "songs": {
+    "Amazing Grace": [
+      {
+        "section": "Intro",
+        "patch": "Swells"
+      },
+      {
+        "section": "Verse 1",
+        "patch": "Clean"
+      },
+      {
+        "section": "Verse 2",
+        "patch": "Clean Verb"
+      },
+      {
+        "section": "Chorus",
+        "patch": "Crunch"
+      },
+      {
+        "section": "Verse 3",
+        "patch": "Drive"
+      },
+      {
+        "section": "Outro",
+        "patch": "Ambient"
+      }
+    ],
+    "Be Thou My Vision": [
+      {
+        "section": "Intro",
+        "patch": "Ambient"
+      },
+      {
+        "section": "Verse 1",
+        "patch": "Clean"
+      },
+      {
+        "section": "Verse 2",
+        "patch": "Crunch"
+      },
+      {
+        "section": "Instrumental",
+        "patch": "Lead"
+      },
+      {
+        "section": "Verse 3",
+        "patch": "Drive"
+      },
+      {
+        "section": "Outro",
+        "patch": "Swells"
+      }
+    ],
+    "Holy, Holy, Holy": [
+      {
+        "section": "Intro",
+        "patch": "Clean Verb"
+      },
+      {
+        "section": "Verse 1",
+        "patch": "Clean"
+      },
+      {
+        "section": "Verse 2",
+        "patch": "Crunch Dotted"
+      },
+      {
+        "section": "Verse 3",
+        "patch": "Drive Dotted"
+      },
+      {
+        "section": "Tag",
+        "patch": "Ambient"
+      }
+    ],
+    "Come Thou Fount": [
+      {
+        "section": "Intro",
+        "patch": "Clean Dry"
+      },
+      {
+        "section": "Verse 1",
+        "patch": "Clean"
+      },
+      {
+        "section": "Chorus",
+        "patch": "Crunch"
+      },
+      {
+        "section": "Verse 2",
+        "patch": "Clean Verb"
+      },
+      {
+        "section": "Chorus 2",
+        "patch": "Drive"
+      },
+      {
+        "section": "Bridge",
+        "patch": "Lead Quarter"
+      },
+      {
+        "section": "Outro",
+        "patch": "Swells"
+      }
+    ],
+    "It Is Well": [
+      {
+        "section": "Intro",
+        "patch": "Swells"
+      },
+      {
+        "section": "Verse 1",
+        "patch": "Clean Verb"
+      },
+      {
+        "section": "Chorus",
+        "patch": "Crunch"
+      },
+      {
+        "section": "Verse 2",
+        "patch": "Clean"
+      },
+      {
+        "section": "Chorus 2",
+        "patch": "Drive"
+      },
+      {
+        "section": "Ending",
+        "patch": "Ambient"
+      }
+    ]
+  }
+}

@@ -11,7 +11,7 @@
 //! the next forced draw first (`set_forced_rrs`), as an index into its
 //! candidate list, so a null test can replay Kontakt's draws.
 
-use super::{SampleEngine, ms_to_frames_f, next_zone_random};
+use super::{Name, SampleEngine, ms_to_frames_f, name, next_zone_random};
 
 /// Keys one phrase can carry (a chord's worth).
 const MAX_KEYS: usize = 8;
@@ -19,7 +19,7 @@ const MAX_KEYS: usize = 8;
 /// The running phrase.
 #[derive(Debug, Clone)]
 pub(crate) struct PhraseRun {
-    artic: String,
+    artic: Name,
     /// Frame of the first hit, and the ticks after it so far.
     start: u64,
     ticks: u32,
@@ -46,7 +46,7 @@ impl SampleEngine {
     /// Start (or join) a phrase for `note`. `false` when the articulation
     /// plays no phrase (the caller triggers the plain short).
     pub(crate) fn phrase_note_on(&mut self, note: u8, velocity: u8) -> bool {
-        let artic = self.articulation.clone();
+        let artic = self.articulation;
         let Some(spec) = self.phrase_spec(&artic) else {
             return false;
         };
@@ -184,7 +184,7 @@ impl SampleEngine {
         }
         self.voices.begin_strike();
         let strike = self.voices.current_strike();
-        let keep_artic = std::mem::replace(&mut self.articulation, artic.to_string());
+        let keep_artic = std::mem::replace(&mut self.articulation, name(artic));
         self.phrase_rr = Some(usize::from(rr.saturating_sub(1)));
         self.trigger_zoned_short(note, velocity);
         self.phrase_rr = None;

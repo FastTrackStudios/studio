@@ -47,13 +47,21 @@ pub struct WindowSize(pub Signal<(f64, f64)>);
 #[component]
 pub fn Frame(
     #[props(default)] onpointerdown: Option<EventHandler<PointerEvent>>,
+    /// A key pressed anywhere in it (the frame takes the keyboard's focus).
+    #[props(default)] onkeydown: Option<EventHandler<KeyboardEvent>>,
     children: Element,
 ) -> Element {
     rsx! {
         div {
-            style: "position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: {DESK}; color: {INK}; font-family: {FONT}; font-weight: 500; overflow: hidden;",
+            tabindex: "0",
+            style: "position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: {DESK}; color: {INK}; font-family: {FONT}; font-weight: 500; overflow: hidden; outline: none;",
             onpointerdown: move |e| {
                 if let Some(h) = onpointerdown {
+                    h.call(e);
+                }
+            },
+            onkeydown: move |e| {
+                if let Some(h) = onkeydown {
                     h.call(e);
                 }
             },
@@ -428,9 +436,10 @@ pub fn FootButton(
     };
     // `box-sizing: border-box`: what WebKit gives a button, where old
     // Signal drew it (64 wide); Blitz's buttons are content-box (84).
+    let title = foot_title(label);
     rsx! {
         button {
-            title: "{label}",
+            title: "{title}",
             "aria-pressed": "{on}",
             "data-foot": if mark.is_empty() { label } else { mark },
             "aria-label": "{label}",
@@ -446,6 +455,21 @@ pub fn FootButton(
             }
         }
     }
+}
+
+/// A foot button's tooltip: its name, and the keys of the view it opens.
+fn foot_title(label: &str) -> String {
+    use super::keys::Command;
+    let command = match label {
+        "Perform" => Command::Perform,
+        "Build" => Command::Build,
+        "Chart" => Command::Chart,
+        "Routing" => Command::Routing,
+        "Browser" => Command::Browser,
+        "Arrangement" => Command::Arrangement,
+        _ => return label.to_owned(),
+    };
+    super::with_keys(label, command)
 }
 
 /// Setup's foot button, at the right edge.

@@ -104,8 +104,11 @@ pub enum Heard {
 /// Which input a track takes and when it's heard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Hearing {
-    /// The device's input channel, from 0.
+    /// The device's input channel, from 0: the left of a pair.
     pub channel: u32,
+    /// A stereo pair: the left side hears `channel`, the right the next.
+    /// One channel: both sides hear it.
+    pub pair: bool,
     pub heard: Heard,
 }
 
@@ -171,8 +174,8 @@ impl Processor for TrackInputProcessor {
         // Not heard: silence (a frame past what was written, too).
         let written = if heard { self.reader.frames() } else { 0 };
         let frames = (block.frames as usize).min(out.frames());
-        let channel = hearing.channel as usize;
-        for side in out.channels_mut() {
+        for (at, side) in out.channels_mut().enumerate() {
+            let channel = hearing.channel as usize + usize::from(hearing.pair && at % 2 == 1);
             for (frame, sample) in side[..frames].iter_mut().enumerate() {
                 *sample = self.reader.sample(channel, frame, written);
             }

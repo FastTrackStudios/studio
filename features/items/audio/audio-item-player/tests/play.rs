@@ -363,7 +363,7 @@ fn fades_are_the_item_s_own_frames_after_the_warp() {
     player.controller.play(clips(&[item], &media));
     let (left, _) = player.run(480);
     for k in 0..480i64 {
-        let level = item::fade_level(k, 480, 96, 192) as f32;
+        let level = item::fade_level(k, 480, item::FadeFrames::linear(96), item::FadeFrames::linear(192)) as f32;
         assert_eq!(left[k as usize], (2 * k) as f32 / 1_000.0 * level, "frame {k}");
     }
 }

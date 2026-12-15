@@ -64,6 +64,8 @@ pub mod index;
 pub mod io;
 pub mod keysig;
 pub mod notation;
+/// A plug-in's own saved state, out of the chunk REAPER wrote it in.
+pub mod plugin_state;
 pub mod primitives;
 /// REAPER `.reapeaks` peak-cache files (waveform mipmaps).
 pub mod reapeaks;

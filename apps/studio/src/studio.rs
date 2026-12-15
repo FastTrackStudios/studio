@@ -110,6 +110,11 @@ pub trait Recording {
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
+    /// The sound card's open input channels, by name, the first the
+    /// engine's input 1: what a track can record from.
+    fn input_names(&self) -> Vec<String>;
+    /// The devices a track can record from, each with whether it's open.
+    fn input_devices(&self) -> Vec<(String, bool)>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -128,6 +133,14 @@ impl Recording for studio_engine::Engine {
     fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
         self.project.execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode { mode }))?;
         Ok(())
+    }
+
+    fn input_names(&self) -> Vec<String> {
+        studio_engine::Engine::input_names(self)
+    }
+
+    fn input_devices(&self) -> Vec<(String, bool)> {
+        studio_engine::Engine::input_devices(self)
     }
 }
 
@@ -424,6 +437,18 @@ impl Studio {
             Some(engine) => engine.serve(Request { by: self.who.author, action }),
             None => Err(ActionError::NotServed { name: action.name().to_string() }.into()),
         }
+    }
+
+    /// The sound card's open input channels, by name: none without the
+    /// engine's recorder here.
+    pub fn input_names(&self) -> Vec<String> {
+        self.recorder.as_ref().map(|recorder| recorder.input_names()).unwrap_or_default()
+    }
+
+    /// The devices a track can record from, each with whether it's open:
+    /// none without the engine's recorder here.
+    pub fn input_devices(&self) -> Vec<(String, bool)> {
+        self.recorder.as_ref().map(|recorder| recorder.input_devices()).unwrap_or_default()
     }
 
     /// Whether the engine's recorder is recording.

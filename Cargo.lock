@@ -8376,6 +8376,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fasttrackstudio"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "launcher-model",
+ "studio-web",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18315,6 +18324,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation",
+ "base64 0.22.1",
  "comping",
  "curve",
  "effect-chains",
@@ -18331,6 +18341,7 @@ dependencies = [
  "rpp",
  "serde",
  "serde_json",
+ "signal",
  "tempo-map",
  "timebase",
  "track",
@@ -18695,6 +18706,7 @@ dependencies = [
  "facet-styx",
  "hound",
  "keyflow-annotate",
+ "midly",
  "plugin-instance",
  "sample-stream",
  "sampler-dsp",
@@ -18707,11 +18719,13 @@ dependencies = [
 name = "sampler-dsp"
 version = "26.12.3"
 dependencies = [
+ "arrayvec",
  "facet",
  "facet-styx",
  "facet-toml",
  "memmap2",
  "realfft",
+ "rtrb 0.4.1",
  "sample-stream",
  "serde",
  "smallvec 1.16.6",
@@ -19526,6 +19540,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "setlist-planner"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "people",
+ "setlist",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "setlist-send"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "part-charts",
+ "people",
+ "setlist",
+ "setlist-planner",
+ "song",
+ "song-key",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20124,6 +20163,7 @@ dependencies = [
 name = "signal-live-view"
 version = "26.12.3"
 dependencies = [
+ "action-call",
  "anyrender",
  "blitz-dom",
  "blitz-traits",
@@ -20134,6 +20174,7 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "key-bindings",
  "kurbo 0.13.1",
  "parameters",
  "parley 0.12.0",
@@ -21895,6 +21936,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chord-chart",
  "device-link",
  "dioxus",
  "drive-access",
@@ -21917,11 +21959,16 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
+ "setlist-planner",
+ "setlist-send",
  "show-position",
  "signal-live-view",
  "signal-performance",
+ "song",
+ "song-key",
  "studio-web-assembly",
  "telemetry",
+ "tempo-map",
  "timeline",
  "timeline-view-model",
  "track",

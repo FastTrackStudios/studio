@@ -2940,3 +2940,13 @@ fn what_is_in_the_ignition_folder_is_the_shows_midi_and_all() {
     let joined = crate::light_show::join(&to_text(&rest), &to_text(&show)).expect("joins");
     assert_eq!(from_text(&joined).expect("reads"), song);
 }
+
+#[test]
+fn a_stereo_input_is_written_as_its_left_channel_and_read_back() {
+    let mut text = to_text(&ProjectState::from_parts([Track::new(TrackId(1), "Keys")], []));
+    text = text.replace("{id 1, name Keys}", "{id 1, name Keys, input @stereo(2)}");
+    let read = from_text(&text).unwrap();
+    assert_eq!(read.mixer.strip(TrackId(1)).input, Some(Input::Stereo { channel: 2 }));
+    assert!(to_text(&read).contains("input @stereo(2)"), "{}", to_text(&read));
+    assert_eq!(from_text(&to_text(&read)).unwrap(), read);
+}

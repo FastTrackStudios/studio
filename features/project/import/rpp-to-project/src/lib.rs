@@ -85,14 +85,6 @@ pub enum Place {
     },
 }
 
-/// Which end of an item a fade is at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum End {
-    In,
-    Out,
-}
-
 /// What isn't carried, and (in its words, [`std::fmt::Display`]) what that
 /// means for what plays. Each names the feature that will hold it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -103,9 +95,10 @@ pub enum What {
     /// A pan law out of the mixer's range (`project/mixer`): the project's
     /// default law is kept instead.
     PanLaw { law: f64 },
-    /// A container of effects (REAPER 7's): the chain here is one effect
-    /// after another (`project/fx-chain`, to become the block system's).
-    FxContainer { name: String },
+    /// A container of effects (REAPER 7's) routing more than a stereo pair
+    /// inside: its effects play in the chain, in order, on the first two
+    /// channels (`project/fx-chain`, to become the block system's).
+    FxContainer { name: String, channels: i32 },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
     /// An effect of a format no host loads (REAPER's video processors):
@@ -145,8 +138,6 @@ pub enum What {
     Takes { count: usize },
     /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
     SeveralLanesPlay { count: usize },
-    /// A fade shape other than a straight line.
-    FadeShape { end: End, shape: String },
     /// The take's own pan.
     TakePan { pan: f64 },
     /// A channel mode the audio item doesn't have (reversed stereo, or a channel past the second).
@@ -191,6 +182,9 @@ pub fn open(file: &ReaperProject) -> Opened {
         &Place::Master,
         &mut notes,
     );
+    let mut master_chain = master_chain;
+    // MASTER_FX 0: the master's effects switched off as one.
+    master_chain.chain.bypass = file.properties.master_fx == Some(0);
     parts.effects.push(master_chain);
     parts.envelopes.extend(master_envelopes);
     // The sends first (their ids don't depend on anything after), so a
@@ -221,7 +215,9 @@ pub fn open(file: &ReaperProject) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            // FX 0: the track's effects switched off as one (its chain's bypass).
+            owned.chain.bypass = !from.fx_enabled;
             parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
@@ -256,7 +252,10 @@ pub fn open(file: &ReaperProject) -> Opened {
             let next = ItemId(parts.items.len() as u64 + 1);
             // `LANE`: an index into the track's lanes, an id here.
             let lane = item.lane.and_then(|lane| usize::try_from(lane).ok()).and_then(|lane| lane_ids.get(lane).copied());
+            let take_blocks = playing_take(item).map_or(&[][..], |take| take.extra_blocks.as_slice());
+            let take_count = item.takes.len();
             if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
+                parts.envelopes.extend(carry::item_envelopes(item.id, take_blocks, take_count, &mut numbers, &place, &mut notes));
                 if let Some(comping) = takes {
                     parts.compings.push(OwnedComping {
                         owner: Owner::Item(item.id),
@@ -529,8 +528,8 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
         item.preserve_pitch = playrate.preserve_pitch;
     }
     item.offset = take.slip_offset;
-    item.fade_in = fade(from.fade_in.as_ref(), End::In, place, notes);
-    item.fade_out = fade(from.fade_out.as_ref(), End::Out, place, notes);
+    item.fade_in = fade(from.fade_in.as_ref());
+    item.fade_out = fade(from.fade_out.as_ref());
     item.muted = from.mute.as_ref().is_some_and(|mute| mute.muted);
     // BEAT: -1 (or none) is the track's.
     item.timebase = from.beat.and_then(|beat| {
@@ -560,10 +559,6 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     }
     if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
         notes.add(place, What::TakeColor);
-    }
-    let envelopes = take.extra_blocks.iter().filter(|block| is_envelope(block)).count();
-    if envelopes > 0 {
-        notes.add(place, What::Envelopes { count: envelopes });
     }
     if !item.is_valid() {
         notes.add(place, What::Unplayable { length: from.length });
@@ -601,15 +596,6 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
     Some((data, take_rate(take, place, notes)))
 }
 
-
-/// A take's own envelope block: `<VOLENV`, `<PANENV`, `<MUTEENV`, `<PITCHENV`.
-fn is_envelope(block: &str) -> bool {
-    block
-        .trim_start()
-        .strip_prefix('<')
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|name| name.ends_with("ENV"))
-}
 
 /// The item's volume × its take's (`VOLPAN`, `TAKEVOLPAN`): the old loader's
 /// `item.volume` and take `volume` (`project_loader.rs:540`, `:905`), which
@@ -653,13 +639,11 @@ fn take_rate(take: &Take, _place: &Place, _notes: &mut Notes) -> f64 {
     take.playrate.as_ref().map_or(1.0, |playrate| playrate.rate)
 }
 
-/// A fade: its length, its shape (`FADEIN`'s first field, REAPER's item
-/// fade shape number, as old Studio's importer read it,
-/// `session/import.rs:870`; the reader's own names for it are the
-/// envelope shapes', so the number is used) and its curve (the third
-/// field, `D_FADEINDIR`). A shape other than a straight line is noted:
-/// the players draw straight lines until shapes are built.
-fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes) -> Fade {
+/// A fade: its length and its shape (`FADEIN`'s first field, REAPER's item
+/// fade shape number; `1.1`, which REAPER writes on automatic crossfades,
+/// is read as 1). Its curve, the sixth field (`D_FADEINDIR`), isn't
+/// carried: no file here bends one (features/project/import/README.md).
+fn fade(fade: Option<&FadeSettings>) -> Fade {
     let Some(fade) = fade else { return Fade::NONE };
     // An automatic crossfade's length (field 3) is what plays when there
     // is one; the manual length (field 2) otherwise.
@@ -676,17 +660,8 @@ fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes)
         FadeCurveType::Bezier => 5,
         FadeCurveType::Unknown(number) => number,
     };
-    let shape = FadeShape::from_reaper(number);
-    if shape != FadeShape::Linear {
-        notes.add(place, What::FadeShape {
-            end,
-            shape: format!("{shape:?}"),
-        });
-    }
-    // Which field holds the curve (REAPER's fade direction) isn't known
-    // from any file here: none is carried (features/project/import/README.md).
     Fade {
-        shape,
+        shape: FadeShape::from_reaper(number),
         ..Fade::linear(time)
     }
 }

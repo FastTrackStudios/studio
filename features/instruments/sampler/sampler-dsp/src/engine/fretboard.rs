@@ -378,7 +378,7 @@ impl SampleEngine {
             .velocity_splits
             .iter()
             .find(|v| v.articulation.eq_ignore_ascii_case(&self.articulation) && (v.min_velocity..=v.max_velocity).contains(&velocity))
-            .map_or_else(|| self.articulation.clone(), |v| v.plays.clone());
+            .map_or_else(|| self.articulation.to_string(), |v| v.plays.clone());
         if fb.free_articulations.iter().any(|a| a.eq_ignore_ascii_case(&artic)) {
             self.fret_play_free(&artic, note, velocity);
             return true;
@@ -420,7 +420,7 @@ impl SampleEngine {
         self.fret_no_hold = true;
         for (note, velocity, artic, line) in w.notes {
             self.set_active_line(usize::from(line));
-            self.articulation.clone_from(&artic);
+            self.articulation = name(&artic);
             let forced = if voicing.is_empty() {
                 None
             } else {

@@ -65,10 +65,8 @@ fn playing() -> (SamplerController, SamplerProcessor, Rig, Arc<AtomicBool>, thre
                 if let Some(bank) = next.take() {
                     match controller.play(bank) {
                         Ok(()) => next = banks.next(),
-                        Err(busy) => {
-                            drop(busy);
-                            thread::yield_now();
-                        }
+                        // busy (a value of no data): this bank was not played
+                        Err(_busy) => thread::yield_now(),
                     }
                 }
                 controller.collect();

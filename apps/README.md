@@ -9,9 +9,9 @@ Every folder here is a binary or an assembly. Each has its own `README.md` sayin
 | [`session`](session/README.md) | Session, the coordinator (package `session-app`) | [`session-web`](session-web/README.md) |
 | [`ignition`](ignition/README.md) | Ignition, the lights | [`ignition-web`](ignition-web/README.md) |
 | [`signal`](signal/README.md) | Signal, the rig (package `signal-app`) | [`signal-web-app`](signal-web-app/README.md) |
+| [`fasttrackstudio`](fasttrackstudio/README.md) | FastTrackStudio, the hub: setlists, lineups, sending a set to the musicians, gig prep (web first) | itself (`app.fasttrackstudio.app`) |
 | [`studio`](studio/README.md) | the combined app, and the library the three above launch (live, transitional) | [`studio-web`](studio-web/README.md), the shell every web build runs in |
 
-The fourth app of the family, FastTrackStudio (fasttrackstudio.app), has no folder yet.
 
 ## The rest, by kind
 

@@ -7,8 +7,8 @@
 //! The arithmetic is old Studio's fader (`render/node.rs`, `fader`): the
 //! volume is the fader's level times the volume envelope's (trim-read: the
 //! fader trims it) or the envelope's alone (read and the writing modes: it
-//! replaces the fader), times the pre-FX volume envelope's (which the old
-//! engine applied at the fader too); the pan is the knob plus the pan
+//! replaces the fader), times the trim envelope's (REAPER's trim volume,
+//! `VOLENV3`, which multiplies whatever the mode); the pan is the knob plus the pan
 //! envelopes, clamped (the knob is left out where the envelope replaces it);
 //! a mute envelope over 0.5 mutes; polarity turns the gain over; each side's
 //! gain is the balance law's (`mixer::balance`), worked out in `f64` and
@@ -95,7 +95,7 @@ impl Lane {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cursors {
     volume: curve::Cursor,
-    volume_pre_fx: curve::Cursor,
+    trim: curve::Cursor,
     pan: curve::Cursor,
     pan_pre_fx: curve::Cursor,
     mute: curve::Cursor,
@@ -131,7 +131,9 @@ pub struct Hold {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lanes {
     pub volume: Option<Lane>,
-    pub volume_pre_fx: Option<Lane>,
+    /// A volume that multiplies the rest whatever the mode: the trim
+    /// envelope.
+    pub trim: Option<Lane>,
     pub pan: Option<Lane>,
     pub pan_pre_fx: Option<Lane>,
     pub mute: Option<Lane>,
@@ -146,7 +148,7 @@ impl Lanes {
     /// Whether it moves anything.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.volume.is_none() && self.volume_pre_fx.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none()
+        self.volume.is_none() && self.trim.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none()
     }
 
     /// Each side's gain at `seconds` on the timeline, for a strip set to
@@ -156,7 +158,7 @@ impl Lanes {
     #[must_use]
     pub fn gains(&self, settings: &Settings, seconds: f64) -> (f32, f32) {
         let envelope = |lane: &Option<Lane>| lane.as_ref().and_then(|lane| lane.value(seconds));
-        let values = [&self.volume, &self.volume_pre_fx, &self.pan, &self.pan_pre_fx, &self.mute].map(envelope);
+        let values = [&self.volume, &self.trim, &self.pan, &self.pan_pre_fx, &self.mute].map(envelope);
         self.mixed(settings, values).0
     }
 
@@ -168,22 +170,22 @@ impl Lanes {
     }
 
     /// Each envelope's value at `seconds` through `cursors` (volume,
-    /// pre-FX volume, pan, pre-FX pan, mute; `None` with no envelope).
+    /// trim, pan, pre-FX pan, mute; `None` with no envelope).
     fn values_at(&self, seconds: f64, cursors: &mut Cursors) -> [Option<f64>; 5] {
         let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| lane.as_ref().and_then(|lane| cursor.value(&lane.points, seconds));
         [
             at(&self.volume, &mut cursors.volume),
-            at(&self.volume_pre_fx, &mut cursors.volume_pre_fx),
+            at(&self.trim, &mut cursors.trim),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
             at(&self.mute, &mut cursors.mute),
         ]
     }
 
-    /// Each side's gain from the envelopes' values (volume, pre-FX volume,
+    /// Each side's gain from the envelopes' values (volume, trim,
     /// pan, pre-FX pan, mute; `None` where there's no envelope), and
     /// whether the mute envelope mutes.
-    fn mixed(&self, settings: &Settings, [volume, volume_pre_fx, pan, pan_pre_fx, mute]: [Option<f64>; 5]) -> ((f32, f32), bool) {
+    fn mixed(&self, settings: &Settings, [volume, trim, pan, pan_pre_fx, mute]: [Option<f64>; 5]) -> ((f32, f32), bool) {
         let muted_by_envelope = mute.is_some_and(|v| v > 0.5);
         if settings.silent || muted_by_envelope {
             return ((0.0, 0.0), muted_by_envelope);
@@ -193,7 +195,7 @@ impl Lanes {
         } else {
             settings.gain
         };
-        let volume = fader * volume.unwrap_or(1.0) * volume_pre_fx.unwrap_or(1.0);
+        let volume = fader * volume.unwrap_or(1.0) * trim.unwrap_or(1.0);
         let knob = if self.pan_replaces && self.pan.is_some() {
             0.0
         } else {

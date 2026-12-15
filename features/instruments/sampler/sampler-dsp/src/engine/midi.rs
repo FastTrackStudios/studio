@@ -135,18 +135,20 @@ impl SampleEngine {
             self.resolve_pending_cc58(velocity);
         }
 
-        // Trills from key pairs (see `PerformanceSpec::trill_pair`).
+        // Trills from key pairs (see `PerformanceSpec::trill_pair`), read
+        // through a second handle on the patch: no copy of the spec
+        let patch = std::sync::Arc::clone(&self.patch);
         if velocity > 0
             && !self.trill_bypass
             && !self.keyswitch_notes.contains_key(&note)
-            && let Some(tp) = self.patch.spec.performance.trill_pair.clone()
+            && let Some(tp) = patch.spec.performance.trill_pair.as_ref()
             && (self.articulation.eq_ignore_ascii_case(&tp.half) || self.articulation.eq_ignore_ascii_case(&tp.whole))
         {
             let now = self.frames_rendered;
             let window = ms_to_frames_f(tp.window_ms, self.sample_rate) as u64;
             match self.trill_first.take() {
                 Some((first, vel, at)) if now.saturating_sub(at) <= window && matches!(note.abs_diff(first), 1 | 2) => {
-                    let artic = if note.abs_diff(first) == 1 { tp.half } else { tp.whole };
+                    let artic = name(if note.abs_diff(first) == 1 { &tp.half } else { &tp.whole });
                     let due = at + ms_to_frames_f(tp.delay_ms, self.sample_rate) as u64;
                     self.trill_due = Some((due, note.min(first), vel, artic));
                     self.trill_silent[usize::from(note.max(first) & 127)] = true;
@@ -398,7 +400,7 @@ impl SampleEngine {
                 self.voices.fade_out_all(ms_to_frames_f(cut, self.sample_rate));
                 self.clear_divisi();
             }
-            self.last_note_artic = Some(self.articulation.clone());
+            self.last_note_artic = Some(self.articulation);
         }
 
         // A fretted instrument places the note on a string (`fretboard.rs`).
@@ -683,7 +685,7 @@ impl SampleEngine {
     }
 
     /// A tempo-synced length's take and stretch (`TimedLengthSpec`).
-    fn timed_take(&self, artic: &str) -> Option<(String, f64)> {
+    fn timed_take(&self, artic: &str) -> Option<(Name, f64)> {
         let t = self.patch.spec.articulation(artic)?.timed_length.clone()?;
         let c = usize::from(t.beats_cc & 127);
         let beats = if self.cc_sent[c] {
@@ -692,7 +694,7 @@ impl SampleEngine {
             t.beats
         };
         let (take, pct) = timed_length_take(&t, self.quarter_us, beats)?;
-        Some((t.takes.get(take)?.clone(), self.stretch_ratio(pct)))
+        Some((name(t.takes.get(take)?), self.stretch_ratio(pct)))
     }
 
     /// The articulation's key noise after a note (`KeynoiseSpec`): tried on
@@ -1332,7 +1334,7 @@ impl SampleEngine {
     /// the flag is off or the artic carries no thresholds this falls back to the
     /// even-split dynamic with the velocity² loudness curve (non-CSS libraries).
     pub(crate) fn trigger_zoned_short(&mut self, note: u8, velocity: u8) {
-        let artic = self.articulation.clone();
+        let artic = name(&self.articulation);
         // A note of this articulation fades every sounding release sample
         // (MOJO 2 sustains: `fade_out(by_marks($MARK_3), 75 ms)`).
         let fade_rel = self.patch.spec.articulation(&artic).map_or(0.0, |a| a.fade_releases_ms);
@@ -1421,8 +1423,8 @@ impl SampleEngine {
             // velocity: the borrowed zones layer (CSS 1st Violins' top
             // Spiccato notes carry a quiet Staccatissimo) or stand in.
             let z = &self.patch.spec.zones[idx];
-            let (dynamic_of, rr_of, mic_of) = (z.dynamic.clone(), z.rr_index, z.mic.clone());
-            let layers: Vec<usize> = self
+            let (dynamic_of, rr_of, mic_of) = (name(&z.dynamic), z.rr_index, name(&z.mic));
+            let layers: arrayvec::ArrayVec<usize, MAX_LAYERED_ZONES> = self
                 .patch
                 .spec
                 .zones
@@ -1438,6 +1440,7 @@ impl SampleEngine {
                         && o.mic.eq_ignore_ascii_case(&mic_of)
                 })
                 .map(|(i, _)| i)
+                .take(MAX_LAYERED_ZONES)
                 .collect();
             // The script's `play_note` offset (`script_start_ms`), as on the
             // sustain path; 0 for every short that sets none.
@@ -1455,7 +1458,8 @@ impl SampleEngine {
                 .is_some_and(|a| a.release_sample.is_some() || a.release_types.is_some());
             if wants_release {
                 self.release_body_strike[usize::from(note & 127)] = Some(self.voices.current_strike());
-                self.release_sample_notes[usize::from(note & 127)].push((artic.clone(), dynamic_of.clone(), velocity));
+                // a full key's record is not kept: it has 16 already
+                let _ = self.release_sample_notes[usize::from(note & 127)].try_push((name(&artic), name(&dynamic_of), velocity));
             }
             self.keynoise(&artic, note, velocity, 0);
         }
@@ -1506,7 +1510,7 @@ impl SampleEngine {
         };
         let scale = ov.cc1_scale.get(usize::from(self.cc1)).copied().unwrap_or(100);
         let v = ((u32::from(velocity) * u32::from(scale)) / 100).max(1) as u8;
-        let keep = std::mem::replace(&mut self.articulation, ov.articulation);
+        let keep = std::mem::replace(&mut self.articulation, name(&ov.articulation));
         self.suppress_random_tune = true;
         self.trigger_zoned_short(note, v);
         self.suppress_random_tune = false;
@@ -2030,7 +2034,7 @@ impl SampleEngine {
     /// The non-vibrato / vibrato legato articulation pair for the CC2
     /// crossfade — (`NVLeg`, `Leg`), or the `*zero` re-trigger pair when
     /// `retrigger`. Either side may be absent.
-    pub(crate) fn legato_pair_ids(&self, retrigger: bool) -> (Option<String>, Option<String>) {
+    pub(crate) fn legato_pair_ids(&self, retrigger: bool) -> (Option<Name>, Option<Name>) {
         let want_sord = self.patch.spec.articulation(&self.articulation).map_or_else(
             || self.articulation.starts_with("Sord"),
             super::super::spec::ArticulationSpec::is_sordino,
@@ -2054,7 +2058,7 @@ impl SampleEngine {
             }
             let slot = if a.is_vibrato() { &mut vib } else { &mut nv };
             if slot.is_none() {
-                *slot = Some(a.id.clone());
+                *slot = Some(name(&a.id));
             }
         }
         (nv, vib)
@@ -2192,7 +2196,8 @@ impl SampleEngine {
         // declick that reads as an artificial onset (the NVLeg sample has no
         // silent head). Same shape as the destination swell (igmiu / IOI-scaled
         // $x444h), capped at the audible window so it lands full at the arrival.
-        let shape = self.patch.spec.legato_cfg().shape.clone();
+        let patch = std::sync::Arc::clone(&self.patch);
+        let shape = &patch.spec.legato_cfg().shape;
         let declick_ms = self.patch.spec.performance.voice_timing.sustain_declick_ms;
         self.transition_fade = sched_lead.map(|_| {
             let arrival_wall = ((lead_sample_frames.saturating_sub(start_offset as u64)) as f64 / rate.max(1e-9)).round() as usize;
@@ -2776,9 +2781,9 @@ impl SampleEngine {
             "zoned spawn"
         );
 
-        let Some(data) = self.cache.get_loaded(&path) else {
+        let Some(data) = self.cache.get_loaded(path) else {
             self.cache_misses.set(self.cache_misses.get().saturating_add(1));
-            self.record_cache_miss(&path);
+            self.record_cache_miss(path);
             // This is a note the player pressed that produced NO SOUND, and
             // until now the zoned path dropped it in silence: no trace event,
             // and no bump of the process-wide counter — so `notes_dropped()`
@@ -2796,7 +2801,7 @@ impl SampleEngine {
                 reason: MissReason::NotLoaded,
             });
             // Warm it off-thread so the next hit of this note sounds.
-            self.cache.warm_async(&path);
+            self.cache.warm_async(path);
             return false;
         };
         let num_frames = data.num_frames;
@@ -3040,7 +3045,7 @@ impl SampleEngine {
         };
         let flex_env = amp_env_for(
             &self.patch.spec,
-            &flex_artic,
+            flex_artic,
             &self.patch.spec.zones[idx].dynamic,
             &kind,
             is_sustain_layer,
@@ -3050,7 +3055,7 @@ impl SampleEngine {
         let flex_env2 = self
             .patch
             .spec
-            .articulation(&flex_artic)
+            .articulation(flex_artic)
             .filter(|a| !a.amp_env2.is_empty())
             .and_then(|a| {
                 let t: voice::Segments<(f32, f32, f32)> = a.amp_env2.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
@@ -3103,7 +3108,7 @@ impl SampleEngine {
             // Search the body only — keep clear of the recorded end-swell /
             // bow-off in the final ~15%, which would otherwise skew the peak.
             let search_hi = (num_frames as f32 * 0.85) as usize;
-            steady_loop_region_cached(&data, num_frames / 12, search_hi, min_len).unwrap_or_else(|| {
+            steady_loop_region_cached(&data, num_frames / 12, search_hi, min_len, &mut self.loop_requests).unwrap_or_else(|| {
                 let lo = num_frames / 6;
                 (lo, ((num_frames as f32 * 0.55) as usize).max(lo + 2))
             })
@@ -3344,7 +3349,7 @@ impl SampleEngine {
                 let k = self
                     .patch
                     .spec
-                    .articulation(&flex_artic)
+                    .articulation(flex_artic)
                     .and_then(|a| a.release_curve_k)
                     .unwrap_or(self.patch.spec.performance.release_curve_k);
                 voice = voice.with_release_curve(k);
@@ -3394,7 +3399,6 @@ impl SampleEngine {
             } else {
                 None
             };
-            voice.prime_pitch_shifters();
             self.voices.spawn(voice);
 
             // Render trace: record the FIRST copy (unison detune copies are
@@ -3439,7 +3443,7 @@ impl SampleEngine {
         // a mic, in zone order: what a `BTreeMap` keyed by the mic string
         // gave, without building one per note. The sort is stable and the
         // pairs arrive in zone order.
-        pairs.sort_by_key(|p| p.0);
+        sort_stable_in_place(&mut pairs, |p| p.0);
         // Single-mic solo: keep only the requested mic's bucket so multi-mic
         // zone sets (CSS ships Main + Mix in one set, no `mics` block) don't
         // fold every mic to bus 0 and double. Centralised here so it applies to
@@ -3679,8 +3683,7 @@ impl SampleEngine {
                     } else {
                         voice = voice.with_forward_loop(z.loop_start as usize, z.loop_end as usize);
                     }
-                    voice.prime_pitch_shifters();
-                    self.voices.spawn(voice);
+                            self.voices.spawn(voice);
                 }
             }
         }
@@ -3827,7 +3830,7 @@ impl SampleEngine {
                 if !was_held && self.cc64_held {
                     // Only notes whose keys are still down: a note released
                     // before the pedal arrived is already damped.
-                    let held: Vec<u8> = self.held_notes.keys().copied().collect();
+                    let held: arrayvec::ArrayVec<u8, 128> = self.held_notes.keys().copied().take(128).collect();
                     let restored = self.voices.repedal_held(&|n| held.contains(&n));
                     if restored > 0 {
                         tracing::debug!(restored, "pedal down repedal");
@@ -3836,7 +3839,7 @@ impl SampleEngine {
                         self.trigger_event_zones(ZoneTrigger::PedalDown, value);
                     }
                     if let Some(pedal_id) = self.find_pedal_pair(&self.articulation) {
-                        self.no_pedal_articulation = Some(self.articulation.clone());
+                        self.no_pedal_articulation = Some(self.articulation);
                         self.articulation = pedal_id;
                     }
                     // Felt + mechanical pedal-down noise — one-shot ambience
@@ -3859,10 +3862,11 @@ impl SampleEngine {
                     // Pedal released — release only notes that received note-off
                     // while the pedal was down. Notes still physically held have
                     // no deferred note-off entry and must keep sounding.
-                    let notes: Vec<(u8, u8)> = self
+                    let notes: arrayvec::ArrayVec<(u8, u8), 128> = self
                         .deferred_note_off_velocities
                         .iter()
                         .map(|(&note, &release_velocity)| (note, release_velocity))
+                        .take(128)
                         .collect();
                     tracing::debug!(
                         deferred = notes.len(),
@@ -3936,6 +3940,19 @@ pub(crate) fn timed_length_take(t: &crate::spec::TimedLengthSpec, quarter_us: u3
     Some((best, pct(best).max(1)))
 }
 
+/// `items` sorted by `key`, equal keys kept in their order (as `sort_by_key`),
+/// in place: an insertion sort, which needs no buffer (the standard stable
+/// sort allocates one past 20 items, on the audio thread here).
+fn sort_stable_in_place<T: Copy, K: Ord>(items: &mut [T], key: impl Fn(&T) -> K) {
+    for i in 1..items.len() {
+        let mut j = i;
+        while j > 0 && key(&items[j - 1]) > key(&items[j]) {
+            items.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod timed_tests {
     use super::timed_length_take;
@@ -3962,3 +3979,4 @@ mod timed_tests {
         assert_eq!(timed_length_take(&spec(&[769, 2307, 5384], 70), 500_000, 7), Some((2, 153)));
     }
 }
+

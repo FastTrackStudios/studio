@@ -207,6 +207,30 @@ fn a_take_is_what_its_input_heard_from_where_recording_started_shifted_by_the_co
     assert_eq!((done.dropped, done.lost), (0, 0));
 }
 
+/// A stereo pair (inputs 1 and 2) is one two-channel file, left and right
+/// as heard; beside it a mono track on input 2 hears the same right.
+/// The pair past the last input isn't recorded.
+#[test]
+fn a_stereo_pair_is_one_file_of_both_its_inputs() {
+    let mut bench = Bench::new();
+    let keys = Armed { track: TrackId(2), name: "Keys".into(), input: Input::Stereo { channel: 0 } };
+    let right = Armed { track: TrackId(3), name: "Right".into(), input: Input::Audio { channel: 1 } };
+    let past = Armed { track: TrackId(4), name: "Past".into(), input: Input::Stereo { channel: 1 } };
+    bench.start(&RecordingSettings::default(), vec![keys, right, past], 0.0).unwrap();
+    bench.play(0, 4);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(done.media, ["Keys-01.wav", "Right-01.wav"], "inputs 2 and 3 aren't both open: Past records nothing");
+    let spec = hound::WavReader::open(bench.folder.path().join("Keys-01.wav")).unwrap().spec();
+    assert_eq!(spec.channels, 2);
+    let keys = bench.file("Keys-01.wav");
+    assert_eq!(keys.len(), 2 * 4 * BLOCK as usize);
+    assert!(keys.chunks_exact(2).enumerate().all(|(n, pair)| pair == [signal(n as u64), -signal(n as u64)]), "left input 1, right input 2");
+    let right = bench.file("Right-01.wav");
+    assert!(right.iter().enumerate().all(|(n, sample)| *sample == -signal(n as u64)), "the mono track: input 2");
+    let [take, _] = done.takes.as_slice() else { panic!("{:?}", done.takes) };
+    assert_eq!(frames(take.length), 4 * i64::from(BLOCK), "a pair's take is as long as its frames, not its samples");
+}
+
 #[test]
 fn a_punch_records_exactly_its_span() {
     let mut bench = Bench::new();

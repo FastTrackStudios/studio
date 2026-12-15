@@ -8,8 +8,14 @@
 //! manage). Values cross in the face's own units: `values` in, `on_edit`
 //! out; what they are on a block is [`super::face_binding`].
 //!
-//! Cut from the old widget: its GPU texture path, variants by proportion,
-//! the pinch, the live streams and texts (nothing here feeds them yet).
+//! A face has versions for other rooms (the desktop's, the tall one, the
+//! iPad's, the phone's: [`super::faces::Tier`]); the widget draws the one
+//! that fills the box it is painted in most ([`super::faces::best_tier`]),
+//! turning to another when the box changes. (Not laid out for the box:
+//! frame's `set_responsive` stretches the faces' parts past their panels.)
+//!
+//! Cut from the old widget: its GPU texture path, the pinch, the live
+//! streams and texts (nothing here feeds them yet).
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -18,6 +24,8 @@ use blitz_dom::{Widget, node::ComputedStyles};
 use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, Modifiers, UiEvent};
 use dioxus::prelude::*;
 use frame::live::LiveSurface;
+
+use super::faces::{Tier, best_tier};
 
 /// Pixels per wheel notch when the wheel reports pixels.
 const PX_PER_NOTCH: f64 = 40.0;
@@ -46,23 +54,26 @@ fn same_values(a: &[(String, f64)], b: &[(String, f64)]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|((na, va), (nb, vb))| na == nb && (va == vb || (va.is_nan() && vb.is_nan())))
 }
 
-/// The face `name` (its file under `rig-faces`, without extension), fitted
-/// whole in its box. `values` are its controls' values by address
+/// The face `name` (its file under `rig-faces`, without extension), in
+/// whichever of its `tiers` fills its box most (`name` itself until the box
+/// is known), fitted whole. `values` are its controls' values by address
 /// (`dly/time`), in the face's units; `on_edit` hears each change the hand
 /// makes to one, the same way.
 #[component]
-pub fn FrameFace(name: String, values: Vec<(String, f64)>, on_edit: EventHandler<(String, f64)>) -> Element {
+pub fn FrameFace(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, on_edit: EventHandler<(String, f64)>) -> Element {
     // Keyed by the face: another face is a new surface, not the old one kept.
     rsx! {
         for key in [name.clone()] {
-            Mounted { key: "{key}", name: name.clone(), values: values.clone(), on_edit }
+            Mounted { key: "{key}", name: name.clone(), tiers: tiers.clone(), values: values.clone(), on_edit }
         }
     }
 }
 
 #[component]
-fn Mounted(name: String, values: Vec<(String, f64)>, on_edit: EventHandler<(String, f64)>) -> Element {
+fn Mounted(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, on_edit: EventHandler<(String, f64)>) -> Element {
     let live: Shared = use_hook(|| Rc::new(RefCell::new(open(&name))));
+    let drawn: Rc<RefCell<String>> = use_hook(|| Rc::new(RefCell::new(name.clone())));
+    let given: Rc<RefCell<Vec<(String, f64)>>> = use_hook(|| Rc::new(RefCell::new(Vec::new())));
     let edits: Edits = use_hook(|| Rc::new(RefCell::new(Vec::new())));
     let update = use_hook(|| {
         let schedule = dioxus::dioxus_vdom::schedule_update();
@@ -76,6 +87,7 @@ fn Mounted(name: String, values: Vec<(String, f64)>, on_edit: EventHandler<(Stri
         if let Ok(face) = live.borrow_mut().as_mut() {
             face.apply_real(values.clone());
         }
+        given.borrow_mut().clone_from(&values);
         applied.set(values);
     }
     let attr = use_hook(|| {
@@ -84,6 +96,9 @@ fn Mounted(name: String, values: Vec<(String, f64)>, on_edit: EventHandler<(Stri
             edits: Rc::clone(&edits),
             update: update.clone(),
             fingers: Vec::new(),
+            tiers: tiers.clone(),
+            drawn: Rc::clone(&drawn),
+            given: Rc::clone(&given),
         })
     });
     // The edits go out from a task, not from inside a render.
@@ -96,11 +111,12 @@ fn Mounted(name: String, values: Vec<(String, f64)>, on_edit: EventHandler<(Stri
         });
     }
     let error = live.borrow().as_ref().err().cloned();
+    let tier = drawn.borrow().clone();
     rsx! {
         if let Some(why) = error {
             div { style: "width: 100%; height: 100%; color: #e57373; font-size: 11px; padding: 8px;", "{why}" }
         } else {
-            object { style: "display: block; width: 100%; height: 100%; touch-action: none;", "data-face": "{name}", data: attr }
+            object { style: "display: block; width: 100%; height: 100%; touch-action: none;", "data-face": "{name}", "data-face-tier": "{tier}", data: attr }
         }
     }
 }
@@ -112,6 +128,11 @@ struct Widgeted {
     update: std::sync::Arc<dyn Fn() + Send + Sync>,
     /// The fingers down on it (a face has one hand: the first).
     fingers: Vec<u64>,
+    /// The face's versions, and the one drawn now.
+    tiers: Vec<Tier>,
+    drawn: Rc<RefCell<String>>,
+    /// The values last given, for a version opened in another's place.
+    given: Rc<RefCell<Vec<(String, f64)>>>,
 }
 
 /// Shift = fine, Ctrl/Cmd = alternate (reset on click), as frame's player.
@@ -128,6 +149,20 @@ fn finger(id: &BlitzPointerId) -> u64 {
 }
 
 impl Widgeted {
+    /// The version that fills a `box_size` box most, opened in the drawn
+    /// one's place (with the values last given) when it is another.
+    fn fit_tier(&mut self, box_size: (f64, f64)) {
+        let Some(best) = best_tier(&self.tiers, box_size) else { return };
+        if *self.drawn.borrow() == best.face || !self.fingers.is_empty() {
+            return;
+        }
+        let Ok(mut face) = open(&best.face) else { return };
+        face.apply_real(self.given.borrow().clone());
+        *self.live.borrow_mut() = Ok(face);
+        best.face.clone_into(&mut self.drawn.borrow_mut());
+        (self.update)();
+    }
+
     fn hand_on(&self, live: &mut LiveSurface) {
         let edits = live.take_edits();
         if edits.is_empty() {
@@ -193,6 +228,7 @@ impl Widget for Widgeted {
         if width < 2 || height < 2 {
             return scene;
         }
+        self.fit_tier((f64::from(width) / scale.max(0.01), f64::from(height) / scale.max(0.01)));
         let live = Rc::clone(&self.live);
         let mut guard = live.borrow_mut();
         let Ok(face) = guard.as_mut() else { return scene };

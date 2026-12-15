@@ -1,0 +1,18 @@
+[package]
+name = "setlist-planner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "FastTrackStudio's planning pages: the sets coming up, a setlist's running order (songs, keys, segues, notes) and its lineup, each press a setlist action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+setlist.workspace = true
+song.workspace = true
+song-key.workspace = true
+people.workspace = true
+dioxus.workspace = true
+thiserror.workspace = true

@@ -29,7 +29,7 @@ impl SampleEngine {
     #[must_use]
     pub fn keyswitch_state(&self) -> KeyswitchState {
         KeyswitchState {
-            articulation: self.articulation.clone(),
+            articulation: self.articulation.to_string(),
             cc58: self.cc58,
             pending_cc58_group: self.pending_cc58_group,
             cc_values: self.cc_values,
@@ -42,7 +42,7 @@ impl SampleEngine {
 
     /// Put back a state taken with [`keyswitch_state`](Self::keyswitch_state).
     pub fn restore_keyswitch_state(&mut self, state: KeyswitchState) {
-        self.articulation = state.articulation;
+        self.articulation = name(&state.articulation);
         self.cc58 = state.cc58;
         self.pending_cc58_group = state.pending_cc58_group;
         self.cc_values = state.cc_values;
@@ -186,7 +186,7 @@ impl SampleEngine {
         let gain = if n_dyn > 1 { 1.0 } else { velocity_gain(velocity) };
         // Blend every body LAYER present for this note+dynamic (the base plus
         // any `_2` hard-hit layer) as one coherent round-robin take.
-        let primary = self.articulation.clone();
+        let primary = self.articulation;
         let mut body_spawned = self.spawn_layers(&primary, note, &dynamic, voice_kind.clone(), gain, release_frames);
         if body_spawned {
             self.body_voiced.insert(note);
@@ -207,7 +207,7 @@ impl SampleEngine {
                     let lower = a.id.to_ascii_lowercase();
                     !lower.contains("ped") && !lower.contains("mech")
                 })
-                .filter(|a| a.id != primary)
+                .filter(|a| a.id.as_str() != &*primary)
                 .map(|a| a.id.clone())
                 .collect();
             for alt_id in alt_ids {
@@ -469,12 +469,14 @@ impl SampleEngine {
                 return;
             }
         }
-        // The Kontakt-measured CSS transition, when the library declares it.
+        // The Kontakt-measured CSS transition, when the library declares it
+        // (read through a second handle on the patch: no copy of the spec)
+        let patch = std::sync::Arc::clone(&self.patch);
         if !portamento
             && self.patch.is_zoned()
-            && let Some(kt) = self.patch.spec.legato_cfg().kontakt_transition.clone()
+            && let Some(kt) = patch.spec.legato_cfg().kontakt_transition.as_ref()
         {
-            self.fire_kontakt_transition(from_note, to_note, velocity, ioi_ms, &kt);
+            self.fire_kontakt_transition(from_note, to_note, velocity, ioi_ms, kt);
             if let Some(i) = log_idx {
                 self.legato_fire_log[i].arrival = self.last_arrival_prediction;
             }
@@ -607,7 +609,7 @@ impl SampleEngine {
             //    arriving before the click). Hold it back to the tick: the
             //    transition sample owns the pre-arrival air, exactly as it
             //    does in Kontakt.
-            let shape = self.patch.spec.legato_cfg().shape.clone();
+            let shape = &patch.spec.legato_cfg().shape;
             let declick = ms_to_frames(self.patch.spec.performance.voice_timing.sustain_declick_ms, self.sample_rate);
             let hold = sched_lead.unwrap_or(0) as usize;
             if pacific {
@@ -794,22 +796,28 @@ impl SampleEngine {
     ///   3. any non-Release / non-mechanical articulation containing `ped`
     ///
     /// Mechanical-pedal articulations (`mech`) are excluded.
-    pub(crate) fn find_pedal_pair(&self, base: &str) -> Option<String> {
+    pub(crate) fn find_pedal_pair(&self, base: &str) -> Option<Name> {
+        use crate::spec::contains_ignore_ascii_case as has;
         let is_body = |id: &str| self.artic_note_span(id) >= Self::PEDAL_BODY_MIN_SPAN;
-        let id = |s: &str| -> Option<String> {
+        let id = |s: &str| -> Option<Name> {
             self.patch
                 .spec
                 .articulation(s)
                 .filter(|a| !matches!(a.kind, ArticulationKind::Release))
-                .map(|a| a.id.clone())
+                .map(|a| name(&a.id))
                 .filter(|id| is_body(id))
         };
-        if let Some(v) = id(&format!("{base}ped")) {
+        // `<base>ped`, then `<base less a trailing m>ped`, built in place
+        let with_ped = |stem: &str| {
+            let mut s = Name::new();
+            (s.try_push_str(stem).is_ok() && s.try_push_str("ped").is_ok()).then_some(s)
+        };
+        if let Some(v) = with_ped(base).and_then(|s| id(&s)) {
             return Some(v);
         }
         let trimmed = base.strip_suffix('m').unwrap_or(base);
         if trimmed != base
-            && let Some(v) = id(&format!("{trimmed}ped"))
+            && let Some(v) = with_ped(trimmed).and_then(|s| id(&s))
         {
             return Some(v);
         }
@@ -817,12 +825,8 @@ impl SampleEngine {
             .spec
             .articulations
             .iter()
-            .filter(|a| {
-                !matches!(a.kind, ArticulationKind::Release)
-                    && a.id.to_ascii_lowercase().contains("ped")
-                    && !a.id.to_ascii_lowercase().contains("mech")
-            })
-            .map(|a| a.id.clone())
+            .filter(|a| !matches!(a.kind, ArticulationKind::Release) && has(&a.id, "ped") && !has(&a.id, "mech"))
+            .map(|a| name(&a.id))
             .find(|id| is_body(id))
     }
 
@@ -839,14 +843,15 @@ impl SampleEngine {
     /// recent velocity (with a small floor so it never vanishes entirely).
     pub(crate) fn trigger_pedal_noise(&mut self, down: bool) {
         let state_note = u8::from(down); // 1 = pedal down/press, 0 = up/release
-        let ids: Vec<String> = self
+        let ids: arrayvec::ArrayVec<Name, 16> = self
             .patch
             .spec
             .articulations
             .iter()
-            .filter(|a| a.id.to_ascii_lowercase().contains("ped"))
+            .filter(|a| crate::spec::contains_ignore_ascii_case(&a.id, "ped"))
             .filter(|a| self.artic_note_span(&a.id) < Self::PEDAL_BODY_MIN_SPAN)
-            .map(|a| a.id.clone())
+            .map(|a| name(&a.id))
+            .take(16)
             .collect();
         let release_frames = self.release_frames;
         // Velocity-scaled: soft playing → soft pedal noise. Floor at 0.2 of
@@ -855,7 +860,7 @@ impl SampleEngine {
         // default, matching Keyscape).
         let v_scale = (self.recent_velocity as f32 / 110.0).clamp(0.0, 1.0).powf(1.2).max(0.2);
         for id in ids {
-            let is_mech = id.to_ascii_lowercase().contains("mech");
+            let is_mech = crate::spec::contains_ignore_ascii_case(&id, "mech");
             let base = if is_mech { self.mech_noise_gain } else { self.pedal_noise_gain };
             let gain = base * v_scale;
             let dyn_id = self.dynamic_for_artic(&id, 100);
@@ -971,24 +976,23 @@ impl SampleEngine {
         // Vibsus 4-layer table for the 3-layer Nonvib voices sent every real
         // layer to gain 0 once CC1 crossed ~96 (S14: held note died
         // mid-crescendo).
-        let cur = self.articulation.clone();
-        let base_is_vib = self
-            .patch
-            .spec
-            .articulation(&cur)
-            .is_some_and(super::super::spec::ArticulationSpec::is_vibrato);
-        let (nv_artic, vib_artic) = if base_is_vib {
-            (self.find_vibrato_pair_id(&cur).unwrap_or_else(|| cur.clone()), Some(cur))
+        // borrowed from the spec and the engine, never copied: this runs on
+        // every CC 1 and 2, on the audio thread
+        let cur: &str = &self.articulation;
+        let spec = &self.patch.spec;
+        let base_is_vib = spec.articulation(cur).is_some_and(super::super::spec::ArticulationSpec::is_vibrato);
+        let (nv_artic, vib_artic): (&str, Option<&str>) = if base_is_vib {
+            (spec.vibrato_counterpart_id(cur).unwrap_or(cur), Some(cur))
         } else {
-            (cur.clone(), self.find_vibrato_pair_id(&cur))
+            (cur, spec.vibrato_counterpart_id(cur))
         };
 
         // Per-side CC1 crossfade across ALL dynamic layers: the active pair
         // (lo,hi) get equal-power gains, every other layer is silent. Held
         // SustainLayer voices are re-levelled by index → full-range swell.
-        let (nv_lo, nv_hi, nv_b) = Self::cc1_blend_idx(self.cc1_layers_for(&nv_artic), self.cc1);
+        let (nv_lo, nv_hi, nv_b) = Self::cc1_blend_idx(self.cc1_layers_for(nv_artic), self.cc1);
         let (nv_lo_g, nv_hi_g) = Self::equal_power(nv_b);
-        let (vb_lo, vb_hi, vb_lo_g, vb_hi_g) = match vib_artic.as_deref() {
+        let (vb_lo, vb_hi, vb_lo_g, vb_hi_g) = match vib_artic {
             Some(vib) => {
                 let (l, h, b) = Self::cc1_blend_idx(self.cc1_layers_for(vib), self.cc1);
                 let (lg, hg) = Self::equal_power(b);
@@ -1019,25 +1023,22 @@ impl SampleEngine {
         // `None` for a side/library without them → legacy crossfade below.
         // An articulation whose curves have no CC2 table takes its vibrato
         // side from the blend (`side`), like the legacy crossfade.
-        let side_curves = |artic: Option<&str>, side: f32| -> Vec<Option<f32>> {
+        let side_curves = |artic: Option<&str>, side: f32| -> LayerGains {
+            let mut gains = [None; MAX_CURVE_LAYERS];
             let Some(artic) = artic else {
-                return Vec::new();
+                return gains;
             };
             let side = if self.curves_carry_vibrato(artic) { 1.0 } else { side };
-            self.patch
-                .spec
-                .articulation(artic)
-                .map(|a| {
-                    a.dynamics
-                        .iter()
-                        .map(|d| self.group_curve_gain(artic, d).map(|g| g * side))
-                        .collect()
-                })
-                .unwrap_or_default()
+            if let Some(a) = self.patch.spec.articulation(artic) {
+                for (g, d) in gains.iter_mut().zip(&a.dynamics) {
+                    *g = self.group_curve_gain(artic, d).map(|g| g * side);
+                }
+            }
+            gains
         };
         let curve_gains = {
-            let nv = side_curves(Some(&nv_artic), nv);
-            let vb = side_curves(vib_artic.as_deref(), vb);
+            let nv = side_curves(Some(nv_artic), nv);
+            let vb = side_curves(vib_artic, vb);
             (nv.iter().chain(&vb).any(Option::is_some)).then_some((nv, vb))
         };
         for v in self.voices.voices_mut() {
@@ -1183,7 +1184,7 @@ impl SampleEngine {
             .articulations
             .iter()
             .find(|a| a.id.eq_ignore_ascii_case(tag) || a.label.eq_ignore_ascii_case(tag))
-            .map_or_else(|| tag.to_string(), |a| a.id.clone());
+            .map_or_else(|| name(tag), |a| name(&a.id));
         // An articulation the section has no recordings of is ignored, as
         // Kontakt does (CSS Basses harmonics keyswitch).
         if self.patch.spec.articulation(&id).is_some()
@@ -1222,19 +1223,20 @@ impl SampleEngine {
     }
 
     pub(crate) fn apply_cc58(&mut self) {
-        let Some(value) = self.patch.spec.keyswitch.as_ref().and_then(|ks| ks.cc58_function(self.cc58)) else {
+        // read through a second handle on the patch: no copy of the spec
+        let patch = std::sync::Arc::clone(&self.patch);
+        let Some(value) = patch.spec.keyswitch.as_ref().and_then(|ks| ks.cc58_function(self.cc58)) else {
             return;
         };
         // The library writes what the value does as tokens (see
         // `KeyswitchSpec::cc58_map`): `@` modes apply here, the one plain
         // token selects an articulation or a keyswitch group below.
-        let value = value.to_string();
         let mut target = None;
         for tok in value.split('+').map(str::trim).filter(|t| !t.is_empty()) {
             if tok.starts_with('@') {
                 self.apply_keyswitch_value(tok);
             } else {
-                target = Some(tok.to_string());
+                target = Some(tok);
             }
         }
         let Some(label) = target else {
@@ -1248,7 +1250,7 @@ impl SampleEngine {
             .articulations
             .iter()
             .find(|a| a.id == label || a.label == label)
-            .map(|a| a.id.clone());
+            .map(|a| name(&a.id));
 
         // A section without that articulation's recordings (CSS Basses has
         // no harmonics) ignores the switch: Kontakt keeps playing the
@@ -1276,9 +1278,9 @@ impl SampleEngine {
             .spec
             .zones
             .iter()
-            .any(|z| !z.disabled && z.articulation.eq_ignore_ascii_case(&label))
+            .any(|z| !z.disabled && z.articulation.eq_ignore_ascii_case(label))
         {
-            self.select_articulation_tag(&label);
+            self.select_articulation_tag(label);
             self.pending_cc58_group = None;
             return;
         }
@@ -1293,6 +1295,13 @@ impl SampleEngine {
             .spec
             .keyswitch
             .as_ref()
-            .and_then(|ks| ks.notes.iter().position(|kn| kn.label.eq_ignore_ascii_case(&label)));
+            .and_then(|ks| ks.notes.iter().position(|kn| kn.label.eq_ignore_ascii_case(label)));
     }
 }
+
+/// Most dynamic layers an articulation's group curves re-level on a CC
+/// (CS libraries have up to seven); a layer past it keeps the crossfade.
+const MAX_CURVE_LAYERS: usize = 16;
+
+/// One side's group-curve gain per dynamic layer, on the stack.
+type LayerGains = [Option<f32>; MAX_CURVE_LAYERS];

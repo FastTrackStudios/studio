@@ -1918,13 +1918,15 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
-                if screen.platform.home.is_some() {
+                if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
                 }
                 NavigatorHere {}
                 div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+                // Over the work area's foot, inside the window whatever the
+                // dock holds: a line after the dock went below a tall mixer.
+                RefusedLine {}
             }
-            RefusedLine {}
             KeyLine {}
             PerfLine {}
             // An open inside the window, over everything while it runs.
@@ -2682,9 +2684,21 @@ fn TransportPanel() -> Element {
     }
 }
 
+/// Whether a window shows the place rail (Home, and the project open):
+/// where there's a Home, except in Session, which has no launcher in front
+/// (the owner's decision, `docs/apps.md`): its New and Open are in the tool
+/// bar, and a rail of the project alone says what the window shows.
+fn shows_place_rail(product: crate::launch::Product, home: bool) -> bool {
+    home && product != crate::launch::Product::Session
+}
+
 /// A button the arrangement's tool bar carries ahead of its zoom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolbarPress {
+    /// A new empty session, opened (Ctrl+N).
+    NewSession,
+    /// The recent sessions listed, to open one.
+    OpenSession,
     /// A new track at the end (the track panel's double-click on empty space).
     AddTrack,
     /// A transport button: the transport's row of them is hidden (`TRANSPORT_BUTTONS`).
@@ -2700,24 +2714,34 @@ struct ToolbarButton {
     lit: bool,
 }
 
-/// The arrangement's own buttons for what the transport shows: a new
-/// track, play or stop, and record, which counts the armed tracks.
-fn toolbar_buttons(shown: Shown) -> [ToolbarButton; 3] {
+/// The arrangement's own buttons for what the transport shows: with
+/// `sessions` (Session's window, which has no launcher in front) a new
+/// session and the recent ones to open; then a new track, play or stop,
+/// and record, which counts the armed tracks. `listing`: the Open list is out.
+fn toolbar_buttons(shown: Shown, sessions: bool, listing: bool) -> Vec<ToolbarButton> {
     let record = match (shown.recording, shown.armed) {
         (true, _) => "Stop recording".to_owned(),
         (false, 0) => "Record".to_owned(),
         (false, armed) => format!("Record ({armed} armed)"),
     };
-    [
+    let opening = [
+        ToolbarButton { press: ToolbarPress::NewSession, label: "New".to_owned(), lit: false },
+        ToolbarButton { press: ToolbarPress::OpenSession, label: "Open \u{25be}".to_owned(), lit: listing },
+    ];
+    let session = if sessions { opening.to_vec() } else { Vec::new() };
+    session.into_iter().chain([
         ToolbarButton { press: ToolbarPress::AddTrack, label: "+ Track".to_owned(), lit: false },
         ToolbarButton { press: ToolbarPress::Transport(Press::PlayPause), label: (if shown.playing { "Stop" } else { "Play" }).to_owned(), lit: shown.playing },
         ToolbarButton { press: ToolbarPress::Transport(Press::Record), label: record, lit: shown.recording },
-    ]
+    ])
+    .collect()
 }
 
 /// The tool bar's id for a button: `data-toolbar` on screen.
 fn toolbar_id(press: ToolbarPress) -> &'static str {
     match press {
+        ToolbarPress::NewSession => "new-session",
+        ToolbarPress::OpenSession => "open-session",
         ToolbarPress::AddTrack => "add-track",
         ToolbarPress::Transport(Press::Record) => "record",
         ToolbarPress::Transport(_) => "play",
@@ -2727,9 +2751,11 @@ fn toolbar_id(press: ToolbarPress) -> &'static str {
 /// A lit record button's colour: recording.
 const RECORDING: &str = "#c83c3c";
 
-/// The arrangement's own buttons, each pressing `screen`.
-fn toolbar_actions(screen: &Screen, shown: Shown) -> Vec<timeline_view::toolbars::ToolbarAction> {
-    toolbar_buttons(shown)
+/// The arrangement's own buttons, each pressing `screen`; Open shows or
+/// hides `listing`, the recent sessions.
+fn toolbar_actions(screen: &Screen, shown: Shown, mut listing: Signal<bool>) -> Vec<timeline_view::toolbars::ToolbarAction> {
+    let sessions = crate::launch::product() == crate::launch::Product::Session && screen.platform.home.is_some();
+    toolbar_buttons(shown, sessions, listing())
         .into_iter()
         .map(|button| {
             let pressing = screen.clone();
@@ -2741,6 +2767,11 @@ fn toolbar_actions(screen: &Screen, shown: Shown) -> Vec<timeline_view::toolbars
                 active: button.lit,
                 color: (button.lit && press == ToolbarPress::Transport(Press::Record)).then(|| RECORDING.to_owned()),
                 on_click: EventHandler::new(move |_| match press {
+                    ToolbarPress::NewSession => {
+                        listing.set(false);
+                        crate::launcher::press_new(&pressing);
+                    }
+                    ToolbarPress::OpenSession => listing.toggle(),
                     ToolbarPress::AddTrack => {
                         let edit = timeline_view_model::gesture::add_track(&pressing.project.peek());
                         pressing.run(edit);
@@ -2890,6 +2921,16 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     }
     // Lighting items' colour strips, when the engine's in this process
     // (their workers are threads of its own).
+    // What an armed track's input list offers, asked as it opens: the
+    // card's open inputs, and the devices to record from.
+    let (naming, listing, choosing) = (screen.clone(), screen.clone(), screen.clone());
+    use_context_provider(|| timeline_view::Inputs {
+        names: Callback::new(move |()| naming.platform.studio.borrow().input_names()),
+        devices: Callback::new(move |()| listing.platform.studio.borrow().input_devices()),
+        choose_device: Callback::new(move |input_device: String| {
+            choosing.run_action(Action::AudioOutput(audio_device::OutputAction::ChooseInput { input_device }));
+        }),
+    });
     let pictures = use_hook(|| screen.peak_store().map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures())));
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);
@@ -2909,7 +2950,8 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     let keyed = screen.clone();
-    let top_actions = toolbar_actions(&screen, (screen.transport)());
+    let listing = use_signal(|| false);
+    let top_actions = toolbar_actions(&screen, (screen.transport)(), listing);
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -2947,6 +2989,47 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 },
             }
             OwnPointer { row_w }
+            if listing() {
+                SessionList { listing }
+            }
+        }
+    }
+}
+
+/// The recent sessions, under the tool bar's Open: one pressed opens it.
+#[component]
+fn SessionList(listing: Signal<bool>) -> Element {
+    let screen: Screen = use_context();
+    let sessions = crate::launcher::recent_sessions(&screen);
+    let mut listing = listing;
+    rsx! {
+        div {
+            "data-session-list": "",
+            style: "position:absolute; left:8px; top:32px; width:320px; z-index:60; display:flex; flex-direction:column; \
+                    background:#18181b; border:1px solid #3f3f46; font-size:11px; color:#e4e4e7;",
+            div { style: "padding:4px 8px; font-size:10px; color:#a1a1aa;", "Open a session" }
+            if sessions.is_empty() {
+                div { style: "padding:3px 8px; height:15px; color:#71717a;", "No sessions yet" }
+            }
+            for (at, (title, path)) in sessions.into_iter().enumerate() {
+                {
+                    let opening = screen.clone();
+                    let folder = path.clone();
+                    rsx! {
+                        div {
+                            key: "{path}",
+                            "data-session": "{at}",
+                            title: "{path}",
+                            style: "padding:3px 8px; height:15px; overflow:hidden; cursor:pointer;",
+                            onclick: move |_| {
+                                listing.set(false);
+                                crate::launcher::press_open(&opening, &folder);
+                            },
+                            "{title}"
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -3153,9 +3236,14 @@ fn RefusedLine() -> Element {
         Some(why) => ("block", why.as_str()),
         None => ("none", ""),
     };
+    let mut dismissed = screen.refused;
     rsx! {
         div {
-            style: "display:{display}; flex:0 0 auto; padding:2px 8px; background:#7f1d1d; color:#fecaca; font-size:12px;",
+            "data-testid": "refused",
+            title: "Click to dismiss",
+            style: "display:{display}; position:absolute; left:0; right:0; bottom:0; z-index:40; padding:6px 10px; \
+                    background:#7f1d1d; color:#fecaca; font-size:12px; border-top:1px solid #b91c1c; cursor:pointer;",
+            onclick: move |_| dismissed.set(None),
             "Refused: {text}"
         }
     }
@@ -3492,8 +3580,16 @@ mod playhead_tests {
 mod toolbar_tests {
     use super::{Press, Shown, ToolbarPress, toolbar_buttons, toolbar_id};
 
+    #[test]
+    fn session_has_no_place_rail_and_the_others_have_it_with_a_home() {
+        use crate::launch::Product;
+        assert!(!super::shows_place_rail(Product::Session, true), "no launcher in front of Session");
+        assert!(super::shows_place_rail(Product::Studio, true));
+        assert!(!super::shows_place_rail(Product::Studio, false), "no Home, no rail");
+    }
+
     fn labels(shown: Shown) -> Vec<(String, bool)> {
-        toolbar_buttons(shown).into_iter().map(|button| (button.label, button.lit)).collect()
+        toolbar_buttons(shown, false, false).into_iter().map(|button| (button.label, button.lit)).collect()
     }
 
     /// Stopped with nothing armed: add a track, play, record. Two armed:
@@ -3505,8 +3601,11 @@ mod toolbar_tests {
         assert_eq!(labels(Shown { armed: 2, ..idle })[2], ("Record (2 armed)".into(), false));
         assert_eq!(labels(Shown { playing: true, ..idle })[1], ("Stop".into(), true));
         assert_eq!(labels(Shown { playing: true, recording: true, armed: 1, ..idle })[2], ("Stop recording".into(), true));
-        let ids: Vec<_> = toolbar_buttons(idle).into_iter().map(|button| toolbar_id(button.press)).collect();
+        let ids: Vec<_> = toolbar_buttons(idle, false, false).into_iter().map(|button| toolbar_id(button.press)).collect();
         assert_eq!(ids, ["add-track", "play", "record"]);
-        assert_eq!(toolbar_buttons(idle)[2].press, ToolbarPress::Transport(Press::Record));
+        assert_eq!(toolbar_buttons(idle, false, false)[2].press, ToolbarPress::Transport(Press::Record));
+        // Session's window: New and Open first, Open lit while its list is out.
+        let session: Vec<_> = toolbar_buttons(idle, true, true).into_iter().map(|button| (toolbar_id(button.press), button.lit)).collect();
+        assert_eq!(session[..3], [("new-session", false), ("open-session", true), ("add-track", false)]);
     }
 }

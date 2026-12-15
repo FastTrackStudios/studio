@@ -233,6 +233,55 @@ pub trait RigFiles: Send + Sync {
         let _ = module;
         Err(PresetError::Files { why: alloc::format!("no module preset {name}") })
     }
+    /// Profile `name` as kept (another than the one playing, to take
+    /// patches from).
+    ///
+    /// # Errors
+    ///
+    /// There's none of that name, or it can't be read (these files keep
+    /// none).
+    fn load_profile(&self, name: &str) -> Result<crate::Profile, PresetError> {
+        Err(PresetError::Files { why: alloc::format!("no profile {name}") })
+    }
+    /// A new profile, `profile`, kept under its name (beside the one
+    /// playing, which this never touches).
+    ///
+    /// # Errors
+    ///
+    /// A profile has its name already, the name isn't a plain file name,
+    /// or the file couldn't be written (these files keep none).
+    fn create_profile(&self, profile: &crate::Profile) -> Result<(), PresetError> {
+        Err(PresetError::Files { why: alloc::format!("profile {} can't be kept here", profile.name) })
+    }
+    /// Save `preset` as module `module`'s preset `name` (over one of that
+    /// name).
+    ///
+    /// # Errors
+    ///
+    /// A name that isn't a plain file name, or the file couldn't be
+    /// written (these files keep none).
+    fn save_module_preset(&self, module: &str, name: &str, preset: &crate::presets::ModulePreset) -> Result<(), PresetError> {
+        let _ = (module, preset);
+        Err(PresetError::Files { why: alloc::format!("module preset {name} can't be kept here") })
+    }
+    /// Rename module `module`'s preset `from` to `to`.
+    ///
+    /// # Errors
+    ///
+    /// `to` is taken or not a plain name, or the file couldn't be moved.
+    fn rename_module_preset(&self, module: &str, from: &str, to: &str) -> Result<(), PresetError> {
+        let _ = (module, to);
+        Err(PresetError::Files { why: alloc::format!("no module preset {from}") })
+    }
+    /// Delete module `module`'s preset `name` (kept aside, never removed).
+    ///
+    /// # Errors
+    ///
+    /// The file couldn't be moved aside.
+    fn delete_module_preset(&self, module: &str, name: &str) -> Result<(), PresetError> {
+        let _ = module;
+        Err(PresetError::Files { why: alloc::format!("no module preset {name}") })
+    }
 }
 
 impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {

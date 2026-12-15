@@ -518,6 +518,7 @@ fn input(name: &str, place: &Place, notes: &mut Notes) -> Option<Input> {
                     channel: (1..=16).contains(&channel).then_some(channel as u8),
                 })
             }
+            Ok(field) if field & 2048 == 0 && field & 1024 != 0 => Some(Input::Stereo { channel: field & 1023 }),
             Ok(field) => Some(Input::Audio { channel: field & 1023 }),
             Err(_) => {
                 notes.add(place, What::RecordInput { input: name.to_owned() });

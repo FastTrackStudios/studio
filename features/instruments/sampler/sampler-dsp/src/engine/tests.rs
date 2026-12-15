@@ -19,18 +19,18 @@ fn numeric_dynamic_labels_use_nearest_recorded_velocity() {
     .map(str::to_string)
     .collect::<Vec<_>>();
 
-    assert_eq!(dynamic_label_for_velocity(&dynamics, 40).as_deref(), Some("42"));
-    assert_eq!(dynamic_label_for_velocity(&dynamics, 100).as_deref(), Some("102"));
-    assert_eq!(dynamic_label_for_velocity(&dynamics, 120).as_deref(), Some("121"));
+    assert_eq!(dynamic_label_for_velocity(&dynamics, 40), Some("42"));
+    assert_eq!(dynamic_label_for_velocity(&dynamics, 100), Some("102"));
+    assert_eq!(dynamic_label_for_velocity(&dynamics, 120), Some("121"));
 }
 
 #[test]
 fn named_dynamic_labels_keep_even_velocity_bands() {
     let dynamics = ["pp", "mp", "f", "fff"].into_iter().map(str::to_string).collect::<Vec<_>>();
 
-    assert_eq!(dynamic_label_for_velocity(&dynamics, 31).as_deref(), Some("pp"));
-    assert_eq!(dynamic_label_for_velocity(&dynamics, 32).as_deref(), Some("mp"));
-    assert_eq!(dynamic_label_for_velocity(&dynamics, 96).as_deref(), Some("fff"));
+    assert_eq!(dynamic_label_for_velocity(&dynamics, 31), Some("pp"));
+    assert_eq!(dynamic_label_for_velocity(&dynamics, 32), Some("mp"));
+    assert_eq!(dynamic_label_for_velocity(&dynamics, 96), Some("fff"));
 }
 
 fn test_zone(rr_index: u32) -> crate::spec::ZoneSpec {
@@ -941,7 +941,7 @@ fn decoded_short_velocity_layers_and_velvol() {
     ];
     for (vel, want_dyn, db) in cases {
         let (got_dyn, got_db) = eng.short_layer_and_velvol("Spiccato", vel);
-        assert_eq!(got_dyn, want_dyn, "dynamic for vel {vel}");
+        assert_eq!(got_dyn.as_str(), want_dyn, "dynamic for vel {vel}");
         assert!((got_db - db).abs() < 0.05, "velvol for vel {vel}: got {got_db:.2}, want {db:.2}");
     }
     // Gate off → falls back to the even split with no velvol trim.
@@ -991,7 +991,7 @@ fn short_velocity_selects_layer_and_cc1_selects_type() {
     // Staccato ladder (vel 40/80/120 → mp/f/fff, not pp/mp/f).
     for (vel, want) in [(40u8, "mp"), (80, "f"), (120, "fff"), (127, "fff")] {
         let (dynamic, _) = eng.short_layer_and_velvol("Staccato", vel);
-        assert_eq!(dynamic, want, "Staccato vel {vel} → layer");
+        assert_eq!(dynamic.as_str(), want, "Staccato vel {vel} → layer");
     }
 
     // A trailing terminal 127 is the open-top marker, NOT an extra band:
@@ -1010,7 +1010,7 @@ fn short_velocity_selects_layer_and_cc1_selects_type() {
     );
     for (vel, want) in [(40u8, "mf"), (60, "f"), (80, "fff"), (120, "fff")] {
         let (dynamic, _) = sfz.short_layer_and_velvol("Sfz", vel);
-        assert_eq!(dynamic, want, "Sfz vel {vel} → layer");
+        assert_eq!(dynamic.as_str(), want, "Sfz vel {vel} → layer");
     }
 
     // CC1 selects the short TYPE (collapse to the CC1=90 type), never dynamic.
@@ -1354,7 +1354,7 @@ fn indexed_zone_lookup_matches_the_full_scan() {
                 // `trigger_zoned`'s selection, attack and release.
                 for trigger in [ZoneTrigger::Attack, ZoneTrigger::Release] {
                     for artic in ["", "body"] {
-                        eng.articulation = artic.to_string();
+                        eng.articulation = name(artic);
                         for dir in ["", "up"] {
                             eng.play_direction = dir;
                             assert_eq!(

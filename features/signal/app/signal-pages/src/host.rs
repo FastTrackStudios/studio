@@ -288,6 +288,11 @@ pub trait SignalHost {
     fn view_prefs(&self) -> String {
         String::new()
     }
+    /// The player's own keys (`keys.json` in Signal's home, a key-bindings
+    /// profile), empty when there are none.
+    fn own_keys(&self) -> String {
+        String::new()
+    }
     /// Keep the rig screen's layout choices for the next start.
     fn set_view_prefs(&self, json: &str) {
         let _ = json;

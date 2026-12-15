@@ -206,6 +206,7 @@ fn strip(line: &mut Line, strip: &Strip) {
         .unless("record", record, Record::Input, |record| record.word().into())
         .unless("input", input, None, |input| match input {
             Some(Input::Audio { channel }) => format!("@audio({channel})"),
+            Some(Input::Stereo { channel }) => format!("@stereo({channel})"),
             Some(Input::Midi { device, channel }) => {
                 let mut midi = Line::new();
                 midi.unless("device", device, None, |device| device.map_or_else(String::new, |d| d.to_string()));

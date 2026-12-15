@@ -1,0 +1,18 @@
+# FastTrackStudio on the web: `just web-app-fasttrackstudio` (dx bundle
+# --platform web -p fasttrackstudio --release), served as it is from
+# target/dx/fasttrackstudio/release/web/public, with a config.json beside
+# index.html (docs/apps.md, "Web").
+[application]
+name = "fasttrackstudio"
+
+[web.app]
+title = "FastTrackStudio"
+# Served at the root of its own subdomain (app.fasttrackstudio.app) with no
+# landing in front: `/` is the app (the landing is fasttrackstudio.app's own).
+# Drive's API is proxied at /studio/api on that origin, named by config.json.
+
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+level = "z"

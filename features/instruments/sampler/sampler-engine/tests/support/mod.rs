@@ -40,6 +40,7 @@ impl Fixture {
     }
 
     /// The same instrument as sampler-dsp's voice engine, called directly.
+    #[allow(dead_code)] // shared by the test targets; not every one calls it
     pub fn engine(&self) -> SampleEngine {
         let patch = PlayerPatch::load(&self.spec, &self.root).expect("load patch");
         let mut engine = SampleEngine::new(patch, SR, "", "");

@@ -7,7 +7,7 @@ instance, on the MIX BUS track).
 
 Session's machine is battleship (Linux). The project is copied there,
 read-only from the Mac it was made on, to
-`/run/media/Development/studio-data/coco-session-test/`.
+`~/studio-data/coco-session-test/` (the root disk).
 
 How this was measured: the file, copied (the original is never touched),
 run through the importer Session uses (`rpp_to_project::open`, through
@@ -25,14 +25,14 @@ on open, reported), *missing* (left out without a word).
 
 | # | Feature | Used in Coco | Works in Session? | Gap |
 |---|---|---|---|---|
-| 1 | **Third-party plugin state** | ~100 instances (FabFilter Pro-Q 4 / Pro-C 3 / Saturn 2 / Pro-G / Pro-MB / Pro-DS / Timeless 3 / Pro-R 2, Silencer, KClip3, Valhalla Room / VintageVerb, Seventh Heaven, Soundtoys) | **no** | The engine makes a hosted instance and never loads its saved state (`engine-assembly/src/effects.rs` `hosted`): every plugin would open at its defaults. REAPER's chunk (VST3: a header, then the component and controller states; CLAP: `<STATE`) has to be decoded to the plugin's own bytes. |
-| 2 | **VST3 plugin identity** | 60+ VST3 instances | **no** | The importer names a VST3 by its file (`vst3:FabFilter Pro-Q 4.vst3`); the VST3 host finds plugins by class id, so none is found and each plays as a pass-through. The class id is in REAPER's header (`…{56535446…}`). CLAP ids (`clap:com.fabfilter.Pro-Q.4`) already match. |
-| 3 | **FX containers** | 72 containers (the phase containers **Rescue · Tone · Relational · Polish** on every drum and vocal track), holding ~60 plugins | **dropped** | `rpp_to_project` drops a container and everything in it. They are Signal's phases by name: each track's chain should open as a Signal chain with these phases. |
+| 1 | **Third-party plugin state** | ~100 instances (FabFilter, Valhalla, Silencer, KClip3, Seventh Heaven, Soundtoys) | **fixed** (#1292), to verify by ear | The importer decodes REAPER's chunk (VST3: header, component, controller; CLAP: `<STATE`) into the bytes the host loads, and the engine loads a block's state when it makes the instance (it never did). Every top-level VST3 and CLAP in Coco decodes except Ozone's. Still missing: a plugin's state saved back into the session when it's changed in Session. |
+| 2 | **VST3 plugin identity** | 60+ VST3 instances | **fixed** (#1292) | A VST3 is now named by the class id in REAPER's header (`vst3:ED57BD72…`), which is how the VST3 host finds it. |
+| 3 | **FX containers** | 72 containers (**Rescue · Tone · Relational · Polish** on every drum and vocal track), holding ~60 plugins | **fixed** (#1292), flat | A container's effects play in the chain, in order, bypassed with it. Next: open them as Signal phases (needs hosted plugins to run inside a Signal chain), and the 7 four-channel containers' own pin routing. |
 | 4 | **Drum replacement: JS drumtrigger → ReaSamplOmatic5000** | 8 `midi/drumtrigger` (kick, snare, three toms) feeding 5 RS5K samplers, plus 3 ReaSynth (sub, tom fundamentals) | **no** | Cockos plugins exist only inside REAPER and there's no JS host. Needs Signal blocks: an audio-to-MIDI trigger, the sampler (`fts:sampler` exists) loaded with RS5K's sample and settings, and a sine/synth voice for ReaSynth. |
 | 5 | **JS effects' names** | 11 top-level JS | **fixed** (#1256) | REAPER writes a JS path bare (`<JS midi/drumtrigger ""`); the reader took only a quoted one, so every JS had an empty id and was left out. They import now; they still don't play (#4, #6). |
 | 6 | **Other JS** | 2 `utility/volume_pan_sample_accurate_auto`, 2 `delay/time_adjustment` | **no** | Map to Signal's gain/pan and a delay (sample-accurate). |
 | 7 | **Sidechains into plugins** | 7 tracks at 4 channels; receives into channels 3/4 for Pro-C 3, Pro-G and Silencer (kick/bass, snare/toms, BGVs/lead) | partly | The graph sends channels 3+ to the first effect with a `key` input only; REAPER's per-plugin pin maps (63 `IN_PINS`) aren't read, and keyed plugins inside containers can't be reached (#3). |
-| 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **dropped** | The importer says "no target", but `automation::Target::ItemVolume` exists. Map item `VOLENV` to it. |
+| 8 | **Item volume envelopes** | 4 items ("coco slates", 5,121 points each: the separated slate's ride) | **dropped** | `automation::Target::ItemVolume` exists, but no item player follows an item's envelope: needs a gain curve in the audio item player, then the importer maps item `VOLENV` to it. |
 | 9 | **VST2 plugin** | 1 Seventh Heaven (VST2) | **no** | No VST2 host. Swap to its VST3 (same vendor state isn't guaranteed). |
 | 10 | **Fade shapes** | 5,644 fade ends (all shape 1; 44 automatic crossfades) | imported, straight | Fades are kept as straight lines; shapes aren't played. 10 ms fades: little audible; crossfades: audible. |
 | 11 | **Items too short to be** | 2 items (71 ms) on tom T2 | **dropped** | "no item can be that": check the length rule. |

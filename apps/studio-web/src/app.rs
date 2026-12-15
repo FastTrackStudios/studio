@@ -34,6 +34,8 @@ pub struct Ready {
     pub sandbox: Option<crate::demo::Sandbox>,
     /// The page's player sharing its transport with the demo's other visitors.
     pub shared: Option<Rc<crate::demo::Shared>>,
+    /// Opened from a share link: the person it is for (None: everyone's).
+    pub link_for: Option<Option<people::PersonKey>>,
 }
 
 impl PartialEq for Ready {
@@ -149,6 +151,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (None, None) if sandbox.is_some() => first_setlist(&library, browser::today_days()),
         (None, None) => None,
     };
+    let link_person = shared.as_ref().map(|shared| shared.person.clone());
     if let Some(shared) = &shared {
         let level = match shared.level {
             Level::View => "view only",
@@ -181,7 +184,12 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     };
     let product = crate::product::get();
     // Ignition and Signal load no track audio: Control, whatever was asked.
-    let mode = if product.plays_tracks() { opening.mode } else { launcher_model::device_mode::Mode::Control };
+    // FastTrackStudio hears references at most (Synced), never stems.
+    let mode = match (product.plays_tracks(), product.hears_references(), opening.mode) {
+        (true, ..) => opening.mode,
+        (false, true, launcher_model::device_mode::Mode::Synced) => launcher_model::device_mode::Mode::Synced,
+        _ => launcher_model::device_mode::Mode::Control,
+    };
     let players = crate::players::Players::new(DeviceMode { mode, ..DeviceMode::default() }, make);
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none();
@@ -201,7 +209,8 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     // The demo is no device an agent reaches.
     let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone())).filter(|_| sandbox.is_none());
     let shared = sandbox.as_ref().map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
-    Ok(Ready { start, library, players, note, writes, relay, sandbox, shared })
+    let link_for = link_person.map(|person| person.map(people::PersonKey));
+    Ok(Ready { start, library, players, note, writes, relay, sandbox, shared, link_for })
 }
 
 /// The setlist a split app lands on: the first Home lists from today
@@ -215,7 +224,7 @@ fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, players, note, writes, relay, sandbox, shared } = ready;
+    let Ready { library, start, players, note, writes, relay, sandbox, shared, .. } = ready;
     #[cfg(not(target_arch = "wasm32"))]
     let _ = relay; // Only a browser links.
     #[cfg(not(feature = "session-pages"))]
@@ -636,6 +645,9 @@ pub fn App() -> Element {
         Some(Err(Refused::Said(why))) => rsx! {
             div { "data-opening-failed": "", style: "position:fixed; inset:0; background:var(--desk, #000); color:var(--ink, #dfe2e8); display:flex; align-items:center; justify-content:center; font:15px system-ui, sans-serif; padding:24px; text-align:center;", "{name} couldn't open: {why}" }
         },
+        // FastTrackStudio is the hub: its own pages, the Launcher's Chart under a song.
+        #[cfg(feature = "hub-pages")]
+        Some(Ok(ready)) if crate::product::get().app == launcher_model::navigation::App::FastTrackStudio => rsx! { crate::hub::Hub { ready: ready.clone() } },
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
     };
     rsx! {

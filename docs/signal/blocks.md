@@ -10,13 +10,13 @@ what is still missing: `face-gaps.txt`.
 | Block kinds | 14 |
 | Algorithms | 115 |
 | More set-ups the FX row picks a face for by the block's name or capture (`#` —) | 9 |
-| Algorithms with a face | 56 |
-| Algorithms with a face of their own | 23 |
-| Parameters a face control reaches | 174 of 813 |
+| Algorithms with a face | 113 |
+| Algorithms with a face of their own | 46 |
+| Parameters a face control reaches | 210 of 813 |
 
-**How a face is drawn.** The FX row draws the block's face (its `row` face when the manifest has one, else its
-desktop face) fitted into the row at every window size; the iPad and phone tiers below exist as faces but
-the FX row doesn't choose them yet. A browser draws no face: every block is edited there by its parameter
+**How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the
+iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box
+most, fitted whole, at any window size. A browser draws no face: every block is edited there by its parameter
 cards (`fx_row::face_editor` is native only). "Web" says whether a browser makes the block at all.
 
 **Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the
@@ -84,8 +84,6 @@ Reached by a face: `profile`, `time_l`, `time_sync`, `div_l`, `feedback`, `duck`
 
 Not reached by any face: `time_r`, `div_r`, `link`, `tone`, `drive`, `wow`, `flutter`, `chara`, `charb`.
 
-Bound to a control the face doesn't have: `sync` on `61-dly-digital`.
-
 ## eq
 
 Web: yes. Algorithm parameter: `model`. Parameters: 558.
@@ -145,11 +143,11 @@ Web: yes. Algorithm parameter: none. Parameters: 5.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | (one) | no face | — | — | — | — | 0 of 5 |
+| 0 | (one) | the kind's face | `126-lim` | `126-lim` | — | `126-lim-phone` | 4 of 5 |
 
-Reached by a face: none.
+Reached by a face: `in_gain`, `ceiling`, `release`, `character`.
 
-Not reached by any face: `in_gain`, `ceiling`, `release`, `character`, `true_peak`.
+Not reached by any face: `true_peak`.
 
 ## saturation
 
@@ -157,26 +155,26 @@ Web: yes. Algorithm parameter: `profile`. Parameters: 33.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Triode | no face | — | — | — | — | 0 of 33 |
-| 1 | Pentode | no face | — | — | — | — | 0 of 33 |
-| 2 | Tape | no face | — | — | — | — | 0 of 33 |
-| 3 | Hot Tape | no face | — | — | — | — | 0 of 33 |
-| 4 | Transformer | no face | — | — | — | — | 0 of 33 |
-| 5 | Transistor | no face | — | — | — | — | 0 of 33 |
-| 6 | Fuzz | no face | — | — | — | — | 0 of 33 |
-| 7 | Clip | no face | — | — | — | — | 0 of 33 |
-| 8 | Bitcrush | no face | — | — | — | — | 0 of 33 |
-| 9 | Deluxe | no face | — | — | — | — | 0 of 33 |
-| 10 | Bluebox | no face | — | — | — | — | 0 of 33 |
-| 11 | Bluebox Low | no face | — | — | — | — | 0 of 33 |
-| 12 | Bluebox High | no face | — | — | — | — | 0 of 33 |
-| 13 | Bluebox Alt | no face | — | — | — | — | 0 of 33 |
-| 14 | Bluebox Alt Low | no face | — | — | — | — | 0 of 33 |
-| 15 | Bluebox Alt High | no face | — | — | — | — | 0 of 33 |
+| 0 | Triode | its own | `110-sat-triode` | `110-sat-triode` | — | `110-sat-triode-phone` | 6 of 33 |
+| 1 | Pentode | its own | `111-sat-pentode` | `111-sat-pentode` | — | `111-sat-pentode-phone` | 6 of 33 |
+| 2 | Tape | its own | `112-sat-tape` | `112-sat-tape` | — | `112-sat-tape-phone` | 6 of 33 |
+| 3 | Hot Tape | its own | `113-sat-hot-tape` | `113-sat-hot-tape` | — | `113-sat-hot-tape-phone` | 6 of 33 |
+| 4 | Transformer | its own | `114-sat-transformer` | `114-sat-transformer` | — | `114-sat-transformer-phone` | 6 of 33 |
+| 5 | Transistor | its own | `115-sat-transistor` | `115-sat-transistor` | — | `115-sat-transistor-phone` | 6 of 33 |
+| 6 | Fuzz | its own | `116-sat-fuzz` | `116-sat-fuzz` | — | `116-sat-fuzz-phone` | 6 of 33 |
+| 7 | Clip | its own | `117-sat-clip` | `117-sat-clip` | — | `117-sat-clip-phone` | 6 of 33 |
+| 8 | Bitcrush | its own | `118-sat-bitcrush` | `118-sat-bitcrush` | — | `118-sat-bitcrush-phone` | 6 of 33 |
+| 9 | Deluxe | its own | `119-sat-deluxe` | `119-sat-deluxe` | — | `119-sat-deluxe-phone` | 6 of 33 |
+| 10 | Bluebox | its own | `120-sat-bluebox` | `120-sat-bluebox` | — | `120-sat-bluebox-phone` | 6 of 33 |
+| 11 | Bluebox Low | its own | `121-sat-bluebox-low` | `121-sat-bluebox-low` | — | `121-sat-bluebox-low-phone` | 6 of 33 |
+| 12 | Bluebox High | its own | `122-sat-bluebox-high` | `122-sat-bluebox-high` | — | `122-sat-bluebox-high-phone` | 6 of 33 |
+| 13 | Bluebox Alt | its own | `123-sat-bluebox-alt` | `123-sat-bluebox-alt` | — | `123-sat-bluebox-alt-phone` | 6 of 33 |
+| 14 | Bluebox Alt Low | its own | `124-sat-bluebox-alt-low` | `124-sat-bluebox-alt-low` | — | `124-sat-bluebox-alt-low-phone` | 6 of 33 |
+| 15 | Bluebox Alt High | its own | `125-sat-bluebox-alt-high` | `125-sat-bluebox-alt-high` | — | `125-sat-bluebox-alt-high-phone` | 6 of 33 |
 
-Reached by a face: none.
+Reached by a face: `drive`, `q_point`, `sag`, `tilt`, `mix`, `output`.
 
-Not reached by any face: `profile`, `drive`, `q_point`, `sag`, `tilt`, `mix`, `output`, `chara`, `charb`, `eshape_1`, `efreq_1`, `egain_1`, `eq_1`, `eshape_2`, `efreq_2`, `egain_2`, `eq_2`, `eshape_3`, `efreq_3`, `egain_3`, `eq_3`, `eshape_4`, `efreq_4`, `egain_4`, `eq_4`, `eshape_5`, `efreq_5`, `egain_5`, `eq_5`, `eshape_6`, `efreq_6`, `egain_6`, `eq_6`.
+Not reached by any face: `profile`, `chara`, `charb`, `eshape_1`, `efreq_1`, `egain_1`, `eq_1`, `eshape_2`, `efreq_2`, `egain_2`, `eq_2`, `eshape_3`, `efreq_3`, `egain_3`, `eq_3`, `eshape_4`, `efreq_4`, `egain_4`, `eq_4`, `eshape_5`, `efreq_5`, `egain_5`, `eq_5`, `eshape_6`, `efreq_6`, `egain_6`, `eq_6`.
 
 ## modulation
 
@@ -184,32 +182,32 @@ Web: yes. Algorithm parameter: `profile`. Parameters: 11.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Juno | no face | — | — | — | — | 0 of 11 |
-| 1 | CE-2 | no face | — | — | — | — | 0 of 11 |
-| 2 | Dimension | no face | — | — | — | — | 0 of 11 |
-| 3 | Small Clone | no face | — | — | — | — | 0 of 11 |
-| 4 | Tri-Chorus | no face | — | — | — | — | 0 of 11 |
-| 5 | SCF | no face | — | — | — | — | 0 of 11 |
-| 6 | Julia | no face | — | — | — | — | 0 of 11 |
-| 7 | Bucket Brigade | no face | — | — | — | — | 0 of 11 |
-| 8 | Tape | no face | — | — | — | — | 0 of 11 |
-| 9 | Orbit | no face | — | — | — | — | 0 of 11 |
-| 10 | Clean | no face | — | — | — | — | 0 of 11 |
-| 11 | Flanger | no face | — | — | — | — | 0 of 11 |
-| 12 | Analog Flanger | no face | — | — | — | — | 0 of 11 |
-| 13 | Vibrato | no face | — | — | — | — | 0 of 11 |
-| 14 | CE-1 Vibrato | no face | — | — | — | — | 0 of 11 |
-| 15 | Juno Vibrato | no face | — | — | — | — | 0 of 11 |
-| 16 | Opto | no face | — | — | — | — | 0 of 11 |
-| 17 | Stereo | no face | — | — | — | — | 0 of 11 |
-| 18 | Harmonic | no face | — | — | — | — | 0 of 11 |
-| 19 | Auto Wah | no face | — | — | — | — | 0 of 11 |
-| 20 | Pedal | no face | — | — | — | — | 0 of 11 |
-| 21 | Rhythmic | no face | — | — | — | — | 0 of 11 |
+| 0 | Juno | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 1 | CE-2 | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 2 | Dimension | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 3 | Small Clone | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 4 | Tri-Chorus | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 5 | SCF | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 6 | Julia | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 7 | Bucket Brigade | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 8 | Tape | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 9 | Orbit | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 7 of 11 |
+| 10 | Clean | family face | `100-mod-chorus` | `100-mod-chorus` | `100-mod-chorus-ipad` | `100-mod-chorus-phone` | 6 of 11 |
+| 11 | Flanger | family face | `104-mod-flanger` | `104-mod-flanger` | `104-mod-flanger-ipad` | `104-mod-flanger-phone` | 7 of 11 |
+| 12 | Analog Flanger | family face | `104-mod-flanger` | `104-mod-flanger` | `104-mod-flanger-ipad` | `104-mod-flanger-phone` | 7 of 11 |
+| 13 | Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 4 of 11 |
+| 14 | CE-1 Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 4 of 11 |
+| 15 | Juno Vibrato | family face | `102-motion-vibrato` | `102-motion-vibrato` | `102-motion-vibrato-ipad` | `102-motion-vibrato-phone` | 4 of 11 |
+| 16 | Opto | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 11 |
+| 17 | Stereo | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 11 |
+| 18 | Harmonic | family face | `101-motion-tremolo` | `101-motion-tremolo` | `101-motion-tremolo-ipad` | `101-motion-tremolo-phone` | 4 of 11 |
+| 19 | Auto Wah | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 11 |
+| 20 | Pedal | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 11 |
+| 21 | Rhythmic | family face | `30-wah-row` | `30-wah-unit` | — | `30-wah-phone` | 1 of 11 |
 
-Reached by a face: none.
+Reached by a face: `profile`, `rate`, `depth`, `mix`, `knoba`, `knobb`, `knobc`, `knobd`.
 
-Not reached by any face: `profile`, `rate`, `depth`, `mix`, `output`, `knoba`, `knobb`, `knobc`, `knobd`, `rate_sync`, `rate_div`.
+Not reached by any face: `output`, `rate_sync`, `rate_div`.
 
 ## pitch
 
@@ -217,17 +215,17 @@ Web: yes. Algorithm parameter: `algo`. Parameters: 5.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | PSOLA | no face | — | — | — | — | 0 of 5 |
-| 1 | WSOLA | no face | — | — | — | — | 0 of 5 |
-| 2 | Granular | no face | — | — | — | — | 0 of 5 |
-| 3 | Spectral | no face | — | — | — | — | 0 of 5 |
-| 4 | Poly Octave | no face | — | — | — | — | 0 of 5 |
-| 5 | Octave Divider | no face | — | — | — | — | 0 of 5 |
-| 6 | Sub (PLL) | no face | — | — | — | — | 0 of 5 |
+| 0 | PSOLA | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
+| 1 | WSOLA | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
+| 2 | Granular | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
+| 3 | Spectral | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
+| 4 | Poly Octave | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
+| 5 | Octave Divider | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
+| 6 | Sub (PLL) | the kind's face | `33-pitch-voices` | `33-pitch-voices` | — | `32-octaver-phone` | 2 of 5 |
 
-Reached by a face: none.
+Reached by a face: `semitones`, `mix`.
 
-Not reached by any face: `semitones`, `cents`, `algo`, `mix`, `output`.
+Not reached by any face: `cents`, `algo`, `output`.
 
 ## unison
 
@@ -235,13 +233,13 @@ Web: yes. Algorithm parameter: `algo`. Parameters: 8.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | PSOLA | no face | — | — | — | — | 0 of 8 |
-| 1 | WSOLA | no face | — | — | — | — | 0 of 8 |
-| 2 | Granular | no face | — | — | — | — | 0 of 8 |
+| 0 | PSOLA | the kind's face | `35-doubler` | `35-doubler` | — | `35-doubler-phone` | 4 of 8 |
+| 1 | WSOLA | the kind's face | `35-doubler` | `35-doubler` | — | `35-doubler-phone` | 4 of 8 |
+| 2 | Granular | the kind's face | `35-doubler` | `35-doubler` | — | `35-doubler-phone` | 4 of 8 |
 
-Reached by a face: none.
+Reached by a face: `detune`, `spread`, `delay`, `wet`.
 
-Not reached by any face: `voices`, `detune`, `spread`, `delay`, `dry`, `wet`, `algo`, `output`.
+Not reached by any face: `voices`, `dry`, `algo`, `output`.
 
 ## transient
 
@@ -249,11 +247,11 @@ Web: yes. Algorithm parameter: none. Parameters: 6.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | (one) | no face | — | — | — | — | 0 of 6 |
+| 0 | (one) | the kind's face | `127-trans` | `127-trans` | — | `127-trans-phone` | 6 of 6 |
 
-Reached by a face: none.
+Reached by a face: `attack`, `sustain`, `attack_time`, `sustain_time`, `key_window`, `output`.
 
-Not reached by any face: `attack`, `sustain`, `attack_time`, `sustain_time`, `key_window`, `output`.
+Not reached by any face: none.
 
 ## drum-trigger
 
@@ -261,17 +259,17 @@ Web: yes. Algorithm parameter: `algorithm`. Parameters: 12.
 
 | # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |
 |---|---|---|---|---|---|---|---|
-| 0 | Peak Env | no face | — | — | — | — | 0 of 12 |
-| 1 | Spectral Flux | no face | — | — | — | — | 0 of 12 |
-| 2 | SuperFlux | no face | — | — | — | — | 0 of 12 |
-| 3 | HFC | no face | — | — | — | — | 0 of 12 |
-| 4 | Complex | no face | — | — | — | — | 0 of 12 |
-| 5 | Rect Complex | no face | — | — | — | — | 0 of 12 |
-| 6 | Mod KL | no face | — | — | — | — | 0 of 12 |
+| 0 | Peak Env | its own | `128-trig-peak` | `128-trig-peak` | — | `128-trig-peak-phone` | 6 of 12 |
+| 1 | Spectral Flux | its own | `129-trig-flux` | `129-trig-flux` | — | `129-trig-flux-phone` | 6 of 12 |
+| 2 | SuperFlux | its own | `130-trig-superflux` | `130-trig-superflux` | — | `130-trig-superflux-phone` | 6 of 12 |
+| 3 | HFC | its own | `131-trig-hfc` | `131-trig-hfc` | — | `131-trig-hfc-phone` | 6 of 12 |
+| 4 | Complex | its own | `132-trig-complex` | `132-trig-complex` | — | `132-trig-complex-phone` | 6 of 12 |
+| 5 | Rect Complex | its own | `133-trig-rect-complex` | `133-trig-rect-complex` | — | `133-trig-rect-complex-phone` | 6 of 12 |
+| 6 | Mod KL | its own | `134-trig-mod-kl` | `134-trig-mod-kl` | — | `134-trig-mod-kl-phone` | 6 of 12 |
 
-Reached by a face: none.
+Reached by a face: `threshold`, `sensitivity`, `retrigger`, `vel_min`, `vel_max`, `dynamics`.
 
-Not reached by any face: `threshold`, `sensitivity`, `retrigger`, `note`, `vel_min`, `vel_max`, `listen`, `sc_hpf`, `sc_lpf`, `algorithm`, `vel_curve`, `dynamics`.
+Not reached by any face: `note`, `listen`, `sc_hpf`, `sc_lpf`, `algorithm`, `vel_curve`.
 
 ## nam
 

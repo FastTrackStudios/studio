@@ -81,6 +81,28 @@ the mode, the link, the set and the way out (`Around`). Its colours are
 `signal-live-view`'s `tokens`, one file: Blitz draws no `var()` in an SVG
 paint, so the tokens are values, not CSS variables.
 
+## Session opens into the DAW (owner, 2026-12-15)
+
+Session has no launcher or Overview page in front of it, on the desktop,
+the web or a phone. It supersedes "each app lands on its Overview" below,
+for Session.
+
+- **Startup:** Session opens straight into its arrangement, tracks and
+  transport.
+- **Opening things** happens inside it: **New** and **Open ▾** (the
+  recent sessions) in the arrangement's tool bar, Ctrl+N, or a command
+  (`session do`, the MCP). There is no start page.
+- **First run:** with nothing remembered it opens a new empty session
+  ("Untitled", in the songs' folder), ready for **+ Track**.
+- **Setlists:** planning, sharing and teams are FastTrackStudio's
+  (fasttrackstudio.app), which opens the other apps when needed. Session
+  opens what it's handed (a folder, `--setlist`).
+
+Built on the desktop: handed nothing, Session opens the latest session
+still on the disk, else a new one (`launch::session_to_open`); headless
+(an agent's) it opens only what it's handed. Not yet: the web and phone
+builds still land on Home.
+
 ## FastTrackStudio: the organizational app (owner, 2026-12-11)
 
 FastTrackStudio is an app of its own, at **fasttrackstudio.app**: the
@@ -105,11 +127,16 @@ Follows from this:
 - Teams, events/lineups and setlist editing move out of Session (and the
   combined Studio) into FastTrackStudio; the Overview in each app becomes a
   read of the set it pulled.
-- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`,
-  not started: the folder doesn't exist yet), web first
-  (fasttrackstudio.app), then desktop and iOS, built from the same
+- FastTrackStudio is a fourth app in this repo (`apps/fasttrackstudio`),
+  web first at **app.fasttrackstudio.app** (fasttrackstudio.app is its
+  landing, a site apart), then desktop and iOS, built from the same
   crates (setlists, teams, people, shares, the listen/render path for
-  reviews).
+  reviews). Built (2026-12-15): studio-web's shell launched as
+  `App::FastTrackStudio` with its `hub-pages` (`setlist-planner`): the
+  sets coming up, a set's songs, keys, segues and notes, its lineup, the
+  people, Open in Session · Signal · Ignition, and Play (a song's
+  reference in Synced with the Launcher's Chart and Lyrics). The flow the
+  owner set: project → setlist → send → each musician's view.
 - FastTrackStudio plays: the reference audio of each song, synced with its
   chart and lyrics, plus notes: everything someone preparing for the gig
   needs (owner, 2026-12-11). Full Session is the full multitracks, mixer and

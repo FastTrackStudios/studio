@@ -258,9 +258,44 @@ fn mute_and_data_set_their_field_or_are_refused_for_a_missing_item() {
 
 #[test]
 fn a_fade_rises_from_nothing_and_falls_towards_it() {
-    assert_eq!([0, 1, 2, 3, 4].map(|at| fade_level(at, 8, 4, 0)), [0.0, 0.25, 0.5, 0.75, 1.0]);
-    assert_eq!([4, 5, 6, 7].map(|at| fade_level(at, 8, 0, 4)), [1.0, 0.75, 0.5, 0.25]);
-    assert_eq!(fade_level(1, 2, 2, 2), 0.5 * 0.5, "overlapping fades multiply");
+    let (none, four, two) = (FadeFrames::linear(0), FadeFrames::linear(4), FadeFrames::linear(2));
+    assert_eq!([0, 1, 2, 3, 4].map(|at| fade_level(at, 8, four, none)), [0.0, 0.25, 0.5, 0.75, 1.0]);
+    assert_eq!([4, 5, 6, 7].map(|at| fade_level(at, 8, none, four)), [1.0, 0.75, 0.5, 0.25]);
+    assert_eq!(fade_level(1, 2, two, two), 0.5 * 0.5, "overlapping fades multiply");
+}
+
+/// REAPER's levels at a tenth, a quarter, half, three quarters and nine
+/// tenths of a one-second fade in on a constant signal, read from its
+/// render (REAPER 7.0, Linux, curve 0).
+#[test]
+fn a_fades_shape_is_drawn_as_reaper_plays_it() {
+    let measured = [
+        (FadeShape::Linear, [0.1, 0.25, 0.5, 0.75, 0.9]),
+        (FadeShape::FastStart, [0.19, 0.4375, 0.75, 0.9375, 0.99]),
+        (FadeShape::FastEnd, [0.1, 0.25, 0.5, 0.75, 0.9]),
+        (FadeShape::FastStartSteep, [0.1, 0.25, 0.5, 0.75, 0.9]),
+        (FadeShape::FastEndSteep, [0.1, 0.25, 0.5, 0.75, 0.9]),
+        (FadeShape::SlowStartEnd, [0.028, 0.15625, 0.5, 0.84375, 0.972]),
+        (FadeShape::SlowStartEndSteep, [0.0008, 0.03125, 0.5, 0.96875, 0.9992]),
+    ];
+    for (shape, levels) in measured {
+        for (x, reaper) in [0.1, 0.25, 0.5, 0.75, 0.9].into_iter().zip(levels) {
+            assert!((shape.level(x) - reaper).abs() < 1e-4, "{shape:?} at {x}: {} against REAPER's {reaper}", shape.level(x));
+        }
+    }
+}
+
+#[test]
+fn a_fade_out_is_its_shape_read_from_the_end() {
+    // REAPER's fast start fading out: 0.99, 0.9375, 0.75, 0.4375, 0.19.
+    let out = FadeFrames {
+        frames: 100,
+        shape: FadeShape::FastStart,
+    };
+    let levels = [10, 25, 50, 75, 90].map(|into| fade_level(100 + into, 200, FadeFrames::linear(0), out));
+    for (level, reaper) in levels.into_iter().zip([0.99, 0.9375, 0.75, 0.4375, 0.19]) {
+        assert!((level - reaper).abs() < 1e-9, "{level} against {reaper}");
+    }
 }
 
 #[test]

@@ -39,7 +39,7 @@ fn by_hand(mut render: impl FnMut(&mut [f32]), mut message: impl FnMut(MidiEvent
             let part = &mut scratch[..(to - from) * 2];
             part.fill(0.0);
             render(part);
-            for frame in part.chunks_exact(2) {
+            for frame in part.as_chunks::<2>().0 {
                 left.push(frame[0]);
                 right.push(frame[1]);
             }

@@ -15,15 +15,15 @@ mod logic;
 mod rig;
 mod tablet;
 
-pub use adapter::Live;
+pub use adapter::{Live, NewProfile, new_profile};
 
 /// How the FX row chooses a block's face and gives it the block's values:
 /// what the faces' inventory and gallery (`apps/signal/tests/blocks.rs`,
 /// `faces_gallery.rs`) are written from, so they show what the app does.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod face_choice {
-    pub use crate::tablet::face_binding::{leaves, machine, to_block};
-    pub use crate::tablet::faces::{EditorFace, Pick, editor_face_in};
+    pub use crate::tablet::face_binding::{bindings, leaves, machine, to_block, to_block_on};
+    pub use crate::tablet::faces::{EditorFace, Pick, Tier, best_tier, editor_face_in};
     pub use crate::tablet::fx_row::{FX_H, face_box, side_w};
 }
 pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as LiveLink, Practice, RigMode, Verdict, verdict};

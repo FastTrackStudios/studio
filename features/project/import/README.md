@@ -26,7 +26,7 @@ at further.
 |---|---|---|---|
 | Every colour (track `PEAKCOL`, item `COLOR`, `MARKER` and region) | `0x01BBGGRR`: red in the low byte, `0x0100_0000` set when one is chosen; no flag is none, never black | `rpp`'s builder's own note; the golden template's regions read so make every chorus red (`#c94540`), read the other way blue | settled |
 | `FADEIN`/`FADEOUT` field 3 | the automatic crossfade's length, which is what plays; field 2 keeps the manual length. Was read as the fade's curve | vienna_couch: in all 17 crossfades it equals the item's overlap with its neighbour to the last digit | settled |
-| `FADEIN`/`FADEOUT` field 1, and which field is the curve | field 1 as the shape (REAPER also writes `1.1` there, vienna_couch: read as 1); no curve carried | nothing here varies a shape or a curve; `rpp`'s `FadeCurveType` names are its own, the import maps by number (`item::FadeShape::from_reaper`) | unverified |
+| `FADEIN`/`FADEOUT` field 1, and which field is the curve | field 1 is the shape (REAPER also writes `1.1` there on automatic crossfades: read as 1); field 6 is the curve (`D_FADEINDIR`), which bends any shape; field 4 changes nothing; the curve isn't carried | a REAPER 7 render of a constant signal through every shape and field: the levels are in `item`'s `a_fades_shape_is_drawn_as_reaper_plays_it`; at curve 0, shapes 2–4 are straight lines | settled |
 | Item `BEAT 2` | "beats (position only)" (`ItemTimebase::BeatsPositionOnly`), was `Unknown(2)` | ReaScript's `C_BEATATTACHMODE` (-1 default, 0 time, 1 beats, 2 beats position only) | settled |
 | Project `PANLAW` | a gain at the centre, a fraction (1 = 0 dB, 0.5 = -6 dB), carried as the mixer's project law; was read as a whole number and dropped | ReaScript's `D_PANLAW`; every REAPER-saved file writes `1` | settled |
 | Track `VOLPAN` field 3 | the track's pan law (-1 = the project's) | every REAPER-saved track writes `VOLPAN v p -1 -1 1`: that rules out width (whose default, 1, REAPER would write), not a pan law; no file varies it | unverified |
@@ -76,7 +76,6 @@ Over the 19 different `.rpp` files in the tree (`rpp`'s resources and fixtures, 
 | not carried | fixtures | why (the importer's words, for one) |
 |---|---|---|
 | `no_audio` | 3 | no audio to play (none): left out |
-| `fade_shape` | 1 | a FastStart fade in: kept, but faded in a straight line until shapes are built |
 | `pooled_midi` | 1 | pooled MIDI: each item keeps its own copy, so editing one no longer edits the others |
 | `take_color` | 1 | a take's own colour: left out (the item's colour is kept) |
 

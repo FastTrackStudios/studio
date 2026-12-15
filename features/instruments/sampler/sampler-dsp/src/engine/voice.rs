@@ -474,6 +474,9 @@ pub struct Voice {
     /// Time-preserving pitch shift (L/R), `None` when the note is on the
     /// recorded grid (`pitch_cents == 0`) — those voices pay nothing.
     pitch: Option<[crate::engine::pitch_shift::PitchShifter; 2]>,
+    /// The shift asked for ([`Self::with_pitch_cents`]): the pool gives the
+    /// voice its shifters and primes them when it spawns it.
+    pitch_cents: Option<f64>,
     /// Time stretch (a script's `ENGINE_PAR_SPEED` on a time-machine
     /// group): the playhead moves at `speed` × the pitch's rate while two
     /// read heads play the sample at its pitch. `None` plays it plainly.
@@ -1126,6 +1129,7 @@ impl Voice {
             script_faded: false,
             key_up: false,
             kt: None,
+            pitch_cents: None,
             interp: None,
             pitch_modulated: false,
             tm2: None,
@@ -1219,6 +1223,7 @@ impl Voice {
             script_faded: false,
             key_up: false,
             kt: None,
+            pitch_cents: None,
             interp: None,
             pitch_modulated: false,
             tm2: None,
@@ -1246,9 +1251,7 @@ impl Voice {
     #[must_use]
     pub fn with_pitch_cents(mut self, cents: f64) -> Self {
         use crate::engine::pitch_shift::PitchShifter;
-        if !PitchShifter::is_unity(cents) {
-            self.pitch = Some([PitchShifter::new(cents), PitchShifter::new(cents)]);
-        }
+        self.pitch_cents = (!PitchShifter::is_unity(cents)).then_some(cents);
         self
     }
 
@@ -1355,7 +1358,7 @@ impl Voice {
     /// Reads through [`SampleData::read_frames`] into thread-local scratch:
     /// this runs on the audio thread at every note-on, so it must neither
     /// allocate nor read a streamed sample frame-by-frame.
-    pub fn prime_pitch_shifters(&mut self) {
+    pub fn prime_pitch_shifters(&mut self, scratch: &mut (Vec<f32>, Vec<f32>)) {
         let Some(startup) = self.pitch.as_ref().map(|p| p[0].startup_frames()) else {
             return;
         };
@@ -1376,18 +1379,16 @@ impl Voice {
         // 200-600 ms stalls came from. `read_frames` resolves a chunk once
         // per chunk crossed, and the scratch is per-thread, so a note-on
         // after the first allocates nothing.
-        PRIME_SCRATCH.with(|scratch| {
-            let (hl, hr) = &mut *scratch.borrow_mut();
-            hl.clear();
-            hr.clear();
-            hl.resize(n, 0.0);
-            hr.resize(n, 0.0);
-            data.read_frames(start, hl, hr, &mut self.stream_cursor);
-            if let Some(shift) = self.pitch.as_mut() {
-                shift[0].prime(hl);
-                shift[1].prime(hr);
-            }
-        });
+        let (hl, hr) = scratch;
+        hl.clear();
+        hr.clear();
+        hl.resize(n, 0.0);
+        hr.resize(n, 0.0);
+        data.read_frames(start, hl, hr, &mut self.stream_cursor);
+        if let Some(shift) = self.pitch.as_mut() {
+            shift[0].prime(hl);
+            shift[1].prime(hr);
+        }
         // Only the read CURSOR moves past what priming consumed; `start_frame`
         // stays put, since it is the window floor a loop crossfade reads back
         // into, not the cursor.
@@ -2787,18 +2788,6 @@ impl Voice {
     }
 }
 
-thread_local! {
-    /// Scratch for [`Voice::prime_pitch_shifters`], reused across note-ons.
-    ///
-    /// Priming needs a few thousand frames of history per channel. Allocating
-    /// that per voice put two heap allocations in the note-on path on the
-    /// audio thread; one buffer per thread costs ~64 KB and removes them.
-    /// Thread-local rather than per-voice because only the audio thread
-    /// primes, and it primes one voice at a time.
-    static PRIME_SCRATCH: std::cell::RefCell<(Vec<f32>, Vec<f32>)> =
-        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
-}
-
 /// Flush denormals to zero. On `no_std`/embedded and WASM targets the host may
 /// not set hardware FTZ/DAZ, so a denormal on a quiet release tail can spike
 /// CPU. The branch is predictable (almost always false) and cheap.
@@ -2943,6 +2932,10 @@ pub struct VoicePool {
     /// (no room, and voices are dropped where they end) until the owner asks
     /// with [`keep_finished`](Self::keep_finished).
     finished: Vec<Voice>,
+    /// Pitch-shifter pairs ready for voices that shift (see
+    /// [`Self::reserve_pitch_shifters`]), and the scratch that primes them.
+    shifters: Vec<[crate::engine::pitch_shift::PitchShifter; 2]>,
+    prime_scratch: (Vec<f32>, Vec<f32>),
 }
 
 impl Default for VoicePool {
@@ -2968,6 +2961,8 @@ impl VoicePool {
             interp: super::resample::Interp::Linear,
             now: 0,
             finished: Vec::new(),
+            shifters: Vec::new(),
+            prime_scratch: (Vec::new(), Vec::new()),
         }
     }
 
@@ -2988,6 +2983,8 @@ impl VoicePool {
             interp: super::resample::Interp::Linear,
             now: 0,
             finished: Vec::new(),
+            shifters: Vec::new(),
+            prime_scratch: (Vec::new(), Vec::new()),
         }
     }
 
@@ -3059,6 +3056,7 @@ impl VoicePool {
 
     pub fn spawn(&mut self, voice: Voice) {
         let mut voice = voice;
+        self.give_pitch_shifters(&mut voice);
         // New voices sound at the current wheel position.
         voice.bend = self.bend;
         voice.strike = self.strike;
@@ -3079,6 +3077,8 @@ impl VoicePool {
         self.reap();
 
         if self.voices.len() >= self.max_voices && self.steal_one_for(&voice) == StealOutcome::DropIncoming {
+            // the dropped voice's shifters go back to the pool, not freed
+            Self::take_back_shifters(&mut self.shifters, &mut voice);
             return;
         }
         self.voices.push(voice);
@@ -3849,8 +3849,9 @@ impl VoicePool {
     /// Drop the voices that are done, in place, keeping the rest in order:
     /// into [`finished`](Self::finished) while it has room.
     fn reap(&mut self) {
-        let finished = &mut self.finished;
-        for voice in self.voices.extract_if(.., |voice| voice.is_done()) {
+        let (finished, shifters) = (&mut self.finished, &mut self.shifters);
+        for mut voice in self.voices.extract_if(.., |voice| voice.is_done()) {
+            Self::take_back_shifters(shifters, &mut voice);
             if finished.len() < finished.capacity() {
                 finished.push(voice);
             }
@@ -3858,9 +3859,51 @@ impl VoicePool {
     }
 
     /// A voice taken out of play: kept while there's room, else dropped.
-    fn retire(&mut self, voice: Voice) {
+    fn retire(&mut self, mut voice: Voice) {
+        Self::take_back_shifters(&mut self.shifters, &mut voice);
         if self.finished.len() < self.finished.capacity() {
             self.finished.push(voice);
+        }
+    }
+
+    /// Keep `pairs` pitch-shifter pairs and the priming scratch ready, built
+    /// now, so a voice that shifts its pitch takes them on the audio thread
+    /// without allocating, and gives them back when it ends.
+    pub fn reserve_pitch_shifters(&mut self, pairs: usize) {
+        use crate::engine::pitch_shift::{PitchShifter, STARTUP_HISTORY};
+        PitchShifter::warm();
+        let more = pairs.saturating_sub(self.shifters.len());
+        self.shifters.reserve_exact(more);
+        self.shifters.extend((0..more).map(|_| [PitchShifter::new(0.0), PitchShifter::new(0.0)]));
+        self.prime_scratch.0.reserve(STARTUP_HISTORY);
+        self.prime_scratch.1.reserve(STARTUP_HISTORY);
+    }
+
+    /// The shifters a spawning voice asked for: a pair from the pool (or new
+    /// ones, when it ran out), primed with the sample before its start.
+    fn give_pitch_shifters(&mut self, voice: &mut Voice) {
+        use crate::engine::pitch_shift::PitchShifter;
+        let Some(cents) = voice.pitch_cents.take() else {
+            return;
+        };
+        let pair = match self.shifters.pop() {
+            Some(mut pair) => {
+                pair[0].reset(cents);
+                pair[1].reset(cents);
+                pair
+            }
+            None => [PitchShifter::new(cents), PitchShifter::new(cents)],
+        };
+        voice.pitch = Some(pair);
+        voice.prime_pitch_shifters(&mut self.prime_scratch);
+    }
+
+    /// An ending voice's shifters back into the pool, while it has room.
+    fn take_back_shifters(shifters: &mut Vec<[crate::engine::pitch_shift::PitchShifter; 2]>, voice: &mut Voice) {
+        if shifters.len() < shifters.capacity()
+            && let Some(pair) = voice.pitch.take()
+        {
+            shifters.push(pair);
         }
     }
 

@@ -334,3 +334,12 @@ fn a_track_timeline_reads_as_json_and_the_fake_feed_answers_what_a_test_tells_it
     feed.on_playback_claimed(|_| Ok(true));
     assert_eq!(feed.playback_claimed(ONE), Ok(true));
 }
+
+#[test]
+fn a_vst3_state_gives_back_its_component_and_controller() {
+    let state = State::vst3(b"component", b"ctl");
+    assert_eq!(state.vst3_parts(), Some((&b"component"[..], &b"ctl"[..])));
+    assert_eq!(State::vst3(b"", b"").vst3_parts(), Some((&b""[..], &b""[..])));
+    assert_eq!(State(alloc::vec![9, 0, 0, 0, 1]).vst3_parts(), None);
+    assert_eq!(State(state.0[..6].to_vec()).vst3_parts(), None, "cut short");
+}

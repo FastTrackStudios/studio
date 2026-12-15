@@ -286,19 +286,23 @@ pub fn short(name: &str) -> String {
     number.map_or_else(|| short.to_owned(), |number| format!("{short} {number}"))
 }
 
-/// What a section's name says on a span `width` of the bar (0 to 1): the
-/// whole name when it fits, else nothing, since an illegible sliver of a
-/// name is noise (the heading and the span's hover title name it). Old
-/// Studio's estimate (`transport-ui` `SegmentedProgressBar`): a 1,200-pixel
-/// bar, 5.5 pixels a letter, 8 pixels of padding.
-pub fn label(name: &str, width: f64) -> Option<&str> {
-    const BAR_PIXELS: f64 = 1200.0;
+/// What a section's name says on a span `width` of a bar `bar_pixels` wide
+/// (`width` 0 to 1): the whole name when it fits, else nothing, since an
+/// illegible sliver of a name is noise (the heading and the span's hover
+/// title name it). Old Studio's estimate (`transport-ui`
+/// `SegmentedProgressBar`): 5.5 pixels a letter, 8 pixels of padding; a bar
+/// not yet measured is its 1,200 pixels ([`BAR_PIXELS`]).
+pub fn label(name: &str, width: f64, bar_pixels: f64) -> Option<&str> {
     const LETTER_PIXELS: f64 = 5.5;
     const PADDING_PIXELS: f64 = 8.0;
-    let room = width.mul_add(BAR_PIXELS, -PADDING_PIXELS);
+    let room = width.mul_add(bar_pixels, -PADDING_PIXELS);
     let needs = name.chars().count() as f64 * LETTER_PIXELS;
     (!name.is_empty() && needs <= room).then_some(name)
 }
+
+/// The bar's width a section's name is judged against before it's
+/// measured: old Studio's 1,200 pixels.
+pub const BAR_PIXELS: f64 = 1200.0;
 
 /// How far `at` is from `from` to `to`, 0 to 1; 0 when they're the same.
 fn fraction(at: f64, from: f64, to: f64) -> f64 {

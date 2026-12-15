@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{End, NotCarried, Place, What};
+use crate::{NotCarried, Place, What};
 
 impl fmt::Display for NotCarried {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -31,7 +31,7 @@ impl fmt::Display for What {
         match self {
             What::PanMode { mode } => write!(f, "pan mode {mode}: panned as stereo balance (mode 3)"),
             What::PanLaw { law } => write!(f, "pan law {law}: panned with a 0 dB law"),
-            What::FxContainer { name } => write!(f, "an effect container \"{name}\": left out, its effects with it"),
+            What::FxContainer { name, channels } => write!(f, "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two"),
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
             What::AutomationItems { count } => write!(f, "{count} automation items: the envelope's own points are kept, the items left out"),
@@ -49,13 +49,6 @@ impl fmt::Display for What {
             What::TakeRate { rate } => write!(f, "a take at rate {rate}: plays at its item's rate"),
             What::Takes { count } => write!(f, "{count} takes of a MIDI or video item: only the playing one is kept"),
             What::SeveralLanesPlay { count } => write!(f, "{count} lanes play at once: only the first is chosen"),
-            What::FadeShape { end, shape } => {
-                let end = match end {
-                    End::In => "in",
-                    End::Out => "out",
-                };
-                write!(f, "a {shape} fade {end}: kept, but faded in a straight line until shapes are built")
-            }
             What::TakePan { pan } => write!(f, "take pan {pan}: played centred"),
             What::ChannelMode { mode } => write!(f, "channel mode {mode}: played as normal"),
             What::PastItsSection { seconds } => write!(f, "plays {seconds} s past the end of its source's section: REAPER stops there, it plays its source on"),

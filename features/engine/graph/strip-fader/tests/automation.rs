@@ -318,7 +318,7 @@ fn cost_per_block() {
             (0..points).map(|k| (k as f64 * 10.0 / points as f64, if k % 2 == 0 { 0.2 } else { 0.8 }, Shape::SlowStartEnd)).collect();
         let lanes = Lanes {
             volume: lane(&line),
-            volume_pre_fx: lane(&line),
+            trim: lane(&line),
             pan: lane(&line),
             pan_pre_fx: lane(&line),
             mute: lane(&line.iter().map(|&(at, _, shape)| (at, 0.0, shape)).collect::<Vec<_>>()),

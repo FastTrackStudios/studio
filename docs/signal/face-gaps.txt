@@ -82,7 +82,6 @@ delay.wow: no face control
 delay.flutter: no face control
 delay.chara: no face control
 delay.charb: no face control
-delay: bound leaf sync is not on 61-dly-digital
 eq.model: no face control
 eq.output_gain: no face control
 eq.delta: no face control
@@ -560,35 +559,8 @@ gate.output: no face control
 gate.style: no face control
 gate.key: no face control
 gate.sidechain: no face control
-limiter/(one): no face
-limiter.in_gain: no face control
-limiter.ceiling: no face control
-limiter.release: no face control
-limiter.character: no face control
 limiter.true_peak: no face control
-saturation/Triode: no face
-saturation/Pentode: no face
-saturation/Tape: no face
-saturation/Hot Tape: no face
-saturation/Transformer: no face
-saturation/Transistor: no face
-saturation/Fuzz: no face
-saturation/Clip: no face
-saturation/Bitcrush: no face
-saturation/Deluxe: no face
-saturation/Bluebox: no face
-saturation/Bluebox Low: no face
-saturation/Bluebox High: no face
-saturation/Bluebox Alt: no face
-saturation/Bluebox Alt Low: no face
-saturation/Bluebox Alt High: no face
 saturation.profile: no face control
-saturation.drive: no face control
-saturation.q_point: no face control
-saturation.sag: no face control
-saturation.tilt: no face control
-saturation.mix: no face control
-saturation.output: no face control
 saturation.chara: no face control
 saturation.charb: no face control
 saturation.eshape_1: no face control
@@ -615,88 +587,22 @@ saturation.eshape_6: no face control
 saturation.efreq_6: no face control
 saturation.egain_6: no face control
 saturation.eq_6: no face control
-modulation/Juno: no face
-modulation/CE-2: no face
-modulation/Dimension: no face
-modulation/Small Clone: no face
-modulation/Tri-Chorus: no face
-modulation/SCF: no face
-modulation/Julia: no face
-modulation/Bucket Brigade: no face
-modulation/Tape: no face
-modulation/Orbit: no face
-modulation/Clean: no face
-modulation/Flanger: no face
-modulation/Analog Flanger: no face
-modulation/Vibrato: no face
-modulation/CE-1 Vibrato: no face
-modulation/Juno Vibrato: no face
-modulation/Opto: no face
-modulation/Stereo: no face
-modulation/Harmonic: no face
-modulation/Auto Wah: no face
-modulation/Pedal: no face
-modulation/Rhythmic: no face
-modulation.profile: no face control
-modulation.rate: no face control
-modulation.depth: no face control
-modulation.mix: no face control
 modulation.output: no face control
-modulation.knoba: no face control
-modulation.knobb: no face control
-modulation.knobc: no face control
-modulation.knobd: no face control
 modulation.rate_sync: no face control
 modulation.rate_div: no face control
-pitch/PSOLA: no face
-pitch/WSOLA: no face
-pitch/Granular: no face
-pitch/Spectral: no face
-pitch/Poly Octave: no face
-pitch/Octave Divider: no face
-pitch/Sub (PLL): no face
-pitch.semitones: no face control
 pitch.cents: no face control
 pitch.algo: no face control
-pitch.mix: no face control
 pitch.output: no face control
-unison/PSOLA: no face
-unison/WSOLA: no face
-unison/Granular: no face
 unison.voices: no face control
-unison.detune: no face control
-unison.spread: no face control
-unison.delay: no face control
 unison.dry: no face control
-unison.wet: no face control
 unison.algo: no face control
 unison.output: no face control
-transient/(one): no face
-transient.attack: no face control
-transient.sustain: no face control
-transient.attack_time: no face control
-transient.sustain_time: no face control
-transient.key_window: no face control
-transient.output: no face control
-drum-trigger/Peak Env: no face
-drum-trigger/Spectral Flux: no face
-drum-trigger/SuperFlux: no face
-drum-trigger/HFC: no face
-drum-trigger/Complex: no face
-drum-trigger/Rect Complex: no face
-drum-trigger/Mod KL: no face
-drum-trigger.threshold: no face control
-drum-trigger.sensitivity: no face control
-drum-trigger.retrigger: no face control
 drum-trigger.note: no face control
-drum-trigger.vel_min: no face control
-drum-trigger.vel_max: no face control
 drum-trigger.listen: no face control
 drum-trigger.sc_hpf: no face control
 drum-trigger.sc_lpf: no face control
 drum-trigger.algorithm: no face control
 drum-trigger.vel_curve: no face control
-drum-trigger.dynamics: no face control
 nam/a capture no amp face names: no face
 amp-sim/(one): no face
 amp-sim.input_db: no face control

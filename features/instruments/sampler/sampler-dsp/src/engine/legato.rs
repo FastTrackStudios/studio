@@ -169,10 +169,10 @@ impl SampleEngine {
             vib_pair.clone(),
             artic.as_deref().and_then(rel),
             vib_pair.as_deref().and_then(rel),
-            leg_nv,
-            leg_vib,
-            zero_nv,
-            zero_vib,
+            leg_nv.map(|n| n.to_string()),
+            leg_vib.map(|n| n.to_string()),
+            zero_nv.map(|n| n.to_string()),
+            zero_vib.map(|n| n.to_string()),
             leg_rel,
             self.find_port_artic_id(),
         ]
@@ -416,7 +416,7 @@ impl SampleEngine {
     /// Directly set the active articulation. Used in tests; production code
     /// should generally go through CC58 / keyswitches.
     pub fn set_articulation(&mut self, artic_id: impl Into<String>) {
-        self.articulation = artic_id.into();
+        self.articulation = name(&artic_id.into());
     }
 
     /// Pin this engine to a single articulation (percussion kits). When set,
@@ -505,7 +505,7 @@ impl SampleEngine {
         // Directional zones (CSS legato records up- vs down-transitions
         // separately): only the current play direction fires. Non-directional
         // zones (shorts, sustains) carry an empty `direction` and are unaffected.
-        if !zone.direction.is_empty() && !zone.direction.eq_ignore_ascii_case(&self.play_direction) {
+        if !zone.direction.is_empty() && !zone.direction.eq_ignore_ascii_case(self.play_direction) {
             return false;
         }
         // CC1 dynamic layer: CSS sustains/legato record p/mf/ff at full velocity
@@ -524,7 +524,7 @@ impl SampleEngine {
     /// The dominant CC1 dynamic-layer label for the current articulation, or
     /// `None` for articulations that aren't CC1-controlled (shorts) or have no
     /// declared dynamic layers. Used to pick a single zoned dynamic layer.
-    pub(crate) fn current_zone_dynamic_cc1(&self) -> Option<String> {
+    pub(crate) fn current_zone_dynamic_cc1(&self) -> Option<Name> {
         let kind = self.patch.spec.articulation(&self.articulation).map(|a| a.kind.clone());
         if matches!(kind, Some(ArticulationKind::Short | ArticulationKind::OneShot)) {
             return None;

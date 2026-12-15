@@ -221,29 +221,45 @@ fn worn(doc: &Value, kind: &str, variant: &Variant) -> Option<Worn> {
 /// The inventory: every kind's algorithms, the face each wears and what
 /// of the block its controls reach. `leaves_of(face)` is the face's
 /// controls' addresses (`dly/time`); `web` the kinds a browser makes.
-fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, web: &BTreeSet<String>) -> Inventory {
+/// `anywhere` is every control of every face (`ns/leaf`): a binding whose
+/// control no face has is dead; one the worn face lacks but another face
+/// of its namespace has (the tremolo's Mode, on the vibrato) is not.
+fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere: &BTreeSet<String>, web: &BTreeSet<String>) -> Inventory {
     let kinds = KINDS
         .iter()
         .map(|kind| {
             let parameters = (kind.parameters)();
-            let keys: Vec<String> = parameters.iter().map(|p| signal::parameter_key(&p.id)).collect();
             let mut dead = BTreeSet::new();
             let algorithms = variants(kind, &parameters, doc)
                 .into_iter()
                 .map(|variant| {
                     let face = worn(doc, kind.id, &variant);
                     let (index, name, named) = (variant.index, variant.name.clone(), variant.named() && face.is_some());
+                    // The block as this variant has it: every parameter at its
+                    // default, its algorithm parameter at its own.
+                    let params: Vec<(String, f64)> = parameters
+                        .iter()
+                        .map(|p| {
+                            let key = signal::parameter_key(&p.id);
+                            let value = match (index, kind.algorithm) {
+                                (Some(at), Some(algorithm)) if key == algorithm => at as f64,
+                                _ => p.default,
+                            };
+                            (key, value)
+                        })
+                        .collect();
                     let bound = face.as_ref().map_or_else(BTreeSet::new, |face| {
                         let on_face = leaves_of(&face.file);
-                        let reached = |leaf: &str| on_face.contains(&format!("{}/{leaf}", face.namespace));
-                        for key in &keys {
-                            for (leaf, _) in face_choice::leaves(&face.namespace, &[(key.clone(), 0.5)]) {
-                                if !reached(&leaf) {
-                                    dead.insert((face.file.clone(), leaf));
-                                }
+                        let mut bound = BTreeSet::new();
+                        for (leaf, key) in face_choice::bindings(&face.namespace, &params) {
+                            let address = format!("{}/{leaf}", face.namespace);
+                            if on_face.contains(&address) {
+                                bound.insert(key);
+                            } else if !anywhere.contains(&address) {
+                                dead.insert((face.file.clone(), leaf));
                             }
                         }
-                        keys.iter().filter(|key| face_choice::leaves(&face.namespace, &[((*key).clone(), 0.5)]).iter().any(|(leaf, _)| reached(leaf))).cloned().collect()
+                        bound
                     });
                     Algorithm { index, name, face, named, bound }
                 })
@@ -301,9 +317,9 @@ fn markdown(inventory: &Inventory) -> String {
     let _ = writeln!(out, "| Algorithms with a face | {faced} |");
     let _ = writeln!(out, "| Algorithms with a face of their own | {own} |");
     let _ = writeln!(out, "| Parameters a face control reaches | {bound} of {parameters} |\n");
-    let _ = writeln!(out, "**How a face is drawn.** The FX row draws the block's face (its `row` face when the manifest has one, else its");
-    let _ = writeln!(out, "desktop face) fitted into the row at every window size; the iPad and phone tiers below exist as faces but");
-    let _ = writeln!(out, "the FX row doesn't choose them yet. A browser draws no face: every block is edited there by its parameter");
+    let _ = writeln!(out, "**How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the");
+    let _ = writeln!(out, "iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box");
+    let _ = writeln!(out, "most, fitted whole, at any window size. A browser draws no face: every block is edited there by its parameter");
     let _ = writeln!(out, "cards (`fx_row::face_editor` is native only). \"Web\" says whether a browser makes the block at all.\n");
     let _ = writeln!(out, "**Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the");
     let _ = writeln!(out, "FX row's MORE button), so \"not reached by any face\" below means \"edited on a card, not on the face\".\n");
@@ -329,7 +345,7 @@ fn markdown(inventory: &Inventory) -> String {
         let _ = writeln!(out, "Not reached by any face: {}.\n", list(&never));
         if !kind.dead.is_empty() {
             let dead: Vec<String> = kind.dead.iter().map(|(face, leaf)| format!("`{leaf}` on `{face}`")).collect();
-            let _ = writeln!(out, "Bound to a control the face doesn't have: {}.\n", dead.join(", "));
+            let _ = writeln!(out, "Bound to a control no face has: {}.\n", dead.join(", "));
         }
     }
     let _ = writeln!(out, "## Not inventoried yet\n");
@@ -424,7 +440,8 @@ fn the_inventory_is_what_the_code_says_and_every_gap_is_listed() {
     let doc: Value = serde_json::from_str(&plugin_faces::rig_faces::manifest()).expect("the manifest");
     let leaves = face_leaves();
     let leaves_of = |file: &str| leaves.get(file).cloned().unwrap_or_default();
-    let inventory = inventory(&doc, &leaves_of, &web_kinds(&root));
+    let anywhere: BTreeSet<String> = leaves.values().flatten().cloned().collect();
+    let inventory = inventory(&doc, &leaves_of, &anywhere, &web_kinds(&root));
     let update = std::env::var_os("UPDATE_BLOCKS").is_some();
     let docs = root.join("docs/signal");
     std::fs::create_dir_all(&docs).expect("docs/signal");
@@ -463,4 +480,62 @@ fn a_face_is_found_by_its_desktop_or_its_row_file() {
     assert_eq!(tiers.phone.as_deref(), Some("51-gate-phone"));
     assert_eq!(tiers.ipad, None);
     assert!(entry_of(&doc, "nothing").is_none());
+}
+
+/// The modulation faces' knobs by role, their families and their Engine
+/// switch, as `face_binding` holds them, are the modulation contract's.
+#[test]
+fn the_modulation_faces_follow_the_contracts_profiles() {
+    use modulation::profiles::{Character, PROFILES};
+    let knobs = ["knoba", "knobb", "knobc", "knobd"];
+    for (index, profile) in PROFILES.iter().enumerate() {
+        let params: Vec<(String, f64)> = std::iter::once(("profile".to_string(), index as f64)).chain(knobs.iter().map(|k| ((*k).to_string(), 0.5))).collect();
+        let family = match profile.id {
+            id if id.starts_with("trem") => "tremolo",
+            id if id.starts_with("wah") => "wah",
+            id if id.starts_with("flanger") => "flanger",
+            id if id.starts_with("vibrato") => "vibrato",
+            _ => "chorus",
+        };
+        assert_eq!(face_choice::machine("modulation", None, Some(index as f64)).as_deref(), Some(family), "{}", profile.id);
+        for (role, namespace, leaf) in [(Character::Colour, "mod", "color"), (Character::Feedback, "mod", "feedback"), (Character::Width, "mod", "width"), (Character::Position, "wah", "position")] {
+            let slot = profile.voicing.knobs.iter().position(|k| k.role == role);
+            let bound = face_choice::bindings(namespace, &params).into_iter().find(|(l, _)| l == leaf).map(|(_, key)| key);
+            assert_eq!(bound, slot.map(|s| knobs[s].to_string()), "{} {role:?}", profile.id);
+        }
+    }
+    // The Engine switch's options are the chorus profiles of those names.
+    let engines = ["Clean", "Bucket Brigade", "Tape", "Orbit", "Juno", "CE-2", "Dimension", "Small Clone", "Tri-Chorus", "SCF", "Julia"];
+    for (at, name) in engines.iter().enumerate() {
+        let (_, profile) = face_choice::to_block("mod", "engine", at as f64).expect("every engine is a chorus");
+        assert_eq!(PROFILES[profile as usize].name, *name);
+    }
+}
+
+/// The units drawn for the blocks with no hardware face are their blocks':
+/// each named for its algorithm in its contract's list, each control the
+/// parameter of the same id with the same range.
+#[test]
+fn the_unit_faces_are_their_blocks_algorithms_and_parameters() {
+    let doc: Value = serde_json::from_str(&plugin_faces::rig_faces::manifest()).expect("the manifest");
+    let faces = plugin_faces::all();
+    for kind in kinds().iter().filter(|k| ["saturation", "limiter", "transient", "drum-trigger"].contains(&k.id)) {
+        let parameters = (kind.parameters)();
+        let names = algorithm_names(kind, &parameters);
+        let entries = doc["units"][kind.id].as_array().unwrap_or_else(|| panic!("{} has units", kind.id));
+        assert_eq!(entries.len(), names.len(), "{}: a unit for every algorithm", kind.id);
+        for entry in entries {
+            let index: usize = entry["match"][0].as_str().and_then(|i| i.parse().ok()).expect("an index");
+            if kind.algorithm.is_some() {
+                assert_eq!(entry["name"].as_str(), Some(names[index].as_str()), "{} #{index}", kind.id);
+            }
+            let file = entry["face"].as_str().expect("a face");
+            let face = faces.iter().find(|f| f.file == file).unwrap_or_else(|| panic!("{file} is drawn"));
+            for p in face.params.iter().filter(|p| !p.addr.0.ends_with("/on")) {
+                let leaf = p.addr.0.split_once('/').map_or("", |(_, leaf)| leaf);
+                let contract = parameters.iter().find(|c| signal::parameter_key(&c.id) == leaf).unwrap_or_else(|| panic!("{file}: {leaf} is a parameter"));
+                assert_eq!((p.range.min, p.range.max), (contract.min, contract.max), "{file}: {leaf}'s range");
+            }
+        }
+    }
 }
