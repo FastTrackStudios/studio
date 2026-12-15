@@ -2724,7 +2724,17 @@ fn amp_env_for(
             sample_rate,
         );
         let settings = routed_settings(settings, &k.routes, sources, sample_rate);
-        let e = FlexEnv::kontakt_ahdsr(settings).with_release_routes(release_routes);
+        let mut e = FlexEnv::kontakt_ahdsr(settings).with_release_routes(release_routes);
+        // a flex envelope beside it (Kontakt runs both on the volume, the
+        // product ramped once): the articulation's amp_env by the stage law
+        if a.amp_env_law.eq_ignore_ascii_case("kontakt") && !a.amp_env.is_empty() {
+            let release = a.amp_env_release.map(|r| r as usize);
+            let hold = a.amp_env_hold.unwrap_or(true);
+            let sustain = kontakt_flex_sustain(&a.amp_env, hold, release);
+            if let Some(table) = kontakt_flex_table(&a.amp_env, sustain, &a.amp_env_points, sources, sample_rate) {
+                e = e.with_flex_beside(kontakt_flex::Flex::new(table), a.amp_env_beside.unwrap_or(1.0));
+            }
+        }
         return Some(match depth_of(a) {
             Some(d) => e.with_depth_and_stop(d),
             None => e,
