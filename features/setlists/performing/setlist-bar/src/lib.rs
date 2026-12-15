@@ -57,7 +57,6 @@ pub const HEIGHT: f64 = 40.0;
 /// The navigator's switch, an arrow, the switcher, the column, logical px.
 const SWITCH: f64 = 48.0;
 const STEP: f64 = 40.0;
-const SWITCHER_WIDTH: f64 = 200.0;
 pub const NAVIGATOR_WIDTH: f64 = 300.0;
 /// A tab's padding either side: 12, a crowded bar's 4 (old Studio's).
 const PAD: f64 = 12.0;
@@ -162,7 +161,9 @@ pub fn SetlistTitle(
     let ink = theme::pages::paint_of(look.chrome.text);
     let all = tabs.read();
     let at = all.iter().position(|tab| tab.current).unwrap_or(0);
-    let tabs: Vec<Tab> = all[model::shown(all.len(), at, model::tabs_shown(width))].to_vec();
+    // As many tabs as fit beside the bar's controls, the switcher narrower first.
+    let (switcher, shown) = model::fit(width);
+    let tabs: Vec<Tab> = all[model::shown(all.len(), at, shown)].to_vec();
     // A crowded bar keeps its dots in view (old Studio: more than five).
     let narrow = all.len() > 5;
     let room = tabs.len() * 24 + 6;
@@ -217,7 +218,7 @@ pub fn SetlistTitle(
             div {
                 "data-setlist-switcher": "",
                 title: "The setlists: switch to one, open another, close this one",
-                style: "position:relative; flex:none; width:{SWITCHER_WIDTH}px; height:100%; cursor:pointer;",
+                style: "position:relative; flex:none; width:{switcher}px; height:100%; cursor:pointer;",
                 onmousedown: move |event| event.stop_propagation(),
                 onmouseenter: move |_| hover.set(Some(Over::Switcher)),
                 onmouseleave: move |_| hover.set(None),

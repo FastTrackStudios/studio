@@ -235,6 +235,18 @@ fn the_title_bar_shows_as_many_tabs_as_fit_at_110_px() {
     assert_eq!(model::tabs_shown(600.0), 2);
 }
 
+#[test]
+fn a_narrow_bar_shows_the_tabs_that_fit_its_switcher_narrower_first() {
+    // A laptop's Ignition (1440 less its faces): as tabs_shown says.
+    assert_eq!(model::fit(646.0), (model::SWITCHER, 2));
+    // A phone held sideways (844 less its faces): one tab, the switcher narrower.
+    assert_eq!(model::fit(376.0), (model::SWITCHER_NARROW, 1));
+    // No room for even one: none, never a row of dots running past the bar.
+    assert_eq!(model::fit(300.0), (model::SWITCHER_NARROW, 0));
+    // Studio's ultrawide: unchanged.
+    assert_eq!(model::fit(5120.0).1, model::tabs_shown(5120.0));
+}
+
 /// The songs of a show kept as one session: each its part of the show's
 /// outline, its own colour.
 #[test]
