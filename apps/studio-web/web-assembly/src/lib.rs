@@ -4,7 +4,9 @@
 //! and Signal's rig in the page's worklet reached by messages
 //! (`signal-rig-link`).
 
-use drive_access::{ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, Session, ShareLink, Shared, SignedUrl, Subscription};
+use drive_access::{
+    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink, ShareRequest, Shared, SignedUrl, Subscription,
+};
 
 pub use drive_access_fake::FakeDrive;
 pub use setlist_files::{Files, Folders, MemoryFiles};
@@ -95,6 +97,34 @@ impl DriveAccess for AnyDrive {
 
     async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
         either!(self, drive => drive.comment(link, path, name, body, at_ms).await)
+    }
+
+    async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError> {
+        either!(self, drive => drive.projects(org).await)
+    }
+
+    async fn create_project(&self, org: &OrgId, name: &str, kind: &str, parts: &[DocPath]) -> Result<ProjectInfo, DriveError> {
+        either!(self, drive => drive.create_project(org, name, kind, parts).await)
+    }
+
+    async fn set_parts(&self, org: &OrgId, project: &str, parts: &[DocPath]) -> Result<(), DriveError> {
+        either!(self, drive => drive.set_parts(org, project, parts).await)
+    }
+
+    async fn link_doc(&self, org: &OrgId, project: &str, doc: &str, on: bool) -> Result<(), DriveError> {
+        either!(self, drive => drive.link_doc(org, project, doc, on).await)
+    }
+
+    async fn create_share(&self, org: &OrgId, request: &ShareRequest) -> Result<ShareLink, DriveError> {
+        either!(self, drive => drive.create_share(org, request).await)
+    }
+
+    async fn shares(&self, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError> {
+        either!(self, drive => drive.shares(org, project).await)
+    }
+
+    async fn remove_share(&self, org: &OrgId, token: &str) -> Result<(), DriveError> {
+        either!(self, drive => drive.remove_share(org, token).await)
     }
 }
 

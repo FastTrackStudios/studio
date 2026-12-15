@@ -17,6 +17,10 @@ sha2.workspace = true
 # The org's tree document, read and written as Drive keeps it; a blob's hash.
 loro.workspace = true
 blake3.workspace = true
+# The org's projects and share links, read and written with Drive's own
+# functions (its registry document); a link's token from the OS's randomness.
+drive-files.workspace = true
+getrandom.workspace = true
 
 # fetch and timers: a browser's.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Level, OrgId, Project, ShareLink, Shared, SharedFile};
+use drive_access::{ByteRange, Change, DocPath, DriveAccess, DriveError, Level, OrgId, Project, ShareLink, ShareRequest, Shared, SharedFile};
 
 /// What an implementation is seeded with before [`every_promise`]: an
 /// org signed in to, its files, and a share link.
@@ -114,6 +114,43 @@ pub async fn every_promise<D: DriveAccess>(drive: &D, fixture: &Fixture, touch: 
     }
 
     writes(drive, org).await;
+    projects(drive, org).await;
+}
+
+/// A project made is listed with its parts and documents; a link made for
+/// it opens its parts' files at its level, for its person, and is listed,
+/// until it is removed; an unknown project is refused.
+async fn projects<D: DriveAccess>(drive: &D, org: &OrgId) {
+    let (setlists, song) = (path("Studio/Setlists"), path("Studio/Songs/Paper Boats"));
+    let made = drive.create_project(org, "Sunday", "MusicEvent", &[setlists.clone(), song.clone()]).await.expect("a project is made");
+    assert_eq!((made.name.as_str(), made.kind.as_str(), &made.parts), ("Sunday", "MusicEvent", &vec![setlists.clone(), song.clone()]), "made as asked: {made:?}");
+    drive.link_doc(org, &made.id, "studio:setlist:sunday", true).await.expect("a document is linked");
+    let listed = drive.projects(org).await.expect("the projects list");
+    let found = listed.iter().find(|each| each.id == made.id).unwrap_or_else(|| panic!("a made project is listed: {listed:?}"));
+    assert_eq!((&found.parts, &found.docs), (&made.parts, &vec!["studio:setlist:sunday".to_owned()]), "listed with its parts and documents");
+
+    let request = ShareRequest { project: made.id.clone(), level: Level::View, person: Some("bass".into()), kinds: Vec::new(), download: false, expires: None, by: "test".into() };
+    let link = drive.create_share(org, &request).await.expect("a link is made");
+    let shared = drive.open_share(&link).await.expect("a made link opens");
+    assert_eq!((shared.level, shared.person.as_deref(), shared.project.id.as_str()), (Level::View, Some("bass"), made.id.as_str()), "it opens at its level, for its person");
+    assert!(!shared.files.is_empty() && shared.files.iter().all(|file| made.parts.iter().any(|part| file.path.is_in(part))), "it opens its parts' files: {:?}", shared.files);
+    let links = drive.shares(org, &made.id).await.expect("its links list");
+    assert!(links.iter().any(|each| each.link == link && each.level == Level::View && each.person.as_deref() == Some("bass")), "a made link is listed: {links:?}");
+
+    drive.set_parts(org, &made.id, std::slice::from_ref(&setlists)).await.expect("its parts are set");
+    let now = drive.projects(org).await.expect("the projects list");
+    assert_eq!(now.iter().find(|each| each.id == made.id).map(|each| &each.parts), Some(&vec![setlists]), "set parts replace the tree parts");
+
+    drive.remove_share(org, &link.token).await.expect("a link is removed");
+    assert!(drive.open_share(&link).await.is_err(), "a removed link opens nothing");
+    assert!(!drive.shares(org, &made.id).await.expect("its links list").iter().any(|each| each.link == link), "a removed link isn't listed");
+
+    let unknown = "no-such-project";
+    let refused = |result: Result<(), DriveError>| matches!(result, Err(DriveError::NotFound { .. }));
+    assert!(refused(drive.set_parts(org, unknown, &[]).await), "an unknown project's parts are refused");
+    assert!(refused(drive.link_doc(org, unknown, "studio:setlist:x", true).await), "an unknown project's documents are refused");
+    assert!(refused(drive.create_share(org, &ShareRequest { project: unknown.into(), ..request }).await.map(drop)), "a link for an unknown project is refused");
+    assert!(refused(drive.shares(org, unknown).await.map(drop)), "an unknown project's links are refused");
 }
 
 /// A write reads back and is told; one over another version is refused

@@ -181,16 +181,27 @@ impl Live {
     /// `org`'s tree, once the node's copy has arrived.
     async fn synced(&self, org: &OrgId) -> Result<(String, loro::LoroDoc), DriveError> {
         let doc_id = tree::files_doc(&org.0);
-        let doc = self.drive.open(&doc_id);
+        let doc = self.synced_doc(&doc_id).await?;
+        Ok((doc_id, doc))
+    }
+
+    /// The document `doc_id`, once the node's copy has arrived.
+    pub async fn synced_doc(&self, doc_id: &str) -> Result<loro::LoroDoc, DriveError> {
+        let doc = self.drive.open(doc_id);
         let mut waited = 0;
-        while !self.drive.is_synced(&doc_id) {
+        while !self.drive.is_synced(doc_id) {
             if waited >= SYNC_WAIT_MS {
-                return Err(DriveError::Unreachable { why: "Drive's tree didn't arrive over /sync".into() });
+                return Err(DriveError::Unreachable { why: format!("Drive's {doc_id} didn't arrive over /sync") });
             }
             drive_client::sleep(50).await;
             waited += 50;
         }
-        Ok((doc_id, doc))
+        Ok(doc)
+    }
+
+    /// What was edited in `doc_id` sent to the node.
+    pub fn commit(&self, doc_id: &str) {
+        self.drive.commit(doc_id);
     }
 
     /// The file at `path` set to `size` bytes hashing to `hash` (its blob
