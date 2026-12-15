@@ -4,7 +4,8 @@
 //!
 //! The child can wait as it likes (it's not the engine's audio thread): it
 //! spins a little after each block, when the next is likeliest, then
-//! yields, then sleeps in short naps once it has been idle a while.
+//! yields, then sleeps on the region's `posted` once it has been idle a
+//! while, woken by the next block's post (`Region::sleep_until_posted`).
 
 use std::{
     sync::atomic::{AtomicBool, Ordering},
@@ -22,9 +23,10 @@ use crate::{
     sandboxed::Wiring,
 };
 
-/// Idle this long and the child naps between looks.
-const NAP_AFTER: Duration = Duration::from_millis(2);
-const NAP: Duration = Duration::from_micros(100);
+/// Idle this long and the child sleeps until a block is posted.
+const SLEEP_AFTER: Duration = Duration::from_millis(2);
+/// The longest it sleeps before it looks whether it should stop.
+const LOOK_AT_STOP: Duration = Duration::from_millis(10);
 
 /// A processor served from a region: its buffers, made once.
 pub struct Served {
@@ -119,10 +121,10 @@ pub fn serve(region: &Region, served: &mut Served, stop: &AtomicBool) {
         looks = looks.saturating_add(1);
         if looks < 2_000 {
             std::hint::spin_loop();
-        } else if idle_since.elapsed() < NAP_AFTER {
+        } else if idle_since.elapsed() < SLEEP_AFTER {
             std::thread::yield_now();
         } else {
-            std::thread::sleep(NAP);
+            region.sleep_until_posted(served.number, LOOK_AT_STOP);
         }
     }
 }
