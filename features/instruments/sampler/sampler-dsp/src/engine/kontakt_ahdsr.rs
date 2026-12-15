@@ -19,7 +19,8 @@
 /// Frames per control step.
 const STEP: u32 = 32;
 
-/// An AHDSR's settings, in control steps (`trunc(ms·0.001·rate/32)`).
+/// An AHDSR's settings, in control steps (`trunc(ms·0.001·rate/32)`, in
+/// f32 as `SetValues` forms it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub attack: u32,
@@ -37,7 +38,11 @@ impl Settings {
     /// From times in ms at `rate` Hz.
     #[must_use]
     pub fn from_ms([attack, hold, decay, release]: [f32; 4], sustain: f32, curve: f32, ahd_only: bool, rate: u32) -> Self {
-        let steps = |ms: f32| (f64::from(ms.max(0.0)) * 0.001 * f64::from(rate) / 32.0) as u32;
+        // `SetValues` (0x66fdcc): `(ms·0.001)·(rate/32)` in f32, truncated, so
+        // 290 ms at 48 kHz is 435 steps where f64 gives 434 (KONTRA
+        // bd46b014d runs the routed round trip the same way)
+        let per_step = rate as f32 / STEP as f32;
+        let steps = |ms: f32| ((ms.max(0.0) * 0.001) * per_step) as u32;
         Self {
             attack: steps(attack),
             hold: steps(hold),
@@ -424,6 +429,14 @@ mod tests {
             assert!(frames < 2000);
         }
         assert_eq!(frames, 32 * 4);
+    }
+
+    /// A stage's step count is formed in f32: 290 ms at 48 kHz is 435
+    /// steps (f64 truncates 434.99999 to 434).
+    #[test]
+    fn step_counts_are_formed_in_f32() {
+        let s = Settings::from_ms([290.0, 578.0, 4.906, 10_000.0], 1.0, 0.0, false, 48_000);
+        assert_eq!((s.attack, s.hold, s.decay, s.release), (435, 867, 7, 15_000));
     }
 
     /// The release runs its steps from the key-up's next step, then the voice

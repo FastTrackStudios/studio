@@ -26,7 +26,7 @@ fit Studio's engine:
 
 | File | What | KONTRA commit |
 |---|---|---|
-| `engine/kontakt_ahdsr.rs` | the control-rate AHDSR, AHD-only, the voice ending on zero steps; envelope time routes (`routed_steps`, `ReleaseRoutes`) | `ff7cc19c8`, `058a365b1`, `ea82a47a4`, `c81bc2111`, `980aebf7e`, `bd46b014d` |
+| `engine/kontakt_ahdsr.rs` | the control-rate AHDSR, AHD-only, the voice ending on zero steps, step counts in f32; envelope time routes (`routed_steps`, `ReleaseRoutes`) | `ff7cc19c8`, `058a365b1`, `ea82a47a4`, `c81bc2111`, `980aebf7e`, `bd46b014d` |
 | `engine/kontakt_limiter.rs` | the classic Limiter | `e747c01dd`, `c432e5afd` |
 | `engine/kontakt_saturation.rs` | Saturation, Enhanced and Classic modes | `0d1abd138`, `2928f5687` |
 | `engine/ksp_rand.rs` | KSP `random()` | `d3f7e1bb4` |
@@ -34,7 +34,7 @@ fit Studio's engine:
 | `engine/tm2.rs` | Time Machine II | `af3e76604`, `f91081890` |
 | `engine/kontakt_flex.rs` | the flexible envelope's stage law at its control rate; point routes | `ce0988ea7`, `7c3c77980`, `d3747195d` |
 | `engine/helpers.rs` (`kontakt_offset_frames`) | a script's start offset in f32 | `d19bc0220` |
-| `engine/inserts.rs` | the classic EQ band; the volume law's negative intensity; the centred Key Position table | `6b09e303e`, `0c7df65da`, `6fdd16667` |
+| `engine/inserts.rs` | the classic EQ band and its fused gain round trip; the volume law's negative intensity; the centred Key Position table | `6b09e303e`, `eb9e0f2e0`, `0c7df65da`, `6fdd16667` |
 | `engine/mod.rs` (`stretch_ratio`) | TM2's speed law | `f91081890` |
 | `engine/voice.rs` (`Voice::kontakt_fade_out`) | a script fade's law, a later fade taking over | `973579ac2` |
 

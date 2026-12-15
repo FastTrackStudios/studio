@@ -1503,3 +1503,25 @@ fn an_articulation_can_play_at_high_quality() {
     assert!((high[1000] - normal[1000]).abs() < 0.02 * normal[1000].abs().max(1e-3), "{} {}", high[1000], normal[1000]);
     assert!(high[..40].iter().zip(&normal[..40]).any(|(h, n)| (h - n).abs() > 1e-4));
 }
+
+/// A script's start offset on a zone that limits it (KONTRA d19bc0220):
+/// a DFD zone takes no offset once its S.Mod range is no more than the
+/// offset (`(float)range <= offset`), one that allows none takes none, and
+/// a zone without a limit takes it whole, formed in f32 and truncated.
+#[test]
+fn a_zone_ignores_a_script_offset_at_or_past_its_start_range() {
+    let engine = engine_from_styx(
+        "name \"o\"\n\
+         zones (\n\
+           {file \"a.wav\", key_min 60, key_max 60, root_key 60, start_mod 24000}\n\
+           {file \"b.wav\", key_min 61, key_max 61, root_key 61, start_mod -1}\n\
+           {file \"c.wav\", key_min 62, key_max 62, root_key 62}\n\
+         )\n",
+    );
+    let at = |ms: f32| kontakt_offset_frames(ms, 48_000);
+    assert_eq!(at(447.0), 21_455);
+    assert_eq!(engine.script_offset(0, at(500.0)), 0);
+    assert_eq!(engine.script_offset(0, at(444.0)), 21_312);
+    assert_eq!(engine.script_offset(1, at(444.0)), 0);
+    assert_eq!(engine.script_offset(2, at(500.0)), 24_000);
+}
