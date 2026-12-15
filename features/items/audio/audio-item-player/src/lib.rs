@@ -677,10 +677,20 @@ fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(
 }
 
 /// The media frame an item's clip starts on, at `rate`: where its warp
-/// plays from (its offset, unless stretch markers say otherwise).
+/// plays from (its offset, unless stretch markers say otherwise). As
+/// REAPER reads one playing at its own speed: the media's frame against
+/// the timeline's is its offset less its position, rounded once
+/// (`round((offset − position)·rate)`), so an item whose position and
+/// offset both fall between frames reads the frames REAPER does; rounding
+/// each apart was a frame off on half of them.
 pub fn first_frame(item: &Item, rate: SampleRate) -> i64 {
-    if item.stretch_markers.is_empty() && !item.reversed {
+    if item.stretch_markers.is_empty() && !item.reversed && item.rate != 1.0 {
         return rate.samples(Seconds(item.offset)).0;
+    }
+    if item.stretch_markers.is_empty() && !item.reversed {
+        let start = rate.samples(Seconds(item.position)).0;
+        let media_against_timeline = rate.samples(Seconds(item.offset - item.position)).0;
+        return (start + media_against_timeline).max(0);
     }
     Warp::of(item, f64::from(rate.hz())).at(0.0).floor().max(0.0) as i64
 }
