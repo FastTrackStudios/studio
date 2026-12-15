@@ -1,10 +1,13 @@
 //! What a VST3 host must give its plug-ins: the host application (its
-//! name), a component handler (the controller's own edits and restarts),
-//! and a stream (state in and out). And a class id as text, both ways.
+//! name, and the messages and attribute lists it makes for a plug-in's two
+//! halves to talk through), a component handler (the controller's own
+//! edits and restarts), and a stream (state in and out). And a class id as
+//! text, both ways.
 
 use std::{
     cell::RefCell,
-    ffi::c_void,
+    collections::BTreeMap,
+    ffi::{CStr, CString, c_void},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -14,11 +17,14 @@ use std::{
 use parameters::{Normalized, ParameterId};
 use plugin_host::ParameterChange;
 use vst3::{
-    Class,
+    Class, ComWrapper, Interface,
     Steinberg::{
-        IBStream, IBStreamTrait, IBStream_::IStreamSeekMode_, TUID,
-        Vst::{IComponentHandler, IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, ParamID, ParamValue, RestartFlags_, String128},
-        int32, int64, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult,
+        FIDString, IBStream, IBStreamTrait, IBStream_::IStreamSeekMode_, TUID,
+        Vst::{
+            IAttributeList, IAttributeList_::AttrID, IAttributeListTrait, IComponentHandler, IComponentHandlerTrait, IHostApplication,
+            IHostApplicationTrait, IMessage, IMessageTrait, ParamID, ParamValue, RestartFlags_, String128, TChar,
+        },
+        int32, int64, kInvalidArgument, kNoInterface, kResultFalse, kResultOk, tresult, uint32,
     },
 };
 
@@ -67,16 +73,196 @@ impl IHostApplicationTrait for HostApplication {
         kResultOk
     }
 
-    unsafe fn createInstance(&self, _: *mut TUID, _: *mut TUID, made: *mut *mut c_void) -> tresult {
-        // Messages and attribute lists aren't made for plug-ins yet: their
-        // halves talk through the host only when both are in its reach.
-        if !made.is_null() {
-            // SAFETY: the plug-in's out-parameter.
-            unsafe { *made = std::ptr::null_mut() };
+    unsafe fn createInstance(&self, class: *mut TUID, interface: *mut TUID, made: *mut *mut c_void) -> tresult {
+        if made.is_null() {
+            return kInvalidArgument;
         }
-        kNotImplemented
+        // SAFETY: the plug-in's out-parameter.
+        unsafe { *made = std::ptr::null_mut() };
+        // SAFETY: the plug-in's two ids, 16 bytes each, when given.
+        let (Some(class), Some(interface)) = (unsafe { class.as_ref() }, unsafe { interface.as_ref() }) else {
+            return kInvalidArgument;
+        };
+        // The class asked for is the interface it's asked as (the SDK's
+        // hosts take either).
+        let is = |id: &TUID, iid: &[u8; 16]| id.map(|byte| byte as u8) == *iid;
+        let wanted = |iid: &[u8; 16]| is(class, iid) || is(interface, iid);
+        let object = if wanted(&IMessage::IID) {
+            ComWrapper::new(Message::default()).to_com_ptr::<IMessage>().map(|message| message.into_raw().cast::<c_void>())
+        } else if wanted(&IAttributeList::IID) {
+            ComWrapper::new(Attributes::default()).to_com_ptr::<IAttributeList>().map(|list| list.into_raw().cast::<c_void>())
+        } else {
+            None
+        };
+        match object {
+            Some(object) => {
+                // SAFETY: the plug-in's out-parameter; the reference made is the plug-in's.
+                unsafe { *made = object };
+                kResultOk
+            }
+            None => kNoInterface,
+        }
     }
 }
+
+/// A message one half of a plug-in sends the other (`IConnectionPoint::notify`):
+/// its id and its attributes.
+pub struct Message {
+    id: RefCell<Option<CString>>,
+    attributes: ComWrapper<Attributes>,
+}
+
+impl Default for Message {
+    fn default() -> Message {
+        Message {
+            id: RefCell::new(None),
+            attributes: ComWrapper::new(Attributes::default()),
+        }
+    }
+}
+
+impl Class for Message {
+    type Interfaces = (IMessage,);
+}
+
+impl IMessageTrait for Message {
+    unsafe fn getMessageID(&self) -> FIDString {
+        self.id.borrow().as_ref().map_or(std::ptr::null(), |id| id.as_ptr())
+    }
+
+    unsafe fn setMessageID(&self, id: FIDString) {
+        // SAFETY: the plug-in's zero-ended id, when given; copied.
+        *self.id.borrow_mut() = (!id.is_null()).then(|| unsafe { CStr::from_ptr(id) }.to_owned());
+    }
+
+    unsafe fn getAttributes(&self) -> *mut IAttributeList {
+        // Not a new reference: the message keeps it (the SDK's `getAttributes`).
+        self.attributes.as_com_ref::<IAttributeList>().map_or(std::ptr::null_mut(), |list| list.as_ptr())
+    }
+}
+
+/// One attribute's value.
+#[derive(Debug, Clone, PartialEq)]
+enum Attribute {
+    Int(i64),
+    Float(f64),
+    /// UTF-16, without its ending zero.
+    Text(Vec<TChar>),
+    Bytes(Vec<u8>),
+}
+
+/// Values by name, as a message carries them.
+#[derive(Default)]
+pub struct Attributes(RefCell<BTreeMap<CString, Attribute>>);
+
+impl Class for Attributes {
+    type Interfaces = (IAttributeList,);
+}
+
+impl Attributes {
+    fn set(&self, id: AttrID, value: Attribute) -> tresult {
+        if id.is_null() {
+            return kInvalidArgument;
+        }
+        // SAFETY: the plug-in's zero-ended name; copied.
+        let name = unsafe { CStr::from_ptr(id) }.to_owned();
+        self.0.borrow_mut().insert(name, value);
+        kResultOk
+    }
+
+    fn get(&self, id: AttrID) -> Option<Attribute> {
+        // SAFETY: the plug-in's zero-ended name, when given.
+        (!id.is_null()).then(|| unsafe { CStr::from_ptr(id) }).and_then(|name| self.0.borrow().get(name).cloned())
+    }
+}
+
+impl IAttributeListTrait for Attributes {
+    unsafe fn setInt(&self, id: AttrID, value: int64) -> tresult {
+        self.set(id, Attribute::Int(value))
+    }
+
+    unsafe fn getInt(&self, id: AttrID, value: *mut int64) -> tresult {
+        match (self.get(id), value.is_null()) {
+            (Some(Attribute::Int(int)), false) => {
+                // SAFETY: the plug-in's out-parameter.
+                unsafe { *value = int };
+                kResultOk
+            }
+            _ => kResultFalse,
+        }
+    }
+
+    unsafe fn setFloat(&self, id: AttrID, value: f64) -> tresult {
+        self.set(id, Attribute::Float(value))
+    }
+
+    unsafe fn getFloat(&self, id: AttrID, value: *mut f64) -> tresult {
+        match (self.get(id), value.is_null()) {
+            (Some(Attribute::Float(float)), false) => {
+                // SAFETY: the plug-in's out-parameter.
+                unsafe { *value = float };
+                kResultOk
+            }
+            _ => kResultFalse,
+        }
+    }
+
+    unsafe fn setString(&self, id: AttrID, string: *const TChar) -> tresult {
+        if string.is_null() {
+            return kInvalidArgument;
+        }
+        // SAFETY: the plug-in's zero-ended UTF-16 string: read up to its zero.
+        let length = (0..).take_while(|at| unsafe { *string.add(*at) } != 0).count();
+        // SAFETY: `length` characters before the zero, as counted.
+        let text = unsafe { std::slice::from_raw_parts(string, length) }.to_vec();
+        self.set(id, Attribute::Text(text))
+    }
+
+    unsafe fn getString(&self, id: AttrID, string: *mut TChar, size_in_bytes: uint32) -> tresult {
+        let Some(Attribute::Text(text)) = self.get(id) else { return kResultFalse };
+        let room = size_in_bytes as usize / std::mem::size_of::<TChar>();
+        if string.is_null() || room == 0 {
+            return kInvalidArgument;
+        }
+        // As much as fits, and the ending zero.
+        let count = text.len().min(room - 1);
+        // SAFETY: the plug-in's buffer holds `room` characters; `count + 1` is no more.
+        unsafe {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), string, count);
+            *string.add(count) = 0;
+        }
+        kResultOk
+    }
+
+    unsafe fn setBinary(&self, id: AttrID, data: *const c_void, size_in_bytes: uint32) -> tresult {
+        let bytes = if size_in_bytes == 0 || data.is_null() {
+            Vec::new()
+        } else {
+            // SAFETY: the plug-in's `size_in_bytes` bytes; copied.
+            unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size_in_bytes as usize) }.to_vec()
+        };
+        self.set(id, Attribute::Bytes(bytes))
+    }
+
+    unsafe fn getBinary(&self, id: AttrID, data: *mut *const c_void, size_in_bytes: *mut uint32) -> tresult {
+        if data.is_null() || size_in_bytes.is_null() || id.is_null() {
+            return kInvalidArgument;
+        }
+        // SAFETY: the plug-in's zero-ended name.
+        let name = unsafe { CStr::from_ptr(id) };
+        let held = self.0.borrow();
+        let Some(Attribute::Bytes(bytes)) = held.get(name) else { return kResultFalse };
+        // The bytes stay where the list keeps them until it's changed or
+        // let go of (the SDK's `getBinary`): a pointer into them.
+        // SAFETY: the plug-in's out-parameters.
+        unsafe {
+            *data = bytes.as_ptr().cast();
+            *size_in_bytes = bytes.len() as uint32;
+        }
+        kResultOk
+    }
+}
+
 
 /// What the controller tells the host: its own edits (a person at its
 /// editor), and that it must be restarted or its latency changed.
@@ -225,7 +411,67 @@ impl IBStreamTrait for Stream {
 
 #[cfg(test)]
 mod tests {
+    use vst3::ComRef;
+
     use super::*;
+
+    /// A message's attribute list, as one half of a plug-in reads it.
+    fn attributes_of(message: &ComRef<'_, IMessage>) -> Option<vst3::ComPtr<IAttributeList>> {
+        // SAFETY: a live message; its list is borrowed, so it's taken as a new reference.
+        unsafe { ComRef::from_raw(message.getAttributes()) }.map(|list| list.to_com_ptr())
+    }
+
+    /// What `createInstance` makes for `iid`, as that interface.
+    fn made<I: Interface>(iid: &[u8; 16]) -> Option<vst3::ComPtr<I>> {
+        let host = ComWrapper::new(HostApplication);
+        let mut id: TUID = iid.map(|byte| byte as _);
+        let mut object = std::ptr::null_mut();
+        // SAFETY: our ids and out-parameter.
+        let result = unsafe { host.createInstance(&mut id, &mut id, &mut object) };
+        // SAFETY: what it made, with the one reference that's ours.
+        (result == kResultOk).then(|| unsafe { vst3::ComPtr::from_raw(object.cast::<I>()) }).flatten()
+    }
+
+    #[test]
+    fn the_host_makes_a_message_whose_attributes_carry_every_kind_of_value() {
+        let message = made::<IMessage>(&IMessage::IID).expect("a message");
+        // SAFETY: a live message and our zero-ended strings and values, as a plug-in uses them.
+        unsafe {
+            message.setMessageID(c"Meter".as_ptr());
+            assert_eq!(CStr::from_ptr(message.getMessageID()), c"Meter");
+            let list = attributes_of(&message.as_com_ref()).expect("its attributes");
+            assert_eq!(list.setInt(c"count".as_ptr(), -7), kResultOk);
+            assert_eq!(list.setFloat(c"level".as_ptr(), 0.25), kResultOk);
+            let text: Vec<TChar> = "dB".encode_utf16().chain([0]).map(|c| c as TChar).collect();
+            assert_eq!(list.setString(c"unit".as_ptr(), text.as_ptr()), kResultOk);
+            assert_eq!(list.setBinary(c"bytes".as_ptr(), b"abc".as_ptr().cast(), 3), kResultOk);
+            let (mut int, mut float) = (0, 0.0);
+            assert_eq!(list.getInt(c"count".as_ptr(), &mut int), kResultOk);
+            assert_eq!(list.getFloat(c"level".as_ptr(), &mut float), kResultOk);
+            assert_eq!((int, float), (-7, 0.25));
+            let mut read: [TChar; 2] = [9; 2];
+            assert_eq!(list.getString(c"unit".as_ptr(), read.as_mut_ptr(), 4), kResultOk);
+            assert_eq!(read, ['d' as TChar, 0], "cut to fit, ending in zero");
+            let (mut data, mut size) = (std::ptr::null(), 0);
+            assert_eq!(list.getBinary(c"bytes".as_ptr(), &mut data, &mut size), kResultOk);
+            assert_eq!(std::slice::from_raw_parts(data.cast::<u8>(), size as usize), b"abc");
+            assert_eq!(list.getInt(c"level".as_ptr(), &mut int), kResultFalse, "a float isn't an int");
+            assert_eq!(list.getInt(c"none".as_ptr(), &mut int), kResultFalse);
+        }
+    }
+
+    #[test]
+    fn the_host_makes_an_attribute_list_alone_and_nothing_else() {
+        let list = made::<IAttributeList>(&IAttributeList::IID).expect("a list");
+        let mut int = 0;
+        // SAFETY: a live list; our names and out-parameter.
+        unsafe {
+            list.setInt(c"n".as_ptr(), 3);
+            list.getInt(c"n".as_ptr(), &mut int);
+        }
+        assert_eq!(int, 3);
+        assert!(made::<IMessage>(&IBStream::IID).is_none());
+    }
 
     #[test]
     fn a_class_id_reads_back_as_itself() {
