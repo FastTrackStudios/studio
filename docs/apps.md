@@ -143,6 +143,29 @@ Follows from this:
   editor. Chart and lyrics are in both Session and FastTrackStudio, from the
   same crates.
 
+## Keyflow: the chart app (owner, 2026-12-15)
+
+Keyflow becomes an app of its own, `apps/keyflow`, on the phone, iPad,
+desktop and the web at **keyflow.fasttrackstudio.app**, and is also built
+into Session the way Signal is (a module of Session, not a tab of another
+app's).
+
+- **What it does:** charts, chart setlists, transposing, parts and
+  annotations, sharing a part by link, and following live playback.
+- **What it doesn't:** it has no audio engine and doesn't create or run
+  sessions. It edits the same song document that Session plays.
+- **Who it's for:** the music director putting a rehearsal's charts
+  together, and the band member who downloads it only to see the chart
+  while the leader runs Session: they open Keyflow, join the running
+  session in a tap or two, and the chart follows along, each person
+  choosing their part and transpose.
+
+The first-run journeys for both are `docs/onboarding/rehearsal-charts.md`
+and `docs/onboarding/band-member.md`. Not built yet: the crate, its web
+build (keyflow.fasttrackstudio.app serves the keyflow repository's site
+today: a landing and a one-chart editor), and Session's Chart tab as
+Keyflow.
+
 ## One shared session (owner, 2026-12-10)
 
 All three apps join **the same session**. One shared base serves every app,

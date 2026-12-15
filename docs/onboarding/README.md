@@ -5,7 +5,7 @@ integration test, where someone gets their very first open of the app and it
 walks them through, or it's simple enough that it's really obvious how to do
 what that person is trying to accomplish."
 
-This folder is that design. It names four people, the moment each one is
+This folder is that design. It names five people, the moment each one is
 done, the shortest path there, what we do for them automatically, and one
 opt-in integration test per person that drives the real app from a clean
 first launch to that moment and records the steps and the time. Each
@@ -15,8 +15,9 @@ launch, and ranks what must be built.
 | who | app | done when | today | designed |
 |---|---|---|---|---|
 | [Live tracks for church](live-tracks.md) | Session (+ fasttrackstudio.app) | their own first song plays with tracks and click, under 5 minutes; Sunday's set saved to their account under 15 | **blocked** at step 3 (sign-in wall), 9 with a new account (no org); 4 steps on the demo, if you know `/demo` exists | 4 steps to the first song; 9 to the saved set |
-| [Rehearsal charts](rehearsal-charts.md) | fasttrackstudio.app (charts from Session's crates) | every musician on the lineup has opened their own part from a link, under 10 minutes for 5 songs | **blocked** at step 2 (the hub isn't deployed; the old site asks for an org) | 7 steps for the sender, 1 for each musician |
+| [Rehearsal charts](rehearsal-charts.md) | Keyflow | every part the band needs has a link that opens that part of the set, under 10 minutes for 5 songs | **blocked** at step 3 (Keyflow's site edits one chart; no sets, parts or transpose) | 7 steps for the sender, 1 for each musician |
 | [Guitar rig](guitar-rig.md) | Signal | hears their guitar through a factory patch and changes patch, under 2 minutes | **4 steps** (3 to hear it, 1 patch press), works, with jargon on screen | 3 steps (2 to hear it) |
+| [Band member following the chart](band-member.md) | Keyflow, following Session | their part's chart follows Session's playback within two taps, under 30 seconds | **blocked** at step 1 (no Keyflow app; following Session needs a host and a pass on a command line) | 2 steps |
 | [Light show](light-show.md) | Ignition | their show's first song plays with lights following its sections on the 3D stage, under 10 minutes; DMX to their rig 10 minutes later | **blocked** at step 2 (sign-in wall); the demo has no way to add a rig or a song | 6 steps to the stage; 3 more to DMX |
 
 A step is one deliberate act: a press, a choice, a typed value, a file
@@ -27,8 +28,13 @@ dropped. Waiting and reading are not steps; they are the time.
 - **No launcher.** Each app opens straight into its main UI
   (`docs/apps.md`, "No launchers"). Onboarding never puts a page in front:
   it is the main UI's own **empty state** and a few **hints in place**.
+- **Keyflow is the chart app** (owner, 2026-12-15): `apps/keyflow` on
+  phone, iPad, desktop and keyflow.fasttrackstudio.app, and built into
+  Session as Signal is. Charts, chart sets, transpose, parts, annotations,
+  part links, following playback; no audio engine, no sessions. Every part
+  link and every "follow the chart" lands in Keyflow.
 - **The app tells us what they came for.** Someone who opened Signal came
-  for a rig; Ignition, lights; Session, tracks. We ask "what are you here
+  for a rig; Ignition, lights; Session, tracks; Keyflow, charts. We ask "what are you here
   to do?" only where an app genuinely serves several people:
   fasttrackstudio.app, and only inside its empty setlist list.
 - **One sign-in, and it comes late.** fts-auth is the only sign-in. Nothing
@@ -50,7 +56,8 @@ dropped. Waiting and reading are not steps; they are the time.
 1. **The main UI, with something already in it.** Each app opens on
    demo content that plays: Session on a short demo song (tracks and click),
    Signal on the factory rig, Ignition on a demo song on the 3D stage,
-   fasttrackstudio.app on its empty setlist list with a demo set beside it.
+   Keyflow on its chart set list with a demo set open, fasttrackstudio.app
+   on its empty setlist list with a demo set beside it.
    The demo is a real item of the app's own (a song, a profile, a show), not
    a tutorial mode, marked **Demo** where its name shows, and removed with
    one press ("Remove the demo") once the person has their own.
@@ -78,8 +85,9 @@ dropped. Waiting and reading are not steps; they are the time.
 |---|---|---|
 | the app on its own (desktop, iPhone, `<app>.fasttrackstudio.app/home`) | the main UI on its demo | that app's journey (below) |
 | a share link (`/s/<org>/<token>`) | the shared item, as a guest, in the app that owns its kind (a setlist in fasttrackstudio.app; a rig in Signal; a show in Ignition) | "Add to my library" (asks for sign-in then) and "Open in Session/Signal/Ignition" |
-| a part link from a lineup (setlist-send) | that musician's part of the set: their charts in their key, the reference | "Download my charts", "Play along" |
-| the landing's "Open <app>" or a store listing with a purpose (`?for=church`, `?for=rehearsal`, `?for=rig`, `?for=lights`) | the main UI, Start here pre-picked for that purpose | that journey's first step |
+| a part link (from Keyflow, or a lineup sent from fasttrackstudio.app) | Keyflow, on that part of the set: the charts in the part's key | "Download PDF", "Add to my Keyflow"; "Follow" when that set plays in Session |
+| Keyflow opened while Session plays on the same network (or with its join code) | Keyflow with "<set> is playing · Follow" | the part picker, then the chart following |
+| the landing's "Open <app>" or a store listing with a purpose (`?for=church`, `?for=rehearsal`, `?for=follow`, `?for=rig`, `?for=lights`) | the main UI, Start here pre-picked for that purpose | that journey's first step |
 | Planning Center ("Connect FastTrackStudio" in Planning Center, or our Connect) | fasttrackstudio.app's setlist list with the next plans imported | "Open Sunday in Session", "Send charts" |
 | a returning device | what it last had open (`docs/apps.md`) | nothing |
 
@@ -110,11 +118,12 @@ One opt-in test per journey, in the app crate's one `tests/integration.rs`
 | journey | test | crate |
 |---|---|---|
 | live tracks | `onboarding::live_tracks_for_church` | `apps/session` |
-| rehearsal charts | `onboarding::rehearsal_charts` | `apps/fasttrackstudio` |
+| rehearsal charts | `onboarding::rehearsal_charts` | `apps/keyflow` (TODO: the crate doesn't exist yet; the file sits where it will be, not built) |
+| band member | `onboarding::band_member_follows_the_chart` | `apps/keyflow` (same) |
 | guitar rig | `onboarding::guitar_rig` | `apps/signal` |
 | light show | `onboarding::light_show` | `apps/ignition` |
 
-`just test-onboarding` runs all four. Each one:
+`just test-onboarding` runs all five (the two Keyflow ones once `apps/keyflow` is a crate). Each one:
 
 - starts from a **fresh data folder** (a temp dir as `data_dir`, no config,
   no account, no remembered place) and the app's real headless window
@@ -148,17 +157,19 @@ Each journey page ranks its own. The ones several share, ranked:
 1. **The web apps land behind a sign-in wall** (Session, Ignition):
    `/home` with no account must open the app on its demo, not
    "Sign in to open your setlists". (web thread, small)
-2. **`app.fasttrackstudio.app` serves an empty page** and
+2. **There is no Keyflow app**, and two journeys start in it: `apps/keyflow`
+   opening on its chart set list, web first. (Keyflow thread)
+3. **`app.fasttrackstudio.app` serves an empty page** and
    fasttrackstudio.app/home is the old combined Studio's site: the hub
    isn't reachable. (FastTrackStudio thread, infra)
-3. **Session and Signal's web builds still land on the Overview**, against
+4. **Session and Signal's web builds still land on the Overview**, against
    "No launchers". (Session, Signal threads)
-4. **No first-run state anywhere:** no Start here, no hints, no
+5. **No first-run state anywhere:** no Start here, no hints, no
    `first_purpose`, no "dismissed" memory. One small crate
    (`features/ui/first-run`: the card, the hint, what's been seen, as a
-   contract with a file and a fake store) serves all four apps.
+   contract with a file and a fake store) serves all five apps.
    (shell/ui thread)
-5. **The headless harness reads the real clock** (`Instant::now` in
+6. **The headless harness reads the real clock** (`Instant::now` in
    `Harness::frames`): the tests can't count time until it takes a
    `ClockRef`. (Session thread, owns `apps/studio`)
 
@@ -166,7 +177,7 @@ Each journey page ranks its own. The ones several share, ranked:
 
 `shots/` holds what the walk saw on 2026-12-15, from the deployed sites in a
 fresh headless Chrome profile (`tests/web/onboarding-walk.mjs`), 1280×800
-JPEGs at quality 45: 27 shots, about 0.9 MB. The desktop and iPhone builds
+JPEGs at quality 45: 30 shots, about 1 MB. The desktop and iPhone builds
 were not walked this pass (their control servers weren't reachable from
 this machine); their "today" is read from the code and `docs/apps.md`, and
 says so.
