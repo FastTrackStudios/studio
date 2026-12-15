@@ -48,6 +48,8 @@ GUARD = re.compile(r"\b(?:assert_no_alloc|allocator_calls)\s*\(|#\[global_alloca
 FN = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+(\w+)")
 TEST_ATTRIBUTE = re.compile(r"^\s*#\[(?:\w+::)*test\b")
 IGNORED = re.compile(r"^\s*#\[ignore\b")
+# `deterministic::test! { iterations = 16; fn name(seed) { … } }`: a #[test] the macro writes.
+TEST_MACRO = re.compile(r"\bdeterministic::test!\s*\{")
 DIRECT = re.compile(r"\b(?:assert_no_alloc|allocator_calls)\s*\(")
 
 
@@ -122,19 +124,23 @@ def read_tests(text: str) -> tuple[list[str], list[str], list[str], list[str]]:
     whole_file = any(line.startswith("#![cfg(") for line in text.splitlines())
     attributes: list[str] = []
     current = ""
+    seeded = False  # inside `deterministic::test! {`, before its fn
     for line in text.splitlines():
         stripped = line.strip()
+        if TEST_MACRO.search(line):
+            seeded = True
         if stripped.startswith("#["):
             attributes.append(stripped)
             continue
         if m := FN.match(line):
             current = m.group(1)
-            if any(TEST_ATTRIBUTE.match(a) for a in attributes):
+            if seeded or any(TEST_ATTRIBUTE.match(a) for a in attributes):
                 tests.append(current)
                 if any(IGNORED.match(a) for a in attributes):
                     ignored.append(current)
                 if whole_file or any(a.startswith("#[cfg(") for a in attributes):
                     conditional.append(current)
+            seeded = False
         if stripped and not stripped.startswith("//"):
             attributes = []
         if current in tests and not stripped.startswith("//") and DIRECT.search(line) and current not in direct:

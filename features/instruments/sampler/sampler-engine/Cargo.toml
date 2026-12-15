@@ -23,6 +23,8 @@ thiserror = { workspace = true, features = ["std"] }
 time.workspace = true
 
 [dev-dependencies]
+# The control side's turns between blocks, chosen by a seed (tests/no_alloc.rs, tests/real_time.rs).
+deterministic.workspace = true
 hound = { workspace = true }
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true

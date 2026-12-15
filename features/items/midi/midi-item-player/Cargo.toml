@@ -26,3 +26,5 @@ tempo-map.workspace = true
 track.workspace = true
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
+# Edits and blocks interleaved in an order chosen by a seed (tests/no_alloc.rs).
+deterministic.workspace = true
