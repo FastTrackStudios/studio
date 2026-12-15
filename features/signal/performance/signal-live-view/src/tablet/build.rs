@@ -193,6 +193,33 @@ pub fn profile_picked(picked: &Picked) -> Option<ProfilePick> {
     })
 }
 
+/// An empty patch beside the one playing, in its stack, named apart
+/// (⌘N): played at once.
+pub fn new_empty_patch(rig: &Rig) {
+    let profile = rig.profile.peek().clone();
+    let Some((s, _)) = playing_at(&profile) else { return };
+    let names: Vec<&str> = profile.stacks[s].patches.iter().map(|q| q.name.as_str()).collect();
+    act(rig, new_preset_picked(&profile, &Picked { id: EMPTY.into(), text: free_name("New Patch", &names) }));
+}
+
+/// The patch playing copied beside it, named apart (⌘D): played at once.
+pub fn duplicate_playing(rig: &Rig) {
+    let profile = rig.profile.peek().clone();
+    let Some((s, p)) = playing_at(&profile) else { return };
+    let names: Vec<&str> = profile.stacks[s].patches.iter().map(|q| q.name.as_str()).collect();
+    let name = free_name(&profile.stacks[s].patches[p].name, &names);
+    act(rig, new_preset_picked(&profile, &Picked { id: COPY.into(), text: name }));
+}
+
+/// A new stack, last, named apart, in the next colour (⌥⌘N): its empty
+/// patch played.
+pub fn new_stack(rig: &Rig) {
+    let profile = rig.profile.peek().clone();
+    let names: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
+    let colour = STACK_COLOURS[profile.stacks.len() % STACK_COLOURS.len()].to_owned();
+    act(rig, Some(ProfileEdit::NewStack { name: free_name("New Stack", &names), colour, from: PatchFrom::Empty }));
+}
+
 /// The edit `picked` makes (if any) done; a new patch played.
 fn act(rig: &Rig, edit: Option<ProfileEdit>) {
     let Some(edit) = edit else { return };
@@ -335,7 +362,7 @@ pub fn BuildMain() -> Element {
                 ToolButton { label: "Redo", on: history.can_redo(), onclick: move |_| { redo.redo(); } }
                 span { style: "display: flex; align-items: center; height: {HIT}px; padding-left: 10px; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-size: 14px; font-weight: 700;",
                     "New preset"
-                    MoreButton { label: "New preset".to_owned(), items: new_preset_items(&profile), on_pick: new_preset }
+                    MoreButton { label: super::with_keys("New preset", super::keys::Command::NewPatch), items: new_preset_items(&profile), on_pick: new_preset }
                 }
             }
             div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; padding: 0 14px 14px;",
@@ -350,9 +377,15 @@ pub fn BuildMain() -> Element {
 /// A plain button of the Build header, dim while it can't.
 #[component]
 fn ToolButton(label: &'static str, on: bool, onclick: EventHandler<MouseEvent>) -> Element {
+    let title = match label {
+        "Undo" => super::with_keys(label, super::keys::Command::Undo),
+        "Redo" => super::with_keys(label, super::keys::Command::Redo),
+        _ => label.to_owned(),
+    };
     rsx! {
         button {
             "data-build-tool": "{label}",
+            title: "{title}",
             disabled: !on,
             style: "height: {HIT}px; padding: 0 14px; border: 1px solid {RULE_STRONG}; border-radius: {R_MD}; background: transparent; color: {pick(on, INK, INK_3)}; font-size: 14px; font-weight: 650; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| onclick.call(e),

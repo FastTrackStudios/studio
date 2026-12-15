@@ -149,6 +149,29 @@ impl Headless {
         self.held = held;
     }
 
+    /// A key pressed with modifiers held, as a person writes it (`ctrl+2`,
+    /// `cmd+shift+z`, `alt+3`, `space`): the modifiers let go after.
+    /// False when a modifier's name isn't one.
+    pub fn press(&mut self, combo: &str, now_ms: f64) -> bool {
+        let mut parts: Vec<&str> = combo.split('+').map(str::trim).collect();
+        let Some(key) = parts.pop().filter(|key| !key.is_empty()) else { return false };
+        let mut held = Modifiers::empty();
+        for part in parts {
+            held |= match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => Modifiers::CONTROL,
+                "alt" | "option" => Modifiers::ALT,
+                "shift" => Modifiers::SHIFT,
+                "cmd" | "meta" | "super" => Modifiers::META,
+                _ => return false,
+            };
+        }
+        let key = if key.eq_ignore_ascii_case("space") { " " } else { key };
+        self.hold(held);
+        self.key(key, now_ms);
+        self.hold(Modifiers::empty());
+        true
+    }
+
     fn pointer_event(&self, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
         self.pointer_event_of(at, MouseEventButton::Main, buttons)
     }

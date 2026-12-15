@@ -21,6 +21,7 @@ pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
 pub(crate) mod fx_row;
+mod keys;
 mod macros;
 mod marks;
 #[allow(dead_code)]
@@ -167,6 +168,27 @@ pub struct Around {
     /// Load the rig of this profile's name (a new one made in Build), as
     /// the rig chooser does: the app's.
     pub load_rig: Option<EventHandler<String>>,
+    /// The player's own keys (`keys.json` in Signal's home: a key-bindings
+    /// profile), replacing the defaults of the commands it binds.
+    pub keys: Option<String>,
+}
+
+/// The keys in use, for the screen's tooltips ([`keys::hint`]).
+#[derive(Clone, Copy)]
+pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
+
+/// A command's keys as this computer writes them, for a tooltip ("" when
+/// none, or no screen).
+pub(crate) fn key_hint(command: keys::Command) -> String {
+    try_consume_context::<SignalKeys>().map(|k| keys::hint(&k.0.peek(), command, keys::on_mac())).unwrap_or_default()
+}
+
+/// `label` with `command`'s keys after it, as a tooltip says it.
+pub(crate) fn with_keys(label: &str, command: keys::Command) -> String {
+    match key_hint(command) {
+        hint if hint.is_empty() => label.to_owned(),
+        hint => format!("{label} ({hint})"),
+    }
 }
 
 /// The app's loading of a rig by its profile's name, lent to Build.
@@ -411,15 +433,20 @@ fn TabletRemote(around: Option<Around>) -> Element {
     });
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
-    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig }) => {
+    let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept, own_keys) = match around {
+        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys }) => {
             if let Some(load) = load_rig {
                 provide_context(LoadRig(load));
             }
-            (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs)
+            (status, way_out, narrow, setlist, strip, engine, chart, arrangement, prefs, own_keys)
         }
-        None => (rsx! {}, None, false, None, None, None, None, None, None),
+        None => (rsx! {}, None, false, None, None, None, None, None, None, None),
     };
+    // The keys: the defaults, and the player's own over them.
+    let key_map = use_context_provider(|| {
+        let own = own_keys.as_deref().and_then(|text| serde_json::from_str::<key_bindings::Profile>(text).inspect_err(|why| tracing::warn!(%why, "signal: keys.json doesn't read")).ok());
+        SignalKeys(Signal::new(keys::bindings(own.as_ref())))
+    });
     // The layout choices: the app's at the start, each change handed back.
     let mut prefs = use_signal(|| kept.as_ref().map(|kept| kept.now).unwrap_or_default());
     let keep = kept.map(|kept| kept.on_change);
@@ -446,6 +473,44 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let setlist_shown = has_setlist && side_mode() == 2;
     rsx! {
         Frame {
+            onkeydown: {
+                let rig = rig.clone();
+                move |e: KeyboardEvent| {
+                    let held = e.modifiers();
+                    // Every key of Signal's holds a modifier: plain typing
+                    // (a name being entered) passes through.
+                    if !(held.ctrl() || held.meta() || held.alt()) {
+                        return;
+                    }
+                    let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
+                    let Some(chord) = key_bindings::Chord::from_key(&e.key().to_string(), modifiers) else { return };
+                    let Some(command) = keys::command(&key_map.0.peek(), chord) else { return };
+                    e.prevent_default();
+                    let mut view = |to: MainView| {
+                        building.set(false);
+                        middle.set(to);
+                    };
+                    match command {
+                        keys::Command::Undo => {
+                            rig.undo();
+                        }
+                        keys::Command::Redo => {
+                            rig.redo();
+                        }
+                        keys::Command::NewPatch => build::new_empty_patch(&rig),
+                        keys::Command::Duplicate => build::duplicate_playing(&rig),
+                        keys::Command::NewStack => build::new_stack(&rig),
+                        keys::Command::Perform => building.set(false),
+                        keys::Command::Build => building.set(true),
+                        keys::Command::Chart if has_chart => view(MainView::Chart),
+                        keys::Command::Chart => {}
+                        keys::Command::Routing => view(MainView::Routing),
+                        keys::Command::Browser => view(MainView::Browser),
+                        keys::Command::Arrangement => view(MainView::Arrangement),
+                        keys::Command::ProgressBar => change_prefs(&|p: &mut ViewPrefs| p.strip_shown = !p.strip_shown),
+                    }
+                }
+            },
             topbar::TopBar {
                 sidebar: sidebar(),
                 on_sidebar: move |()| sidebar.toggle(),

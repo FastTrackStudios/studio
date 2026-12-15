@@ -338,6 +338,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 Some((entry, title, on)) => rsx! { ArrangementNow { key: "{entry.0}", host: host.clone(), entry, title, on, position, playing } },
                 None => rsx! { NoArrangement { why: "No set is open: open one to see its songs' arrangements." } },
             }),
+            // The player's own keys over Signal's.
+            keys: Some(host.0.own_keys()).filter(|keys| !keys.trim().is_empty()),
             // A profile made in Build, loaded as the rig chooser loads one.
             load_rig: Some(EventHandler::new({
                 let host = host.clone();

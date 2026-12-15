@@ -27,6 +27,9 @@ dioxus.workspace = true
 serde_json.workspace = true
 # The macro bar's drags (old Signal's): the root forwards each move.
 signal-widgets.workspace = true
+# Signal's keys, as Studio's key bindings hold keys (a binding runs a call).
+key-bindings.workspace = true
+action-call.workspace = true
 
 # The routing grid's canvas, natively; a browser draws it in the DOM.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
