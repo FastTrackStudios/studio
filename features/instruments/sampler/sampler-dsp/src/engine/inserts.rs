@@ -229,18 +229,17 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
     }
     // an EQ gain route of depth 1 moves the stored dB by 12
     let span = if matches!(param, Param::EqGain(_)) { 12.0 } else { 1.0 };
+    let key = r.source.eq_ignore_ascii_case("key");
     let mut lut = [0.0; 128];
     for (v, out) in lut.iter_mut().enumerate() {
         let x = v as f32 / 127.0;
-        let shaped = if r.points.is_empty() {
-            x
-        } else {
-            kontakt_table_value(&r.points, x)
+        let shaped = match (r.points.is_empty(), key) {
+            (true, _) => x,
+            (false, false) => kontakt_table_value(&r.points, x),
+            (false, true) => centred_key_table(&r.points, x),
         };
         *out = if param == Param::Volume {
-            // Kontakt's controller volume law (KONTRA `laws::volume`, plain
-            // power for a controller): a gain, 1 at the top of the source
-            (1.0 - (1.0 - shaped) * r.intensity).max(0.0)
+            kontakt_volume_gain(shaped, r.intensity)
         } else {
             r.intensity * span * shaped
         };
@@ -265,8 +264,41 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
         env: r.env.iter().map(|e| (e.time_ms, e.level, e.curve)).collect(),
         env_depth: r.intensity * span,
         velocity: r.source.eq_ignore_ascii_case("velocity"),
-        key: r.source.eq_ignore_ascii_case("key"),
+        key,
     })
+}
+
+/// Kontakt's controller volume law, a gain from a source `x` in 0..=1
+/// (plain power, as for a controller): `1 − (1 − x)·I`, so the source pulls
+/// the level down from unity by its depth. A negative intensity mirrors the
+/// source instead, `1 − x·|I|`: full at 0, falling as the source rises.
+///
+/// Ported from KONTRA (FastTrackStudios/kontra, `crates/model/ir/src/mods.rs`
+/// `Curve::MirroredDepth` @ 0c7df65da; Apache-2.0, © DerpcatMusic and
+/// contributors); changed: power 1 only, as a free function. STRIKEFORCE
+/// 1000Drums' close groups (CC1 volume, intensity −1) were 9.78 dB loud
+/// under the unmirrored law; null vs Kontakt 8.7.1 −1.7 → −109.3 dB.
+#[must_use]
+pub fn kontakt_volume_gain(x: f32, intensity: f32) -> f32 {
+    let gain = if intensity < 0.0 {
+        1.0 + x * intensity
+    } else {
+        1.0 - (1.0 - x) * intensity
+    };
+    gain.max(0.0)
+}
+
+/// A Key Position source through its shaping table, read centred: Kontakt
+/// builds a shaped key source as `frange_bi(ftable(…)) = 2y − 1` on every
+/// route, so a table at 0.5 leaves the target where it is.
+///
+/// Ported from KONTRA (FastTrackStudios/kontra,
+/// `crates/format/kontakt/src/external.rs` `shaped_signed` @ 6fdd16667;
+/// Apache-2.0, © DerpcatMusic and contributors); changed: applied to the
+/// route's breakpoint table. MOJO 2 Alto Sax put +12 dB on every sustain
+/// its key table leaves alone without it (null −12.6 → −48.3 dB).
+fn centred_key_table(points: &[f32], x: f32) -> f32 {
+    2.0 * kontakt_table_value(points, x) - 1.0
 }
 
 /// One filter section's coefficients.
@@ -824,5 +856,67 @@ mod tests {
         let (soft, loud) = (run(10), run(100));
         assert!(soft < loud - 3.0, "soft {soft} loud {loud}");
         assert!(loud > -1.0, "loud {loud}");
+    }
+
+    #[test]
+    fn a_negative_volume_route_mirrors_its_source() {
+        // KONTRA 0c7df65da: STRIKEFORCE 1000Drums' close groups, CC1 volume
+        // at intensity −1 with CC1 set to 66 by the script, play at 1 − x.
+        let x = 66.0 / 127.0;
+        assert!((kontakt_volume_gain(x, -1.0) - (1.0 - x)).abs() < 1e-6);
+        // the unmirrored law gave 2 − x: about 9.8 dB louder
+        let loud = 20.0 * ((2.0 - x) / (1.0 - x)).log10();
+        assert!(loud > 9.0, "{loud}");
+        // full at source 0, silent at the top for |I| = 1, half depth at −0.5
+        assert_eq!(kontakt_volume_gain(0.0, -1.0), 1.0);
+        assert_eq!(kontakt_volume_gain(1.0, -1.0), 0.0);
+        assert!((kontakt_volume_gain(1.0, -0.5) - 0.5).abs() < 1e-6);
+        // a positive intensity is the plain law, unchanged
+        assert!((kontakt_volume_gain(x, 0.4) - (1.0 - (1.0 - x) * 0.4)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_negative_volume_route_runs_mirrored_in_the_chain() {
+        let route = FxRouteSpec {
+            stage: 0,
+            param: "volume".into(),
+            cc: 1,
+            intensity: -1.0,
+            lag_ms: 0.0,
+            points: vec![],
+            env: vec![],
+            source: String::new(),
+            table: vec![],
+        };
+        let plan = InsertPlan::new(&spec("eq", 0.0, vec![1000.0, 1.0, 0.0], vec![route]), 48_000.0).unwrap();
+        let g = gain_at(plan, 1000.0, 66);
+        let want = 20.0 * (1.0 - 66.0f32 / 127.0).log10();
+        assert!((g - want).abs() < 0.02, "{g} vs {want}");
+    }
+
+    #[test]
+    fn a_key_table_is_read_centred() {
+        // KONTRA 6fdd16667, MOJO 2 Alto Sax KP_EQ_GAIN_3: a key table at 0.5
+        // off its shaped keys, depth 2 (24 dB) onto a band's gain. A key the
+        // table leaves at 0.5 must leave the band where it is (it put +12 dB
+        // on every sustain read uncentred).
+        let points = vec![0.5, 0.0, 1.0, 0.5, 0.0];
+        let route = FxRouteSpec {
+            stage: 0,
+            param: "eq_gain1".into(),
+            cc: 0,
+            intensity: 2.0,
+            lag_ms: 0.0,
+            points,
+            env: vec![],
+            source: "key".into(),
+            table: vec![],
+        };
+        let plan = InsertPlan::new(&spec("eq", 0.0, vec![7470.0, 1.0, 0.0], vec![route]), 48_000.0).unwrap();
+        let st = InsertState::new(plan, 48_000.0, |_| 0).with_key(66);
+        assert!(st.tgt[0].abs() < 1e-6, "{}", st.tgt[0]);
+        // the table's ends read as the full swing either way
+        assert!((centred_key_table(&[0.0, 0.0, 1.0, 1.0, 0.0], 1.0) - 1.0).abs() < 1e-6);
+        assert!((centred_key_table(&[0.0, 0.0, 1.0, 1.0, 0.0], 0.0) + 1.0).abs() < 1e-6);
     }
 }

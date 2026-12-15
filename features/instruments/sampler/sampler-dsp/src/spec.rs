@@ -2479,7 +2479,9 @@ pub struct FxRouteSpec {
     /// `cutoff`, `resonance`, `eq_gain1`, `eq_gain2`, `eq_gain3`, or
     /// `volume`: the voice's level at its amplifier (after the chain's
     /// saturation, as its pan), by Kontakt's controller volume law
-    /// `max(0, 1 − (1 − x)·intensity)`, `stage` ignored.
+    /// `max(0, 1 − (1 − x)·intensity)` (a negative intensity mirrors the
+    /// source: `max(0, 1 − x·|intensity|)`), `stage` ignored. A `key` source
+    /// with `points` reads its table centred (`2y − 1`), as Kontakt does.
     pub param: String,
     pub cc: u8,
     #[facet(default)]
