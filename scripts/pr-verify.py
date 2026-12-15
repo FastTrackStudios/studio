@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""`just pr-verify <n>` and `just pr-merge <n>`: run a pull request's checks here, and put the result on it.
+"""`just pr-verify <n>`, `just pr-merge <n>` and `just pr-verify-full <n>`: run a pull request's checks here, and put the result on it.
 
-    scripts/pr-verify.py <n>            run the checks, post them to the PR's head commit and comment
+    scripts/pr-verify.py <n>            run the fast checks (fmt, check, clippy, layout), post them to the PR's head commit and comment
+    scripts/pr-verify.py --full <n>     every step, the tests and rt-check too (before a release; `--full --merge` merges)
     scripts/pr-verify.py --merge <n>    the same, then, only if every step passed, squash-merge it
                                         (admin, pinned to the head commit) and cancel its GitHub CI runs
     --only fmt,check    run just those steps (nothing is posted, nothing merges): for trying a step
     --no-post           run everything, print the result, post nothing (and so never merge)
     --keep              keep the scratch worktree after a merge
 
-What it does, for PR <n> (the same checks as `just ci-pr`, `.github/workflows/ci.yml`'s `PR checks`):
+What it does, for PR <n> (the first four steps are what `pr-merge` runs; the rest only with `--full`):
 
   1. Takes the PR's head commit: this worktree when its HEAD is that commit (it must be clean),
      otherwise a scratch worktree next to it (`../.pr-verify/pr-<n>`, kept for the next run's warm
@@ -65,8 +66,15 @@ DESCRIPTION_LIMIT = 140  # the Statuses API's limit
 MIN_FREE_GB = 50  # rust-build-efficiency: stop below this
 
 # Steps in the order they run; the cargo-heavy ones can't say anything when `check` failed.
-STEPS = ["fmt", "check", "clippy", "layout", "tests", "rt-check", "scripts"]
+STEPS = ["fmt", "check", "clippy", "layout", "tests", "rt-check", "scripts"]  # `--full`: before a release
+FAST_STEPS = ["fmt", "check", "clippy", "layout"]  # what `just pr-merge` runs: the compile is the check
 NEEDS_CHECK = {"clippy", "tests", "rt-check"}
+
+
+def steps_to_run(is_docs: bool, only: list[str] | None, full: bool) -> list[str]:
+    if is_docs:
+        return ["docs"]
+    return only or (STEPS if full else FAST_STEPS)
 
 # A change to one of these can change every package: no narrowing by package.
 GLOBAL_FILES = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "rustfmt.toml", "clippy.toml"}
@@ -779,8 +787,9 @@ def step_status(step: Step, host: str) -> str:
     return f"{step.description} ({duration(step.seconds)}, {host})" if step.state != "pending" else f"running on {host}"
 
 
-def run_checks(n: int, merge: bool, only: list[str] | None, post: bool, keep: bool, strict_clippy: bool) -> int:
+def run_checks(n: int, merge: bool, only: list[str] | None, post: bool, keep: bool, strict_clippy: bool, full: bool = False) -> int:
     refuse_environment()
+    os.environ.setdefault("CARGO_INCREMENTAL", "0")  # the devenv shell sets it; a host without devenv gets it here
     gh = Github()
     pr = gh.pr(n)
     if pr["state"] != "OPEN":
@@ -805,8 +814,10 @@ def run_checks(n: int, merge: bool, only: list[str] | None, post: bool, keep: bo
         return subprocess.run(["git", "grep", "-q", "-F", path, "--", "*.rs"], cwd=work, capture_output=True).returncode == 0
 
     is_docs = docs_only(changed, mentioned)
-    names = ["docs"] if is_docs else (only or STEPS)
+    names = steps_to_run(is_docs, only, full)
     run.steps = [Step(name) for name in names]
+    if not full and not is_docs and not only:
+        run.note = "Fast checks: fmt, check, clippy and layout. Tests and rt-check are not run here; `just pr-verify-full` runs them before a release."
     poster = Poster(gh if post and not only else None, run)
     if not poster.gh:
         print("pr-verify: posting nothing" + (" (--only)" if only else ""))
@@ -875,6 +886,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--only", help="comma-separated steps (" + ", ".join(STEPS) + "): nothing is posted")
     parser.add_argument("--no-post", action="store_true")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--full", action="store_true", help="every step, tests and rt-check included (`just pr-verify-full`): before a release")
     parser.add_argument("--strict-clippy", action="store_true", help="red for any clippy finding, not only those in touched files")
     args = parser.parse_args(argv[1:])
     only = args.only.split(",") if args.only else None
@@ -882,7 +894,7 @@ def main(argv: list[str]) -> int:
         parser.error(f"unknown step(s): {', '.join(bad)}")
     if args.merge and (only or args.no_post):
         parser.error("--merge needs every step and the posting")
-    return run_checks(args.pr, args.merge, only, not args.no_post, args.keep, args.strict_clippy)
+    return run_checks(args.pr, args.merge, only, not args.no_post, args.keep, args.strict_clippy, args.full)
 
 
 if __name__ == "__main__":

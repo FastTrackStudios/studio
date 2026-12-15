@@ -231,6 +231,29 @@ class DiskBetweenSteps(unittest.TestCase):
         self.assertFalse(pv.can_merge([step("fmt"), skipped], True)[0])
 
 
+class WhichSteps(unittest.TestCase):
+    def test_pr_merge_runs_the_compile_and_the_cheap_gates_and_no_tests(self):
+        self.assertEqual(pv.steps_to_run(False, None, False), ["fmt", "check", "clippy", "layout"])
+        self.assertNotIn("tests", pv.FAST_STEPS)
+        self.assertNotIn("rt-check", pv.FAST_STEPS)
+
+    def test_full_is_every_step(self):
+        self.assertEqual(pv.steps_to_run(False, None, True), pv.STEPS)
+        self.assertEqual(pv.STEPS[: len(pv.FAST_STEPS)], pv.FAST_STEPS)
+
+    def test_only_and_docs_win_over_both(self):
+        self.assertEqual(pv.steps_to_run(False, ["fmt"], True), ["fmt"])
+        self.assertEqual(pv.steps_to_run(True, ["fmt"], True), ["docs"])
+
+    def test_the_fast_steps_are_enough_to_merge(self):
+        passed = [step(name) for name in pv.FAST_STEPS]
+        self.assertTrue(pv.can_merge(passed, True)[0])
+
+    def test_the_default_run_is_the_fast_one(self):
+        import inspect
+        self.assertFalse(inspect.signature(pv.run_checks).parameters["full"].default)
+
+
 class AgainstTheBase(unittest.TestCase):
     NEW = [
         {"name": "devices::relay::reaches", "rerun": "-p studio-engine --test devices"},

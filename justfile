@@ -2,11 +2,12 @@
 # The devenv shell (direnv, or `devenv shell`) gives the toolchain, mold and kache.
 #
 # MERGING A PULL REQUEST: `just pr-merge <n>`. Not `gh pr merge` by hand.
-#   It runs `just ci-pr`'s checks on this machine (fmt, check, clippy, layout, tests, rt-check),
-#   posts each as a commit status on the PR's head (`local/fmt` … `local/ci-pr`) and one comment with
-#   the table, and only if every step passed squash-merges (admin, pinned to that commit) and cancels
-#   the PR's GitHub CI runs. So a merged PR shows what was verified, where, and how long it took.
-#   `just pr-verify <n>` is the same without the merge. docs/agents/local-ci.md has the rest.
+#   It runs the fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the
+#   affected packages, the layout gate), posts each as a commit status on the PR's head (`local/fmt` …
+#   `local/ci-pr`) and one comment with the table, and only if every step passed squash-merges
+#   (admin, pinned to that commit) and cancels the PR's GitHub CI runs. No tests, no rt-check: the
+#   compile is the check. `just pr-verify <n>` is the same without the merge; `just pr-verify-full <n>`
+#   adds the tests and rt-check, for before a release. docs/agents/local-ci.md has the rest.
 
 default:
     @just --list --unsorted
@@ -47,9 +48,9 @@ ci-pr:
     python3 -I scripts/rt-check.py
     python3 -I -m unittest discover scripts -p 'test_*.py'
 
-# A commit status per step (`local/fmt` … `local/rt-check`, then `local/ci-pr`) on the head commit, and one comment with the table.
+# A commit status per step (`local/fmt` … `local/layout`, then `local/ci-pr`) on the head commit, and one comment with the table.
 # `--only fmt,check` runs just those and posts nothing; `--no-post` posts nothing. Merges nothing.
-# Run pull request <n>'s checks here and post the result to it
+# Run pull request <n>'s fast checks here (fmt, check, clippy, layout) and post the result to it
 pr-verify n *args:
     python3 -I scripts/pr-verify.py {{n}} {{args}}
 
@@ -57,6 +58,11 @@ pr-verify n *args:
 # `pr-verify`, then merge: how every agent merges (docs/agents/local-ci.md)
 pr-merge n *args:
     python3 -I scripts/pr-verify.py --merge {{n}} {{args}}
+
+# Add `--merge` to merge it. A failing test that fails on the PR's merge base too is reported, not red; a test binary over 10 minutes is killed.
+# Every step, tests and rt-check too (what `just pr-verify` used to run): before a release
+pr-verify-full n *args:
+    python3 -I scripts/pr-verify.py --full {{n}} {{args}}
 
 # After fixing layout problems: lower layout-baseline.txt (it refuses to record a worse one)
 layout-baseline:

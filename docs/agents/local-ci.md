@@ -5,9 +5,15 @@ machine that built them (battleship, airlock) and merged at once. This is how
 that leaves the evidence on the pull request instead of nowhere.
 
 ```sh
-just pr-verify 1260     # run the checks, post them to the PR; merge nothing
-just pr-merge 1260      # the same, then merge it if every step passed
+just pr-verify 1260       # the fast checks, posted to the PR; merge nothing
+just pr-merge 1260        # the same, then merge it if every step passed
+just pr-verify-full 1260  # every step, the tests and rt-check too: before a release (add --merge to merge)
 ```
+
+The fast checks are what a pull request needs: the compile is the check (`cargo check --workspace
+--all-targets`), plus fmt on the touched files, clippy on the affected packages and the layout
+gate. The tests and rt-check are not run on a pull request: run `just pr-verify-full` between
+releases (and `main`'s own run after each merge still runs the full suite).
 
 Run it from the devenv shell of any worktree, on any host. The PR must be ready
 (not a draft), into `main`, from this repository (a fork's code isn't run here).
@@ -18,8 +24,8 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    (it must be clean); otherwise a scratch worktree beside it
    (`../.pr-verify/pr-<n>`, kept for the next run's warm `target/`, removed
    after a merge).
-2. **Runs the steps of `just ci-pr`**, each whatever the one before did, in the
-   devenv shell:
+2. **Runs the steps**, each whatever the one before did, in the devenv shell
+   (`CARGO_INCREMENTAL=0`; the first four are `pr-merge`'s, the rest `pr-verify-full`'s):
 
    | Status | What | Red when |
    |---|---|---|
@@ -32,7 +38,7 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    | `local/scripts` | the gates' own tests | one fails |
 
    A docs-only PR (Markdown no Rust source names) runs none of them and posts
-   `local/docs`. If `check` fails, clippy, tests and rt-check say "not run".
+   `local/docs`. If `check` fails, the steps after it say "not run".
 3. **Posts a commit status per step** on the head commit (pending when it starts;
    then the result, the time and the host), and `local/ci-pr`, green only when
    every step is.
@@ -44,7 +50,7 @@ Run it from the devenv shell of any worktree, on any host. The PR must be ready
    after the check is never merged unchecked), then it cancels the PR's
    in-flight GitHub CI runs. Anything red: nothing merges, the failures are printed.
 
-## A test that fails on main too
+## A test that fails on main too (`pr-verify-full`)
 
 `main` is sometimes red in a test no PR touched. A PR that merely sits on it must still merge, so
 when `local/tests` finds failures that are not in `known-failures.txt`, `pr-verify` runs *those
@@ -64,7 +70,7 @@ not `known-failures.txt`, which stays the owner's list.
 difference) is judged on Linux: run `just pr-merge <n>` on battleship, whose result decides. If it is
 green there, the PR merges; the macOS-only failure belongs to the Ignition thread's own work.
 
-## A test binary that hangs
+## A test binary that hangs (`pr-verify-full`, `just ci-pr`, main's run)
 
 `ci-tests.py` gives each test binary 10 minutes (`--binary-timeout SECONDS` or
 `CI_TEST_BINARY_TIMEOUT`; the slowest binaries take about 90 seconds). Past that it kills the test
@@ -103,6 +109,9 @@ the API failing. `main`'s run after the merge (the full suite) is unchanged: the
 
 ## Rules
 
+- No incremental builds: the devenv shell sets `CARGO_INCREMENTAL=0` (about 19 GB of incremental
+  state a worktree otherwise). Only the owner's main checkout turns it on (`devenv.local.nix`:
+  `env.CARGO_INCREMENTAL = lib.mkForce "1";`), or one command with `CARGO_INCREMENTAL=1`.
 - Builds are battleship's (Linux). Airlock is Ignition's: use it for macOS checks only.
 - No `RUSTFLAGS` or `CARGO_TARGET_DIR`, and no `RUSTC_WRAPPER` other than kache (the
   devenv shell sets that one): it refuses to run. It stops below 50 GB free on the disk
