@@ -643,3 +643,9 @@ signal-faces-gallery:
 # Signal's block inventory (docs/signal/blocks.md, blocks.json, face-gaps.txt), written from the code.
 signal-blocks:
     UPDATE_BLOCKS=1 OTEL_SDK_DISABLED=true cargo test -p signal-app --test blocks
+
+# Signal's pages gallery: every main page at desktop, iPad and iPhone sizes,
+# 2×, drawn with the demo set and the factory rig, into docs/signal/pages.
+# `just signal-pages-gallery --only perform,build --sizes 1194x834` for some.
+signal-pages-gallery *args:
+    python3 scripts/signal-pages-gallery.py {{args}}

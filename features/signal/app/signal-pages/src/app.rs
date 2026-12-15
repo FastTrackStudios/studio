@@ -33,6 +33,12 @@ pub const MODE_BAR: f64 = 44.0;
 /// Under this width (logical px) the rig's top bar is cut down.
 const UPRIGHT: f64 = 1000.0;
 
+/// Given as a root context (`signal shot --as-playing`, the pages
+/// gallery): the rig is drawn as playing though nothing loaded it (a shot
+/// plays nothing). Never in the app.
+#[derive(Clone, Copy, Debug)]
+pub struct ShownPlaying;
+
 /// Signal's window, `width` logical px wide, on `host`.
 #[component]
 pub fn SignalApp(host: HostRef, width: f64) -> Element {
@@ -642,7 +648,9 @@ fn ModeBar(
 #[component]
 fn RigPageNow(host: HostRef, page: RigPage, made: Signal<u32>, around: Option<Around>) -> Element {
     let live = use_hook(|| host.0.live());
+    let shown_playing = try_use_context::<ShownPlaying>().is_some();
     let state = match host.0.rig() {
+        _ if shown_playing => RigState::Loaded,
         RigNow::Playing { .. } | RigNow::Asked => RigState::Loaded,
         RigNow::None { failed } => RigState::Controller { failed },
         RigNow::Loading { .. } => RigState::Controller { failed: None },
