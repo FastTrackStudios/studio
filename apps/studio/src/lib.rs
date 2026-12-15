@@ -93,3 +93,6 @@ pub mod fixture_test_pane;
 pub mod surface_pane;
 pub mod studio;
 pub mod venue_read;
+
+#[cfg(test)]
+mod tests;

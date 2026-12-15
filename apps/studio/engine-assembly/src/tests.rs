@@ -1,0 +1,94 @@
+#[allow(dead_code, reason = "shared with follow.rs: preloaded.rs uses one of its songs")]
+mod follow_support;
+#[allow(dead_code)] // each old suite's port uses part of it
+mod old_support;
+// Shared with the examples (`rig_levels`, `rig_soak`), which include it by path as an outside user of this crate.
+#[path = "../tests/studio_parts/mod.rs"]
+mod studio_parts;
+// Shared with the `ignition` bench, which includes it by path as an outside user of this crate.
+#[path = "../tests/lighting_support/mod.rs"]
+mod support;
+mod template;
+mod watching;
+mod automation;
+mod chains;
+mod chart;
+mod connect_ableton;
+mod device;
+mod device_hosts;
+mod editing;
+mod effects;
+mod engine;
+mod export;
+#[cfg(unix)]
+mod follow;
+mod graph;
+mod guide;
+mod history;
+mod hosted_latency;
+mod input_monitoring;
+mod instruments;
+mod levels;
+mod lighting;
+mod lighting_busk_playback;
+mod lighting_no_allocation;
+mod live_taps;
+mod loading;
+mod media_pin;
+mod midi;
+#[cfg(unix)]
+mod midi_in;
+#[cfg(unix)]
+mod midi_out;
+#[cfg(unix)]
+mod midi_record;
+mod no_allocation;
+mod offline;
+mod old_ahead;
+mod old_locate_pdc;
+mod old_parallel;
+mod old_pdc;
+mod old_perf;
+mod old_render;
+mod old_render_graph;
+mod old_sessions;
+mod old_sleep;
+mod other_song;
+mod peaks;
+mod perf;
+mod playback_position;
+mod plugins;
+mod preloaded;
+mod prepare;
+mod presets;
+mod project;
+mod readings;
+mod recording;
+mod recording_latency;
+mod reference;
+mod reference_mode;
+mod render;
+mod render_copies;
+mod rooms;
+mod sends;
+mod served;
+mod session;
+mod setlist;
+mod show_plays;
+mod signal;
+mod signal_live;
+mod signal_view;
+mod song_analysis;
+mod streaming;
+mod surface_meters;
+mod video;
+mod video_capture;
+mod video_linked;
+mod web_fixtures;
+
+/// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
+fn target_tmpdir() -> &'static str {
+    let exe = std::env::current_exe().expect("the test program's own path");
+    let target = exe.ancestors().nth(3).expect("target/<profile>/deps/<test program>");
+    Box::leak(target.join("tmp").to_string_lossy().into_owned().into_boxed_str())
+}

@@ -954,9 +954,13 @@ impl Engine {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library = Some(library.clone());
         self.effect_library_changed();
         let (mix, project) = (Arc::downgrade(&self.mix), self.project.clone());
+        // The watcher holds the project, which holds most of the engine: it
+        // can't tell the engine is gone from `mix` alone, so the engine says so.
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        *self.effect_watch.lock().unwrap_or_else(PoisonError::into_inner) = Some(WatchStop(stop.clone()));
         let watching = std::thread::Builder::new()
             .name("effect library watch".into())
-            .spawn(move || watch_effect_library(&mix, &project, &library));
+            .spawn(move || watch_effect_library(&mix, &project, &library, &stop));
         if let Err(why) = watching {
             tracing::warn!(%why, "the effect library's folder isn't watched: hand edits play at the report timer");
         }
@@ -995,12 +999,30 @@ fn effect_library_changed(mix: &Mutex<Mix>, project: &ProjectRef) {
     }
 }
 
+/// Stops [`watch_effect_library`] when dropped: with the engine, or when
+/// another library is opened in its place.
+pub(crate) struct WatchStop(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for WatchStop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// Look at `library`'s folder every [`EFFECTS_LOOK_EVERY`] (it only stats
 /// it), making the stage again when a file changed, until the engine is
 /// gone or another library is opened.
-fn watch_effect_library(mix: &std::sync::Weak<Mutex<Mix>>, project: &ProjectRef, library: &Arc<Traced<effect_library_folder::FolderLibrary>>) {
+fn watch_effect_library(
+    mix: &std::sync::Weak<Mutex<Mix>>,
+    project: &ProjectRef,
+    library: &Arc<Traced<effect_library_folder::FolderLibrary>>,
+    stop: &std::sync::atomic::AtomicBool,
+) {
     loop {
         std::thread::sleep(EFFECTS_LOOK_EVERY);
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         let Some(mix) = mix.upgrade() else { return };
         let current = mix.lock().unwrap_or_else(PoisonError::into_inner).effect_library.clone();
         if !current.is_some_and(|current| Arc::ptr_eq(&current, library)) {

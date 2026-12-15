@@ -19,6 +19,18 @@ test *filter:
     cargo nextest run --workspace {{filter}}
     cargo test --workspace --doc
 
+# The big integration tests: they start the whole app, cross processes or machines (a relay, the phone link,
+# a sandboxed plug-in process), or take more than a few seconds. Each is `#[ignore = "integration: <what it needs>"]`,
+# in one `tests/integration/` program per crate, so `just test` skips them; run them on request and before a release.
+test-integration:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v cargo-nextest >/dev/null; then
+        cargo nextest run --workspace --run-ignored only -E 'binary(integration)'
+    else
+        cargo test --workspace --test integration -- --ignored
+    fi
+
 # Clippy for every target, warnings as errors, the crate layout rules, and the real-time proof (rt-check)
 check:
     cargo clippy --workspace --all-targets -- -D warnings
@@ -431,7 +443,7 @@ golden:
 # The showcase's tests: the kit, the gallery and the interactions, and three real windows in a session
 showcase-test:
     OTEL_SDK_DISABLED=true cargo test -q -p showcase-kit -p showcase
-    OTEL_SDK_DISABLED=true cargo test -q -p studio --features showcase --test showcase
+    OTEL_SDK_DISABLED=true cargo test -q -p studio --features showcase --lib -- tests::showcase::
 
 # Make what the README shows into docs/showcase/: the clips, the step clips, the gallery, the interactions
 showcase-publish:
@@ -489,10 +501,9 @@ theme-gallery pack="fts":
 soak-two-processes runs="25" copies="8":
     #!/usr/bin/env bash
     set -uo pipefail
-    cargo test -q -p studio --test two_processes --no-run
-    bin=$(ls -t target/debug/deps/two_processes-* | grep -v '\.d$' | head -1)
+    bin=$(cargo test -p studio --test integration --no-run 2>&1 | grep -o 'target/debug/deps/integration-[0-9a-f]*' | tail -1)
     mkdir -p target/soak && rm -f target/soak/*
-    loop() { for n in $(seq 1 {{runs}}); do "$bin" --test-threads=3 > "target/soak/$1-$n.log" 2>&1 || { echo "FAIL: copy $1, run $n (target/soak/$1-$n.log)"; touch target/soak/failed; return 1; }; rm "target/soak/$1-$n.log"; [ -e target/soak/failed ] && return 1; done; }
+    loop() { for n in $(seq 1 {{runs}}); do "$bin" --ignored two_processes:: --test-threads=3 > "target/soak/$1-$n.log" 2>&1 || { echo "FAIL: copy $1, run $n (target/soak/$1-$n.log)"; touch target/soak/failed; return 1; }; rm "target/soak/$1-$n.log"; [ -e target/soak/failed ] && return 1; done; }
     for c in $(seq 1 {{copies}}); do loop "$c" & done
     wait
     if [ -e target/soak/failed ]; then exit 1; fi

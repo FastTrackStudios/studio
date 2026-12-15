@@ -38,19 +38,6 @@ name = "golden-bench"
 path = "src/bin/golden-bench.rs"
 required-features = ["showcase"]
 
-[[test]]
-name = "harness"
-required-features = ["showcase"]
-
-# The phone's recital on its window (`cargo test -p studio --features showcase --test phone`).
-[[test]]
-name = "phone"
-required-features = ["showcase"]
-
-[[test]]
-name = "lights_link"
-required-features = ["showcase"]
-
 [features]
 default = ["window"]
 # The window on screen (app-shell on dioxus-native, Blitz): `just studio`.

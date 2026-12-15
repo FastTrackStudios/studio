@@ -570,7 +570,7 @@ architect-process-view = { git = "https://github.com/FastTrackStudios/architect"
 architect-surface = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
 architect-mcp = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
 architect-luau = { git = "https://github.com/FastTrackStudios/architect", rev = "8067eba49a3e4dc19a385dcee6a5871ebe470126" }
-layout = { git = "https://github.com/Codys-Wright/rust-best-practices", rev = "7574c0b99cb5569b4c5126cc742590abaf69916c", package = "layout" } # the style guide's tools/layout 0.2.0: several apps, an assembly per app and platform
+layout = { git = "https://github.com/Codys-Wright/rust-best-practices", rev = "2dbedf3150f6a5896c2d47b70f68b3bd6af16a37", package = "layout" } # the style guide's tools/layout 0.2.0: several apps, an assembly per app and platform
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 # Old Studio's song store read from its bytes (old-session): zstd in pure
