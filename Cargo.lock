@@ -18287,6 +18287,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation",
+ "base64 0.22.1",
  "comping",
  "curve",
  "effect-chains",
@@ -18303,6 +18304,7 @@ dependencies = [
  "rpp",
  "serde",
  "serde_json",
+ "signal",
  "tempo-map",
  "timebase",
  "track",
