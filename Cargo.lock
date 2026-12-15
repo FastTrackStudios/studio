@@ -6116,6 +6116,7 @@ name = "device-link"
 version = "26.12.3"
 dependencies = [
  "architect-surface",
+ "deterministic",
  "futures-util",
  "serde",
  "serde_json",

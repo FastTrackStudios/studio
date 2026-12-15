@@ -13,7 +13,6 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -25,7 +24,13 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
-use crate::{Access, Device, MAX_FRAME, Register, effect_of, fault, gate, now};
+use crate::{MAX_FRAME, Register, effect_of, fault, now};
+
+mod table;
+use table::{Heard, Outgoing, Table};
+
+#[cfg(test)]
+mod tests;
 
 /// Who a bearer is: the fts-auth subject, or why not.
 pub trait Verifier: Send + Sync {
@@ -86,23 +91,13 @@ impl Config {
     }
 }
 
-struct Entry {
-    device: Device,
-    tx: Option<mpsc::UnboundedSender<String>>,
-    pending: HashMap<u64, oneshot::Sender<Value>>,
-    /// Which connection registered it last.
-    session: u64,
-}
-
-#[derive(Default)]
-struct State {
-    users: HashMap<String, HashMap<String, Entry>>,
-}
+/// The table, its devices reached through their connections' writers and
+/// each request's answer awaited on a oneshot.
+type State = Table<mpsc::UnboundedSender<String>, oneshot::Sender<Value>>;
 
 struct Relay {
     config: Config,
     state: Mutex<State>,
-    next: AtomicU64,
     audit: Mutex<Option<std::fs::File>>,
 }
 
@@ -162,7 +157,7 @@ pub fn spawn(listen: &str, config: Config) -> Result<Running, String> {
 /// Serve the relay on `listener` until the task is dropped.
 pub async fn serve(listener: TcpListener, config: Config) {
     let audit = config.audit.as_ref().and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
-    let relay = Arc::new(Relay { config, state: Mutex::new(State::default()), next: AtomicU64::new(1), audit: Mutex::new(audit) });
+    let relay = Arc::new(Relay { config, state: Mutex::new(State::default()), audit: Mutex::new(audit) });
     loop {
         let Ok((stream, _)) = listener.accept().await else { continue };
         let _ = stream.set_nodelay(true);
@@ -230,49 +225,34 @@ async fn connection(stream: TcpStream, relay: Arc<Relay>) {
 type Source = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketStream<TcpStream>>;
 
 async fn device(relay: &Arc<Relay>, user: &str, first: &Value, tx: mpsc::UnboundedSender<String>, source: &mut Source) {
-    let mut registered: Register = match serde_json::from_value(first["device"].clone()) {
+    let registered: Register = match serde_json::from_value(first["device"].clone()) {
         Ok(registered) => registered,
         Err(why) => {
             let _ = tx.send(json!({ "refused": format!("a device that doesn't read: {why}") }).to_string());
             return;
         }
     };
-    if registered.device.access == Access::Off {
-        let _ = tx.send(json!({ "refused": "a device whose access is off doesn't link" }).to_string());
-        return;
-    }
-    let session = relay.next.fetch_add(1, Ordering::Relaxed);
     let id = registered.device.id.clone();
-    registered.device.online = true;
-    registered.device.seen = now();
-    {
-        let mut state = relay.state();
-        let devices = state.users.entry(user.to_owned()).or_default();
-        // The same device linking again: its old link's waiting requests end.
-        devices.insert(id.clone(), Entry { device: registered.device, tx: Some(tx.clone()), pending: HashMap::new(), session });
-    }
+    let session = match relay.state().register(user, registered.device, tx.clone(), now()) {
+        Ok(session) => session,
+        Err(why) => {
+            let _ = tx.send(json!({ "refused": why }).to_string());
+            return;
+        }
+    };
     let _ = tx.send(json!({ "registered": { "id": id, "user": user } }).to_string());
     while let Some(Ok(message)) = source.next().await {
         let Message::Text(text) = message else { continue };
         let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
-        let mut state = relay.state();
-        let Some(entry) = state.users.get_mut(user).and_then(|devices| devices.get_mut(&id)).filter(|entry| entry.session == session) else { break };
-        entry.device.seen = now();
-        if let Some(open) = frame.get("open") {
-            entry.device.open = open.clone();
-        } else if let Some(n) = frame["id"].as_u64()
-            && let Some(waiting) = entry.pending.remove(&n)
-        {
-            let _ = waiting.send(frame);
+        match relay.state().heard(user, &id, session, &frame, now()) {
+            Heard::Superseded => break,
+            Heard::Noted => {}
+            Heard::Answer(waiting) => {
+                let _ = waiting.send(frame);
+            }
         }
     }
-    let mut state = relay.state();
-    if let Some(entry) = state.users.get_mut(user).and_then(|devices| devices.get_mut(&id)).filter(|entry| entry.session == session) {
-        entry.tx = None;
-        entry.device.online = false;
-        entry.device.seen = now();
-        entry.pending.clear();
-    }
+    relay.state().gone(user, &id, session, now());
 }
 
 async fn agent(relay: &Arc<Relay>, user: &str, first: &Value, tx: mpsc::UnboundedSender<String>, source: &mut Source) {
@@ -292,12 +272,7 @@ async fn agent(relay: &Arc<Relay>, user: &str, first: &Value, tx: mpsc::Unbounde
 async fn handle(relay: &Relay, user: &str, agent: &str, frame: Value) -> Value {
     let id = frame["id"].clone();
     if frame.get("devices").is_some() {
-        let keep = relay.config.keep_seen.as_secs();
-        let mut state = relay.state();
-        let devices = state.users.entry(user.to_owned()).or_default();
-        devices.retain(|_, entry| entry.device.online || now().saturating_sub(entry.device.seen) < keep);
-        let mut listed: Vec<Device> = devices.values().map(|entry| entry.device.clone()).collect();
-        listed.sort_by(|a, b| b.online.cmp(&a.online).then(a.name.cmp(&b.name)));
+        let listed = relay.state().list(user, relay.config.keep_seen.as_secs(), now());
         return json!({ "id": id, "ok": listed });
     }
     let (Some(to), Some(request)) = (frame["to"].as_str(), frame.get("request")) else {
@@ -320,37 +295,14 @@ async fn handle(relay: &Relay, user: &str, agent: &str, frame: Value) -> Value {
 }
 
 async fn route(relay: &Relay, user: &str, to: &str, request: &Value, effect: &str, what: &str) -> Result<Value, Value> {
-    let n = relay.next.fetch_add(1, Ordering::Relaxed);
-    let waiting = {
-        let mut state = relay.state();
-        let Some(entry) = state.users.get_mut(user).and_then(|devices| devices.get_mut(to)) else {
-            return Err(fault("not_found", format!("no device {to} (studio.devices lists them)")));
-        };
-        if let Some(refused) = gate(entry.device.access, effect, what) {
-            return Err(refused);
-        }
-        let Some(tx) = entry.tx.clone() else {
-            let mut offline = fault("unavailable", format!("{} is offline (last heard from {} s ago)", entry.device.name, now().saturating_sub(entry.device.seen)));
-            offline["retry"] = json!({ "when": "later", "after_ms": 5000 });
-            return Err(offline);
-        };
-        let (answered, waiting) = oneshot::channel();
-        entry.pending.insert(n, answered);
-        let mut sent = request.clone();
-        sent["id"] = json!(n);
-        if tx.send(sent.to_string()).is_err() {
-            entry.pending.remove(&n);
-            return Err(fault("unavailable", format!("{} went offline", entry.device.name)));
-        }
-        waiting
-    };
+    let (answered, waiting) = oneshot::channel();
+    let send = Outgoing { user, to, request, effect, what };
+    let n = relay.state().send(send, answered, now(), |tx, text| tx.send(text).is_ok())?;
     match tokio::time::timeout(relay.config.answer_within, waiting).await {
         Ok(Ok(reply)) => Ok(reply),
         Ok(Err(_)) => Err(fault("unavailable", format!("{to} went offline before it answered"))),
         Err(_) => {
-            if let Some(entry) = relay.state().users.get_mut(user).and_then(|devices| devices.get_mut(to)) {
-                entry.pending.remove(&n);
-            }
+            relay.state().forget(user, to, n);
             Err(fault("unavailable", format!("{to} didn't answer within {} s", relay.config.answer_within.as_secs())))
         }
     }

@@ -27,4 +27,6 @@ tokio-tungstenite = { version = "0.30", optional = true }
 futures-util = { workspace = true, optional = true, features = ["sink"] }
 
 [dev-dependencies]
+# The relay's rules explored seed by seed (src/relay/tests.rs).
+deterministic.workspace = true
 architect-surface.workspace = true
