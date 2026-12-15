@@ -57,6 +57,15 @@ pub fn replace_block(owner: Owner, layer: &str, block: &str, processor: &Process
     ))
 }
 
+/// A hosted plug-in's block pressed "Edit": its editor window opened (a
+/// sandboxed plug-in's, by its own process). `None` for a built-in
+/// processor, which is edited by its face, or a block with no slot number.
+pub fn open_editor(block: &crate::BlockView) -> Option<SignalEdit> {
+    let hosted = PluginId::parse(&block.processor).is_ok_and(|id| id.format != plugin_host::Format::BuiltIn);
+    let slot = block.id.parse::<u64>().ok().filter(|_| hosted)?;
+    Some(SignalEdit::Plugin(plugin_host::PluginQuery::OpenEditor { slot }))
+}
+
 pub fn bypass_block(owner: Owner, layer: &str, block: &str, bypass: bool) -> SignalEdit {
     effects(owner, ChainAction::BypassBlock { layer: layer.into(), block: block.into(), bypass })
 }

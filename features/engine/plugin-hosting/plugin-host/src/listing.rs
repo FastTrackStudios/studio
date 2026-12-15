@@ -123,6 +123,11 @@ pub enum PluginQuery {
     /// one of the new build, each keeping its state, place, switches and
     /// values, while the transport runs.
     ReloadPlugin { path: String },
+    /// Open the editor window of the plug-in in `slot` (a sandboxed one's
+    /// in its own process). Open already: nothing more.
+    OpenEditor { slot: u64 },
+    /// Close the editor window of the plug-in in `slot`.
+    CloseEditor { slot: u64 },
 }
 
 /// Reloading rebuilt plug-ins. Beside [`PluginHost`](crate::PluginHost),
@@ -176,6 +181,8 @@ mod tests {
             }
         );
         assert!(query_schema().as_value().to_string().contains("reload_plugin"));
+        let open: PluginQuery = serde_json::from_str(r#"{"action": "open_editor", "slot": 7}"#).unwrap();
+        assert_eq!(open, PluginQuery::OpenEditor { slot: 7 });
         let _ = vec![EffectListing {
             slot: 1,
             place: 1,

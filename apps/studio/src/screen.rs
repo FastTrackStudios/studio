@@ -2887,6 +2887,7 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
     match edit {
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
         signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
+        signal_view_model::SignalEdit::Plugin(query) => screen.run_action(actions::Action::PluginQuery(query)),
     }
     Ok(())
 }

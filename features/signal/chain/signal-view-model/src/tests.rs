@@ -109,3 +109,21 @@ fn a_new_block_takes_the_next_id_in_the_project_and_presets_name_their_level() {
     let loaded = edit::load_preset(GUITAR, edit::PresetLevel::Chain, "p2");
     assert!(matches!(loaded, SignalEdit::Presets(signal::PresetAction::LoadChainPreset { owner: signal::Owner::Track(1), .. })));
 }
+
+#[test]
+fn a_hosted_plug_ins_block_opens_its_editor_by_its_slot_and_a_built_in_has_none() {
+    let mut chains = guitar();
+    let verb = edit::add_block(&chains, GUITAR, "Main", catalog().get("clap:com.example.verb").unwrap(), None);
+    chains = run(chains, verb);
+    let shown = view(&chains, FormFactor::Pedal);
+    let opens: Vec<(String, Option<SignalEdit>)> = shown.layers[0].blocks().map(|block| (block.id.clone(), edit::open_editor(block))).collect();
+    assert_eq!(
+        opens,
+        [
+            ("1".to_owned(), None),
+            ("2".to_owned(), None),
+            ("3".to_owned(), None),
+            ("4".to_owned(), Some(SignalEdit::Plugin(plugin_host::PluginQuery::OpenEditor { slot: 4 }))),
+        ]
+    );
+}

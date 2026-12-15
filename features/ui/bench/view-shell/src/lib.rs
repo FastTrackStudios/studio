@@ -535,6 +535,8 @@ impl Bench {
                     _ => Ok(()),
                 }
             }
+            // A plug-in's editor is the engine's: a shell with no engine has none.
+            SignalEdit::Plugin(_) => Err("plug-in editors open where the engine runs".to_string()),
         }
     }
 

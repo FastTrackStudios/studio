@@ -1893,6 +1893,8 @@ actions! {
         ListEffects "list_effects" Reads,
         ListEffectParameters "list_effect_parameters" Reads,
         ReloadPlugin "reload_plugin" Changes,
+        OpenEditor "open_editor" Changes,
+        CloseEditor "close_editor" Changes,
     }
     Workspace("workspace", workspace::WorkspaceAction, workspace::WorkspaceAction) {
         SetMode "set_mode" Changes,

@@ -438,6 +438,9 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
                     "{block.name}"
                 }
                 button { "data-block-bypass": "{id}", onclick: move |_| send(edit::bypass_block(whose, &bypass_layer, &bypass_id, !bypass)), if bypass { "Off" } else { "On" } }
+                if let Some(open) = edit::open_editor(&block) {
+                    button { "data-open-editor": "{id}", title: "Open the plug-in's own window", onclick: move |_| send(open.clone()), "Edit" }
+                }
                 if block.module.is_none() {
                     button { "data-group": "{id}", onclick: { let (layer, id) = (layer.clone(), id.clone()); move |_| send(edit::add_module(whose, &layer, &format!("m{id}"), "Module", &[id.as_str()])) }, "Group" }
                 }

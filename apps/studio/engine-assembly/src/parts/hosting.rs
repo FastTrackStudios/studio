@@ -239,6 +239,16 @@ impl Engine {
                     }
                 }
             }
+            // A hosted plug-in's editor window, opened or closed by its slot.
+            PluginQuery::OpenEditor { slot } | PluginQuery::CloseEditor { slot } => {
+                let open = matches!(query, PluginQuery::OpenEditor { .. });
+                let done = match instances.get(slot) {
+                    None => Err(PluginError::NoSuchPlugin { id: format!("slot {slot}") }),
+                    Some(instance) if open => host.open_editor(*instance).map(|token| json(serde_json::to_value(token))),
+                    Some(instance) => host.close_editor(*instance).map(|()| serde_json::Value::Null),
+                };
+                done.map_err(refused)
+            }
             PluginQuery::ReloadPlugin { path } => match reloading {
                 Some(reloading) => reloading
                     .reload(path.clone())
