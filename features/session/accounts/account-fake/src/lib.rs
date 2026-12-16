@@ -58,3 +58,6 @@ impl Accounts for ScriptedAccounts {
         self.lock().clone()
     }
 }
+
+#[cfg(test)]
+mod tests;

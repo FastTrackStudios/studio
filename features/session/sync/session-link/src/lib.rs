@@ -7,3 +7,6 @@
 
 pub mod frame;
 pub mod link;
+
+#[cfg(test)]
+mod tests;

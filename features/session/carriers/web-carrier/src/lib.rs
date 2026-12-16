@@ -187,6 +187,8 @@ impl Carrier for WebCarrier {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     #[test]

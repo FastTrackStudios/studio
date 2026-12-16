@@ -59,3 +59,6 @@ pub use estimate::{ClockEstimator, RollingWindow};
 pub use gate::PublishGate;
 pub use position::Position;
 pub use snapshot::{AudioSnapshot, ProjectId, SnapshotCell};
+
+#[cfg(test)]
+mod tests;

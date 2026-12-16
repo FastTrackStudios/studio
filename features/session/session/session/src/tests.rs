@@ -384,3 +384,5 @@ fn an_action_reads_as_json() {
     let refused = serde_json::to_value(SessionError::FollowingThemselves).unwrap();
     assert_eq!(refused, serde_json::json!({"error": "following_themselves"}));
 }
+
+mod old_live_doc;

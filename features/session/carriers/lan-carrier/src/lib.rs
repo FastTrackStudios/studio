@@ -82,3 +82,6 @@ impl Traffic {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;
