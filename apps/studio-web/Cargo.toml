@@ -18,7 +18,7 @@ path = "src/main.rs"
 
 [features]
 # Studio has every page; each split app's thin binary (apps/session-web,
-# apps/ignition-web, apps/signal-web-app) takes only its own (src/lib.rs).
+# apps/ignition-web, apps/signal on the web) takes only its own (src/lib.rs).
 default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]

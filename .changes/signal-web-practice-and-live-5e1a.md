@@ -1,5 +1,5 @@
 ---
-"signal-web-app" = "minor"
+"signal-app" = "minor"
 "studio-web" = "minor"
 "signal-live-view" = "minor"
 "signal-web" = "minor"

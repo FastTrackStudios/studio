@@ -580,7 +580,7 @@ is a thin `main` naming its app and the pages it has.
 | Studio | `apps/studio-web` | `/studio/` | every page (default), wasm-split | `signal/`, `engine/`, `stage/` |
 | Session | `apps/session-web` | `session.fasttrackstudio.app` | `chart-pages`, `session-pages` | `engine/` (the web audio engine: Synced · Follow · Full) |
 | Ignition | `apps/ignition-web` | `ignition.fasttrackstudio.app` | `lights-pages` | `stage/` (`apps/studio-web/stage-page`, base path `stage`) |
-| Signal | `apps/signal-web-app` (`signal-web` is the rig's module) | `signal.fasttrackstudio.app` | `signal-pages` | `signal/` (`apps/signal/web-assembly`'s rig) |
+| Signal | `apps/signal` itself, built for the web (`signal-web` is the rig's module) | `signal.fasttrackstudio.app` | `signal-pages` | `signal/` (`apps/signal/web-assembly`'s rig) |
 
 - (Superseded 2026-12-15, "No launchers": each opens straight into its
   main UI with the set loaded.) Each lands on a set's Overview (the `?setlist=` asked for, else the next

@@ -65,7 +65,7 @@ const APPS = [
     shows: () => `!!document.getElementById("ignition-stage-frame")`,
   },
   {
-    name: "signal", package: "signal-web-app",
+    name: "signal", package: "signal",
     places: ["Home", "Setlists", "Rig"], own: "Rig", foreign: "/sessions",
     overview: ["Overview"],
     view: ["Signal", "Switches", "Macros", "Browser"],

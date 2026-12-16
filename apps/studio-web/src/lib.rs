@@ -5,7 +5,7 @@
 //!
 //! [`launch`] starts it as one [`Product`]: Studio (every page, `studio-web`'s
 //! own binary), or one of the split apps (`apps/session-web`,
-//! `apps/ignition-web`, `apps/signal-web-app`), each a thin binary built with
+//! `apps/ignition-web`, `apps/signal`, built for the web), each a thin binary built with
 //! only its own pages. The transition (docs/apps.md, "Where it stands"): the
 //! shell moves into ui crates and an assembly per app, and the split apps'
 //! dependency on this app goes, as `ignition → studio` does on the desktop.

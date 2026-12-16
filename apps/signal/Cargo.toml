@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 default-run = "signal"
-description = "Signal, the rig: a set's songs and their rigs, Signal's view (Signal, Switches, Macros, Browser), standalone, as the show's Signal device following Session, or as a controller of that device"
+description = "Signal, the rig: a set's songs and their rigs, Signal's view (Signal, Switches, Macros, Browser), standalone, as the show's Signal device following Session, or as a controller of that device; on the desktop, the phone and the web"
 
 [package.metadata.style]
 kind = "app"
@@ -30,7 +30,9 @@ agent = ["dep:studio", "studio/window"]
 # library in the app's Documents, given the made-up set on a first launch.
 phone = ["dep:library-bundle"]
 
-[dependencies]
+# The desktop's (and the phone's): the window, the rig on the sound card,
+# the agents' side. None of it is built for the web.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # `signal mcp`: the engine and the action table it serves, as Ignition and
 # Session have them until each app has its own (docs/apps.md, "the
 # transition"). Only its headless side runs.
@@ -62,6 +64,17 @@ signal-performance.workspace = true
 signal-cues.workspace = true
 setlist.workspace = true
 song.workspace = true
+
+# The web build (`dx serve --platform web`, `just web-app-signal`): for now
+# studio-web's shell launched as Signal, with only Signal's pages. The
+# transition (docs/apps.md): the shell and each app's pages move to crates
+# of their own, and this dependency on another app goes.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+studio-web = { path = "../studio-web", default-features = false, features = ["signal-pages"] }
+# Which app of the family it is (its pill's sets, its view).
+launcher-model.workspace = true
+# dx's renderer is chosen through the package's own dioxus: the DOM.
+dioxus = { workspace = true, features = ["web"] }
 
 # iOS: the UIScene lifecycle iOS 27 requires (`ios_scene`), as Studio's phone.
 # The window as a device of its owner's: `--agents` links it to a hub.

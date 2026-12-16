@@ -10,6 +10,7 @@ devenv.local.nix
 /Peaks/
 # The made-up library's stage files (`just web-stage`): copies of lighting-data.
 /apps/studio-web/public/stage/
+/apps/signal/public/signal/
 .release-version
 
 # Python bytecode: running scripts/test_*.py must not leave the worktree dirty (pr-verify refuses a dirty one)

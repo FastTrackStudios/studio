@@ -421,7 +421,6 @@
   18 signal-view
   20 signal-view-model
    0 signal-web
-   0 signal-web-app
   13 signal-widgets
    8 slicing-dsp
    8 slip-dsp
