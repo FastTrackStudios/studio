@@ -230,7 +230,8 @@ impl FadeShape {
     /// [`FadeShape::EqualPower`], `5.1` plays as 6 and every other tenth
     /// as its whole number; anything else is linear.
     pub fn from_reaper(number: f64) -> FadeShape {
-        let whole = number.trunc();
+        // Toward zero, as `trunc` (not in `core`): REAPER's numbers are small.
+        let whole = number as i64 as f64;
         let tenth = number - whole > 0.05;
         match (whole as i32, tenth) {
             (1, true) => FadeShape::EqualPower,
