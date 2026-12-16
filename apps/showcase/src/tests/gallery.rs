@@ -5,7 +5,7 @@
 //! committed as snapshots: `just gallery --check` says which look changed.
 //! A shot that can't be taken yet is listed, so closing a gap shows up here.
 
-use showcase::{NotTaken, gallery, take};
+use crate::{NotTaken, gallery, take};
 use showcase_kit::{chrome::LOOKS, gallery::file_name};
 
 /// The shots that can't be taken yet, and why: each is a gap to close.

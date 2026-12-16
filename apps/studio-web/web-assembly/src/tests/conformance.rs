@@ -3,7 +3,7 @@
 //! needs a server: see web-drive-access.)
 
 use drive_access::{DocPath, OrgId};
-use studio_web_assembly::{AnyDrive, FakeDrive};
+use crate::{AnyDrive, FakeDrive};
 
 drive_access_conformance::suite!(|fixture: &drive_access_conformance::Fixture| {
     let fake = FakeDrive::new();

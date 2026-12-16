@@ -1,7 +1,7 @@
 //! Synced and Follow: the engine keeps to another device's transport,
 //! given its positions in the show's clock and pings to that clock.
 
-use studio_web_engine::{Command, Exchange, Leader, WebEngine};
+use crate::{Command, Exchange, Leader, WebEngine};
 use transport::TransportAction;
 
 const RATE: u32 = 48_000;

@@ -11,7 +11,7 @@ use std::{
 };
 
 use carrier::PeerId;
-use signal_assembly::{Desktop, Made, Plan};
+use crate::{Desktop, Made, Plan};
 use signal_pages::{Mode, SignalHost as _};
 use signal_performance::{LiveRig as _, Profile};
 use signal_rig_link::{Dialled, RigDial};

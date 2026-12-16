@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use signal::{Block, Chain, Patches};
 use signal_rig_link::Command;
-use signal_web::{Assets, WebRig, command};
+use crate::{Assets, WebRig, command};
 
 const RATE: u32 = 48_000;
 const QUANTUM: u32 = 128;
@@ -38,7 +38,7 @@ fn one(block: Block) -> Patches {
 
 #[test]
 fn every_engine_a_browser_has_is_made_and_sounds() {
-    for name in signal_web::effects::ENGINES.iter().chain(signal_web::effects::BLOCKS) {
+    for name in crate::effects::ENGINES.iter().chain(crate::effects::BLOCKS) {
         // The capture and the amp-sim need files: their own test below.
         if matches!(*name, "nam" | "amp-sim") {
             continue;
