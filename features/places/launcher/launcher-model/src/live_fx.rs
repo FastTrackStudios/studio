@@ -292,6 +292,9 @@ pub enum LightAsk {
     /// through the venue's roles where the desk has none of its name) and
     /// played, by its id.
     FromLibrary(String),
+    /// Another of the default venues ([`VENUES`]), by its id: its rig paired
+    /// and the desk made for it, the look playing on it.
+    Venue(String),
     /// AUTO: its queued look now (GO in auto).
     AutoGo,
     /// AUTO: another pick for the next look.
@@ -347,4 +350,28 @@ pub fn next_fx(busk: &crate::busk::Busk, kind: FxKind, palette: &[Tagged], now: 
         FxKind::Build | FxKind::Fill | FxKind::Swell => pick(palette, &[], roll, false),
     }?;
     palette.iter().find(|each| each.item == item).cloned()
+}
+
+/// The venues Ignition ships with (owner, 2026-12-15), each by the id of
+/// its folder in the lighting data and the name it's shown by. The first is
+/// the one a session with no venue plays on.
+pub const VENUES: [(&str, &str); 3] = [("room138-cbu", "The Lab"), ("riverside", "Gearbox Theater"), ("norco", "Norco Theater")];
+
+/// The name a default venue is shown by, from its id.
+#[must_use]
+pub fn venue_name(id: &str) -> Option<&'static str> {
+    VENUES.iter().find(|(venue, _)| *venue == id).map(|(_, name)| *name)
+}
+
+#[cfg(test)]
+mod venues {
+    use super::*;
+
+    #[test]
+    fn each_default_venue_is_named_and_the_lab_comes_first() {
+        assert_eq!(VENUES[0], ("room138-cbu", "The Lab"));
+        assert_eq!(venue_name("riverside"), Some("Gearbox Theater"));
+        assert_eq!(venue_name("norco"), Some("Norco Theater"));
+        assert_eq!(venue_name("somewhere"), None);
+    }
 }

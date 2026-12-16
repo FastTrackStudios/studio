@@ -835,7 +835,7 @@ pub fn LauncherPanel() -> Element {
         // Realtime here: no set, so no song's venue to show yet.
         let tab = at.read().tab().unwrap_or(Tab::Ignition);
         let alone = at.read().app.is_its_view_alone();
-        match crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE) {
+        match crate::stage_pane::venue_named(&realtime_venue(&screen.project.read())) {
             // An app that is its view alone (Ignition): its live page as a
             // set's, the Console and the stage, the set's place offering one.
             Some((venue, universes)) if alone => rsx! {
@@ -911,7 +911,13 @@ fn RealtimeDefaults() -> Element {
 /// Realtime's venue in words: the paired venue's name, else the default's
 /// while it's being paired.
 fn realtime_venue_name(project: &project::ProjectState) -> String {
-    show_import::pairing::venue(project).map_or_else(|| "Room 138".to_owned(), |venue| venue.name.clone())
+    let id = show_import::pairing::venue_of(project).unwrap_or_else(|| crate::stage_pane::REALTIME_VENUE.to_owned());
+    launcher_model::live_fx::venue_name(&id).map_or_else(|| show_import::pairing::venue(project).map_or(id, |venue| venue.name.clone()), str::to_owned)
+}
+
+/// The venue Realtime's stage shows: the one paired, else the default.
+fn realtime_venue(project: &project::ProjectState) -> String {
+    show_import::pairing::venue_of(project).unwrap_or_else(|| crate::stage_pane::REALTIME_VENUE.to_owned())
 }
 
 /// The venue Ignition shows for a song paired with none: on a phone, the

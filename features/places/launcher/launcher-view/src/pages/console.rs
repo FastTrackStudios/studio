@@ -110,6 +110,8 @@ pub fn Console(
 ) -> Element {
     let busk = use_busk();
     let send = use_send(on_light);
+    // The default venues for the venue menu, the one playing marked.
+    let venues: Vec<(&'static str, &'static str, bool)> = launcher_model::live_fx::VENUES.iter().map(|(id, name)| (*id, *name, venue.as_deref() == Some(*name))).collect();
     let chip = try_use_context::<crate::pages::live::LinkChip>();
     let mut ui = use_signal(Ui::default);
     let mut flash = use_signal(|| (String::new(), false, 0_u64));
@@ -676,7 +678,18 @@ pub fn Console(
             }
             if state.venue_pop {
                 div { class: "cn-pop", style: "top:50px;", "data-console-pop": "venue",
-                    button { class: "cn-opt on", onclick: move |_| ui.write().venue_pop = false, {venue.clone().unwrap_or_else(|| "No venue".to_owned())} }
+                    div { class: "cn-sub", span { class: "cn-k", "Venues" } }
+                    for (id, name, on) in venues.clone() {
+                        button { key: "{id}", class: if on { "cn-opt on" } else { "cn-opt" }, "data-console-venue": id,
+                            onclick: move |_| {
+                                ui.write().venue_pop = false;
+                                if !on {
+                                    on_light.call(LightAsk::Venue(id.to_owned()));
+                                }
+                            },
+                            "{name}"
+                        }
+                    }
                     if !shows.names.is_empty() {
                         div { class: "cn-sub", span { class: "cn-k", "Shows" } }
                         for name in shows.names.clone() {
