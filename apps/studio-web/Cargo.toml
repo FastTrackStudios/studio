@@ -41,6 +41,8 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 launcher-view.workspace = true
 setlist.workspace = true
+# Ignition's title bar on a laptop: the desktop's set switcher and song tabs.
+setlist-bar.workspace = true
 people.workspace = true
 # FastTrackStudio's planning pages.
 setlist-planner = { workspace = true, optional = true }
@@ -71,6 +73,9 @@ chart-apply.workspace = true
 notation-view = { workspace = true, optional = true }
 lyrics-view = { workspace = true, optional = true }
 progress-view.workspace = true
+# Ignition's arrangement on a laptop: the desktop's, the song with its lighting lanes.
+song-arrangement.workspace = true
+ignition-arrangement.workspace = true
 # Signal's tab: its pages over a rig in this page's AudioWorklet.
 signal-live-view = { workspace = true, optional = true }
 signal-performance = { workspace = true, optional = true }

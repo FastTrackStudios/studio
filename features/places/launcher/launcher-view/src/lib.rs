@@ -74,7 +74,7 @@ use pages::home::{HomeView, LightShowsView, SignalView};
 pub use pages::desk::{Picked, RigAddresses, RigTest};
 pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, now_ms, set_clock_offset};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
-pub use pages::lights::{ArrangementBar, FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
+pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
 pub use pages::starting::IgnitionStarting;
 use pages::shows::{SetlistsView, ShowView};

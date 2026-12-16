@@ -18,6 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::Affine;
 use theme::pages::{Canvas, Pages, SlotAt, Values};
@@ -147,11 +148,13 @@ pub fn Page(
             }
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let widget = use_hook({
         let (shared, size, resized) = (shared.clone(), size.clone(), resized.clone());
         move || CustomWidgetAttr::new(PageWidget { state: shared, size, resized, kept: None })
     });
-    rsx! {
+    #[cfg(not(target_arch = "wasm32"))]
+    return rsx! {
         div {
             style: "position:relative; {style}",
             object {
@@ -160,6 +163,23 @@ pub fn Page(
                 style: "position:absolute; left:0; top:0; width:100%; height:100%; display:block; pointer-events:none;",
             }
             {children}
+        }
+    };
+    // In a browser (no custom widgets in dioxus-web): the page in a canvas
+    // of its own, painted on the CPU when what it draws changes (web-canvas).
+    #[cfg(target_arch = "wasm32")]
+    {
+        let widget = use_hook({
+            let (shared, size, resized) = (shared.clone(), size.clone(), resized.clone());
+            move || web_canvas::Hosted::new(PageWidget { state: shared, size, resized, kept: None })
+        });
+        let _ = &drawn;
+        rsx! {
+            div {
+                style: "position:relative; {style}",
+                web_canvas::WidgetCanvas { widget, style: "position:absolute; left:0; top:0; display:block; pointer-events:none;" }
+                {children}
+            }
         }
     }
 }

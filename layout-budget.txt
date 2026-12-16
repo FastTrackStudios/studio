@@ -167,6 +167,7 @@
    0 history-fake
    8 hits-dsp
    0 ignition
+   7 ignition-arrangement
    2 ignition-engine
   23 ignition-library
    6 ignition-link
@@ -177,7 +178,7 @@
    2 jobs-conformance
    2 jobs-fake
   47 key-bindings
-   9 key-profiles
+  13 key-profiles
    4 key-sequence
    5 keyboard-focus
   10 keyflow-annotate
@@ -332,7 +333,7 @@
   11 realtime-thread
    7 recorder
   90 recording
-   9 reference-lane
+  13 reference-lane
   92 render
   92 render-ahead
    7 render-ahead-player
@@ -379,7 +380,7 @@
    2 set-playback-conformance
    0 set-playback-fake
   48 setlist
-   4 setlist-bar
+   7 setlist-bar
    3 setlist-conformance
    2 setlist-fake
   19 setlist-files
@@ -425,7 +426,7 @@
    8 slip-dsp
    7 socket-carrier
   49 song
-   7 song-arrangement
+  11 song-arrangement
   36 song-base
    2 song-base-project
   90 song-chart
@@ -533,7 +534,7 @@
   89 vocal-leveling
   16 vocal-leveling-dsp
   10 vst3-host
-  32 web-canvas
+  34 web-canvas
    9 web-carrier
    7 web-drive-access
    4 which-key

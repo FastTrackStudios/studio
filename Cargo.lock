@@ -10866,6 +10866,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-arrangement"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "lighting-lane",
+ "media",
+ "project",
+ "song-arrangement",
+ "song-base",
+ "timeline-lanes",
+]
+
+[[package]]
 name = "ignition-engine"
 version = "26.12.3"
 dependencies = [
@@ -21420,6 +21433,7 @@ dependencies = [
  "headless-window",
  "history",
  "hound",
+ "ignition-arrangement",
  "ignition-library",
  "ignition-link",
  "item",
@@ -21440,7 +21454,6 @@ dependencies = [
  "light-patch",
  "lighting-item",
  "lighting-item-view",
- "lighting-lane",
  "lighting-lens",
  "loading",
  "loading-view",
@@ -21520,7 +21533,6 @@ dependencies = [
  "time 26.12.3",
  "timeline",
  "timeline-editing",
- "timeline-lanes",
  "timeline-view",
  "timeline-view-model",
  "tokio",
@@ -21995,6 +22007,7 @@ dependencies = [
  "futures-channel",
  "futures-timer",
  "futures-util",
+ "ignition-arrangement",
  "item",
  "js-sys",
  "launcher-home",
@@ -22011,12 +22024,14 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
+ "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",
  "signal-live-view",
  "signal-performance",
  "song",
+ "song-arrangement",
  "song-key",
  "studio-web-assembly",
  "telemetry",
@@ -23114,6 +23129,7 @@ dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
  "theme",
+ "web-canvas",
 ]
 
 [[package]]
