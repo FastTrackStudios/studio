@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Ignition, the lights app: each song's light show played against its session's timeline, locked to the coordinator (Ableton today, Session later), with the busk, sACN out and the 3D stage"
+description = "Ignition, the lights app: each song's light show played against its session's timeline, locked to the coordinator (Ableton today, Session later), with the busk, sACN out and the 3D stage; one crate on the desktop, the phone and the web"
 
 [package.metadata.style]
 kind = "app"
@@ -42,12 +42,22 @@ name = "badge"
 required-features = ["showcase"]
 
 [dependencies]
-# For now, all of it: Studio's library launched as Ignition. The transition
-# (docs/apps.md): Ignition's pages and assembly move to crates of their own,
-# and this dependency on another app goes.
-studio = { path = "../studio", default-features = false }
 # dx's renderer is chosen through the package's own dioxus.
 dioxus.workspace = true
+
+# The desktop and the phone: for now, all of it, Studio's library launched as
+# Ignition. The transition (docs/apps.md): Ignition's pages and assembly move
+# to crates of their own, and this dependency on another app goes.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+studio = { path = "../studio", default-features = false }
+
+# The web: studio-web's shell launched as Ignition, with only Ignition's pages
+# (the same transition: the shell and each app's pages move to crates of
+# their own), and the DOM as dx's renderer.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+studio-web = { path = "../studio-web", default-features = false, features = ["lights-pages"] }
+launcher-model.workspace = true
+dioxus = { workspace = true, features = ["web"] }
 
 [dev-dependencies]
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.

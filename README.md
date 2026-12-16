@@ -9,7 +9,7 @@ Status: in development. One CalVer version for every app (`26.12.N`), Rust 1.99.
 | App | What it does | Runs on | Code | Web address |
 |---|---|---|---|---|
 | **Session** | the coordinator: setlists, songs, charts, the timeline and its playback, the mixer and editor; the show link the others follow | desktop, iOS, web | [`apps/session`](apps/session/README.md), web [`apps/session-web`](apps/session-web/README.md) | `session.fasttrackstudio.app` |
-| **Ignition** | lights: each song's light show on its timeline, the busk, DMX out, the 3D stage; `ignition mcp` for agents | desktop, iOS, web | [`apps/ignition`](apps/ignition/README.md), web [`apps/ignition-web`](apps/ignition-web/README.md) | `ignition.fasttrackstudio.app` |
+| **Ignition** | lights: each song's light show on its timeline, the busk, DMX out, the 3D stage; `ignition mcp` for agents | desktop, iOS, web | [`apps/ignition`](apps/ignition/README.md) (desktop, iOS and web) | `ignition.fasttrackstudio.app` |
 | **Signal** | the rig: profiles, patches and the live rig, patch changes following the song; loads inside Session like a plugin | desktop, iOS, web | [`apps/signal`](apps/signal/README.md), web the same crate (`just signal-serve`) | `signal.fasttrackstudio.app` |
 | **FastTrackStudio** | the organizational app: teams, events and setlist planning, shares, client mix reviews | web first, then desktop and iOS (designed) | [`apps/fasttrackstudio`](apps/fasttrackstudio/README.md) (web) | `app.fasttrackstudio.app` (landing: `fasttrackstudio.app`) |
 

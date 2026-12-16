@@ -28,7 +28,7 @@ const nodeUrl = process.env.NODE_URL && new URL(process.env.NODE_URL);
 const space = process.env.DEMO_SPACE ?? "demo";
 const APPS = [
   { name: "session", package: "session-web" },
-  { name: "ignition", package: "ignition-web" },
+  { name: "ignition", package: "ignition" },
   { name: "signal", package: "signal" },
 ];
 

@@ -9,7 +9,7 @@
 // `transport_stop` on it; the read-only tab refuses a play; a closed tab
 // goes offline and says so; the relay's audit log has a line a request.
 //
-//   node tests/web/device-check.mjs <ignition-web public dir> <ignition binary> <device-relay binary>
+//   node tests/web/device-check.mjs <ignition's web public dir> <ignition binary> <device-relay binary>
 //
 // Chrome: $CHROME, else Playwright's headless shell in ~/.cache.
 import { spawn } from "node:child_process";
@@ -22,7 +22,7 @@ import { createInterface } from "node:readline";
 
 const [bundle, ignition, relayBin] = process.argv.slice(2);
 if (!relayBin) {
-  console.error("usage: node tests/web/device-check.mjs <ignition-web public dir> <ignition binary> <device-relay binary>");
+  console.error("usage: node tests/web/device-check.mjs <ignition's web public dir> <ignition binary> <device-relay binary>");
   process.exit(2);
 }
 
@@ -180,7 +180,7 @@ async function mcp(dir, url, token) {
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 async function run() {
-  if (!existsSync(join(bundle, "index.html"))) throw new Error(`no ${bundle}/index.html: build ignition-web first`);
+  if (!existsSync(join(bundle, "index.html"))) throw new Error(`no ${bundle}/index.html: build ignition's web page first`);
   const dir = await mkdtemp(join(tmpdir(), "device-check-"));
   const token = `t-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   const relayed = await relay(dir, token);

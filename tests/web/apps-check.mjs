@@ -57,7 +57,7 @@ const APPS = [
       : `[...document.querySelectorAll("[data-session-view=Arrangement] canvas")].some((c) => c.width > 0)`,
   },
   {
-    name: "ignition", package: "ignition-web",
+    name: "ignition", package: "ignition",
     places: [], own: null, foreign: "/signal",
     // Its view alone: no Overview, Open, Back or places in front of it.
     alone: true,
