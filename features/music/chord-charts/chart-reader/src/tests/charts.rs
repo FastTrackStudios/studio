@@ -71,6 +71,21 @@ fn a_song_nobody_charted_shows_its_sections_bars_and_reads_back() {
     assert_eq!(read.at(3.0).bar, None, "in the count-in");
 }
 
+/// A section named with punctuation Keyflow's bracket can't carry (a comma
+/// ends the header: `[Ode to Joy, orchestrated here] 24` reads as no
+/// header, its bars joining the section before) is written without it, so
+/// the chart reads back with every section and bar.
+#[test]
+fn a_section_named_with_a_comma_still_reads_back_as_a_section() {
+    let regions = [region(1, 0.0, 8.0, "Fanfare"), region(2, 10.0, 18.0, "Ode to Joy (Beethoven, orchestrated here)"), region(3, 20.0, 24.0, "Going Home: coda!")];
+    let tempo = TempoMap::default();
+    let read = generated(&song(&regions, &tempo));
+    let again = written("Song", &read.summary.text).unwrap_or_else(|why| panic!("{why}\n{}", read.summary.text));
+    let sections: Vec<u32> = again.summary.sections.iter().map(|s| s.bars).collect();
+    assert_eq!(sections, [4, 1, 4, 1, 2], "{}", read.summary.text);
+    assert!(read.summary.text.contains("[Ode to Joy Beethoven orchestrated here] 4"), "{}", read.summary.text);
+}
+
 #[test]
 fn a_meter_change_is_written_where_the_tempo_map_has_one() {
     let mut three = TempoPoint::new(8.0, 120.0);

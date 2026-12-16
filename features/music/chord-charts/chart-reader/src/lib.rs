@@ -306,7 +306,11 @@ fn bar_start(tempo: &TempoMap, bar: i32) -> f64 {
 
 /// A section's header in Keyflow's language: a section word by its
 /// abbreviation (`Verse 1` is `VERSE`, numbered by the chart), else the
-/// name as a custom section (`[Tag]`).
+/// name as a custom section (`[Tag]`), with only what the bracket carries:
+/// letters, digits, spaces and `' - & / .` (Keyflow's header stops at a
+/// comma, so `[Ode to Joy, orchestrated here] 24` would be no header and
+/// its bars the section before's; `keyflow_lang`'s chordsheet import keeps
+/// the same set).
 fn header(name: &str, bars: u32) -> String {
     let base = name
         .rsplit_once(' ')
@@ -319,8 +323,9 @@ fn header(name: &str, bars: u32) -> String {
     if word && matches!(SectionType::parse(base), Ok(kind) if !matches!(kind, SectionType::Custom(_))) {
         return format!("{} {bars}", base.to_uppercase());
     }
-    let shown: String = name.chars().filter(|c| !matches!(c, '[' | ']' | '"' | ';' | '(' | ')')).collect();
-    match shown.trim() {
+    let kept: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '\'' | '-' | '&' | '/' | '.') { c } else { ' ' }).collect();
+    let shown = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    match shown.as_str() {
         "" => format!("[Bars] {bars}"),
         shown => format!("[{shown}] {bars}"),
     }
