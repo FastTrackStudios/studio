@@ -839,6 +839,7 @@ pub fn LauncherPanel() -> Element {
             // An app that is its view alone (Ignition): its live page as a
             // set's, the Console and the stage, the set's place offering one.
             Some((venue, universes)) if alone => rsx! {
+                RealtimeDefaults {}
                 IgnitionHere {
                     tab,
                     shows: launcher_model::ignition::Shows::default(),
@@ -848,8 +849,8 @@ pub fn LauncherPanel() -> Element {
                         }
                     },
                     status: "Realtime · no set loaded".to_owned(),
-                    // What the stage is, in words: not its file's id.
-                    venue: Some("Rehearsal room".to_owned()),
+                    // What the stage is, in words: the paired venue's name.
+                    venue: Some(realtime_venue_name(&screen.project.read())),
                     wide: width() > launcher_view::PHONE_WIDTH,
                     no_set: rsx! { launcher_view::NoSetPanel {} },
                 }
@@ -894,6 +895,23 @@ pub fn LauncherPanel() -> Element {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
         launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone") }
     }
+}
+
+/// Realtime made ready to play once, when it opens
+/// ([`crate::lights_busk::realtime_defaults`]: the default venue, a scheme,
+/// the desk, the default look).
+#[component]
+fn RealtimeDefaults() -> Element {
+    let screen: Screen = use_context();
+    let busk = use_context::<launcher_view::BuskShared>().0;
+    use_hook(move || crate::lights_busk::realtime_defaults(&screen, busk));
+    rsx! {}
+}
+
+/// Realtime's venue in words: the paired venue's name, else the default's
+/// while it's being paired.
+fn realtime_venue_name(project: &project::ProjectState) -> String {
+    show_import::pairing::venue(project).map_or_else(|| "Room 138".to_owned(), |venue| venue.name.clone())
 }
 
 /// The venue Ignition shows for a song paired with none: on a phone, the

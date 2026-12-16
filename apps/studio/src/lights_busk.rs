@@ -191,6 +191,92 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
     drive(screen, &state, drives);
 }
 
+/// The look Ignition opens on when nothing else is up: the factory
+/// library's Walk-in (the room before the show, warm and breathing).
+pub const DEFAULT_LOOK: &str = "walk-in";
+
+/// The colour scheme a session with none gets, so its desk has colour slots.
+pub const DEFAULT_SCHEME: &str = "Default";
+
+/// What a show brings that a session with none of it lacks, as the steps
+/// that give it (owner, 2026-12-15: Ignition opens lit and its presses
+/// play): the default venue paired (Room 138,
+/// [`crate::stage_pane::REALTIME_VENUE`]), a colour scheme in use, and the
+/// desk made from the rig. Only what's missing: a session that has each
+/// keeps its own.
+#[must_use]
+pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
+    let mut steps = Vec::new();
+    // No fixtures to play: none paired (a session can name a venue whose
+    // rig it never took in; `venue_of` reads the name).
+    if show_import::pairing::rig(project).patch.fixtures().next().is_none() {
+        steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue { venue: crate::stage_pane::REALTIME_VENUE.to_owned(), profile: None }));
+    }
+    let palettes = &project.show.palettes;
+    if palettes.scheme.is_none() {
+        if palettes.scheme_named(DEFAULT_SCHEME).is_none() {
+            let slots = [("Primary", "Deep Blue"), ("Accent", "Amber")].into_iter().map(|(slot, colour)| (slot.to_owned(), colour.to_owned())).collect();
+            steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: DEFAULT_SCHEME.to_owned(), slots, meta: palette::Meta::default() } }));
+        }
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(DEFAULT_SCHEME.to_owned()) }));
+    }
+    if project.show.desk.columns.is_empty() {
+        steps.push(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
+    }
+    steps
+}
+
+/// Realtime made ready to play: [`default_steps`] run, then, once the desk
+/// has its columns, the default look up (when nothing is up yet).
+pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
+    let screen = screen.clone();
+    spawn(async move {
+        // In order, each retried until the engine takes it: its lighting
+        // part answers a moment after the window opens ("this engine
+        // doesn't run patch_import.import_venue" before then).
+        // Taken out first: a step writes the project this would hold borrowed.
+        let steps = default_steps(&screen.project.peek());
+        for step in steps {
+            for _ in 0..100 {
+                match run_here_or_engine(&screen, step.clone()) {
+                    Ok(_) => break,
+                    Err(why) => {
+                        tracing::debug!(step = %step.name(), %why, "realtime defaults: not yet");
+                        futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+                    }
+                }
+            }
+        }
+        // The desk lands in the window's project a few frames later.
+        for _ in 0..50 {
+            if !screen.project.peek().show.desk.columns.is_empty() {
+                break;
+            }
+            futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+        }
+        if busk.peek().look.is_none() && !screen.project.peek().show.desk.columns.is_empty() {
+            from_library(&screen, busk, DEFAULT_LOOK);
+        }
+    });
+}
+
+/// `action` run as this window's person: the window's, else, when the window
+/// doesn't serve it (pairing a venue, making the desk: the engine's lighting
+/// part), the engine's, as the control socket does (`control::Host::run`).
+fn run_here_or_engine(screen: &Screen, action: actions::Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    match screen.run_request(action.clone()) {
+        Err(actions::Refusal::Action(actions::ActionError::NotServed { name })) => {
+            let Some(hub) = screen.platform.hub.as_ref() else {
+                return Err(actions::Refusal::Action(actions::ActionError::NotServed { name }));
+            };
+            let engine = hub.borrow().engine().clone();
+            let by = screen.studio().borrow().who().author;
+            engine.run(actions::Request { by, action })
+        }
+        ran => ran,
+    }
+}
+
 /// Library look `id` on the desk: seeded through the venue's roles and
 /// added when the desk has no look of its name (the effects its
 /// continuous layer needs added first). What it seeds, either way.
