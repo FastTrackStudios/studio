@@ -486,6 +486,22 @@ mod lane_rules {
         state
     }
 
+    #[test]
+    fn an_item_placed_on_a_track_without_its_lane_lands_on_no_lane() {
+        // Track 2 has no lanes: item 10 (lane 1 of track 1) dragged there plays on it.
+        let two = laned().apply(&track::TrackAction::AddTrack { track: Track::new(TrackId(2), "Gtr") }.into()).unwrap();
+        let moved = two.apply(&ItemAction::PlaceItem { id: ItemId(10), track: TrackId(2), position: 4.0, copy: None }.into()).expect("placed");
+        let item = moved.items.get(ItemId(10)).unwrap();
+        assert_eq!((item.track, item.position, item.lane), (TrackId(2), 4.0, None));
+        // A copy too, the original left on its lane.
+        let copied = two.apply(&ItemAction::PlaceItem { id: ItemId(10), track: TrackId(2), position: 4.0, copy: Some(ItemId(20)) }.into()).expect("copied");
+        assert_eq!(copied.items.get(ItemId(20)).map(|item| (item.track, item.lane)), Some((TrackId(2), None)));
+        assert_eq!(copied.items.get(ItemId(10)).map(|item| item.lane), Some(Some(l(1))));
+        // On its own track it keeps its lane.
+        let along = laned().apply(&ItemAction::PlaceItem { id: ItemId(10), track: TrackId(1), position: 12.0, copy: None }.into()).expect("placed");
+        assert_eq!(along.items.get(ItemId(10)).map(|item| item.lane), Some(Some(l(1))));
+    }
+
     /// One item (10) at 2 s with three takes, lanes 5, 6, 7; take 6 chosen.
     fn with_takes() -> ProjectState {
         let mut state = ProjectState::from_parts(
