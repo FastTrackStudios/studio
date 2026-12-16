@@ -1700,6 +1700,7 @@ pub fn ArrangementView(
                     levels: Some(levels.clone()),
                     overlay: Some(overlay.clone()),
                     edits: Some(edits.clone()),
+                    edits_changed: edits.changes(),
                     meter: meter.as_ref().map(|meter| meter.canvas.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.

@@ -242,6 +242,13 @@ impl blitz_dom::Widget for Moving {
         {
             return scene.clone();
         }
+        // A new edit cursor or time selection, first painted: how long since it was set.
+        if let Some(edits) = &self.edits
+            && self.kept.as_ref().is_none_or(|((.., edited, _), _, _)| *edited != edits.changes())
+            && let Some(at) = edits.changed_at()
+        {
+            tracing::info!(shown_ms = at.elapsed().as_secs_f64() * 1e3, changes = edits.changes(), "arrangement.edit_shown");
+        }
         let mut scene = anyrender::Scene::new();
         let span = tracing::info_span!("arrangement.paint", layer = "moving", placed = tracing::field::Empty);
         let _painting = span.enter();
@@ -305,6 +312,12 @@ pub fn Canvas(
     /// drawn on the moving layer. None: from the lanes.
     #[props(default)]
     edits: Option<crate::cursor::Edits>,
+    /// How many times the edit cursor or the time selection changed
+    /// (`Edits::changes`): a change re-renders this leaf and tells Blitz
+    /// to paint the moving layer again, as a click that moves the edit
+    /// cursor wants seen at once, with nothing else asking for a frame.
+    #[props(default)]
+    edits_changed: u64,
     /// Told of each frame, for whoever reports what the canvas costs.
     #[props(default)]
     meter: Option<crate::Meter>,
@@ -452,6 +465,7 @@ pub fn Canvas(
         }
         object {
             "data-lanes-moving": "",
+            "data-edits": "{edits_changed}",
             data: moving,
             style: "display:block; pointer-events:none; position:absolute; left:0; top:0; width:100%; height:100%;",
         }

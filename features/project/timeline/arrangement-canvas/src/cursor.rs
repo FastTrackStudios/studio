@@ -313,8 +313,9 @@ mod tests {
 /// Where the edit cursor and the time selection are (seconds), shared:
 /// set by the view as they change, drawn by the moving layer over the lanes
 /// (never the lanes: a click moving the edit cursor draws no item again).
-/// The edit cursor, the time selection, and how many times they've been set.
-type EditsNow = (Option<f64>, Option<(f64, f64)>, u64);
+/// The edit cursor, the time selection, how many times they've been set,
+/// and when they last were.
+type EditsNow = (Option<f64>, Option<(f64, f64)>, u64, Option<web_time::Instant>);
 
 #[derive(Clone, Default)]
 pub struct Edits(Rc<std::cell::Cell<EditsNow>>);
@@ -333,15 +334,15 @@ impl Edits {
 
     /// The edit cursor and the time selection now; a change is counted.
     pub fn set(&self, edit: Option<f64>, selection: Option<(f64, f64)>) {
-        let (was_edit, was_selection, changes) = self.0.get();
+        let (was_edit, was_selection, changes, _) = self.0.get();
         if (was_edit, was_selection) != (edit, selection) {
-            self.0.set((edit, selection, changes.wrapping_add(1)));
+            self.0.set((edit, selection, changes.wrapping_add(1), Some(web_time::Instant::now())));
         }
     }
 
     #[must_use]
     pub fn get(&self) -> (Option<f64>, Option<(f64, f64)>) {
-        let (edit, selection, _) = self.0.get();
+        let (edit, selection, _, _) = self.0.get();
         (edit, selection)
     }
 
@@ -349,5 +350,11 @@ impl Edits {
     #[must_use]
     pub fn changes(&self) -> u64 {
         self.0.get().2
+    }
+
+    /// When they last changed: how long a change takes to be seen.
+    #[must_use]
+    pub fn changed_at(&self) -> Option<web_time::Instant> {
+        self.0.get().3
     }
 }
