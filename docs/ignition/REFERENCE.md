@@ -1,6 +1,6 @@
 # Ignition library reference
 
-> Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
+> Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
 > **Factory library version 2026.12.15.3** · 14 looks, 4 holds, 1 overlays · 27 colour presets · 265 effects (265 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 

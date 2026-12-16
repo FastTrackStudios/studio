@@ -72,3 +72,6 @@ use patch::{PatchEntry, Placement, Quat, Vec3};
 use song_map as music;
 #[allow(unused_imports)]
 use song_map::{Bars, Position, Section, SongMap, TempoMap, TempoPoint, TimeSignature};
+
+#[cfg(test)]
+mod tests;

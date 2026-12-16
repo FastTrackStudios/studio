@@ -27,3 +27,6 @@ pub use encode::{
 };
 pub use profile::{ColorWheelSlot, DeclaredColorSpace, FixtureEmitters, FixtureProfile, typical_emitter};
 pub use table::{PatchTable, Patched, VenueFixture, profile_for, profile_of};
+
+#[cfg(test)]
+mod tests;

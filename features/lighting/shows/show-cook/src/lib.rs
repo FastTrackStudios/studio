@@ -30,3 +30,6 @@ pub mod tick;
 
 pub use list::{ListCook, ListPlayer};
 pub use stage::{Stage, StageError};
+
+#[cfg(test)]
+mod tests;

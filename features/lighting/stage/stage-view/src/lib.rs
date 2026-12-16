@@ -117,3 +117,6 @@ pub fn StageView(picture: Option<StagePicture>, width: f32, height: f32, #[props
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

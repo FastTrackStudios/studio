@@ -340,3 +340,6 @@ pub fn png(picture: &StagePicture, (width, height): (u32, u32)) -> Vec<u8> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

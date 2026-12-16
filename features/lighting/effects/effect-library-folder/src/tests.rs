@@ -94,3 +94,7 @@ fn a_file_that_never_loaded_is_listed_with_its_error() {
     assert!(all.iter().filter(|e| e.name != "half done").all(|e| e.plays));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+mod conformance;
+mod frame_allocations;
+mod show;

@@ -127,3 +127,6 @@ impl DmxOut for InstantDmxOut {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

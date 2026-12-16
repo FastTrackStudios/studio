@@ -664,6 +664,12 @@ pub fn stable_cid(source_name: &str) -> [u8; 16] {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+    mod device;
+    mod ports;
+    mod serial;
+    mod usb;
+
     use super::*;
     use std::sync::mpsc;
 

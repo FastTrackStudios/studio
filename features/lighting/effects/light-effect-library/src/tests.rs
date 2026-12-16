@@ -358,3 +358,7 @@ fn an_alias_is_the_merged_effect_with_its_song_settings() {
         assert!(library.effect(target).is_some_and(|t| t.alias.is_none()), "{}: alias of {target:?}, which isn't an effect", effect.name);
     }
 }
+
+mod frames;
+mod library;
+mod phaser;

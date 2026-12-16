@@ -22,3 +22,6 @@ pub mod mib;
 pub use draft::{Edits, merge, reposition, reposition_from_sidecar};
 pub use generate::{Kind, Roles, generate};
 pub use mib::{set_class_timing, set_mib};
+
+#[cfg(test)]
+mod tests;

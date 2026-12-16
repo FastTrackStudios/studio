@@ -439,3 +439,6 @@ impl ShowControl {
         self.controller.control.publish(lights).map_err(|_| CommandError::NotTaken)
     }
 }
+
+#[cfg(test)]
+mod tests;
