@@ -183,20 +183,28 @@ fn column_of<'d>(desk: &'d PhoneDesk, group: &str, family: Family) -> Option<&'d
     desk.groups.iter().find(|g| g.name == group).and_then(|g| g.column(family))
 }
 
-/// The level entry nearest `level` (off for none) and the master that
-/// makes it exact.
+/// The column's fullest level entry and the master that makes it `level`
+/// exactly (0: dark, at a master of 0). Every step of a look plays the
+/// same entry in a column, so the energy fader fades between steps rather
+/// than snapping from one entry to another at the halfway point (owner,
+/// 2026-12-15: a fade from Even to Soft dropped in one jump). A column with
+/// no level entry: its off.
 pub(crate) fn level_entry(column: &DeskColumn, level: f32) -> Option<SeedColumn> {
-    if level <= 0.001 {
-        let off = column.entries.iter().find(|e| e.off).or_else(|| column.entries.iter().filter(|e| e.level.is_some()).min_by(|a, b| a.level.unwrap_or(1.0).total_cmp(&b.level.unwrap_or(1.0))))?;
-        return Some(SeedColumn { column: column.id, entry: off.id, level: if off.off { None } else { Some(0.0) } });
-    }
-    let entry = column
+    let fullest = column
         .entries
         .iter()
         .filter(|e| !e.off && e.level.is_some_and(|l| l > 0.0))
-        .min_by(|a, b| (a.level.unwrap_or(1.0) - level).abs().total_cmp(&(b.level.unwrap_or(1.0) - level).abs()))?;
-    let made = entry.level.unwrap_or(1.0);
-    Some(SeedColumn { column: column.id, entry: entry.id, level: Some((level / made).clamp(0.0, 1.0)) })
+        .max_by(|a, b| a.level.unwrap_or(1.0).total_cmp(&b.level.unwrap_or(1.0)));
+    match fullest {
+        Some(entry) => {
+            let made = entry.level.unwrap_or(1.0);
+            Some(SeedColumn { column: column.id, entry: entry.id, level: Some((level.max(0.0) / made).clamp(0.0, 1.0)) })
+        }
+        None => {
+            let off = column.entries.iter().find(|e| e.off)?;
+            Some(SeedColumn { column: column.id, entry: off.id, level: None })
+        }
+    }
 }
 
 /// The colour entry for `slot` of `preset`: the entry named its colour,
