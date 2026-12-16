@@ -192,9 +192,9 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
 }
 
 /// The look Ignition opens on when nothing else is up: the factory
-/// library's Default (the band evenly lit, every hit and fill playing; a
-/// hold like Walk-in takes no hits).
-pub const DEFAULT_LOOK: &str = "default";
+/// library's Walk-in (owner, 2026-12-15: the room before the show). A hold,
+/// so hits wait for a look; Default is the library's playable stage.
+pub const DEFAULT_LOOK: &str = "walk-in";
 
 /// The colour scheme a session with none gets, so its desk has colour slots.
 pub const DEFAULT_SCHEME: &str = "Default";
@@ -577,6 +577,9 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         !matches!(
             d,
             Drive::Freeze(_) | Drive::Release | Drive::Masters(_) | Drive::View(_) | Drive::Audition(_) | Drive::SongCues(_)
+            // A look reads the desk only when its front layer isn't kept
+            // (`LAYER`): an energy fader's moves build none.
+            | Drive::Look { .. }
         )
     });
     // Built once, before the batch's presses, when any drive reads it; a
