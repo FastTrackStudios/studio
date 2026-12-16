@@ -3,3 +3,6 @@
 
 #[cfg(feature = "trigger-ui")]
 pub mod ui;
+
+#[cfg(test)]
+mod tests;

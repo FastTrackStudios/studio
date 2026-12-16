@@ -42,8 +42,3 @@ parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
-
-[[test]]
-name = "parameters"
-path = "tests/parameters.rs"
-required-features = ["trigger-native"]

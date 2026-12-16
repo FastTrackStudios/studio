@@ -275,3 +275,6 @@ pub fn align_audio(
         frame_rate,
     })
 }
+
+#[cfg(test)]
+mod tests;

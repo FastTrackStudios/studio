@@ -55,3 +55,6 @@ pub use tape_delay::{SaturationType, TapeSpeed, TapeVoice};
 pub(crate) fn pan_gains(pan: f64) -> (f64, f64) {
     dsp_core::audio::stereo::pan_equal_power(pan)
 }
+
+#[cfg(test)]
+mod tests;

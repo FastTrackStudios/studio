@@ -623,3 +623,6 @@ impl Processor for TriggerProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

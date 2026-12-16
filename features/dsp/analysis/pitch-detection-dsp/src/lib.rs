@@ -24,3 +24,6 @@ pub use dna::{DnaConfig, DnaEngine, NoteSpan, SeparatedNote};
 pub use model::{NoteBlob, PitchDoc, WarpMarker, decompose};
 pub use note::{Note, NoteConfig, segment_notes};
 pub use tracker::{TrackConfig, TrackedNote, spans_from_frames, track_notes};
+
+#[cfg(test)]
+mod tests;
