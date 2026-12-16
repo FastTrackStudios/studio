@@ -504,6 +504,12 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
     drive_with(screen, busk, drives, None);
 }
 
+thread_local! {
+    /// The front layer last laid, and the look, focus and leads it was
+    /// worked out for: an energy move alone lays it again as it was.
+    static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
+}
+
 /// How long a hit or fill plays at least: a tap's release waits this long
 /// after its press; held longer, it lets go when it's let go (owner,
 /// 2026-12-15: a tap fired a flash too short to see).
@@ -604,15 +610,26 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
             Drive::Look { look, energy, focus, fade } => {
                 let Some(id) = look_id(screen, &look) else { continue };
                 let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade) });
-                let desk = desk();
                 // The front layer by focus, unless the look has its own at
-                // this focus.
-                let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
-                if !own {
-                    let leads = lead_groups(screen, desk, &busk.leads);
-                    desk.focus_layer(focus, &leads).into_iter().for_each(|one| press(screen, one));
-                    desk.lead_aim(&busk.leads).into_iter().for_each(|one| press(screen, one));
-                }
+                // this focus: worked out from the desk once for a look,
+                // focus and leads, then laid again as kept (an energy
+                // fader's every move reads no desk; the recall above lets
+                // the layer go each time).
+                let key = (look.clone(), focus.to_bits(), busk.leads.clone());
+                let kept = LAYER.with_borrow(|kept| kept.as_ref().filter(|(was, _)| *was == key).map(|(_, presses)| presses.clone()));
+                let presses = kept.unwrap_or_else(|| {
+                    let desk = desk();
+                    let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
+                    let presses: Vec<DeskPress> = if own {
+                        Vec::new()
+                    } else {
+                        let leads = lead_groups(screen, desk, &busk.leads);
+                        desk.focus_layer(focus, &leads).into_iter().chain(desk.lead_aim(&busk.leads)).collect()
+                    };
+                    LAYER.with_borrow_mut(|kept| *kept = Some((key, presses.clone())));
+                    presses
+                });
+                presses.into_iter().for_each(|one| press(screen, one));
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
             // A hold let go: only what it took, and the show seen again (no
