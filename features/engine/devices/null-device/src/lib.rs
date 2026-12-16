@@ -183,3 +183,6 @@ impl AudioDevice for NullDevice {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

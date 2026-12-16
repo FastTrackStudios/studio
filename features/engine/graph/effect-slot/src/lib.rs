@@ -581,3 +581,6 @@ impl Processor for Unavailable {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

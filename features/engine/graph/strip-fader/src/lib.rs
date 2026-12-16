@@ -507,3 +507,6 @@ impl StripFaderProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

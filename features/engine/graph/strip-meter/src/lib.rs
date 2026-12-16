@@ -189,3 +189,6 @@ impl Processor for StripMeterProcessor {
         self.clips.set(self.clipped);
     }
 }
+
+#[cfg(test)]
+mod tests;

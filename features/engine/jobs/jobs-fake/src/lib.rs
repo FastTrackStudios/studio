@@ -57,3 +57,6 @@ impl Jobs for BoardJobs {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

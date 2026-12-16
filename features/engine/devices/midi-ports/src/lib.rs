@@ -519,6 +519,9 @@ architect::rt::count_allocations!();
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+    mod ports;
+
     use super::*;
 
     /// A message's whole way, once everything is made: it arrives, the

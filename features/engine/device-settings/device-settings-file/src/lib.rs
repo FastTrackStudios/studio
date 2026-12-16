@@ -197,3 +197,6 @@ impl DeviceSettingsStore for SettingsFile {
         self.held.lock().unwrap_or_else(PoisonError::into_inner).trouble.clone()
     }
 }
+
+#[cfg(test)]
+mod tests;

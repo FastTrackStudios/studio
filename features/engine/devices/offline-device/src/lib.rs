@@ -150,6 +150,8 @@ pub fn save_wav(rendered: &Rendered, path: &Path) -> Result<(), hound::Error> {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     /// The config the tests open with: blocks of at most 100 frames.

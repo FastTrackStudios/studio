@@ -97,3 +97,6 @@ impl Graph for FakeGraph {
         description
     }
 }
+
+#[cfg(test)]
+mod tests;

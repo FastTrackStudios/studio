@@ -1521,3 +1521,6 @@ unsafe fn run(core: &Core, schedule: &Schedule, s: usize, fill: &Fill<'_>, block
     } = node;
     recorder.time(budget, || processor.process(block, &Inputs::new(inputs), &mut Outputs::new(outputs)));
 }
+
+#[cfg(test)]
+mod tests;

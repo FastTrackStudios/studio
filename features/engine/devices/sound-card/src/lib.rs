@@ -587,6 +587,8 @@ impl Interleaver {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use time::SampleRate;
 
     use super::*;

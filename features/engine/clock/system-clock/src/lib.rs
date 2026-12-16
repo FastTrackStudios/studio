@@ -32,6 +32,8 @@ impl Clock for SystemClock {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     architect::rt::count_allocations!();
