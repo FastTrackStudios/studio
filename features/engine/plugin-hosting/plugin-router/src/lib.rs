@@ -320,3 +320,6 @@ impl plugin_host::TimelineFeed for PluginRouter {
         backend.feed.as_ref().map_or(Ok(false), |feed| feed.playback_claimed(inner))
     }
 }
+
+#[cfg(test)]
+mod tests;

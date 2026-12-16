@@ -3,21 +3,21 @@
 //! contract's.
 
 mod hosted {
-    use plugin_host_fake::{FakeHost, gain};
+    use crate::{FakeHost, gain};
 
     plugin_host_conformance::suite!(FakeHost::new, gain());
 }
 
 mod built_in {
-    use plugin_host_fake::{FakeHost, tone};
+    use crate::{FakeHost, tone};
 
     plugin_host_conformance::suite!(FakeHost::new, tone());
 }
 
 mod gain_sound {
-    processor_conformance::suite!(|| plugin_host_fake::audio::GainSound(std::sync::Arc::default()));
+    processor_conformance::suite!(|| crate::audio::GainSound(std::sync::Arc::default()));
 }
 
 mod tone_sound {
-    processor_conformance::suite!(|| plugin_host_fake::audio::ToneSound::new(std::sync::Arc::default(), 48_000.0));
+    processor_conformance::suite!(|| crate::audio::ToneSound::new(std::sync::Arc::default(), 48_000.0));
 }

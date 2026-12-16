@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use plugin_host::{Format, InstanceAction, PlacedBecause, Placement, Placing, PluginHost, Purpose};
 use plugin_host_fake::{FakeHost, gain};
-use plugin_router::{Backend, PluginRouter, Sandbox, Setup};
+use crate::{Backend, PluginRouter, Sandbox, Setup};
 
 fn backend(host: &Arc<FakeHost>) -> Backend {
     Backend {

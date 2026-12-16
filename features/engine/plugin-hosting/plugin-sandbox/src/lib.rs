@@ -30,3 +30,6 @@ pub use crate::{
     host::Wait,
     sandboxed::{Latencies, SandboxedProcessor, Watch},
 };
+
+#[cfg(test)]
+mod tests;

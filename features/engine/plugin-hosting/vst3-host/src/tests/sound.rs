@@ -18,7 +18,7 @@ use processor::{Format as Buffers, Processor, Rig};
 use test_plugins::sound;
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
-use vst3_host::{Setup, Vst3Host};
+use crate::{Setup, Vst3Host};
 
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
@@ -43,7 +43,7 @@ fn gain_delay() -> PluginId {
 }
 
 /// An instance, active and processing, and its sound.
-fn running(host: &Vst3Host, max_frames: u32) -> (InstanceId, vst3_host::Vst3Processor) {
+fn running(host: &Vst3Host, max_frames: u32) -> (InstanceId, crate::Vst3Processor) {
     let instance = host.instantiate(gain_delay()).unwrap();
     host.execute(InstanceAction::Activate {
         instance,

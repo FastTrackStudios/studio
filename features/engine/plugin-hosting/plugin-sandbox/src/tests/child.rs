@@ -13,7 +13,7 @@ use audio::Audio;
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{Descriptor, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, State};
 use plugin_host_fake::FakeHost;
-use plugin_sandbox::{
+use crate::{
     Latencies, SandboxedProcessor, Watch,
     child::{self, Opened},
     region::{Region, Shape},

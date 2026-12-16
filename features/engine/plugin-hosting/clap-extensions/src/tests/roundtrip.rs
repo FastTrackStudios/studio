@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 
 use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
-use clap_extensions::host::{
+use crate::host::{
     EventSink, HostActions, HostActionsLookup, HostActionsVtable, SignalPluginClient,
 };
-use clap_extensions::plugin::{HostActionsClient, SignalPlugin, SignalPluginLookup, SignalVtable};
-use clap_extensions::{ExtError, ModSourceInfo, sys};
+use crate::plugin::{HostActionsClient, SignalPlugin, SignalPluginLookup, SignalVtable};
+use crate::{ExtError, ModSourceInfo, sys};
 
 // ── A host with actions ─────────────────────────────────────────────────
 
@@ -131,7 +131,7 @@ unsafe extern "C" fn plugin_get_extension(
     if id == sys::FTS_EXT_SIGNAL {
         SignalVtable::<ByPluginData>::as_ptr()
     } else if id == sys::FTS_EXT_SIGNAL_REVISIONS {
-        clap_extensions::plugin::SignalRevisionsVtable::<ByPluginData>::as_ptr()
+        crate::plugin::SignalRevisionsVtable::<ByPluginData>::as_ptr()
     } else {
         std::ptr::null()
     }

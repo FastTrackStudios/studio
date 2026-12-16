@@ -337,3 +337,6 @@ fn lay_out_vst3(library: &Path, folder: &Path, name: &str) -> Result<PathBuf, St
     std::fs::rename(&staging, &bundle).map_err(fail)?;
     Ok(bundle)
 }
+
+#[cfg(test)]
+mod tests;

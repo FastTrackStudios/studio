@@ -11,7 +11,7 @@ use std::{
 
 use audio::Audio;
 use plugin_host::{AudioPort, Ports};
-use plugin_sandbox::{
+use crate::{
     Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},

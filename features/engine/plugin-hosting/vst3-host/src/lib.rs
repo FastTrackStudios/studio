@@ -654,3 +654,6 @@ fn send_all(made: &Made, values: &mut rtrb::Producer<(u32, f64)>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use parameters::ParameterId;
 use plugin_host::{EditorWindows, Format, InstanceAction, Latency, Lifecycle, PluginError, PluginHost, PluginId, Tail};
 use plugin_host_fake::windows::{FakeWindow, FakeWindows};
-use vst3_host::{Setup, Vst3Host};
+use crate::{Setup, Vst3Host};
 
 fn host_with(editors: bool) -> Vst3Host {
     Vst3Host::new(Setup {
