@@ -974,11 +974,19 @@ impl Screen {
         // Only project actions are one step together. Anything else runs one
         // a frame: a transport command is applied by the next audio block,
         // and the one after it is checked against what blocks have applied
-        // (the loop range, then looping on over it).
+        // (the loop range, then looping on over it). The project actions
+        // leading the list are still one step, now (tracks deleted, then
+        // let go of: one undo, not one track a frame).
         if actions.iter().any(|action| action.project().is_none()) {
+            let leading = actions.iter().take_while(|action| action.project().is_some()).count();
             let mut actions = actions.into_iter();
-            if let Some(first) = actions.next() {
-                self.run_action(first);
+            match leading {
+                0 => {
+                    if let Some(first) = actions.next() {
+                        self.run_action(first);
+                    }
+                }
+                _ => self.run_actions(actions.by_ref().take(leading).collect()),
             }
             self.deferred.borrow_mut().extend(actions);
             return;
