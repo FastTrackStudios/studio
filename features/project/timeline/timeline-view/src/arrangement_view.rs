@@ -302,6 +302,11 @@ pub fn ArrangementView(
     /// The playhead, in seconds: a signal read only by the cursor's own
     /// leaf (see [`ArrangePreview`]'s `play_position`).
     play_position: ReadSignal<f32>,
+    /// Whether the transport plays, as it says: the play cursor glides
+    /// only then, and lands exactly where it's put otherwise. None: it
+    /// guesses from how the position moves.
+    #[props(default)]
+    playing: Option<ReadSignal<bool>>,
     /// Where every edit goes: the project's, the timeline's and the
     /// transport's actions.
     execute: Callback<Edit, Result<(), Refusal>>,
@@ -466,6 +471,8 @@ pub fn ArrangementView(
     // Where the play cursor is: fed from the transport by a leaf of its own
     // (no element: the canvas draws it, gliding between reports).
     let play = use_hook(arrangement_canvas::Play::new);
+    // Bumped by `PlayFeed` when the play cursor jumps: the canvas repaints it.
+    let play_jumps = use_signal(|| 0u64);
     // The strips' levels, for the heads' meters: copied in by a leaf of its
     // own, so a meter moving renders nothing else, and no element.
     let levels = use_hook(arrangement_canvas::Levels::new);
@@ -1676,7 +1683,7 @@ pub fn ArrangementView(
                 // The lanes painted by themselves (grid, grounds, items),
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
-                PlayFeed { position: play_position, play: play.clone() }
+                PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
                 if let Some((open, field)) = choosing_input() {
@@ -1701,6 +1708,7 @@ pub fn ArrangementView(
                     overlay: Some(overlay.clone()),
                     edits: Some(edits.clone()),
                     edits_changed: edits.changes(),
+                    play_jumps: Some(play_jumps.into()),
                     meter: meter.as_ref().map(|meter| meter.canvas.clone()),
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
@@ -2577,8 +2585,23 @@ fn MeterCopy(levels: arrangement_canvas::Levels, strips: Vec<String>) -> Element
 /// The transport's position, told to the canvas's play cursor: a leaf of
 /// its own, so the playhead moving renders nothing else, and no element.
 #[component]
-fn PlayFeed(position: ReadSignal<f32>, play: arrangement_canvas::Play) -> Element {
-    play.report(f64::from(position()), web_time::Instant::now());
+fn PlayFeed(position: ReadSignal<f32>, playing: Option<ReadSignal<bool>>, play: arrangement_canvas::Play, jumps: Signal<u64>) -> Element {
+    // After the render: a jump bumps `jumps`, which the canvas reads.
+    use_effect(move || {
+        let (at, now) = (f64::from(position()), web_time::Instant::now());
+        let jumped = match playing {
+            Some(playing) => play.report_playing(at, playing(), now),
+            None => {
+                let before = play.jumps().0;
+                play.report(at, now);
+                play.jumps().0 != before
+            }
+        };
+        if jumped {
+            let mut jumps = jumps;
+            jumps += 1;
+        }
+    });
     rsx! {}
 }
 

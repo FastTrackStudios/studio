@@ -3593,6 +3593,9 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let (pointing, scrolling) = (screen.clone(), screen.scroll);
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
+    // Whether the transport plays: the arrangement's play cursor glides only then.
+    let transport = screen.transport;
+    let playing = use_memo(move || transport.read().playing);
     let keyed = screen.clone();
     rsx! {
         div {
@@ -3607,6 +3610,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 project,
                 timeline,
                 play_position: screen.playhead,
+                playing: Some(playing.into()),
                 execute,
                 track_panel_width: tcp,
                 // The window's title bar carries its commands (`WindowButtons`);
