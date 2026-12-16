@@ -1382,7 +1382,10 @@ impl Screen {
         if let Some(screen) = platform.screen.borrow().as_ref() {
             return screen.clone();
         }
-        let screen = Screen::new(platform.clone());
+        // Its signals belong to the window's root, not to whichever part
+        // made it first: a part that mounts again (a hot-patch remounts the
+        // window's content) finds this same screen, its signals still there.
+        let screen = dioxus::dioxus_vdom::Runtime::current().in_scope(ScopeId::ROOT, || Screen::new(platform.clone()));
         *platform.screen.borrow_mut() = Some(screen.clone());
         screen
     }

@@ -140,7 +140,8 @@ serve app *args="":
     esac
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
     cd "apps/{{app}}"
-    RUSTC_WRAPPER="" exec "${DX:-dx}" serve --platform desktop -p "$package" --bin "$bin" --hot-patch true {{args}}
+    # The app at warnings: its spans at info fill the log at hundreds of MB an hour.
+    RUSTC_WRAPPER="" RUST_LOG="${RUST_LOG:-warn}" exec "${DX:-dx}" serve --platform desktop -p "$package" --bin "$bin" --hot-patch true {{args}}
 
 # The app on a session folder (made if it isn't there) or a .rpp, in a window.
 # `--people 2` opens a second person's window. Built first, then run with the

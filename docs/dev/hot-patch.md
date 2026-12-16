@@ -13,7 +13,7 @@ DX=/Volumes/dev-drive/tools/dx-430cfb5/bin/dx just serve session   # voyager
 That is, from the app's folder:
 
 ```bash
-RUSTC_WRAPPER="" dx serve --platform desktop -p session-app --bin session --hot-patch true
+RUSTC_WRAPPER="" RUST_LOG=warn dx serve --platform desktop -p session-app --bin session --hot-patch true
 ```
 
 - **dx:** `dioxus 0.8.0-alpha.3 (430cfb5)`, the rev the workspace pins
@@ -71,7 +71,12 @@ dx rebuilds and relaunches by itself for these, or press `r`:
   initialisers, `main`, anything done once at start. The patch applies, but
   you only see it after a relaunch.
 - **`Cargo.toml` changes**: dependencies, features, a new crate.
-- **statics and thread-locals that already hold a value.**
+- **statics and thread-locals:** patched code gets its own copy of each.
+  So a thread-local that one window writes and another reads (a pop-out
+  handed what to show) is empty to the patched reader. Relaunch.
+- **a hook added to a component that's already mounted:** the window
+  panics ("Encountered panic"). Its hooks must stay in the same order
+  while it lives.
 
 ## When the fat link fails
 
@@ -93,6 +98,24 @@ undefined symbols: Rust's std (`__rdl_alloc`, `rust_begin_unwind`,
   dependency cache. Until then, `just serve` turns kache off.
 - **Not the cause:** files saved while dx is building, which was this doc's
   first guess.
+
+## A patch remounts the window's content
+
+dx applies a patch, then Dioxus mounts the window's content again. Studio's
+`Screen` is cached per window (`Screen::of`), so the remount finds the same
+one, and it's built in the root scope, so its signals outlive the remount.
+Before that, its signals belonged to whichever component built it first.
+Every patch dropped them, and anything still holding the screen panicked on
+its next read: the title bar, which the shell keeps, and background futures.
+Keep long-lived state there, or in the root scope, not in a component that
+can remount.
+
+## When the window panics
+
+A panicked window stays open, and the process keeps running. Stop it
+before you relaunch (dx's `r`, or quit Session). Otherwise the new window
+*joins* the old process's session as a collaborator ("Session — Me
+(joined)").
 
 ## Its log
 
