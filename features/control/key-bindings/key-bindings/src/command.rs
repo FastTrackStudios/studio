@@ -138,6 +138,130 @@ pub enum Command {
     ToggleBrowser,
     /// The inspector shown in the window it was pressed in, or hidden (I).
     ToggleInspector,
+    /// A kind of instrument's tracks added at the selection, its folder and
+    /// what's in it, as one step: the track templates of the Organize and
+    /// Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`,
+    /// the REAPER configuration's empty-TCP-area toolbar).
+    CreateNewTracks { tracks: NewTracks },
+}
+
+/// The kinds of instrument a [`Command::CreateNewTracks`] adds, in the
+/// order the REAPER configuration's toolbar shows them (its empty-TCP-area
+/// toolbar, `reaper-menu.ini`). What each adds (which folders, which
+/// tracks) is the timeline's (`timeline-view-model`'s `kits`), from the
+/// golden template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTracks {
+    DrumKit,
+    ElectronicDrums,
+    Percussion,
+    BassGuitar,
+    SynthBass,
+    ElectricGuitar,
+    AcousticGuitar,
+    Keys,
+    Synth,
+    LeadVocals,
+    BackgroundVocals,
+    OrchestralWoodwinds,
+    OrchestralBrass,
+    OrchestralStrings,
+    OrchestralPercussion,
+    Sfx,
+}
+
+impl NewTracks {
+    /// Every kind, in the toolbar's order.
+    pub const ALL: [NewTracks; 16] = [
+        NewTracks::DrumKit,
+        NewTracks::ElectronicDrums,
+        NewTracks::Percussion,
+        NewTracks::BassGuitar,
+        NewTracks::SynthBass,
+        NewTracks::ElectricGuitar,
+        NewTracks::AcousticGuitar,
+        NewTracks::Keys,
+        NewTracks::Synth,
+        NewTracks::LeadVocals,
+        NewTracks::BackgroundVocals,
+        NewTracks::OrchestralWoodwinds,
+        NewTracks::OrchestralBrass,
+        NewTracks::OrchestralStrings,
+        NewTracks::OrchestralPercussion,
+        NewTracks::Sfx,
+    ];
+
+    /// Its name as JSON says it: `drum_kit`.
+    pub fn slug(self) -> &'static str {
+        match self {
+            NewTracks::DrumKit => "drum_kit",
+            NewTracks::ElectronicDrums => "electronic_drums",
+            NewTracks::Percussion => "percussion",
+            NewTracks::BassGuitar => "bass_guitar",
+            NewTracks::SynthBass => "synth_bass",
+            NewTracks::ElectricGuitar => "electric_guitar",
+            NewTracks::AcousticGuitar => "acoustic_guitar",
+            NewTracks::Keys => "keys",
+            NewTracks::Synth => "synth",
+            NewTracks::LeadVocals => "lead_vocals",
+            NewTracks::BackgroundVocals => "background_vocals",
+            NewTracks::OrchestralWoodwinds => "orchestral_woodwinds",
+            NewTracks::OrchestralBrass => "orchestral_brass",
+            NewTracks::OrchestralStrings => "orchestral_strings",
+            NewTracks::OrchestralPercussion => "orchestral_percussion",
+            NewTracks::Sfx => "sfx",
+        }
+    }
+
+    /// What a person calls it (the REAPER action's words).
+    pub fn label(self) -> &'static str {
+        match self {
+            NewTracks::DrumKit => "Drum Kit",
+            NewTracks::ElectronicDrums => "Electronic Drums",
+            NewTracks::Percussion => "Percussion",
+            NewTracks::BassGuitar => "Bass Guitar",
+            NewTracks::SynthBass => "Synth Bass",
+            NewTracks::ElectricGuitar => "Electric Guitar",
+            NewTracks::AcousticGuitar => "Acoustic Guitar",
+            NewTracks::Keys => "Keys",
+            NewTracks::Synth => "Synth",
+            NewTracks::LeadVocals => "Lead Vocals",
+            NewTracks::BackgroundVocals => "Background Vocals",
+            NewTracks::OrchestralWoodwinds => "Orchestral Woodwinds",
+            NewTracks::OrchestralBrass => "Orchestral Brass",
+            NewTracks::OrchestralStrings => "Orchestral Strings",
+            NewTracks::OrchestralPercussion => "Orchestral Percussion",
+            NewTracks::Sfx => "SFX",
+        }
+    }
+
+    /// The REAPER configuration's command for it: `_FTS_SESSION_CREATE_NEW_DRUM_KIT`.
+    pub fn reaper_command(self) -> &'static str {
+        match self {
+            NewTracks::DrumKit => "_FTS_SESSION_CREATE_NEW_DRUM_KIT",
+            NewTracks::ElectronicDrums => "_FTS_SESSION_CREATE_NEW_ELECTRONIC_DRUMS",
+            NewTracks::Percussion => "_FTS_SESSION_CREATE_NEW_PERCUSSION",
+            NewTracks::BassGuitar => "_FTS_SESSION_CREATE_NEW_BASS_GUITAR",
+            NewTracks::SynthBass => "_FTS_SESSION_CREATE_NEW_SYNTH_BASS",
+            NewTracks::ElectricGuitar => "_FTS_SESSION_CREATE_NEW_ELECTRIC_GUITAR",
+            NewTracks::AcousticGuitar => "_FTS_SESSION_CREATE_NEW_ACOUSTIC_GUITAR",
+            NewTracks::Keys => "_FTS_SESSION_CREATE_NEW_KEYS",
+            NewTracks::Synth => "_FTS_SESSION_CREATE_NEW_SYNTH",
+            NewTracks::LeadVocals => "_FTS_SESSION_CREATE_NEW_LEAD_VOCALS",
+            NewTracks::BackgroundVocals => "_FTS_SESSION_CREATE_NEW_BACKGROUND_VOCALS",
+            NewTracks::OrchestralWoodwinds => "_FTS_SESSION_CREATE_NEW_ORCHESTRAL_WOODWINDS",
+            NewTracks::OrchestralBrass => "_FTS_SESSION_CREATE_NEW_ORCHESTRAL_BRASS",
+            NewTracks::OrchestralStrings => "_FTS_SESSION_CREATE_NEW_ORCHESTRAL_STRINGS",
+            NewTracks::OrchestralPercussion => "_FTS_SESSION_CREATE_NEW_ORCHESTRAL_PERCUSSION",
+            NewTracks::Sfx => "_FTS_SESSION_CREATE_NEW_SFX",
+        }
+    }
+
+    /// The kind a REAPER command names, or none.
+    pub fn of_reaper_command(command: &str) -> Option<NewTracks> {
+        NewTracks::ALL.into_iter().find(|kind| kind.reaper_command() == command)
+    }
 }
 
 impl Command {
@@ -193,6 +317,7 @@ impl Command {
             Command::ToggleStage3d => "command.toggle_stage_3d",
             Command::ToggleBrowser => "command.toggle_browser",
             Command::ToggleInspector => "command.toggle_inspector",
+            Command::CreateNewTracks { .. } => "command.create_new_tracks",
         }
     }
 
@@ -205,6 +330,7 @@ impl Command {
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
+            Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::PlayStop
             | Command::Play
             | Command::Stop

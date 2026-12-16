@@ -293,6 +293,23 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
 }
 
 #[test]
+fn every_kind_of_new_tracks_is_a_command_read_back_from_its_call_and_its_reaper_id() {
+    for kind in NewTracks::ALL {
+        let command = Command::CreateNewTracks { tracks: kind };
+        let call = command.call();
+        assert_eq!(call.name, "command.create_new_tracks");
+        assert_eq!(Command::of_call(&call), Some(command), "{}", kind.slug());
+        assert_eq!(NewTracks::of_reaper_command(kind.reaper_command()), Some(kind));
+        assert!(kind.reaper_command().starts_with("_FTS_SESSION_CREATE_NEW_"));
+    }
+    let json: Call = serde_json::from_str(r#"{"action": "command.create_new_tracks", "tracks": "drum_kit"}"#).unwrap();
+    assert_eq!(Command::of_call(&json), Some(Command::CreateNewTracks { tracks: NewTracks::DrumKit }));
+    assert_eq!(Command::of_call(&Call::new("command.create_new_tracks")), None, "which tracks, missing");
+    let slugs: std::collections::BTreeSet<&str> = NewTracks::ALL.iter().map(|kind| kind.slug()).collect();
+    assert_eq!(slugs.len(), NewTracks::ALL.len(), "each its own name");
+}
+
+#[test]
 fn a_command_can_be_bound_like_an_action() {
     let bound = mine().apply(&BindKeys { profile: "Mine".into(), binding: Binding { run: Command::StepTrack { by: 1, extend: false }.call(), ..binding("j", Context::Main, "x") } }, &known);
     let bound = bound.expect("a command binds");

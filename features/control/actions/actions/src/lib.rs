@@ -1033,6 +1033,7 @@ actions! {
         ToggleMixer "toggle_mixer" Changes,
         ToggleBrowser "toggle_browser" Changes,
         ToggleInspector "toggle_inspector" Changes,
+        CreateNewTracks "create_new_tracks" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
