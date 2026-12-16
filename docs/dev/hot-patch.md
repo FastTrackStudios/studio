@@ -101,3 +101,38 @@ performance report, because `Screen.perf` was owned by `Hosted` and written
 from the root. That filled the log at about 100 MB in 20 minutes. `perf` is
 now created in the root scope. If the log grows like that again, look for
 `__copy_value_hoisted` in it: it names the signal and both scopes.
+
+## Signal
+
+Signal's window opens through `dioxus_native::launch_cfg_with_props`, not
+app-shell, and that launcher connects to dx itself (dioxus-native's
+`hot-reload` feature, on in the workspace). So nothing in the app changes;
+only how it is served:
+
+```bash
+just signal-dev        # the desktop window, hot-patched (`just serve signal`)
+just signal-serve      # the web build, hot reload, on every interface at :8081
+```
+
+- **`--renderer native`.** Signal is a Blitz window. With dx's default for
+  `--platform desktop` (the webview), the build pulls in webview crates, and
+  on Linux `libdbus-sys` fails for want of `dbus-1`. `just serve signal`
+  passes it.
+- **Linux: the window's libraries.** winit loads Wayland, X11 and Vulkan at
+  run time (`NoWaylandLib` otherwise). `just serve` puts
+  `STUDIO_WINDOW_LIBRARY_PATH` (devenv.nix) on `LD_LIBRARY_PATH` as every
+  other window recipe does; dx's app inherits it.
+- **Measured on battleship (Linux), 2026-12-16:** a Rust edit in
+  `signal-live-view`'s `switches.rs` hot-patched into the open window in
+  2.4 s. A change to a component's starting state (the view it opens on)
+  needed a relaunch: about 40 s incremental. The first fat build is cold
+  (about 5 minutes there).
+- **A home of its own.** Signal's home is `$HOME`'s. To iterate without
+  touching a player's real Signal (its profiles, its sound card), run it
+  with `HOME` pointed at a folder holding the demo set (`apps/signal/demo`)
+  and `CARGO_HOME` kept at the real one. Nothing loads the sound card
+  until Load is pressed. Faces: `SIGNAL_FRAME_DIR` at a generated set, for
+  example `apps/signal/public/signal` after `just signal-serve`'s first run.
+- **Rust hot-patching on the web** fails at the fat link (a C dependency's
+  `__multc3`), so `just signal-serve` runs with `--hot-patch false`: RSX
+  reloads in place, Rust edits rebuild.

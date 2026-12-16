@@ -491,8 +491,8 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let has_strip = strip.is_some();
     // A phone upright with a block open: the block takes the screen.
     let phone_full = fx_on() && !building() && fx_row::phone_full(main_width(sidebar()), window_height());
-    // The chart first when the app lends one, as old Signal's gig opened.
-    let mut middle = use_signal(move || if has_chart { MainView::Chart } else { MainView::Routing });
+    // The rig's routing first (the owner's, 2026-12-16); the chart is a press away.
+    let mut middle = use_signal(|| MainView::Routing);
     let (chart_view, chart_tools) = match chart {
         Some((view, tools)) => (Some(view), Some(tools)),
         None => (None, None),

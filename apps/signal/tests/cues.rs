@@ -290,7 +290,7 @@ fn the_status_icons_say_what_runs_and_what_is_wrong() {
 /// Setup. The middle opens on the song's chart; each of its four views
 /// takes it in turn.
 #[test]
-fn the_foot_bar_has_old_signals_views_and_the_chart_holds_the_middle() {
+fn the_foot_bar_has_old_signals_views_routing_first_and_the_chart_a_press_away() {
     let root = tempfile::tempdir().expect("a folder");
     let library = library(root.path());
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
@@ -302,6 +302,9 @@ fn the_foot_bar_has_old_signals_views_and_the_chart_holds_the_middle() {
     for foot in ["perform", "build", "chart", "routing", "browser", "arrangement", "macros", "switches", "fx"] {
         assert!(run.has(&format!("[data-foot={foot}]")), "the {foot} button");
     }
+    // Routing first; the chart a press away.
+    run.until("the routing in the middle", Duration::from_secs(10), |run| run.has("[data-signal-middle=routing]"));
+    run.tap("[data-foot=chart]");
     run.until("the chart in the middle", Duration::from_secs(10), |run| run.has("[data-signal-middle=chart]"));
     assert!(run.has("[data-signal-chart-foot]"), "the chart's controls in the foot bar");
     run.tap("[data-signal-chart-zoom=in]");
