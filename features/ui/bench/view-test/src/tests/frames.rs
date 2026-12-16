@@ -12,7 +12,7 @@
 //! debug build runs the phases and only reports.
 
 use view_shell::View;
-use view_test::{Modifiers, Mounted};
+use crate::{Modifiers, Mounted};
 
 /// What laying out and building the scene may take, milliseconds.
 const BUDGET_MS: f64 = 2.7;

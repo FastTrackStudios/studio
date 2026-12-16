@@ -287,3 +287,5 @@ fn a_wrapped_action_is_called_by_its_name_with_what_it_is_on() {
     let bypass = action(r#"{"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "7", "bypass": true}"#).expect("effects by name");
     assert_eq!(bypass.name().to_string(), "effects.bypass_block");
 }
+
+mod coverage;

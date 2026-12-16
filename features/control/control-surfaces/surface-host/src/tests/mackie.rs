@@ -8,7 +8,7 @@ use control_surface::SurfaceAction;
 use mackie_control::{mcu, taper};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
-use surface_host::{METER_EVERY_US, SurfaceHost, mackie_control_profile};
+use crate::{METER_EVERY_US, SurfaceHost, mackie_control_profile};
 use track::{Track, TrackId};
 
 /// Ten tracks, `Track 1` to `Track 10`.

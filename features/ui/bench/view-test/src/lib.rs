@@ -441,3 +441,6 @@ fn Root() -> Element {
         div { style: "position:relative; width:{w}px; height:{h}px; overflow:hidden;", Shell {} }
     }
 }
+
+#[cfg(test)]
+mod tests;

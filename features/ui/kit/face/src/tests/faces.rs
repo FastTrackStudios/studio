@@ -2,7 +2,7 @@
 //! drawn for a parameter list no processor declared.
 
 use dioxus::prelude::*;
-use face::{FaceProps, GenericFace, ProcessorFace, ProcessorFaces, Registry, Resolved, generic_face};
+use crate::{FaceProps, GenericFace, ProcessorFace, ProcessorFaces, Registry, Resolved, generic_face};
 use face_form::{FormFactor, Size, SizeRule};
 use parameters::{Parameter, ParameterId, Taper, Unit};
 

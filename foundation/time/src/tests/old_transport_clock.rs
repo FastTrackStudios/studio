@@ -3,7 +3,7 @@
 //! (`SampleClock`), against [`SampleRate`], which now turns samples into
 //! seconds and back for everyone.
 
-use time::{SampleRate, Samples, Seconds};
+use crate::{SampleRate, Samples, Seconds};
 
 /// Old `samples_seconds_roundtrip_48k`.
 #[test]

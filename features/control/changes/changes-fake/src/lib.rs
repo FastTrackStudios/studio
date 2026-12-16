@@ -55,3 +55,6 @@ impl Changes for LogChanges {
         Box::pin(BroadcastStream::new(self.applied.subscribe()).filter_map(Result::ok))
     }
 }
+
+#[cfg(test)]
+mod tests;

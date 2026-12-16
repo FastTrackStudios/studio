@@ -52,3 +52,6 @@ pub use registry::{DockPosition, PanelConstraints, PanelDescriptor, PanelRegistr
 pub use tab_group::TabGroup;
 pub use tree::{DockNode, SplitDirection};
 pub use workspace::{DockWindow, DockWorkspace, DockWorkspaceState, WindowBounds};
+
+#[cfg(test)]
+mod tests;
