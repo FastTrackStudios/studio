@@ -189,6 +189,8 @@ pub fn action_schema() -> schemars::Schema {
 
 #[cfg(test)]
 mod tests {
+    mod old_session_sync;
+
     extern crate std;
     use std::vec;
 

@@ -77,3 +77,6 @@ impl SetlistStore for MemoryStore {
         Vec::new()
     }
 }
+
+#[cfg(test)]
+mod tests;

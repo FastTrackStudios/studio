@@ -33,3 +33,6 @@ impl Accounts for LocalAccount {
         self.state.clone()
     }
 }
+
+#[cfg(test)]
+mod tests;

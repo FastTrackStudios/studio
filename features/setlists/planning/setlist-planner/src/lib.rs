@@ -10,3 +10,6 @@ pub mod view;
 
 /// The pages' stylesheet, over the shell's tokens (`--desk`, `--accent`…).
 pub const STYLE: &str = include_str!("../assets/hub.css");
+
+#[cfg(test)]
+mod tests;

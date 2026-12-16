@@ -198,3 +198,6 @@ impl Accounts for AuthAccounts {
         self.lock().clone()
     }
 }
+
+#[cfg(test)]
+mod tests;

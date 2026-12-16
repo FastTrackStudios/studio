@@ -521,3 +521,5 @@ fn a_part_of_a_show_hands_over_at_its_end() {
     performer.advance_to(boundary).unwrap();
     assert_eq!(engine.room().at, (123.0, true), "the next part, playing from its start");
 }
+
+mod setlist_conformance;

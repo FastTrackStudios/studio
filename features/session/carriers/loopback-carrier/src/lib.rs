@@ -351,3 +351,6 @@ impl carrier::Network for LoopbackNetwork {
         join_counted(addr, me, self.traffic.clone()).map(|carrier| (self.wrap)(carrier)).map_err(|why| unreachable(&why))
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -167,6 +167,9 @@ impl Carrier for FakeCarrier {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+    mod session;
+
     use super::*;
 
     #[test]

@@ -156,6 +156,8 @@ impl SharedDocument for FakeDocument {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     #[test]
