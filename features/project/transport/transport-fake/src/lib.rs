@@ -71,3 +71,6 @@ impl Transport for InstantTransport {
         Box::pin(WatchStream::new(self.state.subscribe()))
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -425,3 +425,6 @@ impl track::TrackList for ProjectDocument {
         self.state().tracks
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -36,3 +36,6 @@ pub(crate) fn key_of(parts: impl std::hash::Hash) -> u64 {
     parts.hash(&mut hasher);
     hasher.finish()
 }
+
+#[cfg(test)]
+mod tests;

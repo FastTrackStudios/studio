@@ -213,7 +213,7 @@ track; it isn't timed yet.
 | What | Time | Command |
 |---|---|---|
 | Step 2's crates and the engine (115 tests), warm | 4.6 s (three runs: 14.7, 4.6, 4.6) | `cargo test -p track -p track-conformance -p track-fader -p item -p audio-item -p audio-item-document -p audio-item-player -p media -p media-conformance -p media-store -p project -p project-conformance -p project-document -p studio-engine -p engine` |
-| Of which: 100 copies, 600 edits, a fifth of messages lost | 3.2 s | `cargo test -p project-document --test collaboration` |
+| Of which: 100 copies, 600 edits, a fifth of messages lost | 3.2 s | `cargo test -p project-document --lib tests::collaboration` |
 | Every test in the workspace, warm | 70 s | `just test` |
 
 `just test` is now dominated by other ports' tests (`tests/stability.rs` 21 s,
@@ -578,7 +578,7 @@ tick) through Blitz headless: the event, Dioxus's render, style and layout
 file; medians of 60 frames (paint: of 10).
 
 ```text
-$ cargo test -p timeline-view --test themes frame_times -- --ignored --nocapture
+$ cargo test -p timeline-view --lib tests::themes::frame_times -- --ignored --nocapture
 ```
 
 | | before (load 15, 17) | Frame pages, first cut (load 41, 36) | with the page cache (load 16) | with the cache, culling and lean SVG (load 21) |

@@ -53,3 +53,6 @@ impl TrackFaderController {
         self.set_mix(mix);
     }
 }
+
+#[cfg(test)]
+mod tests;

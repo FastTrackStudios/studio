@@ -574,3 +574,6 @@ fn serde_name(request: &EditRequest) -> String {
         .and_then(|v| v.get("action").and_then(|a| a.as_str()).map(str::to_string))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

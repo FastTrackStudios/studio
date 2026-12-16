@@ -987,3 +987,6 @@ impl SessionHistory {
         folder.store.update_count().map_err(history_error(&folder.path.join(HISTORY)))
     }
 }
+
+#[cfg(test)]
+mod tests;

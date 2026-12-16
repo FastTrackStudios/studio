@@ -402,3 +402,6 @@ fn resample(channels: Vec<Vec<f32>>, from: u32, to: u32) -> Result<Vec<Vec<f32>>
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;

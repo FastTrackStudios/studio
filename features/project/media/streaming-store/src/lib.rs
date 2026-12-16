@@ -281,3 +281,6 @@ fn newer(derived: &Path, source: &Path) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests;
