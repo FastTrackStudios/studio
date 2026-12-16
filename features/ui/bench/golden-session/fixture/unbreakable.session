@@ -25954,6 +25954,339 @@ key-changes (
     {at 460.32467532467535, key {minor false, root 3, sharps false}}
     {at 475.9090909090909, key {minor false, root 0, sharps false}}
 )
+chart <<CHART
+\title "Unbreakable"
+160bpm 4/4 #Dm
+
+Count 1
+IN 8
+Dm
+Dm
+Dm
+Dm
+Dm
+Dm
+Dm
+Dm
+VS 32
+Dm
+C
+Dm
+Dm
+Dm
+C
+Dm
+C
+Bb
+C
+Bb
+C
+Bb
+C
+Bb
+Bb
+Dm
+C
+Dm
+C
+Dm
+C
+Dm
+C
+Bb
+C
+Bb
+Bb
+Bb
+C
+Gm
+Gm
+[PRE-CH 1] 8
+Bb
+Bb
+Gm
+Gm
+C
+C
+Am
+Am
+CH 8
+Dm
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+[POST-CH] 4
+Dm
+C
+Dm
+C
+VS 16
+Dm
+Dm
+Dm
+C
+Dm
+Dm
+Dm
+Dm
+Bb
+Bb
+Bb
+Bb
+Bb
+Bb
+Gm
+Gm
+[PRE-CH 2] 8
+Bb
+Bb
+Gm
+Gm
+C
+C
+Am
+Am
+CH 16
+Dm
+Bb
+Bb
+Gm
+Bb
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+SOLO 8
+Dm
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+BD 20
+Edim
+Bb
+Edim
+Bb
+Edim
+Bb
+Edim
+Bb
+Dm
+Gm
+Am
+Gm
+Am
+Gm
+Am
+Gm
+Am
+Gm
+Am
+Gm
+SOLO 16
+Bb
+Gm
+Dm
+C
+Bb
+Gm
+Dm
+C
+Bb
+Gm
+Dm
+C
+Bb
+Gm
+Am
+Am
+[PRE-CH 3] 8
+Dm
+Bb
+Bb
+Bb
+Bb
+Bb
+Bb
+C
+CH 16
+Dm
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+Dm
+Bb
+Bb
+Gm
+OUT 16
+Dm
+Dm
+Dm
+C
+Dm
+Dm
+Dm
+Dm
+Dm
+Dm
+Dm
+Gm
+Gm
+Gm
+Gm
+Gm
+[Bars] 2
+s4 s4 s4 s4
+s4 s4 s4 s4
+[Fanfare] 8
+s4 s4 s4 s4
+T3/4 s4 s4 s4
+s4 s4 s4
+T2/4 s4 s4
+T6/8 s8 s8 s8 s8 s8 s8
+s8 s8 s8 s8 s8 s8
+s8 s8 s8 s8 s8 s8
+T4/4 s4 s4 s4 s4
+[Bars] 1
+s4 s4 s4 s4
+[Ode to Joy Beethoven orchestrated here] 24
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+[Bars] 1
+s4 s4 s4 s4
+[Going Home] 87
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+s4 s4 s4 s4
+CHART
 levelers ()
 automation-pools ()
 automation-items ()

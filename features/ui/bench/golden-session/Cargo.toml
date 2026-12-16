@@ -58,6 +58,12 @@ score-items.workspace = true
 # A chart laid over an empty song (examples/chart_session.rs): its
 # Master Rhythm row seen in the arrangement.
 chart-apply.workspace = true
+# The chart the Chart panel shows, read as the panel reads it.
+chart-editing.workspace = true
+chart.workspace = true
+# The song's chart `just golden` writes: the generated chart, its chords the harmony.
+chart-reader.workspace = true
+song-chart.workspace = true
 midi-conventions.workspace = true
 frame.workspace = true
 finale-import = { workspace = true, default-features = false }

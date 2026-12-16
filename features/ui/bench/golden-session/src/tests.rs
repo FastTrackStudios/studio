@@ -324,3 +324,63 @@ mod orchestra_session {
         assert!(session_text::to_text(&built) == committed, "the orchestra session differs from what the Ode makes: run `just golden`");
     }
 }
+
+/// The Chart panel's chart reads, as the panel reads it (`chart_editing`):
+/// every section on the ruler in order with its bars (named as a chart
+/// names them: `VS 1` is Verse 1, the gaps between are bars), the
+/// harmony's chords on the song's bars, the orchestra's meters. It once
+/// read as nothing: "Section Custom("Bars") has 26 parsed measures but
+/// header specifies 1", the Ode's region name's comma ending its header.
+#[test]
+fn the_chart_panel_shows_every_section_with_its_bars_and_chords() {
+    let project = project();
+    let text = chart_editing::chart_text(&project, rebuild::chart::TITLE).expect("the song has a chart");
+    let page = chart_editing::page_of(&text, &project.tempo, rebuild::chart::TITLE).unwrap_or_else(|why| panic!("the chart reads: {why}\n{text}"));
+    assert_eq!(page.title, "Unbreakable");
+    assert_eq!(page.key.as_deref(), Some("Dm"));
+    assert_eq!(page.count_in, 1, "the bar before IN");
+    let sections: Vec<(&str, usize)> = page.sections.iter().map(|section| (section.name.as_str(), section.bars.len())).collect();
+    assert_eq!(
+        sections,
+        [
+            ("Intro", 8),
+            ("Verse 1", 32),
+            ("PRE-CH 1", 8),
+            ("Chorus 1", 8),
+            ("POST-CH", 4),
+            ("Verse 2", 16),
+            ("PRE-CH 2", 8),
+            ("Chorus 2", 16),
+            ("Solo", 8),
+            ("Breakdown", 20),
+            ("Solo", 16),
+            ("PRE-CH 3", 8),
+            ("Chorus 3", 16),
+            ("Outro", 16),
+            ("Bars", 2),
+            ("Fanfare", 8),
+            ("Bars", 1),
+            ("Ode to Joy Beethoven orchestrated here", 24),
+            ("Bars", 1),
+            ("Going Home", 87),
+        ],
+        "{text}"
+    );
+    // The song's bars carry the harmony, bar for bar.
+    let kept = std::fs::read_to_string(fixture_folder().join(rebuild::harmony::FILE)).expect("the harmony");
+    let harmony = rebuild::harmony::from_text(&kept).expect("it reads");
+    let chords = |bar: &chart::PageBar| {
+        let symbols = bar.slots.iter().filter_map(|slot| match &slot.kind {
+            chart::SlotKind::Chord { symbol, .. } => Some(symbol.as_str()),
+            _ => None,
+        });
+        symbols.collect::<Vec<_>>().join(" ")
+    };
+    let song: Vec<String> = page.sections.iter().take(14).flat_map(|section| &section.bars).map(chords).collect();
+    let expected: Vec<String> = harmony.iter().map(|chord| chord.name()).collect();
+    assert_eq!(song, expected, "{text}");
+    // The Fanfare's meters, as its tempo map has them.
+    let fanfare: Vec<(u8, u8)> = page.sections[15].bars.iter().map(|bar| bar.meter).collect();
+    assert_eq!(fanfare, [(4, 4), (3, 4), (3, 4), (2, 4), (6, 8), (6, 8), (6, 8), (4, 4)]);
+    assert!(page.sections.iter().flat_map(|section| &section.bars).all(|bar| bar.lyric.is_none()), "his session has no lyrics");
+}
