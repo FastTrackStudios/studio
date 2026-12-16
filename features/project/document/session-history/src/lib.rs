@@ -28,6 +28,8 @@
 mod kept;
 mod store;
 mod writer;
+#[cfg(test)]
+mod tests;
 
 use std::{
     fs,
@@ -61,6 +63,11 @@ pub struct SessionHistory {
 
 struct Shared {
     inner: Mutex<Inner>,
+    /// The open folder as the last change left it, copied out as each
+    /// lets go of `inner` ([`HeldInner`]): what [`SessionHistory::folder`]
+    /// reads. `inner` is held across disk work (a save, a restore, an
+    /// open), and a window asks every frame.
+    folder_now: Mutex<Option<PathBuf>>,
     /// Songs made ready to open ([`SessionHistory::prepare`]), by folder:
     /// each opened whole, its project worked out. Opening one swaps it in.
     prepared: Mutex<std::collections::HashMap<PathBuf, Prepared>>,
@@ -81,6 +88,36 @@ struct Shared {
     /// How many times this session wrote its text ([`SessionHistory::save`]):
     /// a song made ready whose text changed by its own save isn't stale.
     saves: std::sync::atomic::AtomicU64,
+}
+
+/// A session's `inner`, held: as it's let go, the folder it leaves open is
+/// copied to `folder_now`, read without waiting for whoever holds `inner`.
+struct HeldInner<'a> {
+    inner: MutexGuard<'a, Inner>,
+    folder_now: &'a Mutex<Option<PathBuf>>,
+}
+
+impl core::ops::Deref for HeldInner<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.inner
+    }
+}
+
+impl core::ops::DerefMut for HeldInner<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.inner
+    }
+}
+
+impl Drop for HeldInner<'_> {
+    fn drop(&mut self) {
+        let now = self.inner.folder.as_ref().map(|folder| &folder.path);
+        let mut published = self.folder_now.lock().unwrap_or_else(PoisonError::into_inner);
+        if published.as_ref() != now {
+            *published = now.cloned();
+        }
+    }
 }
 
 /// Change notices held while a group is open, told once when it closes:
@@ -333,6 +370,7 @@ impl SessionHistory {
     fn holding(inner: Inner) -> SessionHistory {
         SessionHistory {
             shared: Arc::new(Shared {
+                folder_now: Mutex::new(inner.folder.as_ref().map(|folder| folder.path.clone())),
                 inner: Mutex::new(inner),
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
@@ -345,8 +383,8 @@ impl SessionHistory {
         }
     }
 
-    fn inner(&self) -> MutexGuard<'_, Inner> {
-        self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    fn inner(&self) -> HeldInner<'_> {
+        HeldInner { inner: self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner), folder_now: &self.shared.folder_now }
     }
 
     /// Call `follower` with the project after every change: an action, an
@@ -587,7 +625,7 @@ impl SessionHistory {
 
     /// The folder open, if one is.
     pub fn folder(&self) -> Option<PathBuf> {
-        self.inner().folder.as_ref().map(|folder| folder.path.clone())
+        self.shared.folder_now.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Which document is open: another for every song or session opened

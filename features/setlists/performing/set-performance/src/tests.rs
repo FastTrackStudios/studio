@@ -522,4 +522,18 @@ fn a_part_of_a_show_hands_over_at_its_end() {
     assert_eq!(engine.room().at, (123.0, true), "the next part, playing from its start");
 }
 
+#[test]
+fn the_performance_is_read_while_a_change_holds_the_performer() {
+    let (performer, _engine) = sunday();
+    open(&performer);
+    // A change under way (a song switch reads files and opens a session
+    // while it holds the performer): a window asking every frame isn't held up.
+    let held = performer.lock();
+    assert_eq!(performer.performance().map(|performance| performance.current.0), Some(2), "read from what was published, not waiting");
+    drop(held);
+    // What a change leaves is what's published once it lets go.
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_ne!(current(&performer), 2);
+}
+
 mod setlist_conformance;
