@@ -32,7 +32,7 @@ pub enum Section {
     Audio,
     Midi,
     /// How the arrangement zooms and what follows the pointer (REAPER's
-    /// Zoom/Scroll/Offset, Logic's).
+    /// Zoom/Scroll/Offset, Logic's), and how often the meters move.
     Editing,
 }
 
@@ -55,11 +55,13 @@ impl Section {
 pub struct View {
     pub zooming: timeline_view_model::tools::ZoomingCell,
     pub pointer_line: Rc<Cell<bool>>,
+    /// How many times a second the meters are read, Hz.
+    pub meter_hz: Rc<Cell<u32>>,
 }
 
 impl PartialEq for View {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.zooming.0, &other.zooming.0) && Rc::ptr_eq(&self.pointer_line, &other.pointer_line)
+        Rc::ptr_eq(&self.zooming.0, &other.zooming.0) && Rc::ptr_eq(&self.pointer_line, &other.pointer_line) && Rc::ptr_eq(&self.meter_hz, &other.meter_hz)
     }
 }
 
@@ -71,6 +73,7 @@ pub struct Source {
     pub by: Author,
     pub zooming: timeline_view_model::tools::ZoomingCell,
     pub pointer_line: Rc<Cell<bool>>,
+    pub meter_hz: Rc<Cell<u32>>,
 }
 
 impl Source {
@@ -147,6 +150,7 @@ pub fn SettingsWindow() -> Element {
     let view = View {
         zooming: source.zooming.clone(),
         pointer_line: source.pointer_line.clone(),
+        meter_hz: source.meter_hz.clone(),
     };
     let on_audio = move |change: AudioChange| source.change(change);
     rsx! {
@@ -298,13 +302,15 @@ const ROWS_CENTERS: [(u32, timeline_view_model::tools::RowsCenter, &str); 3] = [
 ];
 
 /// Editing: how the arrangement zooms (REAPER's horizontal and vertical
-/// zoom center, Logic's default: about the pointer) and whether a line
-/// follows the pointer.
+/// zoom center, Logic's default: about the pointer), whether a line
+/// follows the pointer, and the meter update rate (REAPER's meter update
+/// frequency; ours starts at 60 Hz).
 #[component]
 fn EditingPage(view: View) -> Element {
     let mut zooming = use_signal(|| view.zooming.0.get());
     let mut line = use_signal(|| view.pointer_line.get());
-    let (zooming_cell, line_cell) = (view.zooming.clone(), view.pointer_line.clone());
+    let mut meter_hz = use_signal(|| view.meter_hz.get());
+    let (zooming_cell, line_cell, meter_hz_cell) = (view.zooming.clone(), view.pointer_line.clone(), view.meter_hz.clone());
     let set_zooming = use_callback(move |next: timeline_view_model::tools::Zooming| {
         zooming_cell.0.set(next);
         zooming.set(next);
@@ -363,6 +369,23 @@ fn EditingPage(view: View) -> Element {
                 }
             }
             Note { "A faint line down the lanes where the pointer is." }
+        }
+        div { style: "font-size:11px; font-weight:600; letter-spacing:0.06em; color:{FAINT}; padding:4px 14px 0;", "METERS" }
+        div { style: "border-radius:10px; background:{CARD}; border:1px solid {RULE}; padding:6px 0;",
+            Field { label: "Meter update rate",
+                Segments {
+                    values: mixer_view_model::meters::HZ_CHOICES.to_vec(),
+                    on: Some(meter_hz()),
+                    mark: "meter-hz",
+                    words: |hz: u32| format!("{hz} Hz"),
+                    onpick: move |hz: u32| {
+                        let hz = mixer_view_model::meters::rate(hz);
+                        meter_hz_cell.set(hz);
+                        meter_hz.set(hz);
+                    },
+                }
+            }
+            Note { "How many times a second the meters in the track headers and the mixer move; never faster than the window draws." }
         }
     }
 }

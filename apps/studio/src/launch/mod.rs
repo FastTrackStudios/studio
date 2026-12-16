@@ -1319,14 +1319,45 @@ fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
 }
 
-/// Blitz doesn't say when it refreshes, so the window ticks at 60 Hz.
+/// How often the window ticks, Hz: Blitz doesn't say when it refreshes.
+const TICK_HZ: f64 = 60.0;
+
+/// Blitz doesn't say when it refreshes, so the window ticks at
+/// [`TICK_HZ`], on a grid of the clock: a tick's own work doesn't put the
+/// next one off (a wait of a whole period after each ticked at about 55 Hz,
+/// and the meters with it).
 fn next_frame() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
-    Box::pin(futures_timer::Delay::new(Duration::from_micros(16_667)))
+    Box::pin(futures_timer::Delay::new(Duration::from_secs_f64(until_next_tick(now_ms(), TICK_HZ) / 1_000.0)))
+}
+
+/// How long from `now` (ms) to the next tick of a `hz` grid, ms: never
+/// none, so a tick that ran late waits for the next one rather than
+/// ticking twice.
+fn until_next_tick(now: f64, hz: f64) -> f64 {
+    let period = 1_000.0 / hz;
+    let next = ((now / period).floor() + 1.0) * period;
+    next - now
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_ticks_on_a_grid_whatever_a_tick_costs() {
+        let period = 1_000.0 / 60.0;
+        assert!((until_next_tick(0.0, 60.0) - period).abs() < 1e-9, "from a tick: a period");
+        assert!((until_next_tick(5.0, 60.0) - (period - 5.0)).abs() < 1e-9, "a tick that took 5 ms waits the rest");
+        assert!((until_next_tick(2.0 * period + 1.0, 60.0) - (period - 1.0)).abs() < 1e-9, "one that overran a whole period waits for the next tick, not two at once");
+        // A minute of ticks each costing 3 ms: still 60 a second.
+        let (mut now, mut ticks) = (0.0, 0);
+        while now < 60_000.0 {
+            now += 3.0;
+            now += until_next_tick(now, 60.0);
+            ticks += 1;
+        }
+        assert_eq!(ticks, 3_600);
+    }
 
     #[test]
     fn a_folder_there_or_not_yet_made_is_a_session_folder_and_a_project_file_is_not() {
