@@ -564,3 +564,6 @@ fn followed(project: &ProjectState, track: TrackId, kind: &str, plays: &[Plays])
     let mut seen: HashMap<usize, bool> = HashMap::new();
     pieces.into_iter().filter(|item| *seen.entry(item.data.address()).or_insert_with(|| audio_item::AudioItem::from_data(&item.data).is_some())).collect()
 }
+
+#[cfg(test)]
+mod tests;

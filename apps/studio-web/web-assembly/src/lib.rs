@@ -182,6 +182,8 @@ impl DriveAccess for AnyDrive {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     #[test]

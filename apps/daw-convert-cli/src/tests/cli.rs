@@ -2,7 +2,7 @@
 //! LogicProFormatWriter, see the `logic` crate's `NOTICE`: its `ProjectData`
 //! and the two plists the reader needs).
 
-use daw_convert_cli::{CliError, Command, parse, run};
+use crate::{CliError, Command, parse, run};
 
 fn args(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_owned).collect()

@@ -28,3 +28,6 @@ mod abi;
 
 pub use effects::Assets;
 pub use rig::WebRig;
+
+#[cfg(test)]
+mod tests;

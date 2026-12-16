@@ -176,3 +176,6 @@ pub fn golden_peaks() -> media::PeakStoreRef {
     store.on_version(|| 1);
     std::sync::Arc::new(store)
 }
+
+#[cfg(test)]
+mod tests;

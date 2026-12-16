@@ -955,7 +955,7 @@ on the owner's go). Safari captures mono only (the research).
 - **Page side**: Live · Signal app in the sidebar: the gateway's address
   and the pass (remembered in this browser), Connect. The page mirrors the
   rig the machine plays (its profile, its patches) and shows the control
-  link's round trip. `apps/signal/desktop-assembly/tests/web_live.rs`:
+  link's round trip. `apps/signal/desktop-assembly/src/tests/web_live.rs`:
   a page loads the device's rig and plays a patch on it, a wrong pass is
   refused. `cargo run -p signal-assembly --example web_live_device` runs
   a Remote device with no sound card for trying it.

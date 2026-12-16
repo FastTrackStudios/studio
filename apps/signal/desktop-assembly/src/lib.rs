@@ -72,3 +72,6 @@ pub fn sound_card_rig(home: &Path) -> MakeRig {
 pub fn signal_home() -> std::path::PathBuf {
     signal_performance_store::home()
 }
+
+#[cfg(test)]
+mod tests;

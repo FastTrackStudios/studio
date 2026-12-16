@@ -69,3 +69,6 @@ pub fn lights_link(address: &str, me: u64, pass: &str) -> Result<LightsLink, Str
 pub fn check_pass(typed: &str) -> Result<(), String> {
     lan_carrier::Pass::parse(typed).map(drop).map_err(|why| why.to_string())
 }
+
+#[cfg(test)]
+mod tests;

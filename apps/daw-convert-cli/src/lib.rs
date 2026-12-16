@@ -127,3 +127,6 @@ fn rpp_text(input: &Path, audio_base: Option<&Path>) -> Result<String, CliError>
 fn extension_is(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }
+
+#[cfg(test)]
+mod tests;

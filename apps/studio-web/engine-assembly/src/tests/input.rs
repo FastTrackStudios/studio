@@ -4,7 +4,7 @@
 
 use mixer::{Input, MixerAction, Monitoring};
 use project::{ProjectAction, ProjectState};
-use studio_web_engine::{Command, WebEngine};
+use crate::{Command, WebEngine};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 

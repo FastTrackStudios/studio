@@ -4,14 +4,14 @@
 //! Also what the browser test checks against: `examples/fixture.rs` writes
 //! the desktop's render beside the session for it.
 
-mod session;
+use super::session;
 
 use std::path::Path;
 
 use media::MediaId;
 use project::ProjectState;
 use studio_engine::{Config, Output};
-use studio_web_engine::{Command, WebEngine, media::CHUNK};
+use crate::{Command, WebEngine, media::CHUNK};
 use project::Project as _;
 use transport::{Transport as _, TransportAction};
 
