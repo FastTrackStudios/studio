@@ -1,3 +1,9 @@
+# Ignition on every platform, from this folder:
+#
+#   dx serve --platform web       the web page while working on it (`just web-serve-ignition`)
+#   dx serve --platform desktop   the window
+#   just web-app-ignition         the web build, target/dx/ignition/release/web/public
+#
 # Ignition's app build: `dx bundle` makes the macOS .app/.dmg from this
 # file, through `APP=ignition just bundle-macos` (scripts/bundle/macos.sh):
 #
@@ -10,6 +16,28 @@
 
 [application]
 name = "Ignition"
+
+# The web page's files beside it under `dx serve` (`just web-serve-ignition`
+# puts the stage's page in `public/stage/`; gitignored, and a release's web
+# build gets them from `just web-app-ignition`).
+asset_dir = "public"
+
+[web.app]
+title = "Ignition"
+# Served at the root of its own subdomain (ignition.fasttrackstudio.app), so no
+# base_path: the app's home is the route `/home`. Drive's API is proxied at
+# /studio/api on that origin, named by config.json (docs/apps.md, "Deploying").
+
+[web.watcher]
+watch_path = ["src", "public"]
+
+# Each file also written brotli- and gzip-compressed beside itself.
+[web]
+pre_compress = true
+
+[web.wasm_opt]
+# Smallest for its speed: the pages' code is far from the hot path (the stage's renderer is its own page).
+level = "z"
 
 [bundle]
 identifier = "app.fasttrackstudio.ignition.mac"

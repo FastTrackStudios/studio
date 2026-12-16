@@ -10860,6 +10860,7 @@ dependencies = [
  "studio-assembly",
  "studio-config",
  "studio-engine",
+ "studio-web",
  "tempfile",
  "transport",
 ]
@@ -10912,15 +10913,6 @@ dependencies = [
  "launcher-model",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "ignition-web"
-version = "26.12.3"
-dependencies = [
- "dioxus",
- "launcher-model",
- "studio-web",
 ]
 
 [[package]]

@@ -658,9 +658,17 @@ web-app-session:
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
 web-app-ignition:
-    rm -rf target/dx/ignition-web/release/web/public
-    cd apps/ignition-web && dx bundle --platform web -p ignition-web --release
-    just stage-into target/dx/ignition-web/release/web/public/stage stage
+    rm -rf target/dx/ignition/release/web/public
+    cd apps/ignition && dx bundle --platform web -p ignition --release
+    just stage-into target/dx/ignition/release/web/public/stage stage
+
+# Ignition's web page while working on it, hot-reloaded, on every interface
+# (port 8082): the stage's page beside it in apps/ignition/public/stage.
+web-serve-ignition port="8082":
+    test -d apps/ignition/public/stage || just stage-into apps/ignition/public/stage stage
+    # No Rust hot-patching (RSX and CSS still reload in place): its fat binary
+    # links all of wasi-libc, which wants compiler-rt's soft-float builtins.
+    cd apps/ignition && dx serve --platform web -p ignition --addr 0.0.0.0 --port {{port}} --hot-patch false
 
 # Signal: apps/signal itself, built for the web, its browser rig beside it
 # (signal/, at /signal/ of its subdomain). Live, with hot reload:
@@ -713,8 +721,8 @@ web-open-large:
 # the relay, Ignition's web build in headless Chrome, `ignition mcp --relay`.
 devices-check:
     cargo build -p ignition -p device-relay
-    cd apps/ignition-web && dx build --platform web -p ignition-web
-    node tests/web/device-check.mjs target/dx/ignition-web/debug/web/public target/debug/ignition target/debug/device-relay
+    cd apps/ignition && dx build --platform web -p ignition
+    node tests/web/device-check.mjs target/dx/ignition/debug/web/public target/debug/ignition target/debug/device-relay
 
 # The page while working on it, the made-up library (`?fixture`).
 web-serve: web-signal web-engine web-stage
