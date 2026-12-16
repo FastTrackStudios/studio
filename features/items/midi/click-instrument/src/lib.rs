@@ -94,3 +94,6 @@ impl Processor for ClickInstrument {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -318,3 +318,6 @@ impl SamplerController {
         self.collector.lock().collect() + self.voice_collector.lock().collect()
     }
 }
+
+#[cfg(test)]
+mod tests;

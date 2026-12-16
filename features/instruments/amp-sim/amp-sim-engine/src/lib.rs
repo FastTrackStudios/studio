@@ -300,3 +300,6 @@ impl Processor for AmpSimProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

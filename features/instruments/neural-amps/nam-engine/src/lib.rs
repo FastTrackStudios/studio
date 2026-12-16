@@ -265,3 +265,6 @@ impl Processor for NeuralAmpProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

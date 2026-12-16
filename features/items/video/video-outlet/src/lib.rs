@@ -126,3 +126,6 @@ impl Processor for VideoOutlet {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

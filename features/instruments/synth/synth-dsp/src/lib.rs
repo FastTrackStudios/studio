@@ -25,3 +25,6 @@ pub(crate) mod midi {
     pub(crate) use plugin_instance::midi_event::MidiEvent;
     pub(crate) use plugin_instance::midi_number::*;
 }
+
+#[cfg(test)]
+mod tests;
