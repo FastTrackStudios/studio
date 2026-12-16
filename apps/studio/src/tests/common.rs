@@ -240,6 +240,7 @@ impl Window {
             screenset: screenset.to_owned(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };

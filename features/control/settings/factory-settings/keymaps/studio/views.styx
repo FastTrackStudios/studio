@@ -1,0 +1,22 @@
+bindings (
+    {keys "<D-1>", action "command.recall_screenset slot=1", desc "Load window set 1"}
+    {keys "<D-2>", action "command.recall_screenset slot=2", desc "Load window set 2"}
+    {keys "<D-3>", action "command.recall_screenset slot=3", desc "Load window set 3"}
+    {keys "<D-4>", action "command.recall_screenset slot=4", desc "Load window set 4"}
+    {keys "x", action "command.toggle_mixer", desc "Toggle mixer"}
+    {keys "<A-v>", action "command.toggle_stage_3d", desc "Toggle the 3D stage (V for visualizer)"}
+    {keys "b", action "command.toggle_browser", desc "Toggle the browser (Logic's B)"}
+    {keys "i", action "command.toggle_inspector", desc "Toggle the inspector (Logic's I)"}
+)
+
+which_key (
+    {
+        prefix "w",
+        label "Windows",
+        entries (
+            {key "x", label "Mixer", action "command.toggle_mixer"}
+            {key "i", label "Inspector", action "command.toggle_inspector"}
+            {key "k", label "Browser", action "command.toggle_browser"}
+        )
+    }
+)

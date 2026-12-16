@@ -132,6 +132,11 @@ fn take_lanes_and_envelope_lanes_draw_as_before() {
     let mut view = view_test::Mounted::new(view_shell::View::Arrangement, view_fixtures::song());
     let shown = timeline_view_model::envelope::show_envelopes(&view.project(), view_fixtures::song::BASS).expect("the bass's envelopes shown");
     view.run(shown).expect("shown");
+    // Automation shown in the window (hidden by default).
+    view.run(timeline_view_model::Edit::Timeline(timeline::TimelineAction::ShowAllAutomation {
+        on: true,
+    }))
+    .expect("automation shown");
     // A curve on the volume lane: down, up, half way.
     let volume = view.project().automation.envelopes().iter().find(|envelope| envelope.visible && matches!(envelope.target, ref target if *target == automation::Target::Volume(view_fixtures::song::BASS).into())).map(|envelope| envelope.id).expect("the volume lane");
     for (seconds, lane) in [(24.5, 0.2), (27.0, 0.8), (30.0, 0.5)] {

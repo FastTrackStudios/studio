@@ -1,0 +1,16 @@
+bindings (
+    {keys "s", action "command.split_at_cursor", desc "Split items at cursor"}
+    {keys "d", action "command.delete_selected_items", desc "Delete selected items"}
+    {keys "q", action "edit.quantize_events", desc "Quantize the kit to the grid (the selected track's group)", why "A kit is many mics of one performance: cutting and moving them apart would put it out of phase with itself, so the kit quantizes as one — and once a section's settings are judged, the next is one key."}
+    {keys "<delete>", action "command.delete_selected_items", desc "Delete"}
+    {keys "<backspace>", action "command.delete_selected_items", desc "Delete"}
+    {keys "<escape>", action "command.clear_selection", desc "Remove time selection and loop points"}
+    {keys "<C-a>", action "command.select_all_items", desc "Select all items/tracks/envelope points"}
+    {keys "c", action "command.toggle_repeat", desc "Transport: toggle repeat"}
+    {keys "<A-s>", action "command.toggle_snap", desc "Toggle snapping"}
+    {keys "u", action "command.undo", desc "Undo"}
+    {keys "<C-z>", action "command.undo", desc "Undo"}
+    {keys "<M-z>", action "command.undo", desc "Undo"}
+    {keys "<C-r>", action "command.redo", desc "Redo"}
+    {keys "<C-S-z>", action "command.redo", desc "Redo"}
+)

@@ -194,7 +194,7 @@ pub fn folder_depths(tracks: &[Track]) -> Vec<u32> {
 pub const ENVELOPE_LANE_MIN_H: f32 = timeline_view_model::ENVELOPE_LANE_MIN_H;
 
 /// The ruler's band, above the lanes.
-const RULER_H: f32 = 26.0;
+const RULER_H: f32 = 20.0;
 
 /// The markers/regions band, directly below the ruler — REAPER's own
 /// marker/region lane. Only rendered in `ArrangementView`'s live,
@@ -203,6 +203,13 @@ const RULER_H: f32 = 26.0;
 const MARKER_BAND_H: f32 = 20.0;
 /// The tool bar over the arrangement.
 const HEADER_H: f32 = 30.0;
+/// The TCP toolbar under the last track.
+const BELOW_TRACKS_H: f32 = 34.0;
+/// The toolbars' ground over the arrangement and its track panel: a shade
+/// lighter than the window's bars above (Logic's).
+const TOOLBAR_GROUND: &str = "#222327";
+/// The dark line under and beside those toolbars (Logic's: dark, not light).
+const TOOLBAR_SEAM: &str = "#0d0e10";
 /// The bands under the ruler: regions, markers, tempo, and (unless a
 /// window leaves them out) key and chords.
 const fn bands(key_and_chords: bool) -> f32 {
@@ -318,6 +325,36 @@ pub fn ArrangementView(
     /// `TopToolbar` ahead of the always-present zoom actions.
     #[props(default)]
     top_actions: Vec<ToolbarAction>,
+    /// Whether the view draws its own tool bar (the media and template
+    /// browsers, `top_actions`, the zoom) over the ruler. Off where the
+    /// window carries its commands (Session's window: its title bar's icons).
+    #[props(default = true)]
+    toolbar: bool,
+    /// The ruler's global tracks open (regions, markers, tempo, and the
+    /// key and chords where shown), or condensed to the regions and markers
+    /// alone (Logic's global tracks, folded).
+    #[props(default = true)]
+    bands_open: bool,
+    /// The transport's loop range, seconds (none: no range): drawn across
+    /// the bar ruler, yellow while `looping`, grey while not (Logic's cycle).
+    #[props(default)]
+    loop_range: Option<(f64, f64)>,
+    /// Whether the transport loops `loop_range`.
+    #[props(default)]
+    looping: bool,
+    /// What sits over the ruler's left end, above the track panel, the
+    /// ruler's height: the window's track toolbar.
+    #[props(default)]
+    corner: Option<Element>,
+    /// What sits in the track panel under the last track, scrolled with
+    /// the tracks (REAPER's TCP toolbar): the window's way to a new track
+    /// where tracks go.
+    #[props(default)]
+    below_tracks: Option<Element>,
+    /// The window's top toolbar: drawn as the view's header row, its own
+    /// zoom (horizontal, then vertical) at the row's right.
+    #[props(default)]
+    top_bar: Option<Element>,
     /// Where the pointer is over the lanes, as time and track (none when it
     /// leaves them): what a person's presence carries. Honours the scroll.
     #[props(default)]
@@ -375,6 +412,8 @@ pub fn ArrangementView(
     #[props(default)]
     driver: Option<Driver>,
 ) -> Element {
+    // The tool bar's row, when the view draws one.
+    let header_h = if toolbar || top_bar.is_some() { HEADER_H } else { 0.0 };
     Renders::count(|renders| &renders.arrangement);
     let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
     let _span = tracing::info_span!("arrangement.render").entered();
@@ -385,6 +424,8 @@ pub fn ArrangementView(
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
+    // An armed track's input list, open under its field (tools' coordinates).
+    let choosing_input = use_signal(|| None::<(track::TrackId, ::tool::Rect)>);
     // A meter or a key being typed in the song's bands: this window's only.
     let mut retyping = use_signal(|| None::<song_lanes::Retyping>);
     // A template picked up from the browser, and where it was picked up.
@@ -472,7 +513,12 @@ pub fn ArrangementView(
         }
     }
     let pixels_per_second = view.zoom as f32;
-    let band_count = bands(key_and_chords);
+    // Condensed, one lane under the ruler as tall as its numbers' row
+    // (Logic's): sections, markers and the key's changes, their names
+    // stacked small where they meet. The chords are the chart track's to
+    // show, not the ruler's.
+    let rows = timeline_lanes::bands::ONE_ROW as f32;
+    let band_count = if bands_open { bands(key_and_chords) } else { rows };
     // The rows' zoom the panel's bounds and the geometry are laid out at
     // (this render's), and the one moved to since. The canvas's lanes are
     // laid out once at the look's height, and its camera carries the rows'
@@ -553,14 +599,18 @@ pub fn ArrangementView(
     // Where on the lanes (px down from their top on screen) a rows' zoom
     // holds still: the wheel's pointer, when a wheel zooms them.
     let rows_anchor = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
+    // The rows' least and most in this view (its lanes' height, set as it's
+    // laid out below): a line a track to one taking most of the lanes.
+    let rows_limits = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((timeline::MIN_ROWS, timeline::MAX_ROWS))));
     let zoom_rows = {
-        let (scene, rows_anchor) = (scene.clone(), rows_anchor.clone());
+        let (scene, rows_anchor, rows_limits) = (scene.clone(), rows_anchor.clone(), rows_limits.clone());
         use_callback(move |(factor, to): (f64, Option<f64>)| {
             let (now, top) = {
                 let held = scene.borrow();
                 (held.timeline.view.rows, held.down)
             };
-            let rows = to.unwrap_or(now * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS);
+            let (least, most) = rows_limits.get();
+            let rows = to.unwrap_or(now * factor).clamp(least, most);
             if (now - rows).abs() > f64::EPSILON {
                 // The row under the anchor stays under it: the scroll grows
                 // with the rows (kept in pixels, it slid toward the top).
@@ -591,6 +641,11 @@ pub fn ArrangementView(
                     retyped.set(Some(typing));
                 }
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
+                timeline_view_model::tools::Act::ChooseInput { track, field } => {
+                    let mut choosing = choosing_input;
+                    let open = choosing.peek().is_some_and(|(open, _)| open == track);
+                    choosing.set(if open { None } else { Some((track, field)) });
+                }
             }
         }
     };
@@ -686,7 +741,11 @@ pub fn ArrangementView(
     // The TCP's spacer + row plan mirror `MainWindowPreview`'s "TCP |
     // arrangement" block exactly — one row list, two renderings, sharing
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
-    let env_lanes_snapshot = timeline_view_model::envelope_lanes(&project);
+    // Automation hidden (the default): no envelope lanes under the tracks.
+    let env_lanes_snapshot = if view.automation { timeline_view_model::envelope_lanes(&project)
+    } else {
+        Default::default()
+    };
     let take_counts = take_lane_counts(&project, &view);
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
     // The canvas's rows, at the look's height: its camera scales them.
@@ -843,7 +902,8 @@ pub fn ArrangementView(
     // The bars as far as the song and as long again (ten minutes at least):
     // never read from the zoom, so a zoom never lays the lanes out again.
     let bars_to = (derived.end * 2.0).max(600.0);
-    let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
+    // The tempo map's own bars: every tempo and meter change taken.
+    let bar_starts: Vec<f64> = song_lanes::bar_starts(&project.tempo, bars_to);
     let bar_marks = bar_starts.clone();
     let song_marks = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(SongFrom, SongMarks)>)));
     let published_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
@@ -921,7 +981,8 @@ pub fn ArrangementView(
             Some((was, lanes)) if *was == from => lanes.clone(),
             _ => {
                 let typed = renaming.peek().clone();
-                let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w };
+                let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: typed.as_ref().map(|typing| (typing.track, typing.typed.as_str())), width: row_w,
+                    automation: view.automation };
                 let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes_snapshot, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: pictures.as_ref().zip(derived.show.as_ref()), concert: view.concert };
                 if let Some(meter) = &meter {
                     meter.lanes_built();
@@ -929,12 +990,15 @@ pub fn ArrangementView(
                 let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize, view.concert));
                 let mut lanes = crate::canvas::lanes(&look, &tracks, &heads, &base_plan, &item_list, &spans, &previews, &below, waves.as_ref().map(|waves| (crate::canvas::Stores { store: &waves.store, media: waves.media.as_ref() }, wave_version)), try_consume_context::<Rc<Renders>>(), (items_from, &kept_items, &shown_memo), given.clone());
                 lanes.panel = f64::from(row_w);
-                (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
+                lanes.bar_beats = song_lanes::bar_beats
+                (&project.tempo, &bar_starts);lanes.bars =bar_starts;
                 (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
                 // (The edit cursor and the time selection: the moving layer's.)
                 let typing = retyping.peek().clone();
-                let shown = crate::song_bands::song_bands(&regions, &markers, (&song.0, &song.1, &song.2), typing.as_ref(), key_and_chords);
-                (lanes.bands, lanes.marks, lanes.drops) = timeline_lanes::bands::bands(&look, &shown.shown(), f64::from(RULER_H), f64::from(MARKER_BAND_H));
+                let shown = crate::song_bands::song_bands(&regions, &markers, (&song.0, &song.1, &song.2), typing.as_ref(),
+                    ( key_and_chords || !bands_open, key_and_chords && bands_open),
+                    &lanes.bars,);
+                (lanes.bands, lanes.marks, lanes.drops) = timeline_lanes::bands::bands(&look, &shown.shown(!bands_open), f64::from(RULER_H), f64::from(MARKER_BAND_H));
 
                 let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
                 lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
@@ -944,11 +1008,31 @@ pub fn ArrangementView(
             }
         }
     };
+    // The bar ruler's meter changes, loop range and the project's end
+    // (Logic's): on the lanes built, a copy made only when they change (a
+    // loop range dragged draws no item again).
+    let lanes_now = {
+        let marks = crate::song_bands::ruler_marks(&song_lanes::tempo_marks(&project), (loop_range, looping), derived.end);
+        if lanes_now.ruler_marks == marks {
+            lanes_now
+        } else {
+            let marked = std::rc::Rc::new(arrangement_canvas::Lanes {
+                ruler_marks: marks,
+                ..(*lanes_now).clone()
+            });
+            if let Some((_, held)) = canvas_lanes.borrow_mut().as_mut() {
+                *held = marked.clone();
+            }
+            marked
+        }
+    };
     let mut lanes_signal = use_signal(|| lanes_now.clone());
     if !std::rc::Rc::ptr_eq(&lanes_signal.peek(), &lanes_now) {
         lanes_signal.set(lanes_now);
     }
-    let lanes_h = (h - HEADER_H - RULER_H - band_count * MARKER_BAND_H).max(0.0);
+    let lanes_h = (h - header_h - RULER_H - band_count * MARKER_BAND_H).max(0.0);
+    let rows_range = crate::zoom_sliders::rows_range(f64::from(lanes_h), f64::from(crate::tcp::row_height(&look)));
+    rows_limits.set(rows_range);
     let aim_at = {
         let (aim, rows_moved) = (aim.clone(), rows_moved.clone());
         move |(across, down): (f64, f64)| {
@@ -1069,10 +1153,12 @@ pub fn ArrangementView(
                 .filter_map(|(kind, top, height)| match kind {
                     ArrangeRowKind::Track(i) => match tracks[*i].id {
                         mixer::StripId::Track(track) => {
-                            let from = (tracks[*i].clone(), *i as u32, row_h.to_bits(), depths[*i], view.is_folded(track), std::sync::Arc::as_ptr(&look) as usize);
+                            let from = (tracks[*i].clone(), *i as u32, row_h.to_bits(), depths[*i],
+                                ( view.is_folded(track), view.automation), std::sync::Arc::as_ptr(&look) as usize);
                             let targets = match memo.remove(&track) {
                                 Some((was, targets)) if was == from => targets,
-                                _ => std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, depths[*i], tracks[*i].selected, view.is_folded(track))),
+                                _ => std::sync::Arc::new(crate::tcp::row_targets(&look, &tracks[*i], *i as u32, row_h, depths[*i], tracks[*i].selected,
+                                    ( view.is_folded(track), view.automation))),
                             };
                             now.insert(track, (from, targets.clone()));
                             Some((track, *top, *height, targets))
@@ -1116,8 +1202,19 @@ pub fn ArrangementView(
         // The bands under the ruler, and the tempo band's chips (each tempo
         // mark's tempo, its meter 30 px on), as the canvas draws them.
         let band_top = -(RULER_H + band_count * MARKER_BAND_H) + RULER_H;
-        let names: &[&'static str] = if key_and_chords { &["regions", "markers", "tempo", "key", "chords"] } else { &["regions", "markers", "tempo"] };
-        let band_rows: Vec<(&'static str, f32, f32)> = names.iter().enumerate().map(|(n, name)| (*name, band_top + n as f32 * MARKER_BAND_H, MARKER_BAND_H)).collect();
+        let names: &[&'static str] = match (bands_open, key_and_chords) {
+            (false, _) => &["regions"],
+            (true, true) => &["regions", "markers", "tempo", "key", "chords"],
+            (true, false) => &["regions", "markers", "tempo"],
+        };
+        // Condensed, the one lane.
+        let heights = |n: usize| {
+            if !bands_open && n == 0 {
+                MARKER_BAND_H * rows
+            } else {
+                MARKER_BAND_H
+            } };
+        let band_rows: Vec<(&'static str, f32, f32)> = names.iter().enumerate().map(|(n, name)| (*name, band_top + (0.. n).map(heights).sum::< f32>(), heights(n))).collect();
         let chips: Vec<(&'static str, Option<usize>, f64, f64)> = {
             let typing = retyping.read().clone();
             let typed = |what: &song_lanes::Retype| typing.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
@@ -1466,6 +1563,25 @@ pub fn ArrangementView(
             },
             // Mode dropdown (shows + changes the active mode) + the zoom
             // actions + the keybind profile picker, sharing one header row.
+            // The window's top toolbar, its zoom at the right.
+            if let Some(bar) = top_bar.clone() {
+                div {
+                    "data-top-toolbar": "",
+                    style: "position:relative; flex:0 0 auto; height:{HEADER_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; overflow:hidden; \
+                            border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
+                    div { style: "flex:1 1 0; min-width:0; display:flex; align-items:center; gap:6px;", {bar} }
+                    crate::zoom_sliders::ZoomSliders {
+                        zoom: view.zoom,
+                        rows: view.rows,
+                        range: rows_range,
+                        // One track filling the lanes: rows at this.
+                        fill_rows: f64::from(lanes_h) / f64::from(crate::tcp::row_height(&look)).max(1.0),
+                        on_zoom: move |zoom: f64| run(Some(timeline::TimelineAction::SetZoom { zoom }.into())),
+                        on_rows: move |rows: f64| zoom_rows.call((1.0, Some(rows))),
+                    }
+                }
+            }
+            if toolbar && top_bar.is_none() {
             div {
                 style: "position:relative; flex:0 0 auto; height:{HEADER_H}px; display:flex; flex-direction:row; align-items:center; \
                         justify-content:space-between; gap:8px; overflow:hidden;",
@@ -1525,13 +1641,57 @@ pub fn ArrangementView(
                     actions: top_actions.into_iter().chain(zoom_actions).collect::<Vec<_>>(),
                 }
                 // (The keybind profile picker: not on rewrite, with the keymap.)
-            }
+            } }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; position:relative; background:{lanes_ground};",
+                // The track toolbar, over the track panel as tall as the ruler
+                // and its lanes (Logic's), a shade lighter than the window's bars.
+                // Under the last track, in the track panel, centred across it,
+                // scrolled with the tracks; out of sight once scrolled up
+                // under the ruler.
+                if let Some(below) = below_tracks.clone() {
+                    {
+                        let header = RULER_H + band_count * MARKER_BAND_H;
+                        let rows_end = plan.iter().map(|(_, top, rh)| top + rh).fold(0.0f32, f32::max);
+                        let top = header + rows_end - scrolled.get().1 as f32;
+                        let display = if top >= header && top < h { "flex" } else { "none" };
+                        rsx! {
+                            div {
+                                "data-tcp-toolbar": "",
+                                style: "position:absolute; left:0; top:{top}px; width:{row_w}px; height:{BELOW_TRACKS_H}px; z-index:5; box-sizing:border-box; \
+                                        display:{display}; align-items:center; justify-content:center; gap:6px; padding:0 8px;",
+                                {below}
+                            }
+                        }
+                    }
+                }
+                if let Some(corner) = corner.clone() {
+                    div {
+                        "data-track-toolbar": "",
+                        style: "position:absolute; left:0; top:0; width:{row_w}px; height:{RULER_H + band_count * MARKER_BAND_H}px; z-index:6; display:flex; align-items:center; gap:4px; padding:0 6px; \
+                                box-sizing:border-box; background:{TOOLBAR_GROUND}; border-bottom:1px solid {TOOLBAR_SEAM}; border-right:1px solid {TOOLBAR_SEAM};",
+                        {corner}
+                    }
+                }
                 // The lanes painted by themselves (grid, grounds, items),
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
                 PlayFeed { position: play_position, play: play.clone() }
+                // An armed track's input list, under its field: the tools'
+                // coordinates back to this box's (`lanes_at`, the other way).
+                if let Some((open, field)) = choosing_input() {
+                    if let Some(strip) = tracks.iter().find(|strip| strip.id == mixer::StripId::Track(open)) {
+                        crate::tcp::InputList {
+                            track: strip.clone(),
+                            left: (field.x + f64::from(row_w)) as f32,
+                            top: (field.y + field.h - scrolled.get().1) as f32 + RULER_H + band_count * MARKER_BAND_H,
+                            width: field.w as f32,
+                            onchosen: move |()| {
+                                let mut choosing = choosing_input;
+                                choosing.set(None);
+                            },
+                        }
+                    } }
                 MeterCopy { levels: levels.clone(), strips: tracks.iter().map(|track| track.guid.clone()).collect::<Vec<_>>() }
                 arrangement_canvas::Canvas {
                     lanes: lanes_signal,
@@ -1544,7 +1704,7 @@ pub fn ArrangementView(
                     moved: Some(moved.into()),
                     // Its box is the window's: a resize reaches the view through it.
                     onsize: move |(width, height): (f64, f64)| {
-                        let now = (width as f32, height as f32 + HEADER_H);
+                        let now = (width as f32, height as f32 + header_h);
                         if size.peek().is_none_or(|was| (was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5) {
                             size.set(Some(now));
                         }
@@ -1795,6 +1955,8 @@ pub fn ArrangementView(
                     // sets the rows' height (Alt), as the view's own state.
                     onwheel: {
                         let (lanes_at, tools, published, scene, scrolled, rows_anchor) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), scrolled.clone(), rows_anchor.clone());
+                        // What a zoom holds still: the window's settings, read at each turn.
+                        let zooming = try_consume_context::<timeline_view_model::tools::ZoomingCell>();
                         move |evt: WheelEvent| {
                             evt.prevent_default();
                             // The wheel scrolls and zooms about the pointer at the view as it is
@@ -1808,17 +1970,20 @@ pub fn ArrangementView(
                                 dioxus::html::geometry::WheelDelta::Pixels(px) => px.y / gesture::WHEEL_NOTCH_PX,
                                 dioxus::html::geometry::WheelDelta::Pages(pages) => pages.y * f64::from(h) / gesture::WHEEL_NOTCH_PX,
                             };
+                            let zooming = zooming.as_ref().map(|cell| cell.0.get()).unwrap_or_default();
                             {
                                 let mut held = scene.borrow_mut();
                                 held.across = scrolled.get().0;
                                 held.page_px = f64::from(h);
+                                held.zooming = zooming;
                             }
                             let m = evt.modifiers();
                             let client = evt.client_coordinates();
                             // Over the track panel: no time under the pointer.
                             let at = lanes_at(client.x, client.y).unwrap_or(::tool::Point { x: -1.0, y: -1.0 });
-                            // A rows' zoom holds the row under the pointer still.
-                            rows_anchor.set((at.y - scrolled.get().1).max(0.0));
+                            // A rows' zoom holds still the row the settings say
+                            // (the one under the pointer unless chosen otherwise).
+                            rows_anchor.set(zooming.rows.anchor(at.y - scrolled.get().1, f64::from(lanes_h)));
                             let keys = ::tool::Held { ctrl: m.ctrl(), shift: m.shift(), alt: m.alt(), meta: m.meta() };
                             let across = match evt.delta() {
                                 dioxus::html::geometry::WheelDelta::Lines(lines) => lines.x,
@@ -2111,7 +2276,7 @@ const PUBLISH_REST_MS: u64 = 300;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
 /// index, height, depth, whether it's folded, and the look.
-type RowTargets = ((Track, u32, u32, u32, bool, usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>);
+type RowTargets = ((Track, u32, u32, u32, ( bool, bool), usize), std::sync::Arc<Vec<(String, kurbo::Rect)>>,);
 
 /// A number for `parts`.
 fn key_of_parts(parts: impl std::hash::Hash) -> u64 {
@@ -2156,20 +2321,24 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let row_w = panel_width(look);
     let band_count = bands(key_and_chords);
     let ruler = timeline_view_model::ruler(project);
-    let bar_secs = gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
     let bars_to = (derived.end * 2.0).max(600.0);
-    let bar_starts: Vec<f64> = (0..(bars_to / bar_secs.max(f64::EPSILON)).ceil() as usize + 1).map(|bar| bar as f64 * bar_secs).collect();
-    let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w };
+    // The tempo map's own bars: every tempo and meter change taken.
+    let bar_starts: Vec<f64> = song_lanes::bar_starts(&project.tempo, bars_to);
+    let heads = crate::canvas::Heads { depths: &depths, folded: &view.folded, renaming: None, width: row_w,
+        automation: view.automation };
     let below = crate::canvas::Below { takes: &lane_bands, envelopes: &env_lanes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: None, concert: view.concert };
     let kept = std::cell::RefCell::new(None);
     let mut lanes = crate::canvas::lanes(look, &tracks, &heads, &base_plan, &derived.items, &derived.spans, &derived.previews, &below, Some((crate::canvas::Stores { store: peaks, media: None }, 1)), None, (derived.revision, &kept, &std::cell::RefCell::new(crate::canvas::ShownMemo::default())), None);
     lanes.panel = f64::from(row_w);
-    (lanes.bars, lanes.beats_per_bar) = (bar_starts, ruler.beats_per_bar);
+    lanes.bar_beats = song_lanes::bar_beats
+    (&project.tempo, &bar_starts);lanes.bars =bar_starts;
     (lanes.ruler, lanes.top) = (f64::from(RULER_H), f64::from(RULER_H + band_count * MARKER_BAND_H));
     let (regions, markers) = (timeline_view_model::regions(project, Some(&timeline)), timeline_view_model::markers(project, Some(&timeline)));
     let song = (song_lanes::tempo_marks(project), song_lanes::key_marks(project), song_lanes::chord_marks(project));
-    let shown = crate::song_bands::song_bands(&regions, &markers, (&song.0, &song.1, &song.2), None, key_and_chords);
-    (lanes.bands, lanes.marks, lanes.drops) = timeline_lanes::bands::bands(look, &shown.shown(), f64::from(RULER_H), f64::from(MARKER_BAND_H));
+    let shown = crate::song_bands::song_bands(&regions, &markers, (&song.0, &song.1, &song.2), None,
+        ( key_and_chords, key_and_chords),
+        &lanes.bars,);
+    (lanes.bands, lanes.marks, lanes.drops) = timeline_lanes::bands::bands(look, &shown.shown(false), f64::from(RULER_H), f64::from(MARKER_BAND_H));
     let colour = |c: ::theme::look::Color| ::theme::pages::paint_of(c);
     lanes.colours = arrangement_canvas::Colours { play: colour(look.arrange.playhead), edit: colour(look.arrange.edit_cursor), selection: colour(look.arrange.selection) };
     lanes

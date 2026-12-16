@@ -1,0 +1,4 @@
+bindings (
+    {keys "u", action "command.undo", context @Midi, desc "Undo"}
+    {keys "<C-r>", action "command.redo", context @Midi, desc "Redo"}
+)

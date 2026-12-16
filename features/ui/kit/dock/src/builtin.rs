@@ -366,40 +366,52 @@ fn overview() -> Screenset {
     )
 }
 
-/// The full DAW: tracks in the middle, the mixer and editors below.
+/// The full DAW: tracks in the middle; below them one group of the
+/// editor, the FX and the mixer, and at the left another of the inspector
+/// and the browser (Logic's, the owner, 2026-12-15).
 fn session() -> Screenset {
     use kind::*;
     use FormClass::*;
     let desk = {
         let mut l = Lay::new();
         let tracks = l.tracks(220.0);
-        let browser = l.tabs(&[BROWSER, SET, SETLIST]);
-        let below = l.tabs(&[MIXER, EDITOR, FX_ROW]);
+        // The inspector beside the browser, both at once (Logic's).
+        let inspector = l.one(INSPECTOR);
+        let library = l.tabs(&[BROWSER, SET, SETLIST]);
+        let browser = Node::row(inspector, library, Share::First(200.0));
+        let below = l.tabs(&[ EDITOR, FX_ROW, MIXER]);
         let below = l.over_transport(below, false);
         l.center(tracks)
-            .edge(Side::Left, 260.0, browser)
+            .edge(Side::Left, 480.0, browser)
+            .collapsed(Side::Left)
             .edge(Side::Bottom, 340.0, below)
+            // Both groups start closed: the arrangement first (the owner,
+            // 2026-12-15); their edges (and the bar's buttons) open them.
+            .collapsed(Side::Bottom)
             .done()
     };
     let tablet_wide = {
         let mut l = Lay::new();
         let tracks = l.tracks(180.0);
-        let browser = l.tabs(&[BROWSER, SET, SETLIST]);
-        let below = l.tabs(&[MIXER, EDITOR, FX_ROW]);
+        let inspector = l.one(INSPECTOR);
+        let library = l.tabs(&[BROWSER, SET, SETLIST]);
+        let browser = Node::row(inspector, library, Share::First(200.0));
+        let below = l.tabs(&[ EDITOR, FX_ROW, MIXER]);
         let below = l.over_transport(below, true);
         l.center(tracks)
-            .edge(Side::Left, 260.0, browser)
+            .edge(Side::Left, 460.0, browser)
             .collapsed(Side::Left)
             .edge(Side::Bottom, 320.0, below)
+            .collapsed(Side::Bottom)
             .done()
     };
     let tablet_tall = {
         let mut l = Lay::new();
         let tracks = l.tracks(150.0);
-        let below = l.tabs(&[MIXER, EDITOR, FX_ROW]);
+        let below = l.tabs(&[ EDITOR, FX_ROW, MIXER]);
         let main = Node::column(tracks, below, Share::Ratio(0.58));
         let main = l.over_transport(main, true);
-        let browser = l.tabs(&[BROWSER, SET, SETLIST]);
+        let browser = l.tabs(&[INSPECTOR,BROWSER, SET, SETLIST]);
         l.center(main)
             .edge(Side::Left, 300.0, browser)
             .collapsed(Side::Left)
@@ -409,8 +421,8 @@ fn session() -> Screenset {
         let mut l = Lay::new();
         let tracks = l.tracks(120.0);
         let main = l.over_transport(tracks, true);
-        let below = l.tabs(&[MIXER, EDITOR, FX_ROW]);
-        let browser = l.tabs(&[BROWSER, SET, SETLIST]);
+        let below = l.tabs(&[ EDITOR, FX_ROW, MIXER]);
+        let browser = l.tabs(&[INSPECTOR,BROWSER, SET, SETLIST]);
         let chart = l.one(CHART);
         l.center(main)
             .edge(Side::Bottom, 0.0, below)
@@ -422,8 +434,8 @@ fn session() -> Screenset {
         let mut l = Lay::new();
         let tracks = l.tracks(96.0);
         let main = l.over_transport(tracks, true);
-        let below = l.tabs(&[MIXER, EDITOR, FX_ROW]);
-        let browser = l.tabs(&[BROWSER, SET, SETLIST]);
+        let below = l.tabs(&[ EDITOR, FX_ROW, MIXER]);
+        let browser = l.tabs(&[INSPECTOR,BROWSER, SET, SETLIST]);
         let chart = l.one(CHART);
         l.center(main)
             .edge(Side::Bottom, 0.0, below)

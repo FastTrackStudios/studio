@@ -21,24 +21,22 @@ pub(crate) mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_face;
 pub(crate) mod fx_row;
-#[cfg(target_arch = "wasm32")]
-mod web_face;
 mod keys;
 mod macros;
 mod marks;
 #[allow(dead_code)]
 pub mod menu;
-mod preset_bar;
 mod prefs;
+mod preset_bar;
 mod routing;
 #[allow(dead_code)]
 mod routing_canvas;
 #[allow(dead_code)]
 mod shell;
-mod song_scope;
 pub mod sidebar;
-pub mod status;
+mod song_scope;
 pub mod song_stacks;
+pub mod status;
 #[allow(dead_code)]
 mod switches;
 mod take;
@@ -46,14 +44,16 @@ mod take;
 pub mod tokens;
 mod topbar;
 mod tuner;
+#[cfg(target_arch = "wasm32")]
+mod web_face;
 
 use std::{rc::Rc, time::Duration};
 
 use dioxus::prelude::*;
 
 pub use self::prefs::{PrefsHost, ViewPrefs};
-pub use self::shell::{WindowButtons, WindowDrag, drag_window, window_buttons};
-use self::shell::{Dock, FootBar, FootButton, Frame, Group, Main, Middle, Rule, Sidebar, ink};
+use self::shell::{Dock, Frame, Group, Main, Middle, Rule, Sidebar, ink};
+pub use self::shell::{FootBar, FootButton,WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::tokens::*;
 use crate::adapter::{Live, Rig};
 

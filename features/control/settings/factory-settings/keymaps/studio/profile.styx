@@ -1,0 +1,14 @@
+name "Studio"
+description "Studio's keys: the factory's, in Studio's own commands"
+version 1.0.0
+
+/// Section files read in order (a later one wins on the same keys).
+sections (
+    transport.styx
+    navigation.styx
+    editing.styx
+    options.styx
+    scrolling.styx
+    views.styx
+    midi.styx
+)

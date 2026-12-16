@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 default-run = "session"
-description = "Session, the coordinator: setlists, songs, charts, the timeline and its playback, and the show link the other apps (Ignition, Signal) follow"
+description = "Session, the coordinator: setlists, songs, charts, the timeline and its playback, and the show link the other apps (Ignition, Signal) follow; desktop, iOS and web from this one crate"
 
 [package.metadata.style]
 kind = "app"
@@ -29,12 +29,24 @@ window = ["studio/window"]
 phone = ["studio/phone"]
 
 [dependencies]
-# For now, all of it: Studio's library launched as Session. The transition
-# (docs/apps.md): Session's pages and assembly move to crates of their own,
-# and this dependency on another app goes.
-studio = { path = "../studio", default-features = false }
-# dx's renderer is chosen through the package's own dioxus.
+# dx's renderer is chosen through the package's own dioxus: Blitz natively
+# (through studio), the DOM in a browser (below).
 dioxus.workspace = true
+
+# The window and the phone: for now, all of it, Studio's library launched as
+# Session. The transition (docs/apps.md): Session's pages and assembly move to
+# crates of their own, and this dependency on another app goes.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+studio = { path = "../studio", default-features = false }
+
+# The browser (`dx serve --platform web`, `just web-app-session`): studio-web's
+# shell launched as Session, without Ignition's or Signal's pages. The same
+# transition applies to it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+studio-web = { path = "../studio-web", default-features = false, features = ["chart-pages", "session-pages"] }
+# Which app of the family it is (its pill's sets, its view).
+launcher-model.workspace = true
+dioxus = { workspace = true, features = ["web"] }
 
 [dev-dependencies]
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.

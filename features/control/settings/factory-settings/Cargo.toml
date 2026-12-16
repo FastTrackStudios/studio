@@ -1,0 +1,17 @@
+[package]
+name = "factory-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What Studio ships as its settings (its keymap first), compiled in, and a person's own over them"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+key-bindings.workspace = true
+key-profiles.workspace = true
+
+[dev-dependencies]
+actions.workspace = true

@@ -165,6 +165,10 @@ pub struct ChartLayoutConfig {
     /// Draw a folded section as a titled rule instead of its bars.
     /// See [`BehavioralFlags::fold_sections`](super::chart::config::BehavioralFlags).
     pub fold_sections: bool,
+    /// Leave out the sections' labels where a chart is laid along a
+    /// timeline whose own ruler names the sections already (the
+    /// arrangement's chart lane): its chords alone.
+    pub hide_section_labels: bool,
     /// Pack systems by their ink rather than holding the annotation band open
     /// under every one of them.
     ///

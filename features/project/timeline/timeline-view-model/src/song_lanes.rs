@@ -21,6 +21,118 @@ pub struct TempoMark {
 }
 
 /// The tempo lane's marks: the song's start, then each point.
+/// Where each bar starts, seconds, up to `until`: the tempo map's own bars,
+/// each tempo and meter change taken (a 6/8 bar is three quarter notes
+/// long, a meter change starts a bar), for the ruler's numbers and lines.
+/// Where `seconds` is in bars on `tempo`, every tempo and meter change
+/// taken: its bar (from 1), its beat in that bar's own meter (from 1, an
+/// eighth in 6/8), and how far through that beat (0 to 1).
+#[must_use]
+pub fn bar_at(tempo: &tempo_map::TempoMap, seconds: f64) -> (i32, i32, f64) {
+    let at = tempo.bar_at(Seconds(seconds.max(0.0)));
+    (at.bar, at.beat, at.fraction)
+}
+
+/// Which part of a bar position a drag moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarPart {
+    Bar,
+    Beat,
+    /// Hundredths of a beat.
+    Sub,
+}
+
+/// `seconds` moved `steps` of `part` on `tempo` (up: later), every meter
+/// change taken: a bar keeps its beat (the last beat in a shorter bar), a
+/// beat past its bar's last goes on into the next bar's first, a hundredth
+/// past its beat into the next beat. Never before the start.
+#[must_use]
+pub fn shifted(tempo: &tempo_map::TempoMap, seconds: f64, part: BarPart, steps: i32) -> f64 {
+    let (mut bar, mut beat, fraction) = bar_at(tempo, seconds);
+    let beats_in = |bar: i32| {
+        i32::try_from(
+            tempo
+                .signature_at(tempo.seconds_at_bar(tempo_map::BarPosition {
+                    bar: bar.max(1),
+                    beat: 1,
+                    fraction: 0.0,
+                }))
+                .numerator,
+        )
+        .unwrap_or(4)
+        .max(1)
+    };
+    let mut hundredths = (fraction * 100.0).round() as i32;
+    match part {
+        BarPart::Bar => {
+            bar = (bar + steps).max(1);
+            beat = beat.min(beats_in(bar));
+        }
+        BarPart::Beat | BarPart::Sub => {
+            let mut left = steps;
+            if part == BarPart::Sub {
+                hundredths += steps;
+                left = hundredths.div_euclid(100);
+                hundredths = hundredths.rem_euclid(100);
+            }
+            for _ in 0..left.unsigned_abs() {
+                if left > 0 {
+                    beat += 1;
+                    if beat > beats_in(bar) {
+                        (bar, beat) = (bar + 1, 1);
+                    }
+                } else {
+                    beat -= 1;
+                    if beat < 1 {
+                        if bar <= 1 {
+                            (beat, hundredths) = (1, 0);
+                            break;
+                        }
+                        bar -= 1;
+                        beat = beats_in(bar);
+                    }
+                }
+            }
+        }
+    }
+    tempo
+        .seconds_at_bar(tempo_map::BarPosition {
+            bar,
+            beat,
+            fraction: f64::from(hundredths) / 100.0,
+        })
+        .0
+        .max(0.0)
+}
+
+pub fn bar_starts(tempo: &tempo_map::TempoMap, until: f64) -> Vec<f64> {
+    /// The most bars laid out: a long song at a fast tempo, many times over.
+    const MOST: i32 = 20_000;
+    let mut starts = Vec::new();
+    for bar in 1..=MOST {
+        let at = tempo
+            .seconds_at_bar(tempo_map::BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
+        if at > until || starts.last().is_some_and(|last| at <= *last) {
+            break;
+        }
+        starts.push(at);
+    }
+    starts
+}
+
+/// Each bar's beats, its meter's numerator (six in 6/8), for `starts` (its
+/// bars, [`bar_starts`]): what the ruler notches each bar in.
+pub fn bar_beats(tempo: &tempo_map::TempoMap, starts: &[f64]) -> Vec<u32> {
+    starts
+        .iter()
+        .map(|at| u32::from(tempo.signature_at(Seconds(*at + 1e-9)).numerator))
+        .collect()
+}
 pub fn tempo_marks(project: &ProjectState) -> Vec<TempoMark> {
     let map = &project.tempo;
     let start = TempoMark { at: 0.0, bpm: map.bpm, signature: map.signature_at(Seconds(0.0)), index: None };
@@ -34,6 +146,17 @@ pub fn tempo_marks(project: &ProjectState) -> Vec<TempoMark> {
         .collect()
 }
 
+/// The meter changes the bar ruler shows (Logic's): each tempo mark whose
+/// meter differs from the one before, where it is and its meter. The
+/// song's own meter at its start isn't one.
+pub fn meter_changes(marks: &[TempoMark]) -> Vec<(f64, TimeSignature)> {
+    marks
+        .windows(2)
+        .filter(|pair| pair[1].signature != pair[0].signature)
+        .map(|pair| (pair[1].at, pair[1].signature))
+        .collect()
+}
+
 /// One mark on the key lane: where, and the key's name ("D", "F#m").
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyMark {
@@ -44,6 +167,15 @@ pub struct KeyMark {
 /// The key lane's marks, in time order.
 pub fn key_marks(project: &ProjectState) -> Vec<KeyMark> {
     project.key.changes().iter().map(|change| KeyMark { at: change.at, name: key_name(change.key) }).collect()
+}
+
+/// The song in `key` from `at` seconds on (the key in effect there
+/// changed, or a new change made there).
+#[must_use]
+pub fn key_change(at: f64, key: Key) -> Edit {
+    Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange {
+        change: KeyChange { at, key },
+    }))
 }
 
 /// A key's name: its root, and "m" when minor.
@@ -224,7 +356,7 @@ pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Ret
                 Some(index) => Edit::Project(ProjectAction::Tempo(TempoAction::SetPointSignature { index: *index as u32, signature: Some(signature) })),
                 None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongSignature { signature })),
             }),
-            Retype::Key { at } => parse_key(&retyping.typed).map(|key| Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: *at, key } }))),
+            Retype::Key { at } => parse_key(&retyping.typed).map(|key| key_change( *at, key)),
             // A first chart is its chart item; a chord typed on a chart is
             // the chart's edit (`chart_editing`), as the chart view's is.
             Retype::Chords => chart_text(&retyping.song, &retyping.typed).and_then(|text| {
@@ -272,6 +404,29 @@ mod tests {
         assert_eq!(marks.len(), 2);
         assert_eq!((marks[0].at, marks[0].bpm, marks[0].index), (0.0, 120.0, None));
         assert_eq!((marks[1].at, marks[1].bpm, marks[1].index), (8.0, 140.0, Some(0)));
+    }
+
+    #[test]
+    fn the_ruler_shows_each_meter_change_and_not_the_start_or_a_tempo_change() {
+        let mark = |at, numerator, denominator| TempoMark {
+            at,
+            bpm: 120.0,
+            signature: TimeSignature { numerator, denominator },
+            index: None,
+        };
+        let marks = [
+            mark(0.0, 4, 4),
+            mark(8.0, 4, 4),
+            mark(16.0, 5, 4),
+            mark(20.0, 5, 4),
+            mark(24.0, 7, 8),
+        ];
+        let shown: Vec<(f64, u32, u32)> = meter_changes(&marks)
+            .iter()
+            .map(|(at, meter)| (*at, meter.numerator, meter.denominator))
+            .collect();
+        assert_eq!(shown, vec![(16.0, 5, 4), (24.0, 7, 8)]);
+        assert!(meter_changes(&tempo_marks(&song())).is_empty(), "a tempo change in one meter");
     }
 
     #[test]
@@ -325,5 +480,152 @@ mod tests {
         assert_eq!(edit, chart_editing::edit_song(&charted, &chart::ChartAction::SetChord { bar: 2, beat: 1, chord: "Cm7".into() }).unwrap(), "the same edit as the chart view's");
         assert_eq!(chord_marks(&charted.apply_all(&edit).unwrap())[1].name, "Cm7");
         assert_eq!(retype_chords_at(&song(), 1.0), Retype::Chords, "no chart: a first one");
+    }
+
+    #[test]
+    fn a_charts_chords_start_on_the_songs_bars() {
+        // 120 bpm 4/4 (until 8 s): a bar is 2 s.
+        let text = "DEMO SONG - SESSION\n4/4\n\nintro 4\n| C | G/B | Am | F |\n";
+        let edit = chart_editing::edit_song(&song(), &chart::ChartAction::SetChartText { text: text.into()
+}).expect("the chart reads");
+        let charted = song().apply_all(&edit).expect("the project takes it");
+        let marks: Vec<(String, f64)> = chord_marks(&charted)
+            .into_iter()
+            .map(|m| (m.name, (m.start * 1000.0).round() / 1000.0))
+            .collect();
+        assert_eq!(
+            marks,
+            [("C".into(), 0.0), ("G/B".into(), 2.0), ("Am".into(), 4.0), ("F".into(), 6.0)],
+            "a chord a bar, each on its barline"
+        );
+    }
+
+    #[test]
+    fn a_bar_counts_the_beats_of_its_own_meter() {
+        // 4/4 at 120 for two bars (4 s), then 5/4.
+        let tempo = TempoMap::from_points(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+            [TempoPoint {
+                signature: Some(TimeSignature {
+                    numerator: 5,
+                    denominator: 4,
+                }),
+                ..TempoPoint::new(4.0, 120.0)
+            }],
+        );
+        assert_eq!(bar_at(&tempo, 1.75), (1, 4, 0.5), "bar 1's last beat, half through");
+        let (bar, beat, _) = bar_at(&tempo, 4.0 + 4.0 * 0.5);
+        assert_eq!((bar, beat), (3, 5), "the 5/4 bar's fifth beat, not the next bar's first");
+    }
+
+    #[test]
+    fn a_dragged_beat_wraps_into_the_next_bar_in_its_own_meter() {
+        // 4/4 at 120 for two bars (4 s), then 5/4: a beat is 0.5 s.
+        let tempo = TempoMap::from_points(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+            [TempoPoint {
+                signature: Some(TimeSignature {
+                    numerator: 5,
+                    denominator: 4,
+                }),
+                ..TempoPoint::new(4.0, 120.0)
+            }],
+        );
+        let at = |s: f64| bar_at(&tempo, s);
+        assert_eq!(at(shifted(&tempo, 1.5, BarPart::Beat, 1)).0, 2, "bar 1's 4th beat on one: bar 2");
+        assert_eq!(at(shifted(&tempo, 4.0, BarPart::Beat, 4)), (3, 5, 0.0), "the 5/4 bar's fifth beat");
+        assert_eq!(at(shifted(&tempo, 4.0, BarPart::Beat, 5)), (4, 1, 0.0), "then the next bar");
+        assert_eq!(
+            at(shifted(&tempo, 4.0, BarPart::Beat, -1)),
+            (2, 4, 0.0),
+            "back into 4/4's last beat"
+        );
+        assert_eq!(shifted(&tempo, 0.0, BarPart::Beat, -3), 0.0, "never before the start");
+        assert_eq!(at(shifted(&tempo, 0.0, BarPart::Bar, 2)), (3, 1, 0.0));
+        let (bar, beat, fraction) = at(shifted(&tempo, 0.0, BarPart::Sub, 150));
+        assert_eq!((bar, beat), (1, 2), "150 hundredths: a beat and a half");
+        assert!((fraction - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_sections_meter_keeps_its_chords_on_the_songs_bars() {
+        // 4/4 at 120 until 8 s, then 5/4 (a bar 2.5 s).
+        let tempo = TempoMap::from_points(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+            [TempoPoint {
+                signature: Some(TimeSignature {
+                    numerator: 5,
+                    denominator: 4,
+                }),
+                ..TempoPoint::new(8.0, 120.0)
+            }],
+        );
+        let song = ProjectState::default()
+            .apply(&ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+                bpm: tempo.bpm,
+                signature: TimeSignature {
+                    numerator: 4,
+                    denominator: 4,
+                },
+                points: tempo.points().to_vec(),
+            }))
+            .unwrap();
+        let text = "DEMO SONG - SESSION\n4/4\n\nintro 4\n| C | G/B | Am | F |\n\npre 2 5/4\n| Dm7 | G7sus4 |\n";
+        let edit = chart_editing::edit_song(&song, &chart::ChartAction::SetChartText { text: text.into() }).expect("the chart reads");
+        let charted = song.apply_all(&edit).expect("the project takes it");
+        let marks: Vec<(String, f64)> = chord_marks(&charted)
+            .into_iter()
+            .map(|m| (m.name, (m.start * 1000.0).round() / 1000.0))
+            .collect();
+        assert_eq!(marks[4..], [("Dm7".into(), 8.0), ("G7sus4".into(), 10.5)], "{marks:?}");
+    }
+
+    #[test]
+    fn the_bars_start_where_the_tempo_map_says_through_each_meter_change() {
+        // The demo: 4/4 at 120 to 16 s, 5/4 to 21 s, 6/8 to 27 s, then 4/4 at 96.
+        let meter = |numerator, denominator| Some(TimeSignature { numerator, denominator });
+        let tempo = tempo_map::TempoMap::from_points(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+            [
+                TempoPoint {
+                    signature: meter(5, 4),
+                    ..TempoPoint::new(16.0, 120.0)
+                },
+                TempoPoint {
+                    signature: meter(6, 8),
+                    ..TempoPoint::new(21.0, 120.0)
+                },
+                TempoPoint {
+                    signature: meter(4, 4),
+                    ..TempoPoint::new(27.0, 96.0)
+                },
+            ],
+        );
+        let rounded: Vec<f64> = bar_starts(&tempo, 32.0)
+            .into_iter()
+            .map(|at| (at * 1000.0).round() / 1000.0)
+            .collect();
+        assert_eq!(
+            rounded,
+            [
+                0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.5, 21.0, 22.5, 24.0, 25.5, 27.0, 29.5, 32.0
+            ]
+        );
     }
 }

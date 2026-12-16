@@ -164,11 +164,13 @@ fn a_key_a_panel_used_is_not_the_profiles_and_a_panel_names_its_context() {
     let chord = crate::keys::chord("j", false, false, false, false).expect("a key");
     assert!(!window.does(|screen| screen.key(chord.clone(), false, true)), "the arrangement's tool took it");
     assert!(selected_tracks(&window).is_empty(), "so no track was stepped to");
-    // In the MIDI editor, j is its own binding (a MIDI section id not served yet).
+    // In the MIDI editor no panel took it: the keymap's j, which binds no
+    // MIDI key of its own, steps the track as everywhere (the old files'
+    // `passthrough true`).
     window.does(|screen| screen.key_in(Context::Midi));
-    assert!(window.does(|screen| screen.key(chord.clone(), false, false)), "the MIDI editor's j");
-    assert!(refused(&mut window).is_some_and(|why| why.contains("isn't served here yet")), "{:?}", refused(&mut window));
-    assert!(selected_tracks(&window).is_empty(), "not the arrangement's");
+    assert!(window.does(|screen| screen.key(chord.clone(), false, false)), "the keymap's j");
+    assert_eq!(refused(&mut window), None, "served");
+    assert_eq!(selected_tracks(&window).len(), 1, "a track stepped to");
 }
 
 /// This window's view of the arrangement, once what a key deferred has run.
@@ -291,6 +293,7 @@ mod drawn {
             screenset: "Session".into(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: None,
         };

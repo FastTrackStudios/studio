@@ -27,6 +27,11 @@ pub const MIXER: &str = "mixer";
 /// The 3D stage's panel kind, which [`Command::ToggleStage3d`] shows or hides.
 pub const STAGE_3D: &str = "3d stage";
 
+/// The browser's and the inspector's panel kinds, which
+/// [`Command::ToggleBrowser`] and [`Command::ToggleInspector`] show or hide.
+pub const BROWSER: &str = "browser";
+pub const INSPECTOR: &str = "inspector";
+
 /// What a key asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -129,6 +134,10 @@ pub enum Command {
     /// arrangement takes its room (Alt+V).
     #[serde(rename = "toggle_stage_3d")]
     ToggleStage3d,
+    /// The browser shown in the window it was pressed in, or hidden (B).
+    ToggleBrowser,
+    /// The inspector shown in the window it was pressed in, or hidden (I).
+    ToggleInspector,
 }
 
 impl Command {
@@ -182,6 +191,8 @@ impl Command {
             Command::RecallScreenset { .. } => "command.recall_screenset",
             Command::ToggleMixer => "command.toggle_mixer",
             Command::ToggleStage3d => "command.toggle_stage_3d",
+            Command::ToggleBrowser => "command.toggle_browser",
+            Command::ToggleInspector => "command.toggle_inspector",
         }
     }
 
@@ -234,7 +245,9 @@ impl Command {
             | Command::ZoomForward
             | Command::ToggleSnap
             | Command::ToggleMixer
-            | Command::ToggleStage3d => call,
+            | Command::ToggleStage3d
+            | Command::ToggleBrowser
+            | Command::ToggleInspector => call,
         }
     }
 
@@ -266,6 +279,8 @@ impl Command {
         match self {
             Command::ToggleMixer => Some(MIXER),
             Command::ToggleStage3d => Some(STAGE_3D),
+            Command::ToggleBrowser => Some(BROWSER),
+            Command::ToggleInspector => Some(INSPECTOR),
             _ => None,
         }
     }

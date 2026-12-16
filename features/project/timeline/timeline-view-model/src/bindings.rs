@@ -5,7 +5,7 @@
 //! dragging a razor area moves what's in it, Alt pressed while already
 //! dragging makes that a copy; Alt+drag on empty space selects time.
 //!
-//! The FastTrackStudio mouse map (`key-profiles`, `mouse-profile.styx`)
+//! The factory's mouse map (`factory-settings`, `mouse-profile.styx`)
 //! agrees on the marquee (`MM_CTX_TRACK` none / `<S->`) and on Alt copying
 //! an item (`MM_CTX_ITEM <A->`); it binds Ctrl+drag on empty space to
 //! drawing an empty MIDI item, which the owner's razor binding replaces

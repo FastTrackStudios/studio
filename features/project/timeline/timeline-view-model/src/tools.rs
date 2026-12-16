@@ -39,7 +39,9 @@ use crate::gesture::PointerAt;
 pub enum Act {
     Edit(Edit),
     Rows(f32),
-    /// A change to this person's view (its zoom, its scroll), applied live.
+    /// A change to this person's view (its zoom, its scroll), or what a
+    /// ruler drag marks as it goes (the loop range, the selection), applied
+    /// live.
     View(Edit),
     /// The rows' height set to this multiple of the theme's, applied live.
     RowsTo(f32),
@@ -48,6 +50,13 @@ pub enum Act {
     /// Start typing on a band under the ruler (a tempo, a meter, a key, a
     /// chord: the view's own until it's done).
     Retype(crate::song_lanes::Retyping),
+    /// This armed track's input list, open under its input `field` (the
+    /// row's `@input`, in the tools' coordinates), or shut if it's open
+    /// (the view's own).
+    ChooseInput {
+        track: TrackId,
+        field: tool::Rect,
+    },
 }
 
 impl Act {
@@ -70,6 +79,50 @@ fn acts(edits: Vec<Edit>) -> Vec<Act> {
 
 /// What the tools read, kept up to date by the view, and what the one
 /// holding the pointer is in the middle of.
+/// Where a zoom of the time holds still (REAPER's "Horizontal zoom
+/// center"): the time under the pointer unless chosen otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ZoomCenter {
+    #[default]
+    Pointer,
+    EditCursor,
+    ViewCenter,
+}
+
+/// Where a zoom of the rows' height holds still (REAPER's "Vertical zoom
+/// center"): the row under the pointer unless chosen otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RowsCenter {
+    #[default]
+    UnderPointer,
+    ViewCenter,
+    Top,
+}
+
+impl RowsCenter {
+    /// Where on the lanes (px down from their top on screen) a rows' zoom
+    /// holds still: `pointer` px down for the pointer's, of `height` px.
+    #[must_use]
+    pub fn anchor(self, pointer: f64, height: f64) -> f64 {
+        match self {
+            RowsCenter::UnderPointer => pointer.max(0.0),
+            RowsCenter::ViewCenter => (height / 2.0).max(0.0),
+            RowsCenter::Top => 0.0,
+        }
+    }
+}
+
+/// How the arrangement zooms: what each zoom holds still.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Zooming {
+    pub time: ZoomCenter,
+    pub rows: RowsCenter,
+}
+
+/// The window's zooming, shared with whoever changes it (Settings): read at
+/// each turn of the wheel. A context the app provides; none is the default.
+#[derive(Debug, Clone, Default)]
+pub struct ZoomingCell(pub std::rc::Rc<std::cell::Cell<Zooming>>);
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     pub project: ProjectState,
@@ -90,6 +143,8 @@ pub struct Scene {
     pub down: f64,
     pub lanes_px: f64,
     pub rows: f32,
+    /// What a zoom holds still.
+    pub zooming: Zooming,
 }
 
 impl Scene {
@@ -321,7 +376,9 @@ impl Tool for Drag {
 pub const RULER: &str = "fts.ruler";
 
 /// The ruler: a click seeks there (REAPER's `MM_CTX_RULER_CLK` default),
-/// a drag across it selects that time ([`crate::gesture::ruler_drag`]).
+/// a drag across it marks the loop range and selects that time with it,
+/// snapped to the beats when snapping's on (Logic's bar ruler,
+/// [`crate::gesture::loop_drag`]): shown as it's dragged, and never a seek.
 pub struct Ruler {
     scene: SceneRef,
     from: Option<f64>,
@@ -333,9 +390,10 @@ impl Ruler {
         Ruler { scene, from: None }
     }
 
-    fn selects(&self, to: f64) -> Option<Edit> {
-        let pps = self.scene.borrow().pixels_per_second as f32;
-        self.from.and_then(|from| crate::gesture::ruler_drag(from as f32, to as f32, pps))
+    fn selects(&self, to: f64) -> Vec<Edit> {
+        let scene = self.scene.borrow();
+        let grid = crate::gesture::ruler_grid(crate::ruler(&scene.project), scene.timeline.view.snap, scene.pixels_per_second);
+        self.from.map_or_else(Vec::new,|from| crate::gesture::loop_drag(from, to, scene.pixels_per_second, grid))
     }
 }
 
@@ -356,7 +414,9 @@ impl Tool for Ruler {
                 self.from = Some(at.x);
                 Out::Nothing
             }
-            Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().map(Act::Edit).collect(), readout: None },
+            // The loop range and the selection follow the drag, applied as
+            // they come (live, as a view's move is).
+            Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().map(Act::View).collect(), readout: None },
             Input::Release { at, .. } if self.from.is_some() => {
                 // Let go off the ruler: nothing (its own release, as before).
                 if !geometry.at(*at).iter().any(|anchor| anchor.kind == "ruler") {
@@ -364,7 +424,7 @@ impl Tool for Ruler {
                     return Out::Nothing;
                 }
                 // A drag selects that time; a click (no drag) seeks.
-                let mut edits: Vec<Edit> = self.selects(at.x).into_iter().collect();
+                let mut edits: Vec<Edit> = self.selects(at.x);
                 if edits.is_empty() {
                     edits.push(crate::gesture::seek(at.x as f32, self.scene.borrow().pixels_per_second as f32));
                 }
@@ -417,29 +477,37 @@ impl Tool for Arrange {
             Input::Key { name, held: keys } if name.eq_ignore_ascii_case("s") && !(keys.ctrl || keys.alt || keys.meta) => {
                 Out::Commit(acts(drag::split_selected(&scene.project, &scene.timeline)))
             }
-            Input::Wheel { at, lines, held: keys, .. } => {
+            Input::Wheel { at, lines,
+                across, held: keys, } => {
                 let view = &scene.timeline.view;
                 let ctrl = keys.ctrl || keys.meta;
-                // (Over the track panel there's no time to zoom about.)
-                if ctrl && !keys.alt && at.x < 0.0 {
+                // (Over the track panel there's no time under the pointer.)
+                if ctrl && !keys.alt && at.x < 0.0 && scene.zooming.time == ZoomCenter::Pointer {
                     return Out::Nothing;
                 }
-                if ctrl && !keys.alt {
-                    // The view's scroll first taken from the surface's.
+                // The view's scroll as the surface has it (a trackpad's
+                // swipe moves it between edits).
                     let from = scene.across / view.zoom.max(f64::EPSILON);
-                    let mut edits = Vec::new();
-                    if (from - view.scroll).abs() * view.zoom > 0.5 {
-                        edits.push(timeline::TimelineAction::ScrollTo { at: from }.into());
-                    }
-                    let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
                     let scrolled = timeline::View { scroll: from, ..view.clone() };
-                    edits.push(drag::zoom_around(&scrolled, if *lines < 0.0 { 1.25 } else { 0.8 }, seconds));
-                    return Out::Commit(acts(edits));
+                if ctrl && !keys.alt {
+                    // About the view's own scroll, not the surface's: a zoom's
+                    // scroll reaches the surface a frame later, and a
+                    // trackpad's turns come faster than that (taken from the
+                    // surface, each put the view back and the zoom slid off
+                    // the pointer).
+                    let held_still = match scene.zooming.time {
+                        ZoomCenter::Pointer => geometry.to_unit(Along::X, "seconds", at.x).unwrap_or( 0.0),
+                        ZoomCenter::EditCursor => scene.timeline.presence.edit_cursor,
+                        ZoomCenter::ViewCenter => view.scroll + scene.lanes_px / 2.0 / view.zoom.max(f64::EPSILON) };
+                    // As far as it turned: a mouse's notch 1.25 times, a
+                    // trackpad's many small turns (and a pinch, which comes
+                    // as one with Ctrl held, as in a browser) a little each.
+                    return Out::Commit(acts(vec![drag::zoom_around(view, zoom_factor(1.25, *lines), held_still.max(0.0))]));
                 }
                 if !keys.alt {
-                    return Out::Commit(acts(vec![crate::gesture::wheel(view, crate::gesture::WheelBy::Notches(*lines), scene.page_px, keys.shift)]));
+                    return Out::Commit(acts(scrolled_by(&scrolled,(*lines, *across), scene.page_px, keys.shift)));
                 }
-                let factor = if *lines < 0.0 { 1.1 } else { 0.9 };
+                let factor = zoom_factor( 1.1, *lines) as f32;
                 let zoom = Act::Edit(crate::gesture::zoom_by(view, f64::from(factor)));
                 Out::Commit(match (ctrl, keys.shift) {
                     (true, _) => vec![zoom, Act::Rows(factor)],
@@ -451,6 +519,24 @@ impl Tool for Arrange {
             Input::Move { .. } | Input::Release { .. } | Input::Cancel => Out::Nothing,
         }
     }
+}
+
+/// How much a wheel's turn of `lines` notches zooms (in: below 0): `step`
+/// a notch, a fraction of one a fraction of the step.
+fn zoom_factor(step: f64, lines: f64) -> f64 {
+    step.powf(-lines)
+}
+
+/// A wheel's turn of `lines` down and `across` right (a trackpad's swipe
+/// moves both at once): the tracks scroll down and the time on, or with
+/// `shift` both scroll the time (a mouse's wheel has only down).
+fn scrolled_by(view: &timeline::View, (lines, across): (f64, f64), page_px: f64, shift: bool) -> Vec<crate::Edit> {
+    let (down, on) = if shift { (0.0, lines + across) } else { (lines, across) };
+    [(down, false), (on, true)]
+        .into_iter()
+        .filter(|(by, _)| *by != 0.0)
+        .map(|(by, time)| crate::gesture::wheel(view, crate::gesture::WheelBy::Notches(by), page_px, time))
+        .collect()
 }
 
 /// The pan (old Studio's hand on the middle button): the lanes follow the
@@ -931,7 +1017,9 @@ pub const PANEL: &str = "fts.panel";
 /// The track panel's controls the panel tool takes a press on, by the hit
 /// areas the pack's `tcp.row` declares (`@number` is the reorder tool's,
 /// `@name` a double-click's).
-pub const PANEL_CONTROLS: &[&str] = &["volume", "pan", "mute", "solo", "arm", "phase", "routing", "folder", "envelopes", "hits", "best-comp"];
+pub const PANEL_CONTROLS: &[&str] = &["volume", "pan", "mute", "solo", "arm",
+    "monitor",
+    "input", "phase", "routing", "folder", "envelopes", "hits", "best-comp"];
 
 /// The track panel, painted with the lanes and pressed through the hit
 /// areas its rows' page declares (`tcp-row@mute`…): a toggle or a button is
@@ -984,6 +1072,13 @@ impl Panel {
             (Some("mute"), Some(strip)) => Some(mixer_view_model::gesture::toggle_mute(strip).into()),
             (Some("solo"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_solo(strip)),
             (Some("arm"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_arm(strip)),
+            // An armed row's monitoring: off, on, auto, off again.
+            (Some("monitor"), Some(strip)) => mixed(mixer_view_model::gesture::step_monitoring(strip)),
+            // An armed row's input field: its list, which the view draws.
+            (Some("input"), _) => {
+                let field = under.iter().find(|anchor| anchor.kind == "tcp-row@input").map(|anchor| anchor.rect);
+                return field.map_or(Out::Nothing, |field| Out::Commit(vec![Act::ChooseInput { track, field }]));
+            }
             (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
             (Some("folder"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),

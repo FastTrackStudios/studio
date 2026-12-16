@@ -18,14 +18,33 @@
         </Frame>
         <Text name="Number" w=400 h=15 size=11 bind:x="row.number_x - 1" bind:y="row.number_baseline - 0.8 * row.number_size - 1" bind:size="row.number_size" bind:text="row.number" bind:fill="(luma(track.band) > 0.179 ? #000000 : #e8e8ea)" bind:visible="row.has_number">1</Text>
         <Frame name="%icon" w=16 h=16 bind:x="row.icon_x" bind:y="row.icon_y" bind:w="row.icon_size" bind:h="row.icon_size" bind:visible="row.icon" />
-        <Text name="Name" w=96 h=15 size=11 truncate="end" bind:w="max(155 - (57 + row.indent), 0)" bind:x="57 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) / 2 + 0.35 * row.name_size - 0.8 * row.name_size - 1" bind:size="row.name_size" bind:text="row.name" bind:fill="luma(track.tint) > 0.5 ? #18181b : (luma(track.tint) > 0.08 ? #fafafa : (track.selected ? #e4e4e7 : #a1a1aa))">Track</Text>
-        <Rectangle name="Renaming" w=97 h=15 bind:x="56 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + 4" bind:w="max(155 - (58 + row.indent), 0)" bind:fill="alpha($accent, 0.35)" bind:visible="row.renaming" />
+        <!-- The top line, left to right: the icon, record, the name, volume,
+             pan, routing, FX (the owner, 2026-12-15); mute and solo in the
+             gutter. The row's automation button shows while the window
+             shows automation (ui.automation). -->
+        <!-- The track's icon (Logic's): a tile in its colour, the glyph of
+             its kind (row.icon_kind: 0 audio, 1 instrument, 2 folder, 3
+             vocals, 4 drums, 5 guitar), drawn at 24 and scaled to
+             row.icon_size: inline on a short row's top line, large and
+             centred under a tall row's second line (the owner, 2026-12-15). -->
+        <Frame name="Icon" w=24 h=24 bind:x="row.icon_x" bind:y="row.icon_y" bind:scale="row.icon_size / 24" bind:visible="row.icon">
+          <Rectangle name="Tile" w=24 h=24 radius=5 bind:fill="alpha(track.band, 0.92)" />
+          <Vector name="Audio" w=24 h=24 geometry="M5,10 L5,14 M8.5,7 L8.5,17 M12,4.5 L12,19.5 M15.5,7.5 L15.5,16.5 M19,10 L19,14" stroke-weight=2 stroke-join="round" bind:visible="row.icon_kind == 0" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Instrument" w=24 h=24 geometry="M4,6 L20,6 L20,18 L4,18 Z M9.3,6 L9.3,18 M14.7,6 L14.7,18" stroke-weight=1.6 stroke-join="round" bind:visible="row.icon_kind == 1" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Instrument keys" w=24 h=24 geometry="M7.8,6 L10.8,6 L10.8,12.5 L7.8,12.5 Z M13.2,6 L16.2,6 L16.2,12.5 L13.2,12.5 Z" bind:visible="row.icon_kind == 1" bind:fill="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Folder" w=24 h=24 geometry="M4,7 L9.5,7 L11.5,9 L20,9 L20,18 L4,18 Z" stroke-weight=1.8 stroke-join="round" bind:visible="row.icon_kind == 2" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Vocals" w=24 h=24 geometry="M10,4 L14,4 L14,13 L10,13 Z M7,10.5 L7,13 L9,16 L15,16 L17,13 L17,10.5 M12,16 L12,20 M9,20 L15,20" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 3" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Drums" w=24 h=24 geometry="M5,11 L19,11 L19,18 L5,18 Z M5,11 L19,18 M19,11 L5,18 M7,4 L11,9 M17,4 L13,9" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 4" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Guitar" w=24 h=24 geometry="M19,4 L13,10 M17,3 L20,6 M13,10 L10,9 L6,12 L5,16 L8,19 L12,18 L15,14 L14,11 Z M9,14 L10,15" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 5" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+        </Frame>
+        <Text name="Name" w=96 h=15 size=11 truncate="end" bind:w="max(155 - (row.lead + 24), 0)" bind:x="row.lead + 24" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) / 2 + 0.35 * row.name_size - 0.8 * row.name_size - 1" bind:size="row.name_size" bind:text="row.name" bind:fill="luma(track.tint) > 0.5 ? #18181b : (luma(track.tint) > 0.08 ? #fafafa : (track.selected ? #e4e4e7 : #a1a1aa))">Track</Text>
+        <Rectangle name="Renaming" w=97 h=15 bind:x="row.lead + 23" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + 4" bind:w="max(155 - (row.lead + 25), 0)" bind:fill="alpha($accent, 0.35)" bind:visible="row.renaming" />
         <Rectangle name="%meter" x=291 y=2 w=4 h=66 bind:h="max(h - 4, 1)" arg:ink="$meter.safe" />
-        <Frame name="Envelopes" x=29 y=34 w=22 h=20 bind:visible="h >= 58">
+        <Frame name="Envelopes" x=29 y=34 w=22 h=20 bind:visible="h >= 58 && ui.automation">
           <Rectangle name="Face" w=22 h=20 radius=2 fill="#0a0a0c" />
           <Vector name="Curve" x=4 y=5 w=14 h=10 geometry="M0,9 L4,2 L9,6 L14,1" stroke-weight=1.4 stroke-join="round" bind:stroke="$text.dim" />
         </Frame>
-        <Frame name="@envelopes" x=29 y=34 w=22 h=20 bind:visible="h >= 58" />
+        <Frame name="@envelopes" x=29 y=34 w=22 h=20 bind:visible="h >= 58 && ui.automation" />
         <Frame name="Folder tools" x=56 y=34 w=96 h=16 bind:visible="h >= 58 && track.folder">
           <Rectangle name="Hits face" w=34 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
           <Text name="Hits" w=34 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Hits</Text>
@@ -34,11 +53,12 @@
         </Frame>
         <Frame name="@hits" x=56 y=34 w=34 h=16 bind:visible="h >= 58 && track.folder" />
         <Frame name="@best-comp" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && track.folder" />
-        <Frame name="Lanes" x=56 y=34 w=44 h=16 bind:visible="h >= 58 && !track.folder && !track.armed">
-          <Rectangle name="Lanes face" w=44 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
-          <Text name="Lanes label" w=44 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Lanes</Text>
+        <!-- Lanes: in the gutter under mute and solo (the owner, 2026-12-15). -->
+        <Frame name="Lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && !track.folder">
+          <Rectangle name="Lanes face" w=43 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
+          <Text name="Lanes label" w=43 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Lanes</Text>
         </Frame>
-        <Frame name="@lanes" x=56 y=34 w=44 h=16 bind:visible="h >= 58 && !track.folder && !track.armed" />
+        <Frame name="@lanes" x=298 y=32 w=43 h=16 bind:visible="h >= 58 && !track.folder" />
         <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed && !track.folder">
           <!-- Monitoring: off, on (lit), or auto (lit dimmer, "Auto"). -->
           <Rectangle name="Monitor" x=56 y=34 w=34 h=20 bind:fill="track.monitor == 1 ? alpha($accent, 0.45) : (track.monitor == 2 ? alpha($accent, 0.2) : #0a0a0c)" />
@@ -52,18 +72,18 @@
         <Instance name="FX" of="fx" w=36 h=22 bind:x="248" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:count="track.fx" />
         <Instance name="Routing" of="routing" w=28 h=22 bind:x="214" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
         <Instance name="Phase" of="phase" w=16 h=16 bind:x="320" bind:y="h - 24" bind:visible="h >= 94" arg:on="track.phase" />
-        <Instance name="Arm" of="arm" w=20 h=20 bind:x="36 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 20) / 2" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" arg:armed="track.armed" arg:behind="$field" />
+        <Instance name="Arm" of="arm" w=20 h=20 bind:x="row.lead" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 20) / 2" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" arg:armed="track.armed" arg:behind="$field" />
         <Instance name="Volume" of="volume" w=24 h=24 bind:x="169 - 12 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1)" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:value="track.fader" />
         <Instance name="Pan" of="pan" w=24 h=25 bind:x="184" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 25 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)) / 2" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:value="track.pan" />
-        <Rectangle name="Name hover" w=97 h=1 bind:x="58 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) - 1" bind:w="max(155 - (58 + row.indent), 0)" fill="#38bdf8" bind:visible="!!(ui.pressed == \"name\" || (ui.hover == \"name\" && ui.pressed == \"\"))" />
-        <Frame name="@name" w=10 h=10 bind:x="58 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="max(155 - (58 + row.indent), 0)" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" />
+        <Rectangle name="Name hover" w=97 h=1 bind:x="row.lead + 25" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) - 1" bind:w="max(155 - (row.lead + 25), 0)" fill="#38bdf8" bind:visible="!!(ui.pressed == \"name\" || (ui.hover == \"name\" && ui.pressed == \"\"))" />
+        <Frame name="@name" w=10 h=10 bind:x="row.lead + 25" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="max(155 - (row.lead + 25), 0)" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" />
         <Frame name="@folder" w=10 h=10 bind:x="row.indent" bind:y="0" bind:w="20" bind:h="min(h, 16)" bind:visible="track.folder" />
         <Frame name="@number" w=10 h=10 bind:x="row.indent" bind:y="track.folder ? 16 : 0" bind:w="20" bind:h="track.folder ? max(h - 16, 1) : h" />
         <Frame name="@fx" w=10 h=10 bind:x="248" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="36" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
         <Frame name="@routing" w=10 h=10 bind:x="214" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="26" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
         <Frame name="@pan" w=10 h=10 bind:x="184" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="25" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
         <Frame name="@volume" w=10 h=10 bind:x="169 - (((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) ? 24 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1) : 24) / 2" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="(((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) ? 24 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 22, 1) : 24)" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
-        <Frame name="@arm" w=10 h=10 bind:x="36 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 20) / 2" bind:w="20" bind:h="20" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" />
+        <Frame name="@arm" w=10 h=10 bind:x="row.lead" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 20) / 2" bind:w="20" bind:h="20" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20) && ui.recording" />
         <Frame name="@solo" w=10 h=10 bind:x="320" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:w="21" bind:h="min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)" />
         <Frame name="@mute" w=10 h=10 bind:x="298" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)) / 2" bind:w="21" bind:h="min((h >= 58 ? 24 : min(24, max(h - 2, 1))), 20)" />
         <Frame name="@monitor" x=56 y=34 w=34 h=20 bind:visible="h >= 58 && track.armed && !track.folder" />

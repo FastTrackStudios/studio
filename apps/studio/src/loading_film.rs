@@ -259,6 +259,7 @@ pub fn film(folder: &Path, output: Output) -> Result<Film, String> {
         screenset: "Session".into(),
         presents: false,
         themes: None,
+        keymaps: None,
         control: None,
         home: None,
     };

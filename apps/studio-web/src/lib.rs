@@ -4,7 +4,7 @@
 //! tab set's pages behind a feature of its own.
 //!
 //! [`launch`] starts it as one [`Product`]: Studio (every page, `studio-web`'s
-//! own binary), or one of the split apps (`apps/session-web`,
+//! own binary), or one of the split apps (`apps/session` built for wasm32,
 //! `apps/ignition`, `apps/signal`, built for the web), each a thin binary built with
 //! only its own pages. The transition (docs/apps.md, "Where it stands"): the
 //! shell moves into ui crates and an assembly per app, and the split apps'

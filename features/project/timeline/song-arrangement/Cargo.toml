@@ -25,7 +25,7 @@ dioxus.workspace = true
 web-time.workspace = true
 # Its own keys, for an app with no keymap: the shipped profile's arrangement bindings.
 key-bindings.workspace = true
-key-profiles.workspace = true
+factory-settings.workspace = true
 
 [dev-dependencies]
 # A song's tempo, in a test's song base.

@@ -261,6 +261,13 @@ phone-gallery *args="":
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/release-fast/studio gallery {{args}}
 
+# Session's desktop pages (apps/studio/gallery/session.txt: the ruler open, the title bar's menus, the status panels,
+# Settings, playing) shot headless by Session itself at 1440x900, 2 pixels a point, on a copy of the demo song, into
+# target/gallery/session/ (`--out <folder>`, `--only <word>`, `--windowed` to check against a real window).
+gallery-desktop *args="":
+    cargo build --profile release-fast -p session-app
+    "${CARGO_TARGET_DIR:-target}"/release-fast/session gallery apps/studio/gallery/session.txt --desktop --open apps/studio/gallery/DemoSong {{args}}
+
 # The golden bench's script on your screen: the golden session (a fresh copy in
 # target/golden-open/unbreakable) in a real window, playing, its view moved one
 # step a presented frame (scroll, zoom, rows zoom, deep zoom, fast pans back and
@@ -651,9 +658,9 @@ stage-into out base:
 # target/dx/<package>/release/web/public. Session: the web audio engine
 # beside it (engine/), for Synced · Follow · Full.
 web-app-session:
-    rm -rf target/dx/session-web/release/web/public
-    cd apps/session-web && dx bundle --platform web -p session-web --release
-    just engine-into target/dx/session-web/release/web/public/engine
+    rm -rf target/dx/session-app/release/web/public
+    cd apps/session && dx bundle --platform web -p session-app --release
+    just engine-into target/dx/session-app/release/web/public/engine
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.

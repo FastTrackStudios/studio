@@ -261,8 +261,9 @@ pub fn actions(choice: Choice, offset_ms: f64, password: Option<&str>) -> (Vec<t
 
 // ── on screen ────────────────────────────────────────────────────────────
 
-/// How wide the face is in the bar.
-pub const FACE_WIDTH: f64 = 206.0;
+/// How wide the face is in the bar: one icon, as Signal's top bar's
+/// status icons (`signal-live-view`'s `tablet/status.rs`).
+pub const FACE_WIDTH: f64 = 44.0;
 
 // Old Studio's chrome (`shell.rs`, `chrome.rs`).
 const BAR_BG: &str = "#17181b";
@@ -273,49 +274,39 @@ const RAISED: &str = "#26292f";
 /// The face while Ignition sends Live play, stop and seek: unmistakable.
 pub const CONTROLLING: &str = "#dc2626";
 
-/// The face in the bar: the dot, the mode's name, and under it where
-/// Ableton is. Pressing it opens the menu ([`Menu`]).
+/// The face in the bar: an icon in the mode's colour, as Signal's status
+/// icons, its name and where Ableton is in its title. Pressing it opens the
+/// menu ([`Menu`]), where the modes are.
 #[component]
-pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>, on_choose: EventHandler<Choice>) -> Element {
+pub fn Face(following: ReadSignal<Following>, hearing: ReadSignal<Hearing>, song: ReadSignal<Option<String>>, open: Signal<bool>,) -> Element {
     let following = following();
     let now = mode(&following);
     let colour = face_colour(&following);
-    let press = face_press(&following);
     let under = subtitle(&following, hearing(), song().as_deref());
     let controlling = now == Mode::Remote;
-    let (bg, fg) = match (controlling, open()) {
-        (true, _) => (CONTROLLING, TEXT),
-        (false, true) => (RAISED, TEXT),
-        (false, false) => ("transparent", DIM),
+    let bg = match (controlling, open()) {
+        (true, _) =>CONTROLLING,
+        (false, true) =>RAISED,
+        (false, false) =>"transparent",
+    };
+    let ink = if controlling { TEXT } else { colour
     };
     let name = if controlling { "CONTROLLING LIVE" } else { now.label() };
     let mut open = open;
     rsx! {
         div {
-            style: "flex:none; width:{FACE_WIDTH}px; height:100%; display:flex; align-items:center; gap:8px; padding:0 10px; box-sizing:border-box; \
-                    border-left:1px solid #23262b; background:{bg}; color:{fg}; cursor:pointer; overflow:hidden;",
+            style: "flex:none; width:{FACE_WIDTH}px; height:100%; display:flex; align-items:center; justify-content:center; \
+                    background:{bg}; cursor:pointer;",
             "data-link-mode": "{now.label()}",
             "data-controlling-live": controlling,
-            title: if press.is_some() { "Press: Follow Ableton ⇄ Detached. ▾: the menu" } else { "The link's menu" },
+            "data-link-menu": "",
+            title: "{name} · {under}",
             onpointerdown: move |event| event.stop_propagation(),
-            onclick: move |_| match press {
-                Some(choice) => on_choose.call(choice),
-                None => open.toggle(),
-            },
-            div { style: "flex:none; width:10px; height:10px; border-radius:5px; background:{colour};" }
-            div {
-                style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:1px; overflow:hidden;",
-                span { style: "font-size:13px; line-height:16px; font-weight:700; color:{TEXT}; white-space:nowrap; overflow:hidden;", "{name}" }
-                span { style: "font-size:10px; line-height:12px; font-weight:600; white-space:nowrap; overflow:hidden;", "{under}" }
+            onclick: move |_| open.toggle(),
+            svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16",
+                circle { cx: "8", cy: "8", r: "6.2", fill: "none", stroke: ink, stroke_width: "1.4"
             }
-            div {
-                style: "flex:none; width:18px; height:100%; display:flex; align-items:center; justify-content:center; color:{DIM};",
-                "data-link-menu": "",
-                onclick: move |event| {
-                    event.stop_propagation();
-                    open.toggle();
-                },
-                "▾"
+                path { d: "M5 9.5 7 7.5l1.6 1.6L11.5 6", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
             }
         }
     }

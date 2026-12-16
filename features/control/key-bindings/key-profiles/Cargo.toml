@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Studio's key-binding files: the styx keybind format and the 5 embedded key profiles (64 files from reaper-input/config), read into the key-bindings contract"
+description = "Studio's keymap files: the styx keymap format, read into the key-bindings contract"
 
 [package.metadata.style]
 kind = "library"

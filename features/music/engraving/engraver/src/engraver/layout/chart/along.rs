@@ -131,7 +131,8 @@ impl ChartLayoutEngine {
             // A section's label at its first bar, as wide as the chart's
             // margin and above its staff (on a page it's in the margin, left
             // of the line; along a timeline there's a bar there).
-            if measure_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header() {
+            if measure_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header()
+                && !self.config.hide_section_labels {
                 let mut label =
                     self.create_section_label(&chart_section.section, along.x, self.config.margins.left, staff_y, staff_height, section_letters.get(&section).copied(), &ctx, id_counter);
                 label.transform = kurbo::Affine::translate((0.0, -(staff_height + 6.0 * spatium))) * label.transform;
@@ -225,11 +226,13 @@ impl ChartLayoutEngine {
             let starts = measure_idx == 0 && !section.implicit && section.section.section_type.should_show_header();
             if starts {
                 lines.push(line(along.x, staff_y, along.x, staff_y + staff_height, thin * 1.5));
+                if !self.config.hide_section_labels {
                 let mut label = self.create_section_label(&section.section, along.x, self.config.margins.left, staff_y, staff_height, section_letters.get(&section_idx).copied(), &ctx, id_counter);
                 // Above the chords' symbols, its comment ("keys only") too.
                 label.transform = kurbo::Affine::translate((0.0, -(staff_height + 4.5 * spatium))) * label.transform;
                 id_counter += 1;
                 root.add_child(label);
+                }
                 // A section starts its chords afresh.
                 last_symbol = None;
             } else if detailed {

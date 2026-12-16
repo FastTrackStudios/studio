@@ -1375,6 +1375,7 @@ actions! {
         SetSnap "set_snap" Changes,
         SetFollow "set_follow" Changes,
         SetConcertPitch "set_concert_pitch" Changes,
+        ShowAllAutomation "show_all_automation" Changes,
     }
     Chart("chart", chart::ChartAction, chart::ChartAction) {
         SetChord "set_chord" Changes,
@@ -1911,6 +1912,7 @@ actions! {
         SaveScreenset "save_screenset" Changes,
         SaveScreensetAs "save_screenset_as" Changes,
         RestartStage3d "restart_stage_3d" Changes,
+        ToggleSettings "toggle_settings" Changes,
     }
     Dock("dock", workspace::DockAction, workspace::DockAction) {
         MovePanel "move_panel" Changes,

@@ -39,11 +39,11 @@ use mixer_view::MixerPanel;
 use progress_view::ProgressBar;
 use project::ProjectState;
 use session::{Author, Device, Pointer, Presence};
-use timeline::Tool;
+use session_people as people;
 use timeline::Timeline;
+use timeline::Tool;
 use timeline_view::ArrangementView;
 use timeline_view_model::Edit;
-use session_people as people;
 use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
 use transport_bar::TransportControlBar;
@@ -87,6 +87,9 @@ pub struct Platform {
     /// The folder theme packs a person adds are kept in (the config's
     /// `themes`), if there is one.
     pub themes: Option<std::path::PathBuf>,
+    /// The folder of a person's own keymap files (the config's `keymaps`),
+    /// read over the factory's keymap, if there is one.
+    pub keymaps: Option<std::path::PathBuf>,
     /// Where requests from outside (an agent's tools, `crate::control`)
     /// wait for this window: taken in on each frame.
     pub control: Option<crate::control::Slot>,
@@ -154,6 +157,33 @@ pub struct Shown {
     pub recording: bool,
     /// How many tracks are armed to record.
     pub armed: usize,
+    /// The click is on.
+    pub metronome: bool,
+    /// The tempo, quarter notes a minute, and the time signature.
+    pub bpm: f64,
+    pub numerator: u16,
+    pub denominator: u16,
+    /// Samples a second.
+    pub rate: u32,
+    /// How fast it plays, 1 its own speed.
+    pub play_rate: f64,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Shown {
+            playing: false,
+            looping: false,
+            recording: false,
+            armed: 0,
+            metronome: false,
+            bpm: 120.0,
+            numerator: 4,
+            denominator: 4,
+            rate: 48_000,
+            play_rate: 1.0,
+        }
+    }
 }
 
 /// The window's handles: what it draws, each a signal, and the Studio
@@ -207,6 +237,32 @@ pub struct Screen {
     /// too), and whether its menu is open (`lights_link`).
     pub lights_chip: Signal<crate::lights_link::Chip>,
     pub lights_menu: Signal<bool>,
+    /// Whether the title bar's Open lists the recent sessions.
+    pub sessions_menu: Signal<bool>,
+    /// The title bar's status panel open (Audio, MIDI, Sync), if any.
+    pub status_menu: Signal<Option<crate::status_icons::Panel>>,
+    /// Settings open in the window, where it's a drawer (a phone; a window
+    /// with no OS windows of its own to open).
+    pub settings_drawer: Signal<Option<crate::settings::Section>>,
+    /// The title bar's open menu, and what its display shows.
+    pub title_menu: Signal<Option<crate::title_bar::Menu>>,
+    /// Where across the window the open title menu was asked for, px: it
+    /// drops down there, under what opened it.
+    pub title_menu_at: Signal<f64>,
+    /// Where the playback under way started, seconds: Play pressed again
+    /// goes back there (Logic's).
+    pub played_from: Rc<Cell<f64>>,
+    /// What the inspector's selection asks the browser to show (Logic's
+    /// Browser Focus): a rig's module or slot.
+    pub browse_focus: Signal<Option<browser::Focus>>,
+    pub title_prefs: Signal<crate::title_bar::Prefs>,
+    /// The ruler's global tracks open, or folded into it (the default).
+    pub ruler_open: Signal<bool>,
+    /// What the arrangement's zooms hold still, and whether a hairline
+    /// follows the pointer over the lanes (off unless asked for): set in
+    /// Settings (another window, so shared cells, read as they're used).
+    pub zooming: timeline_view_model::tools::ZoomingCell,
+    pub pointer_line: Rc<Cell<bool>>,
     pub perf: Signal<Option<Perf>>,
     /// What the arrangement costs, taken into each report.
     pub arrangement: timeline_view::ArrangementMeter,
@@ -385,14 +441,19 @@ impl Screen {
             link_offset: Signal::new(0.0),
             lights_chip: Signal::new(None),
             lights_menu: Signal::new(false),
-            transport: Signal::new(Shown {
-                playing: false,
-                looping: false,
-                recording: false,
-                armed: 0,
-            }),
-            // The root writes it (each report): owned there, not by `Hosted`
-            // (owned by `Hosted`, a debug build warned on every report).
+            sessions_menu: Signal::new(false),
+            status_menu: Signal::new(None),
+            settings_drawer: Signal::new(None),
+            title_menu: Signal::new(None),
+            title_menu_at: Signal::new(0.0),
+            played_from: Rc::new(Cell::new(0.0)),
+            browse_focus: Signal::new(None),
+            title_prefs: Signal::new(crate::title_bar::Prefs::default()),
+            ruler_open: Signal::new(false),
+            zooming: timeline_view_model::tools::ZoomingCell::default(),
+            pointer_line: Rc::new(Cell::new(false)),
+            transport: Signal::new(Shown::default()),
+            // The root writes it (each report): owned there, not by `Hosted`.
             perf: Signal::new_in_scope(None, dioxus::prelude::ScopeId::ROOT),
             arrangement: timeline_view::ArrangementMeter::new(),
             mixer: mixer_canvas::Meter::new(),
@@ -407,7 +468,7 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             mixer_geometry: Rc::default(),
-            keys: Rc::new(crate::keys::bindings()),
+            keys: Rc::new(crate::keys::bindings(platform.keymaps.as_deref())),
             sequence: Rc::new(RefCell::new(key_sequence::Sequence::new())),
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
@@ -760,10 +821,40 @@ impl Screen {
     /// panels beside it take its room; shown again in the same screenset
     /// (and form class), the layout it was hidden from comes back, the
     /// panel where it was. Anywhere else it opens where its kind lives.
+    pub
     fn toggle_panel(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
+        // A panel of an edge's group (the Session's editor, FX and mixer
+        // along the bottom, its inspector and browser at the left): that
+        // edge opened on it, or shut when it's already showing it.
+        if LEFT_GROUP.contains(&kind)
+            && dock
+                .space()
+                .of_kind(LEFT_GROUP[0])
+                .chain(dock.space().of_kind(LEFT_GROUP[1]))
+                .any(|panel| {
+                    matches!(
+                        dock.space().locate(panel.id),
+                        Some((dock_model::dockspace::AreaRef::Edge(Side::Left), _))
+                    )
+                })
+        {
+            dock.edit(|space| show_or_hide_beside(space, kind));
+            self.redraw();
+            return Ok(());
+        }
+        if dock
+            .space()
+            .of_kind(kind)
+            .next()
+            .is_some_and(|panel| matches!(dock.space().locate(panel.id), Some((dock_model::dockspace::AreaRef::Edge(_), _))))
+        {
+            dock.edit(|space| open_or_shut_in_its_group(space, kind));
+            self.redraw();
+            return Ok(());
+        }
         let (set, class) = (dock.sets.peek().active, *dock.class.peek());
         let mut hidden = self.hidden.borrow_mut();
         if dock.shows(kind) {
@@ -809,12 +900,31 @@ impl Screen {
     /// the song as it is now.
     pub fn press(&self, pressed: Press) {
         let Shown { playing, looping, .. } = *self.transport.peek();
+        // Loop on: it loops the time selection, else its range, else the
+        // first four bars; never "no loop range".
+        if pressed == Press::Loop && !looping {
+            let (start, end) = {
+                let studio = self.platform.studio.borrow();
+                let state = studio.transport().state();
+                let selection = studio.timeline().presence.time_selection.map(|range| (range.start, range.end));
+                let current = state
+                    .loop_range
+                    .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0));
+                presses::loop_range(selection, current, state.bpm, state.meter.numerator, state.meter.denominator)
+            };
+            self.run_actions(vec![
+                TransportAction::SetLoopRange { start, end }.into(),
+                TransportAction::SetLooping { on: true }.into(),
+            ]);
+            return;
+        }
         let does = {
             let project = self.project.peek();
             let song = presses::Song {
                 playing,
                 looping,
                 at: f64::from(*self.playhead.peek()),
+                started: self.played_from.get(),
                 sections: project.marks.regions(),
                 end: project.end(),
             };
@@ -991,6 +1101,11 @@ impl Screen {
     /// What a binding names: a named action as it is, or a Studio command
     /// worked out from what the window shows now (`description`: what the
     /// profile calls it, for the line when it isn't served).
+    /// The action or command `name` run as a key bound to it would run it
+    /// (a toolbar's button, a menu's item, `command.insert_marker`).
+    pub fn run_named(&self, name: &str) {
+        self.run_binding(action_call::Call::new(name), name);
+    }
     fn run_binding(&self, run: action_call::Call, description: &str) {
         // Quantise names no group: it's the selected track's (its folder's).
         if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
@@ -1382,7 +1497,10 @@ impl Screen {
         if let Some(screen) = platform.screen.borrow().as_ref() {
             return screen.clone();
         }
-        let screen = Screen::new(platform.clone());
+        // Its signals belong to the window's root, not to whichever part
+        // made it first: a part that mounts again (a hot-patch, a remount)
+        // finds this same screen, its signals still there.
+        let screen = dioxus::dioxus_vdom::Runtime::current().in_scope(ScopeId::ROOT, || Screen::new(platform.clone()));
         *platform.screen.borrow_mut() = Some(screen.clone());
         screen
     }
@@ -1670,6 +1788,42 @@ impl Screen {
         }
     }
 
+    /// What the title bar's status icons say: the sound card, its
+    /// devices, the MIDI inputs, and who else is in the session.
+    pub fn status_now(&self) -> crate::status_icons::Reading {
+        let others = self
+            .people
+            .peek()
+            .iter()
+            .filter(|someone| !someone.is_me)
+            .map(|someone| (someone.name.clone(), someone.seat.clone()))
+            .collect();
+        match &self.platform.hub {
+            Some(hub) => crate::status_icons::reading(hub.borrow().engine(), others),
+            None => crate::status_icons::Reading {
+                others,
+                ..Default::default()
+            },
+        }
+    }
+
+    /// Where Settings reads and changes the engine: this window's hub, as
+    /// this window's person. None with no engine.
+    pub fn settings_source(&self) -> Option<crate::settings::Source> {
+        let hub = self.platform.hub.clone()?;
+        Some(crate::settings::Source {
+            hub,
+            by: self.platform.studio.borrow().who().author,
+            zooming: self.zooming.clone(),
+            pointer_line: self.pointer_line.clone(),
+        })
+    }
+
+    /// A change asked in the audio panel, run as the engine's action.
+    pub fn change_audio(&self, change: crate::status_icons::AudioChange) {
+        self.run_action(change.action());
+    }
+
     pub fn set_follow_offset(&self, ms: f64) {
         let Some(hub) = &self.platform.hub else { return };
         let by = self.platform.studio.borrow().who().author;
@@ -1738,8 +1892,18 @@ impl Screen {
             looping: state.looping,
             recording,
             armed,
+            metronome: state.metronome,
+            bpm: state.bpm,
+            numerator: state.meter.numerator,
+            denominator: state.meter.denominator,
+            rate: state.rate.hz(),
+            play_rate: state.play_rate,
         };
         let mut transport = self.transport;
+        // Where a playback starts: what Play pressed again goes back to.
+        if shown.playing && !transport.peek().playing {
+            self.played_from.set(f64::from(seconds));
+        }
         if *transport.peek() != shown {
             transport.set(shown);
         }
@@ -1795,6 +1959,8 @@ pub fn App() -> Element {
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
     use_context_provider(|| screen.renders.lanes.clone());
+    use_context_provider(|| screen.zooming.clone());
+    use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
     // A window on the display's clock makes the arrangement's items apart
     // from its frames; one on its own clock (headless) in place.
     use_context_provider(|| timeline_view::builder::Apart(platform.kind == "desktop"));
@@ -1816,6 +1982,8 @@ pub fn App() -> Element {
     // Ignition's busk and the lights' link, for the window whatever it
     // shows: a phone can drive the lights with no Ignition tab open.
     crate::lights_busk::use_window_ignition(screen.clone());
+    // `studio gallery`: the states a page asks for (ruler, menus, panels), from STUDIO_LAUNCHER_FOLLOW.
+    crate::gallery::states::use_follow(&screen);
 
     let starting = screen.studio().borrow().workspace().clone();
     let sets = use_signal(move || screensets(&starting));
@@ -1825,6 +1993,9 @@ pub fn App() -> Element {
         let screen = screen.clone();
         move || screen.attach(dock)
     });
+
+    // ⌘, and ⌘⇧,: Settings.
+    let open_settings = use_open_settings_on(&screen);
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -1839,11 +2010,293 @@ pub fn App() -> Element {
                 // A host that can't focus leaves keys to the first click.
                 let _ = evt.set_focus(true).await;
             },
-            // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…).
+            // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
+            // taken here; the window's own catch (`Hosted`) is for keys
+            // pressed on its bars, outside this body.
             onkeydown: {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
+                    key_down(&screen, &e, open_settings);
+                    e.stop_propagation();
+                }
+            },
+            // A held first key let go ends its sequence (which-key's hold).
+            onkeyup: {
+                let screen = screen.clone();
+                move |e: KeyboardEvent| {
+                    key_up(&screen, &e);
+                    e.stop_propagation();
+                }
+            },
+            SetlistBarHere {}
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
+                if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
+                    crate::launcher::PlaceRailHere {}
+                }
+                NavigatorHere {}
+                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
+                // Over the work area's foot, inside the window whatever the
+                // dock holds: a line after the dock went below a tall mixer.
+                RefusedLine {}
+            }
+            KeyLine {}
+            PerfLine {}
+            // An open inside the window, over everything while it runs.
+            crate::opening::OpeningOver {}
+            // The lights link's menu, as the mode selector's.
+            crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
+            // The status icons' panel (Audio's settings, MIDI, Sync).
+            StatusPanelHere {}
+            // The title bar's menus (the clock's units, the tempo's note,
+            // the timebase, the count-in's bars).
+            crate::title_bar::TitleMenuHere {}
+            // The recent sessions, under the title bar's Open.
+            // (The + menu and the status icons' menus are the window's, over
+            // its bars: `tab_strip::TopMenus`.)
+            // The mode selector's menu, over everything at the top right
+            // (the bar's slot would clip it).
+            crate::link_mode::Menu {
+                following: screen.link,
+                hearing: screen.hearing,
+                song: screen.link_song,
+                open: screen.link_menu,
+                offset: screen.link_offset,
+                on_choose: {
+                    let screen = screen.clone();
+                    move |choice| screen.choose_link_mode(choice)
+                },
+                on_unlock: {
+                    let screen = screen.clone();
+                    move |password: String| screen.choose_link_mode_with(crate::link_mode::Choice::Remote, Some(&password))
+                },
+            }
+        }
+    }
+}
+
+/// The title bar's status panel, over the window at its top right, and
+/// Settings where it's a drawer.
+#[component]
+fn StatusPanelHere() -> Element {
+    let screen: Screen = use_context();
+    let looking = screen.clone();
+    let read = use_callback(move |()| looking.status_now());
+    let changing = screen.clone();
+    let mut drawer = screen.settings_drawer;
+    rsx! {
+        if let Some(section) = drawer() {
+            div { style: "position:absolute; inset:0; z-index:50; background:rgba(0,0,0,0.4);", onclick: move |_| drawer.set(None) }
+            div {
+                "data-settings-drawer": "",
+                style: "position:absolute; top:0; right:0; bottom:0; width:min(560px, 100%); z-index:51; background:#111214; border-left:1px solid #2a2c31;",
+                crate::settings::Settings { read, on_audio: move |change| changing.change_audio(change), section, view: crate::settings::View { zooming: screen.zooming.clone(), pointer_line: screen.pointer_line.clone() } }
+            }
+        }
+    }
+}
+
+/// Opening Settings, as this window hosts it: a window of its own on the
+/// desktop (an app-shell pop-out, reading the engine through the hub), else
+/// a drawer over the window (a phone, a headless window).
+/// `None`: on the section it last showed (⌘,); a section: straight to it
+/// (⌘⇧, and the audio icon: Audio), the open window too.
+pub(crate) fn use_open_settings_on(screen: &Screen) -> EventHandler<Option<crate::settings::Section>> {
+    #[cfg(all(feature = "window", not(feature = "phone")))]
+    let windows: Option<app_shell::ui::Windows> = try_use_context();
+    let screen = screen.clone();
+    EventHandler::new(move |asked: Option<crate::settings::Section>| {
+        let section = asked.unwrap_or_else(crate::settings::last);
+        #[cfg(all(feature = "window", not(feature = "phone")))]
+        if let (Some(windows), Some(source)) = (&windows, screen.settings_source()) {
+            let id = app_shell::WindowId::new(crate::settings::WINDOW);
+            crate::settings::hand_over(source, section);
+            // An open window takes its section and its engine only as it
+            // mounts: it opens again (after a hot-patch, its engine was gone).
+            windows.0.close(&id);
+            // Room for the Audio page's four numbers in a row, its lists open.
+            windows.0.open(
+                &id,
+                "Settings",
+                Some(app_shell::Rect {
+                    x: 240.0,
+                    y: 140.0,
+                    w: 900.0,
+                    h: 680.0,
+                }),
+            );
+            return;
+        }
+        let mut drawer = screen.settings_drawer;
+        drawer.set(Some(section));
+    })
+}
+
+/// Opening Settings on Audio (the audio icon pressed again, its "Audio
+/// settings…").
+pub(crate) fn use_open_settings(screen: &Screen) -> EventHandler<()> {
+    let open = use_open_settings_on(screen);
+    EventHandler::new(move |()| open.call(Some(crate::settings::Section::Audio)))
+}
+
+/// The window's screen, handed to what the shell draws outside the
+/// window's body (its title bar): equal while it's the same screen.
+#[derive(Clone)]
+pub struct ScreenHandle(pub Screen);
+
+impl PartialEq for ScreenHandle {
+    /// The same screen, not an equal one: a window whose content mounts
+    /// again (a hot-patch, a remount) has a new screen, and the title bar
+    /// must draw from it, not keep the old one's dropped signals.
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0.geometry, &other.0.geometry)
+    }
+}
+
+/// The setlist's part of the window's title bar (the shell's, to the right
+/// of the window's buttons: `native.rs` puts it there), in the window's
+/// look: old Studio's top bar. Nothing when no setlist is open.
+#[component]
+pub fn SetlistTitleHere(screen: ScreenHandle, #[props(default = true)] songs: bool) -> Element {
+    // The bar's content is filled once (app-shell's `use_top_bar_span`), so
+    // it can draw once more for a screen whose window content has gone (a
+    // remount, a hot-patch) before the new one fills it: nothing then. The
+    // body, with its hooks, mounts fresh for the new screen.
+    if screen.0.lights_chip.try_peek().is_err() {
+        return rsx! {};
+    }
+    rsx! { SetlistTitleBody { screen, songs } }
+}
+
+/// [`SetlistTitleHere`] for a screen that's still there.
+#[component]
+fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
+    let screen = screen.0;
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let width = match (viewport, given) {
+        (Some(Viewport(size)), _) => size().0,
+        (None, Some(WindowSize(w, _))) => f64::from(w),
+        (None, None) => f64::from(WindowSize::default().0),
+    };
+    let performing = screen.clone();
+    let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
+    // Ignition says where its sound goes, beside the link.
+    let ignition = crate::launch::product() == crate::launch::Product::Ignition;
+    // A narrow window (a phone held sideways) keeps the setlist bar its room:
+    // the audio face goes first, then the phones' chip.
+    let chip = screen.lights_chip.read().is_some();
+    let fixed = crate::link_mode::FACE_WIDTH
+        + crate::status_icons::WIDTH
+        + if ignition {
+            crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH
+        } else {
+            0.0
+        };
+    let Faces { audio, chip } = faces_shown(width, fixed, Faces { audio: ignition, chip });
+    let audio_width = if ignition {
+        crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH
+    } else {
+        0.0
+    } + if audio { crate::audio_face::WIDTH } else { 0.0 };
+    // Not on Home, as the mode selector: the commands are a session's.
+    let commands = screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) && !ignition;
+    let commands_width = if commands { window_buttons_width(&screen) } else { 0.0 };
+    let reading = screen.clone();
+    let read_audio = use_callback(move |()| reading.audio_now());
+    let monitoring = screen.clone();
+    let on_monitor = move |on: bool| {
+        monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor {
+            on: Some(on),
+            outputs: None,
+            master: false,
+        }))
+    };
+    let syncing = screen.clone();
+    let read_manual = use_callback(move |()| syncing.desk_live().manual);
+    let turning = screen.clone();
+    let on_manual = move |on: bool| {
+        let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
+    };
+    let blinding = screen.clone();
+    let read_blind = use_callback(move |()| blinding.dmx_blind());
+    let turning_blind = screen.clone();
+    let on_blind = move |on: bool| turning_blind.run_action(Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }));
+    rsx! {
+        div {
+            style: "position:relative; width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
+            // Left · Play/Pause · Record · Right, in the bar's middle
+            // whatever is either side (the owner, 2026-12-15).
+            // Browser, Mixer, FX, Editor and the progress bar, at the left.
+            if commands {
+                crate::title_bar::TitleLeft { screen: ScreenHandle(screen.clone()) }
+            }
+            if commands {
+                crate::title_bar::TitleMiddle { screen: ScreenHandle(screen.clone()) }
+            }
+            // Its empty space moves the window (a double press zooms it), as
+            // the shell's own title does: the setlist's slot would hold it.
+            TitleSpace {
+                if songs { setlist_bar::SetlistTitle {
+                    setlists: screen.setlists,
+                    set: screen.set,
+                    outlines: screen.outlines,
+                    project: screen.project,
+                    playhead: screen.playhead,
+                    left_at: screen.left_at,
+                    navigator: screen.navigator,
+                    width: width - commands_width - crate::link_mode::FACE_WIDTH - audio_width - if chip { crate::lights_link::CHIP_WIDTH } else { 0.0 },
+                    on_perform,
+                } }
+            }
+            // New and Open where there's no menu bar to hold them (a headless
+            // window); a native window's are in its File menu (the owner,
+            // 2026-12-15).
+            if commands && !screen.in_title_bar.get() {
+                WindowButtons { screen: ScreenHandle(screen.clone()) }
+            }
+            // Whether phones can drive the lights (the pass, how many are on),
+            // in Ignition; Session's link is in Settings (the owner, 2026-12-15).
+            if chip && ignition {
+                crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+            }
+            if ignition {
+                crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
+                crate::dmx_blind::DmxBlindFace { read: read_blind, on_blind }
+                if audio {
+                    crate::audio_face::AudioFace { read: read_audio, on_monitor }
+                }
+            }
+            // The mode selector, at the bar's right end (old Studio's
+            // Stems | Reference switch's place).
+            // Not on Home: the mode is a session's. Ignition's whole window
+            // is Home, and its following is what the lights hang on.
+            if ignition {
+                crate::link_mode::Face {
+                    following: screen.link,
+                    hearing: screen.hearing,
+                    song: screen.link_song,
+                    open: screen.link_menu,
+                }
+            }
+            // (MIDI, Audio and Sync are at the window's very top right, in
+            // the tab strip: always there, whatever this bar shows.)
+        }
+    }
+}
+
+/// A key down in the window: Settings' and the screensets' chords, then
+/// what's typed, the focused panel's tools and the profile's bindings in
+/// that panel's context (`Screen::key`).
+pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent, open_settings: EventHandler<Option<crate::settings::Section>>) {
                     let held = e.modifiers();
+    // ⌘, Settings on the section it last showed; ⌘⇧, Audio's.
+    if (held.ctrl() || held.meta()) && e.code() == Code::Comma {
+        e.prevent_default();
+        e.stop_propagation();
+        open_settings.call(held.shift().then_some(crate::settings::Section::Audio));
+        return;
+    }
                     // Ctrl (⌘) and N, in a window with Home: a new empty
                     // project, from anywhere.
                     if (held.ctrl() || held.meta())
@@ -1863,7 +2316,7 @@ pub fn App() -> Element {
                     {
                         e.prevent_default();
                         e.stop_propagation();
-                        screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
+                        screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot), }.into(),);
                         return;
                     }
                     // Ctrl (⌘) and Shift and L, in Ignition: the lights
@@ -1901,11 +2354,9 @@ pub fn App() -> Element {
                         e.prevent_default();
                     }
                 }
-            },
-            // A held first key let go ends its sequence (which-key's hold).
-            onkeyup: {
-                let screen = screen.clone();
-                move |e: KeyboardEvent| {
+
+/// A key up in the window: a held first key let go ends its sequence.
+pub(crate) fn key_up(screen: &Screen,e: & KeyboardEvent) {
                     // A key a panel used while it was down (the zoom tool
                     // dragged with `z`) comes with its default prevented.
                     // (A panel that said the key is its own, Ignition's arrangement
@@ -1917,138 +2368,18 @@ pub fn App() -> Element {
                         screen.key_up(&key, !e.default_action_enabled());
                     }
                 }
-            },
-            SetlistBarHere {}
-            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
-                if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
-                    crate::launcher::PlaceRailHere {}
-                }
-                NavigatorHere {}
-                div { style: "flex:1 1 0; min-width:0; display:flex; position:relative;", DockHost {} WhichKeyPopup {} }
-                // Over the work area's foot, inside the window whatever the
-                // dock holds: a line after the dock went below a tall mixer.
-                RefusedLine {}
-            }
-            KeyLine {}
-            PerfLine {}
-            // An open inside the window, over everything while it runs.
-            crate::opening::OpeningOver {}
-            // The lights link's menu, as the mode selector's.
-            crate::lights_link::Menu { chip: screen.lights_chip, open: screen.lights_menu }
-            // The mode selector's menu, over everything at the top right
-            // (the bar's slot would clip it).
-            crate::link_mode::Menu {
-                following: screen.link,
-                hearing: screen.hearing,
-                song: screen.link_song,
-                open: screen.link_menu,
-                offset: screen.link_offset,
-                on_choose: {
-                    let screen = screen.clone();
-                    move |choice| screen.choose_link_mode(choice)
-                },
-                on_unlock: {
-                    let screen = screen.clone();
-                    move |password: String| screen.choose_link_mode_with(crate::link_mode::Choice::Remote, Some(&password))
-                },
-            }
-        }
-    }
-}
 
-/// The window's screen, handed to what the shell draws outside the
-/// window's body (its title bar): always equal, it's one window's.
-#[derive(Clone)]
-pub struct ScreenHandle(pub Screen);
-
-impl PartialEq for ScreenHandle {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-/// The setlist's part of the window's title bar (the shell's, to the right
-/// of the window's buttons: `native.rs` puts it there), in the window's
-/// look: old Studio's top bar. Nothing when no setlist is open.
+/// The title bar's free middle: a press moves the window, a double press
+/// zooms it (app-shell's `DragArea`). Headless, only the room.
 #[component]
-pub fn SetlistTitleHere(screen: ScreenHandle) -> Element {
-    let screen = screen.0;
-    use_context_provider(|| theme::current::CurrentLook(screen.look));
-    let viewport: Option<Viewport> = try_use_context();
-    let given: Option<WindowSize> = try_use_context();
-    let width = match (viewport, given) {
-        (Some(Viewport(size)), _) => size().0,
-        (None, Some(WindowSize(w, _))) => f64::from(w),
-        (None, None) => f64::from(WindowSize::default().0),
-    };
-    let performing = screen.clone();
-    let on_perform = use_callback(move |action: setlist::PerformAction| performing.perform(action));
-    // Ignition says where its sound goes, beside the link.
-    let ignition = crate::launch::product() == crate::launch::Product::Ignition;
-    // A narrow window (a phone held sideways) keeps the setlist bar its room:
-    // the audio face goes first, then the phones' chip.
-    let chip = screen.lights_chip.read().is_some();
-    let fixed = crate::link_mode::FACE_WIDTH + if ignition { crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH } else { 0.0 };
-    let Faces { audio, chip } = faces_shown(width, fixed, Faces { audio: ignition, chip });
-    let audio_width = if ignition { crate::lights_sync::WIDTH + crate::dmx_blind::WIDTH } else { 0.0 } + if audio { crate::audio_face::WIDTH } else { 0.0 };
-    let reading = screen.clone();
-    let read_audio = use_callback(move |()| reading.audio_now());
-    let monitoring = screen.clone();
-    let on_monitor = move |on: bool| monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
-    let syncing = screen.clone();
-    let read_manual = use_callback(move |()| syncing.desk_live().manual);
-    let turning = screen.clone();
-    let on_manual = move |on: bool| {
-        let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
-    };
-    let blinding = screen.clone();
-    let read_blind = use_callback(move |()| blinding.dmx_blind());
-    let turning_blind = screen.clone();
-    let on_blind = move |on: bool| turning_blind.run_action(Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }));
+pub(crate) fn TitleSpace(#[props(default)] children: Element) -> Element {
+    const STYLE: &str = "flex:1 1 0; min-width:0; height:100%; position:relative;";
+    #[cfg(feature = "window")]
+    return rsx! { app_shell::ui::DragArea { style: STYLE.to_owned(), {children} } };
+    #[cfg(not(feature = "window"))]
     rsx! {
         div {
-            style: "width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
-            div {
-                style: "flex:1 1 0; min-width:0; height:100%; position:relative;",
-                setlist_bar::SetlistTitle {
-                    setlists: screen.setlists,
-                    set: screen.set,
-                    outlines: screen.outlines,
-                    project: screen.project,
-                    playhead: screen.playhead,
-                    left_at: screen.left_at,
-                    navigator: screen.navigator,
-                    width: width - crate::link_mode::FACE_WIDTH - audio_width - if chip { crate::lights_link::CHIP_WIDTH } else { 0.0 },
-                    on_perform,
-                }
-            }
-            // Whether phones can drive the lights (the pass, how many are
-            // on): on every screenset, Home and Venue too.
-            if chip {
-                crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
-            }
-            if ignition {
-                crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
-                crate::dmx_blind::DmxBlindFace { read: read_blind, on_blind }
-                if audio {
-                    crate::audio_face::AudioFace { read: read_audio, on_monitor }
-                }
-            }
-            // The mode selector, at the bar's right end (old Studio's
-            // Stems | Reference switch's place).
-            // Not on Home: the mode is a session's. Ignition's whole window
-            // is Home, and its following is what the lights hang on.
-            if screen.screenset_read().as_deref() != Some(crate::launcher::LAUNCHER) || crate::launch::product() == crate::launch::Product::Ignition {
-                crate::link_mode::Face {
-                    following: screen.link,
-                    hearing: screen.hearing,
-                    song: screen.link_song,
-                    open: screen.link_menu,
-                    on_choose: {
-                        let screen = screen.clone();
-                        move |choice| screen.choose_link_mode(choice)
-                    },
-                }
+            style: STYLE, {children
             }
         }
     }
@@ -2115,7 +2446,23 @@ fn catalog() -> Catalog {
     Catalog::new(vec![
         kind("transport", "Transport", "▶", Place::Edge(Side::Top), Chrome::Bare, |_| rsx! { TransportPanel {} }),
         kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
-        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
+        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} },
+        ),
+        kind(
+            "browser",
+            "Browser",
+            "BRW",
+            Place::Edge(Side::Left),
+            Chrome::Bare,
+            |_| rsx! { BrowserHere {} },
+        ),
+        kind(
+            "inspector",
+            "Inspector",
+            "INS",
+            Place::Edge(Side::Left),
+            Chrome::Bare,
+            |_| rsx! { crate::inspector::InspectorPanel {} }),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
         kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
@@ -2288,7 +2635,8 @@ pub const LAYOUTS: [(&str, Holds); 19] = [
         Holds {
             transport: true,
             centre: "arrangement",
-            under: Some(("mixer", OVER_THE_MIXER)),
+            // The mixer starts closed: the arrangement first (the owner, 2026-12-15).
+            under: None,
             track_panel: None,
             beside: None,
         },
@@ -2335,7 +2683,8 @@ pub const LAYOUTS: [(&str, Holds); 19] = [
         Holds {
             transport: false,
             centre: "arrangement",
-            under: Some(("mixer", OVER_THE_MIXER)),
+            // The mixer starts closed here too (the owner, 2026-12-15).
+            under: None,
             track_panel: Some(THIN_TRACK_PANEL),
             beside: None,
         },
@@ -2652,6 +3001,93 @@ pub fn wide_layout(holds: Holds) -> Dockspace {
     space
 }
 
+/// `kind`'s edge group in `space`: opened on it, or shut when it's open on
+/// it already (a group's other panel showing, it's brought to the front).
+fn open_or_shut_in_its_group(space: &mut Dockspace, kind: &str) {
+    use dock_model::dockspace::{AreaRef, Shown};
+    let Some(id) = space.of_kind(kind).next().map(|panel| panel.id) else {
+        return;
+    };
+    let Some((AreaRef::Edge(side), stack)) = space.locate(id) else {
+        return;
+    };
+    let edge = space.edges.get_mut(side);
+    let in_front = edge.root.as_ref().is_some_and(|root| {
+        root.stacks()
+            .iter()
+            .any(|each| each.id == stack && each.tabs.get(each.active) == Some(&id))
+    });
+    if edge.shown == Shown::Open && in_front {
+        space.set_shown(side, Shown::Hidden);
+    } else {
+        let _ = space.activate(id);
+        space.set_shown(side, Shown::Open);
+    }
+}
+
+/// The left group, outermost first: the browser, the inspector.
+const LEFT_GROUP: [&str; 2] = ["browser", "inspector"];
+
+/// `kind` (the browser or the inspector) shown in the left group, or
+/// hidden, each on its own (Logic's B and I): shown, beside the other if
+/// that's showing (the browser outermost); hidden, the other keeps the
+/// group, or the group shuts. The group is as wide as what it shows.
+fn show_or_hide_beside(space: &mut Dockspace, kind: &str) {
+    use dock_model::dockspace::{AreaRef, Shown};
+    let open = space.edges.get_mut(Side::Left).shown == Shown::Open;
+    let here = |space: &Dockspace, kind: &str| {
+        space
+            .of_kind(kind)
+            .map(|panel| panel.id)
+            .find(|id| matches!(space.locate(*id), Some((AreaRef::Edge(Side::Left), _))))
+    };
+    let other = if kind == LEFT_GROUP[0] { LEFT_GROUP[1] } else { LEFT_GROUP[0] };
+    let (mine, theirs) = (here(space, kind), here(space, other));
+    match (open, mine, theirs) {
+        // Showing: hidden, the other keeping the group if it's there.
+        (true, Some(id), Some(_)) => {
+            let _ = space.close(id);
+        }
+        (true, Some(_), None) => space.set_shown(Side::Left, Shown::Hidden),
+        // The group shut: opened on this alone.
+        (false, mine, theirs) => {
+            if let Some(id) = theirs {
+                let _ = space.close(id);
+            }
+            if mine.is_none() {
+                let _ = space.open(kind, Place::Edge(Side::Left));
+            }
+            space.set_shown(Side::Left, Shown::Open);
+        }
+        // Open on the other: this beside it, the browser outermost.
+        (true, None, Some(id)) => {
+            if let Some((_, stack)) = space.locate(id) {
+                let side = if kind == LEFT_GROUP[0] { Side::Left } else { Side::Right };
+                let _ = space.open(kind, Place::Stack(stack, Zone::Split(side, Share::Second(INSPECTOR_W))));
+            }
+        }
+        (true, None, None) => {
+            let _ = space.open(kind, Place::Edge(Side::Left));
+        }
+    }
+    let width = match (here(space, LEFT_GROUP[0]).is_some(), here(space, LEFT_GROUP[1]).is_some()) {
+        (true, true) => LEFT_GROUP_W,
+        (false, true) => INSPECTOR_W,
+        _ => LEFT_GROUP_W - INSPECTOR_W,
+    };
+    space.set_edge_size(Side::Left, width);
+}
+
+/// The bottom group under the arrangement, left to right: the editor, the
+/// FX, the mixer (Logic's).
+const BOTTOM_GROUP: [&str; 3] = ["midi editor", "fx-row", "mixer"];
+/// How tall the bottom group opens, and how wide the left one (the
+/// browser, then the inspector, [`INSPECTOR_W`] of it, against the
+/// arrangement), pixels.
+const BOTTOM_GROUP_H: f32 = 340.0;
+const LEFT_GROUP_W: f32 = 480.0;
+const INSPECTOR_W: f32 = 200.0;
+
 /// The top edge's height where a screenset holds the transport, pixels:
 /// the song's progress bar alone, thin (its tempo and meter cards, its
 /// section line and section bar, and the transport's buttons hidden for
@@ -2682,6 +3118,9 @@ pub fn layout(holds: Holds) -> Dockspace {
     if holds.transport {
         space.open("transport", Place::Edge(Side::Top)).expect("an empty dockspace takes the transport");
         space.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
+        // Hidden until asked for (the title bar's progress switch): an empty
+        // session's bar is only black (the owner, 2026-12-15).
+        space.set_shown(Side::Top, dock_model::dockspace::Shown::Hidden);
     }
     let centre = space.open(holds.centre, Place::Center).expect("an empty centre takes a panel");
     if let (Some(width), "arrangement") = (holds.track_panel, holds.centre) {
@@ -2694,6 +3133,34 @@ pub fn layout(holds: Holds) -> Dockspace {
     if let Some((kind, share)) = holds.beside {
         let (_, stack) = space.locate(centre).expect("just opened");
         space.open(kind, Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(1.0 - share)))).expect("a split beside the centre");
+    }
+    // The arrangement alone in the centre (the Session's): its editor, FX
+    // and mixer one group along the bottom, the browser then the inspector
+    // at the left, both shut until asked for (Logic's, the owner,
+    // 2026-12-15). The title bar's buttons and X open them.
+    if holds.centre == "arrangement" && holds.under.is_none() && holds.beside.is_none() {
+        let mut first = None;
+        for kind in BOTTOM_GROUP {
+            let panel = space.open(kind, Place::Edge(Side::Bottom)).expect("the bottom group");
+            first.get_or_insert(panel);
+        }
+        if let Some(editor) = first {
+            space.activate(editor).expect("just opened");
+        }
+        space.set_edge_size(Side::Bottom, BOTTOM_GROUP_H);
+        // Hidden, not collapsed: no rail of names along the bottom.
+        space.set_shown(Side::Bottom, dock_model::dockspace::Shown::Hidden);
+        // The browser outermost, the inspector against the arrangement.
+        let browser = space.open("browser", Place::Edge(Side::Left)).expect("the left group");
+        let (_, stack) = space.locate(browser).expect("just opened");
+        space
+            .open(
+                "inspector",
+                Place::Stack(stack, Zone::Split(Side::Right, Share::Second(INSPECTOR_W))),
+            )
+            .expect("the inspector between the browser and the arrangement");
+        space.set_edge_size(Side::Left, LEFT_GROUP_W);
+        space.set_shown(Side::Left, dock_model::dockspace::Shown::Hidden);
     }
     // The model opens every stack bare; said here as well, since it's the point.
     let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).map(|stack| stack.id).collect();
@@ -2818,22 +3285,73 @@ fn toolbar_id(press: ToolbarPress) -> &'static str {
 /// A lit record button's colour: recording.
 const RECORDING: &str = "#c83c3c";
 
-/// The arrangement's own buttons, each pressing `screen`; Open shows or
-/// hides `listing`, the recent sessions.
-fn toolbar_actions(screen: &Screen, shown: Shown, mut listing: Signal<bool>) -> Vec<timeline_view::toolbars::ToolbarAction> {
-    let sessions = crate::launch::product() == crate::launch::Product::Session && screen.platform.home.is_some();
-    toolbar_buttons(shown, sessions, listing())
+/// How wide one of the title bar's command icons is.
+const ICON_W: f64 = 36.0;
+
+/// How wide the title bar's commands are, for what the window shows.
+fn window_buttons_width(screen: &Screen) -> f64 {
+    toolbar_buttons(*screen.transport.peek(), shows_sessions(screen), false)
+        .iter()
+        .filter(|button| on_the_right(button.press))
+        .count() as f64
+        * ICON_W
+}
+
+/// Whether a command sits at the title bar's right: New and Open. The
+/// transport is in its middle; a new track isn't the bar's (the owner,
+/// 2026-12-15).
+fn on_the_right(press: ToolbarPress) -> bool {
+    matches!(press, ToolbarPress::NewSession | ToolbarPress::OpenSession)
+}
+
+/// Whether the title bar offers New and Open: Session's window, which has
+/// no launcher in front.
+fn shows_sessions(screen: &Screen) -> bool { crate::launch::product() == crate::launch::Product::Session && screen.platform.home.is_some()
+}
+
+/// A command's icon, 16 by 16, stroked in `ink`.
+fn command_icon(press: ToolbarPress, playing: bool, ink: &str) -> Element {
+    let line = |d: &'static str| rsx! { path { d, fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" } };
+    match press {
+        ToolbarPress::NewSession => rsx! { {line("M4 1.8h5.2L12 4.6v9.6H4zM9 1.8v3h3M8 7.3v4.4M5.8 9.5h4.4")} },
+        ToolbarPress::OpenSession => rsx! { {line("M1.8 4.2V12.5h10.8l1.6-5.8H4.2l-2.4 5.8M1.8 4.2h4l1.4 1.5h5.4v1")} },
+        ToolbarPress::AddTrack => rsx! { {line("M2 4.5h7M2 8h7M2 11.5h4.5M12 9v5M9.5 11.5h5")} },
+        ToolbarPress::Transport(Press::Record) => rsx! { circle { cx: "8", cy: "8", r: "4.6", fill: ink } },
+        ToolbarPress::Transport(_) if playing => rsx! { rect { x: "4", y: "4", width: "8", height: "8", rx: "1", fill: ink } },
+        ToolbarPress::Transport(_) => rsx! { path { d: "M5 3.4v9.2L12.6 8z", fill: ink } },
+    }
+}
+
+/// The window's commands as icons in its title bar, as Signal's status
+/// icons: New and Open (Session's window), a new track, play or stop, and
+/// record, which counts the armed tracks in its title.
+#[component]
+fn WindowButtons(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    let shown = (screen.transport)();
+    let mut listing = screen.sessions_menu;
+    rsx! {
+        for button in
+    toolbar_buttons(shown, shows_sessions(&screen), listing())
         .into_iter()
-        .map(|button| {
+        .filter(|button| on_the_right(button.press)) { {
             let pressing = screen.clone();
             let press = button.press;
-            timeline_view::toolbars::ToolbarAction {
-                id: toolbar_id(press).to_owned(),
-                label: button.label,
-                glyph: String::new(),
-                active: button.lit,
-                color: (button.lit && press == ToolbarPress::Transport(Press::Record)).then(|| RECORDING.to_owned()),
-                on_click: EventHandler::new(move |_| match press {
+                let ink = match( button.lit, press) {
+                    (true, ToolbarPress::Transport (Press::Record)) => RECORDING,
+                    (true, _) => "#e5e7eb",
+                    (false, ToolbarPress::Transport(Press::Record)) if shown.armed > 0 => RECORDING,
+                    (false, _) => "#8b9099",
+                };
+                let bg = if button.lit && press != ToolbarPress::Transport(Press::Record) { "#26292f" } else { "transparent" };
+                rsx! {
+                    div {
+                        key: "{toolbar_id(press)}",
+                        "data-toolbar": "{toolbar_id(press)}",
+                        title: "{button.label.trim_end_matches(\" \u{25be}\")}",
+                        style: "flex:none; width:{ICON_W}px; height:100%; display:flex; align-items:center; justify-content:center; background:{bg}; cursor:pointer;",
+                        onpointerdown: move |event| event.stop_propagation(),
+                        onclick:move |_| match press {
                     ToolbarPress::NewSession => {
                         listing.set(false);
                         crate::launcher::press_new(&pressing);
@@ -2844,10 +3362,15 @@ fn toolbar_actions(screen: &Screen, shown: Shown, mut listing: Signal<bool>) -> 
                         pressing.run(edit);
                     }
                     ToolbarPress::Transport(pressed) => pressing.press(pressed),
-                }),
+                },
+                        svg { key: "{ink}", width: "17", height: "17", view_box: "0 0 16 16", {command_icon(press, shown.playing, ink)
             }
-        })
-        .collect()
+        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The transport's buttons: what play, stop and loop re-render.
@@ -2855,7 +3378,8 @@ fn toolbar_actions(screen: &Screen, shown: Shown, mut listing: Signal<bool>) -> 
 fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
-    let Shown { playing, looping, recording, armed } = (screen.transport)();
+    let Shown { playing, looping, recording, armed,
+        .. } = (screen.transport)();
     let run = move |pressed: Press| {
         let screen = screen.clone();
         move |()| screen.press(pressed)
@@ -3018,8 +3542,6 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     let keyed = screen.clone();
-    let listing = use_signal(|| false);
-    let top_actions = toolbar_actions(&screen, (screen.transport)(), listing);
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -3035,7 +3557,20 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 play_position: screen.playhead,
                 execute,
                 track_panel_width: tcp,
-                top_actions,
+                // The window's title bar carries its commands (`WindowButtons`);
+                // the toolbars are the window's (`toolbars.rs`).
+                toolbar: false,
+                top_bar: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } },
+                corner: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } },
+                below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
+                bands_open: (screen.ruler_open)(),
+                // The loop on the ruler (its band, a drag there sets it).
+                loop_range: {
+                    let studio = screen.platform.studio.borrow();
+                    let state = studio.transport().state();
+                    state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0))
+                },
+                looping: (screen.transport)().looping,
                 people: Some(screen.people.into()),
                 key_and_chords,
                 me: screen.me.read().clone(),
@@ -3056,48 +3591,33 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                     }
                 },
             }
-            OwnPointer { row_w }
-            if listing() {
-                SessionList { listing }
+            OwnPointer { row_w } }
             }
         }
-    }
-}
 
-/// The recent sessions, under the tool bar's Open: one pressed opens it.
+/// The browser (the shared one, Logic's): Studio's library in it, drawn
+/// again as the project or the selection changes.
 #[component]
-fn SessionList(listing: Signal<bool>) -> Element {
+fn BrowserHere() -> Element {
     let screen: Screen = use_context();
-    let sessions = crate::launcher::recent_sessions(&screen);
-    let mut listing = listing;
-    rsx! {
-        div {
-            "data-session-list": "",
-            style: "position:absolute; left:8px; top:32px; width:320px; z-index:60; display:flex; flex-direction:column; \
-                    background:#18181b; border:1px solid #3f3f46; font-size:11px; color:#e4e4e7;",
-            div { style: "padding:4px 8px; font-size:10px; color:#a1a1aa;", "Open a session" }
-            if sessions.is_empty() {
-                div { style: "padding:3px 8px; height:15px; color:#71717a;", "No sessions yet" }
-            }
-            for (at, (title, path)) in sessions.into_iter().enumerate() {
+    let library = use_hook(
                 {
-                    let opening = screen.clone();
-                    let folder = path.clone();
-                    rsx! {
-                        div {
-                            key: "{path}",
-                            "data-session": "{at}",
-                            title: "{path}",
-                            style: "padding:3px 8px; height:15px; overflow:hidden; cursor:pointer;",
-                            onclick: move |_| {
-                                listing.set(false);
-                                crate::launcher::press_open(&opening, &folder);
-                            },
-                            "{title}"
-                        }
-                    }
-                }
-            }
+                    let screen = screen.clone();
+        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary { screen }) as Rc<dyn browser::Library>)
+    });
+    use_context_provider(|| library);
+    // What it reads: the project (the rig, its patch; the track's
+    // effects), the selection and the presets.
+                    let revision = {
+        let project = screen.project.read();
+        let timeline = screen.timeline.read();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&format!("{:?}", project.effects), &mut hasher);
+        std::hash::Hash::hash(&format!("{:?}", timeline.presence.tracks), &mut hasher);
+        std::hash::Hash::hash(&format!("{:?}", screen.presets.read().blocks), &mut hasher);
+        std::hash::Hasher::finish(&hasher)
+    };
+                    rsx! { browser::Browser { revision
         }
     }
 }
@@ -3231,7 +3751,9 @@ fn OwnPointer(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.pointer);
     let drawn = (screen.scroll)();
-    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
+    // Off unless asked for in Settings (the owner, 2026-12-15).
+    let shown = (screen.pointer)()
+        .filter(|_| screen.pointer_line.get()).and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
     // Every property in every state: Dioxus doesn't clear one that drops out.
     let (display, left) = match shown {
         Some(x) => ("block", x),
@@ -3433,9 +3955,9 @@ pub(crate) fn use_body() -> (f32, f32) {
     }
 }
 
-/// The shell's title bar over a native window's body, px (app-shell's
-/// `TOP_BAR_H`).
-const SHELL_TOP_BAR: f32 = 44.0;
+/// What's over a native window's body, px: the title strip of tabs (the
+/// shell's top bar, a Mac's own 28) and the control bar under it (Logic's).
+const SHELL_TOP_BAR: f32 = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as f32;
 
 /// The song's lyrics, as its chart has them (each bar's words, at each time
 /// the bar plays), lit at the playhead; under the chart in Chart and Lyrics.
@@ -3664,7 +4186,7 @@ mod toolbar_tests {
     /// record says so. Playing: stop, lit. Recording: stop recording, lit.
     #[test]
     fn the_arrangement_adds_a_track_plays_and_records() {
-        let idle = Shown { playing: false, looping: false, recording: false, armed: 0 };
+        let idle = Shown::default();
         assert_eq!(labels(idle), [("+ Track".into(), false), ("Play".into(), false), ("Record".into(), false)]);
         assert_eq!(labels(Shown { armed: 2, ..idle })[2], ("Record (2 armed)".into(), false));
         assert_eq!(labels(Shown { playing: true, ..idle })[1], ("Stop".into(), true));

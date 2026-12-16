@@ -235,11 +235,16 @@ pub struct Lanes {
     /// beats: the grid down the lanes and the ruler's ticks, as dense as
     /// the zoom leaves room for (old Studio's rules, [`crate::ruler`]).
     pub bars: Vec<f64>,
-    pub beats_per_bar: u32,
+    /// Each bar's beats (its meter's numerator: six in 6/8), as `bars`;
+    /// the last carried on past them.
+    pub bar_beats: Vec< u32>,
     /// The ruler's height at the top (none: 0), and where the rows start
     /// below it (the ruler and the bands between).
     pub ruler: f64,
     pub top: f64,
+    /// What the ruler row shows besides its ticks: the meter changes, the
+    /// loop range, where the project ends (Logic's bar ruler).
+    pub ruler_marks: crate::ruler::RulerMarks,
     /// The track panel's width, left of the lanes (none: 0): the rows'
     /// heads are drawn there, scrolled down with them, never across.
     pub panel: f64,
@@ -265,7 +270,9 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Arc::new(Vec::new()), runs: Arc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(), beats_per_bar: 4, ruler: 0.0, top: 0.0, panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), hits: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Arc::new(Vec::new()), runs: Arc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(),
+            bar_beats: vec![ 4], ruler: 0.0, top: 0.0,
+            ruler_marks: crate::ruler::RulerMarks::default(), panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), hits: Vec::new(), edit: None, selection: None, colours: Colours::default() }
     }
 
     /// The rows' total height.
@@ -509,6 +516,33 @@ pub struct BandMark {
     pub page: &'static str,
     pub values: Values,
     pub key: u64,
+    /// Drawn only where it meets nothing else on its band (a chord's name
+    /// repeated faint where it carries on into a bar: Logic's).
+    pub yields: bool,
+}
+
+/// Whether each of `marks` is drawn at `zoom` (px a second): all but those
+/// that yield ([`BandMark::yields`]) and would meet another mark on their
+/// band, one that doesn't yield or one that yields drawn before them.
+#[must_use]
+pub fn marks_drawn(marks: &[BandMark], zoom: f64) -> Vec<bool> {
+    let span = |mark: &BandMark| {
+        let left = mark.start * zoom + mark.nudge;
+        (left, mark.end.map_or(left + mark.width, |end| end * zoom))
+    };
+    let meets = |a: (f64, f64), b: (f64, f64)| a.0 < b.1 && b.0 < a.1;
+    let mut drawn: Vec<bool> = marks.iter().map(|mark| !mark.yields).collect();
+    for (n, mark) in marks.iter().enumerate().filter(|(_, mark)| mark.yields) {
+        let here = span(mark);
+        drawn[n] = !marks.iter().enumerate().any(|(other, them)| {
+            other != n
+                && them.band == mark.band
+                && them.end.is_none()
+                && (!them.yields || drawn[other] && other < n)
+                && meets(here, span(them))
+        });
+    }
+    drawn
 }
 
 /// The page a marker on the Markers band is drawn with.
@@ -523,12 +557,26 @@ const MARKER_LEAST: f64 = 10.0;
 /// short instead); never under its pole and flag. Any other mark: its own.
 #[must_use]
 pub fn marker_room(marks: &[BandMark], n: usize, zoom: f64) -> f64 {
-    let Some(mark) = marks.get(n).filter(|mark| mark.page == MARKER_PAGE) else {
-        return marks.get(n).map_or(0.0, |mark| mark.width);
-    };
-    let next = marks.iter().filter(|other| other.page == MARKER_PAGE && other.band == mark.band && other.start > mark.start).map(|other| other.start).fold(f64::INFINITY, f64::min);
-    let gap = (next - mark.start) * zoom - 4.0;
-    mark.width.min(gap).max(MARKER_LEAST)
+    let Some(mark) = marks.get(n) else { return 0.0 };
+    let left =|them: &BandMark| them.start * zoom + them.nudge;
+    // A marker ends before the next marker; a chip (a chord's, a key's)
+    // before the next chip on its band that isn't a faint repeat (those give
+    // way themselves). A region keeps its span.
+    let marker = mark.page == MARKER_PAGE;
+    if mark.end.is_some() {
+        return mark.width;
+    }
+    let next = marks.iter().filter(|them| {
+            them.band == mark.band && them.end.is_none()
+                && left(them) > left( mark)
+                && if marker {
+                    them.page == MARKER_PAGE
+                } else {
+                    them.page != MARKER_PAGE && !them.yields
+                }
+        }).map(left).fold(f64::INFINITY, f64::min);
+    let gap =next - left( mark) - if marker { 4.0 } else { 2.0 };
+    mark.width.min(gap).max(if marker {MARKER_LEAST } else { 0.0 })
 }
 
 #[cfg(test)]
@@ -537,7 +585,58 @@ mod marker_room_tests {
     use theme::pages::Values;
 
     fn mark(start: f64, page: &'static str) -> BandMark {
-        BandMark { band: 1, start, nudge: 0.0, end: None, width: 80.0, page, values: Values::new(), key: 0 }
+        BandMark { band: 1, start, nudge: 0.0, end: None, width: 80.0, page, values: Values::new(), key: 0,
+            yields: false }
+    }
+
+    #[test]
+    fn a_chip_ends_before_the_next_chip_on_its_band_but_not_a_faint_repeat() {
+        let chip = |start: f64, width: f64, yields: bool| BandMark {
+            band: 1,
+            start,
+            nudge: 0.0,
+            end: None,
+            width,
+            page: "band.chord",
+            values: Values::new(),
+            key: 0,
+            yields,
+        };
+        // 10 px a second: Am7 at 0 (50 px), Am7/G at 2 s, a faint repeat at 1 s.
+        let marks = vec![chip(0.0, 50.0, false), chip(1.0, 40.0, true), chip(2.0, 50.0, false)];
+        assert_eq!(marker_room(&marks, 0, 10.0), 18.0, "cut 2 px before Am7/G, not at the repeat");
+        assert_eq!(marker_room(&marks, 2, 10.0), 50.0, "nothing after it: its own width");
+    }
+
+    #[test]
+    fn a_faint_repeat_yields_to_anything_it_would_meet() {
+        use super::marks_drawn;
+        let chip = |start: f64, width: f64, yields: bool| BandMark {
+            band: 2,
+            start,
+            nudge: 0.0,
+            end: None,
+            width,
+            page: "band.chord",
+            values: Values::new(),
+            key: 0,
+            yields,
+        };
+        // 10 px a second: a 40 px chord at 0, its repeats at 2 s and 6 s, a
+        // chord at 7 s, and a repeat at 4 s next to the one at 2 s.
+        let marks = [
+            chip(0.0, 40.0, false),
+            chip(2.0, 30.0, true),
+            chip(4.0, 30.0, true),
+            chip(6.0, 30.0, true),
+            chip(7.0, 30.0, false),
+        ];
+        assert_eq!(
+            marks_drawn(&marks, 10.0),
+            [true, false, true, false, true],
+            "the 2 s one meets the chord, the 6 s one the next chord"
+        );
+        assert_eq!(marks_drawn(&marks, 100.0), [true; 5], "zoomed in, room for all");
     }
 
     #[test]

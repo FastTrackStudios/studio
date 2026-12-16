@@ -44,6 +44,43 @@ fn camera(scroll: f64, zoom: f64) -> Camera {
 }
 
 #[test]
+fn the_ruler_draws_its_loop_range_its_changes_and_hatches_past_the_end() {
+    use arrangement_canvas::{Cycle, RulerMarks, Sign};
+    let mut lanes = Lanes::empty(Pages::fts());
+    lanes.bars = (0..60).map(|n| n as f64 * 2.0).collect();
+    (lanes.ruler, lanes.top) = (20.0, 20.0);
+    let camera = Camera {
+        scroll: 0.0,
+        zoom: 50.0,
+        top: 0.0,
+        width: 1000.0,
+        height: 400.0,
+        rows: 1.0,
+    };
+    let bare = Painter::new()
+        .paint(&lanes, &camera, None, 1.0, &mut anyrender::Scene::new())
+        .placed;
+    lanes.ruler_marks = RulerMarks {
+        signs: vec![Sign {
+            at: 4.0,
+            numerator: "12".into(),
+            denominator: "8".into(),
+        }],
+        cycle: Some(Cycle {
+            start: 2.0,
+            end: 6.0,
+            on: true,
+        }),
+        end: Some(16.0),
+    };
+    let painted = Painter::new().paint(&lanes, &camera, None, 1.0, &mut anyrender::Scene::new());
+    // 800 px to 1000 px past the end: 25 tiles; the loop range; the meter
+    // (and no tick under its stack: none falls there at 50 px a second).
+    let hatch = arrangement_canvas::ruler::hatch_tiles(800.0, 1000.0).len();
+    assert_eq!(painted.placed, bare + hatch + 1 + 1, "{painted:?}");
+}
+
+#[test]
 fn a_frame_places_only_what_is_on_screen() {
     let lanes = session();
     let mut painter = Painter::new();
@@ -54,7 +91,7 @@ fn a_frame_places_only_what_is_on_screen() {
     assert_eq!(rows, 19);
     // Each row's ground and its 4 or 5 items, and the ruler's ticks: ten
     // 484 px bars, each with its line, 3 beats and 12 quarter-beats.
-    let ticks = arrangement_canvas::ruler::ticks(&lanes.bars, 4, (-1.0, 20.0), 242.0).len();
+    let ticks = arrangement_canvas::ruler::ticks(&lanes.bars, &[ 4], (-1.0, 20.0), 242.0).len();
     assert!(ticks < 200 && painted.placed < rows * 6 + ticks + 60, "{painted:?}, {ticks} ticks");
     // The same frame again records nothing.
     let mut again = anyrender::Scene::new();
