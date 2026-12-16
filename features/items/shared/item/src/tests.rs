@@ -327,8 +327,9 @@ fn an_item_reads_as_json_with_its_kinds_fields() {
     assert_eq!(item.data["reversed"], KindValue::Flag(false));
     let schema = serde_json::to_value(action_schema()).unwrap();
     // 9, comping's lane and take actions (7), the timebase and item gaps'
-    // (16, its absolute slip named set_item_offset), video's slip_item (1).
-    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 33, "every action is listed");
+    // (16, its absolute slip named set_item_offset), video's slip_item (1),
+    // a drag's place_item (1).
+    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 34, "every action is listed");
     assert!(item.preserve_pitch && !item.locked && item.timebase.is_none(), "the new fields have their defaults");
 }
 
@@ -888,4 +889,31 @@ fn items_stay_in_id_order_and_an_update_changes_only_what_it_returns() {
         items.apply_in_place(&ItemAction::AddItem { item: Item::new(ItemId(10), TrackId(1), "audio", 0.0, 1.0) }),
         Err(ItemError::ItemExists { id: ItemId(10) })
     );
+}
+
+#[test]
+fn placing_an_item_moves_it_and_crossfades_it_with_what_it_overlaps() {
+    let track = TrackId(1);
+    let items = Items::default()
+        .apply(&AddItem { item: Item::new(ItemId(1), track, "audio", 2.0, 4.0) })
+        .and_then(|items| items.apply(&AddItem { item: Item::new(ItemId(2), track, "audio", 7.0, 2.0) }))
+        .expect("two items");
+    // The first, 2 s to 6 s, put at 4 s: 4 s to 8 s, over the second (7 s to 9 s) by 1 s.
+    let place = ItemAction::PlaceItem { id: ItemId(1), track, position: 4.0, copy: None };
+    assert_eq!(
+        items.placing(&place).expect("a placing"),
+        [
+            ItemAction::MoveItem { id: ItemId(1), track, position: 4.0 },
+            ItemAction::SetFades { id: ItemId(1), fade_in: 0.0, fade_out: 1.0 },
+            ItemAction::SetFades { id: ItemId(2), fade_in: 1.0, fade_out: 0.0 },
+        ]
+    );
+    let after = items.apply(&place).expect("placed");
+    assert_eq!(after.get(ItemId(1)).map(|item| (item.position, item.fade_out.seconds)), Some((4.0, 1.0)));
+    // A copy goes there instead, the original staying.
+    let copied = items.apply(&ItemAction::PlaceItem { id: ItemId(1), track, position: 10.0, copy: Some(ItemId(3)) }).expect("copied");
+    assert_eq!(copied.get(ItemId(3)).map(|item| item.position), Some(10.0));
+    assert_eq!(copied.get(ItemId(1)).map(|item| item.position), Some(2.0));
+    // Refused as a move is: nothing to place.
+    assert_eq!(items.apply(&ItemAction::PlaceItem { id: ItemId(9), track, position: 0.0, copy: None }), Err(ItemError::NoSuchItem { id: ItemId(9) }));
 }

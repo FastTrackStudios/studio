@@ -110,7 +110,16 @@ impl ProjectState {
     /// changed part way: only its items, which [`ProjectState::apply_mut`]
     /// puts back.
     fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
+        // A placing is the moves and fades it is (`Items::placing`), each
+        // checked as its own.
+        if let ItemAction::PlaceItem { .. } = action {
+            for placed in self.items.placing(action)? {
+                self.apply_item_mut(&placed)?;
+            }
+            return Ok(());
+        }
         let onto = match action {
+            ItemAction::PlaceItem { track, .. } => Some(*track),
             ItemAction::AddItem { item } => Some(item.track),
             ItemAction::MoveItem { track, .. } => Some(*track),
             ItemAction::RemoveItem { .. }
@@ -553,9 +562,10 @@ impl ProjectState {
 fn item_ids(action: &ItemAction) -> Vec<item::ItemId> {
     match action {
         ItemAction::AddItem { item } => alloc::vec![item.id],
-        ItemAction::SplitItem { id, new_id, .. } => alloc::vec![*id, *new_id],
+        ItemAction::SplitItem { id, new_id, .. } | ItemAction::PlaceItem { id, copy: Some(new_id), .. } => alloc::vec![*id, *new_id],
         ItemAction::RemoveItem { id }
         | ItemAction::MoveItem { id, .. }
+        | ItemAction::PlaceItem { id, copy: None, .. }
         | ItemAction::TrimItem { id, .. }
         | ItemAction::SetRate { id, .. }
         | ItemAction::SlipItem { id, .. }

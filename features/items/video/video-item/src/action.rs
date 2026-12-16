@@ -269,6 +269,7 @@ pub fn keep_linked(items: &Items, action: &ItemAction) -> Vec<ItemAction> {
     let mut actions = vec![action.clone()];
     let named = match action {
         ItemAction::MoveItem { id, .. }
+        | ItemAction::PlaceItem { id, copy: None, .. }
         | ItemAction::TrimItem { id, .. }
         | ItemAction::SlipItem { id, .. }
         | ItemAction::SetItemOffset { id, .. }
@@ -280,7 +281,7 @@ pub fn keep_linked(items: &Items, action: &ItemAction) -> Vec<ItemAction> {
     let Some(item) = items.get(named) else { return actions };
     let Some(other) = partner(items, item) else { return actions };
     match action {
-        ItemAction::MoveItem { position, .. } => actions.push(ItemAction::MoveItem {
+        ItemAction::MoveItem { position, .. } | ItemAction::PlaceItem { position, .. } => actions.push(ItemAction::MoveItem {
             id: other.id,
             track: other.track,
             position: other.position + (position - item.position),
