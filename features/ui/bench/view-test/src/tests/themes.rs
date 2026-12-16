@@ -5,7 +5,7 @@
 
 use theme::Look;
 use view_shell::View;
-use view_test::{Mounted, light_look};
+use crate::{Mounted, light_look};
 
 fn switching_the_look_redraws(view: View, size: (u32, u32)) {
     let mut mounted = Mounted::sized(view, view_fixtures::song(), size);

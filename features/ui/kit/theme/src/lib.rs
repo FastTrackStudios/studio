@@ -60,3 +60,6 @@ pub use source::{Installed, Source, install};
 pub use tokens::{Resolved, Tokens};
 pub use view::Uses;
 pub use watch::Watch;
+
+#[cfg(test)]
+mod tests;

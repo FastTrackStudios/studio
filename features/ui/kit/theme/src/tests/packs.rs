@@ -61,10 +61,10 @@ fn every_outside_pack_that_is_here_is_at_its_pin_and_passes_the_audit() {
         if let Some(at) = head(&dir) {
             assert_eq!(at, commit, "{pack} in {} is at {at}, pinned at {commit}: `just themes` fetches the pin", dir.display());
         }
-        let opened = theme::Pack::open(&dir).unwrap_or_else(|why| panic!("{pack}: {why}"));
+        let opened = crate::Pack::open(&dir).unwrap_or_else(|why| panic!("{pack}: {why}"));
         for def in &opened.themes {
             let compiled = def.compile().unwrap_or_else(|why| panic!("{pack}/{}: {why}", def.name));
-            let found = theme::audit::audit(&compiled);
+            let found = crate::audit::audit(&compiled);
             assert!(found.is_empty(), "{pack}/{}:\n{}", def.name, found.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
             println!("{pack}/{} at {}: passes", def.name, &commit[..12]);
         }

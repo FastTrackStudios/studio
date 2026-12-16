@@ -13,12 +13,12 @@ fn ticking() -> FakeClock {
     fake
 }
 
-time_conformance::suite!(ticking);
+crate::suite!(ticking);
 
 #[test]
 #[should_panic(expected = "never goes backwards")]
 fn a_clock_that_goes_backwards_fails_the_suite() {
-    time_conformance::a_clock_never_goes_backwards(|| {
+    crate::a_clock_never_goes_backwards(|| {
         let fake = FakeClock::new();
         let mut ticks = 0_u32;
         fake.on_elapsed(move || {

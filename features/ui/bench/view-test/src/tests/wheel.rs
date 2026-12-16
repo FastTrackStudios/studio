@@ -10,7 +10,7 @@ use fts_audio_ui::controls::Knob;
 use fts_audio_ui::drag::DragProvider;
 use headless_window::Headless;
 use view_shell::View;
-use view_test::Mounted;
+use crate::Mounted;
 
 /// A knob over a value held here, at half way.
 fn knob_at_half() -> (Headless, Arc<Mutex<f32>>) {

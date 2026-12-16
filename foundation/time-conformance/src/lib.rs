@@ -34,3 +34,6 @@ macro_rules! suite {
         }
     };
 }
+
+#[cfg(test)]
+mod tests;

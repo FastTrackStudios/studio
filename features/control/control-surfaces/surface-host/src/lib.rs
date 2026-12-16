@@ -272,3 +272,6 @@ impl SurfaceHost {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

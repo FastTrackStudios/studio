@@ -194,6 +194,8 @@ pub trait Clock {
 
 #[cfg(test)]
 mod tests {
+    mod old_transport_clock;
+
     use super::*;
 
     fn rate(hz: u32) -> SampleRate {

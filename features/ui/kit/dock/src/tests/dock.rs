@@ -301,9 +301,9 @@ fn screensets_survive_json() {
 
 #[test]
 fn every_built_in_set_has_a_whole_layout_for_every_class() {
-    use dock::builtin::{kind, screensets};
+    use crate::builtin::{kind, screensets};
     let sets = screensets();
-    assert_eq!(sets.active, Some(dock::builtin::id::SESSION));
+    assert_eq!(sets.active, Some(crate::builtin::id::SESSION));
     for set in &sets.sets {
         for class in FormClass::ALL {
             // What the class shows: its own, or (an ultrawide) the desk's.
@@ -343,7 +343,7 @@ fn every_built_in_set_has_a_whole_layout_for_every_class() {
 
 #[test]
 fn a_drop_near_the_window_edge_docks_and_over_a_stack_splits_or_tabs() {
-    use dock::hit::target;
+    use crate::hit::target;
     let host = Rect::new(0.0, 0.0, 1000.0, 800.0);
     let mut d = Dockspace::empty();
     let a = d.open("arrangement", Place::Center).unwrap();
@@ -384,7 +384,7 @@ fn panels_have_no_tab_strip_unless_a_stack_asks_for_one() {
 #[test]
 fn built_in_stacks_show_tabs_only_where_panels_share_a_place() {
     use dock_model::dockspace::Chrome;
-    for set in &dock::builtin::screensets().sets {
+    for set in &crate::builtin::screensets().sets {
         for v in &set.variants {
             for (_, root) in v.space.areas() {
                 for s in root.stacks() {

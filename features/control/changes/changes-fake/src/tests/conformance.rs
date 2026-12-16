@@ -1,4 +1,4 @@
-use changes_fake::LogChanges;
+use crate::LogChanges;
 use session::Author;
 
 struct Rig {
