@@ -84,16 +84,19 @@ fn a_library_look_seeds_a_desk_look_through_the_roles() {
     assert_eq!(seeded.preset.as_deref(), Some("night"));
     let cell = |step: u8, focus: Focus| seeded.cells.iter().find(|c| c.step == step && c.focus == focus).unwrap_or_else(|| panic!("no cell"));
     let level_of = |step: u8, focus: Focus, column: u32| cell(step, focus).columns.iter().find(|c| c.column == column).map(|c| (c.entry, c.level));
-    // Glow: the back (Wall Bars, 11) at 0.3 = Low (0.25) nearest, mastered up.
+    // Glow: the back (Wall Bars, 11) at its level on Full (3), the master
+    // making it exact: every step on one entry, so a fade between steps fades.
     let (entry, level) = level_of(0, Focus::All, 11).unwrap_or_default();
-    assert_eq!(entry, 1);
-    assert!((level.unwrap_or_default() * 0.25 - 0.3).abs() < 0.26, "{level:?}");
-    // The key (Tree Faces, 21): never in the dark; at Slam and All, lit.
-    assert_eq!(level_of(3, Focus::Dark, 21), Some((4, None)));
-    assert!(level_of(3, Focus::All, 21).is_some());
-    // Silhouette lifts the back from Glow on.
+    assert_eq!(entry, 3);
+    assert!(level.is_some_and(|l| l > 0.0 && l < 1.0), "{level:?}");
+    let entries: std::collections::BTreeSet<u32> = (0..4).flat_map(|step| [Focus::Dark, Focus::Silhouette, Focus::Ambient, Focus::All].into_iter().filter_map(move |focus| level_of(step, focus, 11).map(|(e, _)| e))).collect();
+    assert_eq!(entries, std::collections::BTreeSet::from([3]), "one entry in every cell");
+    // The key (Tree Faces, 21): never in the dark (Full at a master of 0); at Slam and All, lit.
+    assert_eq!(level_of(3, Focus::Dark, 21), Some((3, Some(0.0))));
+    assert!(level_of(3, Focus::All, 21).is_some_and(|(_, l)| l.is_some_and(|l| l > 0.0)));
+    // Silhouette lifts the back from Glow on: half, on Full.
     let (lifted, master) = level_of(0, Focus::Silhouette, 11).unwrap_or_default();
-    assert_eq!((lifted, master.map(|m| (m * 100.0).round())), (2, Some(100.0)), "back at half in silhouette");
+    assert_eq!((lifted, master.map(|m| (m * 100.0).round())), (3, Some(50.0)), "back at half in silhouette");
     // Colour from the role's slot of the look's preset (Night).
     assert!(cell(2, Focus::All).columns.iter().any(|c| c.column == 12 && c.entry == 4), "Night's back, Deep Blue, by name");
     // A colour the desk has no entry for: the scheme slot it's written to.
