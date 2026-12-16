@@ -35,6 +35,7 @@ pub mod entry;
 pub mod gesture;
 pub mod hit;
 pub mod input;
+pub mod meters;
 
 /// A track's automation mode as old Studio drew it. **Unavailable**: the
 /// `automation` contract keeps a mode per envelope, not per track, so every
