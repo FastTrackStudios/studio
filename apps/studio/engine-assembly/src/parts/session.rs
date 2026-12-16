@@ -54,8 +54,10 @@ impl Engine {
             Action::MidiSelection(act) => self.midi_selection_presence(request.by, act),
             // One window's own: its view (zoom, scroll, folds, heights,
             // snap, follow), the arrangement's style and page, its
-            // workspace, docks and windows, and reads that need them.
+            // workspace, docks and windows, the keymap's commands (resolved
+            // against what it shows), and reads that need them.
             Action::Timeline(_)
+            | Action::Command(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)

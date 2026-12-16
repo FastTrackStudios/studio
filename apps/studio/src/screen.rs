@@ -768,6 +768,10 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        // A command of the keymap's (a menu, a deferred list): as its key runs it.
+        if let Action::Command(command) = action {
+            return self.run_command(command);
+        }
         // What this window can't show is said in its own words, not as a
         // call's bad arguments (that wording is for a caller outside).
         if let Some(why) = self.not_shown_here(&action) {
@@ -797,6 +801,11 @@ impl Screen {
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
     pub fn run_request(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        // A command of the keymap's: run as its key runs it.
+        if let Action::Command(command) = action {
+            self.run_command(command);
+            return Ok(None);
+        }
         if let Some(why) = self.not_shown_here(&action) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
@@ -1142,11 +1151,10 @@ impl Screen {
             }
             return;
         }
-        if let Some(zoom) = key_bindings::Command::of_call(&run).and_then(|command| command.zoom()) {
-            return self.frame(zoom);
-        }
-        if let Some(kind) = key_bindings::Command::of_call(&run).and_then(|command| command.panel()) {
-            return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
+        // A command of the keymap's: resolved here, as `session do
+        // command.<name>` is ([`Screen::run_command`]).
+        if let Some(command) = key_bindings::Command::of_call(&run) {
+            return self.run_command(command);
         }
         if actions::is_action(&run.name) {
             match Action::from_call(run) {
@@ -1157,6 +1165,21 @@ impl Screen {
                 }
             }
             return;
+        }
+        let mut refused = self.refused;
+        refused.set(Some(format!("{description} isn't served here yet")));
+    }
+
+    /// A command of the keymap's, as a key runs it and as `session do
+    /// command.<name>` does: a zoom frames, a panel shows or hides, any
+    /// other is resolved against what's here now and its actions run (one
+    /// step where they're the document's).
+    pub fn run_command(&self, command: key_bindings::Command) {
+        if let Some(zoom) = command.zoom() {
+            return self.frame(zoom);
+        }
+        if let Some(kind) = command.panel() {
+            return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
         let actions = {
             let studio = self.platform.studio.borrow();
@@ -1173,16 +1196,11 @@ impl Screen {
                 playhead: f64::from(*self.playhead.peek()),
                 loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            crate::keys::command_actions(&run, &now)
+            crate::keys::actions(timeline_view_model::commands::resolve(command, &now))
         };
-        match actions {
-            // Nothing to do it to (no track past the last, nothing selected).
-            Some(actions) if actions.is_empty() => {}
-            Some(actions) => self.run_actions(actions),
-            None => {
-                let mut refused = self.refused;
-                refused.set(Some(format!("{description} isn't served here yet")));
-            }
+        // Nothing to do it to (no track past the last, nothing selected): nothing.
+        if !actions.is_empty() {
+            self.run_actions(actions);
         }
     }
 

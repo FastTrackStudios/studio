@@ -451,7 +451,7 @@ impl Hub {
     /// song's outline (its session's regions, read once a folder).
     #[tracing::instrument(skip_all, name = "hub.bar")]
     pub fn bar(&mut self) -> Option<(setlist_bar::model::Set, BTreeMap<EntryId, setlist_bar::model::Outline>)> {
-        use setlist::{SetPerformer as _, SetlistStore as _};
+        use setlist::SetPerformer as _;
         let shown = self.sets.shown.clone()?;
         let store = self.engine.setlist_store()?;
         let shelved = self.shelf.read(&store, self.following.revision, Some(&shown))?;
@@ -479,7 +479,6 @@ impl Hub {
     /// whether it's open here and shown.
     #[tracing::instrument(skip_all, name = "hub.listed")]
     pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
-        use setlist::SetlistStore as _;
         let Some(store) = self.engine.setlist_store() else { return Vec::new() };
         let Some(shelved) = self.shelf.read(&store, self.following.revision, self.sets.shown.as_ref()) else { return Vec::new() };
         let mut listed: Vec<setlist_bar::model::Listed> = shelved
