@@ -133,14 +133,18 @@ serve app *args="":
     set -euo pipefail
     case "{{app}}" in
       session) package=session-app bin=session ;;
-      signal) package=signal-app bin=signal ;;
+      # A Blitz window: dx's `desktop` would build it as a webview app.
+      signal) package=signal-app bin=signal renderer="--renderer native" ;;
       ignition) package=ignition bin=ignition ;;
       studio) package=studio bin=studio ;;
       *) echo "just serve session|signal|ignition|studio" >&2; exit 2 ;;
     esac
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+    # The libraries the window loads at run time (Linux: Wayland, X11, Vulkan;
+    # devenv.nix), as every other window recipe gives them: dx's app inherits it.
+    export LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     cd "apps/{{app}}"
-    RUSTC_WRAPPER="" exec "${DX:-dx}" serve --platform desktop -p "$package" --bin "$bin" --hot-patch true {{args}}
+    RUSTC_WRAPPER="" exec "${DX:-dx}" serve --platform desktop -p "$package" --bin "$bin" ${renderer:-} --hot-patch true {{args}}
 
 # The app on a session folder (made if it isn't there) or a .rpp, in a window.
 # `--people 2` opens a second person's window. Built first, then run with the
@@ -665,6 +669,11 @@ web-app-signal:
     rm -rf target/dx/signal/release/web/public
     cd apps/signal && dx bundle --platform web -p signal-app --bin signal --release
     just signal-into target/dx/signal/release/web/public/signal
+
+# Signal's desktop window under dx serve, hot-patched (docs/dev/hot-patch.md,
+# "Signal"): `just serve signal`. Its web build live: `just signal-serve`.
+signal-dev *args="":
+    just serve signal {{args}}
 
 # Signal's web build served live with hot reload, on every interface at
 # :8081: its rig and faces into apps/signal/public/signal (dx serves the
