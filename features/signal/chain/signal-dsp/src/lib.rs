@@ -82,3 +82,6 @@ pub const MAX_CHANNELS: usize = 32;
 /// The longest piece a block is handed at once. A host block longer than
 /// this is processed in pieces.
 pub const MAX_BLOCK: usize = 1024;
+
+#[cfg(test)]
+mod tests;

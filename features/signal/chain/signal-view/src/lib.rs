@@ -535,3 +535,6 @@ fn PresetList(presets: Vec<PresetEntry>, whose: ChainOwner, focus: Signal<Focus>
 /// Every view in this crate counts its renders through `face::Renders`;
 /// a host reads them from there. (Re-exported nowhere: layout's rule.)
 pub type FaceRenders = Rc<face::Renders>;
+
+#[cfg(test)]
+mod tests;

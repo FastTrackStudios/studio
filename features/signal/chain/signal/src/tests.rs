@@ -790,3 +790,5 @@ mod patches {
         assert_eq!(serde_json::from_str::<Patches>(&text).expect("reads"), three());
     }
 }
+
+mod old_data;

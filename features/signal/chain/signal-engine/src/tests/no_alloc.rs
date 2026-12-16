@@ -1,0 +1,195 @@
+//! `process` never allocates or frees, counted on the thread that runs it,
+//! while another thread changes the chain's parameters and installs new
+//! chains through its controller.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
+
+use audio::Audio;
+use midi::{Midi, MidiEvent};
+use processor::{Format, Rig};
+use signal_dsp::block::ParamChange;
+use signal_dsp::engine::Command;
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::NoHost;
+use signal_dsp::{BlockFactory, BuiltinFactory, Graph, rigs};
+use time::{Block, SampleRate};
+
+// The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
+const SR: u32 = 48_000;
+const FRAMES: u32 = 256;
+
+fn chain() -> Graph {
+    let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let options = BuildOptions {
+        sample_rate: SR as f32,
+        max_block: FRAMES as usize,
+        port: None,
+        factories: &factories,
+        host: &NoHost,
+    };
+    graph::build(&rigs::dsp_chain(), &options).0
+}
+
+#[test]
+fn processing_allocates_nothing_while_the_chain_is_changed() {
+    let (mut controller, mut processor) = crate::new(FRAMES);
+    processor.install(chain());
+    let mut rig = Rig::new(
+        &processor,
+        &Format {
+            max_frames: FRAMES,
+            channels: 2,
+            events: 16,
+        },
+    );
+    // Built here, on the control side, before anything is counted.
+    let chains: Vec<Graph> = (0..4).map(|_| chain()).collect();
+    let done = Arc::new(AtomicBool::new(false));
+    let changer = {
+        let done = done.clone();
+        thread::spawn(move || {
+            let (mut sent, mut chains) = (0_u32, chains.into_iter());
+            // A few thousand changes: each one redesigns a block on the
+            // real-time side, so an unbounded stream only slows the test.
+            while !done.load(Ordering::Relaxed) && sent < 2_000 {
+                let value = (sent % 12) as f32 - 6.0;
+                let change = Command::Param { lane: 0, block: 0, param: 2, change: ParamChange::Set(value) };
+                if controller.send(change).is_ok() {
+                    sent += 1;
+                }
+                if sent % 400 == 200
+                    && let Some(graph) = chains.next()
+                {
+                    let _ = controller.install(graph);
+                }
+                controller.collect();
+                thread::yield_now();
+            }
+            controller.collect();
+            sent
+        })
+    };
+    let peak = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+        let mut peak = 0.0_f32;
+        for n in 0..4_000_u32 {
+            rig.clear_inputs(FRAMES);
+            if let Some(audio) = rig.input::<Audio>(0) {
+                for (i, s) in audio.channel_mut(0).iter_mut().enumerate() {
+                    *s = 0.5 * ((n * FRAMES + i as u32) as f32 * 0.0576).sin();
+                }
+            }
+            if n % 3 == 0
+                && let Some(midi) = rig.input::<Midi>(1)
+            {
+                midi.push(MidiEvent { offset: 40, bytes: [0xB0, 1, (n % 128) as u8] });
+            }
+            rig.run(&mut processor, &block);
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+            block = block.next();
+        }
+        peak
+    });
+    done.store(true, Ordering::Relaxed);
+    let sent = changer.join().expect("the changer finished");
+    assert!(peak > 0.0 && sent > 0, "it played while {sent} changes were sent");
+}
+
+// ── a Signal block's patches ────────────────────────────────────────────
+
+// The made-up blocks the patches' own tests use.
+#[path = "patches/blocks.rs"]
+#[allow(dead_code)] // each test uses part of them
+mod blocks;
+
+/// Says the control side is to stop, even when the test panics.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The patches' rig on the audio thread never allocates or frees while the
+/// control side switches patch, sets values, bypasses blocks, mutes the
+/// input, reads what the tuner hears, and builds a patch again and swaps it
+/// in (the one it replaces going back through the ring to be freed there);
+/// and a `patch` value lands at a frame inside a block, as automation does.
+#[test]
+fn the_patches_rig_allocates_nothing_while_patches_are_switched_rebuilt_and_set() {
+    const PATCHES: [&str; 3] = ["a/1", "b/1", "c/1"];
+    const FRAMES: u32 = 128;
+    let two = || blocks::chain(&[("g", "gain"), ("h", "gain")]);
+    let patches = signal::Patches {
+        patches: PATCHES.iter().map(|id| ((*id).to_owned(), two())).collect(),
+        playing: "a/1".into(),
+    };
+    let (control, mut rig) = crate::patches::build(&patches, blocks::making(), blocks::make()).expect("the rig builds");
+    let mut buffers = Rig::new(
+        &rig,
+        &Format {
+            max_frames: FRAMES,
+            channels: 2,
+            events: 16,
+        },
+    );
+    let done = AtomicBool::new(false);
+    let swaps = std::sync::atomic::AtomicU64::new(0);
+    let (played, switched) = thread::scope(|scope| {
+        let changer = scope.spawn(|| {
+            let (mut n, mut switched) = (0_u64, 0_u64);
+            while !done.load(Ordering::Relaxed) {
+                let id = PATCHES[(n % 3) as usize];
+                switched += u64::from(control.play(PATCHES[((n + 1) % 3) as usize]));
+                control.set(id, "g", "gain", (n % 10) as f64 / 10.0);
+                control.bypass(id, "h", n % 2 == 0);
+                control.mute_input(n % 7 == 0);
+                // Busy (the audio thread hasn't taken the last swaps yet) is retried next time round.
+                if control.replace_patch(id, &two()).is_ok() {
+                    swaps.fetch_add(1, Ordering::Relaxed);
+                }
+                let _ = (control.take_peak(), control.heard());
+                n += 1;
+                thread::yield_now();
+            }
+            switched
+        });
+        let over = Over(&done);
+        let played = architect::rt::assert_no_alloc(|| {
+            let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+            let mut played = 0_u64;
+            // At least 20,000 blocks, and until a hundred patches have been swapped in.
+            while played < 20_000 || (swaps.load(Ordering::Relaxed) < 100 && played < 400_000) {
+                buffers.clear_inputs(FRAMES);
+                if let Some(input) = buffers.input::<Audio>(0) {
+                    for channel in input.channels_mut() {
+                        channel[..FRAMES as usize].fill(0.5);
+                    }
+                }
+                if played % 250 == 125 {
+                    // A `patch` value, landing 17 frames into this block.
+                    let place = (played / 250 % 3) as f64;
+                    processor::Processor::automate(&mut rig, block.start + 17, 0, place / signal::LAST_PATCH);
+                }
+                buffers.run(&mut rig, &block);
+                block = block.next();
+                played += 1;
+            }
+            played
+        });
+        drop(over);
+        (played, changer.join().expect("the control side finished"))
+    });
+    assert!(swaps.load(Ordering::Relaxed) >= 100, "{} patches swapped in over {played} blocks", swaps.load(Ordering::Relaxed));
+    assert!(switched > 0, "patches were switched meanwhile");
+    assert!(control.blocks() >= played, "the rig counted its blocks");
+}
