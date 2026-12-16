@@ -632,3 +632,83 @@ fn a_tracks_header_meter_moves_with_its_levels_and_nothing_else_does() {
     });
     assert_eq!(changed_in(&silent, &view.pixels(), kick), 0, "silent again: the kick's row as it was");
 }
+
+// ── an agent's pointer (`session point`): the mouse's functions ──────────
+
+fn target(words: &str) -> timeline_view_model::pointing::Target {
+    timeline_view_model::pointing::Target::parse(words).expect("reads")
+}
+
+fn window(at: (f64, f64)) -> timeline_view_model::pointing::Target {
+    timeline_view_model::pointing::Target::Window { x: at.0, y: at.1 }
+}
+
+/// An agent's drag: pressed, moved in four steps from where it pressed, let go.
+fn agent_drag(view: &mut Mounted, from: &str, to: &str, held: tool::Held) -> Vec<timeline_view_model::tools::Act> {
+    use timeline_view::PointerInput;
+    let pressed = view.point(PointerInput::Press { at: target(from), held, button: tool::Button::Left, clicks: 1 }).expect("pressed");
+    let end = view.point(PointerInput::Place { at: target(to) }).expect("placed").at;
+    let mut committed = pressed.committed;
+    for at in timeline_view_model::pointing::path(pressed.at, end, 4) {
+        committed.extend(view.point(PointerInput::Move { to: window(at), held }).expect("moved").committed);
+    }
+    committed.extend(view.point(PointerInput::Release { at: None, held }).expect("let go").committed);
+    committed
+}
+
+#[test]
+fn an_agents_drag_in_timeline_terms_commits_what_the_mouse_drag_does() {
+    let mut view = opened();
+    let committed = agent_drag(&mut view, "t=2,track=Bass", "t=5,track=Bass", tool::Held::default());
+    let placed = Edit::Project(ItemAction::PlaceItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0, copy: None }.into());
+    assert_eq!(view.applied().as_slice(), [placed.clone()], "the mouse's one action");
+    assert_eq!(committed, [timeline_view_model::tools::Act::Edit(placed)], "and the pointer says so");
+    assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
+}
+
+/// The window's pixels inside a box.
+fn pixels_in(view: &mut Mounted, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) -> Vec<u8> {
+    let (width, _, pixels) = view.pixels();
+    let (left, right, top, bottom) = (x0.min(x1) as u32, x0.max(x1) as u32, y0.min(y1) as u32, y0.max(y1) as u32);
+    (top..bottom).flat_map(|y| (left..right).map(move |x| ((y * width + x) * 4) as usize)).flat_map(|at| pixels[at..at + 4].to_vec()).collect()
+}
+
+#[test]
+fn an_agents_marquee_is_drawn_while_it_goes_and_selects_as_the_mouses() {
+    use timeline_view::PointerInput;
+    let mut view = opened();
+    let held = tool::Held::default();
+    let pressed = view.point(PointerInput::Press { at: target("t=6,track=Guitars"), held, button: tool::Button::Left, clicks: 1 }).expect("pressed");
+    let to = view.point(PointerInput::Place { at: target("t=1,track=Kick") }).expect("placed").at;
+    let before = pixels_in(&mut view, pressed.at, to);
+    for at in timeline_view_model::pointing::path(pressed.at, to, 4) {
+        view.point(PointerInput::Move { to: window(at), held }).expect("moved");
+    }
+    // In the middle of it: a marquee, said to the others and drawn.
+    assert!(matches!(view.gesture(), Some(timeline::Gesture::Marquee { .. })), "a marquee: {:?}", view.gesture());
+    let during = pixels_in(&mut view, pressed.at, to);
+    let changed = before.chunks(4).zip(during.chunks(4)).filter(|(a, b)| a != b).count();
+    assert!(changed * 10 > before.len() / 4, "the marquee drawn over a tenth of its box at least: {changed} of {}", before.len() / 4);
+    view.point(PointerInput::Release { at: None, held }).expect("let go");
+    let selected = view.timeline().presence.items;
+    for id in [110, 210, 501] {
+        assert!(selected.contains(&item::ItemId(id)), "{id} is selected: {selected:?}");
+    }
+    assert!(view.gesture().is_none(), "and it's over");
+}
+
+#[test]
+fn an_agents_ctrl_drag_makes_a_razor_area() {
+    let mut view = opened();
+    agent_drag(&mut view, "t=1,track=Bass", "t=3,track=Bass", tool::Held { ctrl: true, ..tool::Held::default() });
+    assert_eq!(view.timeline().presence.razor.len(), 1, "one razor area: {:?}", view.timeline().presence.razor);
+}
+
+#[test]
+fn an_agents_target_the_view_doesnt_draw_is_refused() {
+    let mut view = opened();
+    let press = timeline_view::PointerInput::Press { at: target("item:999999"), held: tool::Held::default(), button: tool::Button::Left, clicks: 1 };
+    let refused = view.point(press).expect_err("refused");
+    assert!(refused.0.contains("item:999999"), "{refused}");
+    assert!(view.applied().is_empty());
+}
