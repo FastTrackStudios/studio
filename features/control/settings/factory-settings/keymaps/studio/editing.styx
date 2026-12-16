@@ -7,6 +7,7 @@ bindings (
     {keys "<escape>", action "command.clear_selection", desc "Remove time selection and loop points"}
     {keys "<C-a>", action "command.select_all_items", desc "Select all items/tracks/envelope points"}
     {keys "c", action "command.toggle_repeat", desc "Transport: toggle repeat"}
+    {keys "n", action "command.toggle_snap", desc "Toggle snapping (the magnet)"}
     {keys "<A-s>", action "command.toggle_snap", desc "Toggle snapping"}
     {keys "u", action "command.undo", desc "Undo"}
     {keys "<C-z>", action "command.undo", desc "Undo"}

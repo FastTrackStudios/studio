@@ -289,7 +289,16 @@ impl Drag {
 
     fn release_at(&self, at: PointerAt, held: Held) -> Vec<Edit> {
         let scene = self.scene.borrow();
-        self.grab.map_or_else(Vec::new, |grab| drag::release(&scene.project, &scene.timeline, grab, at, held, &scene.bindings))
+        self.grab.map_or_else(Vec::new, |grab| drag::release(&scene.project, &scene.timeline, grab, self.snapped(grab, at, held), held, &scene.bindings))
+    }
+
+    /// The pointer for `grab` on the grid, as the view snaps now: Ctrl held
+    /// drags free (a razor's own key is Ctrl: it snaps).
+    fn snapped(&self, grab: drag::Grab, at: PointerAt, held: Held) -> PointerAt {
+        let scene = self.scene.borrow();
+        let bypass = held.ctrl && !matches!(grab, drag::Grab::Razor { .. } | drag::Grab::MoveRazor { .. });
+        let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), bypass);
+        crate::snapping::pointer(grab, at, snapping)
     }
 }
 
@@ -327,8 +336,9 @@ impl Tool for Drag {
                 let keys = held(*keys);
                 self.last = Some((pointer, keys));
                 let going = {
+                    let snapped = self.snapped(grab, pointer, keys);
                     let scene = self.scene.borrow();
-                    drag::progress(&scene.project, grab, pointer, keys, &scene.bindings)
+                    drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)
                 };
                 self.scene.borrow_mut().gesture = going;
                 Out::Preview { actions: acts(self.release_at(pointer, keys)), readout: None }
@@ -392,7 +402,8 @@ impl Ruler {
 
     fn selects(&self, to: f64) -> Vec<Edit> {
         let scene = self.scene.borrow();
-        let grid = crate::gesture::ruler_grid(crate::ruler(&scene.project), scene.timeline.view.snap, scene.pixels_per_second);
+        // The view's grid, as every gesture snaps (`snapping`).
+        let grid = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false).step;
         self.from.map_or_else(Vec::new,|from| crate::gesture::loop_drag(from, to, scene.pixels_per_second, grid))
     }
 }

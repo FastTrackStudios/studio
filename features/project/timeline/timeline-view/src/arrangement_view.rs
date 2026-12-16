@@ -1574,9 +1574,18 @@ pub fn ArrangementView(
             if let Some(bar) = top_bar.clone() {
                 div {
                     "data-top-toolbar": "",
-                    style: "position:relative; flex:0 0 auto; height:{HEADER_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; overflow:hidden; \
+                    // Not clipped: the grid's menu hangs below it (the bar's own
+                    // content clips itself).
+                    style: "position:relative; z-index:20; flex:0 0 auto; height:{HEADER_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; overflow:visible; \
                             border-bottom:1px solid {TOOLBAR_SEAM}; background:{TOOLBAR_GROUND};",
-                    div { style: "flex:1 1 0; min-width:0; display:flex; align-items:center; gap:6px;", {bar} }
+                    div { style: "flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; gap:6px;", {bar} }
+                    crate::snap_controls::SnapControls {
+                        snap: view.snap,
+                        grid: view.grid,
+                        label: timeline_view_model::snapping::label(view.grid, ruler, view.zoom),
+                        relative: view.snap_relative,
+                        on_action: move |action: timeline::TimelineAction| run(Some(action.into())),
+                    }
                     crate::zoom_sliders::ZoomSliders {
                         zoom: view.zoom,
                         rows: view.rows,
