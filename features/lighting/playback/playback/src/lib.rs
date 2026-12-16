@@ -633,6 +633,11 @@ pub struct ColumnState {
     /// ([`PlaybackAction::FlashEffect`]), from `flashed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
+    /// Library effects let go, each with when, in seconds of the timeline:
+    /// a hit held stays at its peak, and let go plays its fall-away from
+    /// there (owner, 2026-12-15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub released: Vec<(String, f64)>,
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -743,6 +748,11 @@ pub enum PlaybackAction {
         /// Seconds each of its columns fades in over, over the cell's own.
         #[serde(default)]
         fade: Option<f32>,
+        /// Columns the recall leaves as they are, rather than letting them
+        /// go: a layer laid over the look (the busk's focus layer) that an
+        /// energy move keeps live, with no frame between without it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keep: Vec<ColumnId>,
     },
     /// The busk's masters, each that's given ([`Masters`]).
     SetMasters {
@@ -975,12 +985,19 @@ impl Live {
                     return Err(PlaybackError::NoName);
                 }
                 let state = next.columns.entry(*id).or_default();
+                let was_down = state.effects.iter().any(|e| e == effect);
                 state.effects.retain(|e| e != effect);
+                state.released.retain(|(e, _)| e != effect);
                 if *down {
                     state.effects.push(effect.clone());
                     state.flashed = since;
-                } else if state.held.is_empty() && state.effects.is_empty() {
-                    state.flashed = None;
+                } else {
+                    if let (true, Some(at)) = (was_down, since) {
+                        state.released.push((effect.clone(), at));
+                    }
+                    if state.held.is_empty() && state.effects.is_empty() {
+                        state.flashed = None;
+                    }
                 }
             }
             PlaybackAction::SetColumnParam { column: id, param, value } => {
@@ -1007,7 +1024,7 @@ impl Live {
             }
             PlaybackAction::HoldOverShow { on } => next.over_show = *on,
             PlaybackAction::SetManual { on } => next.manual = *on,
-            PlaybackAction::RecallLook { look, energy, focus, fade } => {
+            PlaybackAction::RecallLook { look, energy, focus, fade, keep } => {
                 let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
                 if let Some(value) = [*energy, *focus].into_iter().find(|v| !v.is_finite()) {
                     return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
@@ -1020,7 +1037,7 @@ impl Live {
                 {
                     return Err(PlaybackError::ParamOutOfRange { param: Param::Fade, value: *fade });
                 }
-                next.recall(desk, cell, by, since);
+                next.recall(desk, cell, by, since, keep);
                 if let Some(fade) = fade {
                     for each in &cell.columns {
                         if let Some(state) = next.columns.get_mut(&each.column) {
@@ -1051,7 +1068,12 @@ impl Live {
     /// Every column but the protected: nothing live, no hold, back to the
     /// timeline.
     fn release_all(&mut self, desk: &Desk) {
-        for column in desk.columns.iter().filter(|c| !c.protected) {
+        self.release_all_but(desk, &[]);
+    }
+
+    /// Every column but the protected and `keep` released.
+    fn release_all_but(&mut self, desk: &Desk, keep: &[ColumnId]) {
+        for column in desk.columns.iter().filter(|c| !c.protected && !keep.contains(&c.id)) {
             if let Some(state) = self.columns.get_mut(&column.id) {
                 state.live.clear();
                 state.held.clear();

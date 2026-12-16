@@ -345,9 +345,21 @@
       "about": "the bars lifting a little on every beat under the wash — verses that want a pulse without motion",
       "family": "strip"
     },
+    "bass swell": {
+      "about": "the groups breathing with the low end, lifted from a floor by the bass and kick (a swell on each downbeat until the show feeds it audio) — a heavy bass felt on the rig",
+      "family": "intensity"
+    },
+    "beam drift": {
+      "about": "each beam on a slow wide ellipse a quarter-cycle after the next, a few bars a cycle — the room gently in motion under a dark look",
+      "family": "movement"
+    },
     "beam rise": {
       "about": "a build: the beams rising from the floor to the back of the room over the clip, opening out and shaking faster as they climb — into a chorus",
       "family": "movement"
+    },
+    "beat fall": {
+      "about": "a bright band falling from the top of each group to the bottom on every beat, dark around it — riffs and fills that hammer down",
+      "family": "intensity"
     },
     "beat pulse": {
       "about": "a short dip on every beat with the wash mostly up — choruses that want a click rather than a swell",
@@ -408,6 +420,10 @@
     "bump": {
       "about": "the wash snapping up and falling straight back — every charted hit, snares and stabs",
       "family": "one-shot"
+    },
+    "call response": {
+      "about": "the two sides of each group answering each other every two bars, crossing over a beat — a call and response between instruments, a riff and its answer",
+      "family": "intensity"
     },
     "can can": {
       "about": "beams kicking left and right on the beat while they rise and fall, odds against evens — last choruses",
@@ -709,6 +725,10 @@
       "about": "a few scattered lamps on the back glinting up a little and away over a beat — the lowest hit there is, for a hanging look at low energy",
       "family": "one-shot"
     },
+    "glint": {
+      "about": "white glints popping out of the look lamp by lamp in a fixed scattered order, each lamp once a bar — a lift on a chorus without moving the look",
+      "family": "colour"
+    },
     "gobo shake": {
       "about": "the gobo wheel jittering at the edge of its slot so the pattern shivers — drops and breakdowns",
       "family": "beam"
@@ -804,6 +824,10 @@
     "hir snare": {
       "about": "the snare lifting the look a little and whitening it (the backbeat until live hits arrive) — from Heart Isn't Ready",
       "family": "intensity"
+    },
+    "hit stop": {
+      "about": "everything cut dead on the cue, each group's top row left glowing as the held accent — a band hit-stop, the generic Stop",
+      "family": "one-shot"
     },
     "hue rock": {
       "about": "the look leaning warmer then cooler around its own colour over four bars — verses, felt not seen",
@@ -1013,6 +1037,10 @@
       "about": "the whole wash swelling and settling together once a bar — choruses, the rig breathing with the beat",
       "family": "intensity"
     },
+    "punch": {
+      "about": "the key, washes, back and bars snapping near full with white in them and falling away over a beat and a half — the everyday hit that reads, short of a blast",
+      "family": "one-shot"
+    },
     "quarter chase": {
       "about": "every fourth light on in turn across the whole width, once a bar — driving choruses, keeps the stage covered",
       "family": "intensity"
@@ -1044,6 +1072,10 @@
     "random strobe pops": {
       "about": "single beams bursting into strobe for a moment in a scattered order — drops, sparse enough to stay a surprise",
       "family": "beam"
+    },
+    "rhythm sparkle": {
+      "about": "a scattered few glinting on a rhythm (default beats 1, 2.5 and 4 of every bar), over the look — a track figure in a down chorus or an intro",
+      "family": "intensity"
     },
     "rig build": {
       "about": "every layer of the rig filling light by light over four bars, then resetting — the riser into a last chorus",
@@ -1213,6 +1245,10 @@
       "about": "the whole stage jumping up for an eighth and straight back — accents on a stop or a stab",
       "family": "one-shot"
     },
+    "staircase": {
+      "about": "a band climbing each column, each a step behind the one to its stage right, a staircase across the rig every two bars — tense verses and slow builds",
+      "family": "intensity"
+    },
     "strip chase": {
       "about": "every fourth pixel lit and running along the bars once a bar — choruses, the pixel chase",
       "family": "strip"
@@ -1265,6 +1301,10 @@
       "about": "every beam swinging slowly side to side together over four bars — verses and ballads",
       "family": "movement"
     },
+    "sweep": {
+      "about": "a white band sweeping the rig from stage left to right every bar, the look dimmed under it while it passes — fills between phrases, held as long as the fill is",
+      "family": "strip"
+    },
     "tap ballyhoo": {
       "about": "the ballyhoo on tap tempo — busking a set with no track running",
       "family": "movement"
@@ -1288,6 +1328,10 @@
     "three colour chase": {
       "about": "three palette colours laid along the wash and walking across it every two bars — choruses",
       "family": "colour"
+    },
+    "tide": {
+      "about": "a soft wave rolling across the groups by side and up them by height, one swell every few bars, the crest lifting on the kick — ballads and wide choruses",
+      "family": "intensity"
     },
     "tilt bounce": {
       "about": "beams dropping hard and bouncing back like a ball every half bar — drops and breakdowns",
@@ -1371,6 +1415,10 @@
     },
     "wave": {
       "about": "a soft wave of light passing along the wash every two bars — pre-choruses and outros",
+      "family": "intensity"
+    },
+    "white climb": {
+      "about": "the stage pulsing on the beat and the eighth, climbing toward white as the build is pushed — a build that grows as long as it's held",
       "family": "intensity"
     },
     "white out": {
@@ -12301,6 +12349,138 @@
         "direction": "Forward",
         "measure": 4.0,
         "once": false,
+        "phase_offset_deg": 0.0,
+        "phase_spread_deg": 0.0,
+        "speed": {
+          "Master": "Song"
+        }
+      }
+    },
+    "punch": {
+      "steps": [
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.8999999761581421
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.550000011920929
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  0.30000001192092896
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  0.30000001192092896
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  0.30000001192092896
+                ]
+              ]
+            }
+          ],
+          "ease": "Linear",
+          "transition": 0.0,
+          "width": 1.0
+        },
+        {
+          "apply": [
+            {
+              "Delta": [
+                [
+                  "Dimmer",
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "White"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Red"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Green"
+                    }
+                  },
+                  0.0
+                ],
+                [
+                  {
+                    "ColorAdd": {
+                      "channel": "Blue"
+                    }
+                  },
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "ease": {
+            "Curve": {
+              "accel": 1.0,
+              "decel": -1.0
+            }
+          },
+          "transition": 1.0,
+          "width": 3.0
+        }
+      ],
+      "target": {
+        "Union": [
+          {
+            "Role": "Key"
+          },
+          {
+            "Role": "Wash"
+          },
+          {
+            "Role": "Back"
+          },
+          {
+            "Role": "Bars"
+          },
+          {
+            "Role": "Floor"
+          }
+        ]
+      },
+      "timing": {
+        "direction": "Forward",
+        "measure": 1.5,
+        "once": true,
         "phase_offset_deg": 0.0,
         "phase_spread_deg": 0.0,
         "speed": {

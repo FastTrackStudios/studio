@@ -1168,8 +1168,11 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
             lane_clips.extend(read.clips.values().filter(|clip| clip.lane == lane.id && !clip.muted));
             lane_clips.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
             for clip in &lane_clips {
-                let ClipContent::Effect { effect, .. } = &clip.content else { continue };
+                let ClipContent::Effect { effect, params, .. } = &clip.content else { continue };
                 let Some(target) = clip.target.as_ref().or(lane.target.as_ref()) else { continue };
+                // A hit held down on the desk: snapped to its peak and held
+                // there until the next trigger fires (its own let-go's).
+                let hold = params.get("hold").is_some_and(|held| *held > 0.5);
                 let Some(shape) = stage.profile.effects.get(effect).filter(|shape| shape.timing.once) else { continue };
                 // To a millionth of a beat: hits on the same beat in two
                 // items (each item's start a rounding off) land together,
@@ -1189,7 +1192,7 @@ fn hits(stage: &Stage, items: &[(Item, LightingItem)], tempo: &TempoMap, song: &
                     resolved: None,
                     recipe,
                     name: effect.clone(),
-                    hold: false,
+                    hold,
                 });
             }
         }

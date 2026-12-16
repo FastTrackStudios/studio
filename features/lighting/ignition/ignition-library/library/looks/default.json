@@ -1,0 +1,196 @@
+{
+  "name": "Default",
+  "kind": "look",
+  "intent": "The stage simply lit: the whole band in an even key, the wash and the back at a comfortable level, the room ready for anything. What Ignition opens on, and where every hit, fill, build and stop plays.",
+  "when": "Opening Ignition with no set, a rehearsal, a song nobody has programmed yet; anywhere a plain, even stage is right.",
+  "avoid": "Shows with a programmed look for the moment; a held state (use Walk-in or Blue Out for those).",
+  "roles": {
+    "key": "even on the whole band (Front slot)",
+    "wash": "Accent slot, at a comfortable level",
+    "back": "Back slot, steady, slow breathe",
+    "towers": "with the back",
+    "bars": "dim, with the accent",
+    "floor": "dim",
+    "beams": "off, then low at the top step",
+    "movers": "slow drift",
+    "audience": "off",
+    "blinders": "hits only",
+    "strobe": "never",
+    "house": "off"
+  },
+  "steps": [
+    {
+      "name": "Soft",
+      "at": 0.2,
+      "picture": "the band lit evenly, the back low",
+      "levels": {
+        "key": 0.6,
+        "wash": 0.25,
+        "back": 0.25
+      }
+    },
+    {
+      "name": "Even",
+      "at": 0.6,
+      "picture": "the band and the room evenly up",
+      "levels": {
+        "key": 0.85,
+        "wash": 0.4,
+        "back": 0.4,
+        "towers": 0.35,
+        "bars": 0.2
+      }
+    },
+    {
+      "name": "Full",
+      "at": 1,
+      "picture": "everything up, the back bright",
+      "levels": {
+        "key": 1,
+        "wash": 0.55,
+        "back": 0.6,
+        "towers": 0.5,
+        "bars": 0.35,
+        "beams": 0.25
+      }
+    }
+  ],
+  "focus": {
+    "default": "all",
+    "dark": "no front light at all: the look's back and beams only",
+    "silhouette": "front off, back lifted so the band reads as shapes",
+    "ambient": "key low (about 30%) on everyone",
+    "lead": "key full on the lead point(s), the rest at ambient",
+    "all": "key full on the whole band"
+  },
+  "default_preset": "warm",
+  "colour_slots": {
+    "key": "front",
+    "wash": "accent",
+    "back": "back",
+    "towers": "back",
+    "bars": "accent",
+    "floor": "accent",
+    "beams": "back",
+    "movers": "back",
+    "audience": "front",
+    "blinders": "hit",
+    "strobe": "hit",
+    "house": "front"
+  },
+  "continuous": [
+    {
+      "tags": [
+        "breathe"
+      ],
+      "roles": [
+        "back"
+      ],
+      "from": "Soft"
+    }
+  ],
+  "palettes": {
+    "hit": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "medium",
+        "any": [
+          "punch"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "punch",
+          "blast"
+        ]
+      }
+    ],
+    "fill": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "medium",
+        "any": [
+          "sweep"
+        ]
+      }
+    ],
+    "build": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "medium",
+        "any": [
+          "white-climb"
+        ]
+      }
+    ],
+    "stop": [
+      {
+        "energy": [
+          0.2,
+          1
+        ],
+        "weight": "light",
+        "any": [
+          "stop-fx",
+          "drain"
+        ]
+      }
+    ],
+    "ending": [
+      {
+        "energy": [
+          0.2,
+          0.6
+        ],
+        "weight": "light",
+        "any": [
+          "fade",
+          "swell"
+        ]
+      },
+      {
+        "energy": [
+          0.56,
+          1
+        ],
+        "weight": "heavy",
+        "any": [
+          "final",
+          "blast"
+        ]
+      }
+    ]
+  },
+  "hit_strength": [
+    [
+      0.2,
+      0.6
+    ],
+    [
+      1,
+      1.0
+    ]
+  ],
+  "include": [],
+  "exclude": [
+    "strobe",
+    "chaos"
+  ],
+  "used_by": [
+    "Ignition's opening state (Realtime, no set)"
+  ]
+}

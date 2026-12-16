@@ -191,6 +191,111 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
     drive(screen, &state, drives);
 }
 
+/// The look Ignition opens on when nothing else is up: the factory
+/// library's Walk-in (owner, 2026-12-15: the room before the show). A hold,
+/// so hits wait for a look; Default is the library's playable stage.
+pub const DEFAULT_LOOK: &str = "walk-in";
+
+/// The colour scheme a session with none gets, so its desk has colour slots.
+pub const DEFAULT_SCHEME: &str = "Default";
+
+/// What a show brings that a session with none of it lacks, as the steps
+/// that give it (owner, 2026-12-15: Ignition opens lit and its presses
+/// play): the default venue paired (Room 138,
+/// [`crate::stage_pane::REALTIME_VENUE`]), a colour scheme in use, and the
+/// desk made from the rig. Only what's missing: a session that has each
+/// keeps its own.
+#[must_use]
+pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
+    let mut steps = Vec::new();
+    // No fixtures to play: none paired (a session can name a venue whose
+    // rig it never took in; `venue_of` reads the name).
+    if show_import::pairing::rig(project).patch.fixtures().next().is_none() {
+        steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue { venue: crate::stage_pane::REALTIME_VENUE.to_owned(), profile: None }));
+    }
+    let palettes = &project.show.palettes;
+    if palettes.scheme.is_none() {
+        if palettes.scheme_named(DEFAULT_SCHEME).is_none() {
+            let slots = [("Primary", "Deep Blue"), ("Accent", "Amber")].into_iter().map(|(slot, colour)| (slot.to_owned(), colour.to_owned())).collect();
+            steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: DEFAULT_SCHEME.to_owned(), slots, meta: palette::Meta::default() } }));
+        }
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(DEFAULT_SCHEME.to_owned()) }));
+    }
+    if project.show.desk.columns.is_empty() {
+        steps.push(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
+    }
+    // Something to play the lights: the rig's output comes from a lighting
+    // item's player (the engine's graph has the lighting outlet only for a
+    // track that holds one), so a session with none lights nothing, the
+    // desk's presses included. One empty item, on a track of its own.
+    if !project.items.all().iter().any(|item| item.kind == lighting_item::KIND) {
+        let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().map_or(1, |most| most + 1));
+        let item = item::ItemId(project.items.all().iter().map(|i| i.id.0).max().map_or(1, |most| most + 1));
+        steps.push(actions::Action::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Lights") }));
+        steps.push(actions::Action::Item(item::ItemAction::AddItem { item: item::Item::new(item, track, lighting_item::KIND, 0.0, LIGHTS_SPAN) }));
+    }
+    steps
+}
+
+/// How long the lights' item runs from the start: a day, past any Realtime.
+const LIGHTS_SPAN: f64 = 24.0 * 60.0 * 60.0;
+
+/// Realtime made ready to play: [`default_steps`] run, then, once the desk
+/// has its columns, the default look up (when nothing is up yet).
+pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
+    let screen = screen.clone();
+    spawn(async move {
+        // In order, each retried until the engine takes it: its lighting
+        // part answers a moment after the window opens ("this engine
+        // doesn't run patch_import.import_venue" before then).
+        // Taken out first: a step writes the project this would hold borrowed.
+        let steps = default_steps(&screen.project.peek());
+        for step in steps {
+            for _ in 0..100 {
+                match run_here_or_engine(&screen, step.clone()) {
+                    Ok(_) => break,
+                    Err(why) => {
+                        tracing::debug!(step = %step.name(), %why, "realtime defaults: not yet");
+                        futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+                    }
+                }
+            }
+        }
+        // The desk lands in the window's project a few frames later.
+        for _ in 0..50 {
+            if !screen.project.peek().show.desk.columns.is_empty() {
+                break;
+            }
+            futures_timer::Delay::new(std::time::Duration::from_millis(100)).await;
+        }
+        if busk.peek().look.is_none() && !screen.project.peek().show.desk.columns.is_empty() {
+            from_library(&screen, busk, DEFAULT_LOOK);
+        }
+        // Realtime's clock running: effects, hits and fills move on the
+        // transport's time, which stands still while it's stopped.
+        if !screen.transport.peek().playing {
+            screen.run_action(transport::TransportAction::Play.into());
+        }
+    });
+}
+
+/// `action` run as this window's person: the window's, else, when the window
+/// doesn't serve it (pairing a venue, making the desk: the engine's lighting
+/// part), the engine's, as the control socket does (`control::Host::run`).
+fn run_here_or_engine(screen: &Screen, action: actions::Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    match screen.run_request(action.clone()) {
+        Err(actions::Refusal::Action(actions::ActionError::NotServed { name })) => {
+            let Some(hub) = screen.platform.hub.as_ref() else {
+                return Err(actions::Refusal::Action(actions::ActionError::NotServed { name }));
+            };
+            let engine = hub.borrow().engine().clone();
+            let by = screen.studio().borrow().who().author;
+            engine.run(actions::Request { by, action })
+        }
+        ran => ran,
+    }
+}
+
 /// Library look `id` on the desk: seeded through the venue's roles and
 /// added when the desk has no look of its name (the effects its
 /// continuous layer needs added first). What it seeds, either way.
@@ -399,9 +504,80 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
     drive_with(screen, busk, drives, None);
 }
 
+/// The column a desk press plays on, when it plays on one.
+fn pressed_column(press: &DeskPress) -> Option<u32> {
+    match press {
+        DeskPress::Select { column, .. } | DeskPress::Flash { column, .. } | DeskPress::Release { column } | DeskPress::Lock { column, .. } | DeskPress::Param { column, .. } => Some(*column),
+        _ => None,
+    }
+}
+
+thread_local! {
+    /// The front layer last laid, and the look, focus and leads it was
+    /// worked out for: an energy move alone lays it again as it was.
+    static LAYER: std::cell::RefCell<Option<((String, u32, Vec<String>), Vec<DeskPress>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// How long a hit or fill plays at least: a tap's release waits this long
+/// after its press; held longer, it lets go when it's let go (owner,
+/// 2026-12-15: a tap fired a flash too short to see).
+const HIT_PLAYS_FOR: std::time::Duration = std::time::Duration::from_millis(600);
+
+thread_local! {
+    /// When each hit or fill went down, and which press that was: a tap's
+    /// release waits for the hit to play out, and a newer press calls an
+    /// older wait off.
+    static DOWN: std::cell::RefCell<std::collections::HashMap<String, (std::time::Instant, u64)>> = std::cell::RefCell::default();
+}
+
+/// `drives` with each hit's or fill's early release taken out, and those
+/// releases with how long each waits (and its item's key and press), as of
+/// `now`: a press is noted, a release after [`HIT_PLAYS_FOR`] stays.
+fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<(Drive, std::time::Duration, String, u64)>) {
+    let mut later = Vec::new();
+    let kept = drives
+        .into_iter()
+        .filter(|drive| {
+            let (Drive::Hit { item, down } | Drive::Fill { item, down }) = drive else { return true };
+            let key = format!("{item:?}");
+            DOWN.with_borrow_mut(|downs| {
+                if *down {
+                    let press = downs.get(&key).map_or(0, |(_, n)| n + 1);
+                    downs.insert(key, (now, press));
+                    return true;
+                }
+                match downs.get(&key) {
+                    Some(&(at, press)) if now.duration_since(at) < HIT_PLAYS_FOR => {
+                        later.push((drive.clone(), HIT_PLAYS_FOR - now.duration_since(at), key, press));
+                        false
+                    }
+                    _ => true,
+                }
+            })
+        })
+        .collect();
+    (kept, later)
+}
+
 /// [`drive`], a hit or fill placed and sized by `shape` (an intent cue's
 /// roles and strength) rather than by the look.
 fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(Vec<String>, f32)>) {
+    if drives.is_empty() {
+        return;
+    }
+    // A hit or fill plays while it's held, and a tap's plays out: its
+    // release waits until [`HIT_PLAYS_FOR`] after the press.
+    let (drives, later) = played_out(drives, std::time::Instant::now());
+    for (release, wait, key, press) in later {
+        let (screen, busk, shape) = (screen.clone(), busk.clone(), shape.cloned());
+        spawn(async move {
+            futures_timer::Delay::new(wait).await;
+            // Pressed again since: that press's own release lets it go.
+            if DOWN.with_borrow(|downs| downs.get(&key).map(|(_, n)| *n)) == Some(press) {
+                drive_with(&screen, &busk, vec![release], shape.as_ref());
+            }
+        });
+    }
     if drives.is_empty() {
         return;
     }
@@ -409,6 +585,9 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         !matches!(
             d,
             Drive::Freeze(_) | Drive::Release | Drive::Masters(_) | Drive::View(_) | Drive::Audition(_) | Drive::SongCues(_)
+            // A look reads the desk only when its front layer isn't kept
+            // (`LAYER`): an energy fader's moves build none.
+            | Drive::Look { .. }
         )
     });
     // Built once, before the batch's presses, when any drive reads it; a
@@ -435,21 +614,32 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         match one {
             Drive::Hold { hold, fade } => match look_id(screen, hold.name()) {
                 Some(look) => {
-                    let _ = screen.run_playback(PlaybackAction::RecallLook { look, energy: busk.energy, focus: busk.focus, fade: (fade > 0.0).then_some(fade) });
+                    let _ = screen.run_playback(PlaybackAction::RecallLook { look, energy: busk.energy, focus: busk.focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() });
                 }
                 None => desk().hold_presses(hold, fade).into_iter().for_each(|one| press(screen, one)),
             },
             Drive::Look { look, energy, focus, fade } => {
                 let Some(id) = look_id(screen, &look) else { continue };
-                let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade) });
-                let desk = desk();
                 // The front layer by focus, unless the look has its own at
-                // this focus.
-                let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
-                if !own {
-                    let leads = lead_groups(screen, desk, &busk.leads);
-                    desk.focus_layer(focus, &leads).into_iter().for_each(|one| press(screen, one));
-                    desk.lead_aim(&busk.leads).into_iter().for_each(|one| press(screen, one));
+                // this focus: worked out from the desk once for a look,
+                // focus and leads. An energy move alone keeps it live
+                // through the recall (no frame without it, and no desk read
+                // for it); anything else lays it again after.
+                let key = (look.clone(), focus.to_bits(), busk.leads.clone());
+                let kept = LAYER.with_borrow(|kept| kept.as_ref().filter(|(was, _)| *was == key).map(|(_, presses)| presses.clone()));
+                let keep: Vec<ColumnId> = kept.iter().flatten().filter_map(pressed_column).map(ColumnId).collect();
+                let _ = screen.run_playback(PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade), keep });
+                if kept.is_none() {
+                    let desk = desk();
+                    let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
+                    let presses: Vec<DeskPress> = if own {
+                        Vec::new()
+                    } else {
+                        let leads = lead_groups(screen, desk, &busk.leads);
+                        desk.focus_layer(focus, &leads).into_iter().chain(desk.lead_aim(&busk.leads)).collect()
+                    };
+                    LAYER.with_borrow_mut(|kept| *kept = Some((key, presses.clone())));
+                    presses.into_iter().for_each(|one| press(screen, one));
                 }
             }
             Drive::Release => press(screen, DeskPress::ReleaseAll),
@@ -465,6 +655,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     // reach, as strong as its curve says at the energy.
                     Some((groups, strength)) => {
                         let runs = desk.item_presses_on(&item, down, &groups);
+                        tracing::debug!(?item, down, ?groups, strength, runs = runs.len(), "busk: hit or fill");
                         let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. }));
                         run_fx(screen, runs);
                         let level = if down { strength } else { 1.0 };
@@ -476,7 +667,11 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                             desk.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
                         }
                     }
-                    None => run_fx(screen, desk.item_presses(&item, down)),
+                    None => {
+                        let runs = desk.item_presses(&item, down);
+                        tracing::debug!(?item, down, runs = runs.len(), "busk: hit or fill, unshaped");
+                        run_fx(screen, runs);
+                    }
                 }
             }
             Drive::Build { item, strength } => {
