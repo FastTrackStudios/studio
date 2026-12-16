@@ -85,6 +85,7 @@ carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
+factory-settings = { path = "features/control/settings/factory-settings" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
 chart = { path = "features/music/chord-charts/chart" }
@@ -105,6 +106,7 @@ comp-engine = { path = "features/dsp/dynamics/comp-engine" }
 comping = { path = "features/project/comping/comping" }
 comping-dsp = { path = "features/project/comping/comping-dsp" }
 components = { path = "features/ui/kit/components" }
+browser = { path = "features/ui/kit/browser" }
 control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 curve = { path = "features/project/automation/curve" }
@@ -656,12 +658,12 @@ uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 # isn't beside lean-0.1.1. app-shell names crates.io's dioxus
 # 0.8.0-alpha.3; the [patch.crates-io] line at the end hands it the git
 # rev the views are built on, as old Studio did.
-app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "b6b6b07f72d4db0a58af63df512db37fe1b8d92e" }
+app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "0328f2975a0f3d5cf7ffe10883bed7035b003796" }
 # The auth repository's client kit (session store, the account server's
 # requests and answers; it sends nothing itself), at the rev old Studio
 # pins. Only account-auth uses it.
 auth-client = { git = "https://github.com/FastTrackStudios/auth", rev = "39f4bf2d8eb438fe4773a753314d643603885374" }
-app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "b6b6b07f72d4db0a58af63df512db37fe1b8d92e" }
+app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "0328f2975a0f3d5cf7ffe10883bed7035b003796" }
 # ── Blitz, dioxus-native and the plug-in editors: old Studio's pins ──
 # Copied from old Studio's root manifest (FastTrackStudios/studio main at
 # 6985ad98f), with the [patch] tables at the end of this file, so the
@@ -761,6 +763,9 @@ debug = false
 # app-shell (apps/studio) is on crates.io's dioxus 0.8.0-alpha.3: this is
 # that version, at the rev every view here is built on (old Studio's line).
 dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41" }
+# app-shell-native's `hot-reload` (dx serve's devtools): the same rev, so
+# there is one dioxus-core and the window's patches reach its VirtualDom.
+dioxus-devtools = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41" }
 # neural-amp-modeler (signal-dsp, nam-library) runs every capture on valverig-nam;
 # today's Studio patches it to its vendored copy, which adds wide x86 registers
 # with bit-for-bit the same output (FTS-PATCH.md in that folder).
@@ -774,13 +779,13 @@ baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" 
 # Blitz from the FTS fork, one revision across all blitz crates, and
 # anyrender from the same one.
 # Blitz branch fix/pointer-capture: a default-prevented press holds the pointer, cursor changes reach the window, overlay layers not repainted every frame; iOS draws its frames at the screen's refresh (a CADisplayLink: scroll, fling, page updates, transitions); composited layers clipped right under a safe-area inset; FTS_BENCH plays a scripted finger and records frame costs.
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
 # Vendor branch fix/frame-grab-per-device: the frame grab (a shot is the
 # presented frame) plus a rasterizer per window device, on fts/shared-encodings.
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "2365ad99a4ef4e7520c57f485f7c74ad7f135eb4" }
@@ -790,13 +795,13 @@ wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" 
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
 [patch."https://github.com/FastTrackStudios/blitz"]
-blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
-anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "bf561e637ffa6052c45f14e8b4ef28fad4706d48" }
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "98ecfea2ec72f8d92c3965f035363bce1a435295" }
 
 [patch."https://github.com/FastTrackStudios/vendor"]
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "9f621fcf04343576231c82529023e9959399f6d4" }

@@ -40,6 +40,7 @@ fn engine(dir: &Path) -> Engine {
         rooms: dir.join("Rooms"),
         lighting_effects: dir.join("lighting/effects"),
         themes: dir.join("Themes"),
+        keymaps: dir.join("Keymaps"),
         factory_presets: None,
         device_settings: Some(dir.join("config/device.styx")),
         person: None,

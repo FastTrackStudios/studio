@@ -32,6 +32,7 @@ mod score;
 mod slots;
 pub mod tcp;
 pub mod toolbars;
+pub mod zoom_sliders;
 
 mod prelude {
     pub(crate) use dioxus::prelude::*;

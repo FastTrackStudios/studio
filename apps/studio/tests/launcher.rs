@@ -280,6 +280,7 @@ fn two_sets(root: &std::path::Path) -> Hub {
         rooms: root.join("Rooms"),
         lighting_effects: root.join("Effects"),
         themes: root.join("Themes"),
+        keymaps: root.join("Keymaps"),
         device_settings: None,
         person: None,
         plugin_folders: Vec::new(),

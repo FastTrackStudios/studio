@@ -428,6 +428,20 @@ impl Values {
         SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).and_then(|slot| self.0.get(slot)).is_some_and(|value| matches!(value, Value::Bool(true)))
     }
 
+    /// Number `name`, when it's set to one: what a canvas reads back of a
+    /// mark's size (`tag.width`).
+    #[must_use]
+    pub fn num_of(&self, name: &str) -> Option<f64> {
+        SCHEMA
+            .slot(name)
+            .and_then(|s| usize::try_from(s).ok())
+            .and_then(|slot| self.0.get(slot))
+            .and_then(|value| match value {
+                Value::Num(n) => Some(*n),
+                _ => None,
+            })
+    }
+
     #[must_use]
     pub fn text(self, name: &str, value: &str) -> Self {
         self.set(name, Value::text(value))

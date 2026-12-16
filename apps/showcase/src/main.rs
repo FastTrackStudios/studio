@@ -196,7 +196,7 @@ fn clips_of(set: &interactions::Set, args: &[String]) -> Result<(), String> {
     }
     if set.view == view_shell::View::Arrangement {
         let map = interactions::mouse_map();
-        page.push_str(&format!("\n## The mouse map's arrangement bindings ({})\n\nFrom the default profile (`key-profiles`, `fasttrackstudio/mouse-profile.styx`): each is a gesture the arrangement is meant to have. A clip above covers some; the rest are gaps.\n\n<details><summary>All {} bindings</summary>\n\n| context | modifiers | does |\n|---|---|---|\n", map.len(), map.len()));
+        page.push_str(&format!("\n## The mouse map's arrangement bindings ({})\n\nFrom the factory mouse map (`factory-settings`, `keymaps/studio/mouse-profile.styx`): each is a gesture the arrangement is meant to have. A clip above covers some; the rest are gaps.\n\n<details><summary>All {} bindings</summary>\n\n| context | modifiers | does |\n|---|---|---|\n", map.len(), map.len()));
         for (ctx, mods, desc) in map {
             page.push_str(&format!("| {ctx} | `{}` | {desc} |\n", if mods.is_empty() { "none" } else { &mods }));
         }

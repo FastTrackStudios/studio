@@ -66,6 +66,7 @@ impl ChartLayoutConfig {
             beam_grouping: BeamGroupingMode::HalfBarEighths,
             draw_similes: false,
             fold_sections: false,
+            hide_section_labels: false,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }
@@ -108,6 +109,7 @@ impl ChartLayoutConfig {
             beam_grouping: BeamGroupingMode::HalfBarEighths,
             draw_similes: false,
             fold_sections: false,
+            hide_section_labels: false,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }
@@ -171,6 +173,7 @@ impl ChartLayoutConfig {
             beam_grouping: BeamGroupingMode::JazzHalfBar,
             draw_similes: false,
             fold_sections: false,
+            hide_section_labels: false,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }
@@ -216,6 +219,7 @@ impl ChartLayoutConfig {
             beam_grouping: BeamGroupingMode::JazzHalfBar,
             draw_similes: false,
             fold_sections: false,
+            hide_section_labels: false,
             tight_system_spacing: false,
             fit_whole_section_on_one_system: false,
         }

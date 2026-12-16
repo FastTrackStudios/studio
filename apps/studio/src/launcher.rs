@@ -1556,6 +1556,7 @@ fn step_section(screen: &Screen, by: isize) {
         playing: screen.transport.peek().playing,
         looping: false,
         at: f64::from(*screen.playhead.peek()),
+        started: screen.played_from.get(),
         sections: project.marks.regions(),
         end: project.end(),
     };

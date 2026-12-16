@@ -457,7 +457,7 @@ pub fn mouse_map() -> Vec<(String, String, String)> {
         description: String,
         settings: Vec<Setting>,
     }
-    let text = key_profiles::embedded::FASTTRACKSTUDIO.iter().find(|(name, _)| *name == "mouse-profile.styx").map(|(_, text)| *text).unwrap_or("");
+    let text = factory_settings::keymaps::MOUSE_PROFILE;
     let Ok(map) = facet_styx::from_str::<Map>(text) else { return Vec::new() };
     let arrangement = ["MM_CTX_ITEM", "MM_CTX_AREASEL", "MM_CTX_TRACK", "MM_CTX_RULER", "MM_CTX_ENV", "MM_CTX_CROSSFADE", "MM_CTX_ARRANGE", "MM_CTX_CURSORHANDLE", "MM_CTX_MARKER", "MM_CTX_REGION", "MM_CTX_TCP"];
     map.settings

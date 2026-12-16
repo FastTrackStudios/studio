@@ -118,12 +118,13 @@ impl Default for Layout {
 pub fn lanes(look: &Look, song: &Song, lanes: &[Lane], layout: Layout) -> Lanes {
     let mut out = Lanes::empty(look.pages.clone());
     out.ink = ::theme::pages::paint_of(look.chrome.text);
-    let shown = crate::bands::Shown { regions: &song.regions, markers: &song.markers, tempo: &song.tempo, more: &[] };
+    let shown = crate::bands::Shown { regions: &song.regions, markers: &song.markers, tempo: &song.tempo, more: &[],
+        compact: false };
     (out.bands, out.marks, out.drops) = crate::bands::bands(look, &shown, layout.ruler, layout.band);
     out.ruler = layout.ruler;
-    out.top = layout.ruler + crate::bands::count(&shown) as f64 * layout.band;
+    out.top = layout.ruler + crate::bands::count(&shown) * layout.band;
     out.panel = layout.panel;
-    (out.bars, out.beats_per_bar) = (song.bars.clone(), song.beats_per_bar.max(1));
+    (out.bars, out.bar_beats) = (song.bars.clone(), vec![ song.beats_per_bar.max(1)]);
     let mut items = Vec::new();
     let mut top = 0.0;
     for (n, lane) in lanes.iter().enumerate() {

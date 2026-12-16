@@ -50,6 +50,9 @@ impl Engine {
                     || signal::Chain::serial("", Vec::new()),
                     |owner| state.effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner)),
                 );
+                // A save keeps what each plug-in holds now: its own window's
+                // changes are in no block until then.
+                let chain = if preset.loads() { chain } else { self.with_live_states(chain) };
                 let changed = library.apply(chain, preset.clone()).map_err(Refusal::Presets)?;
                 match owner.filter(|_| preset.loads()) {
                     Some(owner) => {
@@ -122,6 +125,34 @@ impl Engine {
     pub(crate) fn plugin_host(&self) -> Option<plugin_host::PluginHostRef> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host))
+    }
+
+    /// The plug-ins the host has found (every format it scans), by name;
+    /// none with no host running.
+    #[must_use]
+    pub fn installed_plugins(&self) -> Vec<plugin_host::Descriptor> {
+        let mut found = self.plugin_host().map(|host| host.plugins()).unwrap_or_default();
+        found.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.id.to_string().cmp(&b.id.to_string()))
+        });
+        found
+    }
+
+    /// `chain` with each hosted block's state as its instance holds it now
+    /// (base64, as [`signal::Block::state`] keeps it).
+    pub(crate) fn with_live_states(&self, mut chain: signal::Chain) -> signal::Chain {
+        use base64::Engine as _;
+        let states = self.mix.lock().unwrap_or_else(PoisonError::into_inner).plugin_states();
+        for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()) {
+            let Ok(id) = block.id.parse::<u64>() else { continue };
+            if let Some((_, state)) = states.iter().find(|(effect, _)| *effect == Effect::Block(id)) {
+                block.state = Some(base64::engine::general_purpose::STANDARD.encode(&state.0));
+            }
+        }
+        chain
     }
 
     /// FX_LIST, FX_PARAMS and FX_RELOAD (`plugin_host::PluginQuery`), or

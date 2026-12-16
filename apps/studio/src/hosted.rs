@@ -36,6 +36,13 @@ pub fn Hosted(props: HostedProps) -> Element {
     // pixel of height is the page's.
     let phone = viewport.is_some_and(|app_shell::ui::ViewportSize(size)| size().0 <= launcher_view::PHONE_WIDTH);
     let top_bar = phone.then(|| rsx! {});
+    // The shell's top bar is a Mac's own title strip, 28 pt (Logic's): the
+    // traffic lights and the tabs. The controls are a bar of their own under it.
+    // No line under it: the strip runs on into the control bar (Logic's).
+    let theme = app_shell::Theme::dark()
+        .set("--as-topbar-h", format!("{}px", crate::tab_strip::STRIP_H))
+        .set("--as-topbar-border", "none")
+        .set("--as-topbar-bg", crate::tab_strip::STRIP_GROUND);
     // The setlist in the window's own title bar, to the right of the
     // window's buttons (the bar's centre, as old Studio's `SetBar` had it:
     // the whole middle beside the tab tools panicked dioxus' placement).
@@ -48,12 +55,46 @@ pub fn Hosted(props: HostedProps) -> Element {
     // stage window beside it (the chart, the lights, the mixer alone) shows
     // the song it's on without them.
     let shows_songs = !crate::studio::BESIDE_THE_ARRANGEMENT.contains(&props.platform.screenset.as_str());
+    // The menu bar's picks go to the main window.
+    #[cfg(feature = "window")]
+    if props.window == WindowId::main() {
+        crate::menus::use_menu_target(&screen);
+    }
+    // Every dropdown in the window, the platform's own menu (a Mac's).
+    #[cfg(feature = "window")]
+    crate::menus::use_native_menus(props.window.clone());
+    // Keys pressed on the window's bars (its tabs, its controls), outside
+    // the screen's body: the arrangement's, as if pressed in it (space
+    // plays). The body takes its own keys and stops them there.
+    let open_settings = crate::screen::use_open_settings_on(&screen);
+    let (keyed, released) = (screen.clone(), screen.clone());
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex;",
-            AppShell { title: props.title.clone(), window: props.window.clone(), top_bar,
+        div {
+            style: "position:absolute; inset:0; display:flex; outline:none;",
+            // A press on a bar focuses the window, not nothing: its keys come here.
+            tabindex: "-1",
+            onkeydown: move |e: KeyboardEvent| {
+                keyed.key_in(key_bindings::Context::Main);
+                crate::screen::key_down(&keyed, &e, open_settings);
+            },
+            onkeyup: move |e: KeyboardEvent| crate::screen::key_up(&released, &e),
+            AppShell { title: props.title.clone(), window: props.window.clone(), top_bar, theme,
                 WindowFit { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), starts: props.platform.screenset.clone() }
-                if shows_songs { SetlistInTitleBar { screen: crate::screen::ScreenHandle(screen) } }
-                div { style: "position:relative; flex:1; width:100%; height:100%;", App {} }
+                TabsInTitleBar { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone() }
+                div { style: "position:relative; flex:1; width:100%; height:100%; display:flex; flex-direction:column;",
+                    // The window's controls under the strip (Logic's): its
+                    // commands, transport, clock, the set's progress, status.
+                    if !phone {
+                        div { "data-control-bar": "", style: "flex:none; height:{crate::tab_strip::CONTROL_BAR_H}px; display:flex; background:{crate::tab_strip::BAR_GROUND}; border-bottom:2px solid {crate::tab_strip::SEAM};",
+                            crate::screen::SetlistTitleHere { screen: crate::screen::ScreenHandle(screen.clone()), songs: shows_songs }
+                        }
+                    }
+                    div { style: "position:relative; flex:1 1 0; min-height:0; width:100%;", App {} }
+                }
+            }
+            // The menus dropped from the top row, over everything.
+            if !phone {
+                crate::tab_strip::TopMenus { screen: crate::screen::ScreenHandle(screen.clone()) }
             }
         }
     }
@@ -92,17 +133,13 @@ fn WindowFit(screen: crate::screen::ScreenHandle, title: String, starts: String)
     rsx! { document::Title { "{shown}" } }
 }
 
-/// The setlist handed to the shell's title bar: inside `AppShell`, where
+/// The tabs handed to the shell's title strip: inside `AppShell`, where
 /// the shell's own context is (asked for above it, there is none).
 #[component]
-fn SetlistInTitleBar(screen: crate::screen::ScreenHandle) -> Element {
-    // The bar's whole middle (right of the window's own controls), as
-    // old Studio's top bar had it: a centre filler is sized to its content,
-    // and the setlist's row, which shares out the width it's given, came to
-    // none. (Old Studio's note that Middle panicked was beside the shell's
-    // tab tools, which this window doesn't show.)
-    app_shell::ui::use_top_bar_span("studio/setlist", app_shell::ui::BarSpan::Middle, move || {
-        rsx! { crate::screen::SetlistTitleHere { screen: screen.clone() } }
+fn TabsInTitleBar(screen: crate::screen::ScreenHandle, title: String) -> Element {
+    // The strip's whole middle, right of the traffic lights.
+    app_shell::ui::use_top_bar_span("studio/tabs", app_shell::ui::BarSpan::Middle, move || {
+        rsx! { crate::tab_strip::TabStrip { screen: screen.clone(), title: title.clone() } }
     });
     rsx! {}
 }

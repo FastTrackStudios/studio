@@ -261,6 +261,7 @@ impl Harness {
             screenset: screenset.to_owned(),
             presents: false,
             themes: None,
+            keymaps: None,
             control: None,
             home: self.options.home.clone().filter(|_| self.people.is_empty()),
         };

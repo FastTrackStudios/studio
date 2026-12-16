@@ -1,0 +1,16 @@
+[package]
+name = "browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The browser Studio and Signal share (Logic's): sources, a tree to walk with a path bar, search with tag chips, audition and load, following the selection"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

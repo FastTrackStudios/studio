@@ -1,0 +1,8 @@
+bindings (
+    {keys "<space>", action "command.play_stop", desc "Play / Stop", why "Space is play in every DAW and every video player — zero relearning cost. Plain Space stops AND returns the edit cursor, which is the behavior you want while editing."}
+    {keys "<S-space>", action "command.play_pause", desc "Play / Pause", why "Shift-Space pauses in place instead of snapping back — the modifier softens the action: same key family, gentler behavior, like Shift-variants elsewhere in the profile."}
+    {keys "<enter>", action "command.go_to_start", desc "Go to start of project", why "Mirrors the classic tape-machine RTZ (return to zero). Enter is a big, unmissable key for a navigation reset."}
+    {keys "r", action "command.toggle_recording", desc "Toggle recording", why "First-letter mnemonic; single unmodified key because record needs to be instant when tracking."}
+    {keys ",", action "command.step_marker by=-1", desc "Go to previous marker", why "Comma and period carry < and > on the keycaps — the arrows literally point at previous/next. Same convention as frame-stepping in video editors."}
+    {keys ".", action "command.step_marker by=1", desc "Go to next marker"}
+)

@@ -83,7 +83,8 @@ fn the_arrangement_draws_tracks_items_marks_and_envelope_lanes() {
         rsx! {
             ArrangementView {
                 project: project(),
-                timeline: Timeline::default(),
+                // Automation shown (hidden by default).
+                timeline: Timeline { view: timeline::View { automation: true, ..timeline::View::default() }, .. Timeline::default() },
                 play_position: play,
                 execute: execute(),
                 on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),

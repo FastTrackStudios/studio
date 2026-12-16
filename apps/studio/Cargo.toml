@@ -57,7 +57,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
 # The phone (docs/one-app.md): this app in a phone-sized window, with what
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
@@ -100,6 +100,12 @@ audio-files = { workspace = true, optional = true }
 audio-item.workspace = true
 # The engine's start error, and the offline engine's loopback.
 audio-device.workspace = true
+# Buffer Guard (the dual buffer), set from Settings' Audio page.
+render-ahead.workspace = true
+# The MIDI ports and their settings, on Settings' MIDI page.
+midi-device.workspace = true
+# The project's timebase, chosen in the title bar.
+timebase.workspace = true
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 # The window thread's own CPU time: a late frame it was busy for is a freeze.
@@ -160,7 +166,7 @@ theme.workspace = true
 # Keys: the contract, the shipped profiles, the sequence being typed, the
 # which-key popup, and whether text is being typed (keys stand aside).
 key-bindings.workspace = true
-key-profiles.workspace = true
+factory-settings.workspace = true
 key-sequence.workspace = true
 which-key.workspace = true
 keyboard-focus.workspace = true
@@ -216,10 +222,13 @@ signal-live-view.workspace = true
 render.workspace = true
 signal.workspace = true
 signal-view-model.workspace = true
+plugin-host.workspace = true
 face.workspace = true
 face-form.workspace = true
 effect-chains.workspace = true
 timeline-view-model.workspace = true
+components.workspace = true
+browser.workspace = true
 mixer-view.workspace = true
 mixer-canvas.workspace = true
 midi-editor-canvas.workspace = true

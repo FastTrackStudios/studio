@@ -335,7 +335,7 @@ impl Workspace {
                 }
             }
             WorkspaceAction::SetFormClass { form } => next.form = *form,
-            WorkspaceAction::RestartStage3d => {}
+            WorkspaceAction::RestartStage3d | WorkspaceAction::ToggleSettings { .. } => {}
             WorkspaceAction::SetTheme { theme } => {
                 next.theme = match theme {
                     Some(choice) if choice.pack.trim().is_empty() => return Err(WorkspaceError::NoThemeNamed),
@@ -446,6 +446,13 @@ pub enum WorkspaceAction {
     /// Start the 3D stage's viewer again (the pane's Restart button). The
     /// window does it; the workspace itself is unchanged.
     RestartStage3d,
+    /// Settings shown or hidden (⌘,); with a `section` (`audio`, `midi`),
+    /// shown on it (⌘⇧, is Audio's). The window does it: a window of its
+    /// own on the desktop, a drawer on a phone. The workspace is unchanged.
+    ToggleSettings {
+        #[serde(default)]
+        section: Option<String>,
+    },
 }
 
 /// Why a workspace action was refused.

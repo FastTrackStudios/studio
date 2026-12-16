@@ -10,6 +10,7 @@ description = "The arrangement: ruler, marker and region lanes, track lanes with
 kind = "ui"
 
 [dependencies]
+components.workspace = true
 # The shared timeline: bands, view moves, pages, waveform and envelope painters.
 timeline-lanes.workspace = true
 # A lighting item's clips, painted in its box as Ignition's lane paints them.

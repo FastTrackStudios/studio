@@ -205,7 +205,7 @@ mod tests {
         let asked = frame(Zoom::All, &project, &start, &lanes, &mut history).expect("frames");
         let all = applied(&start, &asked);
         assert_eq!((all.view.zoom, all.view.scroll), (100.0, 0.0), "10 s in 1000 px");
-        assert_eq!((all.view.rows, all.view.top), (MAX_ROWS, 0.0), "two short tracks: as tall as rows go");
+        assert_eq!((all.view.rows, all.view.top), (4.0, 0.0), "two short tracks fill the lanes");
         let back = frame(Zoom::All, &project, &all, &lanes, &mut history).expect("frames");
         assert_eq!(Framed::of(&applied(&all, &back).view), Framed::of(&start.view), "again: back where it was");
     }
@@ -219,7 +219,7 @@ mod tests {
         assert_eq!((across.view.zoom, across.view.top, across.view.rows), (100.0, 20.0, 1.0), "down left as it was");
         let down = applied(&start, &frame(Zoom::FitTracks, &project, &start, &lanes, &mut history).expect("frames"));
         assert_eq!((down.view.zoom, down.view.scroll), (start.view.zoom, start.view.scroll), "across left as it was");
-        assert_eq!((down.view.rows, down.view.top), (MAX_ROWS, 0.0));
+        assert_eq!((down.view.rows, down.view.top), (4.0, 0.0), "the two tracks fill the lanes");
         let many = Lanes { rows: (0..20).map(|n| (Some(TrackId(n)), f64::from(n as u32) * 50.0, 50.0)).collect(), ..lanes.clone() };
         let fitted = applied(&start, &frame(Zoom::FitTracks, &project, &start, &many, &mut history).expect("frames"));
         assert_eq!(fitted.view.rows, 0.4, "1000 px of tracks in 400");
@@ -236,7 +236,8 @@ mod tests {
         let s = applied(&timed, &frame(Zoom::Selection, &project, &timed, &lanes, &mut history).expect("frames"));
         assert_eq!((s.view.zoom, s.view.scroll), (500.0, 2.0), "the time selection first");
         let f = applied(&picked, &frame(Zoom::Items, &project, &picked, &lanes, &mut history).expect("frames"));
-        assert_eq!((f.view.top, f.view.rows), (50.0 * MAX_ROWS, MAX_ROWS), "down to the bass's row");
+        assert_eq!((f.view.top, f.view.rows), (50.0 * 8.0, 8.0),
+            "down to the bass's row, filling the lanes");
         let tracks = with(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
         let t = applied(&tracks, &frame(Zoom::ToggleTracks, &project, &tracks, &lanes, &mut history).expect("frames"));
         assert_eq!((t.view.top, t.view.zoom), (0.0, tracks.view.zoom), "the drums' row; no time selection, across as it was");

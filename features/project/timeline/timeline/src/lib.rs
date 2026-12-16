@@ -122,9 +122,11 @@ fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
 /// a narrow window, a single sample across several pixels.
 pub const MIN_ZOOM: f64 = 0.01;
 pub const MAX_ZOOM: f64 = 200_000.0;
-/// How tall the tracks may be drawn, times the look's track height.
-pub const MIN_ROWS: f64 = 0.4;
-pub const MAX_ROWS: f64 = 3.0;
+/// How tall the tracks may be drawn, times the look's track height: from a
+/// single line (Logic's least) up to one track filling a tall window's
+/// lanes. A view keeps inside its own range of these (its lanes' height).
+pub const MIN_ROWS: f64 = 0.2;
+pub const MAX_ROWS: f64 = 16.0;
 /// The tallest a track can be drawn, in pixels.
 pub const MAX_HEIGHT: u32 = 4_000;
 
@@ -162,6 +164,10 @@ pub struct View {
     /// song's key (on by default); off, each part as its player reads it.
     #[serde(default = "yes")]
     pub concert: bool,
+    /// Automation shown: each track's envelope lanes, and its button for
+    /// them. Off by default: the tracks alone (the owner, 2026-12-15).
+    #[serde(default)]
+    pub automation: bool,
 }
 
 fn yes() -> bool {
@@ -186,6 +192,7 @@ impl Default for View {
             snap: true,
             follow: false,
             concert: true,
+            automation: false,
         }
     }
 }
@@ -380,6 +387,7 @@ impl Timeline {
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
+            TimelineAction::ShowAllAutomation { on } => view.automation = *on,
         }
         Ok(next)
     }
@@ -462,6 +470,11 @@ pub enum TimelineAction {
     SetFollow { on: bool },
     /// Show transposing parts at concert pitch, or as their players read them.
     SetConcertPitch { on: bool },
+    /// Show every track's automation (its envelope lanes and its button for
+    /// them), or hide it all.
+    ShowAllAutomation {
+        on: bool,
+    },
 }
 
 impl TimelineAction {
@@ -491,7 +504,8 @@ impl TimelineAction {
             | TimelineAction::ShowLanes { .. }
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetFollow { .. }
-            | TimelineAction::SetConcertPitch { .. } => false,
+            | TimelineAction::SetConcertPitch { .. }
+            | TimelineAction::ShowAllAutomation { .. } => false,
         }
     }
 }

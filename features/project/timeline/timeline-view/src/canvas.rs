@@ -74,7 +74,8 @@ pub(crate) fn lanes(
         // drew it (its folder depth indents it).
         let collapsed = matches!(track.id, mixer::StripId::Track(id) if heads.folded.contains(&id));
         let renaming = heads.renaming.filter(|(id, _)| matches!(track.id, mixer::StripId::Track(own) if own == *id)).map(|(_, typed)| typed);
-        let at = crate::tcp::RowAt { index: i as u32, height: *height, depth: heads.depths.get(i).copied().unwrap_or(0), selected: track.selected, collapsed, renaming, hover: None };
+        let at = crate::tcp::RowAt { index: i as u32, height: *height, depth: heads.depths.get(i).copied().unwrap_or(0), selected: track.selected, collapsed, renaming, hover: None,
+            automation: heads.automation };
         let head_values = crate::tcp::row_values(look, track, at);
         // Where its page puts the meter, in the slot's ink.
         let meter = look.pages.places("tcp.row", (f64::from(heads.width), f64::from(*height)), &head_values).slots.into_iter().find(|(name, _, _)| name == "meter").map(|(_, rect, ink)| arrangement_canvas::MeterSlot {
@@ -537,6 +538,8 @@ pub(crate) struct Heads<'a> {
     pub renaming: Option<(track::TrackId, &'a str)>,
     /// The panel's width, as the heads are drawn.
     pub width: f32,
+    /// Automation shown: each row's button for it.
+    pub automation: bool,
 }
 
 /// A shut folder's span as its drums, one waveform each over the rest

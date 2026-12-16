@@ -850,6 +850,11 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
             let mut hold_laid = false;
             loop {
                 futures_timer::Delay::new(std::time::Duration::from_millis(40)).await;
+                // Its window's content mounted again (a hot-patch): this
+                // screen is gone, and the new one runs its own clock.
+                if screen.transport.try_peek().is_err() {
+                    return;
+                }
                 ticks = ticks.wrapping_add(1);
                 // The transport started: the engine let go of any freeze
                 // (`let_freeze_go_on_play`); STOP and STOP GROOVE let go

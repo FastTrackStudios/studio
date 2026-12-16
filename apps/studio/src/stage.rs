@@ -291,8 +291,16 @@ mod tests {
         let score = layout(shown(SCORE));
         assert_eq!(
             kinds(&score),
-            vec![("arrangement".to_owned(), None), ("transport".to_owned(), Some(Side::Top))],
-            "the progress bar over the arrangement alone"
+            vec![
+                ("arrangement".to_owned(), None),
+                ("transport".to_owned(), Some(Side::Top)),
+                ("midi editor".to_owned(), Some(Side::Bottom)),
+                ("fx-row".to_owned(), Some(Side::Bottom)),
+                ("mixer".to_owned(), Some(Side::Bottom)),
+                ("browser".to_owned(), Some(Side::Left)),
+                ("inspector".to_owned(), Some(Side::Left)),
+            ],
+            "the progress bar over the arrangement alone, its groups shut under and beside it"
         );
     }
 
@@ -329,31 +337,19 @@ mod tests {
     }
 
     #[test]
-    fn the_studio_window_has_the_mixer_beside_the_arrangement_on_a_wide_display_else_under_it() {
+    fn the_studio_window_opens_on_the_arrangement_alone_the_mixer_shut() {
+        // The arrangement first, the mixer shut and the progress bar hidden
+        // (the owner, 2026-12-15); X brings the mixer in, under it on a
+        // desk, beside it on a wide display (`tests/layout.rs`).
         let holds = shown(SESSION);
-        assert!(holds.transport, "the song's progress bar across the top");
-        assert_eq!((holds.centre, holds.under), ("arrangement", Some(("mixer", OVER_THE_MIXER))));
-        assert_eq!(OVER_THE_MIXER, 0.62);
-        let desk = layout(holds);
-        let Some(Node::Split { share: under, .. }) = &desk.center else {
-            panic!("{:?}", desk.center)
-        };
-        assert_eq!(*under, Share::Ratio(0.62));
+        assert_eq!((holds.centre, holds.under), ("arrangement", None));
+        assert_eq!(OVER_THE_MIXER, 0.62, "where the mixer comes under");
+        assert_eq!(MIXER_BESIDE, 1070.0, "how wide it comes beside");
         let wide = wide_layout(holds);
-        let Some(Node::Split { share: beside, .. }) = &wide.center else {
-            panic!("{:?}", wide.center)
-        };
-        assert_eq!(*beside, Share::Second(MIXER_BESIDE), "the mixer {MIXER_BESIDE} points wide, beside");
-        assert_eq!(MIXER_BESIDE, 1070.0);
-        let mut found = kinds(&wide);
-        found.sort();
-        assert_eq!(
-            found,
-            vec![
-                ("arrangement".to_owned(), None),
-                ("mixer".to_owned(), None),
-                ("transport".to_owned(), Some(Side::Top))
-            ]
+        assert!(
+            !matches!(wide.center, Some(Node::Split { .. })),
+            "the arrangement alone: {:?}",
+            wide.center
         );
         // The middle monitor, 5120×1440, is wide; the right one, 2560×1440, isn't.
         assert_eq!(

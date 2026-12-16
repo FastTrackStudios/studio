@@ -34,44 +34,49 @@ pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engi
     Ok(engine)
 }
 
-#[cfg(feature = "showcase")]
-pub mod bench;
-#[cfg(feature = "showcase")]
-pub mod counts;
-#[cfg(feature = "showcase")]
-pub mod harness;
-#[cfg(feature = "showcase")]
-pub mod trace;
-#[cfg(feature = "showcase")]
-pub mod loading_film;
 pub mod agent;
 /// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
 pub mod agent_devices;
-pub mod gallery;
-pub mod scripting;
-pub mod benchrun;
-pub mod control;
-pub mod crowd;
-pub mod fakes;
-pub mod follow_table;
-pub mod freezes;
-pub mod devices;
 #[cfg(feature = "window")]
 pub mod audio_face;
-pub mod lights_sync;
+#[cfg(feature = "showcase")]
+pub mod bench;
+pub mod benchrun;
+/// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
+pub mod browse;
+pub mod control;
+#[cfg(feature = "showcase")]
+pub mod counts;
+pub mod crowd;
+pub mod devices;
 pub mod dmx_blind;
-pub mod ignition_arrangement;
-pub mod launcher;
-pub mod lights_busk;
-pub mod lights_link;
+pub mod fakes;
+pub mod fixture_test_pane;
+pub mod follow_table;
+pub mod freezes;
+pub mod gallery;
+#[cfg(feature = "showcase")]
+pub mod harness;
 pub mod hosted;
 pub mod hub;
+pub mod ignition_arrangement;
+/// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.
+pub mod inspector;
 pub mod keys;
 /// The program: arguments, the engine, the windows ([`launch::main`]).
 pub mod launch;
+pub mod launcher;
 pub mod library;
+pub mod lights_busk;
+pub mod lights_link;
+pub mod lights_sync;
 pub mod link_mode;
 pub mod live;
+#[cfg(feature = "showcase")]
+pub mod loading_film;
+/// The Mac's menu bar: File, Edit, View, Transport, Window.
+#[cfg(feature = "window")]
+pub mod menus;
 pub mod meter;
 pub mod opening;
 #[cfg(feature = "phone")]
@@ -79,9 +84,10 @@ pub mod phone;
 pub mod presses;
 pub mod rehearse;
 pub mod screen;
+pub mod scripting;
 pub mod setlist_import;
 pub mod sets;
-pub mod sync_check;
+pub mod settings;
 pub mod show_follow;
 #[cfg(feature = "showcase")]
 pub mod showcase;
@@ -89,7 +95,13 @@ pub mod signal_live;
 pub mod song_views;
 pub mod stage;
 pub mod stage_pane;
-pub mod fixture_test_pane;
-pub mod surface_pane;
+pub mod status_icons;
 pub mod studio;
+pub mod surface_pane;
+pub mod sync_check;
+pub mod tab_strip;
+pub mod title_bar;
+pub mod toolbars;
+#[cfg(feature = "showcase")]
+pub mod trace;
 pub mod venue_read;
