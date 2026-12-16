@@ -32,24 +32,29 @@ signal-widgets.workspace = true
 key-bindings.workspace = true
 action-call.workspace = true
 
-# The routing grid's canvas, natively; a browser draws it in the DOM.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# Old Signal's `routing_canvas.rs`: a Blitz
-# custom widget painting one vector scene, its block faces frame's.
-dioxus-native-dom.workspace = true
+# The routing grid's painter (old Signal's `routing_canvas.rs`): one vector
+# scene, its block faces frame's live surfaces. The same painter on both:
+# natively a Blitz custom widget, in a browser `web-canvas`'s <canvas>.
 blitz-dom.workspace = true
 blitz-traits.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 vello.workspace = true
-# Its glyph coordinates go to the GPU as bytes (the window shell turns this on
-# too); `system`: the computer's fonts, or the grid's labels draw nothing.
-parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }
+# Its glyph coordinates go to the GPU as bytes (the window shell turns this on too).
+parley = { version = "0.12", default-features = false, features = ["std", "bytemuck"] }
 frame = { workspace = true, features = ["live"] }
 bytemuck.workspace = true
 
+# Natively: the grid as a Blitz custom widget.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+dioxus-native-dom.workspace = true
+# `system`: the computer's fonts, or the grid's labels draw nothing.
+parley = { version = "0.12", default-features = false, features = ["std", "bytemuck", "system"] }
+
 # A browser's timers.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# The grid's scene painted into a <canvas> (CPU vello), as the arrangement's.
+web-canvas.workspace = true
 futures-timer = { workspace = true, features = ["wasm-bindgen"] }
 # A face in a browser: drawn on the CPU from its markup (`tablet::web_face`).
 block-faces = { workspace = true, features = ["face-surface"] }

@@ -13,12 +13,8 @@
 
 use dioxus::prelude::*;
 
-/// A decoded cover photograph, as the native canvas paints it.
-#[cfg(not(target_arch = "wasm32"))]
+/// A decoded cover photograph, as the canvas paints it.
 pub type Art = vello::peniko::ImageData;
-/// The browser's canvas is a placeholder that paints no art: nothing to hold.
-#[cfg(target_arch = "wasm32")]
-pub type Art = ();
 
 /// One block's cell.
 #[derive(Clone, PartialEq, Debug)]
@@ -163,102 +159,13 @@ pub fn RoutingCanvas(
     focus: (String, String),
     on_pick: EventHandler<CanvasPick>,
 ) -> Element {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        native::canvas(modules, selected, fold, fit, focus, on_pick)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (fold, fit, focus);
-        dom::grid(modules, selected, on_pick)
-    }
+    painter::canvas(modules, selected, fold, fit, focus, on_pick)
 }
 
-/// The grid in a browser: the same modules and cells as DOM boxes (no
-/// cables, faces or art: those are the native canvas's), a tap picking a
-/// block or a module.
-#[cfg(target_arch = "wasm32")]
-mod dom {
-    use super::*;
-
-    fn cells(item: &CanvasItem) -> Vec<CanvasCell> {
-        match item {
-            CanvasItem::Col(c) => c.clone(),
-            CanvasItem::Lanes(c) => c.iter().map(|(_, c)| c.clone()).collect(),
-            CanvasItem::Merge(c, into) => c.iter().chain([into]).map(|(_, c)| c.clone()).collect(),
-        }
-    }
-
-    pub(super) fn grid(modules: Vec<CanvasModule>, selected: Option<CanvasSel>, on_pick: EventHandler<CanvasPick>) -> Element {
-        rsx! {
-            div {
-                style: "display: flex; gap: 14px; align-items: flex-start; padding: 16px; height: 100%; overflow: auto; box-sizing: border-box;",
-                onclick: move |_| on_pick.call(CanvasPick::Clear),
-                for module in modules {
-                    {
-                        let picked = selected == Some(CanvasSel::Module(module.name.clone()));
-                        let border = if module.bare { "transparent".to_string() } else { module.colour.clone() };
-                        let width = if picked { 2 } else { 1 };
-                        let (name, ids) = (module.name.clone(), module.ids());
-                        rsx! {
-                            div {
-                                key: "{module.name}",
-                                style: "display: flex; flex-direction: column; gap: 8px; padding: 8px; border: {width}px solid {border}; border-radius: 10px;",
-                                if !module.bare {
-                                    div {
-                                        style: "font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: {module.colour}; cursor: pointer;",
-                                        onclick: move |e: MouseEvent| {
-                                            e.stop_propagation();
-                                            on_pick.call(CanvasPick::Module(name.clone(), ids.clone()));
-                                        },
-                                        "{module.name}"
-                                    }
-                                }
-                                div { style: "display: flex; gap: 8px;",
-                                    for (n, item) in module.items.iter().enumerate() {
-                                        div { key: "{n}", style: "display: flex; flex-direction: column; gap: 8px;",
-                                            for cell in cells(item) {
-                                                Cell { key: "{cell.id}", picked: selected == Some(CanvasSel::Block(cell.id.clone())), cell, on_pick }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[component]
-    fn Cell(cell: CanvasCell, picked: bool, on_pick: EventHandler<CanvasPick>) -> Element {
-        let opacity = if cell.lit { "1" } else { ".4" };
-        let width = if picked { 3 } else { 1 };
-        let style = if cell.empty { "dashed" } else { "solid" };
-        let id = cell.id.clone();
-        rsx! {
-            div {
-                "data-block": "{cell.id}",
-                style: "width: 96px; min-height: 64px; padding: 6px 8px; box-sizing: border-box; border: {width}px {style} {cell.colour}; border-radius: 8px; opacity: {opacity}; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between;",
-                onclick: move |e: MouseEvent| {
-                    e.stop_propagation();
-                    on_pick.call(CanvasPick::Block(id.clone()));
-                },
-                div { style: "font-size: 10px; text-transform: uppercase; color: {cell.colour};", "{cell.kind}" }
-                div { style: "font-size: 13px; font-weight: 600;", "{cell.name}" }
-                if let Some(value) = &cell.value {
-                    div { style: "font-size: 12px;", "{value}" }
-                } else if !cell.sub.is_empty() {
-                    div { style: "font-size: 10px; opacity: .7; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;", "{cell.sub}" }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-mod native {
+/// The grid's painter: one vector scene, hit areas and gestures, the same
+/// natively (a Blitz custom widget) and in a browser (`web-canvas`'s
+/// <canvas>, the scene drawn by CPU vello, the gestures DOM pointer events).
+mod painter {
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::rc::Rc;
@@ -572,7 +479,9 @@ mod native {
         /// The faces due this frame, longest waiting first, and when the
         /// frame's repainting began (see `FACE_BUDGET`).
         repaint: Vec<String>,
-        repaint_from: std::time::Instant,
+        repaint_from: web_time::Instant,
+        /// The faces' files, as a browser fetched them.
+        files: FaceFiles,
     }
 
     /// A block face in the manifest.
@@ -595,7 +504,7 @@ mod native {
         /// thirty faces otherwise rebuilt every one of them every frame.
         recorded: Option<(Scene, (f64, f64))>,
         /// When it was last painted: the longest waiting go first.
-        recorded_at: std::time::Instant,
+        recorded_at: web_time::Instant,
     }
 
     /// How often a moving face (an LFO, an echo) is painted again: its
@@ -608,15 +517,21 @@ mod native {
     /// first; the rest wait a frame.
     const FACE_BUDGET: std::time::Duration = std::time::Duration::from_micros(2500);
 
-    /// The manifest's block faces.
+    /// The manifest's block faces: natively read from the faces' folder;
+    /// in a browser fetched, so none until they arrive.
+    #[cfg(not(target_arch = "wasm32"))]
     fn load_block_faces() -> Vec<BlockFaceDef> {
-        let path = super::super::faces_dir()
-            .join("rig-faces")
-            .join("faces.json");
-        let Some(doc) = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        else {
+        let path = super::super::faces_dir().join("rig-faces").join("faces.json");
+        std::fs::read_to_string(&path).map(|text| parse_block_faces(&text)).unwrap_or_default()
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn load_block_faces() -> Vec<BlockFaceDef> {
+        Vec::new()
+    }
+
+    /// The block faces a manifest's text (`faces.json`) lists.
+    fn parse_block_faces(text: &str) -> Vec<BlockFaceDef> {
+        let Ok(doc) = serde_json::from_str::<serde_json::Value>(text) else {
             return Vec::new();
         };
         let strs = |v: &serde_json::Value| {
@@ -648,7 +563,20 @@ mod native {
             .unwrap_or_default()
     }
 
-    fn open_block_face(face: &str) -> Option<frame::live::LiveSurface> {
+    /// What a browser has fetched of the faces: their catalog, each face's
+    /// markup and sidecar (`None`: on its way), and the faces wanted since.
+    #[derive(Default)]
+    struct FaceFiles {
+        catalog: Option<String>,
+        faces: HashMap<String, Option<(String, std::collections::BTreeMap<frame::document::proto::AssetId, frame::document::proto::Asset>)>>,
+        wanted: Vec<String>,
+        /// The manifest asked for (once).
+        asked: bool,
+    }
+
+    /// Face `face`, live: natively from the faces' folder.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_block_face(_files: &mut FaceFiles, face: &str) -> Option<frame::live::LiveSurface> {
         let dir = super::super::faces_dir().join("rig-faces");
         let (markup, catalog) = frame::live::face_paths(&dir, face);
         frame::live::LiveSurface::open(&markup, catalog)
@@ -656,6 +584,22 @@ mod native {
                 |e| tracing::warn!(target: "frame", face, error = %e, "block face did not open"),
             )
             .ok()
+    }
+
+    /// In a browser: from its fetched text, once it is here (else asked for).
+    #[cfg(target_arch = "wasm32")]
+    fn open_block_face(files: &mut FaceFiles, face: &str) -> Option<frame::live::LiveSurface> {
+        match files.faces.get(face) {
+            Some(Some((markup, assets))) => frame::live::LiveSurface::from_text(markup, assets.clone(), files.catalog.as_deref())
+                .map_err(|e| tracing::warn!(target: "frame", face, error = %e, "block face did not open"))
+                .ok(),
+            Some(None) => None,
+            None => {
+                files.faces.insert(face.to_owned(), None);
+                files.wanted.push(face.to_owned());
+                None
+            }
+        }
     }
 
     /// The labels' fonts: the computer's (old Signal's `system-ui`), else
@@ -707,7 +651,8 @@ mod native {
                 block_faces: load_block_faces(),
                 surfaces: HashMap::new(),
                 repaint: Vec::new(),
-                repaint_from: std::time::Instant::now(),
+                repaint_from: web_time::Instant::now(),
+                files: FaceFiles::default(),
             }))
         });
         // A change of patch, selection or layout: drawn again (the
@@ -742,12 +687,12 @@ mod native {
             let schedule = dioxus::dioxus_vdom::schedule_update();
             std::sync::Arc::new(move || schedule()) as std::sync::Arc<dyn Fn() + Send + Sync>
         };
-        let attr = use_hook(|| {
-            dioxus_native_dom::CustomWidgetAttr::new(CanvasWidget {
-                state: Rc::clone(&state),
-                update: update.clone(),
-            })
-        });
+        // In a browser the faces come over the network, as the painter asks.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let fetching = Rc::clone(&state);
+            use_future(move || fetch_faces(Rc::clone(&fetching)));
+        }
         // Picks go out from a task, not from inside a render.
         let picks: Vec<CanvasPick> = std::mem::take(&mut state.borrow_mut().picks);
         if !picks.is_empty() {
@@ -757,8 +702,101 @@ mod native {
                 }
             });
         }
+        host(&state, update, rev(), on_pick)
+    }
+
+    /// The faces' manifest and catalog (once), then each face the painter
+    /// has asked for, with its sidecar's files, from beside the page
+    /// (`web_face::FACES`): what `open_block_face` opens them from. A face
+    /// that isn't served stays unopened (its block drawn without it).
+    #[cfg(target_arch = "wasm32")]
+    async fn fetch_faces(state: Shared) {
+        use super::super::web_face::{FACES, fetched, fetched_bytes};
+        loop {
+            let (manifest, wanted) = {
+                let mut s = state.borrow_mut();
+                let manifest = !std::mem::replace(&mut s.files.asked, true);
+                (manifest, std::mem::take(&mut s.files.wanted))
+            };
+            if manifest {
+                let faces = fetched(format!("{FACES}faces.json")).await.map(|text| parse_block_faces(&text)).unwrap_or_default();
+                let catalog = fetched(format!("{FACES}rig-faces.catalog.json")).await;
+                let mut s = state.borrow_mut();
+                s.block_faces = faces;
+                s.files.catalog = catalog;
+                s.dirty = true;
+            }
+            for face in wanted {
+                let markup = fetched(format!("{FACES}{face}.frame")).await;
+                let mut assets = std::collections::BTreeMap::new();
+                if markup.is_some()
+                    && let Some(manifest) = fetched(format!("{FACES}{face}.frame.assets/manifest.json")).await
+                    && let Ok(files) = frame::document::io::manifest_files(&manifest)
+                {
+                    for (id, mime, file) in files {
+                        if let Some(bytes) = fetched_bytes(format!("{FACES}{face}.frame.assets/{file}")).await {
+                            assets.insert(id.clone(), frame::document::proto::Asset { id, mime, bytes });
+                        }
+                    }
+                }
+                let mut s = state.borrow_mut();
+                s.files.faces.insert(face, markup.map(|markup| (markup, assets)));
+                s.dirty = true;
+            }
+            futures_timer::Delay::new(std::time::Duration::from_millis(60)).await;
+        }
+    }
+
+    /// Natively: the widget as a Blitz custom widget, its events Blitz's.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn host(state: &Shared, update: std::sync::Arc<dyn Fn() + Send + Sync>, rev: u64, _on_pick: EventHandler<CanvasPick>) -> Element {
+        let attr = use_hook(|| dioxus_native_dom::CustomWidgetAttr::new(CanvasWidget { state: Rc::clone(state), update: update.clone() }));
         rsx! {
             object { style: "display: block; width: 100%; height: 100%; touch-action: none;", "data-rev": "{rev}", data: attr }
+        }
+    }
+
+    /// In a browser: the same widget painted into a <canvas> by
+    /// `web-canvas` (each animation frame, the picture put up when it
+    /// changed), the page's pointer events driving the same gestures.
+    #[cfg(target_arch = "wasm32")]
+    fn host(state: &Shared, update: std::sync::Arc<dyn Fn() + Send + Sync>, rev: u64, on_pick: EventHandler<CanvasPick>) -> Element {
+        let hosted = use_hook(|| web_canvas::Hosted::new(CanvasWidget { state: Rc::clone(state), update }));
+        let at = |e: &PointerEvent| {
+            let p = e.element_coordinates();
+            (p.x, p.y)
+        };
+        let key = |e: &PointerEvent| u64::from(e.pointer_id().unsigned_abs());
+        let (down, moved, up, cancel, wheel) = (Rc::clone(state), Rc::clone(state), Rc::clone(state), Rc::clone(state), Rc::clone(state));
+        rsx! {
+            div {
+                "data-routing-canvas": "{rev}",
+                style: "display: block; width: 100%; height: 100%; touch-action: none;",
+                onpointerdown: move |e: PointerEvent| down.borrow_mut().down(key(&e), at(&e)),
+                onpointermove: move |e: PointerEvent| moved.borrow_mut().moved(key(&e), at(&e)),
+                onpointerup: move |e: PointerEvent| {
+                    let picks = {
+                        let mut s = up.borrow_mut();
+                        s.up(key(&e), at(&e));
+                        std::mem::take(&mut s.picks)
+                    };
+                    for pick in picks {
+                        on_pick.call(pick);
+                    }
+                },
+                onpointercancel: move |e: PointerEvent| cancel.borrow_mut().cancel(key(&e)),
+                onwheel: move |e: WheelEvent| {
+                    // A page scrolls down for a positive delta; the grid's
+                    // content follows the fingers, as natively.
+                    let (dx, dy) = match e.delta() {
+                        dioxus::html::geometry::WheelDelta::Pixels(d) => (d.x, d.y),
+                        dioxus::html::geometry::WheelDelta::Lines(d) => (d.x * 30.0, d.y * 30.0),
+                        dioxus::html::geometry::WheelDelta::Pages(d) => (d.x * 300.0, d.y * 300.0),
+                    };
+                    wheel.borrow_mut().wheel(-dx, -dy);
+                },
+                web_canvas::WidgetCanvas { widget: hosted.clone() }
+            }
         }
     }
 
@@ -780,100 +818,111 @@ mod native {
         Some((*it.next()?, *it.next()?))
     }
 
+    impl State {
+        /// A finger (or the mouse) down at `at`, element px: a pinch when it
+        /// is the second, else a tap or a pan to be.
+        fn down(&mut self, key: u64, at: (f64, f64)) {
+            self.fingers.insert(key, at);
+            self.gesture = match two(&self.fingers).filter(|_| self.fingers.len() == 2) {
+                Some((a, b)) => Gesture::Pinch {
+                    d0: ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt().max(1.0),
+                    z0: self.zoom,
+                    mid0: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
+                    pan0: self.pan,
+                },
+                None => Gesture::Pending { at, pan0: self.pan },
+            };
+        }
+
+        /// A finger moved to `p`: a pan past 6 px, or the pinch's zoom.
+        fn moved(&mut self, key: u64, p: (f64, f64)) {
+            if !self.fingers.contains_key(&key) {
+                return;
+            }
+            self.fingers.insert(key, p);
+            match self.gesture {
+                Gesture::Pending { at, pan0 } if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 => {
+                    self.gesture = Gesture::Pan { at, pan0 };
+                }
+                _ => {}
+            }
+            match self.gesture {
+                Gesture::Pan { at, pan0 } => {
+                    self.reset_pan = false;
+                    self.pan = (pan0.0 + p.0 - at.0, pan0.1 + p.1 - at.1);
+                    self.dirty = true;
+                }
+                Gesture::Pinch { d0, z0, mid0, pan0 } => {
+                    if let Some((a, b)) = two(&self.fingers) {
+                        let d = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+                        let z = (z0 * d / d0).clamp(0.4, 2.5);
+                        let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+                        // The content under the fingers stays under them.
+                        let c = ((mid0.0 - pan0.0) / z0, (mid0.1 - pan0.1) / z0);
+                        self.zoom = z;
+                        self.reset_pan = false;
+                        self.pan = (mid.0 - c.0 * z, mid.1 - c.1 * z);
+                        self.fitted = false;
+                        self.dirty = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        /// A finger up at `p`: a tap picks what is under it (into
+        /// `picks`; true: one was picked).
+        fn up(&mut self, key: u64, p: (f64, f64)) -> bool {
+            self.fingers.remove(&key);
+            let tapped = matches!(self.gesture, Gesture::Pending { .. });
+            if tapped {
+                let at = Point::new((p.0 - self.pan.0) / self.zoom, (p.1 - self.pan.1) / self.zoom);
+                let hit = self.hits.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, h)| h.clone());
+                let pick = match hit {
+                    Some(Hit::Cell(id)) => CanvasPick::Block(id),
+                    Some(Hit::Module(name, ids)) => CanvasPick::Module(name, ids),
+                    Some(Hit::Core) => CanvasPick::Module("Core".into(), super::core_ids(&self.modules)),
+                    None => CanvasPick::Clear,
+                };
+                self.picks.push(pick);
+            }
+            self.gesture = Gesture::Idle;
+            tapped
+        }
+
+        fn cancel(&mut self, key: u64) {
+            self.fingers.remove(&key);
+            self.gesture = Gesture::Idle;
+        }
+
+        /// A wheel or a trackpad's scroll: the grid pans.
+        fn wheel(&mut self, dx: f64, dy: f64) {
+            self.reset_pan = false;
+            self.pan = (self.pan.0 + dx, self.pan.1 + dy);
+            self.dirty = true;
+        }
+    }
+
     impl Widget for CanvasWidget {
         fn handle_event(&mut self, event: &UiEvent) {
             let mut s = self.state.borrow_mut();
+            let at = |x: f32, y: f32| (f64::from(x), f64::from(y));
             match event {
-                UiEvent::PointerDown(e) => {
-                    let at = (f64::from(e.element.x), f64::from(e.element.y));
-                    s.fingers.insert(pointer_key(e.id), at);
-                    s.gesture = match two(&s.fingers).filter(|_| s.fingers.len() == 2) {
-                        Some((a, b)) => Gesture::Pinch {
-                            d0: ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt().max(1.0),
-                            z0: s.zoom,
-                            mid0: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
-                            pan0: s.pan,
-                        },
-                        None => Gesture::Pending { at, pan0: s.pan },
-                    };
-                }
-                UiEvent::PointerMove(e) => {
-                    let key = pointer_key(e.id);
-                    if !s.fingers.contains_key(&key) {
-                        return;
-                    }
-                    let p = (f64::from(e.element.x), f64::from(e.element.y));
-                    s.fingers.insert(key, p);
-                    match s.gesture {
-                        Gesture::Pending { at, pan0 }
-                            if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 =>
-                        {
-                            s.gesture = Gesture::Pan { at, pan0 };
-                        }
-                        _ => {}
-                    }
-                    match s.gesture {
-                        Gesture::Pan { at, pan0 } => {
-                            s.reset_pan = false;
-                            s.pan = (pan0.0 + p.0 - at.0, pan0.1 + p.1 - at.1);
-                            s.dirty = true;
-                        }
-                        Gesture::Pinch { d0, z0, mid0, pan0 } => {
-                            if let Some((a, b)) = two(&s.fingers) {
-                                let d = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
-                                let z = (z0 * d / d0).clamp(0.4, 2.5);
-                                let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-                                // The content under the fingers stays under them.
-                                let c = ((mid0.0 - pan0.0) / z0, (mid0.1 - pan0.1) / z0);
-                                s.zoom = z;
-                                s.reset_pan = false;
-                                s.pan = (mid.0 - c.0 * z, mid.1 - c.1 * z);
-                                s.fitted = false;
-                                s.dirty = true;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
+                UiEvent::PointerDown(e) => s.down(pointer_key(e.id), at(e.element.x, e.element.y)),
+                UiEvent::PointerMove(e) => s.moved(pointer_key(e.id), at(e.element.x, e.element.y)),
                 UiEvent::PointerUp(e) => {
-                    let p = (f64::from(e.element.x), f64::from(e.element.y));
-                    s.fingers.remove(&pointer_key(e.id));
-                    if let Gesture::Pending { .. } = s.gesture {
-                        // A tap: what is under it.
-                        let at = Point::new((p.0 - s.pan.0) / s.zoom, (p.1 - s.pan.1) / s.zoom);
-                        let hit = s
-                            .hits
-                            .iter()
-                            .rev()
-                            .find(|(r, _)| r.contains(at))
-                            .map(|(_, h)| h.clone());
-                        let pick = match hit {
-                            Some(Hit::Cell(id)) => CanvasPick::Block(id),
-                            Some(Hit::Module(name, ids)) => CanvasPick::Module(name, ids),
-                            Some(Hit::Core) => {
-                                CanvasPick::Module("Core".into(), super::core_ids(&s.modules))
-                            }
-                            None => CanvasPick::Clear,
-                        };
-                        s.picks.push(pick);
+                    if s.up(pointer_key(e.id), at(e.element.x, e.element.y)) {
                         drop(s);
                         (self.update)();
-                        s = self.state.borrow_mut();
                     }
-                    s.gesture = Gesture::Idle;
                 }
-                UiEvent::PointerCancel(e) => {
-                    s.fingers.remove(&pointer_key(e.id));
-                    s.gesture = Gesture::Idle;
-                }
+                UiEvent::PointerCancel(e) => s.cancel(pointer_key(e.id)),
                 UiEvent::Wheel(e) => {
                     let (dx, dy) = match e.delta {
                         BlitzWheelDelta::Lines(x, y) => (x * 30.0, y * 30.0),
                         BlitzWheelDelta::Pixels(x, y) => (x, y),
                     };
-                    s.reset_pan = false;
-                    s.pan = (s.pan.0 + dx, s.pan.1 + dy);
-                    s.dirty = true;
+                    s.wheel(dx, dy);
                 }
                 _ => {}
             }
@@ -962,7 +1011,7 @@ mod native {
                 * Affine::scale(s.zoom);
             let mut hits: Vec<(Rect, Hit)> = Vec::new();
             let st = &mut *s;
-            let mut due: Vec<(std::time::Instant, String)> = st
+            let mut due: Vec<(web_time::Instant, String)> = st
                 .surfaces
                 .iter()
                 .filter_map(|(id, b)| {
@@ -973,7 +1022,7 @@ mod native {
                 .collect();
             due.sort();
             st.repaint = due.into_iter().map(|(_, id)| id).collect();
-            st.repaint_from = std::time::Instant::now();
+            st.repaint_from = web_time::Instant::now();
 
             // Everything's place: each piece's box, the boxes inside it,
             // its cells.
@@ -1578,20 +1627,20 @@ mod native {
         else {
             return false;
         };
-        let slot = st.surfaces.entry(c.id.clone()).or_insert(None);
-        if slot.as_ref().is_none_or(|s| s.face != face) {
-            *slot = open_block_face(&face).map(|mut live| {
+        if st.surfaces.get(&c.id).is_none_or(|slot| slot.as_ref().is_none_or(|s| s.face != face)) {
+            let opened = open_block_face(&mut st.files, &face).map(|mut live| {
                 live.set_max_fps(FACE_FPS);
                 BlockSurface {
                     face: face.clone(),
                     live,
                     applied: Vec::new(),
                     recorded: None,
-                    recorded_at: std::time::Instant::now(),
+                    recorded_at: web_time::Instant::now(),
                 }
             });
+            st.surfaces.insert(c.id.clone(), opened);
         }
-        let Some(s) = slot.as_mut() else { return false };
+        let Some(s) = st.surfaces.get_mut(&c.id).and_then(Option::as_mut) else { return false };
         let values: Vec<(String, f64)> = c
             .params
             .iter()
@@ -1627,7 +1676,7 @@ mod native {
             || (st.repaint.contains(&c.id) && st.repaint_from.elapsed() < FACE_BUDGET);
         if fresh || turn {
             st.repaint.retain(|id| id != &c.id);
-            s.recorded_at = std::time::Instant::now();
+            s.recorded_at = web_time::Instant::now();
             let mut rec = Scene::new();
             s.live
                 .paint_vectors_at(&mut rec, size.0, size.1, Affine::IDENTITY.as_coeffs());

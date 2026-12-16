@@ -24,4 +24,4 @@ reverb.workspace = true
 serde_json.workspace = true
 # Not the workspace's (its `live` is a window's, which a browser hasn't):
 # only what a feature here turns on.
-frame = { git = "https://github.com/FastTrackStudios/frame", rev = "9dbe03a964e94947a53193244d05006eb32728dd", default-features = false, optional = true }
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "eecf752c9e0d908b394e881af4bb0c66618af6a9", default-features = false, optional = true }
