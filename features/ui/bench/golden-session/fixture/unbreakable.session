@@ -154,8 +154,6 @@ tracks (
     {id 164, name Viola, parent 161, color #92400e}
     {id 165, name Cello, parent 161, color #78350f}
     {id 166, name Contrabass, parent 161, color #451a03}
-    {id 138, name Reference, gain -5.095430107526887dB, mute true}
-    {id 139, name "DRUM REF", parent 138, gain 0.312260369604519dB, monitor on, input @midi{device 31}, color #64748b}
     {id 113, name REFERENCES, mute true, parent-send false, color #64748b}
     {id 114, name REHEARSAL, parent 113, mute true, color #64748b}
     {id 115, name Drums, parent 114, color #ef4344}
@@ -171,6 +169,7 @@ tracks (
     {id 125, name "Rhythm - Unbreakable", parent 123, monitor on, input @midi{device 31}, color #64748b}
     {id 126, name Vocals, parent 114, color #64748b}
     {id 127, name "Vocals - Unbreakable", parent 126, mute true, monitor on, input @midi{device 31}, color #64748b}
+    {id 139, name "DRUM REF", parent 113, gain 0.312260369604519dB, monitor on, input @midi{device 31}, color #64748b}
     {id 112, name "UTILITY BUS", color #64748b}
     {id 129, name "MIX BUS", monitor on, input @midi{device 31}}
     {id 130, name "INST BUS", parent 129, monitor on, input @midi{device 31}}
