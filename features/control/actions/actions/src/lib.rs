@@ -1614,6 +1614,7 @@ actions! {
         SetInputSync "set_input_sync" Changes,
         EnableOutput "enable_output" Changes,
         SetOutputSync "set_output_sync" Changes,
+        VirtualNote "virtual_note" Changes,
     }
     PluginHost("plugin_host", plugin_host::InstanceAction, plugin_host::InstanceAction) {
         Activate "activate" Changes,

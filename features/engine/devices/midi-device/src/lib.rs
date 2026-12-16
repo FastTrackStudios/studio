@@ -18,6 +18,10 @@
 //!   back as it was. [`MidiState::plugged`]/[`unplugged`] follow the
 //!   hardware; [`MidiDeviceAction`] and [`MidiState::apply`]: what anyone
 //!   can change, and when it's refused.
+//! - [`VIRTUAL_KEYBOARD`]: the input a program plays notes into
+//!   ([`MidiDeviceAction::VirtualNote`]), listed beside the hardware and
+//!   routed, monitored and recorded like a device. [`MidiState::device`]
+//!   numbers the hardware alone, as REAPER numbers its devices.
 //! - [`MidiDevice`]: the service.
 //!
 //! [`unplugged`]: MidiState::unplugged
@@ -62,7 +66,27 @@ pub struct PortInfo {
     pub virtual_port: bool,
 }
 
+/// The software input notes are played into ([`MidiDeviceAction::VirtualNote`]):
+/// a play surface's, an agent's. Its port id; listed beside the hardware
+/// as [`PortInfo::virtual_keyboard`], on until it's turned off.
+pub const VIRTUAL_KEYBOARD: &str = "in:Virtual keyboard";
+
 impl PortInfo {
+    /// The virtual keyboard as a port: an input the backend makes itself.
+    pub fn virtual_keyboard() -> PortInfo {
+        PortInfo {
+            id: PortId(VIRTUAL_KEYBOARD.into()),
+            name: "Virtual keyboard".into(),
+            direction: Direction::Input,
+            virtual_port: true,
+        }
+    }
+
+    /// Whether it's the virtual keyboard.
+    pub fn is_virtual_keyboard(&self) -> bool {
+        self.id.0 == VIRTUAL_KEYBOARD
+    }
+
     pub fn input(id: &str, name: &str) -> PortInfo {
         PortInfo {
             id: id.into(),
@@ -268,6 +292,33 @@ pub enum MidiDeviceAction {
     EnableOutput { port: PortId, enabled: bool },
     /// Send an output clock and transport, or not.
     SetOutputSync { port: PortId, clock: bool, transport: bool },
+    /// Play a note into the virtual keyboard ([`VIRTUAL_KEYBOARD`]): on
+    /// with its velocity (1 to 127), or off; `channel` 1 to 16. Heard by
+    /// every track whose input takes the keyboard, as a device's note is.
+    /// The settings don't change.
+    VirtualNote {
+        note: u8,
+        #[serde(default = "default_velocity")]
+        velocity: u8,
+        #[serde(default = "first_channel")]
+        channel: u8,
+        on: bool,
+    },
+}
+
+fn default_velocity() -> u8 {
+    100
+}
+
+fn first_channel() -> u8 {
+    1
+}
+
+/// The message [`MidiDeviceAction::VirtualNote`] plays: a note on, or a
+/// note off (`0x80`, its velocity kept as the release's).
+pub fn note_message(note: u8, velocity: u8, channel: u8, on: bool) -> [u8; 3] {
+    let status = if on { 0x90 } else { 0x80 };
+    [status | (channel.clamp(1, 16) - 1), note & 0x7f, velocity & 0x7f]
 }
 
 /// Why a MIDI device action, or a message, was refused.
@@ -280,6 +331,8 @@ pub enum MidiDeviceError {
     WrongDirection { port: PortId, direction: Direction },
     #[error("a MIDI channel is 1 to 16, not {channel}")]
     BadChannel { channel: u8 },
+    #[error("a note and a velocity are 0 to 127 (a note on's velocity 1 to 127), not {value}")]
+    BadNote { value: u8 },
     #[error("MIDI port {} is off", port.0)]
     Disabled { port: PortId },
     #[error("that isn't a MIDI message: {why}")]
@@ -301,6 +354,18 @@ impl MidiState {
 
     pub fn output(&self, id: &PortId) -> OutputSettings {
         self.outputs.get(id).copied().unwrap_or_default()
+    }
+
+    /// The `n`-th device of `direction`, from 0, as REAPER numbers MIDI
+    /// devices: the hardware in the order it appeared, the virtual
+    /// keyboard not counted (a track names it by its own number).
+    pub fn device(&self, direction: Direction, n: usize) -> Option<&PortInfo> {
+        self.devices(direction).nth(n)
+    }
+
+    /// The devices of `direction` in [`device`](Self::device)'s order.
+    pub fn devices(&self, direction: Direction) -> impl Iterator<Item = &PortInfo> + '_ {
+        self.ports.iter().filter(move |port| port.direction == direction && !port.is_virtual_keyboard())
     }
 
     /// The ports `selector` chooses, of `direction`, in the order they
@@ -364,6 +429,15 @@ impl MidiState {
                 let output = next.output_mut(port)?;
                 output.clock = *clock;
                 output.transport = *transport;
+            }
+            MidiDeviceAction::VirtualNote { note, velocity, channel, on } => {
+                check_channel(*channel)?;
+                if *note > 127 {
+                    return Err(MidiDeviceError::BadNote { value: *note });
+                }
+                if *velocity > 127 || (*on && *velocity == 0) {
+                    return Err(MidiDeviceError::BadNote { value: *velocity });
+                }
             }
         }
         Ok(next)
