@@ -271,6 +271,11 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
         if busk.peek().look.is_none() && !screen.project.peek().show.desk.columns.is_empty() {
             from_library(&screen, busk, DEFAULT_LOOK);
         }
+        // Realtime's clock running: effects, hits and fills move on the
+        // transport's time, which stands still while it's stopped.
+        if !screen.transport.peek().playing {
+            screen.run_action(transport::TransportAction::Play.into());
+        }
     });
 }
 
@@ -499,9 +504,66 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
     drive_with(screen, busk, drives, None);
 }
 
+/// How long a hit or fill plays at least: a tap's release waits this long
+/// after its press; held longer, it lets go when it's let go (owner,
+/// 2026-12-15: a tap fired a flash too short to see).
+const HIT_PLAYS_FOR: std::time::Duration = std::time::Duration::from_millis(600);
+
+thread_local! {
+    /// When each hit or fill went down, and which press that was: a tap's
+    /// release waits for the hit to play out, and a newer press calls an
+    /// older wait off.
+    static DOWN: std::cell::RefCell<std::collections::HashMap<String, (std::time::Instant, u64)>> = std::cell::RefCell::default();
+}
+
+/// `drives` with each hit's or fill's early release taken out, and those
+/// releases with how long each waits (and its item's key and press), as of
+/// `now`: a press is noted, a release after [`HIT_PLAYS_FOR`] stays.
+fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<(Drive, std::time::Duration, String, u64)>) {
+    let mut later = Vec::new();
+    let kept = drives
+        .into_iter()
+        .filter(|drive| {
+            let (Drive::Hit { item, down } | Drive::Fill { item, down }) = drive else { return true };
+            let key = format!("{item:?}");
+            DOWN.with_borrow_mut(|downs| {
+                if *down {
+                    let press = downs.get(&key).map_or(0, |(_, n)| n + 1);
+                    downs.insert(key, (now, press));
+                    return true;
+                }
+                match downs.get(&key) {
+                    Some(&(at, press)) if now.duration_since(at) < HIT_PLAYS_FOR => {
+                        later.push((drive.clone(), HIT_PLAYS_FOR - now.duration_since(at), key, press));
+                        false
+                    }
+                    _ => true,
+                }
+            })
+        })
+        .collect();
+    (kept, later)
+}
+
 /// [`drive`], a hit or fill placed and sized by `shape` (an intent cue's
 /// roles and strength) rather than by the look.
 fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(Vec<String>, f32)>) {
+    if drives.is_empty() {
+        return;
+    }
+    // A hit or fill plays while it's held, and a tap's plays out: its
+    // release waits until [`HIT_PLAYS_FOR`] after the press.
+    let (drives, later) = played_out(drives, std::time::Instant::now());
+    for (release, wait, key, press) in later {
+        let (screen, busk, shape) = (screen.clone(), busk.clone(), shape.cloned());
+        spawn(async move {
+            futures_timer::Delay::new(wait).await;
+            // Pressed again since: that press's own release lets it go.
+            if DOWN.with_borrow(|downs| downs.get(&key).map(|(_, n)| *n)) == Some(press) {
+                drive_with(&screen, &busk, vec![release], shape.as_ref());
+            }
+        });
+    }
     if drives.is_empty() {
         return;
     }
@@ -565,6 +627,7 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                     // reach, as strong as its curve says at the energy.
                     Some((groups, strength)) => {
                         let runs = desk.item_presses_on(&item, down, &groups);
+                        tracing::debug!(?item, down, ?groups, strength, runs = runs.len(), "busk: hit or fill");
                         let added = runs.iter().any(|r| matches!(r, FxRun::Add { .. }));
                         run_fx(screen, runs);
                         let level = if down { strength } else { 1.0 };
@@ -576,7 +639,11 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                             desk.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
                         }
                     }
-                    None => run_fx(screen, desk.item_presses(&item, down)),
+                    None => {
+                        let runs = desk.item_presses(&item, down);
+                        tracing::debug!(?item, down, runs = runs.len(), "busk: hit or fill, unshaped");
+                        run_fx(screen, runs);
+                    }
                 }
             }
             Drive::Build { item, strength } => {

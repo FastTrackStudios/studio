@@ -479,8 +479,8 @@ presses drive is the clock's:
 
 | Clock | The presses and seeks go to | Ignition hears |
 |---|---|---|
-| Own (`--own-clock`; the phone) | Ignition's own engine | each song's reference, on this device |
-| Follow Ableton (the desktop's default) | Ableton, through Studio Link (Ignition is Live's remote: `route`, `remote_perform`) | each song's reference, locked to Live (the reference monitor: `audio_output.set_reference_monitor {on, outputs}`; `--null` for none) |
+| Own (the default: desktop and phone) | Ignition's own engine | each song's reference, on this device |
+| Follow Ableton (`--follow-ableton <host>`, or the link menu) | Ableton, through Studio Link (Ignition is Live's remote: `route`, `remote_perform`) | each song's reference, locked to Live (the reference monitor: `audio_output.set_reference_monitor {on, outputs}`; `--null` for none) |
 | Follow Session (`--follow-session`) | Session, over the show link (`show_link::Ask`; the engine's `Leader`) | each song's reference, chasing Session (`follower::Chaser`, `ChaseRules::AUDIO`: bent up to 1 % kept from pitch, a jump past 150 ms) |
 
 The reference monitor is this device's setting (kept with the output

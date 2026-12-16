@@ -248,10 +248,10 @@ pub enum Product {
     Studio,
     /// Ignition: the lights alone. Each song's session (its timeline and
     /// structure) and light show loaded, no track audio (no sound card,
-    /// reference mode), the timeline locked to Ableton's through Studio Link
-    /// (`--follow-ableton`, Live on this machine unless told), Home open on
-    /// the set's Ignition tab (the Console and the stage), sACN out, the
-    /// lights link hosted.
+    /// reference mode), on its own clock (owner, 2026-12-15: there's no
+    /// Ableton to sync with unless one is asked for: `--follow-ableton`,
+    /// `--follow-session`, or the link menu), its live page open, sACN out,
+    /// the lights link hosted.
     Ignition,
     /// Session: the coordinator. Setlists, songs, charts, the timeline
     /// and its playback, and the show link hosted: where its set plays,
@@ -280,7 +280,7 @@ impl Product {
     pub fn defaults(self) -> Vec<String> {
         match self {
             Product::Studio | Product::Session | Product::Signal => Vec::new(),
-            Product::Ignition => ["--reference", "--follow-ableton", "127.0.0.1", "--maximized"].map(str::to_owned).to_vec(),
+            Product::Ignition => ["--reference", "--maximized"].map(str::to_owned).to_vec(),
         }
     }
 

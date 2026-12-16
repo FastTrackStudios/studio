@@ -64,11 +64,18 @@ impl Setup {
         if let Some(port) = self.dmx_usb.as_ref().filter(|_| !has("--dmx-usb")) {
             flags.extend(["--dmx-usb".to_owned(), port.clone()]);
         }
-        if let Some(host) = self.follow_ableton.as_ref().filter(|_| !follows && !own_clock) {
+        // A Live on this machine was every launch's default until Ignition
+        // opened on its own clock: never brought back (another machine's is).
+        if let Some(host) = self.follow_ableton.as_ref().filter(|host| !follows && !own_clock && !on_this_machine(host)) {
             flags.extend(["--follow-ableton".to_owned(), host.clone()]);
         }
         (flags, own_clock)
     }
+}
+
+/// Whether `host` names this machine (a Live followed here).
+fn on_this_machine(host: &str) -> bool {
+    matches!(host.split(':').next().unwrap_or(host), "127.0.0.1" | "localhost" | "::1")
 }
 
 impl LastSet {
@@ -178,6 +185,9 @@ mod tests {
         assert_eq!(setup.restored(&strings(&["--setlist", "other"]), false), (Vec::new(), false), "a set named: as given");
         let own = Setup::of(&strings(&["--dmx-usb", "/dev/x"]), true);
         assert_eq!(own.restored(&[], false), (strings(&["--dmx-usb", "/dev/x"]), true), "its own clock again, following nothing");
+        // The old default (a Live on this machine) isn't brought back: Ignition opens on its own clock.
+        let here = Setup { dmx_usb: None, follow_ableton: Some("127.0.0.1".into()), own_clock: false };
+        assert_eq!(here.restored(&[], false), (Vec::new(), false), "this machine's Live: not remembered");
     }
 
     #[test]
