@@ -88,23 +88,26 @@ impl Engine {
 
     /// The link changed by the contract's rule, then followed or led.
     pub(crate) fn transport_link(&self, change: &transport_link::LinkAction) -> Result<transport_link::Link, actions::Refusal> {
-        let (before, link) = {
+        let (before, link, saving) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let before = host.link.clone();
             host.link = host.link.apply(change).map_err(actions::Refusal::TransportLink)?;
             if host.link.commands().is_none() {
                 host.asked = None;
             }
-            // A follow offset is saved with the setlist's follow table.
-            if matches!(change, transport_link::LinkAction::SetFollowOffset { .. })
-                && let (Some(file), Some(table)) = (&host.table_file, &host.link.arrangement)
-                && let Err(why) =
-                    serde_json::to_string_pretty(table).map_err(std::io::Error::other).and_then(|json| std::fs::write(file, json))
-            {
-                tracing::warn!(file = %file.display(), %why, "the follow offset wasn't saved with the follow table");
-            }
-            (before, host.link.clone())
+            // A follow offset is saved with the setlist's follow table:
+            // written below, once the link is let go (the window reads it
+            // every frame, and a write may take seconds on a slow drive).
+            let saving = matches!(change, transport_link::LinkAction::SetFollowOffset { .. })
+                .then(|| host.table_file.clone().zip(host.link.arrangement.clone()))
+                .flatten();
+            (before, host.link.clone(), saving)
         };
+        if let Some((file, table)) = saving
+            && let Err(why) = serde_json::to_string_pretty(&table).map_err(std::io::Error::other).and_then(|json| std::fs::write(&file, json))
+        {
+            tracing::warn!(file = %file.display(), %why, "the follow offset wasn't saved with the follow table");
+        }
         if (before.role(), before.detached) != (link.role(), link.detached) {
             // One wide event a mode change: who moves the transport, from what.
             tracing::info!(
