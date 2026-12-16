@@ -425,3 +425,6 @@ impl ItemPlayer for Follower {
         self.controller.play(schedule);
     }
 }
+
+#[cfg(test)]
+mod tests;

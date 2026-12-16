@@ -853,3 +853,6 @@ impl ItemPlayer for Follower {
         self.source.follow(&self.core, items, song.tempo);
     }
 }
+
+#[cfg(test)]
+mod tests;

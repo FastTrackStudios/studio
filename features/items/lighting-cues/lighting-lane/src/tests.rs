@@ -40,3 +40,5 @@ fn an_items_clips_are_where_they_play_on_the_tempo_map() {
     let clip = &preview.clips[0];
     assert_eq!((clip.lane, clip.start, clip.length, clip.name.as_str()), (0, 0.0, 2.0, "Chorus"));
 }
+
+mod timeline;

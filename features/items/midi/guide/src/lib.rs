@@ -473,3 +473,6 @@ pub fn items(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<Written> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

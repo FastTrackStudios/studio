@@ -120,3 +120,6 @@ impl FrameReader for FakeReader {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

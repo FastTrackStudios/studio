@@ -1,0 +1,14 @@
+mod aiff_decode;
+mod aiff_real;
+mod css_parse;
+mod drumkit_parse;
+mod mm2_parse;
+mod orchestral_parse;
+mod pack_builder_specs;
+mod pack_dump;
+mod probe_mics;
+mod retag_verify;
+mod stylus_parse;
+mod tagging_metadata;
+mod wavetable_parse;
+mod zonemap_parse;

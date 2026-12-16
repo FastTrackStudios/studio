@@ -74,3 +74,6 @@ impl VideoEncoder for SystemWriter {
         *self.folder.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = PathBuf::from(folder);
     }
 }
+
+#[cfg(test)]
+mod tests;

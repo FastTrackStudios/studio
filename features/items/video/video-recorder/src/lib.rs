@@ -171,3 +171,6 @@ fn rgba(format: CaptureFormat, pixels: &[u8]) -> Result<Vec<u8>, EncodeError> {
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

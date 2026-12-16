@@ -283,3 +283,6 @@ impl Processor for GuideInstrument {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

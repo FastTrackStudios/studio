@@ -333,3 +333,6 @@ impl SynthController {
         self.collector.lock().collect()
     }
 }
+
+#[cfg(test)]
+mod tests;

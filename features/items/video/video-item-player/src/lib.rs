@@ -521,3 +521,6 @@ impl ItemPlayer for Follower {
         self.controller.play(Schedule { clips, black: self.black });
     }
 }
+
+#[cfg(test)]
+mod tests;

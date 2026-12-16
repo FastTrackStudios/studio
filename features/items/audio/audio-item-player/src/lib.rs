@@ -887,3 +887,6 @@ impl ItemPlayer for Follower {
         self.controller.play(clips);
     }
 }
+
+#[cfg(test)]
+mod tests;

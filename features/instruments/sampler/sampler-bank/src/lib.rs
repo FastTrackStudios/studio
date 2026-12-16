@@ -44,3 +44,6 @@ pub use crate::preset_spec::{
 };
 pub use crate::sampler_rig::SamplerRig;
 pub use crate::runtime::{BufferRef, EngineInstance, LayerRuntime, ModuleInstance, PortRuntime, PresetRuntime, ResolvedEdge};
+
+#[cfg(test)]
+mod tests;

@@ -761,3 +761,6 @@ impl PlayerPatch {
         self.spec.short_note_timing.as_ref().map_or(0, |t| t.pre_delay_ms)
     }
 }
+
+#[cfg(test)]
+mod tests;
