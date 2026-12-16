@@ -46,3 +46,5 @@ video-view.workspace = true
 video-item.workspace = true
 video-decoder.workspace = true
 video-decoder-fake.workspace = true
+# A row's meter levels set by hand (src/tests/gestures.rs).
+mixer.workspace = true

@@ -25445,6 +25445,7 @@ dependencies = [
  "headless-window",
  "item",
  "media",
+ "mixer",
  "peniko 0.6.1",
  "project",
  "theme",

@@ -596,3 +596,39 @@ fn a_lighting_items_picture_is_drawn_where_its_swatches_were() {
     let mut plain = Mounted::sized(View::Arrangement, view_fixtures::named("golden").expect("the golden fixture"), (1280, 1440));
     assert_eq!(magenta_in_lighting_item(&mut plain), 0.0, "its swatches");
 }
+
+/// How many pixels inside `rect` differ between two pictures of the window.
+fn changed_in(before: &(u32, u32, Vec<u8>), after: &(u32, u32, Vec<u8>), (x, y, w, h): (f32, f32, f32, f32)) -> usize {
+    let width = before.0;
+    let (x0, y0) = (x.max(0.0) as u32, y.max(0.0) as u32);
+    let (x1, y1) = (((x + w) as u32).min(width), ((y + h) as u32).min(before.1));
+    (y0..y1)
+        .flat_map(|py| (x0..x1).map(move |px| ((py * width + px) * 4) as usize))
+        .filter(|at| before.2[*at..*at + 4] != after.2[*at..*at + 4])
+        .count()
+}
+
+/// A track's header has its meter (the pack's `meter` slot, painted by the
+/// canvas over the row): the window's levels for that strip move it, and
+/// nothing in the other rows; silence again puts it back as it was.
+#[test]
+fn a_tracks_header_meter_moves_with_its_levels_and_nothing_else_does() {
+    use dioxus::prelude::WritableExt as _;
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (1280, 800));
+    let (kick, bass) = (tcp_row(&view, "Kick"), tcp_row(&view, "Bass"));
+    let silent = view.pixels();
+    let loud = mixer::Levels { peak_left: 0.9, peak_right: 0.5, hold_left: 0.9, hold_right: 0.5, ..mixer::Levels::default() };
+    view.with_bench(|bench| {
+        let mut levels = bench.strip_levels;
+        levels.set(vec![(mixer::StripId::Track(song::KICK), loud), (mixer::StripId::Track(song::BASS), mixer::Levels::default())]);
+    });
+    let playing = view.pixels();
+    let moved = changed_in(&silent, &playing, kick);
+    assert!(moved > 40, "the kick's meter is drawn: {moved} px moved");
+    assert_eq!(changed_in(&silent, &playing, bass), 0, "the bass is silent: its row as it was");
+    view.with_bench(|bench| {
+        let mut levels = bench.strip_levels;
+        levels.set(vec![(mixer::StripId::Track(song::KICK), mixer::Levels::default()), (mixer::StripId::Track(song::BASS), mixer::Levels::default())]);
+    });
+    assert_eq!(changed_in(&silent, &view.pixels(), kick), 0, "silent again: the kick's row as it was");
+}
