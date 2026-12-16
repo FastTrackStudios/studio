@@ -45,6 +45,7 @@ fn what_arrives_is_kept_in_the_history() {
     elsewhere.execute_all(&[MarkerAction::AddMarker { marker: marker.clone() }.into()]).expect("a marker");
     let update = elsewhere.updates_since(session.version()).expect("a version").expect("the marker");
     session.receive(vec![update]).expect("an update");
+    session.flush();
 
     let reopened = SessionHistory::new(3);
     reopened.open(folder.path()).expect("the folder opens");

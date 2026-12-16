@@ -131,6 +131,15 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             Asked::Edit(TimelineAction::ClearSelection.into()),
             Asked::Edit(TimelineAction::SetTimeSelection { range: None }.into()),
         ],
+        // The items selected, or with none, the tracks selected (Logic's
+        // Delete: what was picked last). One undo step either way.
+        Command::DeleteSelectedItems if presence.items.is_empty() => {
+            let mut asked = together(gesture::remove_tracks(now.project, &presence.tracks));
+            if !asked.is_empty() {
+                asked.extend(edit(TimelineAction::SelectTracks { tracks: presence.tracks.clone(), how: Pick::Remove }.into()));
+            }
+            asked
+        }
         Command::DeleteSelectedItems => together(presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect()),
         Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
         Command::MuteSelectedItems => {
@@ -217,7 +226,7 @@ fn marker_numbered(project: &ProjectState, number: u32) -> Option<f64> {
 
 /// The tracks as the arrangement lists them: each in order, those inside a
 /// folder shown shut left out.
-fn shown_tracks(project: &ProjectState, timeline: &Timeline) -> Vec<TrackId> {
+pub(crate) fn shown_tracks(project: &ProjectState, timeline: &Timeline) -> Vec<TrackId> {
     let tracks = &project.tracks;
     let folded = &timeline.view.folded;
     tracks.all().iter().map(|track| track.id).filter(|id| !folded.iter().any(|folder| folder != id && tracks.is_within(*id, *folder))).collect()
@@ -367,6 +376,20 @@ mod tests {
             panic!("selects")
         };
         assert_eq!(items, [LOOP, RIFF]);
+    }
+
+    #[test]
+    fn delete_with_no_items_picked_deletes_the_tracks_picked_with_their_items_as_one_step() {
+        let project = project();
+        let two = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Only }]);
+        let deleting = asked(Command::DeleteSelectedItems, &project, &two);
+        let [Asked::Edit(Edit::Together(removed)), Asked::Edit(Edit::Timeline(unpicked))] = deleting.as_slice() else { panic!("one step, then the selection let go: {deleting:?}") };
+        let after = project.apply_all(removed).expect("the deletion applies");
+        assert_eq!(after.tracks.all().iter().map(|track| track.id).collect::<Vec<_>>(), [KEYS]);
+        assert!(after.items.all().is_empty(), "their items went with them");
+        assert_eq!(*unpicked, TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Remove });
+        let both = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }]);
+        assert_eq!(asked(Command::DeleteSelectedItems, &project, &both), vec![Asked::Edit(Edit::Project(ItemAction::RemoveItem { id: RIFF }.into()))], "items picked: only they go");
     }
 
     #[test]

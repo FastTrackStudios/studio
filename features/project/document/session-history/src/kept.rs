@@ -86,8 +86,8 @@ impl Kept {
     /// What `folder`'s history file keeps, with the document as it opened.
     pub fn load(folder: &Folder, version: Vec<u8>, before: &ProjectFile) -> Result<Kept, StoreError> {
         let mut versions = BTreeMap::from([(0, version)]);
-        let steps: Vec<Step> = folder
-            .store
+        let store = folder.store.store();
+        let steps: Vec<Step> = store
             .steps()?
             .into_iter()
             .filter_map(|(revision, version, step)| {
@@ -96,14 +96,14 @@ impl Kept {
                 Some(step)
             })
             .collect();
-        let marks = folder.store.marks()?.into_iter().map(|(name, at, when)| Mark {
+        let marks = store.marks()?.into_iter().map(|(name, at, when)| Mark {
             name,
             at: Revision(u64::try_from(at).unwrap_or(0)),
             when: history::When(when),
         });
         let text = folder.text_file().display().to_string();
         let mut song = SongFile::at(folder.name.clone(), text.clone(), When(now()));
-        song.versions.extend(folder.store.checkpoints()?.into_iter().map(|checkpoint| Version {
+        song.versions.extend(store.checkpoints()?.into_iter().map(|checkpoint| Version {
             path: format!("{text}/{}", checkpoint.name),
             name: checkpoint.name,
             when: When(checkpoint.when),
@@ -124,9 +124,8 @@ impl Inner {
             return;
         };
         let json = serde_json::to_string(step).expect("a step serializes");
-        if let Err(why) = folder.store.put_step(revision.0 as i64, version, &json) {
-            tracing::error!(error = %why, revision = revision.0, "a step couldn't be kept in the history file");
-        }
+        let version = version.clone();
+        folder.store.write("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
     }
 
     /// The document as it was after `at`, or why it can't be gone back to.
@@ -174,17 +173,15 @@ impl HistoryStore for SessionHistory {
                 }
                 HistoryAction::EndHistoryStep { .. } => inner.doc.end_group(),
                 HistoryAction::MarkHistory { name } => {
-                    if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name))
-                        && let Err(why) = folder.store.put_mark(name, mark.at.0 as i64, mark.when.0)
-                    {
-                        tracing::error!(error = %why, "a mark couldn't be kept in the history file");
+                    if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name)) {
+                        let (name, at, when) = (name.clone(), mark.at.0 as i64, mark.when.0);
+                        folder.store.write("a mark", move |store| store.put_mark(&name, at, when));
                     }
                 }
                 HistoryAction::RemoveHistoryMark { name } => {
-                    if let Some(folder) = &inner.folder
-                        && let Err(why) = folder.store.delete_mark(name)
-                    {
-                        tracing::error!(error = %why, "a mark couldn't be taken out of the history file");
+                    if let Some(folder) = &inner.folder {
+                        let name = name.clone();
+                        folder.store.write("a mark taken out", move |store| store.delete_mark(&name));
                     }
                 }
                 HistoryAction::RestoreHistory { to } => {
@@ -348,8 +345,8 @@ impl SessionHistory {
         let reclaimed = match &inner.folder {
             Some(folder) => {
                 let history = folder.path.join(crate::HISTORY);
-                let upto = folder.store.last_update().map_err(kept_error(&history))?;
-                folder.store.compact(upto, &inner.doc.shallow_snapshot()).map_err(kept_error(&history))?
+                let upto = folder.store.store().last_update().map_err(kept_error(&history))?;
+                folder.store.store().compact(upto, &inner.doc.shallow_snapshot()).map_err(kept_error(&history))?
             }
             None => 0,
         };
@@ -376,14 +373,7 @@ impl SessionHistory {
             let store = crate::Store::open(&history).map_err(kept_error(&history))?;
             store.append(&inner.doc.snapshot()).map_err(kept_error(&history))?;
             let kept_version = inner.doc.version();
-            inner.folder = Some(Folder {
-                path: folder.to_path_buf(),
-                name: name_of(folder),
-                store,
-                kept: kept_version,
-                failed: None,
-                show: None,
-            });
+            inner.folder = Some(Folder::new(folder, store, kept_version, 1));
             for step in inner.kept.history.steps().iter().map(|step| step.revision).collect::<Vec<_>>() {
                 inner.keep_step(step);
             }
@@ -487,7 +477,7 @@ impl ProjectFiles for SessionHistory {
                         let inner = self.inner();
                         let folder = inner.folder.as_ref().ok_or(ProjectFileError::Untitled)?;
                         let history = folder.path.join(crate::HISTORY);
-                        let checkpoints = folder.store.checkpoints().map_err(kept_error(&history))?;
+                        let checkpoints = folder.store.store().checkpoints().map_err(kept_error(&history))?;
                         checkpoints
                             .into_iter()
                             .find(|checkpoint| checkpoint.name == *name)
@@ -532,6 +522,7 @@ impl ProjectFiles for SessionHistory {
                 let history = folder.path.join(crate::HISTORY);
                 folder
                     .store
+                    .store()
                     .put_checkpoint(&Checkpoint {
                         name: name.clone(),
                         at: inner.kept.history.revision().0 as i64,
@@ -552,7 +543,7 @@ impl ProjectFiles for SessionHistory {
                         if let Some(folder) = &inner.folder {
                             let history = folder.path.join(crate::HISTORY);
                             for name in &pruned.removed {
-                                folder.store.delete_checkpoint(name).map_err(kept_error(&history))?;
+                                folder.store.store().delete_checkpoint(name).map_err(kept_error(&history))?;
                             }
                         }
                     }

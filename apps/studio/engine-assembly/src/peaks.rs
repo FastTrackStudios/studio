@@ -39,6 +39,7 @@ impl Builder {
 
     /// Build the peaks of every audio item's media in `project` not asked
     /// for yet.
+    #[tracing::instrument(skip_all, name = "peaks.want")]
     pub(crate) fn want(&self, project: &ProjectState) {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         for item in project.items.all() {

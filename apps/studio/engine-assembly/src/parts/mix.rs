@@ -421,6 +421,7 @@ pub(crate) fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_inp
 
 impl Mix {
     /// Each track input node's channel and hearing, as its strip says now.
+    #[tracing::instrument(skip_all, name = "mix.follow_inputs")]
     pub(crate) fn follow_inputs(&mut self, project: &ProjectState) {
         for (track, controller) in &self.inputs {
             controller.follow(input_hearing(&project.mixer.strip(*track), self.live.recording));
@@ -462,6 +463,7 @@ impl Mix {
 
     /// Follow the project as it's heard ([`Mix::hearing`]): in reference
     /// mode its references alone.
+    #[tracing::instrument(skip_all, name = "mix.follow")]
     pub(crate) fn follow(&mut self, project: &ProjectState) {
         match self.as_heard(project) {
             Some(heard) => self.follow_heard(&heard),
@@ -527,6 +529,7 @@ impl Mix {
     /// Follow `project` as heard: make the graph `project-graph` describes
     /// for it (only what changed), tell each fader its track's mix and
     /// each player its items.
+    #[tracing::instrument(skip_all, name = "mix.follow_heard")]
     fn follow_heard(&mut self, project: &ProjectState) {
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
@@ -863,6 +866,7 @@ impl Mix {
     /// `coming`'s players in for the song open's: the song open's parked,
     /// cut from everything, and kept ready for its coming back; the
     /// incoming set unparked, connected by the description that follows.
+    #[tracing::instrument(skip_all, name = "mix.swap_players")]
     fn swap_players(&mut self, coming: std::path::PathBuf) {
         let leaving = self.open_song.replace(coming.clone());
         let Some(incoming) = self.ready.remove(&coming) else { return };
@@ -905,6 +909,7 @@ impl Mix {
 
     /// Commit what's staged: held when a song came in (the first commit
     /// since; any after it wait behind it). Whether it went.
+    #[tracing::instrument(skip_all, name = "mix.commit")]
     fn commit(&mut self) -> bool {
         if std::mem::take(&mut self.switching) {
             return self.graph.commit_held().is_ok();
@@ -931,6 +936,7 @@ impl Mix {
 
     /// Buffer Guard: each node asked ahead or live as the live set says
     /// now (none ahead while it's off), and the print of the tracks ahead.
+    #[tracing::instrument(skip_all, name = "mix.follow_sides")]
     pub(crate) fn follow_sides(&mut self, project: &ProjectState) {
         let Some(guard) = &self.guard else { return };
         let on = guard.on.load(std::sync::atomic::Ordering::Relaxed);
@@ -966,6 +972,7 @@ impl Mix {
     /// the park at once (and any made again since it was parked, parked
     /// again). Whether some are newly unheard: [`quiet`](Self::quiet_after)
     /// parks them once they've stayed so.
+    #[tracing::instrument(skip_all, name = "mix.follow_quiet")]
     pub(crate) fn follow_quiet(&mut self, project: &ProjectState) -> bool {
         self.unheard = crate::quiet::unheard_effects(project, self.effects.keys());
         let unheard = &self.unheard;
@@ -1016,6 +1023,7 @@ impl Mix {
     }
 
     /// Make `changes`: break, remove, add, connect.
+    #[tracing::instrument(skip_all, name = "mix.change")]
     pub(crate) fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
         for connection in &changes.disconnect {
             self.graph

@@ -536,8 +536,10 @@ fn a_click_on_a_row_selects_its_track_and_a_double_click_on_its_name_types_it() 
         assert_eq!(panel.input(&panel_geometry(), &press(at, held)), Out::Nothing, "held: it may be a drag");
         panel.input(&panel_geometry(), &Input::Release { at, held })
     };
-    assert_eq!(click(&mut panel, Point { x: -200.0, y: 100.0 }, none), Out::Commit(vec![Act::Edit(crate::gesture::select_track(BASS, false))]));
-    assert_eq!(click(&mut panel, Point { x: -200.0, y: 30.0 }, ctrl), Out::Commit(vec![Act::Edit(crate::gesture::select_track(GUITAR, true))]), "Ctrl adds it");
+    let no_items = Act::Edit(crate::Edit::Timeline(timeline::TimelineAction::SelectItems { items: Vec::new(), how: timeline::Pick::Only }));
+    let toggled = |track| Act::Edit(crate::Edit::Timeline(timeline::TimelineAction::SelectTracks { tracks: vec![track], how: timeline::Pick::Toggle }));
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 100.0 }, none), Out::Commit(vec![no_items.clone(), Act::Edit(crate::gesture::select_track(BASS, false))]));
+    assert_eq!(click(&mut panel, Point { x: -200.0, y: 30.0 }, ctrl), Out::Commit(vec![no_items, toggled(GUITAR)]), "Ctrl toggles it");
     assert_eq!(panel.input(&panel_geometry(), &press_n(Point { x: -200.0, y: 14.0 }, none, 2)), Out::Commit(vec![Act::Rename(GUITAR)]));
 }
 

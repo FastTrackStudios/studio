@@ -155,11 +155,14 @@ fn a_long_history_opens_from_its_snapshot_and_what_came_after() {
     for n in 0..(SNAPSHOT_EVERY + 10) {
         session.execute_all(&[volume(1, (n % 4) as f64 / 4.0)]).unwrap();
     }
+    // Written on the history's own thread: all of it on disk once flushed.
+    session.flush();
     let reopened = SessionHistory::new(1);
     assert_eq!(reopened.open(&folder).unwrap(), Opened::History);
     assert_eq!(reopened.state(), session.state());
     // And edits go on after it, kept too.
     reopened.execute_all(&[volume(2, 0.5)]).unwrap();
+    reopened.flush();
     let again = SessionHistory::new(1);
     again.open(&folder).unwrap();
     assert_eq!(again.state(), reopened.state());

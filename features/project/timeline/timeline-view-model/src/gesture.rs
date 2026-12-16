@@ -344,6 +344,55 @@ pub fn select_track(track: TrackId, add: bool) -> Edit {
     TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only } }.into()
 }
 
+/// How a press on a track's panel picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackPress {
+    /// That track, nothing else.
+    Only,
+    /// That track in if it was out, out if it was in (Cmd).
+    Toggle,
+    /// Every track from the anchor to it added (Shift).
+    Range,
+}
+
+/// A press on `track`'s panel, picking `how`, from `anchor` (the track
+/// pressed last without Shift), over the tracks as the panel lists them
+/// (`shown`): the selection it makes, and the anchor after it. A plain
+/// press and a Cmd press both move the anchor to `track`, so a range picked
+/// after a Cmd press starts there, the tracks picked before staying picked.
+/// A range with no anchor, or one no longer listed, is a plain press.
+pub fn press_track(track: TrackId, how: TrackPress, anchor: Option<TrackId>, shown: &[TrackId]) -> (Edit, TrackId) {
+    let at = |one: TrackId| shown.iter().position(|listed| *listed == one);
+    match (how, anchor.and_then(|anchor| Some((anchor, at(anchor)?, at(track)?)))) {
+        (TrackPress::Range, Some((anchor, from, to))) => {
+            let range = shown[from.min(to)..=from.max(to)].to_vec();
+            (TimelineAction::SelectTracks { tracks: range, how: Pick::Add }.into(), anchor)
+        }
+        (TrackPress::Toggle, _) => (TimelineAction::SelectTracks { tracks: vec![track], how: Pick::Toggle }.into(), track),
+        (TrackPress::Only | TrackPress::Range, _) => (select_track(track, false), track),
+    }
+}
+
+/// `tracks` deleted, as one step: those inside them too, every item on
+/// them first, then each track with nothing left inside it (a folder after
+/// what's in it). Nothing for no tracks.
+pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec<project::ProjectAction> {
+    let all = project.tracks.all();
+    let going: Vec<TrackId> = all.iter().map(|track| track.id).filter(|id| tracks.iter().any(|picked| picked == id || project.tracks.is_within(*id, *picked))).collect();
+    let mut actions: Vec<project::ProjectAction> =
+        project.items.all().iter().filter(|item| going.contains(&item.track)).map(|item| item::ItemAction::RemoveItem { id: item.id }.into()).collect();
+    let mut left = going;
+    while !left.is_empty() {
+        let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) =
+            left.iter().partition(|id| !all.iter().any(|track| track.parent == Some(**id) && left.contains(&track.id)));
+        // Folders are a tree (`Tracks` keeps them one), so each round has a leaf.
+        assert!(!leaves.is_empty(), "folders form a tree");
+        actions.extend(leaves.into_iter().map(|id| project::ProjectAction::from(track::TrackAction::RemoveTrack { id })));
+        left = folders;
+    }
+    actions
+}
+
 /// A media file (`media/Bass loop.wav`, `seconds` long) dragged from the
 /// media browser and let go `at` a track's lane: an audio item of it there,
 /// with the next item id. None over no track.

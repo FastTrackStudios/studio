@@ -335,6 +335,10 @@ pub struct Screen {
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
+    /// The scan of the session's media folder under way, on its own
+    /// thread: the folder may be on a network or FUSE drive (Drive), where
+    /// reading it took seconds, and the window froze for them.
+    media_scan: Rc<RefCell<Option<std::sync::mpsc::Receiver<Vec<(String, f64)>>>>>,
     /// What the engine's taps heard of the chain the Signal panel shows
     /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
     pub live: Signal<Option<signal_view::Live>>,
@@ -485,6 +489,7 @@ impl Screen {
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
             media: Signal::new(Vec::new()),
+            media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
             taps: Rc::default(),
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
@@ -620,6 +625,7 @@ impl Screen {
     /// to a pack's `.frame` file, one added or taken away), the window is
     /// drawn in the pack as it is now. A pack that no longer compiles
     /// leaves the last good look on screen, and the window's line says why.
+    #[tracing::instrument(skip_all, name = "ui.follow_theme_files")]
     fn follow_theme_files(&self) {
         let shown = self.look.peek().clone();
         let Some((_, layers)) = &shown.source else { return };
@@ -686,6 +692,7 @@ impl Screen {
 
     /// After anything that may have changed the Studio: update what's
     /// drawn from it, and only the parts that really changed.
+    #[tracing::instrument(skip_all, name = "ui.redraw")]
     pub fn redraw(&self) {
         let now = (self.platform.now_ms)();
         // Everyone's presence looked at again only when some arrived since,
@@ -1044,6 +1051,7 @@ impl Screen {
 
     /// The song shown's view: fitted across the lanes the first time it's
     /// shown in this run, as it was left after (`crate::song_views`).
+    #[tracing::instrument(skip_all, name = "ui.follow_song_view")]
     fn follow_song_view(&self) {
         let set = self.set.peek();
         let key = set.current;
@@ -1333,29 +1341,42 @@ impl Screen {
 
     /// The session's `media/*.wav`, each with its length from the engine's
     /// media store: what the media browser lists. Set only when it changed.
+    /// Takes in the last scan of the session's media folder, and starts the
+    /// next one on its own thread: never a disk read on the window's thread.
+    #[tracing::instrument(skip_all, name = "ui.follow_media")]
     fn follow_media(&self) {
+        let finished = match self.media_scan.borrow().as_ref().map(std::sync::mpsc::Receiver::try_recv) {
+            None => true,
+            Some(Ok(files)) => {
+                let mut media = self.media;
+                if *media.peek() != files {
+                    media.set(files);
+                }
+                true
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => false,
+            // The scan found no folder, or its thread ended without one.
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => true,
+        };
+        if !finished {
+            return;
+        }
         let Some(hub) = &self.platform.hub else { return };
-        let (engine, folder) = {
+        let (store, folder) = {
             let hub = hub.borrow();
-            (hub.engine().clone(), hub.session_folder())
+            (hub.engine().media.clone(), hub.session_folder())
         };
         let Some(folder) = folder else { return };
-        let Ok(entries) = std::fs::read_dir(folder.join("media")) else { return };
-        let mut files: Vec<(String, f64)> = entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| name.ends_with(".wav"))
-            .filter_map(|name| {
-                let id = format!("media/{name}");
-                let info = media::MediaStore::load(&*engine.media, media::MediaId(id.clone())).ok()?;
-                Some((id, info.frames as f64 / f64::from(info.source_rate.max(1))))
-            })
-            .collect();
-        files.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut media = self.media;
-        if *media.peek() != files {
-            media.set(files);
-        }
+        let (tell, told) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new().name("media-scan".into()).spawn(move || {
+            if let Some(files) = media_files(&folder, &*store) {
+                // The window may have gone: nobody to tell is fine.
+                let _ = tell.send(files);
+            }
+        });
+        // No thread to scan with: the list stays as it was, and the next
+        // look tries again.
+        *self.media_scan.borrow_mut() = started.ok().map(|_| told);
     }
 
     /// Asks of the engine, in order (each on its own copy, so the next sees
@@ -1465,6 +1486,7 @@ impl Screen {
 
     /// The windows follow the engine's song, and the setlist bar what the
     /// hub has open, when either changed.
+    #[tracing::instrument(skip_all, name = "ui.follow_sets")]
     fn follow_sets(&self, now: f64) {
         let Some(hub) = &self.platform.hub else { return };
         let followed = hub.borrow_mut().follow(now);
@@ -1527,7 +1549,10 @@ impl Screen {
         self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
         // An open inside the windows, a step on (the windows follow below
         // once the engine has it); why it failed said in the window.
-        let opened = self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now));
+        let opened = {
+            let _span = tracing::info_span!("ui.step_opening").entered();
+            self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now))
+        };
         if let Some(Err(why)) = opened {
             let mut refused = self.refused;
             refused.set(Some(why));
@@ -1600,11 +1625,13 @@ impl Screen {
         // Requests from outside the process for this window (an agent's
         // tools), taken in as presses are.
         if let Some(slot) = &self.platform.control {
+            let _span = tracing::info_span!("ui.control").entered();
             slot.serve(self, &self.platform);
         }
         // One deferred action a frame, after the engine has had this frame's block.
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
+            let _span = tracing::info_span!("ui.deferred").entered();
             self.run_action(action);
         }
         let arrived = {
@@ -1613,9 +1640,11 @@ impl Screen {
         };
         self.meter.borrow_mut().took_in(arrived.frames);
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
+            let _span = tracing::info_span!("ui.presence").entered();
             self.platform.studio.borrow_mut().send_presence(now);
         }
         if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+            let _span = tracing::info_span!("ui.heartbeat").entered();
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
                 hub.borrow_mut().heartbeat(now);
@@ -1635,21 +1664,11 @@ impl Screen {
                 self.run(edit);
             }
         }
-        {
-            let _span = tracing::info_span!("ui.redraw").entered();
-            self.redraw();
-        }
-        {
-            let _span = tracing::info_span!("ui.follow_transport").entered();
-            self.follow_transport();
-            self.follow_link();
-        }
-        {
-            let _span = tracing::info_span!("ui.follow_levels").entered();
-            self.follow_levels();
-        }
+        self.redraw();
+        self.follow_transport();
+        self.follow_link();
+        self.follow_levels();
         if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
-            let _span = tracing::info_span!("ui.follow_live").entered();
             self.follow_live();
         }
         if frame.is_multiple_of(PRESETS_EVERY_FRAMES) {
@@ -1703,6 +1722,7 @@ impl Screen {
     }
 
     /// The Signal panel's taps opened, closed and read (with an engine here).
+    #[tracing::instrument(skip_all, name = "ui.follow_live")]
     fn follow_live(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let read = {
@@ -1717,6 +1737,7 @@ impl Screen {
 
     /// The engine's presets, set when they changed (a save here or in
     /// another window).
+    #[tracing::instrument(skip_all, name = "ui.follow_presets")]
     fn follow_presets(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let now = hub.borrow().engine().presets();
@@ -1727,6 +1748,7 @@ impl Screen {
     }
 
     /// The mixer's meters, from the engine's: set only when a reading moved.
+    #[tracing::instrument(skip_all, name = "ui.follow_levels")]
     fn follow_levels(&self) {
         let Some(meters) = &self.meters else { return };
         let now = meters.levels();
@@ -1741,6 +1763,7 @@ impl Screen {
     /// The playhead and the transport bar, from the engine's transport.
     /// The transport link as the engine reads it, what the setlist hears
     /// and the song Ableton is in: the mode selector's, told when changed.
+    #[tracing::instrument(skip_all, name = "ui.follow_link")]
     fn follow_link(&self) {
         let Some(hub) = &self.platform.hub else { return };
         let (following, hearing, song, offset) = {
@@ -1870,6 +1893,7 @@ impl Screen {
         self.follow_link();
     }
 
+    #[tracing::instrument(skip_all, name = "ui.follow_transport")]
     fn follow_transport(&self) {
         let (state, now) = {
             let studio = self.platform.studio.borrow();
@@ -2226,7 +2250,7 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
     let turning_blind = screen.clone();
     let on_blind = move |on: bool| turning_blind.run_action(Action::DmxOutput(dmx_out::OutputAction::SetBlind { on }));
     rsx! {
-        div {
+        TitleDrag {
             style: "position:relative; width:100%; height:100%; display:flex; align-items:stretch; min-width:0;",
             // Left · Play/Pause · Record · Right, in the bar's middle
             // whatever is either side (the owner, 2026-12-15).
@@ -2376,15 +2400,20 @@ pub(crate) fn key_up(screen: &Screen,e: & KeyboardEvent) {
 /// zooms it (app-shell's `DragArea`). Headless, only the room.
 #[component]
 pub(crate) fn TitleSpace(#[props(default)] children: Element) -> Element {
-    const STYLE: &str = "flex:1 1 0; min-width:0; height:100%; position:relative;";
+    rsx! { TitleDrag { style: "flex:1 1 0; min-width:0; height:100%; position:relative;", {children} } }
+}
+
+/// A row of the title bar whose every empty part moves the window (a
+/// double press zooms it), as a Mac's title bar does: what's in it that
+/// takes a press stops it (`stop_propagation` on `onpointerdown`).
+/// Headless, only the row.
+#[component]
+pub(crate) fn TitleDrag(style: &'static str, #[props(default)] children: Element) -> Element {
     #[cfg(feature = "window")]
-    return rsx! { app_shell::ui::DragArea { style: STYLE.to_owned(), {children} } };
+    return rsx! { app_shell::ui::DragArea { style: style.to_owned(), {children} } };
     #[cfg(not(feature = "window"))]
     rsx! {
-        div {
-            style: STYLE, {children
-            }
-        }
+        div { style, {children} }
     }
 }
 
@@ -2954,6 +2983,25 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         sets.recall(id);
     }
     sets
+}
+
+/// The `.wav` files in `folder`'s `media` folder, each with its length in
+/// seconds, sorted by id (`media/<name>`); `None` when there's no such
+/// folder. Reads the disk and decodes: never on the window's thread.
+fn media_files(folder: &std::path::Path, store: &(impl media::MediaStore + ?Sized)) -> Option<Vec<(String, f64)>> {
+    let entries = std::fs::read_dir(folder.join("media")).ok()?;
+    let mut files: Vec<(String, f64)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".wav"))
+        .filter_map(|name| {
+            let id = format!("media/{name}");
+            let info = store.load(media::MediaId(id.clone())).ok()?;
+            Some((id, info.frames as f64 / f64::from(info.source_rate.max(1))))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(files)
 }
 
 /// The window's size as it changes, logical px: the native window's, put

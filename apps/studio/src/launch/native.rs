@@ -47,7 +47,7 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
     let config = app_shell_native::Config {
         title: first,
         size: window_size(),
-        app_id: Some("studio".into()),
+        app_id: Some(super::product().app_id().into()),
         // The main window paints itself to a file when asked (`shot
         // <path.png>`, app-shell's socket, this user's alone): what an
         // agent's look takes (`control.rs`). Named STUDIO_CONTROL, or for

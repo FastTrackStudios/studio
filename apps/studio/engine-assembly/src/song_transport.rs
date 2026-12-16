@@ -40,6 +40,7 @@ impl SongTransport {
 
     /// The project changed: its tempo and its click, told to the transport
     /// only when they changed.
+    #[tracing::instrument(skip_all, name = "song_transport.follow")]
     pub(crate) fn follow(&self, project: &ProjectState) {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let bpm = opening_bpm(project);

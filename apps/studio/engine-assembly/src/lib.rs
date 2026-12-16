@@ -756,7 +756,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     }
     let following = mix.clone();
     session.on_change(move |project| {
-        let mut mix = following.lock().unwrap_or_else(PoisonError::into_inner);
+        // Waiting for the mix's lock (another thread making it): timed apart.
+        let mut mix = tracing::info_span!("mix.lock").in_scope(|| following.lock().unwrap_or_else(PoisonError::into_inner));
         mix.follow(project);
         // Effects newly unheard: parked once they've stayed so a while
         // (the fader's fade and their tails done).

@@ -421,6 +421,42 @@ fn a_midi_items_box_shows_its_notes_in_seconds() {
 }
 
 #[test]
+fn shift_picks_from_the_anchor_and_a_cmd_press_moves_the_anchor_keeping_what_was_picked() {
+    use crate::gesture::{TrackPress, press_track};
+    use timeline::{Pick, Timeline, TimelineAction};
+    use track::TrackId;
+    let shown: Vec<TrackId> = (1..=20).map(TrackId).collect();
+    let tracks = |range: std::ops::RangeInclusive<u64>| range.map(TrackId).collect::<Vec<_>>();
+    let mut timeline = Timeline::default();
+    let mut press = |track: u64, how: TrackPress, anchor: Option<TrackId>| {
+        let (edit, anchor) = press_track(TrackId(track), how, anchor, &shown);
+        let crate::Edit::Timeline(action) = edit else { panic!("a selection: {edit:?}") };
+        timeline = timeline.apply(&action).expect("a selection is never refused");
+        (timeline.presence.tracks.clone(), anchor)
+    };
+    // 1, then Shift to 6: 1 to 6.
+    let (picked, anchor) = press(1, TrackPress::Only, None);
+    assert_eq!((picked, anchor), (tracks(1..=1), TrackId(1)));
+    let (picked, anchor) = press(6, TrackPress::Range, Some(anchor));
+    assert_eq!((picked, anchor), (tracks(1..=6), TrackId(1)), "the anchor stays where the range began");
+    // Cmd on 10: added, and the anchor now.
+    let (picked, anchor) = press(10, TrackPress::Toggle, Some(anchor));
+    assert_eq!((picked.len(), anchor), (7, TrackId(10)));
+    // Shift to 15: 10 to 15 added, 1 to 6 still picked.
+    let (mut picked, _) = press(15, TrackPress::Range, Some(anchor));
+    picked.sort();
+    assert_eq!(picked, [tracks(1..=6), tracks(10..=15)].concat());
+    // Upwards too, and Cmd on a picked one takes it out.
+    let (edit, _) = press_track(TrackId(3), TrackPress::Range, Some(TrackId(5)), &shown);
+    assert_eq!(edit, TimelineAction::SelectTracks { tracks: tracks(3..=5), how: Pick::Add }.into());
+    let (edit, anchor) = press_track(TrackId(3), TrackPress::Toggle, Some(TrackId(5)), &shown);
+    assert_eq!((edit, anchor), (TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Toggle }.into(), TrackId(3)));
+    // A range with no anchor is a plain press.
+    let (edit, anchor) = press_track(TrackId(4), TrackPress::Range, None, &shown);
+    assert_eq!((edit, anchor), (crate::gesture::select_track(TrackId(4), false), TrackId(4)));
+}
+
+#[test]
 fn a_click_on_a_track_panel_selects_that_track() {
     use timeline::{Pick, TimelineAction};
     use track::TrackId;
