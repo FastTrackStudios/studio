@@ -35,3 +35,6 @@ pub mod midi;
 pub mod musicxml;
 
 pub use source::{IntoChart, KeyflowSourceError, parse, parse_document};
+
+#[cfg(test)]
+mod tests;
