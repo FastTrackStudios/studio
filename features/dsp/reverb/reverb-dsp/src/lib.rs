@@ -46,3 +46,5 @@ pub use algorithm::{
 };
 pub use chain::{InfiniteMode, ReverbChain};
 
+#[cfg(test)]
+mod tests;

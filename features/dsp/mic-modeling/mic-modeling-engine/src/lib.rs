@@ -551,3 +551,6 @@ impl Processor for MicProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

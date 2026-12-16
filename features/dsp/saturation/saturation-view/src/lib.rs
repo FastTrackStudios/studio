@@ -8,3 +8,6 @@ pub mod ui;
 /// parameters by the kit's hardware (`face::hardware`).
 #[cfg(feature = "faces")]
 pub mod registered;
+
+#[cfg(test)]
+mod tests;

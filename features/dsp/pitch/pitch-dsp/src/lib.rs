@@ -32,3 +32,6 @@ pub mod rubberband;
 pub mod spectral;
 pub mod unison;
 pub mod wsola;
+
+#[cfg(test)]
+mod tests;

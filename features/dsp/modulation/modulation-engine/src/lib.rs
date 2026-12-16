@@ -510,3 +510,6 @@ impl Processor for ModulationProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

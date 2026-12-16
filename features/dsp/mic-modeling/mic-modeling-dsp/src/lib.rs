@@ -22,3 +22,6 @@ pub mod section;
 
 pub use self::engine::{DualAdjust, DualMic, DualSettings, LATENCY, MicChain, Settings, StereoMic, StereoSettings, latency};
 pub use model::{MicModel, ModelError, ProximityLaw};
+
+#[cfg(test)]
+mod tests;

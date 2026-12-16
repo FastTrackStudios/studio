@@ -518,3 +518,6 @@ impl Processor for ReverbProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
