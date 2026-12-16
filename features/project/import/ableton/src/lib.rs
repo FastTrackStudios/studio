@@ -70,3 +70,6 @@ pub use error::{AbletonError, AbletonResult};
 pub use io::{parse_live_set_bytes, read_live_set};
 pub use types::*;
 pub use write::{serialize_to_xml, write_live_set, write_live_set_bytes};
+
+#[cfg(test)]
+mod tests;

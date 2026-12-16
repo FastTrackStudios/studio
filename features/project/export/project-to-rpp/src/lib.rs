@@ -441,3 +441,6 @@ impl std::fmt::Display for NotWritten {
         write!(f, "{}: {}", self.place, self.what)
     }
 }
+
+#[cfg(test)]
+mod tests;

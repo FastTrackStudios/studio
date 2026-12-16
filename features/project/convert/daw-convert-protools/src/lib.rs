@@ -48,3 +48,6 @@ pub fn protools_to_rpp_with_fx(
 ) -> Result<String, Box<dyn std::error::Error>> {
     import_protools(path, audio_base, convert_fx)
 }
+
+#[cfg(test)]
+mod tests;

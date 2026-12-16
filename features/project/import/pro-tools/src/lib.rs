@@ -61,3 +61,6 @@ pub use raw_block::{RawSession, parse_raw};
 pub use round_trip::check_round_trip;
 pub use types::*;
 pub use write::{get_track_color, set_track_color, set_track_mix_state, set_track_output, write_session};
+
+#[cfg(test)]
+mod tests;

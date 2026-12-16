@@ -117,3 +117,6 @@ fn build_track(t: TrackBuilder, track: &Track, model: &SessionModel, ctx: &Conte
     }
     t
 }
+
+#[cfg(test)]
+mod tests;

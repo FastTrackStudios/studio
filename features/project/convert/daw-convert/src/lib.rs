@@ -112,3 +112,6 @@ pub fn logic_to_rpp(path: &str) -> Result<String, Box<dyn std::error::Error>> {
 pub fn logic_to_rpp_with_audio_base(path: &str, audio_base: &str) -> Result<String, Box<dyn std::error::Error>> {
     daw_convert_logic::logic_to_rpp_with_audio_base(path, audio_base)
 }
+
+#[cfg(test)]
+mod tests;

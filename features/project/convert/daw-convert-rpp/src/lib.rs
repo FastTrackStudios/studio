@@ -25,3 +25,6 @@ pub use fx::ConvertedFx;
 pub use guid::deterministic_guid;
 pub use lanes::{default_fixed_lanes, fixed_lane_settings};
 pub use notes::with_track_notes;
+
+#[cfg(test)]
+mod tests;
