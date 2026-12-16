@@ -157,6 +157,14 @@ pub struct View {
     /// Snapping to the grid and to marks: on by default.
     #[serde(default = "yes")]
     pub snap: bool,
+    /// What snapping snaps to: Smart (follows the zoom) by default.
+    #[serde(default)]
+    pub grid: Grid,
+    /// Items dragged move in steps of the grid, keeping their distance
+    /// from it (Logic's relative snapping); off, their start lands on a
+    /// line (absolute).
+    #[serde(default)]
+    pub snap_relative: bool,
     /// Scrolling to keep the playhead in sight.
     #[serde(default)]
     pub follow: bool,
@@ -174,6 +182,28 @@ fn yes() -> bool {
     true
 }
 
+/// What the grid snaps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "grid", rename_all = "snake_case")]
+pub enum Grid {
+    /// Follows the zoom: the finest note value still wide enough on
+    /// screen, up to a bar (Logic's Smart).
+    #[default]
+    Smart,
+    /// Whole bars.
+    Bar,
+    /// A note value: 4 a quarter (a beat in 4/4), 8 an eighth, up to 64;
+    /// `triplet` three in the time of two.
+    Note {
+        value: u16,
+        #[serde(default)]
+        triplet: bool,
+    },
+}
+
+/// The note values a grid can be: a whole note to a sixty-fourth.
+pub const NOTE_VALUES: [u16; 7] = [1, 2, 4, 8, 16, 32, 64];
+
 fn one() -> f64 {
     1.0
 }
@@ -190,6 +220,8 @@ impl Default for View {
             heights: Vec::new(),
             lanes_shown: Vec::new(),
             snap: true,
+            grid: Grid::Smart,
+            snap_relative: false,
             follow: false,
             concert: true,
             automation: false,
@@ -385,6 +417,15 @@ impl Timeline {
                 }
             }
             TimelineAction::SetSnap { on } => view.snap = *on,
+            TimelineAction::SetGrid { grid } => {
+                if let Grid::Note { value, .. } = grid
+                    && !NOTE_VALUES.contains(value)
+                {
+                    return Err(TimelineError::NoSuchNote { value: *value });
+                }
+                view.grid = *grid;
+            }
+            TimelineAction::SetSnapRelative { on } => view.snap_relative = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
             TimelineAction::ShowAllAutomation { on } => view.automation = *on,
@@ -467,6 +508,11 @@ pub enum TimelineAction {
     /// Show a track's lanes, or only what sounds.
     ShowLanes { track: TrackId, shown: bool },
     SetSnap { on: bool },
+    /// What snapping snaps to.
+    SetGrid { grid: Grid },
+    /// Items dragged snap relative to where they were (in grid steps) or
+    /// absolutely (their start on a line).
+    SetSnapRelative { on: bool },
     SetFollow { on: bool },
     /// Show transposing parts at concert pitch, or as their players read them.
     SetConcertPitch { on: bool },
@@ -503,6 +549,8 @@ impl TimelineAction {
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }
             | TimelineAction::SetSnap { .. }
+            | TimelineAction::SetGrid { .. }
+            | TimelineAction::SetSnapRelative { .. }
             | TimelineAction::SetFollow { .. }
             | TimelineAction::SetConcertPitch { .. }
             | TimelineAction::ShowAllAutomation { .. } => false,
@@ -526,6 +574,8 @@ pub enum TimelineError {
     RowsOutOfRange { rows: f64 },
     #[error("a track can't be {height} pixels tall")]
     BadHeight { height: u32 },
+    #[error("a grid of 1/{value} notes isn't one: 1, 2, 4, 8, 16, 32 or 64")]
+    NoSuchNote { value: u16 },
 }
 
 /// The JSON Schema of [`TimelineAction`], for the command line's and MCP's lists.

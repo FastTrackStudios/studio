@@ -1374,6 +1374,8 @@ actions! {
         SetTrackHeight "set_track_height" Changes,
         ShowLanes "show_lanes" Changes,
         SetSnap "set_snap" Changes,
+        SetGrid "set_grid" Changes,
+        SetSnapRelative "set_snap_relative" Changes,
         SetFollow "set_follow" Changes,
         SetConcertPitch "set_concert_pitch" Changes,
         ShowAllAutomation "show_all_automation" Changes,
