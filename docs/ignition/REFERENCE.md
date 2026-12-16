@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.12.2** · 13 looks, 4 holds, 1 overlays · 27 colour presets · 262 effects (262 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.15.1** · 14 looks, 4 holds, 1 overlays · 27 colour presets · 262 effects (262 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -31,6 +31,7 @@ Files: looks, presets, roles, venues, plans and cues are `features/lighting/igni
 | [Blue Out](#blue-out) | hold | Blue | dark | night | every show |
 | [Changeover](#changeover) | hold | Changeover | lead | night | the senior recital (2026-12-12): every changeover |
 | [Cinematic Hang](#cinematic-hang) | look | Glow · Bloom · Bright · Slam | dark | night | DTLA Cinematic Intro 29–58; Drive To LA 5–20; Know Me intro; Not Too Much Longer intro |
+| [Default](#default) | look | Soft · Even · Full | all | warm | Ignition's opening state (Realtime, no set) |
 | [Dramatic Silhouette](#dramatic-silhouette) | look | Embers · Drive · Slam | silhouette | red | Sleeptalker; Sad But True storm; Seven Nation Army verses; WORST PART OF YOU instrumental and outro; Fire chorus 1; Know Me keytar; Hey! 31; Heart Isn't Ready chorus 1 |
 | [Driving Chorus](#driving-chorus) | look | Chorus · Bigger · Biggest | all | warm | 17 of 18 recital songs |
 | [Ember Fade](#ember-fade) | look | Coals · Sparkle · Glow | silhouette | warm | For You outro; Sleeptalker DownChorus; Berenstein Down Chorus and END; Heart Isn't Ready END |
@@ -184,6 +185,57 @@ Under it: `glow`/`ember` on back, towers from Glow; `beams`/`drift` on beams fro
 
 Hit strength by energy: 0→0.15, 0.5→0.35, 0.8→0.6, 1→1.
 Include: glimmer, bloom, radio. Exclude: strobe, chaos.
+
+### Default <a id="default"></a>
+
+`looks/default.json` · look
+
+**Intent.** The stage simply lit: the whole band in an even key, the wash and the back at a comfortable level, the room ready for anything. What Ignition opens on, and where every hit, fill, build and stop plays.
+
+**When.** Opening Ignition with no set, a rehearsal, a song nobody has programmed yet; anywhere a plain, even stage is right.
+
+**Avoid.** Shows with a programmed look for the moment; a held state (use Walk-in or Blue Out for those).
+
+| Role | Does | Slot | Soft (0.2) | Even (0.6) | Full (1) |
+|---|---|---|---|---|---|
+| key | even on the whole band (Front slot) | front | 0.6 | 0.85 | 1 |
+| wash | Accent slot, at a comfortable level | accent | 0.25 | 0.4 | 0.55 |
+| back | Back slot, steady, slow breathe | back | 0.25 | 0.4 | 0.6 |
+| towers | with the back | back | · | 0.35 | 0.5 |
+| bars | dim, with the accent | accent | · | 0.2 | 0.35 |
+| floor | dim | accent | · | · | · |
+| beams | off, then low at the top step | back | · | · | 0.25 |
+| movers | slow drift | back | · | · | · |
+| audience | off | front | · | · | · |
+| blinders | hits only | hit | · | · | · |
+| strobe | never | hit | · | · | · |
+| house | off | front | · | · | · |
+
+Steps: **Soft**: the band lit evenly, the back low; **Even**: the band and the room evenly up; **Full**: everything up, the back bright
+
+| Focus | Does |
+|---|---|
+| dark | no front light at all: the look's back and beams only |
+| silhouette | front off, back lifted so the band reads as shapes |
+| ambient | key low (about 30%) on everyone |
+| lead | key full on the lead point(s), the rest at ambient |
+| all (opens here) | key full on the whole band |
+
+Under it: `breathe` on back from Soft.
+
+| Action | Energy | Weight | Any of | Picks from |
+|---|---|---|---|---|
+| hit | 0.2–0.6 | light | soft-bump, colour-bump, bloom | bloom, cyc wave, dtla chord swell, soft bump |
+| hit | 0.56–1 | medium | colour-bump, bump, soft-bump | bump, colour bump |
+| fill | 0.2–1 | light | fill, ripple, meteor | call response, hey kalimba, hir ripple, tilt ripple |
+| build | 0.2–0.6 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
+| build | 0.56–1 | medium | build, riser, staircase | beam rise, build, hir circle, ootb tower climb, sa tempo chase, spiral … (9 in all) |
+| stop | 0.2–1 | light | stop-fx, drain | drain, drain and hold, lift off, strip drain |
+| ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
+| ending | 0.56–1 | heavy | final, blast | blast, blinder hit, ootb reveal, sa explode, stab, strobe burst … (8 in all) |
+
+Hit strength by energy: 0.2→0.35, 1→0.8.
+Include: none. Exclude: strobe, chaos.
 
 ### Dramatic Silhouette <a id="dramatic-silhouette"></a>
 

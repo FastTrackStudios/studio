@@ -192,8 +192,9 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
 }
 
 /// The look Ignition opens on when nothing else is up: the factory
-/// library's Walk-in (the room before the show, warm and breathing).
-pub const DEFAULT_LOOK: &str = "walk-in";
+/// library's Default (the band evenly lit, every hit and fill playing; a
+/// hold like Walk-in takes no hits).
+pub const DEFAULT_LOOK: &str = "default";
 
 /// The colour scheme a session with none gets, so its desk has colour slots.
 pub const DEFAULT_SCHEME: &str = "Default";
