@@ -134,6 +134,159 @@ pub trait Host: Send + Sync {
     fn windows(&self) -> Value;
     /// What `window` shows ([`Look`]).
     fn look(&self, window: Option<usize>, look: Look) -> Result<Value, String>;
+    /// `pointing`'s steps done by the pointer in `window`'s arrangement, as
+    /// the mouse does them there: what each committed, and how long it took.
+    fn point(&self, window: Option<usize>, pointing: Pointing) -> Result<Value, String> {
+        let _ = (window, pointing);
+        Err("this app has no window to point in".into())
+    }
+}
+
+/// What a pointer does in a window's arrangement (`session point`), in
+/// order: each step's target in timeline terms or window pixels
+/// (`timeline_view_model::pointing::Target`'s words: `x,y`,
+/// `t=8.5,track=3`, `bar=5,ruler`, `item:110`, `item[name=Kick Intro]`).
+///
+/// Pointer input is the window's own view input, not a document action: a
+/// press means something only against what one window draws, so it isn't
+/// in the action catalog. What it commits is (each step's `committed`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pointing {
+    /// The keys held through every step: `shift`, `ctrl`, `alt`, `meta`.
+    #[serde(default)]
+    pub held: Vec<String>,
+    pub steps: Vec<PointStep>,
+}
+
+/// One step of a [`Pointing`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PointStep {
+    /// Moved over `at` and pressed there: `button` `left` (none), `middle`
+    /// or `right`; `clicks` 2 a double-click.
+    Press {
+        at: String,
+        #[serde(default)]
+        button: Option<String>,
+        #[serde(default = "one_click")]
+        clicks: u8,
+    },
+    /// Moved to `to` over `ms`, in `steps` moves (none: one each 16 ms).
+    Move {
+        to: String,
+        #[serde(default)]
+        steps: Option<u32>,
+        #[serde(default = "move_ms")]
+        ms: u64,
+    },
+    /// Let go, where the pointer is unless `at` says.
+    Release {
+        #[serde(default)]
+        at: Option<String>,
+    },
+    /// The wheel turned `lines` down (and `across` right), where the
+    /// pointer is unless `at` says.
+    Wheel {
+        #[serde(default)]
+        at: Option<String>,
+        lines: f64,
+        #[serde(default)]
+        across: f64,
+    },
+    /// Nothing for `ms`.
+    Wait { ms: u64 },
+}
+
+fn one_click() -> u8 {
+    1
+}
+
+/// How long a move takes when not said: long enough to be seen.
+pub const MOVE_MS: u64 = 200;
+
+fn move_ms() -> u64 {
+    MOVE_MS
+}
+
+impl PointStep {
+    /// The moves a [`PointStep::Move`] makes: as said, else one a frame (16 ms).
+    #[must_use]
+    pub fn moves(steps: Option<u32>, ms: u64) -> u32 {
+        steps.unwrap_or_else(|| u32::try_from(ms / 16).unwrap_or(u32::MAX)).max(1)
+    }
+}
+
+/// How `session point` is used.
+pub const POINT_USAGE: &str = "point [--held shift,ctrl,alt,meta] \
+(--press T [--button left|middle|right] [--clicks 2] | --move T [--steps N] [--ms N] | --release [T] | \
+--drag FROM TO [--steps N] [--ms N] | --wheel LINES[,ACROSS] [--over T] | --wait MS)… [--window N]: \
+T is `x,y` (window pixels), `t=8.5,track=3` (`track=Bass`, `bar=5`, `ruler`, `down=0.9`), an anchor id (`item:110`) or `kind[field=value]`";
+
+impl Pointing {
+    /// The steps a command line asks for ([`POINT_USAGE`]), in its order;
+    /// `--window`, `--socket` and `--session` (the connection's) passed over.
+    ///
+    /// # Errors
+    /// A flag that isn't one, or one missing its value.
+    pub fn from_args(args: &[String]) -> Result<Pointing, String> {
+        let mut pointing = Pointing { held: Vec::new(), steps: Vec::new() };
+        let mut words = args.iter().map(String::as_str).peekable();
+        let missing = |flag: &str| format!("{flag} needs a value: {POINT_USAGE}");
+        while let Some(word) = words.next() {
+            let mut value = || words.next().map(str::to_owned).ok_or_else(|| missing(word));
+            match word {
+                "--window" | "--socket" | "--session" => {
+                    value()?;
+                }
+                "--held" => pointing.held.extend(value()?.split(',').map(|key| key.trim().to_lowercase()).filter(|key| !key.is_empty())),
+                "--press" => pointing.steps.push(PointStep::Press { at: value()?, button: None, clicks: 1 }),
+                "--move" => pointing.steps.push(PointStep::Move { to: value()?, steps: None, ms: MOVE_MS }),
+                "--drag" => {
+                    let (from, to) = (value()?, words.next().map(str::to_owned).ok_or_else(|| missing("--drag FROM"))?);
+                    pointing.steps.push(PointStep::Press { at: from, button: None, clicks: 1 });
+                    pointing.steps.push(PointStep::Move { to, steps: None, ms: MOVE_MS });
+                    pointing.steps.push(PointStep::Release { at: None });
+                }
+                "--release" => {
+                    let at = words.next_if(|next| !next.starts_with("--")).map(str::to_owned);
+                    pointing.steps.push(PointStep::Release { at });
+                }
+                "--wheel" => {
+                    let said = value()?;
+                    let (lines, across) = said.split_once(',').unwrap_or((&said, "0"));
+                    let number = |n: &str| n.trim().parse::<f64>().map_err(|_| format!("--wheel {said}: lines down[,across]"));
+                    pointing.steps.push(PointStep::Wheel { at: None, lines: number(lines)?, across: number(across)? });
+                }
+                "--wait" => {
+                    let ms = value()?;
+                    pointing.steps.push(PointStep::Wait { ms: ms.parse().map_err(|_| format!("--wait {ms}: milliseconds"))? });
+                }
+                // What changes the step before it.
+                "--button" | "--clicks" | "--steps" | "--ms" | "--over" => {
+                    let said = value()?;
+                    let number = |n: &str| n.parse::<u64>().map_err(|_| format!("{word} {n}: a whole number"));
+                    // `--drag` ends with its release: its move is the one before.
+                    let last = match (word, pointing.steps.as_slice()) {
+                        ("--steps" | "--ms", [.., PointStep::Move { .. }, PointStep::Release { at: None }]) => pointing.steps.len() - 2,
+                        _ => pointing.steps.len().checked_sub(1).ok_or_else(|| format!("{word} changes the step before it: {POINT_USAGE}"))?,
+                    };
+                    match (word, &mut pointing.steps[last]) {
+                        ("--button", PointStep::Press { button, .. }) => *button = Some(said),
+                        ("--clicks", PointStep::Press { clicks, .. }) => *clicks = u8::try_from(number(&said)?).unwrap_or(2),
+                        ("--steps", PointStep::Move { steps, .. }) => *steps = Some(u32::try_from(number(&said)?).unwrap_or(u32::MAX)),
+                        ("--ms", PointStep::Move { ms, .. }) => *ms = number(&said)?,
+                        ("--over", PointStep::Wheel { at, .. }) => *at = Some(said),
+                        _ => return Err(format!("{word} follows the step it changes (--button and --clicks a press, --steps and --ms a move or a drag, --over a wheel)")),
+                    }
+                }
+                other => return Err(format!("{other}? {POINT_USAGE}")),
+            }
+        }
+        if pointing.steps.is_empty() {
+            return Err(format!("nothing to do: {POINT_USAGE}"));
+        }
+        Ok(pointing)
+    }
 }
 
 /// What a look asks for.
@@ -360,8 +513,16 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
             }
+        } else if let Some(point) = request.get("point") {
+            match serde_json::from_value::<Pointing>(point.clone()) {
+                Ok(pointing) => match host.point(window, pointing) {
+                    Ok(done) => json!({ "id": id, "ok": done }),
+                    Err(why) => json!({ "id": id, "error": why }),
+                },
+                Err(why) => json!({ "id": id, "error": format!("a point: {why}") }),
+            }
         } else {
-            json!({ "id": id, "error": "a request is run, windows or look" })
+            json!({ "id": id, "error": "a request is run, windows, look or point" })
         };
         writeln!(out, "{reply}")?;
     }
@@ -525,6 +686,18 @@ impl Client {
         let reply = self.ask(json!({ "look": look })).map_err(|why| why.to_string())?;
         match reply.get("ok") {
             Some(seen) => Ok(seen.clone()),
+            None => Err(reply["error"].as_str().unwrap_or("no answer").to_owned()),
+        }
+    }
+
+    /// `pointing` done by the pointer in the window's arrangement.
+    ///
+    /// # Errors
+    /// No answer, or the app's words for why not.
+    pub fn point(&self, pointing: &Pointing) -> Result<Value, String> {
+        let reply = self.ask(json!({ "point": pointing })).map_err(|why| why.to_string())?;
+        match reply.get("ok") {
+            Some(done) => Ok(done.clone()),
             None => Err(reply["error"].as_str().unwrap_or("no answer").to_owned()),
         }
     }
