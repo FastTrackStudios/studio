@@ -319,3 +319,6 @@ impl EqProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

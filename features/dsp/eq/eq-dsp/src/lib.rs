@@ -83,3 +83,6 @@ pub mod stage;
 pub mod pultec_color;
 
 pub use math::zpk::Complex;
+
+#[cfg(test)]
+mod tests;

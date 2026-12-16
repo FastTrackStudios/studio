@@ -483,3 +483,6 @@ impl Processor for DelayProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

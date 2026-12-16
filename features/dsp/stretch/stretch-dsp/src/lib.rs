@@ -11,3 +11,6 @@
 pub mod map;
 pub mod num;
 pub mod pv;
+
+#[cfg(test)]
+mod tests;

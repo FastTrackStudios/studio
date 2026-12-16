@@ -211,3 +211,6 @@ impl Processor for LimiterProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -392,3 +392,6 @@ impl Processor for GateProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

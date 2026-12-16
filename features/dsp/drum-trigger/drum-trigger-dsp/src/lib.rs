@@ -96,3 +96,6 @@ pub use chain::TriggerChain;
 pub use detector::{DetectMode, TriggerDetector};
 pub use sampler::{MixMode, Sample, Sampler, VelocityLayer};
 pub use velocity::VelocityMapper;
+
+#[cfg(test)]
+mod tests;

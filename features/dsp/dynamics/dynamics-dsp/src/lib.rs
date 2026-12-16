@@ -12,3 +12,6 @@ extern crate alloc;
 pub mod comp;
 pub mod gate;
 pub mod limiter;
+
+#[cfg(test)]
+mod tests;

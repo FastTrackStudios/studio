@@ -57,3 +57,6 @@ pub fn gain(db: f64) -> f64 {
 pub fn db(level: f64) -> f64 {
     20.0 * level.max(1e-9).log10()
 }
+
+#[cfg(test)]
+mod tests;

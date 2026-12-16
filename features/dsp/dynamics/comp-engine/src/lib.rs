@@ -463,3 +463,6 @@ impl Processor for CompProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
