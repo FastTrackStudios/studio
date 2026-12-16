@@ -295,7 +295,7 @@ pub fn TitleMiddle(screen: ScreenHandle) -> Element {
 pub fn TitleRight(screen: ScreenHandle) -> Element {
     rsx! {
         div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
-            ClickAndCountIn { screen: screen.clone() }
+            Click { screen: screen.clone() }
             RateAndTimebase { screen }
         }
     }
@@ -318,7 +318,8 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
         })
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
-    let (mixer, editor, browser, fx) = (shows("mixer"), shows("midi editor"), shows("browser"), shows("fx-row"));
+    let (mixer, editor, browser, fx) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER), shows("fx-row"));
+    let (inspector, chart) = (shows(key_bindings::command::INSPECTOR), shows("chart"));
     // The progress bar is the top edge's transport panel: shown or hidden.
     let progress = dock.is_some_and(|dock| dock.space().edges.top.shown == dock_model::dockspace::Shown::Open);
     let toggle_progress = EventHandler::new(move |()| {
@@ -338,16 +339,26 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
     let progress_ink = ink(progress);
     let progress_glyph = rsx! { rect { x: "1.5", y: "5", width: "13", height: "6", rx: "1.5", fill: "none", stroke: progress_ink, stroke_width: "1.3" } rect { x: "3", y: "6.5", width: "5", height: "3", rx: "0.6", fill: progress_ink } };
     let editor_glyph = rsx! { path { d: "M3 12.5l1-3.5 6.5-6.5 2.5 2.5-6.5 6.5z M9.5 3.5l2.5 2.5", fill: "none", stroke: ink(editor), stroke_width: "1.4", stroke_linejoin: "round" } };
+    let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
+    let chart_ink = ink(chart);
+    let chart_glyph = rsx! { rect { x: "3", y: "2", width: "10", height: "12", rx: "1.5", fill: "none", stroke: chart_ink, stroke_width: "1.3" } path { d: "M5.5 5.5h5M5.5 8h5M5.5 10.5h3", stroke: chart_ink, stroke_width: "1.2", stroke_linecap: "round" } };
     rsx! {
-        div { style: "flex:none; display:flex; align-items:center; padding:0 8px;",
+        div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
+            // The left group: the browser and the Inspector, each its own (B, I).
             Pill {
-                // The inspector and browser at the left, then the bottom
-                // group's three in its order (the owner, 2026-12-15).
-                {pill_button("browser", "Inspector and browser".to_owned(), browser.then_some("#3b82f6"), browser_glyph, toggle("browser"))}
+                {pill_button("browser", "Browser (B)".to_owned(), browser.then_some("#3b82f6"), browser_glyph, toggle(key_bindings::command::BROWSER))}
+                {pill_button("inspector", "Inspector (I)".to_owned(), inspector.then_some("#3b82f6"), inspector_glyph, toggle(key_bindings::command::INSPECTOR))}
+            }
+            // The bottom group: the mixer, the editor and the FX row (the owner, 2026-12-16).
+            Pill {
+                {pill_button("mixer", "Mixer".to_owned(), mixer.then_some("#3b82f6"), mixer_glyph, toggle("mixer"))}
                 {pill_button("editor", "Editor".to_owned(), editor.then_some("#3b82f6"), editor_glyph, toggle("midi editor"))}
                 {pill_button("fx", "FX".to_owned(), fx.then_some("#3b82f6"), fx_glyph, toggle("fx-row"))}
-                {pill_button("mixer", "Mixer".to_owned(), mixer.then_some("#3b82f6"), mixer_glyph, toggle("mixer"))}
+            }
+            // The song's own views: its progress bar and its chart.
+            Pill {
                 {pill_button("progress", (if progress { "Hide the progress bar" } else { "Show the progress bar" }).to_owned(), progress.then_some("#3b82f6"), progress_glyph, toggle_progress)}
+                {pill_button("chart", "Chart".to_owned(), chart.then_some("#3b82f6"), chart_glyph, toggle("chart"))}
             }
         }
     }
@@ -870,16 +881,12 @@ fn TypedCell(
 
 /// The click and the count-in, purple when on (Logic's).
 #[component]
-fn ClickAndCountIn(screen: ScreenHandle) -> Element {
+fn Click(screen: ScreenHandle) -> Element {
     let screen = screen.0;
     let Shown { metronome, .. } = (screen.transport)();
-    let count_in = screen.project.read().recording.pre_roll.count_in;
     let clicking = screen.clone();
-    let counting = screen.clone();
     let click_ink = if metronome { "#ffffff" } else { INK };
     let click = rsx! { path { d: "M5.5 13.5h5L9 3H7zM8 9.5l3.5-6", fill: "none", stroke: click_ink, stroke_width: "1.4", stroke_linejoin: "round", stroke_linecap: "round" } };
-    let count_ink = if count_in { "#ffffff" } else { INK };
-    let count = rsx! { text { x: "8", y: "11", text_anchor: "middle", font_size: "7.5", font_weight: "700", fill: count_ink, "1234" } };
     let opening = screen.clone();
     let open = move |which: Menu| {
         let screen = opening.clone();
@@ -887,16 +894,6 @@ fn ClickAndCountIn(screen: ScreenHandle) -> Element {
     };
     rsx! {
         Pill {
-            // A press turns it on or off; a right press, its bars.
-            {pill_button_with("count-in", (if count_in { "Count-in on (right press: its bars)" } else { "Count-in off (right press: its bars)" }).to_owned(), count_in.then_some(PURPLE), count, EventHandler::new(move |()| {
-                let on = !counting.project.peek().recording.pre_roll.count_in;
-                let mut actions = vec![recording::RecordingAction::SetCountIn { on }.into()];
-                // A count-in counts something: a bar, when none was set.
-                if on && counting.project.peek().recording.pre_roll.measures <= 0.0 {
-                    actions.insert(0, recording::RecordingAction::SetPreRoll { measures: 1.0 }.into());
-                }
-                counting.run_actions(actions);
-            }), Some(open(Menu::CountIn)))}
             // A press turns it on or off; a right press, its settings.
             {pill_button_with("click", (if metronome { "Click on (right press: its settings)" } else { "Click off (right press: its settings)" }).to_owned(), metronome.then_some(PURPLE), click, EventHandler::new(move |()| {
                 let on = !clicking.transport.peek().metronome;
