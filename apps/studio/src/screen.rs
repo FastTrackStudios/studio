@@ -167,6 +167,10 @@ pub struct Shown {
     pub rate: u32,
     /// How fast it plays, 1 its own speed.
     pub play_rate: f64,
+    /// The loop range, seconds: here so that a new one is drawn at once
+    /// (the ruler's band followed `looping` alone, so a range dragged while
+    /// looping was drawn only on the next redraw, a range behind).
+    pub loop_range: Option<(f64, f64)>,
 }
 
 impl Default for Shown {
@@ -182,6 +186,7 @@ impl Default for Shown {
             denominator: 4,
             rate: 48_000,
             play_rate: 1.0,
+            loop_range: None,
         }
     }
 }
@@ -1922,6 +1927,7 @@ impl Screen {
             denominator: state.meter.denominator,
             rate: state.rate.hz(),
             play_rate: state.play_rate,
+            loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
@@ -3621,11 +3627,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
                 bands_open: (screen.ruler_open)(),
                 // The loop on the ruler (its band, a drag there sets it).
-                loop_range: {
-                    let studio = screen.platform.studio.borrow();
-                    let state = studio.transport().state();
-                    state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0))
-                },
+                loop_range: (screen.transport)().loop_range,
                 looping: (screen.transport)().looping,
                 people: Some(screen.people.into()),
                 key_and_chords,
