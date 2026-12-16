@@ -11062,6 +11062,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "input-select"
+version = "26.12.3"
+dependencies = [
+ "components",
+ "dioxus",
+ "dioxus-ssr",
+ "mixer",
+ "tracing",
+ "track",
+]
+
+[[package]]
 name = "interchange"
 version = "26.12.3"
 dependencies = [
@@ -13703,6 +13715,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "input-select",
  "kurbo 0.13.1",
  "level-scale",
  "mixer",
@@ -21463,6 +21476,7 @@ dependencies = [
  "ignition-arrangement",
  "ignition-library",
  "ignition-link",
+ "input-select",
  "item",
  "jiff 0.2.46",
  "key-bindings",
@@ -23364,6 +23378,7 @@ dependencies = [
  "dioxus-ssr",
  "futures-timer",
  "headless-window",
+ "input-select",
  "item",
  "kurbo 0.13.1",
  "level-scale",
