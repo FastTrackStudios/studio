@@ -696,6 +696,15 @@ signal-dev *args="":
 session-dev *args="":
     just serve session {{args}}
 
+# The same on a fresh copy of the golden session (Unbreakable, its peaks; the
+# audio where GOLDEN_MEDIA names it), in target/golden-open/session-dev: the
+# session to test the UI on, the same every time.
+session-dev-golden *args="":
+    rm -rf target/golden-open/session-dev && mkdir -p target/golden-open/session-dev
+    cp features/ui/bench/golden-session/fixture/unbreakable.session target/golden-open/session-dev/session-dev.session
+    cp -r features/ui/bench/golden-session/fixture/Peaks target/golden-open/session-dev/
+    just serve session --args "$PWD/target/golden-open/session-dev" {{args}}
+
 # Signal's web build served live with hot reload, on every interface at
 # :8081: its rig and faces into apps/signal/public/signal (dx serves the
 # crate's public/), then `dx serve` from apps/signal.
