@@ -222,3 +222,6 @@ fn write_again(old: Option<&Item>, item: Item, out: &mut Vec<ProjectAction>) {
         out.push(ProjectAction::Item(ItemAction::TrimItem { id: old.id, start: item.position, end: item.position + item.length }));
     }
 }
+
+#[cfg(test)]
+mod tests;
