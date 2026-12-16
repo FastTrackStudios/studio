@@ -6,7 +6,10 @@
 // into its view; every tab of the view shows its page; Back returns to the
 // Overview. Ignition is its view alone (docs/apps.md, "No launchers"): it
 // lands on the set's live page, the set loaded from the foot's set button,
-// with no Overview, Open, Back or places. The console must stay free of errors. Screenshots of the
+// with no Overview, Open, Back or places. Signal opens straight into the rig
+// (its `/home` names no set: no library, no sign-in): the rig's screen, Load
+// and Unload, its views; a set's address still opens the set's Overview.
+// The console must stay free of errors. Screenshots of the
 // Overview and each view's tabs go to the shots folder; the wasm each
 // bundle ships is weighed (raw and brotli, as dx wrote it).
 //
@@ -67,6 +70,13 @@ const APPS = [
   {
     name: "signal", package: "signal",
     places: ["Home", "Setlists", "Rig"], own: "Rig", foreign: "/sessions",
+    // Its home is the rig, at once: no library, no sign-in (apps/studio-web,
+    // `Opening::wants_rig_first`). A set's address is the Launcher's, and
+    // asks a signed-out visitor to sign in.
+    rigFirst: true,
+    signIn: "/setlists/Sunday%20Morning",
+    // The rig's views, by their foot buttons, and what each shows.
+    rig: [["routing", "[data-signal-rig-first] canvas"], ["browser", "[data-browser]"], ["build", "[data-build]"]],
     overview: ["Overview"],
     view: ["Signal", "Switches", "Macros", "Browser"],
     shows: (tab) => `(document.querySelector("[data-signal-tab=${tab}]")?.innerText.trim().length ?? 0) > 0`,
@@ -291,6 +301,36 @@ async function run() {
     check(`${tag}: ${app.foreign} (another app's) lands on the live page`, foreign === true, foreign ? "" : `on ${await on()}`);
   };
 
+  // An app whose home is its rig (Signal): the rig's screen at once, with no
+  // Overview, Open, Back or places in front of it; at the desktop's width
+  // Load starts the rig, Unload stops it and each of its views shows; a link
+  // to another app's place opens Home and says where it lives.
+  const rigWalk = async (app, tag, label, origin) => {
+    const landed = await until(`!!document.querySelector("[data-signal-rig-first]") && !!document.querySelector("[data-signal-load]")`, 30000);
+    check(`${tag}: lands on the rig, Load in reach`, landed === true, landed ? "" : (await js(`document.body.innerText.slice(0, 160)`)).replace(/\s+/g, " "));
+    const nothingInFront = await js(`!document.querySelector("[data-home-press=open-view]") && !document.querySelector("[data-home-press=back]") && !document.querySelector("[data-home-sidebar]") && !document.querySelector("[data-home-pill]")`);
+    check(`${tag}: no Overview, Open, Back or places in front of it`, nothingInFront === true);
+    await wait(600);
+    await shot(`${app.name}-${label}-rig`);
+    if (label === "desktop") {
+      await press("[data-signal-load]");
+      const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);
+      check(`${tag}: Load starts the rig`, loaded === true, String(loaded ?? (await js(`document.querySelector("[data-signal-rig-row]")?.innerText ?? "no row"`))).replace(/\s+/g, " "));
+      await press("[data-signal-unload]");
+      check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
+      for (const [view, shows] of app.rig) {
+        const pressed = await press(`[data-foot=${view}]`);
+        const here = pressed && (await until(`!!document.querySelector(${JSON.stringify(shows)})`, 15000));
+        check(`${tag}: ${view} shows its view`, here === true, pressed ? (here ? "" : `no ${shows}`) : `no [data-foot=${view}]`);
+        await wait(400);
+        await shot(`${app.name}-${label}-${view}`);
+      }
+    }
+    await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
+    const lands = await until(`(() => { const note = document.querySelector("[data-note]")?.textContent ?? ""; return / is in /.test(note) && note; })()`, 60000);
+    check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands, lands || "no note");
+  };
+
   // What only a deploy has (APPS_LIVE): headers, the SPA fallback, config.json,
   // and Sign in going to the issuer with this app's own callback.
   const deployed = async (app, origin) => {
@@ -339,9 +379,15 @@ async function run() {
     check(`${tag}: Drive's API answers at /studio/api`, drive.status < 500 && drive.status !== 404 && !html(drive), String(drive.status));
     // Sign in (nobody is): to the issuer, with this app's callback.
     await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await page("Page.navigate", { url: origin + "/home" });
+    if (app.rigFirst) {
+      // Its home is the rig, signed out too: nothing to sign in for.
+      await page("Page.navigate", { url: origin + "/home" });
+      const rig = await until(`!!document.querySelector("[data-signal-rig-first]") && !document.querySelector("[data-sign-in]")`, 60000);
+      check(`${tag}: signed out, /home is the rig (no Sign in)`, rig === true, rig ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
+    }
+    await page("Page.navigate", { url: origin + (app.signIn ?? "/home") });
     const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 60000);
-    check(`${tag}: signed out shows Sign in`, button === "Sign in", button ?? "none");
+    check(`${tag}: signed out, ${app.signIn ?? "/home"} shows Sign in`, button === "Sign in", button ?? "none");
     if (button) {
       await js(`document.querySelector("[data-sign-in] button").click()`);
       const at = await until(`location.origin !== ${JSON.stringify(origin)} && location.href`, 20000);
@@ -383,6 +429,8 @@ async function run() {
 
         if (app.alone) {
           await aloneWalk(app, tag, label, origin);
+        } else if (app.rigFirst) {
+          await rigWalk(app, tag, label, origin);
         } else {
         // Lands on the set's Overview: its songs, its own tabs, Open.
         const overview = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]") && document.body.innerText`, 20000);
