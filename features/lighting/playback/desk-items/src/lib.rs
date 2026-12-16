@@ -279,16 +279,24 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
         let down = state.flashed.map_or(0.0, beat);
         let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS)));
         // Library effects flashed with no entry: each as its own effect clip.
+        // Held, it holds at its peak ([`HOLD_PARAM`]: a one-shot's trigger
+        // snaps and holds); let go, it fires again from then, which lets the
+        // held one go and plays from the peak into its fall-away.
+        let flash = |effect: &str, held: bool| ClipContent::Effect {
+            effect: effect.to_owned(),
+            bars: None,
+            params: if held { BTreeMap::from([(HOLD_PARAM.to_owned(), 1.0)]) } else { BTreeMap::new() },
+            tricks: None,
+            trick_preset: None,
+            timing: lighting_item::TimingOverride::default(),
+        };
         for effect in &state.effects {
-            let content = ClipContent::Effect {
-                effect: effect.clone(),
-                bars: None,
-                params: BTreeMap::new(),
-                tricks: None,
-                trick_preset: None,
-                timing: lighting_item::TimingOverride::default(),
-            };
-            let made = clip(next, column, content, &state.params, &live.masters, (down, FOREVER_BEATS), 0.0);
+            let made = clip(next, column, flash(effect, true), &state.params, &live.masters, (down, FOREVER_BEATS), 0.0);
+            clips.insert(made.id, made);
+            next += 1;
+        }
+        for (effect, at) in &state.released {
+            let made = clip(next, column, flash(effect, false), &state.params, &live.masters, (beat(*at), RELEASED_BEATS), 0.0);
             clips.insert(made.id, made);
             next += 1;
         }
@@ -311,6 +319,13 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
     }
     LightingItem { lanes, clips }
 }
+
+/// The parameter that holds a flashed one-shot at its peak while a hand
+/// holds it down (show-cook's triggers read it: `light_show::Trigger::hold`).
+pub const HOLD_PARAM: &str = "hold";
+
+/// How long a let-go effect's clip lasts, in beats: room for its fall-away.
+const RELEASED_BEATS: f64 = 4.0;
 
 /// The desk as an item the engine plays beside the timeline's: on `track`,
 /// from the timeline's start, as long as anything plays. None while

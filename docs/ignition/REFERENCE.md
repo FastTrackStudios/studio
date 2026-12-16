@@ -2,7 +2,7 @@
 
 > Generated from the library files by `UPDATE_REFERENCE=1 cargo test -p ignition-library --test reference`; don't edit it, edit the files. The guide is [README.md](README.md).
 >
-> **Factory library version 2026.12.15.1** · 14 looks, 4 holds, 1 overlays · 27 colour presets · 262 effects (262 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
+> **Factory library version 2026.12.15.2** · 14 looks, 4 holds, 1 overlays · 27 colour presets · 262 effects (262 venue-portable) and 26 song aliases · 6 generic actions · 12 roles · 3 example venues · 2 plans · 2 cue files
 
 Files: looks, presets, roles, venues, plans and cues are `features/lighting/ignition/ignition-library/library/`; effects are `features/lighting/effects/light-effect-library/library/`. Status words: **wired** (the engine plays it today), **data** (stored and checked, documented, not yet read by the engine).
 
@@ -225,8 +225,8 @@ Under it: `breathe` on back from Soft.
 
 | Action | Energy | Weight | Any of | Picks from |
 |---|---|---|---|---|
-| hit | 0.2–0.6 | light | soft-bump, colour-bump, bloom | bloom, cyc wave, dtla chord swell, soft bump |
-| hit | 0.56–1 | medium | colour-bump, bump, soft-bump | bump, colour bump |
+| hit | 0.2–0.6 | medium | bump, flash | bump |
+| hit | 0.56–1 | heavy | flash, bump | flash, lightning strike |
 | fill | 0.2–1 | light | fill, ripple, meteor | call response, hey kalimba, hir ripple, tilt ripple |
 | build | 0.2–0.6 | light | build, riser | drive tilt down, hey lift, strip fill, wall bands |
 | build | 0.56–1 | medium | build, riser, staircase | beam rise, build, hir circle, ootb tower climb, sa tempo chase, spiral … (9 in all) |
@@ -234,7 +234,7 @@ Under it: `breathe` on back from Soft.
 | ending | 0.2–0.6 | light | fade, swell | bloom, cyc wave, dissolve, dtla chord swell, fire dying, fire red orange … (10 in all) |
 | ending | 0.56–1 | heavy | final, blast | blast, blinder hit, ootb reveal, sa explode, stab, strobe burst … (8 in all) |
 
-Hit strength by energy: 0.2→0.35, 1→0.8.
+Hit strength by energy: 0.2→0.6, 1→1.
 Include: none. Exclude: strobe, chaos.
 
 ### Dramatic Silhouette <a id="dramatic-silhouette"></a>

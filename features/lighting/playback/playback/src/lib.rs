@@ -633,6 +633,11 @@ pub struct ColumnState {
     /// ([`PlaybackAction::FlashEffect`]), from `flashed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
+    /// Library effects let go, each with when, in seconds of the timeline:
+    /// a hit held stays at its peak, and let go plays its fall-away from
+    /// there (owner, 2026-12-15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub released: Vec<(String, f64)>,
 }
 
 /// Every column, live: what's selected, by whom, with what; and the
@@ -975,12 +980,19 @@ impl Live {
                     return Err(PlaybackError::NoName);
                 }
                 let state = next.columns.entry(*id).or_default();
+                let was_down = state.effects.iter().any(|e| e == effect);
                 state.effects.retain(|e| e != effect);
+                state.released.retain(|(e, _)| e != effect);
                 if *down {
                     state.effects.push(effect.clone());
                     state.flashed = since;
-                } else if state.held.is_empty() && state.effects.is_empty() {
-                    state.flashed = None;
+                } else {
+                    if let (true, Some(at)) = (was_down, since) {
+                        state.released.push((effect.clone(), at));
+                    }
+                    if state.held.is_empty() && state.effects.is_empty() {
+                        state.flashed = None;
+                    }
                 }
             }
             PlaybackAction::SetColumnParam { column: id, param, value } => {

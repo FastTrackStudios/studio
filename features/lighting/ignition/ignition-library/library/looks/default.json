@@ -96,11 +96,10 @@
           0.2,
           0.6
         ],
-        "weight": "light",
+        "weight": "medium",
         "any": [
-          "soft-bump",
-          "colour-bump",
-          "bloom"
+          "bump",
+          "flash"
         ]
       },
       {
@@ -108,11 +107,10 @@
           0.56,
           1
         ],
-        "weight": "medium",
+        "weight": "heavy",
         "any": [
-          "colour-bump",
-          "bump",
-          "soft-bump"
+          "flash",
+          "bump"
         ]
       }
     ],
@@ -196,11 +194,11 @@
   "hit_strength": [
     [
       0.2,
-      0.35
+      0.6
     ],
     [
       1,
-      0.8
+      1.0
     ]
   ],
   "include": [],
