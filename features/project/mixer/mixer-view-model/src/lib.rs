@@ -104,6 +104,9 @@ pub struct Strip {
     /// Effects on its chain, and on its input chain.
     pub fx_count: u32,
     pub input_fx_count: u32,
+    /// Its take lanes (REAPER's fixed item lanes): more than one, and the
+    /// track panel offers to show them.
+    pub lane_count: u32,
     /// Not sounding while something else is soloed (the `mixer` contract's
     /// solo rule): what an implied-solo strip dims by.
     pub silenced_by_solo: bool,
@@ -150,6 +153,7 @@ impl Strip {
             receive_count: 0,
             fx_count: 0,
             input_fx_count: 0,
+            lane_count: 0,
             silenced_by_solo: false,
             height: None,
         }
@@ -237,6 +241,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 receive_count: project.routing.receives(track.id).count() as u32,
                 fx_count: block_count(project, effect_chains::Owner::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
+                lane_count: project.comping(project::lanes::Owner::Track(track.id)).lanes().len() as u32,
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
                 height: track.height,
             }
@@ -279,6 +284,7 @@ pub fn master(project: &ProjectState) -> Strip {
         receive_count: 0,
         fx_count: block_count(project, effect_chains::Owner::Master) as u32,
         input_fx_count: 0,
+        lane_count: 0,
         silenced_by_solo: false,
         height: None,
     }

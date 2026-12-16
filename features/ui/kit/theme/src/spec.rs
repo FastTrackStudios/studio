@@ -517,7 +517,7 @@ const MCP_SLOTS: &[&str] = &["inserts", "sends", "eq", "presence"];
 const TCP_ROW: &[&str] = &[
     "track.name", "track.number", "track.color", "track.has_color", "track.selected", "track.folder", "track.collapsed", "track.depth",
     "track.tint", "track.band", "track.parent_send", "track.mute", "track.solo", "track.armed", "track.monitor", "track.phase", "track.fader",
-    "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "row.indent", "row.number", "row.number_size", "row.number_x",
+    "track.volume", "track.pan", "track.fx", "track.lanes", "track.sends", "track.receives", "row.indent", "row.number", "row.number_size", "row.number_x",
     "row.number_baseline", "row.has_number", "row.icon", "row.icon_x", "row.icon_y", "row.icon_size",
     "row.icon_kind",
     "row.lead", "row.name", "row.name_size", "row.input",
@@ -1004,6 +1004,7 @@ pub const FIELDS: &[Field] = &[
     live("track.volume"),
     live("track.pan"),
     live("track.fx"),
+    live("track.lanes"),
     live("track.sends"),
     live("track.receives"),
     live("meter.left"),

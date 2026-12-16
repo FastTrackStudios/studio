@@ -213,6 +213,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("track.volume", track.volume)
         .num("track.pan", track.pan.clamp(-1.0, 1.0))
         .num("track.fx", f64::from(track.fx_count))
+        .num("track.lanes", f64::from(track.lane_count))
         .num("track.sends", f64::from(track.send_count))
         .num("track.receives", f64::from(track.receive_count))
         .num("row.indent", f64::from(indent))
