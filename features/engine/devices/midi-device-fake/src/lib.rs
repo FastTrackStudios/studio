@@ -63,3 +63,6 @@ impl MidiDevice for FakeMidiDevice {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

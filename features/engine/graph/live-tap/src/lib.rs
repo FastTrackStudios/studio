@@ -166,3 +166,6 @@ impl TapReader {
         out.split_off(torn as usize * 2)
     }
 }
+
+#[cfg(test)]
+mod tests;

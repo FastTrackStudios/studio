@@ -38,3 +38,6 @@ impl DeviceSettingsStore for MemorySettings {
         None
     }
 }
+
+#[cfg(test)]
+mod tests;

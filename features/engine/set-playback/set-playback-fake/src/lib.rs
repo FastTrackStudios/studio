@@ -53,3 +53,6 @@ impl SetPlayback for InstantSet {
         self.lock().0
     }
 }
+
+#[cfg(test)]
+mod tests;

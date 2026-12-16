@@ -60,3 +60,6 @@ impl Jobs for EngineJobs {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

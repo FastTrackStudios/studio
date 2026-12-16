@@ -182,3 +182,6 @@ impl Processor for TrackInputProcessor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
