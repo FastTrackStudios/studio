@@ -661,7 +661,7 @@ fn an_agents_drag_in_timeline_terms_commits_what_the_mouse_drag_does() {
     let mut view = opened();
     let committed = agent_drag(&mut view, "t=2,track=Bass", "t=5,track=Bass", tool::Held::default());
     let placed = Edit::Project(ItemAction::PlaceItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0, copy: None }.into());
-    assert_eq!(view.applied().as_slice(), [placed.clone()], "the mouse's one action");
+    assert_eq!(view.applied().as_slice(), std::slice::from_ref(&placed), "the mouse's one action");
     assert_eq!(committed, [timeline_view_model::tools::Act::Edit(placed)], "and the pointer says so");
     assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
 }

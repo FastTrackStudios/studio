@@ -27,7 +27,7 @@ use std::{
 };
 
 use action_surface::ActionSurface;
-use agent_socket::{Client, Look, Which};
+use agent_socket::{Client, Look, Pointing, Which};
 use architect_surface::{Class, Effect, Fault, Joined, Op, Surface};
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -111,6 +111,16 @@ pub fn window_ops() -> Vec<Op> {
                     "height": { "type": "integer", "minimum": 240, "maximum": 4320 },
                 })),
             ),
+            Op::new(
+                POINT,
+                Effect::Changes,
+                "The pointer in a window's arrangement, pressed, moved, let go and wheeled as a mouse does it there, on the window on screen: what's in the middle of a gesture (a marquee, a razor area, an item's ghost, the ruler's loop) is drawn as it goes, and the release commits what the mouse's would. `steps` in order, each `{do: press|move|release|wheel|wait, …}`: press `at` (`button` left|middle|right, `clicks` 2 a double-click); move `to` over `ms` (200 unless said) in `steps` moves (one a frame unless said); release (`at` optional); wheel `lines` (and `across`) with `at` optional; wait `ms`. A place is `x,y` (window points), `t=8.5,track=3` (`track=Bass`, `bar=5` for a time, `ruler` for a track, `down=0.9` how far down the lane), an anchor id from the arrangement's geometry (`item:110`, `item:110@end`, `lane:3`) or `kind[field=value]` (`item[name=Kick Intro]`). `held` keys through every step: shift, ctrl, alt, meta. Answers each step's place, what it committed, what's held and in the middle of after it, and its time.",
+                object(json!({
+                    "window": { "type": ["integer", "string"] },
+                    "held": { "type": "array", "items": { "type": "string", "enum": ["shift", "ctrl", "alt", "meta"] } },
+                    "steps": { "type": "array", "items": { "type": "object" }, "minItems": 1 },
+                })),
+            ),
         ];
         ops
     }
@@ -177,10 +187,25 @@ impl Surface for Windows {
                 }
                 Ok(seen)
             }
+            POINT => {
+                let before = self.client.window();
+                if !args["window"].is_null() {
+                    self.client.use_window(self.window_of(&args["window"])?);
+                }
+                let mut asked = args.clone();
+                asked.as_object_mut().map(|fields| fields.remove("window"));
+                let pointing: Pointing = serde_json::from_value(asked).map_err(|why| Fault::bad_arguments(POINT, why))?;
+                let done = self.client.point(&pointing);
+                self.client.use_window(before);
+                done.map_err(|why| Fault::new(Class::Failed, why))
+            }
             other => unreachable!("{other} is in the list"),
         }
     }
 }
+
+/// The op that points in a window's arrangement (`session point`).
+pub const POINT: &str = "studio.point";
 
 /// The op that points a connection's calls at another song.
 pub const USE_SONG: &str = "studio.use_song";
@@ -943,6 +968,46 @@ pub fn look(args: &[String]) -> i32 {
         }
         Err(fault) => {
             eprintln!("studio look: {fault}");
+            exit::REFUSED
+        }
+    }
+}
+
+/// `studio point …` ([`agent_socket::POINT_USAGE`]): the pointer in a
+/// window's arrangement, pressed, moved, let go and wheeled as the mouse
+/// does it there, on the window on screen; what each step did (its place,
+/// what it committed, what's in the middle of after it, its time) as JSON
+/// on stdout. `studio point --press "t=2,track=Bass" --move "t=5,track=Bass"
+/// --ms 400 --release`, `studio point --held ctrl --drag "t=1,track=3"
+/// "t=4,track=5"` (a razor area), `studio point --drag "bar=3,ruler" "bar=7,ruler"`
+/// (the loop), `studio point --held ctrl --wheel -2 --over "t=30,track=1"`.
+pub fn point(args: &[String]) -> i32 {
+    let pointing = match Pointing::from_args(args) {
+        Ok(pointing) => pointing,
+        Err(why) => {
+            eprintln!("studio point: {why}");
+            return exit::REFUSED;
+        }
+    };
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    let windows = Windows::new(client);
+    let mut asked = serde_json::to_value(&pointing).unwrap_or(Value::Null);
+    if let Some(window) = flag(args, "--window") {
+        asked["window"] = window.parse::<u64>().map_or_else(|_| json!(window), |n| json!(n));
+    }
+    match windows.call(POINT, asked) {
+        Ok(done) => {
+            println!("{done}");
+            0
+        }
+        Err(fault) => {
+            eprintln!("studio point: {fault}");
             exit::REFUSED
         }
     }

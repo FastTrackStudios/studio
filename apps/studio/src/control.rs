@@ -43,7 +43,7 @@ use std::{
 };
 
 use actions::{ActionError, Refusal, Request};
-use agent_socket::Look;
+use agent_socket::{Look, PointStep, Pointing};
 use base64::Engine as _;
 use dioxus::prelude::ReadableExt as _;
 use serde_json::{Value, json};
@@ -59,12 +59,15 @@ enum Ask {
     /// The window drawn again from its state at `size` points: its
     /// elements, and its pixels when `picture`.
     Draw { size: (u32, u32), density: f32, picture: bool, anchor: Option<String>, press: Vec<String> },
+    /// One input to the arrangement's pointer, as the mouse's.
+    Point(timeline_view::PointerInput),
 }
 
 enum Answer {
     Ran(Result<Option<Value>, Refusal>),
     Described(Value),
     Drawn(Result<Drawn, String>),
+    Pointed(Result<Value, String>),
 }
 
 /// A window drawn again from its state.
@@ -127,6 +130,7 @@ impl Slot {
                 Ask::Run(request) => Answer::Ran(screen.run_request(request.action)),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw { size, density, picture, anchor, press } => Answer::Drawn(draw(platform, screen, Drawing { size, density }, picture, anchor.as_deref(), &press)),
+                Ask::Point(input) => Answer::Pointed(screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())),
             };
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);
@@ -187,6 +191,121 @@ impl Host {
             Some(Answer::Drawn(drawn)) => drawn,
             _ => Err(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
         }
+    }
+
+    /// One input given to `window`'s arrangement pointer, on its next frame.
+    fn feed(&self, window: usize, input: timeline_view::PointerInput) -> Result<Value, String> {
+        match self.ask(window, Ask::Point(input)) {
+            Some(Answer::Pointed(pointed)) => pointed,
+            _ => Err(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
+        }
+    }
+
+    /// One step of a pointing, timed; a move made over its time, a move a
+    /// frame or as many as asked, so the owner sees it go.
+    fn point_step(&self, window: usize, step: PointStep, held: ::tool::Held) -> Result<Value, String> {
+        use timeline_view::PointerInput;
+        use timeline_view_model::pointing::{Target, path};
+        let target = |words: &str| Target::parse(words).map_err(|why| why.to_string());
+        let began = Instant::now();
+        let mut done = match step {
+            PointStep::Press { at, button, clicks } => {
+                let button = button_named(button.as_deref())?;
+                let mut done = self.feed(window, PointerInput::Press { at: target(&at)?, held, button, clicks })?;
+                done["do"] = json!(if clicks >= 2 { "double-click" } else { "press" });
+                done
+            }
+            PointStep::Move { to, steps, ms: over } => {
+                let placed = self.feed(window, PointerInput::Place { at: target(&to)? })?;
+                let end = point_of(&placed["at"]).ok_or("the window said nowhere")?;
+                // From where the pointer is (nowhere yet: straight there).
+                let points = match point_of(&placed["from"]) {
+                    Some(from) => path(from, end, PointStep::moves(steps, over)),
+                    None => vec![end],
+                };
+                let count = u64::try_from(points.len()).unwrap_or(1).max(1);
+                let (mut committed, mut slowest, mut last) = (Vec::new(), Duration::ZERO, Value::Null);
+                for (n, (x, y)) in (1..).zip(points) {
+                    let due = began + Duration::from_millis(over * n / count);
+                    if let Some(wait) = due.checked_duration_since(Instant::now()) {
+                        std::thread::sleep(wait);
+                    }
+                    let asked = Instant::now();
+                    last = self.feed(window, PointerInput::Move { to: Target::Window { x, y }, held })?;
+                    slowest = slowest.max(asked.elapsed());
+                    committed.extend(last["committed"].as_array().cloned().unwrap_or_default());
+                }
+                last["do"] = json!("move");
+                last["from"] = placed["from"].clone();
+                last["moves"] = json!(count);
+                last["committed"] = Value::Array(committed);
+                last["slowest_move_ms"] = json!(ms(slowest));
+                last
+            }
+            PointStep::Release { at } => {
+                let at = at.as_deref().map(target).transpose()?;
+                let mut done = self.feed(window, PointerInput::Release { at, held })?;
+                done["do"] = json!("release");
+                done
+            }
+            PointStep::Wheel { at, lines, across } => {
+                let at = at.as_deref().map(target).transpose()?;
+                let mut done = self.feed(window, PointerInput::Wheel { at, lines, across, held })?;
+                done["do"] = json!("wheel");
+                done
+            }
+            PointStep::Wait { ms: wait } => {
+                std::thread::sleep(Duration::from_millis(wait));
+                json!({ "do": "wait" })
+            }
+        };
+        done["took_ms"] = json!(ms(began.elapsed()));
+        Ok(done)
+    }
+}
+
+/// What a pointer input did, for the asker: where it went (window points),
+/// what the tools committed, and what's held and in the middle of after it.
+fn pointed_json(pointed: &timeline_view::Pointed) -> Value {
+    let point = |(x, y): (f64, f64)| json!([(x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0]);
+    json!({
+        "from": pointed.from.map(point),
+        "at": point(pointed.at),
+        "committed": pointed.committed.iter().map(|act| format!("{act:?}")).collect::<Vec<_>>(),
+        "holding": pointed.holding.map(|tool| format!("{tool:?}")),
+        "gesture": pointed.gesture.as_ref().map(|gesture| serde_json::to_value(gesture).unwrap_or_else(|_| json!(format!("{gesture:?}")))),
+    })
+}
+
+/// `[x, y]`.
+fn point_of(value: &Value) -> Option<(f64, f64)> {
+    Some((value.get(0)?.as_f64()?, value.get(1)?.as_f64()?))
+}
+
+/// The keys a pointing holds, by name.
+fn held_named(keys: &[String]) -> Result<::tool::Held, String> {
+    let mut held = ::tool::Held::default();
+    for key in keys {
+        match key.to_lowercase().as_str() {
+            "shift" => held.shift = true,
+            "ctrl" | "control" => held.ctrl = true,
+            "alt" | "option" => held.alt = true,
+            "meta" | "cmd" | "command" | "super" => held.meta = true,
+            other => return Err(format!("{other} isn't a key held with the pointer: shift, ctrl, alt or meta")),
+        }
+    }
+    Ok(held)
+}
+
+/// A pointer button by name (none: the left).
+fn button_named(button: Option<&str>) -> Result<::tool::Button, String> {
+    match button.map(str::to_lowercase).as_deref() {
+        None | Some("left") => Ok(::tool::Button::Left),
+        Some("middle") => Ok(::tool::Button::Middle),
+        Some("right") => Ok(::tool::Button::Right),
+        Some("back") => Ok(::tool::Button::Back),
+        Some("forward") => Ok(::tool::Button::Forward),
+        Some(other) => Err(format!("{other} isn't a pointer button: left, middle or right")),
     }
 }
 
@@ -311,6 +430,33 @@ impl agent_socket::Host for Host {
             seen["elements"] = Value::Array(drawn.elements);
         }
         Ok(seen)
+    }
+
+    /// The steps done in turn by the pointer in the window's arrangement,
+    /// on the window on screen (never a copy): each taken in on the
+    /// window's next frame and given to what the mouse's events go
+    /// through, a move spread over its time. Stops at the first step that
+    /// can't be done, with what was done before it.
+    fn point(&self, window: Option<usize>, pointing: Pointing) -> Result<Value, String> {
+        if self.windows == 0 {
+            return Err("no window is open: there's nothing to point in".into());
+        }
+        let window = window.unwrap_or(0).min(self.windows - 1);
+        let held = held_named(&pointing.held)?;
+        let began = Instant::now();
+        let mut steps = Vec::new();
+        for step in pointing.steps {
+            match self.point_step(window, step, held) {
+                Ok(done) => steps.push(done),
+                Err(why) if steps.is_empty() => return Err(why),
+                Err(why) => {
+                    steps.push(json!({ "error": why }));
+                    break;
+                }
+            }
+        }
+        let committed: Vec<Value> = steps.iter().flat_map(|step| step["committed"].as_array().cloned().unwrap_or_default()).collect();
+        Ok(json!({ "window": window, "steps": steps, "committed": committed, "took_ms": ms(began.elapsed()) }))
     }
 }
 

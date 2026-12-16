@@ -222,6 +222,9 @@ pub struct Screen {
     pub pointer: Signal<Option<Pointer>>,
     /// The arrangement's view, moved by a scripted run (`studio --bench`).
     pub driver: timeline_view::Driver,
+    /// The arrangement's pointer for an agent (`session point`): pressed,
+    /// moved and let go through what the mouse's events go through.
+    pub agent_pointer: timeline_view::AgentPointer,
     /// The scripted run on this screen, when asked for (`STUDIO_BENCH`).
     pub bench: Rc<RefCell<Option<crate::benchrun::Run>>>,
     /// Made-up people moving about (`STUDIO_FAKE_PEOPLE=3`), drawn with
@@ -450,6 +453,7 @@ impl Screen {
             seen,
             pointer: Signal::new(None),
             driver: timeline_view::Driver::new(),
+            agent_pointer: timeline_view::AgentPointer::new(),
             bench: Rc::new(RefCell::new(std::env::var_os("STUDIO_BENCH").map(|_| crate::benchrun::Run::new()))),
             fakes: crate::fakes::Fakes::from_env().map(|fakes| Rc::new(RefCell::new(fakes))),
             playhead: Signal::new(0.0),
@@ -3798,6 +3802,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
                 view_settle_ms: 120,
                 driver: Some(screen.driver.clone()),
+                pointer: Some(screen.agent_pointer.clone()),
                 meter: Some(screen.arrangement.clone()),
                 project,
                 timeline,
