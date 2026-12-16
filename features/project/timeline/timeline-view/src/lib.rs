@@ -107,3 +107,6 @@ pub const POINTING: &[(&str, &str)] = &[
 pub fn person_colour(hue: u16) -> ::theme::Color {
     timeline_lanes::painted::person(hue)
 }
+
+#[cfg(test)]
+mod tests;

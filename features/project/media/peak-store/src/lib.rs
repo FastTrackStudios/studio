@@ -224,3 +224,6 @@ pub fn peaks_of(peaks: &ReaPeaks) -> MediaPeaks {
             .collect(),
     }
 }
+
+#[cfg(test)]
+mod tests;

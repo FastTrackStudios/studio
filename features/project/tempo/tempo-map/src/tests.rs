@@ -399,3 +399,5 @@ fn reaper_shape_numbers_map_both_ways() {
     assert_eq!(TempoShape::from_reaper(None), TempoShape::Hold);
     assert_eq!(TempoShape::from_reaper(Some(2)), TempoShape::Linear);
 }
+
+mod old_transport_tempo_map;

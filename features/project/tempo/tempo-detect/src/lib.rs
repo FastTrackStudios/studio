@@ -61,3 +61,6 @@ pub mod onset;
 pub mod phase;
 pub mod rpp;
 pub mod track;
+
+#[cfg(test)]
+mod tests;

@@ -164,3 +164,6 @@ impl Processor for MetronomeProcessor {
         });
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -188,3 +188,6 @@ impl transport::Transport for TransportController {
         Box::pin(WatchStream::new(self.subscribe_state()))
     }
 }
+
+#[cfg(test)]
+mod tests;

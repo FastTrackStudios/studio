@@ -54,3 +54,6 @@ pub use self::record::Recorders;
 pub use self::ruler::{Cycle, RulerMarks, Sign};
 pub use self::wave::{Joined, Layered, Wave, WaveLayer, Waves};
 pub use self::widget::{Aim, Canvas, FitInPlace};
+
+#[cfg(test)]
+mod tests;

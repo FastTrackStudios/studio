@@ -2966,3 +2966,6 @@ fn a_stereo_input_is_written_as_its_left_channel_and_read_back() {
     assert!(to_text(&read).contains("input @stereo(2)"), "{}", to_text(&read));
     assert_eq!(from_text(&to_text(&read)).unwrap(), read);
 }
+
+mod conformance;
+mod old_session_sync;

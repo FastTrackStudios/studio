@@ -2474,3 +2474,6 @@ mod declared_findings {
         assert!(again.state().declared.declared.is_empty());
     }
 }
+
+#[cfg(test)]
+mod tests;
