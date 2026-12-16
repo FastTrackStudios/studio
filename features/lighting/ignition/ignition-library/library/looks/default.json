@@ -98,8 +98,7 @@
         ],
         "weight": "medium",
         "any": [
-          "bump",
-          "flash"
+          "punch"
         ]
       },
       {
@@ -109,8 +108,8 @@
         ],
         "weight": "heavy",
         "any": [
-          "flash",
-          "bump"
+          "punch",
+          "blast"
         ]
       }
     ],
@@ -120,11 +119,9 @@
           0.2,
           1
         ],
-        "weight": "light",
+        "weight": "medium",
         "any": [
-          "fill",
-          "ripple",
-          "meteor"
+          "sweep"
         ]
       }
     ],
@@ -132,24 +129,11 @@
       {
         "energy": [
           0.2,
-          0.6
-        ],
-        "weight": "light",
-        "any": [
-          "build",
-          "riser"
-        ]
-      },
-      {
-        "energy": [
-          0.56,
           1
         ],
         "weight": "medium",
         "any": [
-          "build",
-          "riser",
-          "staircase"
+          "white-climb"
         ]
       }
     ],
