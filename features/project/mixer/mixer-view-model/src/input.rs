@@ -14,6 +14,8 @@ pub fn record_input_name(input: Option<Input>) -> String {
         Some(Input::Audio { channel }) => format!("Input {}", channel + 1),
         Some(Input::Stereo { channel }) => format!("Input {}/{}", channel + 1, channel + 2),
         Some(Input::Midi { device, channel }) => match (device, channel) {
+            (Some(mixer::VIRTUAL_KEYBOARD), Some(c)) => format!("Virtual keyboard ch {c}"),
+            (Some(mixer::VIRTUAL_KEYBOARD), None) => "Virtual keyboard".to_string(),
             (Some(d), Some(c)) => format!("MIDI {d} ch {c}"),
             (Some(d), None) => format!("MIDI {d}"),
             (None, Some(c)) => format!("MIDI all ch {c}"),
@@ -29,7 +31,11 @@ pub fn record_input_label(input: Option<Input>) -> String {
         Some(Input::Audio { channel }) => format!("in {}", channel + 1),
         Some(Input::Stereo { channel }) => format!("in {}/{}", channel + 1, channel + 2),
         Some(Input::Midi { device, channel }) => {
-            let dev = device.map(|d| d.to_string()).unwrap_or_else(|| "all".into());
+            let dev = match device {
+                Some(mixer::VIRTUAL_KEYBOARD) => "vkb".into(),
+                Some(d) => d.to_string(),
+                None => "all".into(),
+            };
             let ch = channel.map(|c| c.to_string()).unwrap_or_else(|| "all".into());
             format!("midi {dev}/{ch}")
         }

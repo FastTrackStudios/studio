@@ -117,6 +117,9 @@ pub enum Input {
     /// one, from 0, and the next (REAPER's stereo flag, `I_RECINPUT & 1024`).
     Stereo { channel: u32 },
     /// MIDI from one device (or every one) on one channel (or every one).
+    /// A device is the n-th hardware MIDI input the computer lists, from
+    /// 0, as REAPER numbers it; [`VIRTUAL_KEYBOARD`] is the software
+    /// keyboard a play surface or an agent plays into.
     Midi {
         #[serde(default)]
         device: Option<u8>,
@@ -124,6 +127,11 @@ pub enum Input {
         channel: Option<u8>,
     },
 }
+
+/// The MIDI input device that is the virtual keyboard (a play surface's,
+/// an agent's), as REAPER numbers its own: 62, past every device it
+/// encodes for hardware (63 is every input).
+pub const VIRTUAL_KEYBOARD: u8 = 62;
 
 /// Where a track's MIDI goes out: REAPER's `I_MIDIHWOUT`. A device is
 /// numbered as REAPER numbers it, the n-th MIDI output the computer lists

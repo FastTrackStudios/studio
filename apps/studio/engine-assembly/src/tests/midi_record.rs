@@ -28,7 +28,7 @@ fn keyboard(ports: &MidiPorts, name: &str) -> (midir::MidiOutputConnection, u8) 
     let keyboard = midir::MidiOutput::new("studio test keyboard").unwrap().create_virtual(name).expect("a virtual source");
     ports.rescan().unwrap();
     let listed = ports.state();
-    let inputs: Vec<_> = listed.ports.iter().filter(|port| port.direction == Direction::Input).collect();
+    let inputs: Vec<_> = listed.devices(Direction::Input).collect();
     let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
     ports
         .execute(MidiDeviceAction::EnableInput {

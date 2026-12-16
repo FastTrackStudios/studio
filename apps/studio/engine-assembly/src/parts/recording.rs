@@ -113,12 +113,7 @@ impl Engine {
                 let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
                 // A MIDI input's device number, as the MIDI ports have it open.
                 let ports = self.midi_ports();
-                let midi_slot = |device: u8| -> Option<u16> {
-                    let ports = ports.as_ref()?;
-                    let listed = ports.listed();
-                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(device))?.id.clone();
-                    ports.input_slot(&port).and_then(|slot| u16::try_from(slot).ok())
-                };
+                let midi_slot = |device: u8| -> Option<u16> { crate::parts::midi::input_slot(ports.as_ref()?, device).and_then(|slot| u16::try_from(slot).ok()) };
                 let ticks = |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
                 let stopped = self.recorder.stop(recorder::StopContext {
                     compensation,

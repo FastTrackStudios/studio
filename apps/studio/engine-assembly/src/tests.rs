@@ -42,6 +42,7 @@ mod midi_in;
 mod midi_out;
 #[cfg(unix)]
 mod midi_record;
+mod virtual_keyboard;
 mod no_allocation;
 mod offline;
 mod old_ahead;
