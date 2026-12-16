@@ -228,13 +228,21 @@ impl From<CallError> for ActionError {
     }
 }
 
+/// The keymap's commands' contract: named whole only ([`resolve`]).
+const COMMANDS: &str = "command";
+
 /// The entry `name` names in `catalog`: `contract.action`, or a bare
-/// action that only one contract has.
+/// action that only one contract has. The keymap's commands answer only
+/// to their whole name (`command.play`): a bare `play` is the transport's.
 pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry, ActionError> {
     let parsed = action_call::Name::parse(name);
-    let mut found = catalog
-        .iter()
-        .filter(|entry| entry.name.action == parsed.action && parsed.contract.is_none_or(|contract| contract == entry.name.contract));
+    let mut found = catalog.iter().filter(|entry| {
+        entry.name.action == parsed.action
+            && match parsed.contract {
+                Some(contract) => contract == entry.name.contract,
+                None => entry.name.contract != COMMANDS,
+            }
+    });
     match (found.next(), found.next()) {
         (Some(entry), None) => Ok(entry),
         (None, _) => Err(ActionError::UnknownAction { name: name.to_owned() }),

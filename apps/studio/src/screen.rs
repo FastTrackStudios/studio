@@ -337,6 +337,10 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// What the engine was asked apart from the frames (hits, a comp's
+    /// analysis, quantising: it listens to the audio) and its answers, taken
+    /// in each frame ([`Screen::take_engine_answers`]).
+    engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
@@ -493,6 +497,7 @@ impl Screen {
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
+            engine_asks: Rc::default(),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
@@ -1414,13 +1419,29 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::EngineAsk;
+        let Some((engine, by)) = self.platform.studio.borrow().engine_asker() else {
+            let mut refused = self.refused;
+            refused.set(Some("the engine isn't here to listen to the audio".into()));
+            return;
+        };
+        let mut held = self.engine_asks.borrow_mut();
+        let asking = held.get_or_insert_with(|| EngineAsks::start(engine, by));
         for ask in asks {
             let (action, folder) = match ask {
                 EngineAsk::Editing(action) => (Action::Editing(action), None),
                 EngineAsk::Edit(request) => (Action::Edit(request), None),
                 EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
             };
-            let answer = self.platform.studio.borrow().serve(action);
+            asking.ask(action, folder);
+        }
+    }
+
+    /// The engine's answers to what it was asked apart, taken in: a comp's
+    /// best proposed is applied as one step, a refusal said.
+    #[tracing::instrument(skip_all, name = "ui.engine_answers")]
+    fn take_engine_answers(&self) {
+        let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
+        for (answer, folder) in answers {
             match answer {
                 Ok(Some(value)) => {
                     let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
@@ -1434,12 +1455,11 @@ impl Screen {
                 Ok(None) => {}
                 Err(why) => {
                     let mut refused = self.refused;
-                    refused.set(Some(why.to_string()));
-                    return;
+                    refused.set(Some(why));
                 }
             }
+            self.redraw();
         }
-        self.redraw();
     }
 
     /// The pointer over the arrangement, as the arrangement says it is
@@ -1660,6 +1680,7 @@ impl Screen {
             slot.serve(self, &self.platform);
         }
         // One deferred action a frame, after the engine has had this frame's block.
+        self.take_engine_answers();
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
@@ -3019,6 +3040,44 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         sets.recall(id);
     }
     sets
+}
+
+/// What an engine ask comes back with, and the editing group it was for.
+type EngineAnswer = (Result<Option<serde_json::Value>, String>, Option<track::TrackId>);
+
+/// The engine asked apart from the window's frames, in order, on a thread
+/// of its own: listening to the audio (hits, a comp's analysis) took the
+/// window's thread for as long as it took.
+struct EngineAsks {
+    asks: std::sync::mpsc::Sender<(Action, Option<track::TrackId>)>,
+    answers: std::sync::mpsc::Receiver<EngineAnswer>,
+}
+
+impl EngineAsks {
+    fn start(engine: std::sync::Arc<dyn crate::studio::Recording + Send + Sync>, by: session::Author) -> EngineAsks {
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, Option<track::TrackId>)>();
+        let (answer, answers) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
+            for (action, folder) in asked {
+                let answered = engine.serve(actions::Request { by, action }).map_err(|why| why.to_string());
+                // The window may have closed: nobody to tell is fine.
+                let _ = answer.send((answered, folder));
+            }
+        });
+        if let Err(why) = started {
+            tracing::warn!(%why, "no thread to ask the engine on: its asks go unanswered");
+        }
+        EngineAsks { asks, answers }
+    }
+
+    fn ask(&self, action: Action, folder: Option<track::TrackId>) {
+        // The thread ends only with this: sending can't fail while it's here.
+        let _ = self.asks.send((action, folder));
+    }
+
+    fn answers(&self) -> Vec<EngineAnswer> {
+        self.answers.try_iter().collect()
+    }
 }
 
 /// The `.wav` files in `folder`'s `media` folder, each with its length in

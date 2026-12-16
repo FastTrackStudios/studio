@@ -94,7 +94,7 @@ pub struct Studio {
     heard: u64,
     /// The engine's recorder, where this window can record
     /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
-    recorder: Option<std::sync::Arc<dyn Recording>>,
+    recorder: Option<std::sync::Arc<dyn Recording + Send + Sync>>,
 }
 
 /// Recording, as a window drives it: the engine's recorder
@@ -425,8 +425,14 @@ impl Studio {
     }
 
     /// Record through `recorder` (the engine's) from now on.
-    pub fn set_recorder(&mut self, recorder: std::sync::Arc<dyn Recording>) {
+    pub fn set_recorder(&mut self, recorder: std::sync::Arc<dyn Recording + Send + Sync>) {
         self.recorder = Some(recorder);
+    }
+
+    /// What serves what only the engine does, and who asks: for a thread
+    /// that runs it apart from the window's frames.
+    pub fn engine_asker(&self) -> Option<(std::sync::Arc<dyn Recording + Send + Sync>, Author)> {
+        self.recorder.clone().map(|engine| (engine, self.who.author))
     }
 
     /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
