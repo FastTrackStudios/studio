@@ -247,6 +247,32 @@ fn the_transports_stop_ends_a_recording_with_its_takes_in() {
     assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1, "the take is in");
 }
 
+/// A punch with a post-roll plays on past its end by the post-roll, then
+/// stops by itself with the take in; before then a tick leaves it running.
+#[test]
+fn a_punch_stops_by_itself_once_its_post_roll_has_played() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    run(&engine, "recording.set_record_mode", json!({"mode": {"mode": "punch", "start": 0.25, "end": 0.5}})).unwrap();
+    // A quarter of a measure: half a second at the default 120 in 4/4.
+    run(&engine, "recording.set_post_roll", json!({"measures": 0.25})).unwrap();
+    run(&engine, "recording.set_post_roll_on", json!({"on": true})).unwrap();
+    // Played from the punch's start (no pre-roll): 0.25 s on is 0.75 s.
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(24_000).unwrap();
+    engine.link_tick(engine.midi_now_us());
+    assert!(engine.recorder_state().recording(), "punched out, still in the post-roll");
+    engine.render_wav(24_000).unwrap();
+    engine.link_tick(engine.midi_now_us());
+    assert!(!engine.recorder_state().recording(), "the post-roll played: stopped");
+    assert!(!engine.transport.sent().playing);
+    let state = engine.project.state();
+    let takes: Vec<&item::Item> = state.items.on(TrackId(2)).collect();
+    assert_eq!(takes.len(), 1, "the punch's take is in");
+    assert_eq!((frames(takes[0].position), frames(takes[0].length)), (12_000, 12_000));
+}
+
 /// Arming is enough: a track armed with no input chosen records the sound
 /// card's first input (REAPER's default for a new track).
 #[test]

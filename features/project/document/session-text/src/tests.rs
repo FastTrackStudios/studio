@@ -211,6 +211,7 @@ fn song() -> ProjectState {
             }
             .into(),
             recording::RecordingAction::SetPreRoll { measures: 2.0 }.into(),
+            recording::RecordingAction::SetPreRollOn { on: true }.into(),
             recording::RecordingAction::SetCountIn { on: true }.into(),
             recording::RecordingAction::SetRecordOffset { frames: -64 }.into(),
         ])
@@ -1113,6 +1114,25 @@ fn everything_the_project_holds_is_written_and_read_back() {
     assert!(text.contains("{id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow})}"), "{text}");
     assert!(text.contains("{id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {"), "{text}");
     assert!(text.contains("recording {mode punch, start 4, end 8.5, pre-roll 2, count-in true, offset -64}"), "{text}");
+}
+
+#[test]
+fn a_pre_roll_written_before_the_switch_reads_as_on_and_a_post_roll_reads_back() {
+    let old = "version 1\ntempo {bpm 120, signature 4/4}\nrecording {pre-roll 2, count-in true}\n";
+    let read = from_text(old).unwrap();
+    assert!(read.recording.pre_roll.on, "a length then was a pre-roll that played");
+    assert_eq!(read.recording.post_roll, recording::PostRoll::default());
+    let mut song = read.clone();
+    song = song
+        .apply_all(&[
+            recording::RecordingAction::SetPreRollOn { on: false }.into(),
+            recording::RecordingAction::SetPostRoll { measures: 2.0 }.into(),
+            recording::RecordingAction::SetPostRollOn { on: true }.into(),
+        ])
+        .unwrap();
+    let text = to_text(&song);
+    assert!(text.contains("recording {pre-roll 2, pre-roll-on false, count-in true, post-roll 2}"), "{text}");
+    assert_eq!(from_text(&text).unwrap().recording, song.recording);
 }
 
 #[test]
@@ -2077,8 +2097,13 @@ fn with_comping(mut parts: Parts, (owners, takes): (Vec<CompingSeed>, Vec<TakeSe
 /// How a random project records: made by the contract's own actions.
 fn recording_settings() -> impl Strategy<Value = recording::RecordingSettings> {
     use recording::{LanePolicy, RecordMode, RecordingAction as R, RecordingSettings};
-    (0u8..3, 0.0..50.0f64, 0.1..20.0f64, any::<bool>(), proptest::option::of(0.125..16.0f64), any::<bool>(), -192_000i32..192_000)
-        .prop_map(|(mode, start, length, always_new, pre_roll, count_in, offset)| {
+    (
+        (0u8..3, 0.0..50.0f64, 0.1..20.0f64, any::<bool>()),
+        (proptest::option::of(0.125..16.0f64), any::<bool>(), any::<bool>()),
+        (proptest::option::of(0.5..16.0f64), any::<bool>()),
+        -192_000i32..192_000,
+    )
+        .prop_map(|((mode, start, length, always_new), (pre_roll, pre_roll_on, count_in), (post_roll, post_roll_on), offset)| {
             let mode = match mode {
                 0 => RecordMode::Normal,
                 1 => RecordMode::Punch { start, end: start + length },
@@ -2093,6 +2118,9 @@ fn recording_settings() -> impl Strategy<Value = recording::RecordingSettings> {
                 R::SetRecordOffset { frames: offset },
             ];
             actions.extend(pre_roll.map(|measures| R::SetPreRoll { measures }));
+            actions.push(R::SetPreRollOn { on: pre_roll_on });
+            actions.extend(post_roll.map(|measures| R::SetPostRoll { measures }));
+            actions.push(R::SetPostRollOn { on: post_roll_on });
             actions
                 .iter()
                 .try_fold(RecordingSettings::default(), |settings, action| settings.apply(action))

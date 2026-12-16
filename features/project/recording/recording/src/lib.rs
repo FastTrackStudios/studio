@@ -9,13 +9,16 @@
 //!   [`hears_input`] is when a track's input is heard.
 //! - [`RecordingSettings`] (document state): the [`RecordMode`] (normal,
 //!   punch in and out of a time selection, loop record), where each take
-//!   goes ([`LanePolicy`]), the [`PreRoll`] and count-in, and the
+//!   goes ([`LanePolicy`]), the [`PreRoll`] (on or off, its length, and
+//!   the count-in), the [`PostRoll`] (on or off, its length), and the
 //!   [`Compensation`] set by hand. [`RecordingAction`] and
 //!   [`RecordingSettings::apply`]: what anyone can change, and when it's
 //!   refused.
 //! - [`InProgress`]: a recording while it runs: led in ([`Phase::Lead`]:
 //!   pre-roll, with the count-in if on), [`Phase::Recording`] a pass, or
-//!   punched out; each loop wrap closes a pass and opens the next. Driven by
+//!   punched out (stopped by itself when the post-roll after the punch has
+//!   played: [`InProgress::post_roll_done`]); each loop wrap closes a pass
+//!   and opens the next. Driven by
 //!   the transport's [`Event`]s, through [`InProgress::start`] and
 //!   [`InProgress::on`], and refused with [`RecordingError`].
 //! - [`Finished`] and [`Finished::takes`]: what a recording becomes, as
@@ -90,19 +93,75 @@ pub enum LanePolicy {
     AlwaysNew,
 }
 
-/// How long playback runs before recording starts, in measures, and
-/// whether the click counts it in. Old `pre_roll_*` actions: half a
-/// measure, one, two, doubled, halved.
+/// How long playback runs before recording starts, in measures, whether
+/// it runs at all, and whether the click counts it in. Old `pre_roll_*`
+/// actions: half a measure, one, two, doubled, halved.
+///
+/// `on` is the switch the Record toolbar shows (it took the place of the
+/// title bar's count-in button): off, recording starts where it starts,
+/// whatever `measures` says. A document from before the switch has none:
+/// it reads as on when it had a length, as it played then.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(from = "StoredPreRoll")]
 pub struct PreRoll {
+    /// Whether playback starts the pre-roll before recording.
+    pub on: bool,
     pub measures: f64,
     /// Click through the pre-roll, metronome on or off.
-    #[serde(default)]
     pub count_in: bool,
+}
+
+/// A [`PreRoll`] as written, `on` left out by a document from before it.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+struct StoredPreRoll {
+    #[serde(default)]
+    on: Option<bool>,
+    #[serde(default)]
+    measures: f64,
+    #[serde(default)]
+    count_in: bool,
+}
+
+impl From<StoredPreRoll> for PreRoll {
+    fn from(stored: StoredPreRoll) -> PreRoll {
+        PreRoll {
+            on: stored.on.unwrap_or(stored.measures > 0.0),
+            measures: stored.measures,
+            count_in: stored.count_in,
+        }
+    }
+}
+
+impl PreRoll {
+    /// How long the lead runs, in measures: none while off.
+    pub fn lead_measures(&self) -> f64 {
+        if self.on { self.measures } else { 0.0 }
+    }
+}
+
+/// How long playback runs on past a punch's end before it stops, in
+/// measures, and whether it does (REAPER's post-roll). Off, a punch plays
+/// on until it's stopped by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct PostRoll {
+    #[serde(default)]
+    pub on: bool,
+    #[serde(default)]
+    pub measures: f64,
+}
+
+impl PostRoll {
+    /// How long playback runs on past the punch, in measures, or none: off,
+    /// it isn't stopped.
+    pub fn tail_measures(&self) -> Option<f64> {
+        self.on.then_some(self.measures)
+    }
 }
 
 /// The longest pre-roll, in measures.
 pub const MAX_PRE_ROLL: f64 = 16.0;
+/// The longest post-roll, in measures.
+pub const MAX_POST_ROLL: f64 = 16.0;
 /// The shortest pre-roll halving reaches, in measures (an eighth).
 pub const MIN_PRE_ROLL: f64 = 0.125;
 /// The furthest a recording is moved by hand, in frames either way: a
@@ -144,6 +203,8 @@ pub struct RecordingSettings {
     pub lanes: LanePolicy,
     #[serde(default)]
     pub pre_roll: PreRoll,
+    #[serde(default)]
+    pub post_roll: PostRoll,
     /// The correction set by hand, in frames ([`Compensation::manual_frames`]).
     #[serde(default)]
     pub offset_frames: i32,
@@ -163,11 +224,19 @@ pub struct RecordingSettings {
 pub enum RecordingAction {
     SetRecordMode { mode: RecordMode },
     SetTakeLanePolicy { policy: LanePolicy },
-    /// The pre-roll, in measures (0 is none).
+    /// The pre-roll, in measures (0 is none, and turns it off).
     SetPreRoll { measures: f64 },
     DoublePreRoll,
     HalvePreRoll,
+    /// The pre-roll played before recording, or not. On with no length,
+    /// it's a measure (a pre-roll leads by something).
+    SetPreRollOn { on: bool },
     SetCountIn { on: bool },
+    /// The post-roll, in measures (0 is none, and turns it off).
+    SetPostRoll { measures: f64 },
+    /// Playback run on past a punch's end by the post-roll and then
+    /// stopped, or not. On with no length, it's a measure.
+    SetPostRollOn { on: bool },
     /// The correction set by hand, in frames.
     SetRecordOffset { frames: i32 },
 }
@@ -180,6 +249,8 @@ pub enum RecordingError {
     BadRange { start: f64, end: f64 },
     #[error("a pre-roll is 0 to {MAX_PRE_ROLL} measures, not {measures}")]
     PreRollOutOfRange { measures: f64 },
+    #[error("a post-roll is 0 to {MAX_POST_ROLL} measures, not {measures}")]
+    PostRollOutOfRange { measures: f64 },
     #[error("a hand offset is at most {MAX_OFFSET} frames either way, not {frames}")]
     OffsetOutOfRange { frames: i32 },
     #[error("no track is armed to record")]
@@ -218,10 +289,21 @@ fn check_pre_roll(measures: f64) -> Result<f64, RecordingError> {
     }
 }
 
+fn check_post_roll(measures: f64) -> Result<f64, RecordingError> {
+    if (0.0..=MAX_POST_ROLL).contains(&measures) {
+        Ok(measures)
+    } else {
+        Err(RecordingError::PostRollOutOfRange { measures })
+    }
+}
+
 impl RecordingSettings {
     /// The settings after `action`, or why it's refused: a range that
     /// isn't one, a pre-roll outside 0 to [`MAX_PRE_ROLL`] (doubling past
-    /// it, halving below [`MIN_PRE_ROLL`]), an offset past [`MAX_OFFSET`].
+    /// it, halving below [`MIN_PRE_ROLL`]), a post-roll outside 0 to
+    /// [`MAX_POST_ROLL`], an offset past [`MAX_OFFSET`]. A pre- or
+    /// post-roll that's on has a length: set to 0 it goes off, turned on
+    /// with none it's a measure.
     pub fn apply(&self, action: &RecordingAction) -> Result<RecordingSettings, RecordingError> {
         let mut next = *self;
         match action {
@@ -232,7 +314,10 @@ impl RecordingSettings {
                 next.mode = *mode;
             }
             RecordingAction::SetTakeLanePolicy { policy } => next.lanes = *policy,
-            RecordingAction::SetPreRoll { measures } => next.pre_roll.measures = check_pre_roll(*measures)?,
+            RecordingAction::SetPreRoll { measures } => {
+                next.pre_roll.measures = check_pre_roll(*measures)?;
+                next.pre_roll.on &= next.pre_roll.measures > 0.0;
+            }
             RecordingAction::DoublePreRoll => {
                 let doubled = if self.pre_roll.measures == 0.0 { 1.0 } else { self.pre_roll.measures * 2.0 };
                 next.pre_roll.measures = check_pre_roll(doubled)?;
@@ -244,7 +329,23 @@ impl RecordingSettings {
                 }
                 next.pre_roll.measures = halved;
             }
+            RecordingAction::SetPreRollOn { on } => {
+                next.pre_roll.on = *on;
+                if *on && next.pre_roll.measures <= 0.0 {
+                    next.pre_roll.measures = 1.0;
+                }
+            }
             RecordingAction::SetCountIn { on } => next.pre_roll.count_in = *on,
+            RecordingAction::SetPostRoll { measures } => {
+                next.post_roll.measures = check_post_roll(*measures)?;
+                next.post_roll.on &= next.post_roll.measures > 0.0;
+            }
+            RecordingAction::SetPostRollOn { on } => {
+                next.post_roll.on = *on;
+                if *on && next.post_roll.measures <= 0.0 {
+                    next.post_roll.measures = 1.0;
+                }
+            }
             RecordingAction::SetRecordOffset { frames } => {
                 if frames.unsigned_abs() > MAX_OFFSET.unsigned_abs() {
                     return Err(RecordingError::OffsetOutOfRange { frames: *frames });
@@ -272,8 +373,19 @@ impl RecordingSettings {
                 measures: to.pre_roll.measures,
             });
         }
+        if self.pre_roll.on != to.pre_roll.on {
+            actions.push(RecordingAction::SetPreRollOn { on: to.pre_roll.on });
+        }
         if self.pre_roll.count_in != to.pre_roll.count_in {
             actions.push(RecordingAction::SetCountIn { on: to.pre_roll.count_in });
+        }
+        if self.post_roll.measures != to.post_roll.measures {
+            actions.push(RecordingAction::SetPostRoll {
+                measures: to.post_roll.measures,
+            });
+        }
+        if self.post_roll.on != to.post_roll.on {
+            actions.push(RecordingAction::SetPostRollOn { on: to.post_roll.on });
         }
         if self.offset_frames != to.offset_frames {
             actions.push(RecordingAction::SetRecordOffset { frames: to.offset_frames });
@@ -331,6 +443,11 @@ pub struct InProgress {
     pub at: f64,
     /// The passes finished so far.
     pub passes: Vec<Pass>,
+    /// Where playback stops by itself, project seconds: a punch's end and
+    /// the post-roll after it, while the post-roll is on. None: it plays
+    /// until it's stopped.
+    #[serde(default)]
+    pub stop_at: Option<f64>,
 }
 
 /// What a step of a recording leads to.
@@ -364,7 +481,11 @@ impl InProgress {
             RecordMode::Punch { start, .. } => start.max(at),
             RecordMode::Loop { start, .. } => start,
         };
-        let pre_roll = settings.pre_roll.measures * measure_seconds;
+        let pre_roll = settings.pre_roll.lead_measures() * measure_seconds;
+        let stop_at = match (settings.mode, settings.post_roll.tail_measures()) {
+            (RecordMode::Punch { end, .. }, Some(measures)) => Some(end + measures * measure_seconds),
+            (RecordMode::Normal | RecordMode::Punch { .. } | RecordMode::Loop { .. }, _) => None,
+        };
         let play_from = match settings.mode {
             // A punch already under way starts at once.
             RecordMode::Punch { .. } if at >= record_from => at,
@@ -385,6 +506,7 @@ impl InProgress {
                 phase,
                 at: play_from,
                 passes: Vec::new(),
+                stop_at,
             },
             play_from,
         })
@@ -451,6 +573,12 @@ impl InProgress {
     /// Whether it's capturing now.
     pub fn capturing(&self) -> bool {
         matches!(self.phase, Phase::Recording { .. })
+    }
+
+    /// Whether playback has run on past the punch by the post-roll: the
+    /// recording is to be stopped now, at `at` seconds.
+    pub fn post_roll_done(&self, at: f64) -> bool {
+        self.stop_at.is_some_and(|stop| at >= stop)
     }
 
     /// Whether the click should sound now for the count-in.

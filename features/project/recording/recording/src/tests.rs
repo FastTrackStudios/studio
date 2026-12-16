@@ -14,7 +14,11 @@ const T2: TrackId = TrackId(2);
 fn settings(mode: RecordMode, measures: f64) -> RecordingSettings {
     RecordingSettings {
         mode,
-        pre_roll: PreRoll { measures, count_in: true },
+        pre_roll: PreRoll {
+            on: measures > 0.0,
+            measures,
+            count_in: true,
+        },
         ..RecordingSettings::default()
     }
 }
@@ -76,6 +80,96 @@ fn pre_roll_doubles_from_nothing_to_a_measure_and_halves_to_an_eighth() {
 }
 
 #[test]
+fn a_pre_roll_turned_on_with_no_length_leads_by_a_measure_and_set_to_none_goes_off() {
+    let none = RecordingSettings::default();
+    assert!(!none.pre_roll.on);
+    let on = none.apply(&RecordingAction::SetPreRollOn { on: true }).unwrap();
+    assert!(on.pre_roll.on);
+    assert_eq!(on.pre_roll.measures, 1.0);
+    // Its length is kept when it's turned off, and on again.
+    let two = on.apply(&RecordingAction::SetPreRoll { measures: 2.0 }).unwrap();
+    let off = two.apply(&RecordingAction::SetPreRollOn { on: false }).unwrap();
+    assert_eq!((off.pre_roll.on, off.pre_roll.measures), (false, 2.0));
+    assert_eq!(off.apply(&RecordingAction::SetPreRollOn { on: true }).unwrap().pre_roll.measures, 2.0);
+    // A length of none is off.
+    assert!(!two.apply(&RecordingAction::SetPreRoll { measures: 0.0 }).unwrap().pre_roll.on);
+    // A length set while it's off leaves it off.
+    assert!(!off.apply(&RecordingAction::SetPreRoll { measures: 4.0 }).unwrap().pre_roll.on);
+}
+
+#[test]
+fn a_post_roll_is_turned_on_and_off_and_its_length_set_within_range() {
+    let none = RecordingSettings::default();
+    assert_eq!(none.post_roll, PostRoll::default());
+    let on = none.apply(&RecordingAction::SetPostRollOn { on: true }).unwrap();
+    assert_eq!(on.post_roll, PostRoll { on: true, measures: 1.0 });
+    let three = on.apply(&RecordingAction::SetPostRoll { measures: 3.0 }).unwrap();
+    assert_eq!(three.post_roll, PostRoll { on: true, measures: 3.0 });
+    assert_eq!(three.apply(&RecordingAction::SetPostRollOn { on: false }).unwrap().post_roll, PostRoll { on: false, measures: 3.0 });
+    assert!(!three.apply(&RecordingAction::SetPostRoll { measures: 0.0 }).unwrap().post_roll.on);
+    assert_eq!(
+        none.apply(&RecordingAction::SetPostRoll { measures: 17.0 }),
+        Err(RecordingError::PostRollOutOfRange { measures: 17.0 })
+    );
+    assert!(none.apply(&RecordingAction::SetPostRoll { measures: f64::NAN }).is_err());
+    assert!(none.apply(&RecordingAction::SetPostRoll { measures: -1.0 }).is_err());
+}
+
+#[test]
+fn a_document_from_before_the_switch_reads_its_pre_roll_as_on_when_it_had_a_length() {
+    let had = r#"{"pre_roll": {"measures": 2.0, "count_in": true}}"#;
+    let read: RecordingSettings = serde_json::from_str(had).unwrap();
+    assert_eq!(
+        read.pre_roll,
+        PreRoll {
+            on: true,
+            measures: 2.0,
+            count_in: true
+        }
+    );
+    assert_eq!(read.post_roll, PostRoll::default(), "no post-roll then");
+    let none: RecordingSettings = serde_json::from_str(r#"{"pre_roll": {"measures": 0.0, "count_in": false}}"#).unwrap();
+    assert!(!none.pre_roll.on);
+    // Written now, the switch is written, and read back as it was.
+    let off = RecordingSettings {
+        pre_roll: PreRoll {
+            on: false,
+            measures: 2.0,
+            count_in: false,
+        },
+        ..RecordingSettings::default()
+    };
+    assert_eq!(serde_json::from_str::<RecordingSettings>(&serde_json::to_string(&off).unwrap()).unwrap(), off);
+}
+
+#[test]
+fn a_pre_roll_that_is_off_leads_by_nothing() {
+    let mut s = settings(RecordMode::Normal, 2.0);
+    s.pre_roll.on = false;
+    let start = InProgress::start(&s, vec![T1], 10.0, 2.0).unwrap();
+    assert_eq!(start.play_from, 10.0);
+    assert!(start.recording.capturing());
+}
+
+#[test]
+fn a_punch_with_a_post_roll_stops_by_itself_that_many_measures_past_its_end() {
+    let mut s = settings(RecordMode::Punch { start: 4.0, end: 8.0 }, 0.0);
+    s.post_roll = PostRoll { on: true, measures: 2.0 };
+    let start = InProgress::start(&s, vec![T1], 0.0, 2.0).unwrap();
+    assert_eq!(start.recording.stop_at, Some(12.0));
+    let punched = running(start.recording.on(Event::Reached { at: 9.0 }));
+    assert_eq!(punched.phase, Phase::PunchedOut);
+    assert!(!punched.post_roll_done(11.9));
+    assert!(punched.post_roll_done(12.0));
+    // Off, or not a punch: it plays on until stopped.
+    s.post_roll.on = false;
+    assert_eq!(InProgress::start(&s, vec![T1], 0.0, 2.0).unwrap().recording.stop_at, None);
+    let mut normal = settings(RecordMode::Normal, 0.0);
+    normal.post_roll = PostRoll { on: true, measures: 2.0 };
+    assert_eq!(InProgress::start(&normal, vec![T1], 0.0, 2.0).unwrap().recording.stop_at, None);
+}
+
+#[test]
 fn a_range_that_isnt_one_is_refused() {
     let s = RecordingSettings::default();
     for (start, end) in [(5.0, 5.0), (6.0, 5.0), (-1.0, 2.0), (0.0, f64::NAN)] {
@@ -109,14 +203,16 @@ fn the_actions_to_settings_make_them() {
         mode: RecordMode::Loop { start: 1.0, end: 9.0 },
         lanes: LanePolicy::AlwaysNew,
         pre_roll: PreRoll {
+            on: true,
             measures: 2.0,
             count_in: true,
         },
+        post_roll: PostRoll { on: true, measures: 4.0 },
         offset_frames: 32,
     };
     let from = RecordingSettings::default();
     let actions = from.actions_to(&to);
-    assert_eq!(actions.len(), 5);
+    assert_eq!(actions.len(), 8);
     let made = actions.iter().try_fold(from, |settings, action| settings.apply(action)).unwrap();
     assert_eq!(made, to);
     assert!(to.actions_to(&to).is_empty());
