@@ -14424,6 +14424,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "notes-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "marker",
+]
+
+[[package]]
 name = "ntapi"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21486,6 +21494,7 @@ dependencies = [
  "mixer-view",
  "mixer-view-model",
  "notation-view",
+ "notes-view",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
